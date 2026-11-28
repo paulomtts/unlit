@@ -4,18 +4,38 @@ from pathlib import Path
 import typer
 
 from unlit.cli.dependencies import projects_controller
-from unlit.cli.terminal import render
-from unlit.modules.projects.contract import InitProject, Listed, ListProjects, Registered
+from unlit.cli.terminal import refuse, render
+from unlit.modules.projects.contract import InitProject, Listed, ListProjects, NotFound, Registered, Relinked, RelinkProject, RootTaken
 
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 _Name = typer.Option(None, "--name", help="Override the default project name.")
+_Relink = typer.Option(
+    None,
+    "--relink",
+    metavar="OLD-ROOT-OR-ID",
+    help="Point an existing project (by id or old root path) at the current directory instead of registering a new one, "
+    "e.g. after moving the repo.",
+)
 
 
-def init(ctx: typer.Context, name: str | None = _Name, pretty: bool = _Pretty) -> None:
+def init(ctx: typer.Context, name: str | None = _Name, relink: str | None = _Relink, pretty: bool = _Pretty) -> None:
     """Register the current directory as an unlit project."""
+    if relink is not None:
+        _relink(ctx, relink, name, pretty)
+        return
     match projects_controller(ctx).init(InitProject(Path.cwd(), name)):
         case Registered(project):
             render(asdict(project), pretty=pretty)
+
+
+def _relink(ctx: typer.Context, ref: str, name: str | None, pretty: bool) -> None:
+    match projects_controller(ctx).relink(RelinkProject(Path.cwd(), ref, name)):
+        case Relinked(project):
+            render(asdict(project), pretty=pretty)
+        case NotFound(missing):
+            refuse("ProjectNotFoundError", f"no project with id or root path {missing}; see `unlit projects`", pretty=pretty)
+        case RootTaken(root, other):
+            refuse("ProjectAlreadyExistsError", f"{root} is already the root of project {other.name} ({other.id})", pretty=pretty)
 
 
 def projects(ctx: typer.Context, pretty: bool = _Pretty) -> None:

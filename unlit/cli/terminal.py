@@ -26,3 +26,13 @@ def render(data: object, *, pretty: bool) -> None:
         typer.echo("")
     else:
         typer.echo(str(data))
+
+
+def refuse(type: str, message: str, *, pretty: bool) -> NoReturn:
+    """Show a failure as a board command does: the error envelope as one line of JSON, or with `pretty` the line
+    `Error (type): message`; then exit with 1."""
+    if pretty:
+        typer.echo(f"Error ({type}): {message}")
+    else:
+        typer.echo(json.dumps({"ok": False, "error": {"type": type, "message": message}}))
+    raise typer.Exit(1)

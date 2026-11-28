@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from unlit.modules.projects.contract import Listed, Project, Registered
+from unlit.modules.projects.contract import InitProject, Listed, NotFound, Project, Registered, Relinked, RelinkProject, RootTaken
 
 P1 = Project(id="9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", name="myrepo", root_path="/r/myrepo",
              created_at="2026-01-02T03:04:05.000006+00:00")
@@ -18,6 +18,10 @@ ACCENTED = Project(id="11111111-2222-4333-8444-555555555555", name="café d'ét�
 
 def _json(data: object) -> str:
     return json.dumps({"ok": True, "data": data}) + "\n"
+
+
+def _error(type: str, message: str) -> str:
+    return json.dumps({"ok": False, "error": {"type": type, "message": message}}) + "\n"
 
 
 def _plain(output: str) -> str:
@@ -66,3 +70,51 @@ def test_init_asks_for_the_working_directory_and_the_name(client, tmp_path: Path
 def test_help(client, args, text):
     shown = _plain(client()(args).output)
     assert (text in shown, "--pretty" in shown, "--human" in shown, "Human-readable output." in shown) == (True, True, True, True)
+
+
+NOT_FOUND = "no project with id or root path abc; see `unlit projects`"
+TAKEN = f"/r/b is already the root of project other ({P2.id})"
+
+
+@pytest.mark.parametrize("result, args, shown", [
+    pytest.param(Relinked(P1), ["init", "--relink", "X"], _json(asdict(P1)), id="a relink is the one JSON line of init"),
+    pytest.param(Relinked(P1), ["init", "--relink", "X", "--pretty"], f"{asdict(P1)}\n", id="a relink pretty is the Python text"),
+    pytest.param(Relinked(P1), ["init", "--relink", "X", "--human"], f"{asdict(P1)}\n", id="a relink human is pretty"),
+    pytest.param(NotFound("abc"), ["init", "--relink", "abc"], _error("ProjectNotFoundError", NOT_FOUND),
+                 id="a reference not found is the error envelope"),
+    pytest.param(NotFound("abc"), ["init", "--relink", "abc", "--pretty"], f"Error (ProjectNotFoundError): {NOT_FOUND}\n",
+                 id="a reference not found pretty is the error line"),
+    pytest.param(RootTaken("/r/b", P2), ["init", "--relink", "abc"], _error("ProjectAlreadyExistsError", TAKEN),
+                 id="a root held by another project is the error envelope"),
+    pytest.param(RootTaken("/r/b", P2), ["init", "--relink", "abc", "--human"], f"Error (ProjectAlreadyExistsError): {TAKEN}\n",
+                 id="a root held by another project pretty is the error line"),
+    pytest.param(RootTaken("/r/café", ACCENTED), ["init", "--relink", "abc"],
+                 _error("ProjectAlreadyExistsError", f"/r/café is already the root of project café d'été ({ACCENTED.id})"),
+                 id="a non-ASCII root and name in the refusal are escaped in JSON"),
+])
+def test_init_relink(client, result, args, shown):
+    assert client(projects=Mock(relink=lambda cmd: result))(args).output == shown
+
+
+def _echo(cmd: object) -> Relinked | Registered:
+    project = Project(type(cmd).__name__, repr(getattr(cmd, "ref", None)), str(cmd.root), repr(cmd.name))
+    return Relinked(project) if isinstance(cmd, RelinkProject) else Registered(project)
+
+
+@pytest.mark.parametrize("args, sent, ref, name", [
+    pytest.param(["init", "--relink", "X"], RelinkProject, "X", None, id="a reference is sent with no name"),
+    pytest.param(["init", "--relink", "X", "--name", "n"], RelinkProject, "X", "n", id="a reference is sent with the name"),
+    pytest.param(["init", "--relink", ""], RelinkProject, "", None, id="an empty reference still relinks"),
+    pytest.param(["init"], InitProject, None, None, id="without a reference init registers"),
+])
+def test_init_sends_a_relink_only_with_a_reference(client, tmp_path: Path, monkeypatch, args, sent, ref, name):
+    monkeypatch.chdir(tmp_path)
+    shown = client(projects=Mock(init=_echo, relink=_echo))(args).output
+    assert shown == _json({"id": sent.__name__, "name": repr(ref), "root_path": str(tmp_path), "created_at": repr(name)})
+
+
+def test_init_help_explains_relink(client):
+    shown = " ".join(_plain(client()(["init", "--help"]).output).replace("│", " ").split())
+    text = ("Point an existing project (by id or old root path) at the current directory instead of registering a new one, "
+            "e.g. after moving the repo.")
+    assert ("--relink" in shown, "OLD-ROOT-OR-ID" in shown, text in shown) == (True, True, True)

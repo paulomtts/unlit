@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -376,3 +377,105 @@ def test_deleting_a_project_row_cascades_and_keeps_edges_from_other_projects(sto
         ("entities", "id"), ("cards", "id"), ("issues", "id"), ("documents", "id"), ("comments", "id"), ("tags", "entity_id"),
         ("blocked_by", "blocks_on_id"),
     )] == [["c2", "d2", "i2"], ["c2"], ["i2"], ["d2"], ["k2"], ["d2"], ["c1"]]
+
+
+def _error(result) -> dict:
+    assert (result.exit_code, result.stderr, result.stdout.count("\n")) == (1, "", 1)
+    document = json.loads(result.stdout)
+    assert (list(document), document["ok"], list(document["error"])) == (["ok", "error"], False, ["type", "message"])
+    return document["error"]
+
+
+@pytest.fixture
+def moved(client, settings, tmp_path: Path, monkeypatch) -> dict:
+    old = tmp_path / "old"
+    old.mkdir()
+    monkeypatch.chdir(old)
+    project = _data(client(["init"]))
+    connection = sqlite3.connect(_store(settings))
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("INSERT INTO entities (id, kind, project_id) VALUES ('c1', 'card', ?)", (project["id"],))
+        connection.execute("INSERT INTO cards (id, title, status, created_at, updated_at) VALUES ('c1', 't', 'todo', 'now', 'now')")
+        connection.commit()
+    finally:
+        connection.close()
+    new = tmp_path / "new"
+    old.rename(new)
+    monkeypatch.chdir(new)
+    return project
+
+
+def test_relink_by_old_root_moves_the_project_and_keeps_what_it_owns(client, settings, tmp_path: Path, moved: dict):
+    relinked = _data(client(["init", "--relink", str(tmp_path / "old")]))
+    assert relinked == {**moved, "root_path": str(tmp_path / "new")}
+    assert (_data(client(["projects"])), _query(settings, "SELECT project_id FROM entities")) == ([relinked], [(moved["id"],)])
+
+
+def test_relink_by_id_with_a_name_moves_and_renames(client, tmp_path: Path, moved: dict):
+    relinked = _data(client(["init", "--relink", moved["id"], "--name", "renamed"]))
+    assert relinked == {**moved, "root_path": str(tmp_path / "new"), "name": "renamed"}
+    assert _data(client(["projects"])) == [relinked]
+
+
+def test_relink_by_a_relative_old_root_moves_the_project(client, tmp_path: Path, moved: dict):
+    assert _data(client(["init", "--relink", "../old"])) == {**moved, "root_path": str(tmp_path / "new")}
+
+
+def test_relink_of_an_unknown_reference_is_not_found_and_changes_nothing(client, moved: dict):
+    unknown = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    error = _error(client(["init", "--relink", unknown]))
+    assert (error["type"], unknown in error["message"], "unlit projects" in error["message"]) == ("ProjectNotFoundError", True, True)
+    assert _data(client(["projects"])) == [moved]
+
+
+def test_relink_onto_another_projects_root_is_refused_and_the_store_stays_writable(client, tmp_path: Path, monkeypatch):
+    for folder in ("a", "b", "c"):
+        (tmp_path / folder).mkdir()
+    monkeypatch.chdir(tmp_path / "a")
+    a = _data(client(["init"]))
+    monkeypatch.chdir(tmp_path / "b")
+    b = _data(client(["init"]))
+    error = _error(client(["init", "--relink", a["id"]]))
+    assert (error["type"], [part in error["message"] for part in (b["root_path"], b["name"], b["id"])]) == (
+        "ProjectAlreadyExistsError", [True, True, True])
+    assert _data(client(["projects"])) == [a, b]
+    monkeypatch.chdir(tmp_path / "c")
+    assert _data(client(["init"]))["root_path"] == str(tmp_path / "c")
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+def test_relink_pretty_is_text_holding_the_new_root(client, tmp_path: Path, moved: dict, flag):
+    result = client(["init", "--relink", str(tmp_path / "old"), flag])
+    assert (result.exit_code, result.stdout.startswith("{'id': '"), str(tmp_path / "new") in result.stdout) == (0, True, True)
+
+
+def test_relink_pretty_of_an_unknown_reference_is_the_error_line(client, moved: dict):
+    result = client(["init", "--relink", "nowhere", "--pretty"])
+    shown = "Error (ProjectNotFoundError): no project with id or root path nowhere; see `unlit projects`\n"
+    assert (result.exit_code, result.stdout) == (1, shown)
+
+
+def test_relink_without_a_value_is_a_usage_error(client, repo: Path):
+    assert client(["init", "--relink"]).exit_code == 2
+
+
+def test_init_help_mentions_relink(client):
+    assert "--relink" in re.sub(r"\x1b\[[0-9;]*m", "", client(["init", "--help"]).output)
+
+
+def test_relink_by_id_twice_answers_the_same_project(client, moved: dict):
+    first = _data(client(["init", "--relink", moved["id"]]))
+    assert (_data(client(["init", "--relink", moved["id"]])), _data(client(["projects"]))) == (first, [first])
+
+
+def test_relink_with_an_empty_name_keeps_the_name(client, moved: dict):
+    assert _data(client(["init", "--relink", moved["id"], "--name", ""]))["name"] == "old"
+
+
+def test_after_a_relink_the_old_folder_registers_as_a_new_project(client, tmp_path: Path, monkeypatch, moved: dict):
+    relinked = _data(client(["init", "--relink", moved["id"]]))
+    (tmp_path / "old").mkdir()
+    monkeypatch.chdir(tmp_path / "old")
+    fresh = _data(client(["init"]))
+    assert (fresh["id"] != moved["id"], fresh["root_path"], _data(client(["projects"]))) == (True, str(tmp_path / "old"), [relinked, fresh])

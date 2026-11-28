@@ -3,7 +3,7 @@ import json
 import pytest
 import typer
 
-from unlit.cli.terminal import fail, render, show
+from unlit.cli.terminal import fail, refuse, render, show
 
 
 def test_fail_exits_with_1_and_prints_the_error_as_one_line(capsys):
@@ -41,3 +41,21 @@ def test_render_pretty_prints_the_python_text_of_the_data(capsys):
 def test_render_pretty_prints_an_empty_list_as_an_empty_line(capsys):
     render([], pretty=True)
     assert capsys.readouterr().out == "\n"
+
+
+def test_refuse_prints_the_error_envelope_as_one_line_and_exits_with_1(capsys):
+    with pytest.raises(typer.Exit) as caught:
+        refuse("T", "m", pretty=False)
+    assert (capsys.readouterr().out, caught.value.exit_code) == ('{"ok": false, "error": {"type": "T", "message": "m"}}\n', 1)
+
+
+def test_refuse_escapes_non_ascii_in_the_message(capsys):
+    with pytest.raises(typer.Exit):
+        refuse("T", "café", pretty=False)
+    assert capsys.readouterr().out == '{"ok": false, "error": {"type": "T", "message": "caf\\u00e9"}}\n'
+
+
+def test_refuse_pretty_prints_the_type_and_the_message_and_exits_with_1(capsys):
+    with pytest.raises(typer.Exit) as caught:
+        refuse("CardNotFoundError", "no card", pretty=True)
+    assert (capsys.readouterr().out, caught.value.exit_code) == ("Error (CardNotFoundError): no card\n", 1)
