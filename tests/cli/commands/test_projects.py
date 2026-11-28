@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.contract import (
     Counted,
     ForgetProject,
@@ -170,7 +171,7 @@ def test_forget(client, result, args, shown):
                  id="a path and an id pretty is the usage error line"),
 ])
 def test_forget_refuses_a_path_and_an_id_without_asking_the_controller(client, args, shown):
-    answer = Mock()
+    answer = Mock(spec=ProjectsController)
     assert client(projects=answer)(args).output == shown
     answer.forget.assert_not_called()
 
@@ -206,7 +207,7 @@ CANCELLED = "Purge cancelled."
 
 
 def _purging() -> Mock:
-    return Mock(count_projects=lambda cmd: Counted(3), purge=lambda cmd: Purged(3))
+    return Mock(spec=ProjectsController, count_projects=lambda cmd: Counted(3), purge=lambda cmd: Purged(3))
 
 
 @pytest.mark.parametrize("args, typed, shown", [
