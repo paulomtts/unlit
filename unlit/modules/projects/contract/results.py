@@ -54,3 +54,19 @@ class NothingAbove:
 
 
 ForgetProjectResult = Forgotten | NotFound | NotRegisteredAt | NothingAbove
+
+
+@dataclass(frozen=True)
+class Counted:
+    count: int
+
+
+CountProjectsResult = Counted
+
+
+@dataclass(frozen=True)
+class Purged:
+    projects_removed: int
+
+
+PurgeDataResult = Purged

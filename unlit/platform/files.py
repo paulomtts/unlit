@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 
@@ -24,3 +25,10 @@ class LocalFiles:
     def delete(self, path: Path) -> None:
         """Remove the file at `path`; a file already missing is not an error."""
         path.unlink(missing_ok=True)
+
+    def delete_tree(self, path: Path) -> None:
+        """Remove the folder at `path` and everything in it; a folder already missing is not an error."""
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            pass

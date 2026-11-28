@@ -37,6 +37,27 @@ class SqliteClient:
         finally:
             connection.close()
 
+    @contextmanager
+    def peek(self) -> Iterator[sqlite3.Connection | None]:
+        """A connection to the file as it is, or `None` when the file is missing or behind the newest migration.
+
+        Nothing is created, migrated or switched to WAL. The connection has foreign keys on and reads rows by column
+        name, and is closed on exit, whatever happened. A file that is not SQLite raises `sqlite3.DatabaseError`.
+        """
+        if not self._path.is_file():
+            yield None
+            return
+        connection = sqlite3.connect(self._path, timeout=_BUSY_TIMEOUT)
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys=ON")
+            yield connection if _version(connection) >= self._newest() else None
+        finally:
+            connection.close()
+
+    def _newest(self) -> int:
+        return max((migration.version for migration in self._migrations), default=0)
+
     def _open(self) -> sqlite3.Connection:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self._path, timeout=_BUSY_TIMEOUT)
@@ -51,7 +72,7 @@ class SqliteClient:
         return connection
 
     def _migrate(self, connection: sqlite3.Connection) -> None:
-        newest = max((migration.version for migration in self._migrations), default=0)
+        newest = self._newest()
         if _version(connection) >= newest:
             return
         connection.commit()

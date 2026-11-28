@@ -630,3 +630,71 @@ def test_forget_of_a_project_whose_backups_are_missing_succeeds(client, settings
         connection.close()
     assert (_data(client(["forget"])), (settings.data_dir / "docs").exists(), _query(settings, "SELECT id FROM entities")) == (
         project, False, [])
+
+
+def _last(result) -> dict:
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def test_purge_declined_exits_1_and_keeps_the_projects(client, repo: Path):
+    project = _data(client(["init"]))
+    result = client(["purge"], input="n\n")
+    assert (result.exit_code, _last(result), _data(client(["projects"]))) == (
+        1, {"ok": False, "error": {"type": "Aborted", "message": "Purge cancelled."}}, [project])
+
+
+def test_purge_confirmed_removes_the_data_folder(client, settings, repo: Path):
+    _data(client(["init"]))
+    result = client(["purge"], input="y\n")
+    assert (result.exit_code, _last(result), settings.data_dir.exists()) == (0, {"ok": True, "data": {"projects_removed": 1}}, False)
+
+
+def test_purge_with_yes_asks_nothing_and_removes_the_data_folder(client, settings, repo: Path):
+    _data(client(["init"]))
+    (settings.data_dir / "docs").mkdir()
+    (settings.data_dir / "docs" / "d1.md").write_text("backup", encoding="utf-8")
+    assert (_data(client(["purge", "--yes"])), settings.data_dir.exists()) == ({"projects_removed": 1}, False)
+
+
+def test_purge_with_no_data_folder_answers_zero_and_creates_nothing(client, settings, repo: Path):
+    assert (_data(client(["purge", "--yes"])), settings.data_dir.exists()) == ({"projects_removed": 0}, False)
+
+
+def test_purge_of_a_store_that_is_not_sqlite_answers_zero_and_removes_it(client, settings, repo: Path):
+    settings.data_dir.mkdir(parents=True)
+    _store(settings).write_bytes(b"this is not a database\n" * 64)
+    assert (_data(client(["purge", "--yes"])), settings.data_dir.exists()) == ({"projects_removed": 0}, False)
+
+
+def test_purge_of_a_store_behind_the_newest_version_counts_zero_and_does_not_migrate_it(client, settings, repo: Path):
+    settings.data_dir.mkdir(parents=True)
+    connection = sqlite3.connect(_store(settings))
+    try:
+        connection.execute("CREATE TABLE projects (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, root_path TEXT NOT NULL UNIQUE, "
+                           "created_at TEXT NOT NULL)")
+        connection.execute("INSERT INTO projects (id, name, root_path, created_at) VALUES ('p1', 'one', '/p1', 'now')")
+        connection.commit()
+    finally:
+        connection.close()
+    result = client(["purge"], input="n\n")
+    assert (result.exit_code, "Delete all unlit data for 0 project(s)?" in result.stdout, _query(settings, "PRAGMA user_version")) == (
+        1, True, [(0,)])
+
+
+def test_purge_with_yes_pretty_is_the_python_text(client, repo: Path):
+    _data(client(["init"]))
+    result = client(["purge", "--yes", "--pretty"])
+    assert (result.exit_code, result.stdout) == (0, "{'projects_removed': 1}\n")
+
+
+def test_purge_twice_answers_zero_the_second_time_and_leaves_no_folder(client, settings, repo: Path):
+    _data(client(["init"]))
+    _data(client(["purge", "--yes"]))
+    assert (_data(client(["purge", "--yes"])), settings.data_dir.exists()) == ({"projects_removed": 0}, False)
+
+
+def test_init_after_a_purge_starts_a_fresh_store(client, settings, repo: Path):
+    first = _data(client(["init"]))
+    _data(client(["purge", "--yes"]))
+    second = _data(client(["init"]))
+    assert (second["id"] != first["id"], _data(client(["projects"])), _query(settings, "PRAGMA user_version")) == (True, [second], [(1,)])

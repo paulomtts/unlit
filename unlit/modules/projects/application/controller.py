@@ -1,5 +1,8 @@
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.modules.projects.contract import (
+    Counted,
+    CountProjects,
+    CountProjectsResult,
     ForgetProject,
     ForgetProjectResult,
     Forgotten,
@@ -11,6 +14,9 @@ from unlit.modules.projects.contract import (
     NotFound,
     NothingAbove,
     NotRegisteredAt,
+    Purged,
+    PurgeData,
+    PurgeDataResult,
     Registered,
     Relinked,
     RelinkProject,
@@ -49,3 +55,9 @@ class ProjectsController:
         except NoProjectAbove as error:
             return NothingAbove(error.start)
         return Forgotten(project)
+
+    def count_projects(self, cmd: CountProjects) -> CountProjectsResult:
+        return Counted(self._service.registered_count())
+
+    def purge(self, cmd: PurgeData) -> PurgeDataResult:
+        return Purged(self._service.purge())

@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from unlit.modules.projects.contract import (
+    Counted,
     ForgetProject,
     Forgotten,
     InitProject,
@@ -15,6 +16,7 @@ from unlit.modules.projects.contract import (
     NothingAbove,
     NotRegisteredAt,
     Project,
+    Purged,
     Registered,
     Relinked,
     RelinkProject,
@@ -197,3 +199,38 @@ def test_forget_help_explains_the_path_and_the_id(client):
         "Id of the project to forget (see `unlit projects`), e.g. one whose directory is gone.",
     )
     assert ("--project" in shown, [text in shown for text in texts]) == (True, [True, True, True])
+
+
+QUESTION = "Delete all unlit data for 3 project(s)? This cannot be undone. [y/N]: "
+CANCELLED = "Purge cancelled."
+
+
+def _purging() -> Mock:
+    return Mock(count_projects=lambda cmd: Counted(3), purge=lambda cmd: Purged(3))
+
+
+@pytest.mark.parametrize("args, typed, shown", [
+    pytest.param(["purge", "--yes"], None, _json({"projects_removed": 3}), id="with --yes the purge is one JSON line and no question"),
+    pytest.param(["purge", "--yes", "--pretty"], None, "{'projects_removed': 3}\n", id="with --yes pretty is the Python text"),
+    pytest.param(["purge"], "y\n", QUESTION + "y\n" + _json({"projects_removed": 3}), id="a yes at the question purges"),
+])
+def test_purge(client, args, typed, shown):
+    assert client(projects=_purging())(args, input=typed).output == shown
+
+
+@pytest.mark.parametrize("args, typed, shown", [
+    pytest.param(["purge"], "n\n", QUESTION + "n\n" + _error("Aborted", CANCELLED), id="a no at the question is the abort envelope"),
+    pytest.param(["purge"], "\n", QUESTION + "\n" + _error("Aborted", CANCELLED), id="an empty answer is a no"),
+    pytest.param(["purge", "--pretty"], "n\n", QUESTION + "n\n" + f"Error (Aborted): {CANCELLED}\n", id="a no pretty is the error line"),
+])
+def test_purge_declined_does_not_purge(client, args, typed, shown):
+    answer = _purging()
+    answer.purge = Mock()
+    assert client(projects=answer)(args, input=typed).output == shown
+    answer.purge.assert_not_called()
+
+
+def test_purge_help_explains_yes(client):
+    shown = " ".join(_plain(client()(["purge", "--help"]).output).replace("│", " ").split())
+    texts = ("Delete ALL unlit data for every project. Cannot be undone.", "Skip the confirmation prompt.")
+    assert ("--yes" in shown, [text in shown for text in texts]) == (True, [True, True])

@@ -1,5 +1,7 @@
-from unlit.modules.projects.contract.commands import ForgetProject, InitProject, ListProjects, RelinkProject
+from unlit.modules.projects.contract.commands import CountProjects, ForgetProject, InitProject, ListProjects, PurgeData, RelinkProject
 from unlit.modules.projects.contract.results import (
+    Counted,
+    CountProjectsResult,
     ForgetProjectResult,
     Forgotten,
     InitProjectResult,
@@ -8,6 +10,8 @@ from unlit.modules.projects.contract.results import (
     NotFound,
     NothingAbove,
     NotRegisteredAt,
+    Purged,
+    PurgeDataResult,
     Registered,
     Relinked,
     RelinkProjectResult,
@@ -20,6 +24,8 @@ __all__ = [
     "ListProjects",
     "RelinkProject",
     "ForgetProject",
+    "CountProjects",
+    "PurgeData",
     "Registered",
     "InitProjectResult",
     "Listed",
@@ -32,5 +38,9 @@ __all__ = [
     "NotRegisteredAt",
     "NothingAbove",
     "ForgetProjectResult",
+    "Counted",
+    "CountProjectsResult",
+    "Purged",
+    "PurgeDataResult",
     "Project",
 ]

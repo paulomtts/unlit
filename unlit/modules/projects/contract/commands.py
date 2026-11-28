@@ -25,3 +25,13 @@ class ForgetProject:
     cwd: Path
     path: Path | None
     project_id: str | None
+
+
+@dataclass(frozen=True)
+class CountProjects:
+    pass
+
+
+@dataclass(frozen=True)
+class PurgeData:
+    pass

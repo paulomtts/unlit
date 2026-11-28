@@ -16,6 +16,6 @@ def settings(tmp_path: Path) -> Settings:
 def client(settings: Settings):
     app = build_app(settings)
 
-    def run(args: list[str]):
-        return CliRunner().invoke(app.cli, args, obj=app)
+    def run(args: list[str], input: str | None = None):
+        return CliRunner().invoke(app.cli, args, obj=app, input=input)
     return run

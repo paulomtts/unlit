@@ -4,6 +4,7 @@ from unittest.mock import Mock
 from uuid import UUID
 
 from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_data_folder import FakeDataFolder
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_project_repo import FakeProjectRepo
 from tests.modules.projects.builders import AN_ID, NOW
@@ -19,6 +20,8 @@ def controller(
     ids: tuple[UUID, ...] = (AN_ID,),
     documents: Mapping[str, Sequence[str]] | None = None,
     backups: DocumentBackups | None = None,
+    folder: FakeDataFolder | None = None,
 ) -> ProjectsController:
-    repo = FakeProjectRepo(projects, documents)
-    return ProjectsController(ProjectService(repo, FakeClock(now), FakeIdSource(*ids), backups or Mock(spec=DocumentBackups)))
+    service = ProjectService(FakeProjectRepo(projects, documents), FakeClock(now), FakeIdSource(*ids),
+                             backups or Mock(spec=DocumentBackups), folder or FakeDataFolder())
+    return ProjectsController(service)

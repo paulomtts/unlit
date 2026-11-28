@@ -6,6 +6,8 @@ import typer
 from unlit.cli.dependencies import projects_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.projects.contract import (
+    Counted,
+    CountProjects,
     ForgetProject,
     Forgotten,
     InitProject,
@@ -14,6 +16,8 @@ from unlit.modules.projects.contract import (
     NotFound,
     NothingAbove,
     NotRegisteredAt,
+    Purged,
+    PurgeData,
     Registered,
     Relinked,
     RelinkProject,
@@ -33,6 +37,7 @@ _ForgetPath = typer.Argument(
     None, help="Root path of the project to forget, matched exactly (defaults to the project the current directory belongs to)."
 )
 _ForgetId = typer.Option(None, "--project", help="Id of the project to forget (see `unlit projects`), e.g. one whose directory is gone.")
+_Yes = typer.Option(False, "--yes", help="Skip the confirmation prompt.")
 
 
 def init(ctx: typer.Context, name: str | None = _Name, relink: str | None = _Relink, pretty: bool = _Pretty) -> None:
@@ -78,8 +83,21 @@ def forget(ctx: typer.Context, path: Path | None = _ForgetPath, project_id: str 
             refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=pretty)
 
 
+def purge(ctx: typer.Context, yes: bool = _Yes, pretty: bool = _Pretty) -> None:
+    """Delete ALL unlit data for every project. Cannot be undone."""
+    controller = projects_controller(ctx)
+    match controller.count_projects(CountProjects()):
+        case Counted(count):
+            if not yes and not typer.confirm(f"Delete all unlit data for {count} project(s)? This cannot be undone."):
+                refuse("Aborted", "Purge cancelled.", pretty=pretty)
+    match controller.purge(PurgeData()):
+        case Purged(removed):
+            render({"projects_removed": removed}, pretty=pretty)
+
+
 def register(cli: typer.Typer) -> None:
-    """Add `init`, `projects` and `forget` to `cli` as top-level commands."""
+    """Add `init`, `projects`, `forget` and `purge` to `cli` as top-level commands."""
     cli.command()(init)
     cli.command()(projects)
     cli.command()(forget)
+    cli.command()(purge)
