@@ -1,11 +1,16 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import Card, Owner
+from unlit.modules.board.domain.published import Card, CardDetail, Owner
 
 
 @dataclass(frozen=True)
 class Added:
     card: Card
+
+
+@dataclass(frozen=True)
+class Shown:
+    detail: CardDetail
 
 
 @dataclass(frozen=True)
@@ -25,3 +30,4 @@ class Foreign:
 
 
 AddCardResult = Added | Outside | Missing | Foreign
+ShowCardResult = Shown | Outside | Missing

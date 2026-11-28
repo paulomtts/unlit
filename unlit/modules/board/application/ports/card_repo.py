@@ -17,3 +17,8 @@ class CardRepo(Protocol):
     def owner(self, entity_id: str) -> Owner | None:
         """The project owning the entity whose id is `entity_id`, of any kind; `None` for an unknown id. Reads only."""
         ...
+
+    def children(self, card_id: str) -> tuple[str, ...]:
+        """The ids of the cards whose parent is `card_id`, oldest `created_at` first; `()` when there are none. Reads
+        only."""
+        ...

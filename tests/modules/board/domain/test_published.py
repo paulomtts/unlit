@@ -1,6 +1,6 @@
 from dataclasses import fields
 
-from unlit.modules.board.domain.published import Card, Owner
+from unlit.modules.board.domain.published import Card, CardDetail, Owner
 
 
 def test_a_card_opens_its_detail_with_its_fields_in_this_order():
@@ -10,3 +10,7 @@ def test_a_card_opens_its_detail_with_its_fields_in_this_order():
 
 def test_an_owner_is_a_project_id_and_name():
     assert [field.name for field in fields(Owner)] == ["id", "name"]
+
+
+def test_a_card_detail_is_the_card_its_children_and_its_owner():
+    assert [field.name for field in fields(CardDetail)] == ["card", "children", "owner"]

@@ -4,11 +4,12 @@ import typer
 
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
-from unlit.modules.board.contract import AddCard, Added, Card, Foreign, Missing, Outside
+from unlit.modules.board.contract import AddCard, Added, Card, Foreign, Missing, Outside, ShowCard, Shown
 
 _Title = typer.Option(..., "--title", help="Card title.")
 _Description = typer.Option(None, "--description", help="Card description.")
 _Parent = typer.Option(None, "--parent", help="Parent card id.")
+_EntityId = typer.Argument(..., help="Id of the card, issue, or document to show.")
 
 
 def add(ctx: typer.Context, title: str = _Title, description: str | None = _Description, parent: str | None = _Parent) -> None:
@@ -26,6 +27,18 @@ def add(ctx: typer.Context, title: str = _Title, description: str | None = _Desc
                 f"no card with id {card_id} in this project; it belongs to project {owner.name} ({owner.id})",
                 pretty=False,
             )
+
+
+def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
+    """Show a card, issue, or document in full."""
+    match board_controller(ctx).show(ShowCard(Path.cwd().resolve(), entity_id)):
+        case Shown(detail):
+            owner = {"id": detail.owner.id, "name": detail.owner.name}
+            render({**_detail(detail.card, detail.children), "project": owner}, pretty=False)
+        case Outside(start):
+            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+        case Missing(card_id):
+            refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=False)
 
 
 def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
@@ -48,5 +61,6 @@ def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
 
 
 def register(cli: typer.Typer) -> None:
-    """Add `add` to `cli` as a top-level command."""
+    """Add `add` and `show` to `cli` as top-level commands."""
     cli.command()(add)
+    cli.command()(show)

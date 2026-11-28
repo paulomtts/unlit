@@ -110,3 +110,59 @@ def test_add_in_a_nested_project_refuses_a_parent_of_the_outer_one(client, tmp_p
 def test_add_without_a_title_is_a_usage_error(client, home):
     result = client(["add"])
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+def test_show_of_a_fresh_card_names_its_project(client, home):
+    card = _data(client(["add", "--title", "My card"]))
+    shown = _data(client(["show", card["id"]]))
+    assert (list(shown), shown["status"], shown["children"], shown["blocked_by"]) == ([*KEYS, "project"], "todo", [], [])
+    assert shown == {**card, "project": {"id": home["id"], "name": home["name"]}}
+
+
+def test_show_lists_a_parents_children_and_a_child_names_its_parent(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))
+    child = _data(client(["add", "--title", "Child", "--parent", parent["id"]]))
+    shown_parent = _data(client(["show", parent["id"]]))
+    shown_child = _data(client(["show", child["id"]]))
+    assert (shown_parent["children"], shown_child["parent_id"], shown_child["children"]) == ([child["id"]], parent["id"], [])
+
+
+def test_show_of_an_unknown_id_is_refused(client, home):
+    assert _error(client(["show", "nope"])) == {"type": "CardNotFoundError", "message": "no card, issue, or document with id nope"}
+
+
+def test_show_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    card = _data(client(["add", "--title", "My card"]))
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["show", card["id"]])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_show_answers_a_card_of_any_project_with_its_owner(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))
+    away = tmp_path / "away"
+    away.mkdir()
+    monkeypatch.chdir(away)
+    project = _data(client(["init"]))
+    far = _data(client(["add", "--title", "Far"]))
+    monkeypatch.chdir(tmp_path / "home")
+    owners = (_data(client(["show", far["id"]]))["project"], _data(client(["show", mine["id"]]))["project"])
+    assert owners == ({"id": project["id"], "name": "away"}, {"id": home["id"], "name": "home"})
+
+
+def test_show_from_a_subfolder_answers_the_card_added_there_with_its_project(client, tmp_path: Path, monkeypatch, home):
+    sub = tmp_path / "home" / "src" / "deep"
+    sub.mkdir(parents=True)
+    monkeypatch.chdir(sub)
+    card = _data(client(["add", "--title", "Deep"]))
+    assert _data(client(["show", card["id"]]))["project"] == {"id": home["id"], "name": "home"}
+
+
+def test_a_title_and_description_come_back_from_the_store_exactly_as_given(client, home):
+    title = 'say "hi" \\ café ✓'
+    card = _data(client(["add", "--title", title, "--description", "line one\nline two"]))
+    empty = _data(client(["add", "--title", "", "--description", ""]))
+    shown = (_data(client(["show", card["id"]])), _data(client(["show", empty["id"]])))
+    assert [(item["title"], item["description"]) for item in shown] == [(title, "line one\nline two"), ("", "")]

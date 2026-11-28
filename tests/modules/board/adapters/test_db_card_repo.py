@@ -111,3 +111,19 @@ def test_a_failed_add_leaves_no_lock_behind(repo: DbCardRepo):
         repo.add(HOME.id, CARD)
     repo.add(HOME.id, BARE)
     assert repo.get(BARE.id) == BARE
+
+
+def test_children_come_back_oldest_first_and_a_grandchild_is_not_a_child(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    middle = _card("f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2", CARD.id, "2026-11-28T20:10:17+00:00")
+    newest = _card("f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3", CARD.id, "2026-11-28T20:10:18+00:00")
+    oldest = _card("f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1", CARD.id, "2026-11-28T20:10:16+00:00")
+    for child in (middle, newest, oldest):
+        repo.add(HOME.id, child)
+    repo.add(HOME.id, _card("f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4", oldest.id, "2026-11-28T20:10:19+00:00"))
+    assert repo.children(CARD.id) == (oldest.id, middle.id, newest.id)
+
+
+def test_a_card_with_no_children_has_none(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    assert repo.children(CARD.id) == ()

@@ -8,3 +8,9 @@ class AddCard:
     title: str
     description: str | None
     parent_id: str | None
+
+
+@dataclass(frozen=True)
+class ShowCard:
+    cwd: Path
+    card_id: str

@@ -20,3 +20,7 @@ class FakeCardRepo:
     def owner(self, entity_id: str) -> Owner | None:
         stored = self._cards.get(entity_id)
         return None if stored is None else self._owners.get(stored[0])
+
+    def children(self, card_id: str) -> tuple[str, ...]:
+        stored = sorted((card for _, card in self._cards.values()), key=lambda card: card.created_at)
+        return tuple(card.id for card in stored if card.parent_id == card_id)

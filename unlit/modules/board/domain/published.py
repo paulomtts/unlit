@@ -20,3 +20,12 @@ class Owner:
 
     id: str
     name: str
+
+
+@dataclass(frozen=True)
+class CardDetail:
+    """What `show` answers: the card, the ids of its children oldest first, and the project that owns it."""
+
+    card: Card
+    children: tuple[str, ...]
+    owner: Owner

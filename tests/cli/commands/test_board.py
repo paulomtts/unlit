@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from unlit.modules.board.application.controller import BoardController
-from unlit.modules.board.contract import AddCard, Added, Card, Foreign, Missing, Outside, Owner
+from unlit.modules.board.contract import AddCard, Added, Card, CardDetail, Foreign, Missing, Outside, Owner, ShowCard, Shown
 
 C = Card(id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", title="My card", description=None, status="todo", parent_id=None,
          created_at="2026-11-28T20:10:15.123456+00:00", updated_at="2026-11-28T20:10:15.123456+00:00")
@@ -83,3 +83,35 @@ def test_add_help_explains_its_options(client):
     texts = ("Create a card.", "Card title.", "Card description.", "Parent card id.")
     assert ([flag in shown for flag in ("--title", "--description", "--parent")], [text in shown for text in texts]) == (
         [True, True, True], [True, True, True, True])
+
+
+def test_a_shown_card_is_its_detail_then_its_owner(client):
+    shown = client(board=_board(show=lambda cmd: Shown(CardDetail(C, ("k1", "k2"), AWAY))))(["show", C.id]).output
+    document = json.loads(shown)
+    data = {**DETAIL, "children": ["k1", "k2"], "project": {"id": AWAY.id, "name": "away"}}
+    assert (shown.count("\n"), list(document["data"]), document) == (1, [*KEYS, "project"], {"ok": True, "data": data})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(Missing("nope"), _error("CardNotFoundError", "no card, issue, or document with id nope"),
+                 id="an unknown id names cards, issues and documents"),
+])
+def test_show(client, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "nope"]).output == shown
+
+
+def _shown(cmd: ShowCard) -> Shown:
+    return Shown(CardDetail(Card(str(cmd.cwd), cmd.card_id, None, type(cmd).__name__, None, "t", "t"), (), AWAY))
+
+
+def test_show_sends_the_resolved_working_directory_and_the_id(client, tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(show=_shown))(["show", "X"]).output)["data"]
+    assert (data["id"], data["title"], data["status"]) == (str(tmp_path.resolve()), "X", "ShowCard")
+
+
+def test_show_help_explains_its_argument(client):
+    shown = _plain(client()(["show", "--help"]).output)
+    assert ("Show a card, issue, or document in full." in shown, "Id of the card, issue, or document to show." in shown) == (
+        True, True)

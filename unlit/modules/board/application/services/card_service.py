@@ -5,7 +5,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.domain.errors import CardInOtherProject, CardNotFound, NoCurrentProject
-from unlit.modules.board.domain.published import Card, Owner
+from unlit.modules.board.domain.published import Card, CardDetail, Owner
 
 
 class CardService:
@@ -31,6 +31,14 @@ class CardService:
         )
         self._repo.add(project.id, card)
         return card
+
+    def show(self, cwd: Path, card_id: str) -> CardDetail:
+        self._project(cwd)
+        card = self._repo.get(card_id)
+        owner = self._repo.owner(card_id)
+        if card is None or owner is None:
+            raise CardNotFound(card_id)
+        return CardDetail(card=card, children=self._repo.children(card_id), owner=owner)
 
     def _project(self, cwd: Path) -> Owner:
         project = self._current.at(cwd)

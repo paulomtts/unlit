@@ -6,7 +6,7 @@ import pytest
 
 from tests.modules.board.application.helpers import controller
 from tests.modules.board.builders import AN_ID, AWAY, F1_ID, HOME, NOW, P1_ID, UNKNOWN, a_card
-from unlit.modules.board.contract import AddCard, Added, Foreign, Missing, Outside
+from unlit.modules.board.contract import AddCard, Added, CardDetail, Foreign, Missing, Outside, ShowCard, Shown
 
 HERE = Path("/r/home")
 ELSEWHERE = Path("/elsewhere")
@@ -41,3 +41,25 @@ def test_add_card(given, when, then):
 def test_a_new_card_is_created_and_updated_at_the_same_moment():
     result = controller().add(AddCard(HERE, "My card", None, None))
     assert isinstance(result, Added) and result.card.created_at == result.card.updated_at == NOW.isoformat()
+
+
+def test_an_added_card_is_then_shown_in_its_project():
+    board = controller()
+    board.add(AddCard(HERE, "My card", None, None))
+    assert board.show(ShowCard(HERE, NEW.id)) == Shown(CardDetail(NEW, (), HOME))
+
+
+def test_a_new_child_is_listed_by_its_parent():
+    board = controller(cards=((HOME.id, P1),))
+    board.add(AddCard(HERE, "Child", None, P1_ID))
+    assert board.show(ShowCard(HERE, P1_ID)) == Shown(CardDetail(P1, (NEW.id,), HOME))
+
+
+@pytest.mark.parametrize("parent_id", [
+    pytest.param(UNKNOWN, id="an unknown parent"),
+    pytest.param(F1_ID, id="a parent of another project"),
+])
+def test_a_refused_card_is_not_stored(parent_id):
+    board = controller(cards=((AWAY.id, F1),))
+    board.add(AddCard(HERE, "Child", None, parent_id))
+    assert board.show(ShowCard(HERE, NEW.id)) == Missing(NEW.id)

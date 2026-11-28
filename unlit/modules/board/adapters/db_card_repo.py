@@ -36,6 +36,11 @@ class DbCardRepo:
             ).fetchone()
         return None if row is None else Owner(id=row["id"], name=row["name"])
 
+    def children(self, card_id: str) -> tuple[str, ...]:
+        with self._client.connect() as connection:
+            rows = connection.execute("SELECT id FROM cards WHERE parent_id = ? ORDER BY created_at", (card_id,)).fetchall()
+        return tuple(row["id"] for row in rows)
+
 
 def _card(row) -> Card:
     return Card(
