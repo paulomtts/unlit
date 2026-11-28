@@ -1,18 +1,23 @@
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.modules.projects.contract import (
+    ForgetProject,
+    ForgetProjectResult,
+    Forgotten,
     InitProject,
     InitProjectResult,
     Listed,
     ListProjects,
     ListProjectsResult,
     NotFound,
+    NothingAbove,
+    NotRegisteredAt,
     Registered,
     Relinked,
     RelinkProject,
     RelinkProjectResult,
     RootTaken,
 )
-from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
+from unlit.modules.projects.domain.errors import NoProjectAbove, ProjectNotFound, ProjectNotRegisteredAt, ProjectRootTaken
 
 
 class ProjectsController:
@@ -33,3 +38,14 @@ class ProjectsController:
         except ProjectRootTaken as error:
             return RootTaken(error.root_path, error.other)
         return Relinked(project)
+
+    def forget(self, cmd: ForgetProject) -> ForgetProjectResult:
+        try:
+            project = self._service.forget(cmd.cwd, cmd.path, cmd.project_id)
+        except ProjectNotFound as error:
+            return NotFound(error.ref)
+        except ProjectNotRegisteredAt as error:
+            return NotRegisteredAt(error.root_path)
+        except NoProjectAbove as error:
+            return NothingAbove(error.start)
+        return Forgotten(project)

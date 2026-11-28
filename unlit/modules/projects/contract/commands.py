@@ -18,3 +18,10 @@ class RelinkProject:
     root: Path
     ref: str
     name: str | None
+
+
+@dataclass(frozen=True)
+class ForgetProject:
+    cwd: Path
+    path: Path | None
+    project_id: str | None

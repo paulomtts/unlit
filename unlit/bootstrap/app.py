@@ -12,6 +12,7 @@ from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
 from unlit.modules.projects.adapters.db_project_repo import DbProjectRepo
+from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.platform.clock import SystemClock
@@ -30,9 +31,11 @@ class App:
 
 
 def build_app(settings: Settings) -> App:
-    profile = ProfileController(ProfileService(TomlProfileFile(LocalFiles())))
+    files = LocalFiles()
+    profile = ProfileController(ProfileService(TomlProfileFile(files)))
     store = SqliteClient(settings.data_dir / "unlit.db", MIGRATIONS)
-    projects = ProjectsController(ProjectService(DbProjectRepo(store), SystemClock(), RandomIds()))
+    backups = LocalDocumentBackups(files, settings.data_dir / "docs")
+    projects = ProjectsController(ProjectService(DbProjectRepo(store), SystemClock(), RandomIds(), backups))
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")

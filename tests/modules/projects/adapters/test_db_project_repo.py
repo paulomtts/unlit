@@ -8,7 +8,15 @@ from unlit.modules.projects.adapters.db_project_repo import DbProjectRepo
 from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
 from unlit.modules.projects.domain.published import Project
 from unlit.platform.sql.client import Migration, SqliteClient
+from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
+from unlit.platform.sql.tables.cards import CARDS
+from unlit.platform.sql.tables.comments import COMMENTS
+from unlit.platform.sql.tables.documents import DOCUMENTS
+from unlit.platform.sql.tables.entities import ENTITIES
+from unlit.platform.sql.tables.issues import ISSUES
 from unlit.platform.sql.tables.projects import PROJECTS
+from unlit.platform.sql.tables.refs import REFS
+from unlit.platform.sql.tables.tags import TAGS
 
 FIRST = Project(id="9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", name="myrepo", root_path="/r/myrepo",
                 created_at="2026-01-02T03:04:05.000006+00:00")
@@ -182,3 +190,163 @@ def test_a_relink_by_id_wins_over_an_old_root_held_by_another_project(tmp_path: 
     repo.register(FIRST)
     repo.register(SECOND)
     assert repo.relink(FIRST.id, SECOND.root_path, "/r/moved", None).id == FIRST.id
+
+
+THIRD = Project(id="11111111-2222-4333-8444-555555555555", name="third", root_path="/r/third", created_at="2026-12-01T00:00:00+00:00")
+BOARD = Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES, *DOCUMENTS, *COMMENTS, *TAGS, *BLOCKED_BY, *REFS))
+OWNED = ("entities", "cards", "issues", "documents", "comments", "tags")
+
+
+def _board(path: Path) -> DbProjectRepo:
+    return DbProjectRepo(SqliteClient(path, (BOARD,)))
+
+
+def _seed(path: Path, *statements: tuple[str, tuple]) -> None:
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        for sql, parameters in statements:
+            connection.execute(sql, parameters)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _entity(id: str, kind: str, project_id: str) -> tuple[str, tuple]:
+    return "INSERT INTO entities (id, kind, project_id) VALUES (?, ?, ?)", (id, kind, project_id)
+
+
+def _card(id: str, project_id: str) -> tuple[tuple[str, tuple], ...]:
+    return (_entity(id, "card", project_id),
+            ("INSERT INTO cards (id, title, status, created_at, updated_at) VALUES (?, 't', 'todo', 'now', 'now')", (id,)))
+
+
+def _owned(project_id: str, n: str) -> tuple[tuple[str, tuple], ...]:
+    return (
+        *_card(f"c{n}", project_id),
+        _entity(f"i{n}", "issue", project_id),
+        ("INSERT INTO issues (id, title, status, created_at, updated_at) VALUES (?, 'i', 'open', 'now', 'now')", (f"i{n}",)),
+        _entity(f"d{n}", "document", project_id),
+        ("INSERT INTO documents (id, project_id, title, source_path, stem, content_hash, created_at, updated_at) "
+         "VALUES (?, ?, 'T', ?, ?, 'h', 'now', 'now')", (f"d{n}", project_id, f"docs/d{n}.md", f"d{n}")),
+        ("INSERT INTO comments (id, entity_id, author, body, created_at) VALUES (?, ?, 'me', 'hi', 'now')", (f"k{n}", f"c{n}")),
+        ("INSERT INTO tags (entity_id, tag) VALUES (?, 'design')", (f"d{n}",)),
+    )
+
+
+def _ids(path: Path, table: str) -> list[str]:
+    column = "entity_id" if table == "tags" else "id"
+    return [row[0] for row in _plain(path, f"SELECT {column} FROM {table} ORDER BY 1")]
+
+
+def test_by_id_answers_the_stored_project(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    repo.register(SECOND)
+    assert repo.by_id(SECOND.id) == SECOND
+
+
+@pytest.mark.parametrize("project_id", [
+    pytest.param("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", id="an unknown id"),
+    pytest.param("/r/myrepo", id="a root path given as an id"),
+])
+def test_by_id_answers_none_for_an_id_no_project_has(tmp_path: Path, project_id):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    assert repo.by_id(project_id) is None
+
+
+def test_deepest_answers_the_project_at_an_exact_root(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    repo.register(SECOND)
+    assert repo.deepest(("/r/other/sub", "/r/other", "/r", "/")) == SECOND
+
+
+@pytest.mark.parametrize("order", [pytest.param((0, 1), id="outer first"), pytest.param((1, 0), id="inner first")])
+def test_deepest_answers_the_longest_matching_root_whatever_the_registration_order(tmp_path: Path, order):
+    outer = Project(id=FIRST.id, name="outer", root_path="/r/outer", created_at=FIRST.created_at)
+    inner = Project(id=SECOND.id, name="inner", root_path="/r/outer/inner", created_at=SECOND.created_at)
+    repo = _repo(tmp_path / "unlit.db")
+    for index in order:
+        repo.register((outer, inner)[index])
+    assert repo.deepest(("/r/outer/inner/x", "/r/outer/inner", "/r/outer", "/r", "/")) == inner
+
+
+@pytest.mark.parametrize("roots", [
+    pytest.param((), id="no candidate"),
+    pytest.param(("/r/myrepo2", "/r", "/"), id="a root that is a string prefix of a candidate (brd test_master.py:388)"),
+    pytest.param(("/r/axb/x", "/r/axb", "/r", "/"), id="an underscore in a root is not a wildcard (brd test_master.py:422)"),
+    pytest.param(("/r/a_yzb", "/r", "/"), id="a percent in a root is not a wildcard (brd test_master.py:422)"),
+])
+def test_deepest_answers_none_without_an_exact_match(tmp_path: Path, roots):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    repo.register(Project(id=SECOND.id, name="odd", root_path="/r/a_%b", created_at=SECOND.created_at))
+    assert repo.deepest(roots) is None
+
+
+def test_deepest_finds_a_root_holding_a_percent_and_an_underscore(tmp_path: Path):
+    odd = Project(id=SECOND.id, name="odd", root_path="/r/a_%b", created_at=SECOND.created_at)
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(odd)
+    assert repo.deepest(("/r/a_%b/x", "/r/a_%b", "/r", "/")) == odd
+
+
+def test_deepest_reaches_a_project_at_the_filesystem_root(tmp_path: Path):
+    top = Project(id=FIRST.id, name="", root_path="/", created_at=FIRST.created_at)
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(top)
+    assert repo.deepest(("/r/x", "/r", "/")) == top
+
+
+def test_reading_writes_nothing_and_leaves_no_transaction_open(tmp_path: Path):
+    path = tmp_path / "unlit.db"
+    repo = _repo(path)
+    repo.register(FIRST)
+    before = _plain(path, "SELECT * FROM projects")
+    found = (repo.by_id(FIRST.id), repo.by_id("nope"), repo.deepest((FIRST.root_path,)), repo.deepest(("/nope",)))
+    assert (found, _plain(path, "SELECT * FROM projects")) == ((FIRST, None, FIRST, None), before)
+    assert repo.register(THIRD) == THIRD
+
+
+def test_forget_deletes_the_project_and_what_it_owns_and_answers_its_documents(tmp_path: Path):
+    path = tmp_path / "unlit.db"
+    repo = _board(path)
+    repo.register(FIRST)
+    repo.register(SECOND)
+    _seed(path, *_owned(FIRST.id, "1"), *_owned(SECOND.id, "2"))
+    assert repo.forget(FIRST.id) == ("d1",)
+    assert (repo.all(), [_ids(path, table) for table in OWNED]) == (
+        [SECOND], [["c2", "d2", "i2"], ["c2"], ["i2"], ["d2"], ["k2"], ["d2"]])
+
+
+def test_forget_keeps_edges_from_other_projects_and_cascades_its_own(tmp_path: Path):
+    path = tmp_path / "unlit.db"
+    repo = _board(path)
+    repo.register(FIRST)
+    repo.register(SECOND)
+    edges = [("b1", "a1"), ("b1", "b2"), ("a1", "b2")]
+    _seed(path, *_card("a1", FIRST.id), *_card("b1", SECOND.id), *_card("b2", SECOND.id),
+          *(("INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", edge) for edge in edges),
+          *(("INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')", edge) for edge in edges))
+    repo.forget(FIRST.id)
+    assert (set(_plain(path, "SELECT card_id, blocks_on_id FROM blocked_by")), set(_plain(path, "SELECT src_id, dst_id FROM refs"))) == (
+        {("b1", "a1"), ("b1", "b2")}, {("b1", "a1"), ("b1", "b2")})
+
+
+def test_forget_of_an_unknown_id_answers_nothing_changes_nothing_and_holds_no_lock(tmp_path: Path):
+    path = tmp_path / "unlit.db"
+    repo = _board(path)
+    repo.register(FIRST)
+    _seed(path, *_owned(FIRST.id, "1"))
+    assert (repo.forget("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"), repo.all(), _ids(path, "entities")) == ((), [FIRST], ["c1", "d1", "i1"])
+    assert repo.register(THIRD) == THIRD
+
+
+def test_forget_of_a_project_without_documents_answers_none(tmp_path: Path):
+    path = tmp_path / "unlit.db"
+    repo = _board(path)
+    repo.register(FIRST)
+    _seed(path, *_card("c1", FIRST.id))
+    assert (repo.forget(FIRST.id), repo.all(), _ids(path, "entities")) == ((), [], [])

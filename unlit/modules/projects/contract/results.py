@@ -36,3 +36,21 @@ class RootTaken:
 
 
 RelinkProjectResult = Relinked | NotFound | RootTaken
+
+
+@dataclass(frozen=True)
+class Forgotten:
+    project: Project
+
+
+@dataclass(frozen=True)
+class NotRegisteredAt:
+    root_path: str
+
+
+@dataclass(frozen=True)
+class NothingAbove:
+    start: str
+
+
+ForgetProjectResult = Forgotten | NotFound | NotRegisteredAt | NothingAbove

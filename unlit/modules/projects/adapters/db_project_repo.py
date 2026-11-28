@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import Sequence
 
 from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
 from unlit.modules.projects.domain.published import Project
@@ -38,6 +39,36 @@ class DbProjectRepo:
                 raise
             row = connection.execute(f"SELECT {_COLUMNS} FROM projects WHERE id = ?", (target,)).fetchone()
         return _project(row)
+
+    def by_id(self, project_id: str) -> Project | None:
+        with self._client.connect() as connection:
+            row = connection.execute(f"SELECT {_COLUMNS} FROM projects WHERE id = ?", (project_id,)).fetchone()
+        return None if row is None else _project(row)
+
+    def deepest(self, root_paths: Sequence[str]) -> Project | None:
+        if not root_paths:
+            return None
+        marks = ", ".join("?" for _ in root_paths)
+        with self._client.connect() as connection:
+            row = connection.execute(
+                f"SELECT {_COLUMNS} FROM projects WHERE root_path IN ({marks}) ORDER BY length(root_path) DESC LIMIT 1",
+                tuple(root_paths),
+            ).fetchone()
+        return None if row is None else _project(row)
+
+    def forget(self, project_id: str) -> tuple[str, ...]:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                rows = connection.execute(
+                    "SELECT id FROM entities WHERE project_id = ? AND kind = 'document'", (project_id,)
+                ).fetchall()
+                connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+        return tuple(row["id"] for row in rows)
 
 
 def _moved(connection: sqlite3.Connection, ref: str, old_root: str | None, root_path: str, name: str | None) -> str:

@@ -20,3 +20,7 @@ class LocalFiles:
             path.unlink(missing_ok=True)
             raise
         return True
+
+    def delete(self, path: Path) -> None:
+        """Remove the file at `path`; a file already missing is not an error."""
+        path.unlink(missing_ok=True)
