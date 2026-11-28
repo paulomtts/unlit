@@ -479,3 +479,154 @@ def test_after_a_relink_the_old_folder_registers_as_a_new_project(client, tmp_pa
     monkeypatch.chdir(tmp_path / "old")
     fresh = _data(client(["init"]))
     assert (fresh["id"] != moved["id"], fresh["root_path"], _data(client(["projects"]))) == (True, str(tmp_path / "old"), [relinked, fresh])
+
+
+def test_forget_at_the_root_forgets_the_project_and_its_row(client, settings, repo: Path):
+    project = _data(client(["init"]))
+    assert (_data(client(["forget"])), _data(client(["projects"])), _query(settings, "SELECT * FROM projects")) == (project, [], [])
+
+
+def test_forget_by_root_from_another_folder_forgets_it(client, tmp_path: Path, repo: Path, monkeypatch):
+    project = _data(client(["init"]))
+    monkeypatch.chdir(tmp_path)
+    assert (_data(client(["forget", str(repo)])), _data(client(["projects"]))) == (project, [])
+
+
+def test_forget_with_nothing_registered_is_not_found_above_the_working_directory(client, repo: Path):
+    error = _error(client(["forget"]))
+    assert error == {"type": "ProjectNotFoundError",
+                     "message": f"no registered project at or above {repo.resolve()}; run `unlit init` there"}
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+def test_forget_pretty_is_text_holding_the_name(client, repo: Path, flag):
+    _data(client(["init"]))
+    result = client(["forget", flag])
+    assert (result.exit_code, result.stdout.startswith("{'id': '"), "myrepo" in result.stdout) == (0, True, True)
+
+
+def test_forget_by_id_after_the_folder_is_gone_forgets_it(client, tmp_path: Path, repo: Path, monkeypatch):
+    project = _data(client(["init"]))
+    monkeypatch.chdir(tmp_path)
+    repo.rmdir()
+    assert (_data(client(["forget", "--project", project["id"]])), _data(client(["projects"]))) == (project, [])
+
+
+def test_forget_by_an_unknown_id_is_not_found_and_changes_nothing(client, repo: Path):
+    project = _data(client(["init"]))
+    unknown = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    error = _error(client(["forget", "--project", unknown]))
+    assert (error, _data(client(["projects"]))) == (
+        {"type": "ProjectNotFoundError", "message": f"no project with id {unknown}; see `unlit projects`"}, [project])
+
+
+def test_forget_from_a_subfolder_forgets_the_enclosing_project(client, repo: Path, monkeypatch):
+    project = _data(client(["init"]))
+    (repo / "sub" / "deeper").mkdir(parents=True)
+    monkeypatch.chdir(repo / "sub" / "deeper")
+    assert (_data(client(["forget"])), _data(client(["projects"]))) == (project, [])
+
+
+def test_forget_through_a_symlinked_working_directory_finds_the_real_root(client, tmp_path: Path, repo: Path, monkeypatch):
+    project = _data(client(["init"]))
+    link = tmp_path / "link"
+    link.symlink_to(repo, target_is_directory=True)
+    monkeypatch.chdir(link)
+    assert _data(client(["forget"])) == project
+
+
+def test_forget_with_a_path_and_an_id_is_a_usage_error_and_changes_nothing(client, repo: Path):
+    project = _data(client(["init"]))
+    error = _error(client(["forget", str(repo), "--project", project["id"]]))
+    assert (error, _data(client(["projects"]))) == (
+        {"type": "UsageError", "message": "give either a path or --project, not both"}, [project])
+
+
+def test_forget_with_a_path_and_an_id_creates_no_store(client, settings, repo: Path):
+    assert (_error(client(["forget", str(repo), "--project", "X"]))["type"], _store(settings).exists()) == ("UsageError", False)
+
+
+def test_forget_dot_is_not_the_working_directory(client, repo: Path):
+    _data(client(["init"]))
+    assert _error(client(["forget", "."])) == {"type": "ProjectNotFoundError", "message": "no registered project at ."}
+
+
+def test_forget_help_mentions_the_project_option(client):
+    result = client(["forget", "--help"])
+    assert (result.exit_code, "--project" in re.sub(r"\x1b\[[0-9;]*m", "", result.output)) == (0, True)
+
+
+def _owned_by(connection: sqlite3.Connection, project_id: str, x: str) -> None:
+    connection.execute(_entity(f"{x}c", "card", project_id))
+    connection.execute(_card(f"{x}c"))
+    connection.execute(_entity(f"{x}child", "card", project_id))
+    connection.execute(_card(f"{x}child", parent=f"{x}c"))
+    connection.execute(_entity(f"{x}i", "issue", project_id))
+    connection.execute(_issue(f"{x}i"))
+    connection.execute(f"INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('{x}child', '{x}i')")
+    connection.execute(f"INSERT INTO comments (id, entity_id, author, body, created_at) VALUES ('{x}k', '{x}c', 'me', 'hi', 'now')")
+    connection.execute(f"INSERT INTO tags (entity_id, tag) VALUES ('{x}c', 'design')")
+    connection.execute(_entity(f"{x}d", "document", project_id))
+    connection.execute(_document(f"{x}d", f"{x}notes", project_id))
+    connection.execute(f"INSERT INTO refs (src_id, dst_id, origin) VALUES ('{x}c', '{x}d', 'explicit')")
+
+
+def test_forget_deletes_only_the_forgotten_projects_rows_and_backups(client, settings, tmp_path: Path, monkeypatch):
+    ids = {}
+    for name in ("keep", "gone"):
+        (tmp_path / name).mkdir()
+        monkeypatch.chdir(tmp_path / name)
+        ids[name] = _data(client(["init"]))["id"]
+    connection = sqlite3.connect(_store(settings))
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        _owned_by(connection, ids["keep"], "k")
+        _owned_by(connection, ids["gone"], "g")
+        connection.execute("INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('kc', 'gi')")
+        connection.commit()
+    finally:
+        connection.close()
+    docs = settings.data_dir / "docs"
+    docs.mkdir()
+    (docs / "kd.md").write_text("kept", encoding="utf-8")
+    (docs / "gd.md").write_text("gone", encoding="utf-8")
+    _data(client(["forget"]))
+    assert (sorted(path.name for path in docs.iterdir()), (docs / "kd.md").read_text(encoding="utf-8")) == (["kd.md"], "kept")
+    assert _query(settings, "SELECT root_path FROM projects") == [(str(tmp_path / "keep"),)]
+    assert [_query(settings, sql) for sql in (
+        "SELECT id FROM entities WHERE id LIKE 'g%'", "SELECT id FROM comments WHERE id LIKE 'g%'",
+        "SELECT entity_id FROM tags WHERE entity_id LIKE 'g%'", "SELECT card_id FROM blocked_by WHERE card_id LIKE 'g%'",
+        "SELECT src_id FROM refs WHERE src_id LIKE 'g%'",
+    )] == [[], [], [], [], []]
+    assert sorted(_query(settings, "SELECT card_id, blocks_on_id FROM blocked_by")) == [("kc", "gi"), ("kchild", "ki")]
+
+
+def test_forgetting_a_nested_project_hands_its_folder_back_to_the_outer_one(client, tmp_path: Path, monkeypatch):
+    outer, inner = tmp_path / "outer", tmp_path / "outer" / "inner"
+    (inner / "x").mkdir(parents=True)
+    monkeypatch.chdir(outer)
+    first = _data(client(["init"]))
+    monkeypatch.chdir(inner)
+    second = _data(client(["init"]))
+    monkeypatch.chdir(inner / "x")
+    assert (_data(client(["forget", str(inner)])), _data(client(["forget"])), _data(client(["projects"]))) == (second, first, [])
+
+
+def test_forget_twice_is_not_found_the_second_time(client, repo: Path):
+    _data(client(["init"]))
+    _data(client(["forget"]))
+    assert _error(client(["forget"]))["type"] == "ProjectNotFoundError"
+
+
+def test_forget_of_a_project_whose_backups_are_missing_succeeds(client, settings, repo: Path):
+    project = _data(client(["init"]))
+    connection = sqlite3.connect(_store(settings))
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute(_entity("d1", "document", project["id"]))
+        connection.execute(_document("d1", "notes", project["id"]))
+        connection.commit()
+    finally:
+        connection.close()
+    assert (_data(client(["forget"])), (settings.data_dir / "docs").exists(), _query(settings, "SELECT id FROM entities")) == (
+        project, False, [])

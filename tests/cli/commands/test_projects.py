@@ -6,7 +6,20 @@ from unittest.mock import Mock
 
 import pytest
 
-from unlit.modules.projects.contract import InitProject, Listed, NotFound, Project, Registered, Relinked, RelinkProject, RootTaken
+from unlit.modules.projects.contract import (
+    ForgetProject,
+    Forgotten,
+    InitProject,
+    Listed,
+    NotFound,
+    NothingAbove,
+    NotRegisteredAt,
+    Project,
+    Registered,
+    Relinked,
+    RelinkProject,
+    RootTaken,
+)
 
 P1 = Project(id="9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", name="myrepo", root_path="/r/myrepo",
              created_at="2026-01-02T03:04:05.000006+00:00")
@@ -118,3 +131,69 @@ def test_init_help_explains_relink(client):
     text = ("Point an existing project (by id or old root path) at the current directory instead of registering a new one, "
             "e.g. after moving the repo.")
     assert ("--relink" in shown, "OLD-ROOT-OR-ID" in shown, text in shown) == (True, True, True)
+
+
+GONE = "no project with id abc; see `unlit projects`"
+NOT_AT = "no registered project at /r/x"
+NOT_ABOVE = "no registered project at or above /r/x; run `unlit init` there"
+BOTH = "give either a path or --project, not both"
+ESCAPED = '{"ok": false, "error": {"type": "ProjectNotFoundError", "message": "no registered project at /r/caf\\u00e9"}}\n'
+
+
+@pytest.mark.parametrize("result, args, shown", [
+    pytest.param(Forgotten(P1), ["forget"], _json(asdict(P1)), id="a forgotten project is the one JSON line of init"),
+    pytest.param(Forgotten(P1), ["forget", "--pretty"], f"{asdict(P1)}\n", id="a forgotten project pretty is the Python text"),
+    pytest.param(Forgotten(P1), ["forget", "--human"], f"{asdict(P1)}\n", id="a forgotten project human is pretty"),
+    pytest.param(NotFound("abc"), ["forget"], _error("ProjectNotFoundError", GONE), id="an unknown id is the error envelope"),
+    pytest.param(NotFound("abc"), ["forget", "--pretty"], f"Error (ProjectNotFoundError): {GONE}\n",
+                 id="an unknown id pretty is the error line"),
+    pytest.param(NotRegisteredAt("/r/x"), ["forget"], _error("ProjectNotFoundError", NOT_AT),
+                 id="an unregistered path is the error envelope"),
+    pytest.param(NotRegisteredAt("/r/x"), ["forget", "--pretty"], f"Error (ProjectNotFoundError): {NOT_AT}\n",
+                 id="an unregistered path pretty is the error line"),
+    pytest.param(NothingAbove("/r/x"), ["forget"], _error("ProjectNotFoundError", NOT_ABOVE),
+                 id="no project above the working directory is the error envelope"),
+    pytest.param(NothingAbove("/r/x"), ["forget", "--pretty"], f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="no project above the working directory pretty is the error line"),
+    pytest.param(NotRegisteredAt("/r/café"), ["forget"], ESCAPED,
+                 id="a non-ASCII path in the refusal is escaped in JSON"),
+])
+def test_forget(client, result, args, shown):
+    assert client(projects=Mock(forget=lambda cmd: result))(args).output == shown
+
+
+@pytest.mark.parametrize("args, shown", [
+    pytest.param(["forget", "/r/a", "--project", "X"], _error("UsageError", BOTH), id="a path and an id is the usage error envelope"),
+    pytest.param(["forget", "/r/a", "--project", "X", "--pretty"], f"Error (UsageError): {BOTH}\n",
+                 id="a path and an id pretty is the usage error line"),
+])
+def test_forget_refuses_a_path_and_an_id_without_asking_the_controller(client, args, shown):
+    answer = Mock()
+    assert client(projects=answer)(args).output == shown
+    answer.forget.assert_not_called()
+
+
+def _forgotten(cmd: ForgetProject) -> Forgotten:
+    return Forgotten(Project(repr(cmd.path), repr(cmd.project_id), str(cmd.cwd), type(cmd).__name__))
+
+
+@pytest.mark.parametrize("args, path, project_id", [
+    pytest.param(["forget"], None, None, id="no argument sends neither a path nor an id"),
+    pytest.param(["forget", "/r/a"], Path("/r/a"), None, id="a path is sent as a path"),
+    pytest.param(["forget", "--project", "X"], None, "X", id="an id is sent as an id"),
+    pytest.param(["forget", "--project", ""], None, "", id="an empty id is sent as given"),
+])
+def test_forget_sends_the_resolved_working_directory_and_what_was_given(client, tmp_path: Path, monkeypatch, args, path, project_id):
+    monkeypatch.chdir(tmp_path)
+    shown = client(projects=Mock(forget=_forgotten))(args).output
+    assert shown == _json({"id": repr(path), "name": repr(project_id), "root_path": str(tmp_path.resolve()), "created_at": "ForgetProject"})
+
+
+def test_forget_help_explains_the_path_and_the_id(client):
+    shown = " ".join(_plain(client()(["forget", "--help"]).output).replace("│", " ").split())
+    texts = (
+        "Un-register a project and delete its stored data. Forgets the current project unless a path or --project is given.",
+        "Root path of the project to forget, matched exactly (defaults to the project the current directory belongs to).",
+        "Id of the project to forget (see `unlit projects`), e.g. one whose directory is gone.",
+    )
+    assert ("--project" in shown, [text in shown for text in texts]) == (True, [True, True, True])

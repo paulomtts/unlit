@@ -5,7 +5,20 @@ import typer
 
 from unlit.cli.dependencies import projects_controller
 from unlit.cli.terminal import refuse, render
-from unlit.modules.projects.contract import InitProject, Listed, ListProjects, NotFound, Registered, Relinked, RelinkProject, RootTaken
+from unlit.modules.projects.contract import (
+    ForgetProject,
+    Forgotten,
+    InitProject,
+    Listed,
+    ListProjects,
+    NotFound,
+    NothingAbove,
+    NotRegisteredAt,
+    Registered,
+    Relinked,
+    RelinkProject,
+    RootTaken,
+)
 
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 _Name = typer.Option(None, "--name", help="Override the default project name.")
@@ -16,6 +29,10 @@ _Relink = typer.Option(
     help="Point an existing project (by id or old root path) at the current directory instead of registering a new one, "
     "e.g. after moving the repo.",
 )
+_ForgetPath = typer.Argument(
+    None, help="Root path of the project to forget, matched exactly (defaults to the project the current directory belongs to)."
+)
+_ForgetId = typer.Option(None, "--project", help="Id of the project to forget (see `unlit projects`), e.g. one whose directory is gone.")
 
 
 def init(ctx: typer.Context, name: str | None = _Name, relink: str | None = _Relink, pretty: bool = _Pretty) -> None:
@@ -45,7 +62,24 @@ def projects(ctx: typer.Context, pretty: bool = _Pretty) -> None:
             render([asdict(project) for project in found], pretty=pretty)
 
 
+def forget(ctx: typer.Context, path: Path | None = _ForgetPath, project_id: str | None = _ForgetId, pretty: bool = _Pretty) -> None:
+    """Un-register a project and delete its stored data. Forgets the current project unless a path or --project
+    is given."""
+    if path is not None and project_id is not None:
+        refuse("UsageError", "give either a path or --project, not both", pretty=pretty)
+    match projects_controller(ctx).forget(ForgetProject(Path.cwd().resolve(), path, project_id)):
+        case Forgotten(project):
+            render(asdict(project), pretty=pretty)
+        case NotFound(missing):
+            refuse("ProjectNotFoundError", f"no project with id {missing}; see `unlit projects`", pretty=pretty)
+        case NotRegisteredAt(root):
+            refuse("ProjectNotFoundError", f"no registered project at {root}", pretty=pretty)
+        case NothingAbove(start):
+            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=pretty)
+
+
 def register(cli: typer.Typer) -> None:
-    """Add `init` and `projects` to `cli` as top-level commands."""
+    """Add `init`, `projects` and `forget` to `cli` as top-level commands."""
     cli.command()(init)
     cli.command()(projects)
+    cli.command()(forget)
