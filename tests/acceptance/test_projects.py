@@ -134,3 +134,245 @@ def test_a_working_directory_that_is_gone_fails_with_the_error(client, repo: Pat
     repo.rmdir()
     result = client(["init"])
     assert (result.exit_code != 0, isinstance(result.exception, FileNotFoundError), result.stdout) == (True, True, "")
+
+
+SCHEMA = """
+CREATE TABLE projects (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    root_path TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE entities (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('card', 'issue', 'document')),
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE TABLE cards (
+    id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT,
+    status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done', 'merged', 'canceled', 'archived')),
+    parent_id TEXT REFERENCES cards(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE issues (
+    id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT,
+    status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+    close_reason TEXT CHECK (close_reason IN ('resolved', 'wontfix', 'duplicate')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE documents (
+    id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    stem TEXT NOT NULL COLLATE NOCASE,
+    content_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (project_id, source_path),
+    UNIQUE (project_id, stem COLLATE NOCASE)
+);
+CREATE TABLE comments (
+    id TEXT PRIMARY KEY,
+    entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE tags (
+    entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (entity_id, tag)
+);
+CREATE TABLE blocked_by (
+    card_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    blocks_on_id TEXT NOT NULL,
+    PRIMARY KEY (card_id, blocks_on_id)
+);
+CREATE TABLE refs (
+    src_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    dst_id TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK (origin IN ('explicit', 'link')),
+    PRIMARY KEY (src_id, dst_id, origin)
+);
+CREATE INDEX entities_project ON entities(project_id, kind);
+CREATE INDEX blocked_by_target ON blocked_by(blocks_on_id);
+CREATE INDEX refs_target ON refs(dst_id);
+CREATE INDEX cards_parent ON cards(parent_id, created_at);
+CREATE TRIGGER documents_project_insert BEFORE INSERT ON documents
+    WHEN NEW.project_id IS NOT (SELECT project_id FROM entities WHERE id = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'a document must be in the same project as its entity'); END;
+CREATE TRIGGER documents_project_update BEFORE UPDATE OF id, project_id ON documents
+    WHEN NEW.project_id IS NOT (SELECT project_id FROM entities WHERE id = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'a document must be in the same project as its entity'); END;
+CREATE TRIGGER cards_parent_project_insert BEFORE INSERT ON cards
+    WHEN NEW.parent_id IS NOT NULL
+     AND (SELECT project_id FROM entities WHERE id = NEW.parent_id) IS NOT NULL
+     AND (SELECT project_id FROM entities WHERE id = NEW.parent_id) IS NOT (SELECT project_id FROM entities WHERE id = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'a card''s parent must be in the same project as the card'); END;
+CREATE TRIGGER cards_parent_project_update BEFORE UPDATE OF parent_id ON cards
+    WHEN NEW.parent_id IS NOT NULL
+     AND (SELECT project_id FROM entities WHERE id = NEW.parent_id) IS NOT NULL
+     AND (SELECT project_id FROM entities WHERE id = NEW.parent_id) IS NOT (SELECT project_id FROM entities WHERE id = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'a card''s parent must be in the same project as the card'); END;
+"""
+TABLES = ("projects", "entities", "cards", "issues", "documents", "comments", "tags", "blocked_by", "refs")
+
+
+@pytest.fixture
+def store(client, settings, repo: Path):
+    _data(client(["init"]))
+    connection = sqlite3.connect(_store(settings))
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("INSERT INTO projects (id, name, root_path, created_at) VALUES ('p1', 'one', '/p1', 'now')")
+    connection.execute("INSERT INTO projects (id, name, root_path, created_at) VALUES ('p2', 'two', '/p2', 'now')")
+    connection.commit()
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def reference():
+    connection = sqlite3.connect(":memory:")
+    connection.executescript(SCHEMA)
+    yield connection
+    connection.close()
+
+
+def _objects(connection: sqlite3.Connection) -> set[tuple[str, str, str]]:
+    rows = connection.execute("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_autoindex_%'")
+    return {(kind, name, " ".join(sql.split())) for kind, name, sql in rows}
+
+
+def _shape(connection: sqlite3.Connection, table: str) -> tuple[list, list, list, list]:
+    indexes = sorted(row[1:] for row in connection.execute(f"PRAGMA index_list({table})"))
+    return (
+        connection.execute(f"PRAGMA table_info({table})").fetchall(),
+        sorted(connection.execute(f"PRAGMA foreign_key_list({table})").fetchall()),
+        indexes,
+        [connection.execute(f"PRAGMA index_xinfo({index[0]})").fetchall() for index in indexes],
+    )
+
+
+def _rows(connection: sqlite3.Connection) -> dict[str, list]:
+    return {table: sorted(connection.execute(f"SELECT * FROM {table}").fetchall(), key=repr) for table in TABLES}
+
+
+def _ids(connection: sqlite3.Connection, sql: str) -> list[str]:
+    return [row[0] for row in connection.execute(sql)]
+
+
+def _entity(id: str, kind: str, project: str = "p1") -> str:
+    return f"INSERT INTO entities (id, kind, project_id) VALUES ('{id}', '{kind}', '{project}')"
+
+
+def _card(id: str, parent: str | None = None, status: str = "todo") -> str:
+    parent_sql = f"'{parent}'" if parent else "NULL"
+    return (f"INSERT INTO cards (id, title, status, parent_id, created_at, updated_at) "
+            f"VALUES ('{id}', 't', '{status}', {parent_sql}, 'now', 'now')")
+
+
+def _issue(id: str) -> str:
+    return f"INSERT INTO issues (id, title, status, created_at, updated_at) VALUES ('{id}', 'i', 'open', 'now', 'now')"
+
+
+def _document(id: str, stem: str, project: str = "p1") -> str:
+    return (f"INSERT INTO documents (id, project_id, title, source_path, stem, content_hash, created_at, updated_at) "
+            f"VALUES ('{id}', '{project}', 'T', 'docs/{id}.md', '{stem}', 'h', 'now', 'now')")
+
+
+def _run(connection: sqlite3.Connection, *statements: str) -> None:
+    for statement in statements:
+        connection.execute(statement)
+    connection.commit()
+
+
+def test_the_store_holds_exactly_the_tables_indexes_and_triggers_of_the_schema(store, reference):
+    assert _objects(store) == _objects(reference)
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_each_table_has_the_columns_keys_and_indexes_of_the_schema(store, reference, table):
+    assert _shape(store, table) == _shape(reference, table)
+
+
+@pytest.mark.parametrize("given, refused, match", [
+    pytest.param((_entity("c1", "card"),), _card("c1", status="blocked"), "CHECK",
+                 id="a card status outside the list is refused (brd test_db.py:261)"),
+    pytest.param((), _entity("x", "epic"), "CHECK", id="an entity kind outside card, issue, document is refused"),
+    pytest.param((), "INSERT INTO projects (id, name, root_path, created_at) VALUES ('p3', 'x', '/p1', 'now')", "UNIQUE",
+                 id="a second project at a root is refused"),
+    pytest.param((), "INSERT INTO projects (id, name, root_path, created_at) VALUES ('p1', 'x', '/p3', 'now')", "UNIQUE",
+                 id="a duplicate project id is refused (brd test_db.py:285)"),
+    pytest.param((), "INSERT INTO projects (id, name, root_path, created_at) VALUES (NULL, 'x', '/p3', 'now')", "NOT NULL",
+                 id="a project without an id is refused (brd test_db.py:285)"),
+    pytest.param((_entity("c1", "card"),), _card("c1", parent="ghost"), "FOREIGN KEY",
+                 id="a card parent that does not exist fails on the foreign key (brd test_db.py:312)"),
+    pytest.param((_entity("c1", "card"), _card("c1")), "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('ghost', 'c1')",
+                 "FOREIGN KEY", id="a blocked_by edge from an unknown id is refused (brd test_db.py:318)"),
+    pytest.param((_entity("c1", "card"), _card("c1")),
+                 "INSERT INTO refs (src_id, dst_id, origin) VALUES ('ghost', 'c1', 'explicit')", "FOREIGN KEY",
+                 id="a ref from an unknown id is refused (brd test_db.py:318)"),
+    pytest.param((_entity("c1", "card"), _card("c1"), _entity("c2", "card"), _card("c2"),
+                  "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('c1', 'c2')"),
+                 "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('c1', 'c2')", "UNIQUE",
+                 id="a duplicate blocked_by edge is refused (brd test_db.py:334)"),
+    pytest.param((), _card("c"), "FOREIGN KEY", id="a card row without its entity is refused (brd test_db.py:772)"),
+    pytest.param((), _issue("i"), "FOREIGN KEY", id="an issue row without its entity is refused (brd test_db.py:772)"),
+    pytest.param((), _document("d", "d"), "same project", id="a document row without its entity is refused (brd test_db.py:772)"),
+    pytest.param((_entity("d1", "document"), _document("d1", "a"), _entity("d3", "document")), _document("d3", "a"), "UNIQUE",
+                 id="a document stem is unique in its project (brd test_db.py:793)"),
+    pytest.param((_entity("d1", "document"), _document("d1", "a"), _entity("d4", "document")), _document("d4", "A"), "UNIQUE",
+                 id="a document stem is unique in its project whatever its case (brd test_db.py:793)"),
+    pytest.param((_entity("d", "document"),), _document("d", "d", project="p2"), "same project",
+                 id="a document in another project than its entity is refused on insert (brd test_db.py:838)"),
+    pytest.param((_entity("ok", "document"), _document("ok", "fine")), "UPDATE documents SET project_id = 'p2' WHERE id = 'ok'",
+                 "same project", id="a document moved to another project than its entity is refused (brd test_db.py:838)"),
+    pytest.param((_entity("foreign", "card", "p2"), _card("foreign"), _entity("child", "card")), _card("child", parent="foreign"),
+                 "same project", id="a card parent in another project is refused on insert (brd test_db.py:856)"),
+    pytest.param((_entity("foreign", "card", "p2"), _card("foreign"), _entity("home", "card"), _card("home")),
+                 "UPDATE cards SET parent_id = 'foreign' WHERE id = 'home'", "same project",
+                 id="a card parent in another project is refused on update (brd test_db.py:856)"),
+    pytest.param((_entity("orphan", "card"), _entity("kid", "card")), _card("kid", parent="orphan"), "FOREIGN KEY",
+                 id="a parent that is not a card fails on the foreign key (brd test_db.py:856)"),
+])
+def test_the_store_refuses(store, given, refused, match):
+    _run(store, *given)
+    before = _rows(store)
+    with pytest.raises(sqlite3.IntegrityError, match=match):
+        store.execute(refused)
+    store.rollback()
+    assert _rows(store) == before
+
+
+@pytest.mark.parametrize("given", [
+    pytest.param((_entity("c1", "card"), _card("c1"), "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('c1', 'ghost')",
+                  "INSERT INTO refs (src_id, dst_id, origin) VALUES ('c1', 'ghost', 'explicit')"),
+                 id="edge targets accept unknown ids (brd test_db.py:318)"),
+    pytest.param((_entity("d1", "document"), _document("d1", "a"), _entity("d2", "document", "p2"), _document("d2", "a", "p2")),
+                 id="one stem may be used once in each project (brd test_db.py:793)"),
+    pytest.param((_entity("home", "card"), _card("home"), _entity("kid", "card"), _card("kid", parent="home")),
+                 id="a card parent in the same project is accepted (brd test_db.py:856)"),
+])
+def test_the_store_accepts(store, given):
+    _run(store, *given)
+    assert sum(len(rows) for rows in _rows(store).values()) == len(given) + 3
+
+
+def test_deleting_a_project_row_cascades_and_keeps_edges_from_other_projects(store):
+    for n, project in (("1", "p1"), ("2", "p2")):
+        _run(store, _entity(f"c{n}", "card", project), _card(f"c{n}"), _entity(f"i{n}", "issue", project), _issue(f"i{n}"),
+             _entity(f"d{n}", "document", project), _document(f"d{n}", f"notes{n}", project),
+             f"INSERT INTO comments (id, entity_id, author, body, created_at) VALUES ('k{n}', 'c{n}', 'me', 'hi', 'now')",
+             f"INSERT INTO tags (entity_id, tag) VALUES ('d{n}', 'design')")
+    _run(store, "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES ('c2', 'c1')", "DELETE FROM projects WHERE id = 'p1'")
+    assert [_ids(store, f"SELECT {column} FROM {table} ORDER BY 1") for table, column in (
+        ("entities", "id"), ("cards", "id"), ("issues", "id"), ("documents", "id"), ("comments", "id"), ("tags", "entity_id"),
+        ("blocked_by", "blocks_on_id"),
+    )] == [["c2", "d2", "i2"], ["c2"], ["i2"], ["d2"], ["k2"], ["d2"], ["c1"]]
