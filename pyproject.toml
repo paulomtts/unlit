@@ -25,5 +25,5 @@ dev = ["pytest", "ruff", "xarch @ git+https://github.com/paulomtts/xarch@v0.4.0"
 testpaths = ["tests"]
 
 [tool.xarch]
-profile = "cli"
+profile = "architecture/unlit/unlit.yaml"
 app = "unlit"

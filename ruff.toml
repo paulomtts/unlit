@@ -6,6 +6,8 @@ target-version = "py313"
 # The longest line of the profile's own code examples is 138 characters; 140 keeps what the docs show passing.
 line-length = 140
 
+extend-exclude = ["architecture/unlit"]
+
 [lint]
 select = [
     "E", "F",                    # pycodestyle errors and pyflakes: syntax, unused and undefined names, bare except

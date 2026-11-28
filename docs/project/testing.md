@@ -10,7 +10,8 @@ How the system is tested: which kind of test each part admits, where a test is p
   - [[#3.1 unit]]
   - [[#3.2 integration]]
   - [[#3.3 rendering]]
-  - [[#3.4 guard]]
+  - [[#3.4 acceptance]]
+  - [[#3.5 guard]]
 - [[#4. Examples]]
 - [[#5. Files]]
   - [[#5.1 One file per]]
@@ -33,6 +34,7 @@ How the system is tested: which kind of test each part admits, where a test is p
 | unit | `domain/`, `application/logic/`, `adapters/`, `kernel/`, `kernel/logic/` | an invariant, a value rule, a state transition, a pure rule, an adapter's translation | nothing: no I/O, no clock (checked by `uses.never` for the pure parts), no fakes; an adapter gets a stub of its `platform/` client |
 | integration | `application/controller.py`, with the services behind it | one `Result` variant per path, driven through the controller | real controllers only; their ports are `tests/fakes/`, or `Mock(spec=<Port>)` for fire-only ports |
 | rendering | `cli/` | what the terminal output shows for each `Result`; never a business outcome | a fake controller, injected; the real controller's class only as a type, never called |
+| acceptance | a command, through `bootstrap/` | a whole command works through the real wiring: arguments in, output and exit code out | the app built by `bootstrap/`; a temporary folder for every path a command reads or writes |
 | guard | the source tree | a rule of the architecture holds | `tests/architecture/` |
 
 `platform/` gets no tier of its own: it wraps outside technology; adapters are tested against a stub of it.
@@ -71,7 +73,12 @@ A test imports only what the part its folder mirrors may import (architecture.md
 > [!TIP]
 > **Litmus test.** Does it prove what the terminal output shows for one `Result`, with a fake controller injected, asserting only what is shown and never an exit code? If yes, it is a rendering test. If it asserts what the use case did, or needs the real controller to mean anything, it is an integration test wearing a screen.
 
-### 3.4 guard
+### 3.4 acceptance
+
+> [!TIP]
+> **Litmus test.** Does it build the app with `bootstrap/`, run one command with its arguments, and assert the parsed output and the exit code? If yes, it is an acceptance test. If it injects a fake controller, it is a rendering test. If it calls a controller directly, it is an integration test.
+
+### 3.5 guard
 
 > [!TIP]
 > **Litmus test.** Does it read the source tree and fail on a rule of architecture.md, whatever the app does? If yes, it is a guard. If it runs the app, it is not a guard.
@@ -151,6 +158,7 @@ def test_the_architecture_holds():
 | unit | domain object or rule | the invariants in the module doc; a rule's cases are a table of its inputs and its answer |
 | integration | use case | a Given / When / Then table: a row for every `Result` variant, happy and unhappy |
 | rendering | command or page | a table of the `Result` and what is shown, a row for every variant it shows |
+| acceptance | command group | a table of arguments and the expected envelope and exit code, a row for every success and every failure the command reports |
 | guard | project, since one test runs every guard | the guards of section 9 |
 
 ### 5.2 Tables
@@ -255,6 +263,7 @@ A test builds the state it needs, so the reader sees all of it: in an integratio
 | unit | built in the test; a rule's inputs are the columns of its table |
 | integration | the `given` column: the state the fakes start with; a builder per aggregate for the common shape, never a shared dataset |
 | rendering | none: the `result` column is what the fake controller returns |
+| acceptance | files written into `tmp_path` by the test; never the repository's own files |
 | guard | none |
 
 > [!NOTE]
