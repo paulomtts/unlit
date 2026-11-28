@@ -30,6 +30,18 @@ def test_read_refuses(tmp_path: Path, content: bytes):
         adapter().read(tmp_path / "unlit.toml")
 
 
+def test_a_file_without_read_permission_is_unreadable_and_says_why(tmp_path: Path):
+    path = tmp_path / "unlit.toml"
+    path.write_text("version = 1\n", encoding="utf-8")
+    path.chmod(0o000)
+    try:
+        with pytest.raises(ProfileUnreadable) as caught:
+            adapter().read(path)
+    finally:
+        path.chmod(0o600)
+    assert "Permission" in caught.value.reason
+
+
 def test_a_folder_in_place_of_the_file_is_unreadable(tmp_path: Path):
     with pytest.raises(ProfileUnreadable):
         adapter().read(tmp_path)

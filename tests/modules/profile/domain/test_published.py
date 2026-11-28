@@ -1,7 +1,7 @@
 import pytest
 
 from unlit.modules.profile.domain.errors import ProfileInvalid
-from unlit.modules.profile.domain.published import KEYS, Profile
+from unlit.modules.profile.domain.published import KEYS, PHASES, Profile
 
 FULL = {
     "version": 1,
@@ -45,10 +45,15 @@ def test_every_key_is_read():
     pytest.param({"harness": {"timeouts": 60}}, ["harness.timeouts"], id="one number for every phase is refused"),
     pytest.param({"harness": {"timeouts": {"implement": 5}}}, ["harness.timeouts.implement"],
                  id="a phase's timeout is held to the same range"),
+    pytest.param({"harness": {"timeouts": {"implment": 5400}}}, ["harness.timeouts.implment"],
+                 id="a misspelled phase is refused"),
     pytest.param({"docs": {"specs": "/abs"}}, ["docs.specs"], id="an absolute docs folder is refused"),
     pytest.param({"docs": {"plans": ""}}, ["docs.plans"], id="an empty docs folder is refused"),
     pytest.param({"version": 2, "run": {"isolation": "x"}, "colour": 1}, ["version", "run.isolation", "colour"],
                  id="every problem is reported at once"),
+    pytest.param({"harness": {"timeouts": {"implment": 5400}}, "run": {"max_concurrent": 0}},
+                 ["harness.timeouts.implment", "run.max_concurrent"],
+                 id="a misspelled phase and another mistake are both reported"),
 ])
 def test_from_document_refuses(document, refused):
     with pytest.raises(ProfileInvalid) as caught:
@@ -62,8 +67,35 @@ def test_a_refusal_says_what_is_accepted():
     assert "60" in caught.value.problems[0].message and "86400" in caught.value.problems[0].message
 
 
+def test_a_table_is_what_a_single_timeouts_number_lacks():
+    with pytest.raises(ProfileInvalid) as caught:
+        Profile.from_document({"harness": {"timeouts": 60}})
+    assert "table" in caught.value.problems[0].message
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_every_phase_is_accepted(phase):
+    assert Profile.from_document({"harness": {"timeouts": {phase: 600}}}).harness_timeouts == ((phase, 600),)
+
+
+def test_a_misspelled_phase_lists_the_phases():
+    with pytest.raises(ProfileInvalid) as caught:
+        Profile.from_document({"harness": {"timeouts": {"implment": 5400}}})
+    assert "not a phase" in caught.value.problems[0].message and "implement" in caught.value.problems[0].message
+
+
+def test_a_bare_fragment_reads_as_a_sentence_fragment():
+    with pytest.raises(ProfileInvalid) as caught:
+        Profile.from_document({"run": {"max_concurrent": 0}})
+    assert caught.value.problems[0].message == "must be 1 or more"
+
+
+def test_the_phases_are_these_eight_in_order():
+    assert PHASES == ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
+
+
 def test_the_boundaries_of_a_timeout_are_accepted():
-    assert Profile.from_document({"harness": {"timeout": 60, "timeouts": {"a": 86400}}}).harness_timeouts == (("a", 86400),)
+    assert Profile.from_document({"harness": {"timeout": 60, "timeouts": {"review": 86400}}}).harness_timeouts == (("review", 86400),)
 
 
 def test_as_document_has_every_key():

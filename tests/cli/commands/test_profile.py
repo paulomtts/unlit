@@ -59,3 +59,25 @@ def test_a_folder_is_read_as_its_profile_file(client, tmp_path: Path):
     asked = []
     client(Mock(check=lambda cmd: asked.append(cmd.path) or Unreadable("x")))(["profile", "check", str(tmp_path)])
     assert asked == [tmp_path / "unlit.toml"]
+
+
+def test_a_file_without_read_permission_reaches_the_controller(client, tmp_path: Path):
+    path = tmp_path / "unlit.toml"
+    path.write_text("version = 1\n", encoding="utf-8")
+    path.chmod(0o000)
+    try:
+        output = client(Mock(check=lambda cmd: Unreadable("Permission denied")))(["profile", "check", str(path)]).output
+    finally:
+        path.chmod(0o600)
+    assert '"type": "ProfileUnreadable"' in output
+
+
+@pytest.mark.parametrize("arguments, asked_for", [
+    pytest.param(["profile", "new", "{tmp}"], "{tmp}/unlit.toml", id="a folder is asked for its unlit.toml"),
+    pytest.param(["profile", "new"], "unlit.toml", id="no folder means the current one"),
+    pytest.param(["profile", "new", "nothere"], "nothere/unlit.toml", id="a name that is not a folder is still a folder"),
+])
+def test_new_asks_for_a_file_in_the_folder(client, tmp_path: Path, arguments, asked_for):
+    asked = []
+    client(Mock(new=lambda cmd: asked.append(cmd.path) or Refused("x")))([a.replace("{tmp}", str(tmp_path)) for a in arguments])
+    assert asked == [Path(asked_for.replace("{tmp}", str(tmp_path)))]

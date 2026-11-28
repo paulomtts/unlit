@@ -11,6 +11,10 @@ ALL = ("version", "run.base_branch", "run.max_concurrent", "run.isolation", "ver
 
 @pytest.mark.parametrize("given, when, then", [
     pytest.param({}, ExplainProfile("run.isolation"), Explained((KEYS[3],)), id="a known key is explained"),
+    pytest.param({}, ExplainProfile("harness.timeouts.implement"), Explained((KEYS[6],)),
+                 id="a real phase is explained by the per-phase key"),
+    pytest.param({}, ExplainProfile("harness.timeouts.implment"), Unknown("harness.timeouts.implment", ALL),
+                 id="a misspelled phase is unknown"),
     pytest.param({}, ExplainProfile("colour"), Unknown("colour", ALL), id="an unknown key lists the known ones"),
 ])
 def test_explain(given, when, then):

@@ -22,7 +22,8 @@ from unlit.modules.profile.contract import (
 app = typer.Typer(help="The repository profile, unlit.toml.")
 
 _FILE = "unlit.toml"
-_Path = typer.Argument(Path(_FILE), help="The profile file, or the folder holding it.")
+_Path = typer.Argument(Path(_FILE), readable=False, help="The profile file, or the folder holding it.")
+_Folder = typer.Argument(Path("."), readable=False, help="The folder to write unlit.toml in.")
 _Pretty = typer.Option(False, "--pretty", help="Print indented JSON.")
 
 
@@ -60,10 +61,9 @@ def explain(ctx: typer.Context, key: str | None = typer.Argument(None, help="A k
 
 
 @app.command()
-def new(ctx: typer.Context, path: Path = _Path, pretty: bool = _Pretty) -> None:
-    """Write a profile file holding the defaults, never replacing one."""
-    path = _file(path)
-    match profile_controller(ctx).new(NewProfile(path)):
+def new(ctx: typer.Context, folder: Path = _Folder, pretty: bool = _Pretty) -> None:
+    """Write unlit.toml, holding the defaults, in FOLDER, never replacing one."""
+    match profile_controller(ctx).new(NewProfile(folder / _FILE)):
         case Written(written):
             show({"path": str(written)}, pretty=pretty)
         case Exists(existing):

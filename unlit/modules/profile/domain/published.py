@@ -3,7 +3,9 @@ from dataclasses import dataclass
 
 from unlit.modules.profile.domain.errors import ProfileInvalid
 
-_PHASE_KEY = "harness.timeouts.<phase>"
+PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
+PHASE_KEY = "harness.timeouts.<phase>"
+_PHASE_PREFIX = "harness.timeouts."
 _ISOLATIONS = ("auto", "bwrap", "unshare", "none")
 _DEFAULT_SPECS = "docs/superpowers/specs"
 _DEFAULT_PLANS = "docs/superpowers/plans"
@@ -33,7 +35,8 @@ KEYS: tuple[Key, ...] = (
     Key("verify.commands", "list of strings", "[]", "a list of non-empty strings", "the commands that gate a story"),
     Key("harness.timeout", "integer", "the engine's default", "an integer from 60 to 86400",
         "seconds a harness phase may run"),
-    Key(_PHASE_KEY, "integer per phase name", "unset", "an integer from 60 to 86400",
+    Key(PHASE_KEY, "integer per phase name", "unset",
+        f"an integer from 60 to 86400, under one of the phases {', '.join(PHASES)}",
         "seconds one named phase may run, overriding harness.timeout"),
     Key("docs.specs", "string", _DEFAULT_SPECS, "a non-empty relative path", "the folder holding specs"),
     Key("docs.plans", "string", _DEFAULT_PLANS, "a non-empty relative path", "the folder holding plans"),
@@ -110,15 +113,19 @@ class _Reader:
             return default
         if rule.holds(table[name]):
             return table[name]
-        self.problems.append(Problem(prefix + name, self.accepts(key or prefix + name)))
+        self.problems.append(Problem(prefix + name, "must be " + self.accepts(key or prefix + name)))
         return default
 
     def phases(self, harness: Mapping[str, object]) -> tuple[tuple[str, int], ...]:
         raw = harness.get("timeouts", {})
         if not isinstance(raw, Mapping):
-            self.problems.append(Problem("harness.timeouts", self.accepts(_PHASE_KEY)))
+            self.problems.append(Problem("harness.timeouts", "must be a table of phase name to seconds"))
             return ()
-        timeouts = {name: self.value(raw, name, "harness.timeouts.", _TIMEOUT, None, _PHASE_KEY) for name in raw}
+        for name in raw:
+            if name not in PHASES:
+                self.problems.append(Problem(_PHASE_PREFIX + name, f"is not a phase; the phases are {', '.join(PHASES)}"))
+        known = {name: raw[name] for name in raw if name in PHASES}
+        timeouts = {name: self.value(known, name, _PHASE_PREFIX, _TIMEOUT, None, PHASE_KEY) for name in known}
         return tuple(sorted((name, seconds) for name, seconds in timeouts.items() if isinstance(seconds, int)))
 
     @staticmethod

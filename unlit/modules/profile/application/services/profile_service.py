@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from unlit.modules.profile.application.logic.lookup import keys_named
 from unlit.modules.profile.application.logic.starter import starter_text
 from unlit.modules.profile.application.ports.profile_file import ProfileFile
 from unlit.modules.profile.domain.errors import UnknownKey
@@ -17,7 +18,7 @@ class ProfileService:
     def explain(self, key: str | None) -> tuple[Key, ...]:
         if key is None:
             return KEYS
-        found = tuple(k for k in KEYS if k.name == key or k.name.startswith(key + "."))
+        found = keys_named(KEYS, key)
         if not found:
             raise UnknownKey(key)
         return found

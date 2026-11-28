@@ -54,7 +54,7 @@ Every failure listed below is a `BoardError` (section 4).
 | `tree` | `card_id` | one tree node: that card with its descendants | as `show`; or the board answers with anything other than exactly one root |
 | `roots` | nothing | a list of tree nodes, one per top-level card, descendants nested under `children`; an empty board gives an empty list | the board reports a failure, or its answer is not a list of valid nodes |
 | `set_status` | `card_id`, `status` | the card, as it is after the write | the board reports a failure (for example an unknown card), or its answer is not a valid card |
-| `comment_add` | `card_id`, `body`, `author` (default `"am"`) | the new comment's id, a string | the board reports a failure (an unknown card, a blank body), or it returns no string id |
+| `comment_add` | `card_id`, `body`, `author` (default `"am"`) | the new comment's id, a string | the board reports a failure (an unknown card, an empty body), or it returns no string id |
 | `comment_list` | `card_id` | a list of comments, oldest first, every author included; no comments gives an empty list | the board reports a failure (an unknown card), or an item lacks a string `id`, `body` or `author` |
 
 Further facts:
@@ -65,7 +65,7 @@ Further facts:
 - `set_status` does not check the status string itself. Which values the board accepts is the board's rule. Setting `blocked` is refused by the fake (section 6); `board.py` does not say whether the board itself refuses it.
 - `comment_add` is not safe to repeat: nothing is deduplicated, so a second call adds a second comment. The caller that drives it (the outbox flush) owns that.
 - `show` does not cache. The engine caches the card at run start.
-- A blank body is refused by the board; today's fake treats a body that is empty or only whitespace as blank. Whether the real board refuses a whitespace-only body is not in `board.py`.
+- An empty body is refused by the board; today's fake also refuses a body that is only whitespace. Whether the real board refuses a whitespace-only body is not in `board.py`.
 - Failures where the board never answers properly are also `BoardError`s, and exist only because today's board is a command-line program: the program cannot be started, it fails with no output, it prints text that is not JSON, it prints JSON that is not an `{ok, data}` envelope, it reports ok with no `data`, or it reports ok with a non-zero exit code.
 
 ## 4. The one error

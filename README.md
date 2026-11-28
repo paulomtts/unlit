@@ -22,7 +22,7 @@ commands = ["uv run pytest -q", "uv run ruff check", "uv run xarch check --stric
 ```bash
 unlit profile check [PATH]     # validate the file and show the values in force
 unlit profile explain [KEY]    # what each key means, accepts and defaults to
-unlit profile new [PATH]       # write a starting file, never replacing one
+unlit profile new [FOLDER]     # write unlit.toml in FOLDER (default .), never replacing one
 ```
 
 Every command prints JSON (`--pretty` indents it) and exits 1 on failure.

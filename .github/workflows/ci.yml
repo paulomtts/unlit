@@ -28,3 +28,6 @@ jobs:
           "$work/venv/bin/unlit" --version
           "$work/venv/bin/un" --version
           "$work/venv/bin/unlit" profile check
+          printf 'colour = 1\n' > "$work/bad.toml"
+          "$work/venv/bin/unlit" profile check "$work/bad.toml" && code=0 || code=$?
+          test "$code" -eq 1
