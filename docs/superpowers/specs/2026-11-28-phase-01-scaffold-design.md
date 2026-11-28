@@ -127,6 +127,8 @@ delivers the contract as a document, and the code lands with its first user. **(
   it returns and when it fails, plus the one error type they raise and the fields of a card and
   of a comment the engine reads.
 - Taken from `agent-manager`'s `board.py` and its test `FakeBoard`, not invented.
+- Found while writing it: the engine also takes the board's write lock itself (comments flush,
+  status rollup), so the contract is the six operations plus that lock.
 - The interface and its in-memory fake are roadmap item 3.7. Connecting the engine to the ported
   board is item 4.4.
 
