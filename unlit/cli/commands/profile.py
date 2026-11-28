@@ -1,0 +1,72 @@
+from dataclasses import asdict
+from pathlib import Path
+
+import typer
+
+from unlit.cli.dependencies import profile_controller
+from unlit.cli.terminal import fail, show
+from unlit.modules.profile.contract import (
+    Checked,
+    CheckProfile,
+    Exists,
+    Explained,
+    ExplainProfile,
+    Invalid,
+    NewProfile,
+    Refused,
+    Unknown,
+    Unreadable,
+    Written,
+)
+
+app = typer.Typer(help="The repository profile, unlit.toml.")
+
+_FILE = "unlit.toml"
+_Path = typer.Argument(Path(_FILE), help="The profile file, or the folder holding it.")
+_Pretty = typer.Option(False, "--pretty", help="Print indented JSON.")
+
+
+def _file(path: Path) -> Path:
+    return path / _FILE if path.is_dir() else path
+
+
+@app.command()
+def check(ctx: typer.Context, path: Path = _Path, pretty: bool = _Pretty) -> None:
+    """Validate the profile and show the values in force."""
+    path = _file(path)
+    match profile_controller(ctx).check(CheckProfile(path)):
+        case Checked(profile, found):
+            show({"path": str(path), "found": found, "profile": profile.as_document()}, pretty=pretty)
+        case Invalid(problems):
+            fail(
+                "ProfileInvalid",
+                f"{len(problems)} problem{'s' if len(problems) != 1 else ''} in {path}",
+                pretty=pretty,
+                problems=[{"key": p.key, "message": p.message} for p in problems],
+            )
+        case Unreadable(reason):
+            fail("ProfileUnreadable", reason, pretty=pretty)
+
+
+@app.command()
+def explain(ctx: typer.Context, key: str | None = typer.Argument(None, help="A key, or all keys."),
+            pretty: bool = _Pretty) -> None:
+    """Explain one key of the profile, or all of them."""
+    match profile_controller(ctx).explain(ExplainProfile(key)):
+        case Explained(keys):
+            show({"keys": [asdict(k) for k in keys]}, pretty=pretty)
+        case Unknown(name, known):
+            fail("UnknownKey", f"{name} is not a key of the profile; known keys: {', '.join(known)}", pretty=pretty)
+
+
+@app.command()
+def new(ctx: typer.Context, path: Path = _Path, pretty: bool = _Pretty) -> None:
+    """Write a profile file holding the defaults, never replacing one."""
+    path = _file(path)
+    match profile_controller(ctx).new(NewProfile(path)):
+        case Written(written):
+            show({"path": str(written)}, pretty=pretty)
+        case Exists(existing):
+            fail("ProfileExists", f"{existing} already exists and was kept", pretty=pretty)
+        case Refused(reason):
+            fail("ProfileUnwritable", reason, pretty=pretty)

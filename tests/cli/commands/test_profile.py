@@ -1,0 +1,61 @@
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from unlit.modules.profile.contract import (
+    Checked,
+    Exists,
+    Explained,
+    Invalid,
+    Key,
+    Problem,
+    Profile,
+    Refused,
+    Unknown,
+    Unreadable,
+    Written,
+)
+
+A_KEY = Key("run.isolation", "string", "auto", "auto, bwrap, unshare, none", "how a harness is fenced in")
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Checked(Profile.from_document({}), False), '"found": false', id="defaults say no file was found"),
+    pytest.param(Checked(Profile.from_document({}), True), '"max_concurrent": 4', id="a checked profile shows its values"),
+    pytest.param(Invalid((Problem("run.colour", "is not a key of the profile"),)), '"key": "run.colour"',
+                 id="an invalid profile shows each bad key"),
+    pytest.param(Invalid((Problem("a", "x"), Problem("b", "y"))), '"type": "ProfileInvalid"',
+                 id="an invalid profile is an error"),
+    pytest.param(Unreadable("line 3: expected a value"), "line 3: expected a value", id="an unreadable file shows the reason"),
+])
+def test_check(client, result, shown):
+    assert shown in client(Mock(check=lambda cmd: result))(["profile", "check"]).output
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Explained((A_KEY,)), '"accepts": "auto, bwrap, unshare, none"', id="a key shows what it accepts"),
+    pytest.param(Unknown("colour", ("version", "run.isolation")), "run.isolation", id="an unknown key shows the known ones"),
+])
+def test_explain(client, result, shown):
+    assert shown in client(Mock(explain=lambda cmd: result))(["profile", "explain"]).output
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Written(Path("unlit.toml")), '"path": "unlit.toml"', id="a written file shows its path"),
+    pytest.param(Exists(Path("unlit.toml")), '"type": "ProfileExists"', id="an existing file is reported as kept"),
+    pytest.param(Refused("no such folder"), "no such folder", id="a refused write shows the reason"),
+])
+def test_new(client, result, shown):
+    assert shown in client(Mock(new=lambda cmd: result))(["profile", "new"]).output
+
+
+def test_output_is_one_line_unless_pretty(client):
+    run = client(Mock(check=lambda cmd: Checked(Profile.from_document({}), False)))
+    assert run(["profile", "check"]).output.count("\n") == 1 and run(["profile", "check", "--pretty"]).output.count("\n") > 1
+
+
+def test_a_folder_is_read_as_its_profile_file(client, tmp_path: Path):
+    asked = []
+    client(Mock(check=lambda cmd: asked.append(cmd.path) or Unreadable("x")))(["profile", "check", str(tmp_path)])
+    assert asked == [tmp_path / "unlit.toml"]

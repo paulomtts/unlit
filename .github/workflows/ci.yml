@@ -27,3 +27,4 @@ jobs:
           uv pip install --python "$work/venv/bin/python" "$PWD/$(ls dist/*.whl)"
           "$work/venv/bin/unlit" --version
           "$work/venv/bin/un" --version
+          "$work/venv/bin/unlit" profile check
