@@ -1,0 +1,435 @@
+<title>unlit roadmap</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--
+  AGENTS: read and edit only the JSON block below. The page draws itself from it.
+  States: not_started | in_progress | done | blocked | dropped.   Decision states: open | answered.
+  Ids are stable: never renumber an item, phase or decision; add new ones at the end.
+  "depends": a phase lists phases, an item lists items of its own phase. List only real needs (B uses what A produces), never ordering preferences.
+  Text fields accept `backticks` for code and nothing else. Counts and the bar are computed.
+-->
+<script type="application/json" id="roadmap-data">
+{
+  "title": "unlit roadmap",
+  "draft": 8,
+  "updated": "2026-11-28",
+  "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
+  "stopped": {
+    "date": "2026-11-28",
+    "note": "Q3, Q4 and Q5 are answered; Q1 and Q2 wait for the phases they block. The repository will be private on GitHub. Items are reviewed phase by phase. Dependencies were corrected: the phases run in five waves, and items inside a phase run side by side unless marked. The owner approved the phases and waves. Phase 01's items are reviewed and its design is written; phases 02 and 03 will be driven by `am`, 04 by hand, 05 to 08 by `unlit`. Nothing is on the board.",
+    "resume": "Owner approves the phase 01 design, then a plan is written and 1.1 starts."
+  },
+  "stand": {
+    "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
+    "tools": [
+      {"name": "`brd`", "job": "track work", "today": "own package and database", "later": "ported: the board module"},
+      {"name": "`am`", "job": "execute work", "today": "runs the `brd` binary; configured by flags", "later": "ported: the run engine, configured by a profile"},
+      {"name": "leave-me-alone", "job": "operate the others", "today": "card rules exist only as prose in a skill", "later": "stays a plugin; rules move into the tool"},
+      {"name": "`xarch`", "job": "check structure", "today": "independent", "later": "stays separate; a checker, and unlit's own architecture guard"},
+      {"name": "`rulegraph`", "job": "check behaviour", "today": "independent", "later": "left out for now: it is not working as intended"}
+    ]
+  },
+  "phases": [
+    {"id": "01", "name": "Scaffold", "depends": [], "critical": true, "sub": "xarch profile",
+     "done_when": "`unlit --version` runs from a fresh install, `xarch check` is clean, and a profile file in a repository is read and validated.",
+     "items": [
+       {"id": "1.1", "title": "New repository on xarch's `cli` profile", "size": "S", "state": "not_started"},
+       {"id": "1.2", "depends": ["1.1"], "title": "The project's own profile, with the extra test tiers", "size": "M", "state": "dropped", "source": "moved to 3.6: the bundled `cli` profile is enough until engine tests are ported"},
+       {"id": "1.3", "depends": ["1.1"], "title": "Repository profile: format and loader", "size": "M", "state": "not_started", "decision": "Q4", "source": "`unlit.toml` at the repository root: verify suite, base branch, limits, doc paths", "link": "`docs/superpowers/specs/2026-11-28-phase-01-scaffold-design.md`"},
+       {"id": "1.4", "depends": ["1.1"], "title": "`unlit` and `un` entry points, JSON output", "size": "S", "state": "not_started"},
+       {"id": "1.5", "depends": ["1.1"], "title": "Board contract: the six operations the engine needs, written down", "size": "S", "state": "not_started", "source": "a document, not code: xarch refuses an interface nothing uses yet. Lets phase 03 run beside phase 02", "link": "`docs/project/board-contract.md`"}
+     ]},
+    {"id": "02", "name": "Port the board", "depends": ["01"], "critical": false, "sub": "brd",
+     "done_when": "Every `brd` command gives the same output from `unlit`, and an existing `brd` database imports without loss.",
+     "items": [
+       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "not_started"},
+       {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "not_started"},
+       {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "not_started"}
+     ]},
+    {"id": "03", "name": "Port the run engine", "depends": ["01"], "critical": true, "sub": "am",
+     "done_when": "The `e2e_fake` scenarios of `am` pass against `unlit`, with the board reached through the interface and its fake.",
+     "items": [
+       {"id": "3.1", "depends": ["3.7"], "title": "Workflow model and engine", "size": "L", "state": "not_started"},
+       {"id": "3.2", "title": "Harness launcher and isolation", "size": "M", "state": "not_started"},
+       {"id": "3.3", "title": "Worktrees, verify and integrate steps", "size": "L", "state": "not_started", "source": "final verification moves inside the engine"},
+       {"id": "3.4", "title": "Run store, events and watch", "size": "L", "state": "not_started"},
+       {"id": "3.5", "depends": ["3.1", "3.2", "3.3", "3.4"], "title": "Run commands read the profile; flags override", "size": "M", "state": "not_started"},
+       {"id": "3.6", "title": "The project's own xarch profile, when a test needs a tier `cli` lacks", "size": "M", "state": "not_started", "source": "`am` has six test tiers, the `cli` profile four; was 1.2"},
+       {"id": "3.7", "title": "Board interface and in-memory fake, from the board contract", "size": "S", "state": "not_started", "source": "moved from 1.5: the code lands with its first user"}
+     ]},
+    {"id": "04", "name": "Switch over", "depends": ["02", "03"], "critical": true, "sub": "old tools retire",
+     "done_when": "One real milestone is driven end to end by `unlit`, and the skills and hooks no longer call `brd` or `am`.",
+     "items": [
+       {"id": "4.4", "title": "Engine connected to the ported board, in-process", "size": "S", "state": "not_started", "source": "needs both ports, so it sits here"},
+       {"id": "4.1", "depends": ["4.4"], "title": "Parity run on a real milestone", "size": "M", "state": "not_started", "decision": "Q2"},
+       {"id": "4.2", "depends": ["4.1"], "title": "`brd` and `am` kept as aliases", "size": "S", "state": "not_started"},
+       {"id": "4.3", "depends": ["4.1"], "title": "Skills and hooks call `unlit`", "size": "S", "state": "not_started"}
+     ]},
+    {"id": "05", "name": "Milestone contract", "depends": ["04"], "critical": false, "sub": "card rules",
+     "done_when": "A board with an unchained subtask or a wrong parent is refused before any harness starts.",
+     "items": [
+       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "not_started"},
+       {"id": "5.2", "depends": ["5.1"], "title": "`setup-milestone` calls the check and keeps the judgement", "size": "S", "state": "not_started"}
+     ]},
+    {"id": "06", "name": "Checker loop", "depends": ["04"], "critical": false, "sub": "check, fix",
+     "done_when": "A milestone with an xarch violation ends clean after one fix loop; an unfixable one escalates with the findings attached.",
+     "items": [
+       {"id": "6.1", "title": "Findings format the tool accepts", "size": "S", "state": "not_started"},
+       {"id": "6.2", "depends": ["6.1"], "title": "A step can route to a fixer and loop, with a cap", "size": "L", "state": "not_started", "decision": "Q1"},
+       {"id": "6.3", "depends": ["6.2"], "title": "The fixer may not edit the profile, baseline or guard test", "size": "M", "state": "not_started"},
+       {"id": "6.4", "depends": ["6.1"], "title": "Report mode (its only user was rulegraph, left out for now)", "size": "S", "state": "dropped", "decision": "Q3"}
+     ]},
+    {"id": "07", "name": "Workflow in the profile", "depends": ["04"], "critical": true, "sub": "phases declared",
+     "done_when": "The bundled `task` profile gives today's phases, and a repository can add or remove a phase without a code change.",
+     "items": [
+       {"id": "7.1", "title": "Registry of named steps and gates", "size": "M", "state": "not_started"},
+       {"id": "7.2", "depends": ["7.1"], "title": "Resume digest covers the profile", "size": "M", "state": "not_started"},
+       {"id": "7.3", "depends": ["7.1"], "title": "`task` and `integrate` as bundled profiles", "size": "L", "state": "not_started"}
+     ]},
+    {"id": "08", "name": "Roadmap intake", "depends": ["05", "07"], "critical": true, "sub": "roadmap to board",
+     "done_when": "Given an approved roadmap, `unlit` cuts the next phase into a milestone, blocks cards on open decisions and runs it.",
+     "items": [
+       {"id": "8.1", "title": "Read this page's data block", "size": "S", "state": "not_started"},
+       {"id": "8.2", "depends": ["8.1"], "title": "Open decisions become blocking issues on the board", "size": "M", "state": "not_started"},
+       {"id": "8.3", "depends": ["8.1"], "title": "Planning workflow: cut one phase into a milestone", "size": "L", "state": "not_started"},
+       {"id": "8.4", "depends": ["8.1"], "title": "Board status written back to the roadmap", "size": "M", "state": "not_started"}
+     ]}
+  ],
+  "prerequisites": [
+    {"title": "A plain step cannot loop back to an agent", "checked": "verified", "evidence": "`Goto` exists only on `AgentPhase` in am's `workflow/phases.py`.", "fix": "Part of item 6.2."},
+    {"title": "Final verification runs outside the engine", "checked": "verified", "evidence": "`integration._final_verification` is plain Python; the declared workflow only resolves one conflict.", "fix": "Port it as an engine-driven workflow in 3.3, so 6.2 and phase 07 can build on it."},
+    {"title": "The engine reads the clock, the environment and the working directory directly", "checked": "inferred", "evidence": "The `cli` profile forbids all three in pure parts; how often am does it was not counted.", "fix": "Each becomes a port during phase 03."}
+  ],
+  "risks": [
+    {"title": "Porting and redesigning at once hides which of the two broke a test", "step": "Port each module with its tests first, behaviour unchanged; change it afterwards. The profile is the one exception."},
+    {"title": "Fixes after Integrate land code no review saw", "step": "Cap the loop and re-run the verification suite after every fix."},
+    {"title": "A roadmap consumed whole bakes early mistakes into late cards", "step": "Intake cuts one phase at a time, when the previous one lands."}
+  ],
+  "decisions": [
+    {"id": "Q1", "state": "open", "question": "Where does the check run?", "context": "The xarch guard test already fails `verify` on the subtask that breaks a rule.", "recommended": "Check before verify at each subtask and after Integrate.", "blocks": ["6.2"], "answer": ""},
+    {"id": "Q2", "state": "open", "question": "Is one install for board and engine acceptable?", "context": "A board fix then means reinstalling `unlit`, which today needs every run stopped.", "recommended": "Accept it for the switch; make reinstalling safe during runs later.", "blocks": ["4.1"], "answer": ""},
+    {"id": "Q3", "state": "answered", "question": "Does unlit run audits?", "context": "Today the only audit is a report-only skill started by hand.", "recommended": "Not in this roadmap.", "blocks": ["6.4"], "answer": "No. Audits stay something the owner starts by hand; they can be a later roadmap. (2026-11-28)"},
+    {"id": "Q4", "state": "answered", "question": "How deep does the profile go at first?", "context": "", "recommended": "Repository settings first; workflow shape in phase 07.", "blocks": ["1.3"], "answer": "Settings only: verify commands, base branch, limits, doc paths. The format is designed to grow. (2026-11-28)"},
+    {"id": "Q5", "state": "answered", "question": "When do we switch over?", "context": "", "recommended": "Right after the port, before any new feature, so new work is built with `unlit`.", "blocks": ["4.1"], "answer": "Right after the port, before any new feature. (2026-11-28)"}
+  ],
+  "sources": [
+    "agent-manager: `workflow/`, `integration.py`, `board.py`, `docs/standards/architecture.md`",
+    "READMEs of brd, xarch, rulegraph and leave-me-alone; xarch's bundled `cli` profile"
+  ]
+}
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky top bar; Contents rail left (hidden under 900px); one reading column. Square corners, hairlines, mono for ids and states. */
+:root{
+  --bg:#f6f7f8;--raised:#eceef0;--sunken:#dfe2e5;--fg:#14181c;--muted:#5a626b;--line:#d3d7dc;--line-strong:#9aa3ad;
+  --accent:#0b6b74;--ok:#2b6a2f;--warn:#8f4a14;--bad:#a3261d;
+  --sans:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --rail:220px;--bar:44px;--s1:4px;--s2:8px;--s3:16px;--s4:28px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111416;--raised:#191d20;--sunken:#262b30;--fg:#e4e8eb;--muted:#909aa4;--line:#2a3036;--line-strong:#56606a;--accent:#5fc4cd;--ok:#84c888;--warn:#e0a269;--bad:#f08b80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111416;--raised:#191d20;--sunken:#262b30;--fg:#e4e8eb;--muted:#909aa4;--line:#2a3036;--line-strong:#56606a;--accent:#5fc4cd;--ok:#84c888;--warn:#e0a269;--bad:#f08b80;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:calc(var(--bar) + 12px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 var(--sans)}
+code,.mono{font-family:var(--mono);font-size:.9em}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.topbar{position:sticky;top:0;z-index:5;height:var(--bar);display:flex;align-items:center;gap:var(--s3);padding:0 var(--s3);background:var(--raised);border-bottom:1px solid var(--line)}
+.topbar b{font-weight:600}
+.topbar .meta{color:var(--muted);font-family:var(--mono);font-size:12px;margin-left:auto}
+.topbar button{font:12px var(--mono);color:var(--fg);background:none;border:1px solid var(--line-strong);padding:3px 9px;cursor:pointer}
+.frame{display:grid;grid-template-columns:var(--rail) minmax(0,1fr)}
+.rail{position:sticky;top:var(--bar);align-self:start;height:calc(100vh - var(--bar));overflow:auto;padding:var(--s3);border-right:1px solid var(--line)}
+.rail a{display:flex;justify-content:space-between;gap:8px;padding:4px 0;color:var(--muted);text-decoration:none;font-size:13px}
+.rail a:hover{color:var(--fg)}
+.rail a span{font-family:var(--mono);font-size:11px}
+.rail .label{margin-bottom:var(--s2)}
+body.norail .frame{grid-template-columns:minmax(0,1fr)} body.norail .rail{display:none}
+@media (max-width:900px){.frame{grid-template-columns:minmax(0,1fr)}.rail{display:none}}
+main{padding:var(--s4) max(16px,4vw) 80px;max-width:980px}
+section{margin-bottom:44px}
+h1{font-size:22px;font-weight:600;margin:0 0 4px}
+h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin:0 0 var(--s2);padding-bottom:6px;border-bottom:1px solid var(--line-strong)}
+.lead{color:var(--muted);max-width:68ch;margin:0 0 var(--s3)}
+.label{font:11px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+p{margin:0 0 var(--s2);max-width:72ch}
+
+/* state: always a word, never color alone */
+.st{font:12px var(--mono);border:1px solid currentColor;padding:0 6px;white-space:nowrap;color:var(--muted)}
+.st.doing{color:var(--accent)} .st.done{color:var(--ok)} .st.blocked{color:var(--bad)} .st.dropped{text-decoration:line-through}
+.tag{font:11px var(--mono);color:var(--muted);border:1px solid var(--line);padding:0 5px;white-space:nowrap}
+.tag.verified{color:var(--ok);border-color:currentColor} .tag.inferred{color:var(--warn);border-color:currentColor}
+
+.kpis{display:flex;flex-wrap:wrap;gap:var(--s4);margin-bottom:var(--s2)}
+.kpis div b{display:block;font:500 24px var(--mono);font-variant-numeric:tabular-nums}
+.meter{display:flex;height:8px;background:var(--sunken)} .meter i{display:block;height:100%}
+.meter .m-done{background:var(--ok)} .meter .m-doing{background:var(--accent)} .meter .m-blocked{background:var(--bad)}
+.legend{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
+
+.note{border:1px solid var(--line);background:var(--raised);padding:var(--s3)}
+.note .when{font-family:var(--mono);color:var(--accent)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:400}
+.scroll{overflow-x:auto}
+
+.map{display:grid;grid-template-columns:90px repeat(5,minmax(110px,1fr));gap:6px;min-width:680px}
+.map .h{font:11px var(--mono);color:var(--muted);text-transform:uppercase;padding:2px 0}
+.map .lane{font:12px var(--mono);color:var(--muted);align-self:center}
+.map .box{border:1px solid var(--line-strong);background:var(--raised);padding:6px 8px;font-size:13px}
+.map .box.crit{border:2px solid var(--accent)}
+.map .box small{display:block;font-family:var(--mono);color:var(--muted);font-size:11px}
+
+details.phase{border:1px solid var(--line);margin-bottom:var(--s2);background:var(--bg)}
+details.phase > summary{display:flex;align-items:baseline;gap:10px;padding:10px 12px;cursor:pointer;background:var(--raised);list-style:none}
+details.phase > summary::-webkit-details-marker{display:none}
+.phase .n{font-family:var(--mono);color:var(--muted)}
+.phase .name{font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:13px}
+.phase .count{margin-left:auto;font:12px var(--mono);color:var(--muted)}
+.phase .inner{padding:12px}
+.exit{margin:0 0 var(--s3);padding-left:10px;border-left:2px solid var(--line-strong);color:var(--muted)}
+.exit b{color:var(--fg);font-weight:500}
+ol.items{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.item{display:flex;gap:12px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
+.item .id{font-family:var(--mono);color:var(--muted);min-width:3em}
+.item .main{flex:1;min-width:0}
+.item .side{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;justify-content:flex-end}
+.item details summary{cursor:pointer;color:var(--muted);font-size:12px}
+.item dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:6px 0 0;font-size:13px}
+.item dt{color:var(--muted)} .item dd{margin:0}
+
+.entry{border-bottom:1px solid var(--line);padding:10px 0}
+.entry .head{display:flex;gap:10px;align-items:baseline}
+.entry .head b{flex:1;font-weight:600}
+.entry .k{font:11px var(--mono);text-transform:uppercase;color:var(--muted);margin-right:6px}
+.entry p{color:var(--muted);margin:4px 0 0}
+.entry p strong{color:var(--fg);font-weight:500}
+.dec .q{font-family:var(--mono);color:var(--warn);min-width:2.2em}
+.foot{color:var(--muted);font-size:13px}
+.foot li{margin-bottom:2px}
+figure{margin:0}
+svg{display:block;min-width:760px;width:100%;height:auto;color:var(--fg);font-family:var(--sans)}
+svg .box{fill:var(--raised);stroke:var(--line-strong)}
+svg .pkg{fill:none;stroke:var(--fg);stroke-width:1.5}
+svg .ext{fill:none;stroke:var(--line-strong);stroke-dasharray:5 4}
+svg .t{fill:currentColor;font-size:13px;font-weight:500}
+svg .s{fill:var(--muted);font-size:11px;font-family:var(--mono)}
+svg .l{fill:var(--muted);font-size:11.5px}
+svg .e{stroke:currentColor;stroke-width:1.2;fill:none}
+svg .new{stroke:var(--accent);stroke-width:2;fill:none}
+svg .newt{fill:var(--accent);font-size:11.5px;font-weight:500}
+figcaption{color:var(--muted);margin-top:10px;max-width:72ch}
+.key{display:flex;flex-wrap:wrap;gap:18px;margin-top:10px;font:12px var(--mono);color:var(--muted)}
+.key i{display:inline-block;width:26px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:6px}
+.key i.d{border-top:1px dashed var(--line-strong)} .key i.p{border-top:2px solid var(--fg)}
+/* page contract: safe areas and gutters */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--raised)}
+.topbar{top:env(safe-area-inset-top,0px);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.rail{top:calc(var(--bar) + env(safe-area-inset-top,0px));padding-left:max(16px,env(safe-area-inset-left,0px))}
+main{padding-left:max(16px,env(safe-area-inset-left,0px),4vw);padding-right:max(16px,env(safe-area-inset-right,0px),4vw)}
+html{scroll-padding-top:calc(var(--bar) + env(safe-area-inset-top,0px) + 12px)}
+.fig{overflow-x:auto;border:1px solid var(--line)}
+.next{margin-top:8px}
+.waves{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(140px,1fr);gap:18px;align-items:start}
+.wave{display:flex;flex-direction:column;gap:6px}
+.wave .h{font:11px var(--mono);color:var(--muted);text-transform:uppercase}
+.wave .box{display:block;border:1px solid var(--line-strong);background:var(--raised);padding:6px 8px;font-size:13px;color:var(--fg);text-decoration:none}
+.wave .box.crit{border:2px solid var(--accent)}
+.wave .box b{font-family:var(--mono);font-weight:500;color:var(--muted)}
+.wave .box small{display:block;font-family:var(--mono);color:var(--muted);font-size:11px}
+details.entry > summary{cursor:pointer;display:flex;gap:10px;align-items:baseline}
+details.entry > summary b{flex:1}
+</style>
+
+<header class="topbar"><button type="button" id="railbtn" aria-label="Toggle contents">contents</button><b id="t-title">unlit roadmap</b><span class="meta" id="t-meta"></span><button type="button" id="themebtn">theme</button></header>
+<div class="frame">
+<nav class="rail" aria-label="Contents" id="rail"></nav>
+<main>
+<h1 id="h-title">unlit roadmap</h1>
+<p class="lead" id="h-tagline"></p>
+<noscript><p class="note">This page draws itself from the data block at the top of the file and needs JavaScript. The data is readable as it is.</p></noscript>
+<section id="progress"><h2>Progress</h2><div id="s-progress"></div></section>
+<section id="stopped"><h2>Where we stopped</h2><div id="s-stopped"></div></section>
+<section id="stand"><h2>Where we stand</h2><div id="s-stand"></div></section>
+<section id="fit"><h2>How the pieces fit</h2><p class="lead">The target, once phase 07 has landed. One package holds the board, the run engine and the card rules. Harnesses and checkers stay outside it and are reached through a command.</p>
+<figure>
+<div class="fig">
+<svg viewBox="0 0 960 500" role="img" aria-label="unlit is one package holding the board, the milestone contract, the run engine, the profile loader and the checker slot. Skills in Claude Code create cards and start runs. The engine launches a harness per phase and runs checkers, which return findings that go back to a fixer.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker>
+  </defs>
+
+  <!-- left: operator -->
+  <rect class="ext" x="10" y="90" width="160" height="150"/>
+  <text class="t" x="24" y="114">You, in Claude Code</text>
+  <text class="s" x="24" y="134">leave-me-alone skills</text>
+  <text class="s" x="24" y="152">setup-milestone</text>
+  <text class="s" x="24" y="168">afk</text>
+
+  <!-- the package -->
+  <rect class="pkg" x="250" y="40" width="400" height="330"/>
+  <text class="t" x="262" y="62">unlit</text>
+  <text class="s" x="304" y="62">one package, one install</text>
+
+  <rect class="box" x="270" y="90" width="160" height="50"/>
+  <text class="t" x="282" y="112">board</text><text class="s" x="282" y="129">cards, blockers</text>
+  <rect class="box" x="470" y="90" width="160" height="50"/>
+  <text class="t" x="482" y="112">milestone contract</text><text class="s" x="482" y="129">card-shape rules</text>
+  <rect class="box" x="270" y="190" width="360" height="50"/>
+  <text class="t" x="282" y="212">run engine</text><text class="s" x="282" y="229">phases, gates, retries, resume</text>
+  <rect class="box" x="270" y="290" width="160" height="50"/>
+  <text class="t" x="282" y="312">profile</text><text class="s" x="282" y="329">what this repo needs</text>
+  <rect class="box" x="470" y="290" width="160" height="50"/>
+  <text class="t" x="482" y="312">checker slot</text><text class="s" x="482" y="329">command + findings</text>
+
+  <!-- outside -->
+  <rect class="ext" x="710" y="190" width="150" height="50"/>
+  <text class="t" x="722" y="212">harness</text><text class="s" x="722" y="229">claude, later others</text>
+  <rect class="ext" x="710" y="290" width="150" height="50"/>
+  <text class="t" x="722" y="312">checkers</text><text class="s" x="722" y="329">xarch first</text>
+  <rect class="ext" x="250" y="420" width="680" height="50"/>
+  <text class="t" x="262" y="442">the repository</text><text class="s" x="262" y="459">code in worktrees, one branch per card · the profile file</text>
+
+  <!-- edges -->
+  <line class="e" x1="170" y1="115" x2="270" y2="115" marker-end="url(#a)"/><text class="l" x="178" y="107">creates cards</text>
+  <line class="e" x1="170" y1="215" x2="270" y2="215" marker-end="url(#a)"/><text class="l" x="178" y="207">starts, resumes</text>
+  <line class="e" x1="470" y1="115" x2="430" y2="115" marker-end="url(#a)"/><text class="l" x="436" y="107" text-anchor="middle" style="font-size:10.5px">checks</text>
+  <line class="e" x1="350" y1="190" x2="350" y2="140" marker-end="url(#a)" marker-start="url(#a)"/><text class="l" x="358" y="170">reads cards, sets status: a function call</text>
+  <line class="e" x1="350" y1="290" x2="350" y2="240" marker-end="url(#a)"/><text class="l" x="358" y="270">gates, limits, checkers</text>
+  <line class="e" x1="350" y1="420" x2="350" y2="340" marker-end="url(#a)"/><text class="l" x="358" y="385">profile file</text>
+  <line class="e" x1="630" y1="215" x2="710" y2="215" marker-end="url(#a)"/><text class="l" x="670" y="207" text-anchor="middle">one per phase</text>
+  <polyline class="e" points="860,215 900,215 900,420" marker-end="url(#a)"/><text class="l" x="894" y="405" text-anchor="end">edits, commits</text>
+  <line class="e" x1="785" y1="340" x2="785" y2="420" marker-end="url(#a)"/><text class="l" x="779" y="385" text-anchor="end">reads code</text>
+
+  <!-- the checker loop: the new mechanism -->
+  <line class="new" x1="630" y1="304" x2="710" y2="304" marker-end="url(#an)"/><text class="newt" x="670" y="297" text-anchor="middle">runs</text>
+  <line class="new" x1="710" y1="326" x2="630" y2="326" marker-end="url(#an)"/><text class="newt" x="670" y="343" text-anchor="middle">findings</text>
+  <line class="new" x1="550" y1="290" x2="550" y2="240" marker-end="url(#an)"/><text class="newt" x="558" y="270">brief for a fixer</text>
+</svg>
+</div>
+<figcaption>A milestone's path: skills cut the cards, the engine reads them from the board in-process, launches one harness per phase, and after integrating runs each checker the profile names. Findings come back as a brief for a fixer, and the check runs again.</figcaption>
+<div class="key"><span><i class="p"></i>the package</span><span><i class="d"></i>outside it, reached by a command</span><span><i></i>the checker loop, new</span></div>
+</figure>
+</section>
+<section id="map"><h2>Sequencing</h2><p class="lead">Each column is a wave: everything in it can run at the same time. The port comes first and changes no behaviour; new mechanisms come after the switch. Outlined boxes are the critical path.</p><div class="scroll" id="s-map"></div></section>
+<section id="phases"><h2>Phases</h2><p class="lead">Each item shows its id, a size guess (S a card or two, M a story, L a milestone) and its state. A phase starts when the phases it depends on are done. Inside a phase, items run side by side unless marked "after".</p><div id="s-phases"></div></section>
+<section id="prereqs"><h2>Prerequisites nobody asked for</h2><p class="lead">Not features. The phases above cannot work without them.</p><div id="s-prereqs"></div></section>
+<section id="risks"><h2>Risks in the choices made</h2><p class="lead">The choices stand. Each entry names the smallest step that lowers the risk without changing the choice.</p><div id="s-risks"></div></section>
+<section id="decisions"><h2>Decisions waiting on the owner</h2><p class="lead">Each says what it blocks. An answered decision folds and shows its answer.</p><div id="s-decisions"></div></section>
+<section id="maintain"><h2>Maintaining this page</h2><div class="foot" id="s-maintain"></div></section>
+</main>
+</div>
+
+<script>
+(function(){
+  var D = JSON.parse(document.getElementById('roadmap-data').textContent);
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  var md = function(s){ return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); };
+  var put = function(id, h){ document.getElementById(id).innerHTML = h; };
+  var STATES = {not_started:['not started',''], in_progress:['in progress','doing'], done:['done','done'], blocked:['blocked','blocked'], dropped:['dropped','dropped']};
+  var st = function(s){ var x = STATES[s] || STATES.not_started; return '<span class="st ' + x[1] + '">' + x[0] + '</span>'; };
+
+  var items = [];
+  D.phases.forEach(function(p){ p.items.forEach(function(i){ i.phase = p.id; items.push(i); }); });
+  var count = function(s){ return items.filter(function(i){ return i.state === s; }).length; };
+  var total = items.length - count('dropped');
+  var openDecisions = D.decisions.filter(function(d){ return d.state !== 'answered'; });
+
+  // Items that can start today: not started, their phase's dependencies finished, their own
+  // dependencies done, and their decision (if any) answered. `held` are the ones only a decision stops.
+  function readiness(data, items) {
+    var finished = {}, answered = {}, phaseOf = {}, done = {};
+    data.phases.forEach(function(p){
+      phaseOf[p.id] = p;
+      finished[p.id] = p.items.every(function(i){ return i.state === 'done' || i.state === 'dropped'; });
+    });
+    data.decisions.forEach(function(d){ answered[d.id] = d.state === 'answered'; });
+    items.forEach(function(i){ done[i.id] = i.state === 'done' || i.state === 'dropped'; });
+    var free = items.filter(function(i){
+      return i.state === 'not_started' &&
+        phaseOf[i.phase].depends.every(function(d){ return finished[d]; }) &&
+        (i.depends || []).every(function(d){ return done[d]; });
+    });
+    return {
+      ready: free.filter(function(i){ return !i.decision || answered[i.decision]; }),
+      held: free.filter(function(i){ return i.decision && !answered[i.decision]; }),
+      doing: items.filter(function(i){ return i.state === 'in_progress'; })
+    };
+  }
+
+  put('t-meta', 'draft ' + esc(D.draft) + ' · ' + esc(D.updated));
+  put('h-tagline', md(D.tagline));
+
+  var pct = function(n){ return total ? (100 * n / total).toFixed(1) + '%' : '0%'; };
+  put('s-progress',
+    '<div class="kpis"><div><b>' + count('done') + '</b>done of ' + total + '</div><div><b>' + count('in_progress') + '</b>in progress</div><div><b>' + count('blocked') + '</b>blocked</div><div><b>' + count('dropped') + '</b>dropped</div></div>' +
+    '<div class="meter" role="img" aria-label="' + count('done') + ' of ' + total + ' done"><i class="m-done" style="width:' + pct(count('done')) + '"></i><i class="m-doing" style="width:' + pct(count('in_progress')) + '"></i><i class="m-blocked" style="width:' + pct(count('blocked')) + '"></i></div>' +
+    '<div class="legend"><span class="label">states</span>' + Object.keys(STATES).map(st).join('') + '</div>');
+
+  var R = readiness(D, items);
+  var chips = function(list){ return list.map(function(i){ return '<a href="#item-' + esc(i.id) + '"><code>' + esc(i.id) + '</code></a> ' + md(i.title); }).join(' · '); };
+  put('s-stopped', '<div class="note"><p><span class="when">' + esc(D.stopped.date) + '</span> · ' + md(D.stopped.note) + '</p><p><b>Resume here:</b> ' + md(D.stopped.resume) + '</p>' +
+    (R.doing.length ? '<p class="next"><b>In progress (' + R.doing.length + '):</b> ' + chips(R.doing) + '</p>' : '') +
+    '<p class="next"><b>Ready now (' + R.ready.length + '):</b> ' + (R.ready.length ? chips(R.ready) : 'nothing') + '</p>' +
+    (R.held.length ? '<p class="next"><b>Held by an open decision (' + R.held.length + '):</b> ' + chips(R.held) + '</p>' : '') + '</div>');
+
+  put('s-stand', '<p class="lead">' + md(D.stand.lead) + '</p><div class="scroll"><table><tr><th>Tool</th><th>Job</th><th>Today</th><th>In unlit</th></tr>' +
+    D.stand.tools.map(function(t){ return '<tr><td>' + md(t.name) + '</td><td>' + md(t.job) + '</td><td>' + md(t.today) + '</td><td>' + md(t.later) + '</td></tr>'; }).join('') + '</table></div>');
+
+  var level = {};
+  var levelOf = function(p){ if (level[p.id]) return level[p.id]; var l = 1; p.depends.forEach(function(d){ var q = D.phases.filter(function(x){ return x.id === d; })[0]; if (q) l = Math.max(l, levelOf(q) + 1); }); return level[p.id] = l; };
+  var waves = [];
+  D.phases.forEach(function(p){ var l = levelOf(p); (waves[l - 1] = waves[l - 1] || []).push(p); });
+  put('s-map', '<div class="waves" style="min-width:' + (waves.length * 150) + 'px">' + waves.map(function(w, n){
+    return '<div class="wave"><span class="h">wave ' + (n + 1) + '</span>' + w.map(function(p){
+      return '<a class="box' + (p.critical ? ' crit' : '') + '" href="#phase-' + esc(p.id) + '"><b>' + esc(p.id) + '</b> ' + esc(p.name) + '<small>' + esc(p.sub || '') + (p.depends.length ? ' · after ' + esc(p.depends.join(', ')) : '') + '</small></a>'; }).join('') + '</div>'; }).join('') + '</div>');
+
+  var firstOpen = null;
+  D.phases.forEach(function(p){ if (!firstOpen && p.items.some(function(i){ return i.state !== 'done' && i.state !== 'dropped'; })) firstOpen = p.id; });
+  put('s-phases', D.phases.map(function(p){
+    var live = p.items.filter(function(i){ return i.state !== 'dropped'; });
+    var done = live.filter(function(i){ return i.state === 'done'; }).length;
+    return '<details class="phase" id="phase-' + esc(p.id) + '"' + (p.id === firstOpen ? ' open' : '') + '><summary><span class="n">' + esc(p.id) + '</span><span class="name">' + esc(p.name) + '</span><span class="count">' + done + ' of ' + live.length + '</span></summary><div class="inner">' +
+      '<p class="exit"><b>Done when:</b> ' + md(p.done_when) + (p.depends.length ? ' <span class="label">after ' + esc(p.depends.join(', ')) + '</span>' : '') + '</p><ol class="items">' +
+      p.items.map(function(i){
+        var det = (i.decision || i.source || i.link) ? '<details><summary>Details</summary><dl>' +
+          (i.decision ? '<dt>Decision</dt><dd><a href="#decision-' + esc(i.decision) + '">' + esc(i.decision) + '</a></dd>' : '') +
+          (i.source ? '<dt>Source</dt><dd>' + md(i.source) + '</dd>' : '') +
+          (i.link ? '<dt>Spec or mockup</dt><dd>' + md(i.link) + '</dd>' : '') + '</dl></details>' : '';
+        return '<li class="item" id="item-' + esc(i.id) + '"><span class="id">' + esc(i.id) + '</span><div class="main">' + md(i.title) + (i.depends && i.depends.length ? ' <span class="label">after ' + esc(i.depends.join(', ')) + '</span>' : '') + det + '</div><div class="side"><span class="tag">' + esc(i.size) + '</span>' + st(i.state) + '</div></li>';
+      }).join('') + '</ol></div></details>';
+  }).join(''));
+
+  put('s-prereqs', D.prerequisites.map(function(x){
+    return '<div class="entry"><div class="head"><b>' + md(x.title) + '</b><span class="tag ' + esc(x.checked) + '">' + esc(x.checked) + '</span></div><p><span class="k">evidence</span>' + md(x.evidence) + '</p><p><span class="k">fix</span>' + md(x.fix) + '</p></div>'; }).join(''));
+
+  put('s-risks', D.risks.map(function(x){
+    return '<div class="entry"><div class="head"><b>' + md(x.title) + '</b></div><p><span class="k">step</span><strong>' + md(x.step) + '</strong></p></div>'; }).join(''));
+
+  put('s-decisions', D.decisions.map(function(d){
+    var blocks = '<span class="k">blocks</span>' + d.blocks.map(function(b){ return '<a href="#item-' + esc(b) + '">' + esc(b) + '</a>'; }).join(', ');
+    if (d.state === 'answered')
+      return '<details class="entry dec" id="decision-' + esc(d.id) + '"><summary><span class="q">' + esc(d.id) + '</span><b>' + md(d.question) + '</b><span class="st done">answered</span></summary><p><span class="k">answer</span><strong>' + md(d.answer) + '</strong> ' + blocks + '</p></details>';
+    return '<div class="entry dec" id="decision-' + esc(d.id) + '"><div class="head"><span class="q">' + esc(d.id) + '</span><b>' + md(d.question) + '</b><span class="st">open</span></div><p>' + md(d.context) + ' <span class="k">recommended</span>' + md(d.recommended) + ' ' + blocks + '</p></div>';
+  }).join(''));
+
+  put('s-maintain', '<p>Static page. Everything shown comes from the data block at the top of the file: change a state or record an answer there, and the counts, the bar and this page follow. Sizes are guesses until a milestone is cut.</p>' +
+    '<p><span class="tag verified">verified</span> was read in source. <span class="tag inferred">inferred</span> was reasoned and not checked.</p><p class="label">Sources</p><ul>' +
+    D.sources.map(function(s){ return '<li>' + md(s) + '</li>'; }).join('') + '</ul>');
+
+  put('rail', '<div class="label">Contents</div>' + [
+    ['progress', 'Progress', count('done') + '/' + total], ['stopped', 'Where we stopped', ''], ['stand', 'Where we stand', ''], ['fit', 'How the pieces fit', ''],
+    ['map', 'Sequencing', ''], ['phases', 'Phases', D.phases.length], ['prereqs', 'Prerequisites', D.prerequisites.length], ['risks', 'Risks', D.risks.length],
+    ['decisions', 'Decisions', openDecisions.length + ' open'], ['maintain', 'Maintaining this page', '']
+  ].map(function(r){ return '<a href="#' + r[0] + '">' + r[1] + ' <span>' + r[2] + '</span></a>'; }).join(''));
+
+  var root = document.documentElement;
+  document.getElementById('themebtn').addEventListener('click', function(){
+    var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+  });
+  document.getElementById('railbtn').addEventListener('click', function(){ document.body.classList.toggle('norail'); });
+})();
+</script>
