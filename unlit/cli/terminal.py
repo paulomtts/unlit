@@ -15,3 +15,14 @@ def show(data: object, *, pretty: bool) -> None:
 def fail(type: str, message: str, *, pretty: bool, **more: object) -> NoReturn:
     _print({"ok": False, "error": {"type": type, "message": message, **more}}, pretty)
     raise typer.Exit(1)
+
+
+def render(data: object, *, pretty: bool) -> None:
+    """Show `data` as a board command does: the envelope as one line of JSON, or with `pretty` the data's Python text,
+    an empty list being an empty line."""
+    if not pretty:
+        typer.echo(json.dumps({"ok": True, "data": data}))
+    elif data == []:
+        typer.echo("")
+    else:
+        typer.echo(str(data))

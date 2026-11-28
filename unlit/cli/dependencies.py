@@ -1,7 +1,12 @@
 import typer
 
 from unlit.modules.profile.application.controller import ProfileController
+from unlit.modules.projects.application.controller import ProjectsController
 
 
 def profile_controller(ctx: typer.Context) -> ProfileController:
     return ctx.obj.profile
+
+
+def projects_controller(ctx: typer.Context) -> ProjectsController:
+    return ctx.obj.projects
