@@ -108,6 +108,10 @@ plans = "docs/superpowers/plans"
   which writes a starter file and never overwrites. **(call: `new` included because phase 04
   needs one in every repository)**
 - In this phase nothing consumes the values. The loader and its validation are the deliverable.
+- Amended after the whole-branch review **(decided)**: phase names under `[harness.timeouts]` are
+  held to the eight `am` has today (`explore`, `spec`, `validate_spec`, `plan`, `validate_plan`,
+  `implement`, `review`, `resolve`), so a misspelled one is refused; and `unlit profile new` takes
+  a FOLDER and always writes `unlit.toml` inside it. `check` still takes a file or a folder.
 
 ### 1.4 Entry points and output
 
