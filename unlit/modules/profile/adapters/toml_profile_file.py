@@ -22,7 +22,7 @@ class TomlProfileFile:
     def create(self, path: Path, text: str) -> None:
         try:
             created = self._files.create_text(path, text)
-        except OSError as error:
+        except (OSError, UnicodeEncodeError) as error:
             raise ProfileUnwritable(str(error)) from error
         if not created:
             raise ProfileExists(path)

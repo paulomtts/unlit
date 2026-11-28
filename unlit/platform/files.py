@@ -10,8 +10,13 @@ class LocalFiles:
 
     def create_text(self, path: Path, text: str) -> bool:
         try:
-            with path.open("x", encoding="utf-8") as handle:
-                handle.write(text)
+            handle = path.open("x", encoding="utf-8")
         except FileExistsError:
             return False
+        try:
+            with handle:
+                handle.write(text)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
         return True

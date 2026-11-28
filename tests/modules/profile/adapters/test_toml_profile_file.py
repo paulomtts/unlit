@@ -50,3 +50,9 @@ def test_an_existing_file_is_never_overwritten(tmp_path: Path):
 def test_a_folder_that_is_not_there_is_unwritable(tmp_path: Path):
     with pytest.raises(ProfileUnwritable):
         adapter().create(tmp_path / "missing" / "unlit.toml", "version = 1\n")
+
+
+def test_text_that_cannot_be_encoded_is_unwritable_and_leaves_no_file(tmp_path: Path):
+    with pytest.raises(ProfileUnwritable):
+        adapter().create(tmp_path / "unlit.toml", "\udcff")
+    assert not (tmp_path / "unlit.toml").exists()
