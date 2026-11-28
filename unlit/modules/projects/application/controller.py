@@ -3,9 +3,12 @@ from unlit.modules.projects.contract import (
     Counted,
     CountProjects,
     CountProjectsResult,
+    FindCurrentProject,
+    FindCurrentProjectResult,
     ForgetProject,
     ForgetProjectResult,
     Forgotten,
+    Found,
     InitProject,
     InitProjectResult,
     Listed,
@@ -55,6 +58,13 @@ class ProjectsController:
         except NoProjectAbove as error:
             return NothingAbove(error.start)
         return Forgotten(project)
+
+    def find_current(self, cmd: FindCurrentProject) -> FindCurrentProjectResult:
+        try:
+            project = self._service.current(cmd.cwd)
+        except NoProjectAbove as error:
+            return NothingAbove(error.start)
+        return Found(project)
 
     def count_projects(self, cmd: CountProjects) -> CountProjectsResult:
         return Counted(self._service.registered_count())

@@ -1,5 +1,6 @@
 import typer
 
+from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
 
@@ -10,3 +11,7 @@ def profile_controller(ctx: typer.Context) -> ProfileController:
 
 def projects_controller(ctx: typer.Context) -> ProjectsController:
     return ctx.obj.projects
+
+
+def board_controller(ctx: typer.Context) -> BoardController:
+    return ctx.obj.board

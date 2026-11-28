@@ -1,0 +1,113 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from unlit.modules.board.adapters.db_card_repo import DbCardRepo
+from unlit.modules.board.domain.published import Card, Owner
+from unlit.platform.sql.client import Migration, SqliteClient
+from unlit.platform.sql.tables.cards import CARDS
+from unlit.platform.sql.tables.entities import ENTITIES
+from unlit.platform.sql.tables.issues import ISSUES
+from unlit.platform.sql.tables.projects import PROJECTS
+
+HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
+AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
+ISSUE_ID = "99999999-9999-4999-8999-999999999999"
+UNKNOWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+CARD = Card(id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", title="My card", description="the details", status="todo",
+            parent_id=None, created_at="2026-11-28T20:10:15.123456+00:00", updated_at="2026-11-28T20:10:15.123456+00:00")
+BARE = Card(id="d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1", title="", description=None, status="todo", parent_id=None,
+            created_at="2026-11-28T20:10:16+00:00", updated_at="2026-11-28T20:10:16+00:00")
+
+
+def _card(id: str, parent_id: str | None = None, created_at: str = "2026-11-28T20:10:15+00:00") -> Card:
+    return Card(id=id, title="t", description=None, status="todo", parent_id=parent_id, created_at=created_at,
+                updated_at=created_at)
+
+
+def _plain(path: Path, sql: str, *parameters: object) -> list[tuple]:
+    connection = sqlite3.connect(path)
+    try:
+        return connection.execute(sql, parameters).fetchall()
+    finally:
+        connection.close()
+
+
+@pytest.fixture
+def path(tmp_path: Path) -> Path:
+    return tmp_path / "unlit.db"
+
+
+@pytest.fixture
+def repo(path: Path) -> DbCardRepo:
+    client = SqliteClient(path, (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES)),))
+    with client.connect() as connection:
+        connection.executemany(
+            "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, '2026-01-02T03:04:05+00:00')",
+            [(HOME.id, HOME.name, "/r/home"), (AWAY.id, AWAY.name, "/r/away")],
+        )
+        connection.execute("INSERT INTO entities (id, kind, project_id) VALUES (?, 'issue', ?)", (ISSUE_ID, AWAY.id))
+        connection.execute(
+            "INSERT INTO issues (id, title, status, created_at, updated_at) "
+            "VALUES (?, 'an issue', 'open', '2026-01-02T03:04:05+00:00', '2026-01-02T03:04:05+00:00')",
+            (ISSUE_ID,),
+        )
+        connection.commit()
+    return DbCardRepo(client)
+
+
+def test_an_added_card_is_read_back_as_it_was_given(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    assert repo.get(CARD.id) == CARD
+
+
+def test_a_card_without_a_description_or_a_parent_reads_them_back_as_none(repo: DbCardRepo):
+    repo.add(HOME.id, BARE)
+    assert repo.get(BARE.id) == BARE
+
+
+@pytest.mark.parametrize("card_id", [
+    pytest.param(UNKNOWN, id="an unknown id"),
+    pytest.param(ISSUE_ID, id="the id of an issue"),
+    pytest.param(CARD.id[:8], id="a prefix of a card's id"),
+    pytest.param(CARD.id.upper(), id="a card's id in capitals"),
+])
+def test_get_answers_none_for_what_is_not_a_card(repo: DbCardRepo, card_id):
+    repo.add(HOME.id, CARD)
+    assert repo.get(card_id) is None
+
+
+def test_an_added_card_is_seen_by_a_plain_connection_as_an_entity_of_its_project(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, CARD)
+    entity = _plain(path, "SELECT kind, project_id FROM entities WHERE id = ?", CARD.id)
+    card = _plain(path, "SELECT title, description, status, parent_id, created_at, updated_at FROM cards WHERE id = ?", CARD.id)
+    assert (entity, card) == ([("card", HOME.id)], [("My card", "the details", "todo", None, CARD.created_at, CARD.updated_at)])
+
+
+@pytest.mark.parametrize("entity_id, owner", [
+    pytest.param(CARD.id, HOME, id="a card is owned by the project it was added to"),
+    pytest.param(ISSUE_ID, AWAY, id="an issue is owned by its project"),
+    pytest.param(UNKNOWN, None, id="an unknown id has no owner"),
+])
+def test_owner(repo: DbCardRepo, entity_id, owner):
+    repo.add(HOME.id, CARD)
+    assert repo.owner(entity_id) == owner
+
+
+def test_the_schema_still_refuses_a_parent_of_another_project_and_nothing_is_kept(repo: DbCardRepo, path: Path):
+    repo.add(AWAY.id, CARD)
+    child = _card("e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1", parent_id=CARD.id)
+    with pytest.raises(sqlite3.IntegrityError, match="same project"):
+        repo.add(HOME.id, child)
+    entities = _plain(path, "SELECT id FROM entities WHERE id = ?", child.id)
+    cards = _plain(path, "SELECT id FROM cards WHERE id = ?", child.id)
+    assert (entities, cards) == ([], [])
+
+
+def test_a_failed_add_leaves_no_lock_behind(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.add(HOME.id, CARD)
+    repo.add(HOME.id, BARE)
+    assert repo.get(BARE.id) == BARE

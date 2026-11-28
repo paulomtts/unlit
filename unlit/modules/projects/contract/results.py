@@ -70,3 +70,11 @@ class Purged:
 
 
 PurgeDataResult = Purged
+
+
+@dataclass(frozen=True)
+class Found:
+    project: Project
+
+
+FindCurrentProjectResult = Found | NothingAbove

@@ -1,0 +1,112 @@
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+
+from unlit.bootstrap.settings import Settings
+
+KEYS = ["id", "kind", "title", "description", "status", "parent_id", "created_at", "updated_at", "blocked_by", "blockers",
+        "children", "comments", "refs", "referenced_by"]
+
+
+def _data(result) -> dict:
+    assert (result.exit_code, result.stderr, result.stdout.count("\n")) == (0, "", 1)
+    document = json.loads(result.stdout)
+    assert (list(document), document["ok"]) == (["ok", "data"], True)
+    return document["data"]
+
+
+def _error(result) -> dict:
+    assert (result.exit_code, result.stderr, result.stdout.count("\n")) == (1, "", 1)
+    document = json.loads(result.stdout)
+    assert (list(document), document["ok"], list(document["error"])) == (["ok", "error"], False, ["type", "message"])
+    return document["error"]
+
+
+def _cards(settings: Settings) -> list[tuple]:
+    connection = sqlite3.connect(settings.data_dir / "unlit.db")
+    try:
+        return connection.execute("SELECT id, title FROM cards").fetchall()
+    finally:
+        connection.close()
+
+
+@pytest.fixture
+def home(client, tmp_path: Path, monkeypatch) -> dict:
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    return _data(client(["init"]))
+
+
+def test_add_creates_a_todo_card_and_answers_its_detail(client, home):
+    card = _data(client(["add", "--title", "My card"]))
+    assert (list(card), card["kind"], card["title"], card["status"], card["description"], card["parent_id"]) == (
+        KEYS, "card", "My card", "todo", None, None)
+    assert (str(UUID(card["id"], version=4)), card["created_at"] == card["updated_at"]) == (card["id"], True)
+    assert datetime.fromisoformat(card["created_at"]).tzinfo is not None
+    assert [card[key] for key in KEYS[8:]] == [[], [], [], [], [], []]
+
+
+def test_add_stores_the_description(client, home):
+    assert _data(client(["add", "--title", "My card", "--description", "the details"]))["description"] == "the details"
+
+
+def test_add_with_an_unknown_parent_is_refused_and_writes_nothing(client, settings, home):
+    assert _error(client(["add", "--title", "Child", "--parent", "nope"])) == {
+        "type": "CardNotFoundError", "message": "no card with id nope"}
+    assert _cards(settings) == []
+
+
+def test_add_of_a_child_names_its_parent(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))
+    child = _data(client(["add", "--title", "Child", "--parent", parent["id"]]))
+    assert (child["parent_id"], child["children"]) == (parent["id"], [])
+
+
+def test_add_outside_every_project_is_refused_and_writes_nothing(client, settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["add", "--title", "X"])) == {"type": "ProjectNotFoundError", "message": message}
+    assert _cards(settings) == []
+
+
+def test_add_of_a_parent_of_another_project_is_refused_with_its_owner(client, settings, tmp_path: Path, monkeypatch, home):
+    away = tmp_path / "away"
+    away.mkdir()
+    monkeypatch.chdir(away)
+    project = _data(client(["init"]))
+    far = _data(client(["add", "--title", "Far"]))
+    monkeypatch.chdir(tmp_path / "home")
+    error = _error(client(["add", "--title", "t", "--parent", far["id"]]))
+    assert error == {"type": "CardNotFoundError",
+                     "message": f"no card with id {far['id']} in this project; it belongs to project away ({project['id']})"}
+    assert _cards(settings) == [(far["id"], "Far")]
+
+
+def test_add_through_a_symlink_lands_in_the_project_of_the_real_folder(client, settings, tmp_path: Path, monkeypatch, home):
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "home")
+    monkeypatch.chdir(link)
+    card = _data(client(["add", "--title", "Linked"]))
+    assert _cards(settings) == [(card["id"], "Linked")]
+
+
+def test_add_in_a_nested_project_refuses_a_parent_of_the_outer_one(client, tmp_path: Path, monkeypatch, home):
+    outer = _data(client(["add", "--title", "Outer"]))
+    inner = tmp_path / "home" / "inner"
+    inner.mkdir()
+    monkeypatch.chdir(inner)
+    _data(client(["init"]))
+    error = _error(client(["add", "--title", "t", "--parent", outer["id"]]))
+    assert error["message"] == f"no card with id {outer['id']} in this project; it belongs to project home ({home['id']})"
+
+
+def test_add_without_a_title_is_a_usage_error(client, home):
+    result = client(["add"])
+    assert (result.exit_code, result.stdout) == (2, "")

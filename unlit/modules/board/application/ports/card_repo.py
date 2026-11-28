@@ -1,0 +1,19 @@
+from typing import Protocol
+
+from unlit.modules.board.domain.published import Card, Owner
+
+
+class CardRepo(Protocol):
+    def add(self, project_id: str, card: Card) -> None:
+        """Store `card` as an entity of the project whose id is `project_id`, in one atomic step: both its rows, or
+        neither."""
+        ...
+
+    def get(self, card_id: str) -> Card | None:
+        """The card whose id is exactly `card_id`, of any project; `None` when there is none, the id of an issue or a
+        document included. Reads only."""
+        ...
+
+    def owner(self, entity_id: str) -> Owner | None:
+        """The project owning the entity whose id is `entity_id`, of any kind; `None` for an unknown id. Reads only."""
+        ...

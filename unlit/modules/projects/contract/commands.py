@@ -35,3 +35,8 @@ class CountProjects:
 @dataclass(frozen=True)
 class PurgeData:
     pass
+
+
+@dataclass(frozen=True)
+class FindCurrentProject:
+    cwd: Path

@@ -1,0 +1,19 @@
+from unlit.modules.board.application.services.card_service import CardService
+from unlit.modules.board.contract import AddCard, AddCardResult, Added, Foreign, Missing, Outside
+from unlit.modules.board.domain.errors import CardInOtherProject, CardNotFound, NoCurrentProject
+
+
+class BoardController:
+    def __init__(self, service: CardService) -> None:
+        self._service = service
+
+    def add(self, cmd: AddCard) -> AddCardResult:
+        try:
+            card = self._service.add(cmd.cwd, cmd.title, cmd.description, cmd.parent_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        return Added(card)
