@@ -19,6 +19,11 @@ class Listed:
 
 
 @dataclass(frozen=True)
+class Updated:
+    detail: CardDetail
+
+
+@dataclass(frozen=True)
 class Outside:
     start: str
 
@@ -34,6 +39,23 @@ class Foreign:
     owner: Owner
 
 
+@dataclass(frozen=True)
+class Derived:
+    pass
+
+
+@dataclass(frozen=True)
+class Invalid:
+    status: str
+
+
+@dataclass(frozen=True)
+class Cyclic:
+    card_id: str
+    parent_id: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign
 ShowCardResult = Shown | Outside | Missing
 ListCardsResult = Listed | Outside
+UpdateCardResult = Updated | Outside | Missing | Foreign | Derived | Invalid | Cyclic

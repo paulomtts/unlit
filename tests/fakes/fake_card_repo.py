@@ -1,4 +1,5 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 
 from unlit.modules.board.domain.published import Card, Owner
 
@@ -29,3 +30,10 @@ class FakeCardRepo:
         mine = sorted((card for owner_id, card in self._cards.values() if owner_id == project_id), key=lambda card: card.created_at)
         return tuple(card for card in mine
                      if (status is None or card.status == status) and (parent_id is None or card.parent_id == parent_id))
+
+    def parents(self, project_id: str) -> Mapping[str, str | None]:
+        return {card.id: card.parent_id for owner_id, card in self._cards.values() if owner_id == project_id}
+
+    def update(self, card_id: str, changes: Mapping[str, str | None]) -> None:
+        project_id, card = self._cards[card_id]
+        self._cards[card_id] = (project_id, replace(card, **changes))

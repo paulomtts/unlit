@@ -249,3 +249,109 @@ def test_list_outside_every_project_is_refused(client, tmp_path: Path, monkeypat
     monkeypatch.chdir(folder)
     message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
     assert _error(client(["list"])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_update_writes_the_title_and_keeps_the_creation_time(client, home):
+    card = _data(client(["add", "--title", "Old"]))
+    updated = _data(client(["update", card["id"], "--title", "New"]))
+    assert (list(updated), updated["title"], updated["created_at"]) == (KEYS, "New", card["created_at"])
+    assert datetime.fromisoformat(updated["updated_at"]) >= datetime.fromisoformat(updated["created_at"])
+    assert _data(client(["show", card["id"]]))["title"] == "New"
+
+
+def test_a_status_written_by_update_is_what_list_filters_on(client, home):
+    card = _data(client(["add", "--title", "A"]))
+    _data(client(["add", "--title", "B"]))
+    _data(client(["update", card["id"], "--status", "done"]))
+    assert [item["id"] for item in _data(client(["list", "--status", "done"]))] == [card["id"]]
+
+
+@pytest.mark.parametrize("status, message", [
+    pytest.param("blocked", "status cannot be set to 'blocked' directly; it is derived", id="blocked (brd test_cli.py:521)"),
+    pytest.param("cancelled", "invalid card status 'cancelled'; use one of todo, in_progress, done, merged, canceled, archived",
+                 id="a misspelt status"),
+])
+def test_update_refuses_a_status_that_cannot_be_stored_and_writes_nothing(client, home, status, message):
+    card = _data(client(["add", "--title", "A"]))
+    assert _error(client(["update", card["id"], "--title", "x", "--status", status])) == {
+        "type": "InvalidStatusError", "message": message}
+    assert _data(client(["show", card["id"]])) == {**card, "project": {"id": home["id"], "name": "home"}}
+
+
+def test_update_reparents_and_clears_the_parent(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))
+    card = _data(client(["add", "--title", "Card"]))
+    assert _data(client(["update", card["id"], "--parent", parent["id"]]))["parent_id"] == parent["id"]
+    assert _data(client(["show", parent["id"]]))["children"] == [card["id"]]
+    assert _data(client(["update", card["id"], "--clear-parent"]))["parent_id"] is None
+    assert _data(client(["show", parent["id"]]))["children"] == []
+    _data(client(["update", card["id"], "--parent", parent["id"]]))
+    assert _data(client(["update", card["id"], "--parent", parent["id"], "--clear-parent"]))["parent_id"] is None
+
+
+def test_a_reparented_card_leaves_its_old_parent(client, home):
+    old = _data(client(["add", "--title", "Old parent"]))
+    new = _data(client(["add", "--title", "New parent"]))
+    card = _data(client(["add", "--title", "Card", "--parent", old["id"]]))
+    _data(client(["update", card["id"], "--parent", new["id"]]))
+    answers = (_data(client(["show", old["id"]]))["children"], _data(client(["list", "--parent", old["id"]])),
+               [item["id"] for item in _data(client(["list", "--parent", new["id"]]))])
+    assert answers == ([], [], [card["id"]])
+
+
+def test_an_updated_card_keeps_its_place_in_the_list(client, home):
+    first = _data(client(["add", "--title", "First"]))
+    second = _data(client(["add", "--title", "Second"]))
+    _data(client(["update", first["id"], "--title", "First, edited"]))
+    assert [item["id"] for item in _data(client(["list"]))] == [first["id"], second["id"]]
+
+
+def test_update_refuses_a_parent_that_closes_a_loop(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))
+    child = _data(client(["add", "--title", "Child", "--parent", parent["id"]]))
+    errors = (_error(client(["update", parent["id"], "--parent", child["id"]])),
+              _error(client(["update", parent["id"], "--parent", parent["id"]])))
+    assert errors == (
+        {"type": "CycleError", "message": f"setting {parent['id']}'s parent to {child['id']} would create a cycle"},
+        {"type": "CycleError", "message": f"setting {parent['id']}'s parent to {parent['id']} would create a cycle"},
+    )
+    assert _data(client(["show", parent["id"]]))["parent_id"] is None
+
+
+def test_update_refuses_an_unknown_card_or_parent(client, home):
+    card = _data(client(["add", "--title", "A"]))
+    errors = (_error(client(["update", "nope", "--title", "x"])), _error(client(["update", card["id"], "--parent", "nope"])))
+    assert errors == ({"type": "CardNotFoundError", "message": "no card with id nope"},) * 2
+
+
+def test_update_refuses_a_card_or_a_parent_of_another_project_and_writes_nothing(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))
+    project = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))
+    monkeypatch.chdir(tmp_path / "home")
+    errors = (_error(client(["update", far["id"], "--title", "x"])), _error(client(["update", mine["id"], "--parent", far["id"]])))
+    assert [error["type"] for error in errors] == ["CardNotFoundError"] * 2
+    assert [f"belongs to project away ({project['id']})" in error["message"] for error in errors] == [True, True]
+    shown = (_data(client(["show", far["id"]])), _data(client(["show", mine["id"]])))
+    assert shown == ({**far, "project": {"id": project["id"], "name": "away"}}, {**mine, "project": {"id": home["id"], "name": "home"}})
+
+
+def test_update_in_a_nested_project_refuses_a_card_of_the_outer_one(client, tmp_path: Path, monkeypatch, home):
+    outer = _data(client(["add", "--title", "Outer"]))
+    _project(client, tmp_path / "home" / "inner", monkeypatch)
+    error = _error(client(["update", outer["id"], "--title", "x"]))
+    assert error["message"] == f"no card with id {outer['id']} in this project; it belongs to project home ({home['id']})"
+
+
+def test_update_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    card = _data(client(["add", "--title", "A"]))
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["update", card["id"], "--title", "X"])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_update_without_an_id_is_a_usage_error(client, home):
+    result = client(["update"])
+    assert (result.exit_code, result.stdout) == (2, "")

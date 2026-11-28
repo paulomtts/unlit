@@ -12,7 +12,10 @@ from unlit.modules.board.contract import (
     Added,
     Card,
     CardDetail,
+    Cyclic,
+    Derived,
     Foreign,
+    Invalid,
     ListCards,
     Listed,
     Missing,
@@ -20,6 +23,8 @@ from unlit.modules.board.contract import (
     Owner,
     ShowCard,
     Shown,
+    UpdateCard,
+    Updated,
 )
 
 C = Card(id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", title="My card", description=None, status="todo", parent_id=None,
@@ -33,6 +38,7 @@ DETAIL = {"id": C.id, "kind": "card", "title": "My card", "description": None, "
           "created_at": C.created_at, "updated_at": C.updated_at, "blocked_by": [], "blockers": [], "children": [],
           "comments": [], "refs": [], "referenced_by": []}
 NOT_ABOVE = "no registered project at or above /r/x; run `unlit init` there"
+INVALID = "invalid card status {}; use one of todo, in_progress, done, merged, canceled, archived"
 FOREIGN = f"no card with id f1 in this project; it belongs to project away ({AWAY.id})"
 
 
@@ -172,3 +178,61 @@ def test_list_help_explains_its_options(client):
     texts = ("List cards, optionally filtered.", "Filter by stored status.", "Only cards whose parent is this card id.")
     assert ([flag in shown for flag in ("--status", "--parent")], [text in shown for text in texts]) == (
         [True, True], [True, True, True])
+
+
+def test_an_updated_card_is_one_line_of_its_detail_with_no_project(client):
+    shown = client(board=_board(update=lambda cmd: Updated(CardDetail(C, (), AWAY))))(["update", C.id, "--title", "x"]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": DETAIL})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(Missing("nope"), _error("CardNotFoundError", "no card with id nope"), id="an unknown card or parent"),
+    pytest.param(Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN), id="a card or parent of another project names its owner"),
+    pytest.param(Derived(), _error("InvalidStatusError", "status cannot be set to 'blocked' directly; it is derived"),
+                 id="blocked is derived"),
+    pytest.param(Invalid("cancelled"), _error("InvalidStatusError", INVALID.format("'cancelled'")), id="an unknown status"),
+    pytest.param(Invalid(""), _error("InvalidStatusError", INVALID.format("''")), id="an empty status reads as two quotes"),
+    pytest.param(Cyclic("a", "b"), _error("CycleError", "setting a's parent to b would create a cycle"), id="a cycle"),
+])
+def test_update(client, result, shown):
+    assert client(board=_board(update=lambda cmd: result))(["update", "X"]).output == shown
+
+
+def _updated(cmd: UpdateCard) -> Updated:
+    card = Card(str(cmd.cwd), cmd.card_id, repr(cmd.title), type(cmd).__name__, repr(cmd.description), repr(cmd.status),
+                repr((cmd.parent_id, cmd.clear_parent)))
+    return Updated(CardDetail(card, (), AWAY))
+
+
+@pytest.mark.parametrize("args, title, description, status, parent", [
+    pytest.param(["update", "X"], None, None, None, (None, False), id="an id alone sends no field"),
+    pytest.param(["update", "X", "--title", "T", "--description", "D", "--status", "done", "--parent", "P", "--clear-parent"],
+                 "T", "D", "done", ("P", True), id="every field is sent"),
+    pytest.param(["update", "X", "--title", "", "--description", ""], "", "", None, (None, False),
+                 id="an empty title and description are sent as given"),
+])
+def test_update_sends_the_resolved_working_directory_and_what_was_given(client, tmp_path: Path, monkeypatch, args, title,
+                                                                         description, status, parent):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(update=_updated))(args).output)["data"]
+    sent = (data["id"], data["title"], data["description"], data["status"], data["parent_id"], data["created_at"],
+            data["updated_at"])
+    assert sent == (str(tmp_path.resolve()), "X", repr(title), "UpdateCard", repr(description), repr(status), repr(parent))
+
+
+def test_update_without_an_id_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["update"])
+    assert "Missing argument 'CARD_ID'." in _plain(result.output)
+    board.update.assert_not_called()
+
+
+def test_update_help_explains_its_argument_and_options(client):
+    shown = _plain(client()(["update", "--help"]).output)
+    texts = ("Edit a card's fields.", "Id of the card to update.", "New title.", "New description.",
+             "New stored status: todo, in_progress, done, merged, canceled or archived (cannot be 'blocked').",
+             "New parent card id.", "Detach the card from its parent.")
+    flags = ("CARD_ID", "--title", "--description", "--status", "--parent", "--clear-parent")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 6, [True] * 7)

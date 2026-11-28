@@ -21,3 +21,14 @@ class ListCards:
     cwd: Path
     status: str | None
     parent_id: str | None
+
+
+@dataclass(frozen=True)
+class UpdateCard:
+    cwd: Path
+    card_id: str
+    title: str | None
+    description: str | None
+    status: str | None
+    parent_id: str | None
+    clear_parent: bool

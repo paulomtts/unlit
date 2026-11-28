@@ -1,7 +1,10 @@
+from collections.abc import Mapping
+
 from unlit.modules.board.domain.published import Card, Owner
 from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, description, status, parent_id, created_at, updated_at"
+_WRITABLE = ("title", "description", "status", "parent_id", "updated_at")
 _QUALIFIED = ", ".join(f"cards.{column}" for column in _COLUMNS.split(", "))
 
 
@@ -54,6 +57,28 @@ class DbCardRepo:
         with self._client.connect() as connection:
             rows = connection.execute(f"{sql} ORDER BY cards.created_at", parameters).fetchall()
         return tuple(_card(row) for row in rows)
+
+    def parents(self, project_id: str) -> Mapping[str, str | None]:
+        with self._client.connect() as connection:
+            rows = connection.execute(
+                "SELECT cards.id, cards.parent_id FROM cards JOIN entities ON entities.id = cards.id WHERE entities.project_id = ?",
+                (project_id,),
+            ).fetchall()
+        return {row["id"]: row["parent_id"] for row in rows}
+
+    def update(self, card_id: str, changes: Mapping[str, str | None]) -> None:
+        unknown = sorted(set(changes) - set(_WRITABLE))
+        if unknown:
+            raise ValueError(f"not a writable card column: {', '.join(unknown)}")
+        columns = [column for column in _WRITABLE if column in changes]
+        assignments = ", ".join(f"{column} = ?" for column in columns)
+        with self._client.connect() as connection:
+            try:
+                connection.execute(f"UPDATE cards SET {assignments} WHERE id = ?", (*(changes[c] for c in columns), card_id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
 
 
 def _card(row) -> Card:

@@ -158,3 +158,60 @@ def test_in_project(repo: DbCardRepo, status, parent_id, then):
 def test_a_project_with_no_cards_lists_none(repo: DbCardRepo):
     repo.add(AWAY.id, FAR)
     assert repo.in_project(HOME.id, None, None) == ()
+
+
+def test_parents_maps_each_card_of_the_project_to_its_parent(repo: DbCardRepo):
+    repo.add(AWAY.id, FAR)
+    for card in (PARENT, LATE_CHILD, LONE_DONE):
+        repo.add(HOME.id, card)
+    assert repo.parents(HOME.id) == {PARENT.id: None, LATE_CHILD.id: PARENT.id, LONE_DONE.id: None}
+
+
+def test_parents_of_a_project_with_no_cards_is_empty(repo: DbCardRepo):
+    repo.add(AWAY.id, FAR)
+    assert repo.parents(HOME.id) == {}
+
+
+@pytest.mark.parametrize("changes, then", [
+    pytest.param({"title": "New", "updated_at": "2026-11-29T00:00:00+00:00"},
+                 replace(LATE_CHILD, title="New", updated_at="2026-11-29T00:00:00+00:00"),
+                 id="only the given columns change (brd test_db.py:586)"),
+    pytest.param({"parent_id": None}, replace(LATE_CHILD, parent_id=None), id="a parent of none clears it"),
+    pytest.param({"description": ""}, replace(LATE_CHILD, description=""), id="an empty description is stored as given"),
+    pytest.param({"status": "archived", "parent_id": LONE_DONE.id}, replace(LATE_CHILD, status="archived", parent_id=LONE_DONE.id),
+                 id="several columns in one write"),
+])
+def test_update_writes_exactly_the_given_columns(repo: DbCardRepo, changes, then):
+    for card in (PARENT, LATE_CHILD, LONE_DONE):
+        repo.add(HOME.id, card)
+    repo.update(LATE_CHILD.id, changes)
+    assert (repo.get(LATE_CHILD.id), repo.get(PARENT.id), repo.get(LONE_DONE.id)) == (then, PARENT, LONE_DONE)
+
+
+def test_an_update_is_seen_by_a_plain_connection(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, CARD)
+    repo.update(CARD.id, {"title": "Seen", "updated_at": "2026-11-29T00:00:00+00:00"})
+    assert _plain(path, "SELECT title, updated_at FROM cards WHERE id = ?", CARD.id) == [("Seen", "2026-11-29T00:00:00+00:00")]
+
+
+@pytest.mark.parametrize("changes, error, match", [
+    pytest.param({"parent_id": FAR.id}, sqlite3.IntegrityError, "same project",
+                 id="the trigger refuses a parent of another project (brd test_db.py:856)"),
+    pytest.param({"status": "blocked"}, sqlite3.IntegrityError, "CHECK", id="the CHECK refuses a status that is not stored"),
+    pytest.param({"id": UNKNOWN}, ValueError, "id", id="a key outside the writable columns is never written"),
+])
+def test_a_refused_update_changes_nothing(repo: DbCardRepo, changes, error, match):
+    repo.add(AWAY.id, FAR)
+    repo.add(HOME.id, CARD)
+    with pytest.raises(error, match=match):
+        repo.update(CARD.id, changes)
+    assert (repo.get(CARD.id), repo.get(UNKNOWN)) == (CARD, None)
+
+
+def test_a_failed_update_leaves_no_lock_behind(repo: DbCardRepo):
+    repo.add(AWAY.id, FAR)
+    repo.add(HOME.id, CARD)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.update(CARD.id, {"parent_id": FAR.id})
+    repo.add(HOME.id, BARE)
+    assert repo.get(BARE.id) == BARE

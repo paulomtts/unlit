@@ -3,7 +3,10 @@ from unlit.modules.board.contract import (
     AddCard,
     AddCardResult,
     Added,
+    Cyclic,
+    Derived,
     Foreign,
+    Invalid,
     ListCards,
     ListCardsResult,
     Listed,
@@ -12,8 +15,18 @@ from unlit.modules.board.contract import (
     ShowCard,
     ShowCardResult,
     Shown,
+    UpdateCard,
+    UpdateCardResult,
+    Updated,
 )
-from unlit.modules.board.domain.errors import CardInOtherProject, CardNotFound, NoCurrentProject
+from unlit.modules.board.domain.errors import (
+    CardInOtherProject,
+    CardNotFound,
+    NoCurrentProject,
+    ParentCycle,
+    StatusIsDerived,
+    UnknownStatus,
+)
 
 
 class BoardController:
@@ -46,3 +59,21 @@ class BoardController:
         except NoCurrentProject as error:
             return Outside(error.start)
         return Listed(details)
+
+    def update(self, cmd: UpdateCard) -> UpdateCardResult:
+        try:
+            detail = self._service.update(cmd.cwd, cmd.card_id, cmd.title, cmd.description, cmd.status, cmd.parent_id,
+                                          cmd.clear_parent)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        except StatusIsDerived:
+            return Derived()
+        except UnknownStatus as error:
+            return Invalid(error.status)
+        except ParentCycle as error:
+            return Cyclic(error.card_id, error.parent_id)
+        return Updated(detail)

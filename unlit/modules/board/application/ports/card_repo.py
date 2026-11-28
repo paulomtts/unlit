@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Protocol
 
 from unlit.modules.board.domain.published import Card, Owner
@@ -26,4 +27,15 @@ class CardRepo(Protocol):
     def in_project(self, project_id: str, status: str | None, parent_id: str | None) -> tuple[Card, ...]:
         """The cards of the project whose id is `project_id`, oldest `created_at` first; a `status` or a `parent_id`
         that is not `None` keeps only the cards whose stored value equals it exactly. Reads only."""
+        ...
+
+    def parents(self, project_id: str) -> Mapping[str, str | None]:
+        """Every card id of the project whose id is `project_id`, each with its `parent_id` (`None` for no parent).
+        Reads only."""
+        ...
+
+    def update(self, card_id: str, changes: Mapping[str, str | None]) -> None:
+        """Write exactly the columns `changes` names, with its values, to the card whose id is `card_id`, in one
+        statement; its keys are among `title`, `description`, `status`, `parent_id` and `updated_at`. A refused write
+        changes nothing and raises."""
         ...

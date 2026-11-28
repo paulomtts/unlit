@@ -1,14 +1,19 @@
-from unlit.modules.board.contract.commands import AddCard, ListCards, ShowCard
+from unlit.modules.board.contract.commands import AddCard, ListCards, ShowCard, UpdateCard
 from unlit.modules.board.contract.results import (
     AddCardResult,
     Added,
+    Cyclic,
+    Derived,
     Foreign,
+    Invalid,
     ListCardsResult,
     Listed,
     Missing,
     Outside,
     ShowCardResult,
     Shown,
+    UpdateCardResult,
+    Updated,
 )
 from unlit.modules.board.domain.published import Card, CardDetail, Owner
 
@@ -16,15 +21,21 @@ __all__ = [
     "AddCard",
     "ShowCard",
     "ListCards",
+    "UpdateCard",
     "Added",
     "Shown",
     "Listed",
+    "Updated",
     "Outside",
     "Missing",
     "Foreign",
+    "Derived",
+    "Invalid",
+    "Cyclic",
     "AddCardResult",
     "ShowCardResult",
     "ListCardsResult",
+    "UpdateCardResult",
     "Card",
     "CardDetail",
     "Owner",
