@@ -24,3 +24,8 @@ class FakeCardRepo:
     def children(self, card_id: str) -> tuple[str, ...]:
         stored = sorted((card for _, card in self._cards.values()), key=lambda card: card.created_at)
         return tuple(card.id for card in stored if card.parent_id == card_id)
+
+    def in_project(self, project_id: str, status: str | None, parent_id: str | None) -> tuple[Card, ...]:
+        mine = sorted((card for owner_id, card in self._cards.values() if owner_id == project_id), key=lambda card: card.created_at)
+        return tuple(card for card in mine
+                     if (status is None or card.status == status) and (parent_id is None or card.parent_id == parent_id))

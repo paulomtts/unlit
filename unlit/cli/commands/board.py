@@ -4,12 +4,14 @@ import typer
 
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
-from unlit.modules.board.contract import AddCard, Added, Card, Foreign, Missing, Outside, ShowCard, Shown
+from unlit.modules.board.contract import AddCard, Added, Card, Foreign, ListCards, Listed, Missing, Outside, ShowCard, Shown
 
 _Title = typer.Option(..., "--title", help="Card title.")
 _Description = typer.Option(None, "--description", help="Card description.")
 _Parent = typer.Option(None, "--parent", help="Parent card id.")
 _EntityId = typer.Argument(..., help="Id of the card, issue, or document to show.")
+_StatusFilter = typer.Option(None, "--status", help="Filter by stored status.")
+_ParentFilter = typer.Option(None, "--parent", help="Only cards whose parent is this card id.")
 
 
 def add(ctx: typer.Context, title: str = _Title, description: str | None = _Description, parent: str | None = _Parent) -> None:
@@ -41,6 +43,15 @@ def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
             refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=False)
 
 
+def list_cards(ctx: typer.Context, status: str | None = _StatusFilter, parent: str | None = _ParentFilter) -> None:
+    """List cards, optionally filtered."""
+    match board_controller(ctx).list_cards(ListCards(Path.cwd().resolve(), status, parent)):
+        case Listed(details):
+            render([_detail(detail.card, detail.children) for detail in details], pretty=False)
+        case Outside(start):
+            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+
+
 def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
     return {
         "id": card.id,
@@ -61,6 +72,7 @@ def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
 
 
 def register(cli: typer.Typer) -> None:
-    """Add `add` and `show` to `cli` as top-level commands."""
+    """Add `add`, `show` and `list` to `cli` as top-level commands."""
     cli.command()(add)
     cli.command()(show)
+    cli.command(name="list")(list_cards)

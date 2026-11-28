@@ -1,5 +1,18 @@
 from unlit.modules.board.application.services.card_service import CardService
-from unlit.modules.board.contract import AddCard, AddCardResult, Added, Foreign, Missing, Outside, ShowCard, ShowCardResult, Shown
+from unlit.modules.board.contract import (
+    AddCard,
+    AddCardResult,
+    Added,
+    Foreign,
+    ListCards,
+    ListCardsResult,
+    Listed,
+    Missing,
+    Outside,
+    ShowCard,
+    ShowCardResult,
+    Shown,
+)
 from unlit.modules.board.domain.errors import CardInOtherProject, CardNotFound, NoCurrentProject
 
 
@@ -26,3 +39,10 @@ class BoardController:
         except CardNotFound as error:
             return Missing(error.card_id)
         return Shown(detail)
+
+    def list_cards(self, cmd: ListCards) -> ListCardsResult:
+        try:
+            details = self._service.list_cards(cmd.cwd, cmd.status, cmd.parent_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        return Listed(details)

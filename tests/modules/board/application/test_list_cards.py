@@ -1,0 +1,55 @@
+"""Use case: list the cards of the current project, optionally filtered."""
+from pathlib import Path
+
+import pytest
+
+from tests.modules.board.application.helpers import controller
+from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, HOME, K1_ID, K2_ID, LATER, P1_ID, UNKNOWN, a_card
+from unlit.modules.board.contract import Card, CardDetail, ListCards, Listed, Outside
+
+HERE = Path("/r/home")
+C1 = a_card(id=C1_ID, title="Earlier")
+C2 = a_card(id=C2_ID, title="Later", created_at=LATER)
+C1_DONE = a_card(id=C1_ID, title="Earlier", status="done")
+C2_DONE = a_card(id=C2_ID, title="Later", status="done", created_at=LATER)
+P1 = a_card(id=P1_ID, title="Parent")
+K1 = a_card(id=K1_ID, title="Older child", parent_id=P1_ID, created_at="2026-03-01T00:00:00+00:00")
+K2 = a_card(id=K2_ID, title="Newer child", parent_id=P1_ID, created_at="2026-04-01T00:00:00+00:00")
+K2_DONE = a_card(id=K2_ID, title="Newer child", status="done", parent_id=P1_ID, created_at="2026-04-01T00:00:00+00:00")
+F1 = a_card(id=F1_ID, title="Far")
+
+
+def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
+    return tuple((HOME.id, card) for card in cards)
+
+
+def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
+    return CardDetail(card, children, HOME)
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param({"cards": _home(C2, C1)}, ListCards(HERE, None, None), Listed((_d(C1), _d(C2))),
+                 id="all of this project's cards oldest first (brd test_cli.py:460, test_db.py:647)"),
+    pytest.param({"cards": _home(P1, K1)}, ListCards(HERE, None, None), Listed((_d(P1, (K1_ID,)), _d(K1))),
+                 id="children are listed with no parent filter and each names its children (brd test_cli.py:470)"),
+    pytest.param({"cards": _home(P1, K2, K1, C1)}, ListCards(HERE, None, P1_ID), Listed((_d(K1), _d(K2))),
+                 id="filtered by parent (brd test_cli.py:480, test_db.py:609)"),
+    pytest.param({"cards": _home(C1, C2_DONE)}, ListCards(HERE, "done", None), Listed((_d(C2_DONE),)),
+                 id="filtered by stored status (brd test_cli.py:490, test_db.py:602)"),
+    pytest.param({"cards": _home(P1, K1, K2_DONE, C1_DONE)}, ListCards(HERE, "done", P1_ID), Listed((_d(K2_DONE),)),
+                 id="both filters apply"),
+    pytest.param({"cards": _home(C1)}, ListCards(HERE, "done", None), Listed(()), id="a status nothing has (brd test_cli.py:505)"),
+    pytest.param({"cards": _home(C1)}, ListCards(HERE, "blocked", None), Listed(()), id="blocked is never stored"),
+    pytest.param({"cards": _home(C1)}, ListCards(HERE, "bogus", None), Listed(()), id="an unknown status is not refused"),
+    pytest.param({"cards": _home(C1)}, ListCards(HERE, None, UNKNOWN), Listed(()), id="an unknown parent is not refused"),
+    pytest.param({"cards": _home(C1)}, ListCards(HERE, None, ""), Listed(()), id="an empty parent id matches no card"),
+    pytest.param({"cards": ((AWAY.id, F1), *_home(C1))}, ListCards(HERE, None, F1_ID), Listed(()),
+                 id="a parent of another project answers nothing (brd test_project_scope.py:432)"),
+    pytest.param({"cards": (*_home(C1), (AWAY.id, F1))}, ListCards(HERE, None, None), Listed((_d(C1),)),
+                 id="another project's cards are left out (brd test_project_scope.py:425, test_cli.py:1183)"),
+    pytest.param({}, ListCards(HERE, None, None), Listed(()), id="an empty board"),
+    pytest.param({"cards": _home(C1), "current": None}, ListCards(Path("/elsewhere"), None, None), Outside("/elsewhere"),
+                 id="outside every project (brd test_cli.py:395)"),
+])
+def test_list_cards(given, when, then):
+    assert controller(**given).list_cards(when) == then

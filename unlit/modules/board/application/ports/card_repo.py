@@ -22,3 +22,8 @@ class CardRepo(Protocol):
         """The ids of the cards whose parent is `card_id`, oldest `created_at` first; `()` when there are none. Reads
         only."""
         ...
+
+    def in_project(self, project_id: str, status: str | None, parent_id: str | None) -> tuple[Card, ...]:
+        """The cards of the project whose id is `project_id`, oldest `created_at` first; a `status` or a `parent_id`
+        that is not `None` keeps only the cards whose stored value equals it exactly. Reads only."""
+        ...

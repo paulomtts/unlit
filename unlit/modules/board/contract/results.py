@@ -14,6 +14,11 @@ class Shown:
 
 
 @dataclass(frozen=True)
+class Listed:
+    details: tuple[CardDetail, ...]
+
+
+@dataclass(frozen=True)
 class Outside:
     start: str
 
@@ -31,3 +36,4 @@ class Foreign:
 
 AddCardResult = Added | Outside | Missing | Foreign
 ShowCardResult = Shown | Outside | Missing
+ListCardsResult = Listed | Outside

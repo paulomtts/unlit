@@ -166,3 +166,86 @@ def test_a_title_and_description_come_back_from_the_store_exactly_as_given(clien
     empty = _data(client(["add", "--title", "", "--description", ""]))
     shown = (_data(client(["show", card["id"]])), _data(client(["show", empty["id"]])))
     assert [(item["title"], item["description"]) for item in shown] == [(title, "line one\nline two"), ("", "")]
+
+
+def _project(client, folder: Path, monkeypatch) -> dict:
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(folder)
+    return _data(client(["init"]))
+
+
+def test_list_answers_every_card_oldest_first_with_no_project_key(client, home):
+    first = _data(client(["add", "--title", "First"]))
+    second = _data(client(["add", "--title", "Second"]))
+    listed = _data(client(["list"]))
+    assert ([item["id"] for item in listed], [list(item) for item in listed]) == ([first["id"], second["id"]], [KEYS, KEYS])
+    assert listed == [first, second]
+
+
+def test_list_shows_children_and_filters_by_parent(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))
+    child = _data(client(["add", "--title", "Child", "--parent", parent["id"]]))
+    listed = _data(client(["list"]))
+    assert ([item["id"] for item in listed], listed[0]["children"]) == ([parent["id"], child["id"]], [child["id"]])
+    assert [item["id"] for item in _data(client(["list", "--parent", parent["id"]]))] == [child["id"]]
+
+
+def test_list_filters_by_stored_status(client, home):
+    cards = [_data(client(["add", "--title", title]))["id"] for title in ("A", "B")]
+    assert ([item["id"] for item in _data(client(["list", "--status", "todo"]))], _data(client(["list", "--status", "done"]))) == (
+        cards, [])
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["list", "--status", "blocked"], id="blocked is never stored"),
+    pytest.param(["list", "--status", "bogus"], id="an unknown status is not refused"),
+    pytest.param(["list", "--parent", "nope"], id="an unknown parent is not refused"),
+    pytest.param(["list", "--parent", ""], id="an empty parent matches no card"),
+])
+def test_list_with_a_filter_nothing_matches_answers_an_empty_list(client, home, args):
+    _data(client(["add", "--title", "A"]))
+    assert _data(client(args)) == []
+
+
+def test_list_answers_only_the_current_projects_cards(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))
+    monkeypatch.chdir(tmp_path / "home")
+    answers = [_data(client(args)) for args in (["list"], ["list", "--status", "todo"], ["list", "--parent", far["id"]])]
+    assert answers == [[mine], [mine], []]
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:136)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:178)"),
+])
+def test_list_never_leaks_another_projects_cards(client, tmp_path: Path, monkeypatch, home, where):
+    parent = _data(client(["add", "--title", "Home parent"]))
+    _data(client(["add", "--title", "Home child", "--parent", parent["id"]]))
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))
+    far_child = _data(client(["add", "--title", "AWAY-MARKER child", "--parent", far["id"]]))
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    outputs = [client(args).stdout for args in (["list"], ["list", "--status", "todo"], ["list", "--parent", parent["id"]])]
+    assert [[parent["id"] in out, far["id"] in out, far_child["id"] in out, "AWAY-MARKER" in out]
+            for out in outputs] == [[True, False, False, False]] * 3
+    assert _data(client(["list", "--parent", far["id"]])) == []
+
+
+def test_list_in_a_nested_project_leaves_out_the_outer_projects_cards(client, tmp_path: Path, monkeypatch, home):
+    _data(client(["add", "--title", "Outer"]))
+    _project(client, tmp_path / "home" / "inner", monkeypatch)
+    inner = _data(client(["add", "--title", "Inner"]))
+    assert _data(client(["list"])) == [inner]
+
+
+def test_list_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    _data(client(["add", "--title", "A"]))
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["list"])) == {"type": "ProjectNotFoundError", "message": message}

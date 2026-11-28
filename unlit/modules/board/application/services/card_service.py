@@ -40,6 +40,11 @@ class CardService:
             raise CardNotFound(card_id)
         return CardDetail(card=card, children=self._repo.children(card_id), owner=owner)
 
+    def list_cards(self, cwd: Path, status: str | None, parent_id: str | None) -> tuple[CardDetail, ...]:
+        project = self._project(cwd)
+        cards = self._repo.in_project(project.id, status, parent_id)
+        return tuple(CardDetail(card=card, children=self._repo.children(card.id), owner=project) for card in cards)
+
     def _project(self, cwd: Path) -> Owner:
         project = self._current.at(cwd)
         if project is None:

@@ -14,3 +14,10 @@ class AddCard:
 class ShowCard:
     cwd: Path
     card_id: str
+
+
+@dataclass(frozen=True)
+class ListCards:
+    cwd: Path
+    status: str | None
+    parent_id: str | None

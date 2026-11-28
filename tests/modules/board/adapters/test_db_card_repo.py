@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -127,3 +128,33 @@ def test_children_come_back_oldest_first_and_a_grandchild_is_not_a_child(repo: D
 def test_a_card_with_no_children_has_none(repo: DbCardRepo):
     repo.add(HOME.id, CARD)
     assert repo.children(CARD.id) == ()
+
+
+PARENT = _card("a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1", None, "2026-11-28T20:10:10+00:00")
+LATE_CHILD = _card("a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3", PARENT.id, "2026-11-28T20:10:13+00:00")
+EARLY_CHILD = replace(_card("a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2", PARENT.id, "2026-11-28T20:10:12+00:00"), status="done")
+LONE_DONE = replace(_card("a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4", None, "2026-11-28T20:10:11+00:00"), status="done")
+FAR = _card("b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1", None, "2026-11-28T20:10:09+00:00")
+
+
+@pytest.mark.parametrize("status, parent_id, then", [
+    pytest.param(None, None, (PARENT, LONE_DONE, EARLY_CHILD, LATE_CHILD),
+                 id="no filter: every card of the project, oldest first (brd test_db.py:595, :647)"),
+    pytest.param("done", None, (LONE_DONE, EARLY_CHILD), id="by stored status (brd test_db.py:602)"),
+    pytest.param(None, PARENT.id, (EARLY_CHILD, LATE_CHILD), id="by parent (brd test_db.py:609)"),
+    pytest.param("done", PARENT.id, (EARLY_CHILD,), id="both filters"),
+    pytest.param(None, FAR.id, (), id="a parent of another project answers nothing (brd test_project_scope.py:432)"),
+    pytest.param("blocked", None, (), id="a status no card can have"),
+    pytest.param(None, "", (), id="an empty parent id"),
+    pytest.param("todo' OR '1'='1", None, (), id="a filter value is bound, never read as SQL"),
+])
+def test_in_project(repo: DbCardRepo, status, parent_id, then):
+    repo.add(AWAY.id, FAR)
+    for card in (PARENT, LATE_CHILD, LONE_DONE, EARLY_CHILD):
+        repo.add(HOME.id, card)
+    assert repo.in_project(HOME.id, status, parent_id) == then
+
+
+def test_a_project_with_no_cards_lists_none(repo: DbCardRepo):
+    repo.add(AWAY.id, FAR)
+    assert repo.in_project(HOME.id, None, None) == ()

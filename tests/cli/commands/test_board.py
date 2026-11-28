@@ -7,10 +7,25 @@ from unittest.mock import Mock
 import pytest
 
 from unlit.modules.board.application.controller import BoardController
-from unlit.modules.board.contract import AddCard, Added, Card, CardDetail, Foreign, Missing, Outside, Owner, ShowCard, Shown
+from unlit.modules.board.contract import (
+    AddCard,
+    Added,
+    Card,
+    CardDetail,
+    Foreign,
+    ListCards,
+    Listed,
+    Missing,
+    Outside,
+    Owner,
+    ShowCard,
+    Shown,
+)
 
 C = Card(id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", title="My card", description=None, status="todo", parent_id=None,
          created_at="2026-11-28T20:10:15.123456+00:00", updated_at="2026-11-28T20:10:15.123456+00:00")
+C2 = Card(id="c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2", title="Second", description="d", status="done", parent_id="p1",
+          created_at="2026-11-28T20:10:16+00:00", updated_at="2026-11-28T20:10:17+00:00")
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
 KEYS = ["id", "kind", "title", "description", "status", "parent_id", "created_at", "updated_at", "blocked_by", "blockers",
         "children", "comments", "refs", "referenced_by"]
@@ -115,3 +130,45 @@ def test_show_help_explains_its_argument(client):
     shown = _plain(client()(["show", "--help"]).output)
     assert ("Show a card, issue, or document in full." in shown, "Id of the card, issue, or document to show." in shown) == (
         True, True)
+
+
+def test_listed_cards_are_one_line_of_their_details_in_order(client):
+    listed = Listed((CardDetail(C, ("k1",), AWAY), CardDetail(C2, (), AWAY)))
+    shown = client(board=_board(list_cards=lambda cmd: listed))(["list"]).output
+    document = json.loads(shown)
+    second = {**DETAIL, "id": C2.id, "title": "Second", "description": "d", "status": "done", "parent_id": "p1",
+              "created_at": C2.created_at, "updated_at": C2.updated_at}
+    assert (shown.count("\n"), [list(item) for item in document["data"]], document) == (
+        1, [KEYS, KEYS], {"ok": True, "data": [{**DETAIL, "children": ["k1"]}, second]})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Listed(()), json.dumps({"ok": True, "data": []}) + "\n", id="an empty list is an empty data list"),
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+])
+def test_list(client, result, shown):
+    assert client(board=_board(list_cards=lambda cmd: result))(["list"]).output == shown
+
+
+def _listed(cmd: ListCards) -> Listed:
+    card = Card(str(cmd.cwd), repr(cmd.status), None, type(cmd).__name__, repr(cmd.parent_id), "t", "t")
+    return Listed((CardDetail(card, (), AWAY),))
+
+
+@pytest.mark.parametrize("args, status, parent_id", [
+    pytest.param(["list"], None, None, id="no filter is sent as none"),
+    pytest.param(["list", "--status", "done", "--parent", "P"], "done", "P", id="both filters are sent"),
+    pytest.param(["list", "--parent", ""], None, "", id="an empty parent is sent as given"),
+])
+def test_list_sends_the_resolved_working_directory_and_the_filters(client, tmp_path: Path, monkeypatch, args, status, parent_id):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(list_cards=_listed))(args).output)["data"][0]
+    sent = (data["id"], data["title"], data["status"], data["parent_id"])
+    assert sent == (str(tmp_path.resolve()), repr(status), "ListCards", repr(parent_id))
+
+
+def test_list_help_explains_its_options(client):
+    shown = _plain(client()(["list", "--help"]).output)
+    texts = ("List cards, optionally filtered.", "Filter by stored status.", "Only cards whose parent is this card id.")
+    assert ([flag in shown for flag in ("--status", "--parent")], [text in shown for text in texts]) == (
+        [True, True], [True, True, True])

@@ -2,6 +2,7 @@ from unlit.modules.board.domain.published import Card, Owner
 from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, description, status, parent_id, created_at, updated_at"
+_QUALIFIED = ", ".join(f"cards.{column}" for column in _COLUMNS.split(", "))
 
 
 class DbCardRepo:
@@ -40,6 +41,19 @@ class DbCardRepo:
         with self._client.connect() as connection:
             rows = connection.execute("SELECT id FROM cards WHERE parent_id = ? ORDER BY created_at", (card_id,)).fetchall()
         return tuple(row["id"] for row in rows)
+
+    def in_project(self, project_id: str, status: str | None, parent_id: str | None) -> tuple[Card, ...]:
+        sql = f"SELECT {_QUALIFIED} FROM cards JOIN entities ON entities.id = cards.id WHERE entities.project_id = ?"
+        parameters = [project_id]
+        if status is not None:
+            sql += " AND cards.status = ?"
+            parameters.append(status)
+        if parent_id is not None:
+            sql += " AND cards.parent_id = ?"
+            parameters.append(parent_id)
+        with self._client.connect() as connection:
+            rows = connection.execute(f"{sql} ORDER BY cards.created_at", parameters).fetchall()
+        return tuple(_card(row) for row in rows)
 
 
 def _card(row) -> Card:

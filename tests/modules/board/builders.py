@@ -6,9 +6,11 @@ from unlit.modules.board.domain.published import Card, Owner
 NOW = datetime(2026, 11, 28, 20, 10, 15, 123456, tzinfo=UTC)
 AN_ID = UUID("7c9e6679-7425-40de-944b-e07fc1f90ae7")
 OLD = "2026-01-02T03:04:05.000006+00:00"
+LATER = "2026-02-03T04:05:06.000007+00:00"
 HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
 C1_ID = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1"
+C2_ID = "c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2"
 P1_ID = "d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1"
 F1_ID = "e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1"
 K1_ID = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1"
