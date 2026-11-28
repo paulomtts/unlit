@@ -2,6 +2,7 @@ from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
 from unlit.kernel.time import Clock
+from unlit.modules.projects.application.logic.old_root import old_root
 from unlit.modules.projects.application.ports.project_repo import ProjectRepo
 from unlit.modules.projects.domain.published import Project
 
@@ -23,3 +24,6 @@ class ProjectService:
 
     def projects(self) -> tuple[Project, ...]:
         return tuple(self._repo.all())
+
+    def relink(self, root: Path, ref: str, name: str | None) -> Project:
+        return self._repo.relink(ref, old_root(str(root), ref), str(root), name or None)

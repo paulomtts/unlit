@@ -17,3 +17,22 @@ class Listed:
 
 
 ListProjectsResult = Listed
+
+
+@dataclass(frozen=True)
+class Relinked:
+    project: Project
+
+
+@dataclass(frozen=True)
+class NotFound:
+    ref: str
+
+
+@dataclass(frozen=True)
+class RootTaken:
+    root_path: str
+    other: Project
+
+
+RelinkProjectResult = Relinked | NotFound | RootTaken

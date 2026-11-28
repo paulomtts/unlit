@@ -11,3 +11,10 @@ class InitProject:
 @dataclass(frozen=True)
 class ListProjects:
     pass
+
+
+@dataclass(frozen=True)
+class RelinkProject:
+    root: Path
+    ref: str
+    name: str | None

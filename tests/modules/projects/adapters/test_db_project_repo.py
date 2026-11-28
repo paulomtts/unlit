@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.projects.adapters.db_project_repo import DbProjectRepo
+from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
 from unlit.modules.projects.domain.published import Project
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.projects import PROJECTS
@@ -115,3 +116,62 @@ def test_a_failing_migration_leaves_nothing_behind(tmp_path: Path):
         with SqliteClient(path, (Migration(1, (*PROJECTS, "NOT SQL")),)).connect():
             pass
     assert (_plain(path, "PRAGMA user_version"), _plain(path, "SELECT name FROM sqlite_master")) == ([(0,)], [])
+
+
+def test_a_relink_by_id_moves_the_root_and_keeps_the_rest(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    moved = Project(id=FIRST.id, name=FIRST.name, root_path="/r/moved", created_at=FIRST.created_at)
+    assert (repo.relink(FIRST.id, "/r/new/" + FIRST.id, "/r/moved", None), repo.all()) == (moved, [moved])
+
+
+def test_after_a_relink_the_old_root_finds_no_project(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    repo.relink(FIRST.id, None, "/r/moved", None)
+    with pytest.raises(ProjectNotFound):
+        repo.relink("/r/myrepo", "/r/myrepo", "/r/elsewhere", None)
+
+
+def test_a_relink_with_a_name_renames(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    assert repo.relink(FIRST.id, None, "/r/moved", "renamed").name == "renamed"
+
+
+def test_a_relink_by_old_root_finds_the_project_when_no_id_matches(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    assert repo.relink("../myrepo", "/r/myrepo", "/r/moved", None).id == FIRST.id
+
+
+def test_a_relink_of_an_unknown_reference_raises_not_found_and_changes_nothing(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    with pytest.raises(ProjectNotFound) as caught:
+        repo.relink("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", None, "/r/moved", "renamed")
+    assert (caught.value.ref, repo.all()) == ("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", [FIRST])
+
+
+def test_a_relink_onto_another_projects_root_raises_root_taken_and_leaves_the_store_writable(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    repo.register(SECOND)
+    with pytest.raises(ProjectRootTaken) as caught:
+        repo.relink(FIRST.id, None, SECOND.root_path, "renamed")
+    assert (caught.value.root_path, caught.value.other, repo.all()) == (SECOND.root_path, SECOND, [FIRST, SECOND])
+    third = Project(id="11111111-2222-4333-8444-555555555555", name="third", root_path="/r/third",
+                    created_at="2026-12-01T00:00:00+00:00")
+    assert repo.register(third) == third
+
+
+def test_a_relink_to_the_root_it_has_answers_it_unchanged(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    assert (repo.relink(FIRST.id, None, FIRST.root_path, None), repo.all()) == (FIRST, [FIRST])
+
+
+def test_a_relink_is_seen_by_another_client_of_the_file(tmp_path: Path):
+    _repo(tmp_path / "unlit.db").register(FIRST)
+    _repo(tmp_path / "unlit.db").relink(FIRST.id, None, "/r/moved", None)
+    assert _plain(tmp_path / "unlit.db", "SELECT id, root_path FROM projects") == [(FIRST.id, "/r/moved")]

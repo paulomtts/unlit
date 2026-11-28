@@ -1,3 +1,6 @@
+import sqlite3
+
+from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
 from unlit.modules.projects.domain.published import Project
 from unlit.platform.sql.client import SqliteClient
 
@@ -23,6 +26,34 @@ class DbProjectRepo:
         with self._client.connect() as connection:
             rows = connection.execute(f"SELECT {_COLUMNS} FROM projects ORDER BY created_at").fetchall()
         return [_project(row) for row in rows]
+
+    def relink(self, ref: str, old_root: str | None, root_path: str, name: str | None) -> Project:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                target = _moved(connection, ref, old_root, root_path, name)
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+            row = connection.execute(f"SELECT {_COLUMNS} FROM projects WHERE id = ?", (target,)).fetchone()
+        return _project(row)
+
+
+def _moved(connection: sqlite3.Connection, ref: str, old_root: str | None, root_path: str, name: str | None) -> str:
+    row = connection.execute("SELECT id FROM projects WHERE id = ?", (ref,)).fetchone()
+    if row is None and old_root is not None:
+        row = connection.execute("SELECT id FROM projects WHERE root_path = ?", (old_root,)).fetchone()
+    if row is None:
+        raise ProjectNotFound(ref)
+    try:
+        connection.execute("UPDATE projects SET root_path = ?, name = COALESCE(?, name) WHERE id = ?", (root_path, name, row["id"]))
+    except sqlite3.IntegrityError:
+        other = connection.execute(f"SELECT {_COLUMNS} FROM projects WHERE root_path = ?", (root_path,)).fetchone()
+        if other is None:
+            raise
+        raise ProjectRootTaken(root_path, _project(other)) from None
+    return row["id"]
 
 
 def _project(row) -> Project:
