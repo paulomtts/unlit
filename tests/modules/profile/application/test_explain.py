@@ -1,0 +1,28 @@
+"""Use case: explain the profile's keys."""
+import pytest
+
+from tests.modules.profile.application.helpers import controller
+from unlit.modules.profile.contract import Explained, ExplainProfile, Unknown
+from unlit.modules.profile.domain.published import KEYS
+
+ALL = ("version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
+       "harness.timeouts.<phase>", "docs.specs", "docs.plans")
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param({}, ExplainProfile("run.isolation"), Explained((KEYS[3],)), id="a known key is explained"),
+    pytest.param({}, ExplainProfile("colour"), Unknown("colour", ALL), id="an unknown key lists the known ones"),
+])
+def test_explain(given, when, then):
+    assert controller(given).explain(when) == then
+
+
+@pytest.mark.parametrize("key, names", [
+    pytest.param(None, list(ALL), id="no key explains them all"),
+    pytest.param("run", ["run.base_branch", "run.max_concurrent", "run.isolation"], id="a table explains its keys"),
+    pytest.param("run.isolation", ["run.isolation"], id="a key explains itself"),
+    pytest.param("harness.timeouts", ["harness.timeouts.<phase>"], id="the per-phase table explains its one key"),
+])
+def test_the_keys_asked_for_are_explained(key, names):
+    result = controller().explain(ExplainProfile(key))
+    assert isinstance(result, Explained) and [k.name for k in result.keys] == names
