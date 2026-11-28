@@ -175,3 +175,10 @@ def test_a_relink_is_seen_by_another_client_of_the_file(tmp_path: Path):
     _repo(tmp_path / "unlit.db").register(FIRST)
     _repo(tmp_path / "unlit.db").relink(FIRST.id, None, "/r/moved", None)
     assert _plain(tmp_path / "unlit.db", "SELECT id, root_path FROM projects") == [(FIRST.id, "/r/moved")]
+
+
+def test_a_relink_by_id_wins_over_an_old_root_held_by_another_project(tmp_path: Path):
+    repo = _repo(tmp_path / "unlit.db")
+    repo.register(FIRST)
+    repo.register(SECOND)
+    assert repo.relink(FIRST.id, SECOND.root_path, "/r/moved", None).id == FIRST.id
