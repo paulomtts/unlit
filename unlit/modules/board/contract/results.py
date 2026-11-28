@@ -55,7 +55,18 @@ class Cyclic:
     parent_id: str
 
 
+@dataclass(frozen=True)
+class Deleted:
+    card_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Parental:
+    card_id: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign
 ShowCardResult = Shown | Outside | Missing
 ListCardsResult = Listed | Outside
 UpdateCardResult = Updated | Outside | Missing | Foreign | Derived | Invalid | Cyclic
+DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental

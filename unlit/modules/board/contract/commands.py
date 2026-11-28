@@ -32,3 +32,10 @@ class UpdateCard:
     status: str | None
     parent_id: str | None
     clear_parent: bool
+
+
+@dataclass(frozen=True)
+class DeleteCard:
+    cwd: Path
+    card_id: str
+    cascade: bool

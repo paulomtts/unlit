@@ -4,6 +4,9 @@ from unlit.modules.board.contract import (
     AddCardResult,
     Added,
     Cyclic,
+    DeleteCard,
+    DeleteCardResult,
+    Deleted,
     Derived,
     Foreign,
     Invalid,
@@ -12,6 +15,7 @@ from unlit.modules.board.contract import (
     Listed,
     Missing,
     Outside,
+    Parental,
     ShowCard,
     ShowCardResult,
     Shown,
@@ -20,6 +24,7 @@ from unlit.modules.board.contract import (
     Updated,
 )
 from unlit.modules.board.domain.errors import (
+    CardHasChildren,
     CardInOtherProject,
     CardNotFound,
     NoCurrentProject,
@@ -77,3 +82,16 @@ class BoardController:
         except ParentCycle as error:
             return Cyclic(error.card_id, error.parent_id)
         return Updated(detail)
+
+    def delete(self, cmd: DeleteCard) -> DeleteCardResult:
+        try:
+            card_ids = self._service.delete(cmd.cwd, cmd.card_id, cmd.cascade)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        except CardHasChildren as error:
+            return Parental(error.card_id)
+        return Deleted(card_ids)

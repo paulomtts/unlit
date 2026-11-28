@@ -7,10 +7,14 @@ import pytest
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.domain.published import Card, Owner
 from unlit.platform.sql.client import Migration, SqliteClient
+from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
 from unlit.platform.sql.tables.cards import CARDS
+from unlit.platform.sql.tables.comments import COMMENTS
 from unlit.platform.sql.tables.entities import ENTITIES
 from unlit.platform.sql.tables.issues import ISSUES
 from unlit.platform.sql.tables.projects import PROJECTS
+from unlit.platform.sql.tables.refs import REFS
+from unlit.platform.sql.tables.tags import TAGS
 
 HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
@@ -42,7 +46,7 @@ def path(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def repo(path: Path) -> DbCardRepo:
-    client = SqliteClient(path, (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES)),))
+    client = SqliteClient(path, (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES, *BLOCKED_BY, *REFS, *COMMENTS, *TAGS)),))
     with client.connect() as connection:
         connection.executemany(
             "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, '2026-01-02T03:04:05+00:00')",
@@ -215,3 +219,130 @@ def test_a_failed_update_leaves_no_lock_behind(repo: DbCardRepo):
         repo.update(CARD.id, {"parent_id": FAR.id})
     repo.add(HOME.id, BARE)
     assert repo.get(BARE.id) == BARE
+
+
+ONE = _card("01010101-0101-4101-8101-010101010101", None, "2026-11-28T20:10:01+00:00")
+TWO = _card("02020202-0202-4202-8202-020202020202", None, "2026-11-28T20:10:02+00:00")
+THREE = _card("03030303-0303-4303-8303-030303030303", None, "2026-11-28T20:10:03+00:00")
+UNDER_ONE = _card("04040404-0404-4404-8404-040404040404", ONE.id, "2026-11-28T20:10:04+00:00")
+
+
+def _write(path: Path, sql: str, rows: list[tuple]) -> None:
+    connection = sqlite3.connect(path)
+    try:
+        connection.executemany(sql, rows)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _blocked(path: Path, *rows: tuple[str, str]) -> None:
+    _write(path, "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", list(rows))
+
+
+def _refs(path: Path, *rows: tuple[str, str, str]) -> None:
+    _write(path, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, ?)", list(rows))
+
+
+def _edges(path: Path) -> tuple[list[tuple], list[tuple]]:
+    return (_plain(path, "SELECT card_id, blocks_on_id FROM blocked_by ORDER BY card_id, blocks_on_id"),
+            _plain(path, "SELECT src_id, dst_id, origin FROM refs ORDER BY src_id, dst_id, origin"))
+
+
+def test_a_deleted_card_is_gone_for_a_plain_connection(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, TWO)
+    repo.delete([ONE.id])
+    entities = _plain(path, "SELECT id FROM entities WHERE kind = 'card'")
+    cards = _plain(path, "SELECT id FROM cards")
+    assert (repo.get(ONE.id), entities, cards) == (None, [(TWO.id,)], [(TWO.id,)])
+
+
+def test_delete_removes_the_cards_edges_in_both_directions(repo: DbCardRepo, path: Path):
+    for card in (ONE, TWO, THREE):
+        repo.add(HOME.id, card)
+    _blocked(path, (THREE.id, ONE.id), (ONE.id, TWO.id))
+    repo.delete([ONE.id])
+    assert (_edges(path), repo.get(TWO.id), repo.get(THREE.id)) == (([], []), TWO, THREE)
+
+
+def test_delete_removes_every_edge_pointing_at_the_card_and_keeps_the_others(repo: DbCardRepo, path: Path):
+    for card in (ONE, TWO, THREE):
+        repo.add(HOME.id, card)
+    _blocked(path, (THREE.id, ONE.id), (THREE.id, TWO.id))
+    _refs(path, (TWO.id, ONE.id, "explicit"), (THREE.id, ONE.id, "link"))
+    repo.delete([ONE.id])
+    assert _edges(path) == ([(THREE.id, TWO.id)], [])
+
+
+def test_delete_removes_edges_from_a_card_of_another_project(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(AWAY.id, TWO)
+    _blocked(path, (TWO.id, ONE.id))
+    _refs(path, (TWO.id, ONE.id, "explicit"))
+    repo.delete([ONE.id])
+    assert (_edges(path), repo.get(TWO.id)) == (([], []), TWO)
+
+
+def test_delete_removes_edges_from_an_issue_and_keeps_the_issue(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    _blocked(path, (ISSUE_ID, ONE.id))
+    _refs(path, (ISSUE_ID, ONE.id, "link"))
+    repo.delete([ONE.id])
+    assert (_edges(path), _plain(path, "SELECT kind FROM entities WHERE id = ?", ISSUE_ID)) == (([], []), [("issue",)])
+
+
+def test_delete_removes_the_cards_own_comments_tags_and_refs_and_keeps_another_cards(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, TWO)
+    _write(path, "INSERT INTO comments (id, entity_id, author, body, created_at) VALUES (?, ?, 'me', 'b', '2026-01-01T00:00:00+00:00')",
+           [("k1", ONE.id), ("k2", TWO.id)])
+    _write(path, "INSERT INTO tags (entity_id, tag) VALUES (?, 'x')", [(ONE.id,), (TWO.id,)])
+    _refs(path, (ONE.id, TWO.id, "explicit"), (TWO.id, ISSUE_ID, "link"))
+    repo.delete([ONE.id])
+    kept = (_plain(path, "SELECT id FROM comments"), _plain(path, "SELECT entity_id FROM tags"), _edges(path)[1])
+    assert kept == ([("k2",)], [(TWO.id,)], [(TWO.id, ISSUE_ID, "link")])
+
+
+def test_delete_of_a_child_then_its_parent_removes_both(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, UNDER_ONE)
+    repo.delete([UNDER_ONE.id, ONE.id])
+    cards = _plain(path, "SELECT id FROM entities WHERE kind = 'card'")
+    assert (repo.get(ONE.id), repo.get(UNDER_ONE.id), cards) == (None, None, [])
+
+
+def test_a_refused_delete_removes_nothing_at_all(repo: DbCardRepo, path: Path):
+    for card in (ONE, UNDER_ONE, TWO, THREE):
+        repo.add(HOME.id, card)
+    _blocked(path, (THREE.id, ONE.id), (THREE.id, TWO.id))
+    _refs(path, (THREE.id, UNDER_ONE.id, "explicit"))
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        repo.delete([TWO.id, ONE.id, UNDER_ONE.id])
+    kept = (repo.get(TWO.id), repo.get(ONE.id), repo.get(UNDER_ONE.id))
+    assert (kept, _edges(path)) == ((TWO, ONE, UNDER_ONE), ([(THREE.id, ONE.id), (THREE.id, TWO.id)],
+                                                            [(THREE.id, UNDER_ONE.id, "explicit")]))
+
+
+def test_a_failed_delete_leaves_no_lock_behind(repo: DbCardRepo):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, UNDER_ONE)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.delete([ONE.id])
+    repo.add(HOME.id, BARE)
+    assert repo.get(BARE.id) == BARE
+
+
+def test_delete_skips_an_issue_id_and_the_edges_pointing_at_it(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    _blocked(path, (ONE.id, ISSUE_ID))
+    _refs(path, (ONE.id, ISSUE_ID, "link"))
+    repo.delete([ISSUE_ID])
+    issue = _plain(path, "SELECT kind FROM entities WHERE id = ?", ISSUE_ID)
+    assert (issue, _edges(path)) == ([("issue",)], ([(ONE.id, ISSUE_ID)], [(ONE.id, ISSUE_ID, "link")]))
+
+
+def test_delete_skips_an_unknown_id(repo: DbCardRepo):
+    repo.add(HOME.id, ONE)
+    repo.delete([UNKNOWN])
+    assert repo.get(ONE.id) == ONE

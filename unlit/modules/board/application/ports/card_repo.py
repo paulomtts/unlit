@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from unlit.modules.board.domain.published import Card, Owner
@@ -38,4 +38,10 @@ class CardRepo(Protocol):
         """Write exactly the columns `changes` names, with its values, to the card whose id is `card_id`, in one
         statement; its keys are among `title`, `description`, `status`, `parent_id` and `updated_at`. A refused write
         changes nothing and raises."""
+        ...
+
+    def delete(self, card_ids: Sequence[str]) -> None:
+        """Delete, in the given order, each card whose id is in `card_ids`, with every `blocked_by` and `refs` row
+        pointing at it from any project and every row of its own, all in one atomic step: every one of them, or none,
+        the refusal raising. An id that is not a card is skipped."""
         ...

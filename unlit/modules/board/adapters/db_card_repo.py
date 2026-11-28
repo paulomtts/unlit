@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from unlit.modules.board.domain.published import Card, Owner
 from unlit.platform.sql.client import SqliteClient
@@ -75,6 +75,21 @@ class DbCardRepo:
         with self._client.connect() as connection:
             try:
                 connection.execute(f"UPDATE cards SET {assignments} WHERE id = ?", (*(changes[c] for c in columns), card_id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
+    def delete(self, card_ids: Sequence[str]) -> None:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                for card_id in card_ids:
+                    if connection.execute("SELECT 1 FROM cards WHERE id = ?", (card_id,)).fetchone() is None:
+                        continue
+                    connection.execute("DELETE FROM blocked_by WHERE blocks_on_id = ?", (card_id,))
+                    connection.execute("DELETE FROM refs WHERE dst_id = ?", (card_id,))
+                    connection.execute("DELETE FROM entities WHERE id = ? AND kind = 'card'", (card_id,))
                 connection.commit()
             except BaseException:
                 connection.rollback()

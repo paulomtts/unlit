@@ -9,6 +9,8 @@ from unlit.modules.board.contract import (
     Added,
     Card,
     Cyclic,
+    DeleteCard,
+    Deleted,
     Derived,
     Foreign,
     Invalid,
@@ -16,6 +18,7 @@ from unlit.modules.board.contract import (
     Listed,
     Missing,
     Outside,
+    Parental,
     ShowCard,
     Shown,
     UpdateCard,
@@ -36,6 +39,8 @@ _NewStatus = typer.Option(
 )
 _NewParent = typer.Option(None, "--parent", help="New parent card id.")
 _ClearParent = typer.Option(False, "--clear-parent", help="Detach the card from its parent.")
+_DeletedId = typer.Argument(..., metavar="ENTITY_ID", help="Id of the card, issue, or document to delete.")
+_Cascade = typer.Option(False, "--cascade", help="Also delete all descendant cards (cards only).")
 
 
 def add(ctx: typer.Context, title: str = _Title, description: str | None = _Description, parent: str | None = _Parent) -> None:
@@ -112,6 +117,25 @@ def update(
             refuse("CycleError", f"setting {child_id}'s parent to {parent_id} would create a cycle", pretty=False)
 
 
+def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cascade) -> None:
+    """Delete a card, issue, or document (a document's source file is kept)."""
+    match board_controller(ctx).delete(DeleteCard(Path.cwd().resolve(), entity_id, cascade)):
+        case Deleted(card_ids):
+            render({"deleted": list(card_ids)}, pretty=False)
+        case Outside(start):
+            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+        case Missing(missing_id):
+            refuse("CardNotFoundError", f"no card, issue, or document with id {missing_id}", pretty=False)
+        case Foreign(foreign_id, owner):
+            refuse(
+                "CardNotFoundError",
+                f"no card with id {foreign_id} in this project; it belongs to project {owner.name} ({owner.id})",
+                pretty=False,
+            )
+        case Parental(parent_id):
+            refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=False)
+
+
 def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
     return {
         "id": card.id,
@@ -132,8 +156,9 @@ def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
 
 
 def register(cli: typer.Typer) -> None:
-    """Add `add`, `show`, `list` and `update` to `cli` as top-level commands."""
+    """Add `add`, `show`, `list`, `update` and `delete` to `cli` as top-level commands."""
     cli.command()(add)
     cli.command()(show)
     cli.command(name="list")(list_cards)
     cli.command()(update)
+    cli.command()(delete)

@@ -13,6 +13,8 @@ from unlit.modules.board.contract import (
     Card,
     CardDetail,
     Cyclic,
+    DeleteCard,
+    Deleted,
     Derived,
     Foreign,
     Invalid,
@@ -21,6 +23,7 @@ from unlit.modules.board.contract import (
     Missing,
     Outside,
     Owner,
+    Parental,
     ShowCard,
     Shown,
     UpdateCard,
@@ -236,3 +239,50 @@ def test_update_help_explains_its_argument_and_options(client):
              "New parent card id.", "Detach the card from its parent.")
     flags = ("CARD_ID", "--title", "--description", "--status", "--parent", "--clear-parent")
     assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 6, [True] * 7)
+
+
+def test_deleted_ids_are_one_line_in_their_order(client):
+    shown = client(board=_board(delete=lambda cmd: Deleted(("g", "a", "p"))))(["delete", "p"]).output
+    assert shown == '{"ok": true, "data": {"deleted": ["g", "a", "p"]}}\n'
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(Missing("nope"), _error("CardNotFoundError", "no card, issue, or document with id nope"),
+                 id="an unknown id names cards, issues and documents"),
+    pytest.param(Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN), id="a card of another project names its owner"),
+    pytest.param(Parental("p"), _error("CardHasChildrenError", "card p has children; use --cascade to delete them too"),
+                 id="a card with children asks for cascade"),
+])
+def test_delete(client, result, shown):
+    assert client(board=_board(delete=lambda cmd: result))(["delete", "X"]).output == shown
+
+
+def _deleted(cmd: DeleteCard) -> Deleted:
+    return Deleted((str(cmd.cwd), cmd.card_id, repr(cmd.cascade), type(cmd).__name__))
+
+
+@pytest.mark.parametrize("args, cascade", [
+    pytest.param(["delete", "X"], False, id="no cascade by default"),
+    pytest.param(["delete", "X", "--cascade"], True, id="cascade after the id"),
+    pytest.param(["delete", "--cascade", "X"], True, id="cascade before the id"),
+])
+def test_delete_sends_the_resolved_working_directory_the_id_and_cascade(client, tmp_path: Path, monkeypatch, args, cascade):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(delete=_deleted))(args).output)["data"]
+    assert data["deleted"] == [str(tmp_path.resolve()), "X", repr(cascade), "DeleteCard"]
+
+
+def test_delete_without_an_id_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["delete"])
+    assert "ENTITY_ID" in _plain(result.output)
+    board.delete.assert_not_called()
+
+
+def test_delete_help_explains_its_argument_and_option(client):
+    shown = _plain(client()(["delete", "--help"]).output)
+    texts = ("Delete a card, issue, or document (a document's source file is kept).",
+             "Id of the card, issue, or document to delete.", "Also delete all descendant cards (cards only).")
+    assert ([flag in shown for flag in ("ENTITY_ID", "--cascade")], [text in shown for text in texts]) == (
+        [True, True], [True, True, True])

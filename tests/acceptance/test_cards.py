@@ -355,3 +355,107 @@ def test_update_outside_every_project_is_refused(client, tmp_path: Path, monkeyp
 def test_update_without_an_id_is_a_usage_error(client, home):
     result = client(["update"])
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+def _sql(settings: Settings, sql: str, *parameters: object) -> list[tuple]:
+    connection = sqlite3.connect(settings.data_dir / "unlit.db")
+    try:
+        rows = connection.execute(sql, parameters).fetchall()
+        connection.commit()
+        return rows
+    finally:
+        connection.close()
+
+
+def test_delete_answers_the_deleted_id_and_the_card_is_gone(client, settings, home):
+    card = _data(client(["add", "--title", "A"]))
+    assert _data(client(["delete", card["id"]])) == {"deleted": [card["id"]]}
+    assert _error(client(["show", card["id"]])) == {
+        "type": "CardNotFoundError", "message": f"no card, issue, or document with id {card['id']}"}
+    assert _cards(settings) == []
+
+
+def test_delete_of_an_unknown_id_is_refused(client, home):
+    assert _error(client(["delete", "nope"])) == {"type": "CardNotFoundError", "message": "no card, issue, or document with id nope"}
+
+
+def test_delete_of_a_card_with_children_needs_cascade_and_deletes_nothing(client, settings, home):
+    parent = _data(client(["add", "--title", "P"]))
+    child = _data(client(["add", "--title", "C", "--parent", parent["id"]]))
+    assert _error(client(["delete", parent["id"]])) == {
+        "type": "CardHasChildrenError", "message": f"card {parent['id']} has children; use --cascade to delete them too"}
+    assert sorted(_cards(settings)) == sorted([(parent["id"], "P"), (child["id"], "C")])
+
+
+def test_delete_with_cascade_deletes_the_subtree_children_first(client, settings, home):
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    first = _data(client(["add", "--title", "A", "--parent", parent]))["id"]
+    second = _data(client(["add", "--title", "B", "--parent", parent]))["id"]
+    grandchild = _data(client(["add", "--title", "G", "--parent", first]))["id"]
+    assert _data(client(["delete", parent, "--cascade"])) == {"deleted": [grandchild, first, second, parent]}
+    assert _cards(settings) == []
+    assert [_error(client(["show", card_id]))["type"] for card_id in (grandchild, first, second, parent)] == [
+        "CardNotFoundError"] * 4
+
+
+def test_delete_of_a_leaf_with_cascade_deletes_just_it(client, home):
+    card = _data(client(["add", "--title", "A"]))
+    assert _data(client(["delete", card["id"], "--cascade"])) == {"deleted": [card["id"]]}
+
+
+def test_delete_removes_the_edges_pointing_at_the_deleted_cards_and_keeps_the_others(client, settings, home):
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    child = _data(client(["add", "--title", "K", "--parent", parent]))["id"]
+    other = _data(client(["add", "--title", "O"]))["id"]
+    unrelated = _data(client(["add", "--title", "U"]))["id"]
+    _sql(settings, "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?), (?, ?)", other, child, other, unrelated)
+    _sql(settings, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')", other, parent)
+    assert _data(client(["delete", parent, "--cascade"])) == {"deleted": [child, parent]}
+    edges = (_sql(settings, "SELECT card_id, blocks_on_id FROM blocked_by"), _sql(settings, "SELECT src_id, dst_id FROM refs"))
+    assert edges == ([(other, unrelated)], [])
+    assert sorted(_cards(settings)) == sorted([(other, "O"), (unrelated, "U")])
+
+
+def test_delete_refuses_a_card_of_another_project_with_or_without_cascade(client, tmp_path: Path, monkeypatch, home):
+    _data(client(["add", "--title", "Mine"]))
+    project = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))
+    far_child = _data(client(["add", "--title", "Far child", "--parent", far["id"]]))
+    monkeypatch.chdir(tmp_path / "home")
+    errors = (_error(client(["delete", far["id"]])), _error(client(["delete", far["id"], "--cascade"])))
+    assert [error["type"] for error in errors] == ["CardNotFoundError"] * 2
+    assert [f"belongs to project away ({project['id']})" in error["message"] for error in errors] == [True, True]
+    assert [_data(client(["show", card["id"]]))["id"] for card in (far, far_child)] == [far["id"], far_child["id"]]
+
+
+def test_delete_in_a_nested_project_refuses_a_card_of_the_outer_one(client, settings, tmp_path: Path, monkeypatch, home):
+    outer = _data(client(["add", "--title", "Outer"]))
+    _project(client, tmp_path / "home" / "inner", monkeypatch)
+    assert _error(client(["delete", outer["id"]])) == {
+        "type": "CardNotFoundError",
+        "message": f"no card with id {outer['id']} in this project; it belongs to project home ({home['id']})"}
+    assert _cards(settings) == [(outer["id"], "Outer")]
+
+
+def test_delete_from_a_subfolder_deletes_the_projects_card(client, settings, tmp_path: Path, monkeypatch, home):
+    card = _data(client(["add", "--title", "A"]))
+    sub = tmp_path / "home" / "src"
+    sub.mkdir()
+    monkeypatch.chdir(sub)
+    assert _data(client(["delete", card["id"]])) == {"deleted": [card["id"]]}
+    assert _cards(settings) == []
+
+
+def test_delete_outside_every_project_is_refused_and_deletes_nothing(client, settings, tmp_path: Path, monkeypatch, home):
+    card = _data(client(["add", "--title", "A"]))
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["delete", card["id"]])) == {"type": "ProjectNotFoundError", "message": message}
+    assert _cards(settings) == [(card["id"], "A")]
+
+
+def test_delete_without_an_id_is_a_usage_error(client, home):
+    result = client(["delete"])
+    assert (result.exit_code, result.stdout) == (2, "")

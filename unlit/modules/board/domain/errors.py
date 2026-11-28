@@ -36,3 +36,9 @@ class ParentCycle(Exception):
         super().__init__(card_id, parent_id)
         self.card_id = card_id
         self.parent_id = parent_id
+
+
+class CardHasChildren(Exception):
+    def __init__(self, card_id: str) -> None:
+        super().__init__(card_id)
+        self.card_id = card_id

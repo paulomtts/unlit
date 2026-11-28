@@ -2,10 +2,17 @@ from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
 from unlit.kernel.time import Clock
+from unlit.modules.board.application.logic.deletion_order import deletion_order
 from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
-from unlit.modules.board.domain.errors import CardInOtherProject, CardNotFound, NoCurrentProject, ParentCycle
+from unlit.modules.board.domain.errors import (
+    CardHasChildren,
+    CardInOtherProject,
+    CardNotFound,
+    NoCurrentProject,
+    ParentCycle,
+)
 from unlit.modules.board.domain.published import Card, CardDetail, Owner
 from unlit.modules.board.domain.status import StoredStatus
 
@@ -71,6 +78,15 @@ class CardService:
         if card is None:
             raise CardNotFound(card_id)
         return CardDetail(card=card, children=self._repo.children(card_id), owner=project)
+
+    def delete(self, cwd: Path, card_id: str, cascade: bool) -> tuple[str, ...]:
+        project = self._project(cwd)
+        self._check_in_project(project, card_id)
+        order = deletion_order(card_id, self._repo.in_project(project.id, None, None))
+        if len(order) > 1 and not cascade:
+            raise CardHasChildren(card_id)
+        self._repo.delete(order)
+        return order
 
     def _project(self, cwd: Path) -> Owner:
         project = self._current.at(cwd)

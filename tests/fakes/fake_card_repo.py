@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from unlit.modules.board.domain.published import Card, Owner
@@ -37,3 +37,7 @@ class FakeCardRepo:
     def update(self, card_id: str, changes: Mapping[str, str | None]) -> None:
         project_id, card = self._cards[card_id]
         self._cards[card_id] = (project_id, replace(card, **changes))
+
+    def delete(self, card_ids: Sequence[str]) -> None:
+        for card_id in card_ids:
+            self._cards.pop(card_id, None)
