@@ -1,0 +1,38 @@
+from pathlib import Path
+
+import pytest
+
+from unlit.bootstrap.settings import Settings
+
+
+def _filled(value: str, tmp: Path) -> str:
+    return value.replace("{tmp}", str(tmp))
+
+
+@pytest.mark.parametrize("env, expected", [
+    pytest.param({"XDG_DATA_HOME": "{tmp}/xdg", "HOME": "{tmp}/home"}, "{tmp}/xdg/unlit",
+                 id="the data folder is under XDG_DATA_HOME"),
+    pytest.param({"HOME": "{tmp}/home"}, "{tmp}/home/.local/share/unlit",
+                 id="without XDG_DATA_HOME the data folder is under HOME"),
+    pytest.param({"XDG_DATA_HOME": "", "HOME": "{tmp}/home"}, "{tmp}/home/.local/share/unlit",
+                 id="an empty XDG_DATA_HOME counts as unset"),
+    pytest.param({"XDG_DATA_HOME": "rel"}, "rel/unlit",
+                 id="a relative XDG_DATA_HOME is used as given"),
+    pytest.param({"XDG_DATA_HOME": "~/xdg"}, "~/xdg/unlit",
+                 id="a tilde in XDG_DATA_HOME is not expanded"),
+    pytest.param({"XDG_DATA_HOME": "{tmp}/xdg"}, "{tmp}/xdg/unlit",
+                 id="XDG_DATA_HOME wins even without HOME"),
+])
+def test_the_data_folder(tmp_path: Path, env, expected):
+    filled = {key: _filled(value, tmp_path) for key, value in env.items()}
+    assert Settings.from_env(filled).data_dir == Path(_filled(expected, tmp_path))
+
+
+@pytest.mark.parametrize("env", [
+    pytest.param({}, id="neither XDG_DATA_HOME nor HOME fails on HOME"),
+    pytest.param({"XDG_DATA_HOME": ""}, id="an empty XDG_DATA_HOME without HOME fails on HOME"),
+])
+def test_without_a_data_folder_the_settings_fail_on_home(env):
+    with pytest.raises(KeyError) as raised:
+        Settings.from_env(env)
+    assert raised.value.args[0] == "HOME"
