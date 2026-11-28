@@ -1,0 +1,29 @@
+[project]
+name = "unlit"
+version = "0.1.0"
+description = "A dark software factory: a board and a run engine in one tool"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+dependencies = ["typer"]
+
+[project.scripts]
+unlit = "unlit.bootstrap.main:main"
+un = "unlit.bootstrap.main:main"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[dependency-groups]
+dev = ["pytest", "ruff", "xarch @ git+https://github.com/paulomtts/xarch@v0.4.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.xarch]
+profile = "cli"
+app = "unlit"
