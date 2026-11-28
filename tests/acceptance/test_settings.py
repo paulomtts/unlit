@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from unlit.bootstrap.app import build_app
 from unlit.bootstrap.settings import Settings
 
 
@@ -36,3 +37,12 @@ def test_without_a_data_folder_the_settings_fail_on_home(env):
     with pytest.raises(KeyError) as raised:
         Settings.from_env(env)
     assert raised.value.args[0] == "HOME"
+
+
+def test_building_the_settings_and_the_app_creates_nothing(tmp_path: Path):
+    build_app(Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "xdg")}))
+    assert not (tmp_path / "xdg").exists()
+
+
+def test_the_app_carries_the_settings_it_was_built_from(settings):
+    assert build_app(settings).settings is settings
