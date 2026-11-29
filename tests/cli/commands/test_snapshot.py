@@ -148,7 +148,7 @@ def test_export_sends_the_resolved_working_directory_and_whether_all(client, tmp
 def test_a_usage_error_does_not_ask_the_controller(client, args):
     board = _board()
     result = client(board=board)(args)
-    assert (result.exit_code, board.export.called) == (2, False)
+    assert (result.exit_code, '"ok"' in result.output, board.export.called) == (2, False, False)
 
 
 def test_export_help_explains_the_command_and_its_options(client):
