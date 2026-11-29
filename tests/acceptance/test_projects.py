@@ -461,7 +461,8 @@ def test_relink_without_a_value_is_a_usage_error(client, repo: Path):
 
 
 def test_init_help_mentions_relink(client):
-    assert "--relink" in re.sub(r"\x1b\[[0-9;]*m", "", client(["init", "--help"]).output)
+    result = client(["init", "--help"])
+    assert (result.exit_code, "--relink" in re.sub(r"\x1b\[[0-9;]*m", "", result.output)) == (0, True)
 
 
 def test_relink_by_id_twice_answers_the_same_project(client, moved: dict):
@@ -483,7 +484,9 @@ def test_after_a_relink_the_old_folder_registers_as_a_new_project(client, tmp_pa
 
 def test_forget_at_the_root_forgets_the_project_and_its_row(client, settings, repo: Path):
     project = _data(client(["init"]))
-    assert (_data(client(["forget"])), _data(client(["projects"])), _query(settings, "SELECT * FROM projects")) == (project, [], [])
+    forgotten = _data(client(["forget"]))
+    assert (forgotten, _data(client(["projects"])), _query(settings, "SELECT * FROM projects"), (repo / ".brd").exists()) == (
+        project, [], [], False)
 
 
 def test_forget_by_root_from_another_folder_forgets_it(client, tmp_path: Path, repo: Path, monkeypatch):
@@ -758,3 +761,50 @@ def test_a_command_that_succeeds_closes_every_connection_it_opened(client, repo:
     for connection in opened:
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             connection.execute("SELECT 1")
+
+
+@pytest.mark.parametrize("reference", [
+    pytest.param(lambda old, project: str(old), id="by the old root (brd test_cli.py:123)"),
+    pytest.param(lambda old, project: project["id"], id="by the id (brd test_cli.py:133)"),
+])
+def test_a_relinked_project_lists_its_cards_from_the_new_root(client, tmp_path: Path, monkeypatch, reference):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    monkeypatch.chdir(old)
+    project = _data(client(["init"]))
+    _data(client(["add", "--title", "Moved card"]))
+    old.rename(new)
+    monkeypatch.chdir(new)
+    refused = _error(client(["list"]))["type"]
+    _data(client(["init", "--relink", reference(old, project)]))
+    assert (refused, [card["title"] for card in _data(client(["list"]))]) == ("ProjectNotFoundError", ["Moved card"])
+
+
+def test_forget_keeps_the_other_projects_board_readable_through_commands(client, settings, tmp_path: Path, monkeypatch):
+    ids = {}
+    for name in ("keep", "gone"):
+        root = tmp_path / name
+        root.mkdir()
+        monkeypatch.chdir(root)
+        _data(client(["init"]))
+        (root / "notes.md").write_text(f"{name} notes", encoding="utf-8")
+        parent = _data(client(["add", "--title", "Parent"]))["id"]
+        child = _data(client(["add", "--title", "Child", "--parent", parent]))["id"]
+        issue = _data(client(["issue", "open", "--title", "Q", "--blocks", child]))["id"]
+        _data(client(["comment", "add", child, "progress", "--author", "claude"]))
+        doc = _data(client(["doc", "add", "notes.md", "--tag", "design"]))["id"]
+        ids[name] = {"parent": parent, "child": child, "issue": issue, "doc": doc}
+    monkeypatch.chdir(tmp_path / "gone")
+    forgotten = _data(client(["forget"]))
+    listed = "', '".join(ids["gone"].values())
+    columns = [("entities", "id"), ("comments", "entity_id"), ("tags", "entity_id"), ("blocked_by", "card_id"),
+               ("blocked_by", "blocks_on_id"), ("refs", "src_id")]
+    counts = [_query(settings, f"SELECT COUNT(*) FROM {table} WHERE {column} IN ('{listed}')")[0][0] for table, column in columns]
+    gone_backup, kept_backup = (settings.data_dir / "docs" / f"{ids[name]['doc']}.md" for name in ("gone", "keep"))
+    assert (forgotten["name"], gone_backup.exists(), kept_backup.read_text(encoding="utf-8"),
+            _query(settings, "SELECT root_path FROM projects"), counts) == (
+        "gone", False, "keep notes", [(str(tmp_path / "keep"),)], [0] * 6)
+    monkeypatch.chdir(tmp_path / "keep")
+    kept = ids["keep"]
+    assert ({card["id"] for card in _data(client(["list"]))}, _data(client(["show", kept["doc"]]))["tags"],
+            len(_data(client(["show", kept["child"]]))["comments"])) == ({kept["parent"], kept["child"]}, ["design"], 1)

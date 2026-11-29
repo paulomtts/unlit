@@ -134,7 +134,8 @@ def test_issue_open_blocking_another_projects_card_is_owned_here_and_holds_it_ba
     monkeypatch.chdir(tmp_path / "home")
     issue = _data(client(["issue", "open", "--title", "Q", "--blocks", far]))
     owner = _sql(settings, "SELECT project_id FROM entities WHERE id = ?", issue["id"])
-    assert (owner, issue["blocks"], _data(client(["show", far]))["status"]) == ([(home["id"],)], [far], "blocked")
+    shown = _data(client(["show", far]))
+    assert (owner, issue["blocks"], shown["blocked_by"], shown["status"]) == ([(home["id"],)], [far], [issue["id"]], "blocked")
 
 
 def test_issue_open_outside_every_project_is_refused_and_writes_nothing(client, settings, tmp_path: Path, monkeypatch, home):
@@ -206,7 +207,8 @@ def test_issue_list_answers_only_the_current_projects_issues(client, tmp_path: P
     theirs = _data(client(["issue", "open", "--title", "Theirs"]))["id"]
     away = [item["id"] for item in _data(client(["issue", "list"]))]
     monkeypatch.chdir(tmp_path / "home")
-    assert ([item["id"] for item in _data(client(["issue", "list"]))], away) == ([mine], [theirs])
+    opened = [item["id"] for item in _data(client(["issue", "list", "--status", "open"]))]
+    assert ([item["id"] for item in _data(client(["issue", "list"]))], opened, away) == ([mine], [mine], [theirs])
 
 
 def test_an_issue_blocking_another_projects_card_is_listed_where_it_was_opened(client, tmp_path: Path, monkeypatch, home):

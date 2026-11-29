@@ -122,8 +122,9 @@ def test_another_projects_source_is_refused_its_targets_accepted(client, home, a
     untouched = (_data(client(["show", mine]))["refs"], _data(client(["show", far]))["refs"])
     added = _data(client(["ref", "add", mine, far_issue]))
     incoming = [entry["id"] for entry in _data(client(["show", far_issue]))["referenced_by"]]
-    assert (refused, untouched, added, incoming) == (
-        [foreign] * 4, ([], []), {"id": mine, "refs": [_entry(far_issue, "issue", "Far issue")]}, [mine])
+    outgoing = [entry["id"] for entry in _data(client(["show", mine]))["refs"]]
+    assert (refused, untouched, added, incoming, outgoing) == (
+        [foreign] * 4, ([], []), {"id": mine, "refs": [_entry(far_issue, "issue", "Far issue")]}, [mine], [far_issue])
 
 
 def test_an_unknown_source_is_no_entity_before_any_other_check(client, home):

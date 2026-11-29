@@ -718,3 +718,14 @@ def test_the_two_machine_round_trip(client, tmp_path: Path, monkeypatch, root: P
     assert ([line["removed"] for line in again["projects"]], _by_project(_data(other(["export", "--all"])))) == (
         [{"cards": 2, "issues": 1, "documents": 1, "comments": 1}, {"cards": 1, "issues": 0, "documents": 0, "comments": 0}],
         _by_project(exported))
+
+
+def test_a_tree_of_a_parent_and_its_child_imports_nested_into_a_fresh_store(client, tmp_path: Path, monkeypatch, home):
+    parent = _card(client, "Parent")
+    child = _card(client, "Child", "--parent", parent)
+    snapshot = _write(tmp_path / "snapshot.json", client(["tree"]).stdout)
+    other = _store(tmp_path, "other-data")
+    _project(other, tmp_path / "other-repo", monkeypatch)
+    report = _data(other(["import", str(snapshot)]))
+    [root] = _data(other(["tree"]))
+    assert (report["imported"], root["id"], [node["id"] for node in root["children"]]) == (2, parent, [child])

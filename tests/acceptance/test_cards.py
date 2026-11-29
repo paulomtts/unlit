@@ -1314,3 +1314,29 @@ def test_list_from_an_unregistered_folder_is_refused_and_registers_nothing(clien
     assert (error, _sql(settings, "SELECT COUNT(*) FROM projects")) == (
         {"type": "ProjectNotFoundError", "message": f"no registered project at or above {folder.resolve()}; run `unlit init` there"},
         [(0,)])
+
+
+def test_show_of_a_parent_and_of_its_blocked_child(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))["id"]
+    blocker = _data(client(["add", "--title", "Blocker"]))["id"]
+    child = _data(client(["add", "--title", "Child", "--parent", parent, "--blocked-by", blocker]))["id"]
+    up, down = _data(client(["show", parent])), _data(client(["show", child]))
+    assert ((up["children"], up["blocked_by"]), (down["parent_id"], down["children"], down["blocked_by"], down["status"])) == (
+        ([child], []), (parent, [], [blocker], "blocked"))
+
+
+def test_foreign_blockers_hold_a_card_until_both_are_unblocked(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    foreign = _data(client(["add", "--title", "Foreign"]))["id"]
+    foreign_issue = _data(client(["issue", "open", "--title", "Foreign issue"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    mine = _data(client(["add", "--title", "mine"]))["id"]
+    _data(client(["block", mine, "--by", foreign]))
+    blocked = _data(client(["block", mine, "--by", foreign_issue]))
+    added = _data(client(["add", "--title", "t", "--blocked-by", foreign]))
+    ready = [card["id"] for card in _data(client(["next"]))]
+    _data(client(["unblock", mine, "--by", foreign]))
+    unblocked = _data(client(["unblock", mine, "--by", foreign_issue]))
+    assert ((sorted(blocked["blocked_by"]), blocked["status"]), (added["blocked_by"], added["status"]), mine in ready, added["id"] in ready,
+            (unblocked["blocked_by"], unblocked["status"]), mine in [card["id"] for card in _data(client(["next"]))]) == (
+        (sorted([foreign, foreign_issue]), "blocked"), ([foreign], "blocked"), False, False, ([], "todo"), True)

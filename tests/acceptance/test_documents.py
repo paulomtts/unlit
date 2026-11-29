@@ -375,18 +375,19 @@ def test_a_doc_command_on_an_unknown_id_or_a_cards_is_refused(client, home, verb
     pytest.param(["doc", "update", "--title", "Mine"], id="update with a title (brd test_project_scope.py:688)"),
     pytest.param(["doc", "update", "--path", "docs/notes.md"], id="update with a path"),
     pytest.param(["doc", "restore", "--force"], id="restore with force (brd test_project_scope.py:696)"),
+    pytest.param(["doc", "restore"], id="restore (brd test_cli.py:1224)"),
 ])
 def test_a_doc_command_on_another_projects_document_is_refused_and_writes_nothing(client, settings, tmp_path: Path, root, away, args):
-    _write(root / "docs" / "notes.md", "mine")
+    mine = _write(root / "docs" / "notes.md", "mine")
     far = _write(tmp_path / "away" / "docs" / "notes.md", "edited")
     row = _sql(settings, "SELECT * FROM documents WHERE id = ?", away["doc"])
     owner = away["project"]
     refused = _error(client([*args, away["doc"]]))
     assert (refused, _sql(settings, "SELECT * FROM documents WHERE id = ?", away["doc"]), _backup(settings, away["doc"]).read_bytes(),
-            far.read_bytes()) == (
+            far.read_bytes(), mine.read_bytes()) == (
         {"type": "DocumentNotFoundError",
          "message": f"no document with id {away['doc']} in this project; it belongs to project away ({owner['id']})"},
-        row, b"far", b"edited")
+        row, b"far", b"edited", b"mine")
 
 
 @pytest.mark.parametrize("args", [
