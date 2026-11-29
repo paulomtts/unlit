@@ -10,7 +10,7 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 17,
+  "draft": 18,
   "updated": "2026-11-28",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
@@ -41,7 +41,7 @@
     {"id": "02", "name": "Port the board", "depends": ["01"], "critical": false, "sub": "brd",
      "done_when": "Every `brd` command gives the same output from `unlit`, and an existing `brd` database imports without loss.",
      "items": [
-       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "in_progress", "source": "milestone M02 on the board, run by `am` from the branch `phase-01-scaffold`: stories 1 and 2 of 7 done, 8 of 27 subtasks (foundations, the project registry, and `add`, `show`, `list`, `delete` for cards). The run was stopped at 22:52 UTC because the machine ran low on memory; nothing is lost, it waits to be resumed", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
+       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "in_progress", "source": "milestone M02 on the board, run by `am` from the branch `phase-01-scaffold`: stories 1 and 2 of 7 done, 8 of 27 subtasks (foundations, the project registry, and `add`, `show`, `list`, `delete` for cards). Stopped once at 22:52 UTC when the machine ran low on memory, resumed with nothing lost; now on the rest of the cards commands", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
        {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "not_started"},
        {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "not_started"}
      ]},
