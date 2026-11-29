@@ -7,7 +7,7 @@ from unlit.modules.board.application.logic.required_project import required_proj
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.issue_repo import IssueRepo
-from unlit.modules.board.domain.errors import CardNotFound
+from unlit.modules.board.domain.errors import CardNotFound, IssueInOtherProject, IssueNotFound
 from unlit.modules.board.domain.published import Issue, IssueDetail, Owner
 from unlit.modules.board.domain.status import IssueStatus
 
@@ -38,8 +38,25 @@ class IssueService:
             IssueStatus(status)
         return tuple(self._detail(issue, project) for issue in self._issues.in_project(project.id, status))
 
+    def update(self, cwd: Path, issue_id: str, title: str | None, body: str | None) -> IssueDetail:
+        project = self._project(cwd)
+        self._owned(project, issue_id)
+        changes = {column: value for column, value in (("title", title), ("body", body)) if value is not None}
+        if changes:
+            self._issues.update(issue_id, {**changes, "updated_at": self._clock.now().isoformat()})
+        return self._detail(self._owned(project, issue_id), project)
+
     def _project(self, cwd: Path) -> Owner:
         return required_project(str(cwd), self._current.at(cwd))
+
+    def _owned(self, project: Owner, issue_id: str) -> Issue:
+        issue = self._issues.get(issue_id)
+        owner = self._cards.owner(issue_id)
+        if issue is None or owner is None:
+            raise IssueNotFound(issue_id)
+        if owner.id != project.id:
+            raise IssueInOtherProject(issue_id, owner)
+        return issue
 
     def _detail(self, issue: Issue, owner: Owner) -> IssueDetail:
         return IssueDetail(issue=issue, owner=owner, blocks=self._issues.blocks(issue.id))

@@ -248,6 +248,14 @@ def _foreign(card_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
     )
 
 
+def elsewhere(issue_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
+    refuse(
+        "IssueNotFoundError",
+        f"no issue with id {issue_id} in this project; it belongs to project {owner.name} ({owner.id})",
+        pretty=pretty,
+    )
+
+
 def _unknown(blocker_id: str, *, pretty: bool = False) -> NoReturn:
     refuse("CardNotFoundError", f"no card or issue with id {blocker_id}", pretty=pretty)
 

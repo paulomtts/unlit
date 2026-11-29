@@ -8,7 +8,9 @@ import pytest
 
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
+    Absent,
     BlockedCard,
+    Elsewhere,
     Filed,
     Invalid,
     Issue,
@@ -19,6 +21,8 @@ from unlit.modules.board.contract import (
     OpenIssue,
     Outside,
     Owner,
+    Revised,
+    UpdateIssue,
 )
 
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
@@ -186,3 +190,66 @@ def test_list_help_explains_its_options(client):
     texts = ("List issues, oldest first.", "open or closed.", "Human-readable output.")
     assert ([flag in shown for flag in ("--status", "--pretty", "--human")], [text in shown for text in texts]) == (
         [True] * 3, [True] * 3)
+
+
+ELSEWHERE = f"no issue with id i9 in this project; it belongs to project away ({AWAY.id})"
+
+
+def test_a_revised_issue_is_one_line_of_its_detail_with_no_project(client):
+    shown = client(board=_board(update_issue=lambda cmd: Revised(_d(ISSUE))))(["issue", "update", "X"]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": DETAIL})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project"),
+    pytest.param(Absent("nope"), _error("IssueNotFoundError", "no issue with id nope"), id="no such issue (brd issues.py:49)"),
+    pytest.param(Elsewhere("i9", AWAY), _error("IssueNotFoundError", ELSEWHERE),
+                 id="another project's issue names its owner (brd entities.py:41)"),
+])
+def test_update(client, result, shown):
+    assert client(board=_board(update_issue=lambda cmd: result))(["issue", "update", "X"]).output == shown
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Revised(_d(ISSUE)), str(DETAIL) + "\n", id="the python text of the detail"),
+    pytest.param(Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n", id="outside every project"),
+    pytest.param(Absent("nope"), "Error (IssueNotFoundError): no issue with id nope\n", id="no such issue"),
+    pytest.param(Elsewhere("i9", AWAY), f"Error (IssueNotFoundError): {ELSEWHERE}\n", id="another project's issue"),
+])
+def test_pretty_update(client, flag, result, shown):
+    assert client(board=_board(update_issue=lambda cmd: result))(["issue", "update", "X", flag]).output == shown
+
+
+@pytest.mark.parametrize("args, sent", [
+    pytest.param(["X"], lambda cwd: UpdateIssue(cwd, "X", None, None), id="no field"),
+    pytest.param(["X", "--title", "T"], lambda cwd: UpdateIssue(cwd, "X", "T", None), id="a title"),
+    pytest.param(["X", "--body", ""], lambda cwd: UpdateIssue(cwd, "X", None, ""), id="an empty body is sent"),
+    pytest.param(["--title", "T", "X", "--body", "B"], lambda cwd: UpdateIssue(cwd, "X", "T", "B"), id="options around the id"),
+    pytest.param(["X", "--pretty", "--title", "T"], lambda cwd: UpdateIssue(cwd, "X", "T", None), id="the flag sends the same command"),
+])
+def test_update_sends_the_resolved_working_directory_and_what_was_given(client, tmp_path: Path, monkeypatch, args, sent):
+    monkeypatch.chdir(tmp_path)
+    board = _board(update_issue=Mock(return_value=Revised(_d(ISSUE))))
+    client(board=board)(["issue", "update", *args])
+    assert board.update_issue.call_args.args == (sent(tmp_path.resolve()),)
+
+
+def test_update_without_an_id_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["issue", "update"])
+    assert "ISSUE_ID" in _plain(result.output)
+    board.update_issue.assert_not_called()
+
+
+def test_the_issue_group_help_names_update(client):
+    shown = _plain(client()(["issue", "--help"]).output)
+    assert ("update" in shown, "Edit an issue's title or body." in shown) == (True, True)
+
+
+def test_update_help_explains_its_argument_and_options(client):
+    shown = _plain(client()(["issue", "update", "--help"]).output)
+    texts = ("Edit an issue's title or body.", "Issue id.", "New title.", "New body.", "Human-readable output.")
+    flags = ("ISSUE_ID", "--title", "--body", "--pretty", "--human")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)

@@ -1,10 +1,11 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from unlit.modules.board.domain.published import BlockedCard, Issue
 from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, body, status, close_reason, created_at, updated_at"
 _QUALIFIED = ", ".join(f"issues.{column}" for column in _COLUMNS.split(", "))
+_WRITABLE = ("title", "body", "updated_at")
 
 
 class DbIssueRepo:
@@ -28,6 +29,11 @@ class DbIssueRepo:
                 connection.rollback()
                 raise
 
+    def get(self, issue_id: str) -> Issue | None:
+        with self._client.connect() as connection:
+            row = connection.execute(f"SELECT {_COLUMNS} FROM issues WHERE id = ?", (issue_id,)).fetchone()
+        return None if row is None else _issue(row)
+
     def in_project(self, project_id: str, status: str | None) -> tuple[Issue, ...]:
         sql = f"SELECT {_QUALIFIED} FROM issues JOIN entities ON entities.id = issues.id WHERE entities.project_id = ?"
         parameters = [project_id]
@@ -37,6 +43,19 @@ class DbIssueRepo:
         with self._client.connect() as connection:
             rows = connection.execute(f"{sql} ORDER BY issues.created_at, issues.rowid", parameters).fetchall()
         return tuple(_issue(row) for row in rows)
+
+    def update(self, issue_id: str, changes: Mapping[str, str | None]) -> None:
+        columns = [column for column in _WRITABLE if column in changes]
+        if len(columns) < len(changes):
+            raise ValueError(f"not a writable issue column: {', '.join(sorted(set(changes) - set(_WRITABLE)))}")
+        assignments = ", ".join(f"{column} = ?" for column in columns)
+        with self._client.connect() as connection:
+            try:
+                connection.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*(changes[c] for c in columns), issue_id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
 
     def blocks(self, issue_id: str) -> tuple[BlockedCard, ...]:
         with self._client.connect() as connection:

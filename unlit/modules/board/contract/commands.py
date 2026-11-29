@@ -81,3 +81,11 @@ class OpenIssue:
 class ListIssues:
     cwd: Path
     status: str | None
+
+
+@dataclass(frozen=True)
+class UpdateIssue:
+    cwd: Path
+    issue_id: str
+    title: str | None
+    body: str | None

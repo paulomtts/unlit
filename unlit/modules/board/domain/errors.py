@@ -68,3 +68,16 @@ class UnknownIssueStatus(Exception):
     def __init__(self, status: str) -> None:
         super().__init__(status)
         self.status = status
+
+
+class IssueNotFound(Exception):
+    def __init__(self, issue_id: str) -> None:
+        super().__init__(issue_id)
+        self.issue_id = issue_id
+
+
+class IssueInOtherProject(Exception):
+    def __init__(self, issue_id: str, owner: Owner) -> None:
+        super().__init__(issue_id, owner)
+        self.issue_id = issue_id
+        self.owner = owner

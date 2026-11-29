@@ -10,8 +10,10 @@ from unlit.modules.board.contract.commands import (
     ShowTree,
     UnblockCard,
     UpdateCard,
+    UpdateIssue,
 )
 from unlit.modules.board.contract.results import (
+    Absent,
     AddCardResult,
     Added,
     BlockCardResult,
@@ -20,6 +22,7 @@ from unlit.modules.board.contract.results import (
     DeleteCardResult,
     Deleted,
     Derived,
+    Elsewhere,
     Filed,
     Foreign,
     Grown,
@@ -35,6 +38,7 @@ from unlit.modules.board.contract.results import (
     Outside,
     Parental,
     Ready,
+    Revised,
     ShowCardResult,
     Shown,
     ShowTreeResult,
@@ -44,6 +48,7 @@ from unlit.modules.board.contract.results import (
     Unknown,
     UpdateCardResult,
     Updated,
+    UpdateIssueResult,
 )
 from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, CardTree, Issue, IssueDetail, Owner
 
@@ -59,6 +64,7 @@ __all__ = [
     "NextCards",
     "OpenIssue",
     "ListIssues",
+    "UpdateIssue",
     "Added",
     "Shown",
     "Listed",
@@ -70,6 +76,9 @@ __all__ = [
     "Ready",
     "Opened",
     "Filed",
+    "Revised",
+    "Absent",
+    "Elsewhere",
     "Outside",
     "Missing",
     "Foreign",
@@ -91,6 +100,7 @@ __all__ = [
     "NextCardsResult",
     "OpenIssueResult",
     "ListIssuesResult",
+    "UpdateIssueResult",
     "Blocker",
     "Card",
     "CardDetail",

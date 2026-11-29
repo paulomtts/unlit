@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -153,3 +154,59 @@ def test_in_project(repo: DbIssueRepo, status, then):
 def test_a_project_with_no_issues_lists_none(repo: DbIssueRepo):
     repo.open(AWAY.id, FOREIGN)
     assert repo.in_project(HOME.id, None) == ()
+
+
+def test_get_answers_the_issue_as_it_was_opened(repo: DbIssueRepo):
+    repo.open(HOME.id, ISSUE)
+    repo.open(AWAY.id, BARE)
+    assert (repo.get(ISSUE.id), repo.get(BARE.id)) == (ISSUE, BARE)
+
+
+def _document(path: Path) -> str:
+    document_id = "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0"
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("INSERT INTO entities (id, kind, project_id) VALUES (?, 'document', ?)", (document_id, HOME.id))
+        connection.execute("INSERT INTO documents (id, project_id, title, source_path, stem, content_hash, created_at, updated_at) "
+                           "VALUES (?, ?, 'Notes', 'docs/notes.md', 'notes', 'h', ?, ?)", (document_id, HOME.id, STAMP, STAMP))
+        connection.commit()
+    finally:
+        connection.close()
+    return document_id
+
+
+@pytest.mark.parametrize("issue_id", [
+    pytest.param(LOW.id, id="a card id"),
+    pytest.param("d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0", id="a document id"),
+    pytest.param(UNKNOWN, id="an unknown id"),
+    pytest.param(ISSUE.id[:8], id="a prefix of an issue's id"),
+    pytest.param(f"{ISSUE.id} ", id="an issue's id with a trailing space"),
+])
+def test_get_answers_none_for_what_is_not_an_issue(repo: DbIssueRepo, path: Path, issue_id):
+    repo.open(HOME.id, ISSUE)
+    _document(path)
+    assert repo.get(issue_id) is None
+
+
+@pytest.mark.parametrize("changes, then", [
+    pytest.param({"title": "Renamed"}, replace(ISSUE, title="Renamed"), id="the title only"),
+    pytest.param({"body": ""}, replace(ISSUE, body=""), id="an empty body"),
+    pytest.param({"body": None, "updated_at": "2026-12-01T00:00:00+00:00"},
+                 replace(ISSUE, body=None, updated_at="2026-12-01T00:00:00+00:00"), id="a body cleared and a stamp"),
+])
+def test_update_writes_exactly_the_given_columns(repo: DbIssueRepo, changes, then):
+    repo.open(HOME.id, ISSUE)
+    repo.open(HOME.id, BARE)
+    repo.update(ISSUE.id, changes)
+    assert (repo.get(ISSUE.id), repo.get(BARE.id)) == (then, BARE)
+
+
+@pytest.mark.parametrize("changes", [
+    pytest.param({"status": "closed"}, id="the status is not written here"),
+    pytest.param({"title": "x", "created_at": "t"}, id="a column it does not write, beside one it does"),
+])
+def test_a_refused_update_changes_nothing(repo: DbIssueRepo, changes):
+    repo.open(HOME.id, ISSUE)
+    with pytest.raises(ValueError, match="not a writable issue column"):
+        repo.update(ISSUE.id, changes)
+    assert repo.get(ISSUE.id) == ISSUE

@@ -3,10 +3,23 @@ from pathlib import Path
 
 import typer
 
-from unlit.cli.commands.board import issue_detail, outside
+from unlit.cli.commands.board import elsewhere, issue_detail, outside
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
-from unlit.modules.board.contract import Filed, Invalid, IssueDetail, ListIssues, Missing, Opened, OpenIssue, Outside
+from unlit.modules.board.contract import (
+    Absent,
+    Elsewhere,
+    Filed,
+    Invalid,
+    IssueDetail,
+    ListIssues,
+    Missing,
+    Opened,
+    OpenIssue,
+    Outside,
+    Revised,
+    UpdateIssue,
+)
 
 app = typer.Typer(help="Track bugs, questions, and findings.", no_args_is_help=True)
 
@@ -14,6 +27,9 @@ _Title = typer.Option(..., "--title", help="Issue title.")
 _Body = typer.Option(None, "--body", help="Issue body; may contain [[links]].")
 _Blocks = typer.Option([], "--blocks", help="Id of a card it blocks while open (repeatable).")
 _StatusFilter = typer.Option(None, "--status", help="open or closed.")
+_IssueId = typer.Argument(..., metavar="ISSUE_ID", help="Issue id.")
+_NewTitle = typer.Option(None, "--title", help="New title.")
+_NewBody = typer.Option(None, "--body", help="New body.")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 
 
@@ -49,3 +65,23 @@ def list_issues(ctx: typer.Context, status: str | None = _StatusFilter, pretty: 
 
 def _lines(details: Sequence[IssueDetail]) -> str:
     return "\n".join(f"{detail.issue.id}  [{detail.issue.status}]  {detail.issue.title}" for detail in details)
+
+
+@app.command(name="update")
+def update_issue(
+    ctx: typer.Context,
+    issue_id: str = _IssueId,
+    title: str | None = _NewTitle,
+    body: str | None = _NewBody,
+    pretty: bool = _Pretty,
+) -> None:
+    """Edit an issue's title or body."""
+    match board_controller(ctx).update_issue(UpdateIssue(Path.cwd().resolve(), issue_id, title, body)):
+        case Revised(detail):
+            render(issue_detail(detail), pretty=pretty)
+        case Outside(start):
+            outside(start, pretty=pretty)
+        case Absent(absent_id):
+            refuse("IssueNotFoundError", f"no issue with id {absent_id}", pretty=pretty)
+        case Elsewhere(foreign_id, owner):
+            elsewhere(foreign_id, owner, pretty=pretty)

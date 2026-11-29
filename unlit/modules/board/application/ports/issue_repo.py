@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from unlit.modules.board.domain.published import BlockedCard, Issue
@@ -11,9 +11,19 @@ class IssueRepo(Protocol):
         card given twice, an id that is no entity) raising."""
         ...
 
+    def get(self, issue_id: str) -> Issue | None:
+        """The issue whose id is exactly `issue_id`, of any project; `None` when there is none, the id of a card or a
+        document included. Reads only."""
+        ...
+
     def in_project(self, project_id: str, status: str | None) -> tuple[Issue, ...]:
         """The issues of the project whose id is `project_id`, oldest `created_at` first, then in the order they were
         stored; a `status` that is not `None` keeps only the issues whose stored status equals it exactly. Reads only."""
+        ...
+
+    def update(self, issue_id: str, changes: Mapping[str, str | None]) -> None:
+        """Write exactly the columns `changes` names, with its values, to the issue whose id is `issue_id`, in one
+        statement; its keys are among `title`, `body` and `updated_at`. A refused write changes nothing and raises."""
         ...
 
     def blocks(self, issue_id: str) -> tuple[BlockedCard, ...]:

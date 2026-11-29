@@ -1,6 +1,7 @@
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.contract import (
+    Absent,
     AddCard,
     AddCardResult,
     Added,
@@ -12,6 +13,7 @@ from unlit.modules.board.contract import (
     DeleteCardResult,
     Deleted,
     Derived,
+    Elsewhere,
     Filed,
     Foreign,
     Grown,
@@ -31,6 +33,7 @@ from unlit.modules.board.contract import (
     Outside,
     Parental,
     Ready,
+    Revised,
     ShowCard,
     ShowCardResult,
     Shown,
@@ -44,12 +47,16 @@ from unlit.modules.board.contract import (
     UpdateCard,
     UpdateCardResult,
     Updated,
+    UpdateIssue,
+    UpdateIssueResult,
 )
 from unlit.modules.board.domain.errors import (
     BlockCycle,
     CardHasChildren,
     CardInOtherProject,
     CardNotFound,
+    IssueInOtherProject,
+    IssueNotFound,
     NoCurrentProject,
     ParentCycle,
     StatusIsDerived,
@@ -194,3 +201,14 @@ class BoardController:
         except UnknownIssueStatus as error:
             return Invalid(error.status)
         return Filed(details)
+
+    def update_issue(self, cmd: UpdateIssue) -> UpdateIssueResult:
+        try:
+            detail = self._issues.update(cmd.cwd, cmd.issue_id, cmd.title, cmd.body)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except IssueNotFound as error:
+            return Absent(error.issue_id)
+        except IssueInOtherProject as error:
+            return Elsewhere(error.issue_id, error.owner)
+        return Revised(detail)

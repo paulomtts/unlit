@@ -258,3 +258,63 @@ def test_issue_list_never_leaks_another_projects_issues(client, tmp_path: Path, 
     monkeypatch.chdir(folder)
     outputs = [_shown(client(args)).strip() for args in (["issue", "list"], ["issue", "list", "--pretty"])]
     assert ([("AWAY-MARKER" in out, ids["theirs"] in out, ids["mine"] in out) for out in outputs]) == [(False, False, True)] * 2
+
+
+def test_issue_update_writes_the_title_and_keeps_the_creation_time(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q", "--body", "kept"]))
+    updated = _data(client(["issue", "update", issue["id"], "--title", "Renamed"]))
+    assert (updated["title"], updated["body"], updated["created_at"], updated["updated_at"] >= updated["created_at"]) == (
+        "Renamed", "kept", issue["created_at"], True)
+
+
+def test_issue_update_writes_an_empty_body(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q", "--body", "gone"]))["id"]
+    assert _data(client(["issue", "update", issue, "--body", ""]))["body"] == ""
+
+
+def test_issue_update_with_no_field_writes_nothing(client, settings, home):
+    issue = _issue_by_sql(settings, home["id"])
+    updated = _data(client(["issue", "update", issue]))
+    assert (updated["title"], updated["updated_at"]) == ("An issue", SEEDED)
+
+
+def test_issue_update_of_a_closed_issue_keeps_its_status_and_reason(client, settings, home):
+    issue = _issue_by_sql(settings, home["id"], "closed", "wontfix")
+    updated = _data(client(["issue", "update", issue, "--title", "x"]))
+    assert (updated["title"], updated["status"], updated["close_reason"]) == ("x", "closed", "wontfix")
+
+
+def test_issue_update_of_another_projects_issue_is_refused_and_writes_nothing(client, settings, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    message = f"no issue with id {theirs} in this project; it belongs to project away ({away['id']})"
+    errors = [_error(client(["issue", "update", theirs, *args])) for args in (["--title", "x"], [])]
+    assert (errors, _sql(settings, "SELECT title FROM issues")) == (
+        [{"type": "IssueNotFoundError", "message": message}] * 2, [("Theirs",)])
+
+
+def test_issue_update_of_a_card_and_update_of_an_issue_are_refused(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    assert (_error(client(["issue", "update", card, "--title", "x"])), _error(client(["update", issue, "--title", "x"]))) == (
+        {"type": "IssueNotFoundError", "message": f"no issue with id {card}"},
+        {"type": "CardNotFoundError", "message": f"no card with id {issue}"})
+
+
+def test_issue_update_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["issue", "update", "X", "--title", "x"])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_issue_update_without_an_id_is_a_usage_error(client, home):
+    result = client(["issue", "update"])
+    assert (result.exit_code, result.stdout) == (2, "")
+
+
+def test_a_pretty_refused_update_is_one_error_line(client, home):
+    assert _refused(client(["issue", "update", "nope", "--title", "x", "--pretty"])) == (
+        "Error (IssueNotFoundError): no issue with id nope\n")

@@ -111,6 +111,22 @@ class Filed:
     details: tuple[IssueDetail, ...]
 
 
+@dataclass(frozen=True)
+class Revised:
+    detail: IssueDetail
+
+
+@dataclass(frozen=True)
+class Absent:
+    issue_id: str
+
+
+@dataclass(frozen=True)
+class Elsewhere:
+    issue_id: str
+    owner: Owner
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -122,3 +138,4 @@ ShowTreeResult = Grown | Outside | Missing | Foreign
 NextCardsResult = Ready | Outside | Missing | Foreign
 OpenIssueResult = Opened | Outside | Missing
 ListIssuesResult = Filed | Outside | Invalid
+UpdateIssueResult = Revised | Outside | Absent | Elsewhere
