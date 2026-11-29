@@ -94,16 +94,16 @@ def add(
             _unfit(kind, pretty=pretty)
 
 
-def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
+def show(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool = _Pretty) -> None:
     """Show a card, issue, or document in full."""
     match board_controller(ctx).show(ShowCard(Path.cwd().resolve(), entity_id)):
         case Shown(detail):
             owner = {"id": detail.owner.id, "name": detail.owner.name}
-            render({**_detail(detail), "project": owner}, pretty=False)
+            render(_described(detail) if pretty else {**_detail(detail), "project": owner}, pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(card_id):
-            refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=False)
+            refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=pretty)
 
 
 def list_cards(
@@ -302,6 +302,25 @@ def _drawn(trees: Sequence[CardTree], prefix: str = "") -> str:
 
 def _lines(details: Sequence[CardDetail]) -> str:
     return "\n".join(f"{detail.card.id}  [{detail.status}]  {detail.card.title}" for detail in details)
+
+
+def _described(detail: CardDetail) -> str:
+    parts = [f"{detail.card.title}  [{detail.status}]  ({detail.card.id})"]
+    if detail.blockers:
+        parts.append("blocked by: " + ", ".join(_entry(blocker, detail.owner) for blocker in detail.blockers))
+    if detail.card.description:
+        parts += ["", detail.card.description]
+    return "\n".join(parts)
+
+
+def _entry(blocker: Blocker, owner: Owner) -> str:
+    if blocker.kind is None or blocker.project is None:
+        return f"not-found {blocker.id}"
+    if blocker.project.id != owner.id:
+        return f"{blocker.project.name}: {blocker.title}"
+    if blocker.kind == "issue":
+        return f"[[{blocker.title}]] (issue, {blocker.status})"
+    return f"[[{blocker.title}]] (card)"
 
 
 def _blocker(blocker: Blocker) -> dict[str, object]:

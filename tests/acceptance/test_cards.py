@@ -1131,3 +1131,83 @@ def test_pretty_list_outside_every_project_is_the_error_line(client, tmp_path: P
     monkeypatch.chdir(folder)
     message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
     assert _refused(client(["list", "--human"])) == f"Error (ProjectNotFoundError): {message}\n"
+
+
+def test_pretty_show_of_a_card_blocked_by_a_local_card(client, home):
+    first = _data(client(["add", "--title", "A"]))["id"]
+    second = _data(client(["add", "--title", "B", "--blocked-by", first]))["id"]
+    assert _shown(client(["show", second, "--pretty"])) == f"B  [blocked]  ({second})\nblocked by: [[A]] (card)\n"
+
+
+def test_pretty_show_prints_the_description_after_an_empty_line(client, home):
+    card = _data(client(["add", "--title", "Parser", "--description", "line one\nline two"]))["id"]
+    assert _shown(client(["show", card, "--human"])) == f"Parser  [todo]  ({card})\n\nline one\nline two\n"
+
+
+@pytest.mark.parametrize("blocker, entry", [
+    pytest.param(lambda settings, home: _issue_by_sql(settings, home["id"], "open"), lambda blocker: "[[An issue]] (issue, open)",
+                 id="a local open issue (brd test_pretty.py:17)"),
+    pytest.param(lambda settings, home: NEVER, lambda blocker: f"not-found {blocker}", id="an id never stored (brd test_cli.py:1164)"),
+])
+def test_pretty_show_names_each_kind_of_blocker(client, settings, home, blocker, entry):
+    card = _data(client(["add", "--title", "Mine"]))["id"]
+    blocker_id = blocker(settings, home)
+    _block_by_sql(settings, card, blocker_id)
+    assert _shown(client(["show", card, "--pretty"])) == f"Mine  [blocked]  ({card})\nblocked by: {entry(blocker_id)}\n"
+
+
+def test_pretty_show_names_the_project_of_a_foreign_blocker(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    other = _data(client(["add", "--title", "Other"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _data(client(["block", mine, "--by", far]))
+    _block_by_sql(settings, other, _issue_by_sql(settings, away["id"], "open"), _document_by_sql(settings, away["id"]))
+    shown = (_shown(client(["show", mine, "--pretty"])), _shown(client(["show", other, "--pretty"])))
+    assert shown == (f"Mine  [blocked]  ({mine})\nblocked by: away: Far\n",
+                     f"Other  [blocked]  ({other})\nblocked by: away: An issue, away: Notes\n")
+
+
+def test_pretty_show_of_another_projects_card_treats_that_project_as_local(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Y"]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "X"]))["id"]
+    held = _data(client(["add", "--title", "Held"]))["id"]
+    _data(client(["block", held, "--by", far]))
+    _data(client(["block", held, "--by", mine]))
+    monkeypatch.chdir(tmp_path / "home")
+    entries = {far: "[[X]] (card)", mine: "home: Y"}
+    line = ", ".join(entries[blocker] for blocker in _data(client(["show", held]))["blocked_by"])
+    assert _shown(client(["show", held, "--pretty"])) == f"Held  [blocked]  ({held})\nblocked by: {line}\n"
+
+
+def test_pretty_show_of_a_blocker_whose_project_is_forgotten_reads_not_found(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["add", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _block_by_sql(settings, mine, theirs)
+    _data(client(["forget", "--project", away["id"]]))
+    assert _shown(client(["show", mine, "--pretty"])) == f"Mine  [blocked]  ({mine})\nblocked by: not-found {theirs}\n"
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:141)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:178)"),
+])
+def test_pretty_show_of_a_home_card_never_leaks_another_projects_cards(client, tmp_path: Path, monkeypatch, home, where):
+    ids = _two_projects(client, tmp_path, monkeypatch)
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    assert _shown(client(["show", ids["task"], "--pretty"])) == f"Home task  [todo]  ({ids['task']})\n"
+
+
+def test_pretty_show_of_an_unknown_id_is_the_error_line(client, home):
+    assert _refused(client(["show", "nope", "--pretty"])) == "Error (CardNotFoundError): no card, issue, or document with id nope\n"
+
+
+def test_pretty_show_without_an_id_is_a_usage_error(client, home):
+    result = client(["show", "--pretty"])
+    assert (result.exit_code, result.stdout) == (2, "")

@@ -677,6 +677,10 @@ def test_a_pretty_blocker_entry_shows_its_project_or_none(client):
                  id="next under an unknown parent"),
     pytest.param(["next", "--parent", "f1"], "next_cards", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
                  id="next under a parent of another project"),
+    pytest.param(["show", "X"], "show", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="show outside every project"),
+    pytest.param(["show", "nope"], "show", Missing("nope"),
+                 "Error (CardNotFoundError): no card, issue, or document with id nope\n", id="show of an unknown id"),
 ])
 def test_a_pretty_refusal_is_one_error_line(client, flag, args, method, result, shown):
     assert client(board=_board(**{method: lambda cmd: result}))([*args, flag]).output == shown
@@ -699,6 +703,7 @@ def test_a_pretty_refusal_is_one_error_line(client, flag, args, method, result, 
                  lambda cwd: ListCards(cwd, "todo", None), id="list"),
     pytest.param(["next", "--pretty", "--limit", "2", "--parent", "P"], "next_cards", Ready(()),
                  lambda cwd: NextCards(cwd, 2, "P"), id="next"),
+    pytest.param(["show", "X", "--pretty"], "show", Shown(_d(C)), lambda cwd: ShowCard(cwd, "X"), id="show"),
 ])
 def test_the_flag_sends_the_same_command(client, tmp_path: Path, monkeypatch, args, method, answer, sent):
     monkeypatch.chdir(tmp_path)
@@ -707,7 +712,7 @@ def test_the_flag_sends_the_same_command(client, tmp_path: Path, monkeypatch, ar
     assert getattr(board, method).call_args.args == (sent(tmp_path.resolve()),)
 
 
-@pytest.mark.parametrize("command", ["add", "list", "update", "delete", "block", "unblock", "next"])
+@pytest.mark.parametrize("command", ["add", "show", "list", "update", "delete", "block", "unblock", "next"])
 def test_every_card_command_help_explains_its_flag(client, command):
     shown = _plain(client()([command, "--help"]).output)
     assert [text in shown for text in ("--pretty", "--human", "Human-readable output.")] == [True] * 3
@@ -731,3 +736,51 @@ def test_pretty_list_and_next_are_one_line_per_card(client, flag, args, method, 
 
 def test_pretty_list_never_shows_a_blocked_by_line(client):
     assert "blocked by" not in client(board=_board(list_cards=lambda cmd: Listed((HELD,))))(["list", "--pretty"]).output
+
+
+HOME = Owner(id="a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0", name="home")
+TWIN_HOME = Owner(id="e0e0e0e0-e0e0-4e0e-8e0e-e0e0e0e0e0e0", name="home")
+HEAD = f"My card  [todo]  ({C.id})"
+HELD_HEAD = f"My card  [blocked]  ({C.id})"
+
+
+def _card(*blockers: Blocker, owner: Owner = HOME, description: str | None = None, status: str = "blocked") -> Shown:
+    return Shown(CardDetail(replace(C, description=description), (), owner, status, blockers))
+
+
+def _b(blocker_id: str, kind: str, project: Owner, title: str, status: str | None = "todo") -> Blocker:
+    return Blocker(blocker_id, kind, project, title, status, False)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(_card(status="todo"), HEAD, id="no blockers and no description, the header alone"),
+    pytest.param(_card(status="todo", description=""), HEAD, id="an empty description, the header alone"),
+    pytest.param(_card(status="todo", description="line one\nline two"), f"{HEAD}\n\nline one\nline two",
+                 id="a description after an empty line, its lines kept (brd test_pretty.py:4)"),
+    pytest.param(_card(status="todo", description="  "), f"{HEAD}\n\n  ", id="a description of only spaces is shown"),
+    pytest.param(_card(_b("b2", "card", HOME, "Blocker")), f"{HELD_HEAD}\nblocked by: [[Blocker]] (card)",
+                 id="a local card blocker (brd test_pretty.py:51)"),
+    pytest.param(_card(_b("i1", "issue", HOME, "Grammar ambiguity", "open")),
+                 f"{HELD_HEAD}\nblocked by: [[Grammar ambiguity]] (issue, open)", id="a local issue blocker (brd test_pretty.py:17)"),
+    pytest.param(_card(_b("n1", "document", HOME, "Notes", None), status="todo"), f"{HEAD}\nblocked by: [[Notes]] (card)",
+                 id="a local document blocker reads card, brd's oddity"),
+    pytest.param(_card(_b("b1", "card", AWAY, "Far card")), f"{HELD_HEAD}\nblocked by: away: Far card",
+                 id="a foreign card blocker (brd test_cli.py:980)"),
+    pytest.param(_card(_b("i2", "issue", AWAY, "Far issue", "open")), f"{HELD_HEAD}\nblocked by: away: Far issue",
+                 id="a foreign issue blocker (brd test_cli.py:997)"),
+    pytest.param(_card(_b("n2", "document", AWAY, "Far notes", None), status="todo"), f"{HEAD}\nblocked by: away: Far notes",
+                 id="a foreign document blocker (brd test_cli.py:1008)"),
+    pytest.param(_card(GONE), f"{HELD_HEAD}\nblocked by: not-found g1", id="a not-found blocker (brd test_cli.py:1164)"),
+    pytest.param(_card(_b("a1", "card", HOME, "A"), _b("b3", "card", AWAY, "B"), GONE),
+                 f"{HELD_HEAD}\nblocked by: [[A]] (card), away: B, not-found g1", id="mixed, in order (brd test_cli.py:1020)"),
+    pytest.param(_card(_b("x1", "card", AWAY, "X"), _b("y1", "card", HOME, "Y"), owner=AWAY),
+                 f"{HELD_HEAD}\nblocked by: [[X]] (card), home: Y", id="local is the card's owner (brd test_cli.py:1031)"),
+    pytest.param(_card(_b("t1", "card", TWIN_HOME, "Twin")), f"{HELD_HEAD}\nblocked by: home: Twin",
+                 id="a project of the same name is told apart by id (brd test_cli.py:1048)"),
+    pytest.param(_card(_b("b2", "card", HOME, "Blocker"), description="Why."), f"{HELD_HEAD}\nblocked by: [[Blocker]] (card)\n\nWhy.",
+                 id="blockers, then the description"),
+    pytest.param(Shown(_d(replace(C, title="café → ✓"))), f"café → ✓  [todo]  ({C.id})", id="a non-ascii title is printed as it is"),
+])
+def test_pretty_show_is_brds_card_text(client, flag, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
