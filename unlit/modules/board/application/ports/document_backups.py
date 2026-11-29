@@ -11,3 +11,7 @@ class DocumentBackups(Protocol):
         """Make `data` the backup of the document whose id is `document_id`, in one step: the old backup or the new one
         is there, never part of one; a failure raises and leaves no partial file."""
         ...
+
+    def discard(self, document_id: str) -> None:
+        """Remove the backup of the document whose id is `document_id`; a backup already missing is not an error."""
+        ...

@@ -10,3 +10,6 @@ class FakeDocumentBackups:
 
     def write(self, document_id: str, data: bytes) -> None:
         self.stored[document_id] = data
+
+    def discard(self, document_id: str) -> None:
+        self.stored.pop(document_id, None)

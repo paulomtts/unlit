@@ -8,11 +8,12 @@ from unlit.modules.board.application.logic.document_path import document_path
 from unlit.modules.board.application.logic.inside_root import require_inside
 from unlit.modules.board.application.logic.required_project import required_project
 from unlit.modules.board.application.logic.sync_step import sync_step
+from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.document_backups import DocumentBackups
 from unlit.modules.board.application.ports.document_repo import DocumentRepo
 from unlit.modules.board.application.ports.source_files import SourceFiles
-from unlit.modules.board.domain.errors import DuplicatePath, DuplicateStem, SourceNotFound
+from unlit.modules.board.domain.errors import CardNotFound, DocumentInOtherProject, DuplicatePath, DuplicateStem, SourceNotFound
 from unlit.modules.board.domain.published import Document, DocumentDetail, Owner
 
 _GONE = ("missing", "lost")
@@ -20,13 +21,14 @@ _GONE = ("missing", "lost")
 
 class DocumentService:
     def __init__(self, documents: DocumentRepo, sources: SourceFiles, backups: DocumentBackups, current: CurrentProject,
-                 clock: Clock, ids: IdSource) -> None:
+                 clock: Clock, ids: IdSource, cards: CardRepo) -> None:
         self._documents = documents
         self._sources = sources
         self._backups = backups
         self._current = current
         self._clock = clock
         self._ids = ids
+        self._cards = cards
 
     def add(self, cwd: Path, path: Path, title: str | None) -> DocumentDetail:
         project = self._project(cwd)
@@ -55,6 +57,17 @@ class DocumentService:
     def sync_all(self, owner: Owner) -> tuple[DocumentDetail, ...]:
         root = self._root(owner)
         return tuple(self._sync(document, owner, root) for document in self._documents.in_project(owner.id))
+
+    def delete(self, cwd: Path, document_id: str) -> tuple[str, ...]:
+        project = self._project(cwd)
+        if self._documents.get(document_id) is None:
+            raise CardNotFound(document_id)
+        owner = self._cards.owner(document_id)
+        if owner is not None and owner.id != project.id:
+            raise DocumentInOtherProject(document_id, owner)
+        self._documents.delete(document_id)
+        self._backups.discard(document_id)
+        return (document_id,)
 
     def _project(self, cwd: Path) -> Owner:
         return required_project(str(cwd), self._current.at(cwd))

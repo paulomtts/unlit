@@ -163,3 +163,10 @@ class DuplicateStem(Exception):
         super().__init__(stem, source_path)
         self.stem = stem
         self.source_path = source_path
+
+
+class DocumentInOtherProject(Exception):
+    def __init__(self, document_id: str, owner: Owner) -> None:
+        super().__init__(document_id, owner)
+        self.document_id = document_id
+        self.owner = owner

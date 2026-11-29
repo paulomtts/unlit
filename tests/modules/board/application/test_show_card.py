@@ -1,15 +1,17 @@
 """Use case: show a card, whichever project owns it."""
+import hashlib
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.helpers import controller, wired
 from tests.modules.board.builders import (
     AWAY,
+    AWAY_ROOT,
     C1_ID,
-    D1_DOC,
     D1_ID,
+    DA_ID,
     F1_ID,
     GHOST,
     GONE,
@@ -23,13 +25,28 @@ from tests.modules.board.builders import (
     M1_ID,
     M2_ID,
     MA_ID,
+    NOTES,
+    NOW,
+    ROOT,
     a_card,
     a_comment,
     a_detail,
+    a_doc,
+    a_doc_detail,
     an_issue_detail,
     an_issue_value,
 )
-from unlit.modules.board.contract import BlockedCard, Blocker, Missing, Outside, ShowCard, Shown, Viewed
+from unlit.modules.board.contract import (
+    BlockedCard,
+    Blocker,
+    Displayed,
+    Escaped,
+    Missing,
+    Outside,
+    ShowCard,
+    Shown,
+    Viewed,
+)
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="Card")
@@ -45,6 +62,13 @@ LATE = a_comment(id=M2_ID, body="late", created_at=LATER)
 ON_F1 = a_comment(id=MA_ID, entity_id=F1_ID, body="there")
 ON_I1 = a_comment(id=M1_ID, entity_id=I1_ID, body="q")
 ON_IA = a_comment(id=MA_ID, entity_id=IA_ID, body="far q")
+STAMP = NOW.isoformat()
+CHANGED = b"# New\n"
+CHANGED_HASH = hashlib.sha256(CHANGED).hexdigest()
+NOTES_PATH = ROOT / "docs" / "notes.md"
+D1_HOME = ((HOME.id, a_doc()),)
+ESCAPING = ((HOME.id, a_doc(source_path="../outside.md")),)
+REVISED = a_doc(content_hash=CHANGED_HASH, updated_at=STAMP)
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -79,7 +103,25 @@ ON_IA = a_comment(id=MA_ID, entity_id=IA_ID, body="far q")
     pytest.param({"cards": ((AWAY.id, F1), (HOME.id, C1)), "issues": ((HOME.id, I1_HOME),), "edges": ((F1_ID, I1_ID), (C1_ID, I1_ID))},
                  ShowCard(HERE, I1_ID), Viewed(an_issue_detail(I1_HOME, blocks=(BlockedCard(C1_ID, "Card"), BlockedCard(F1_ID, "Far")))),
                  id="an issue with the cards it blocks, ascending by id"),
-    pytest.param({"others": (D1_DOC,)}, ShowCard(HERE, D1_ID), Missing(D1_ID), id="a document id stays missing"),
+    pytest.param({"documents": D1_HOME, "sources": {NOTES_PATH: NOTES}, "backups": {D1_ID: NOTES}}, ShowCard(HERE, D1_ID),
+                 Displayed(a_doc_detail(a_doc())), id="a document of this project, synced (brd test_cli.py:1224)"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),), "sources": {AWAY_ROOT / "docs" / "notes.md": NOTES}, "backups": {DA_ID: NOTES}},
+                 ShowCard(HERE, DA_ID), Displayed(a_doc_detail(a_doc(DA_ID), owner=AWAY)),
+                 id="another project's document, synced against its own root (brd test_project_scope.py:699)"),
+    pytest.param({"documents": D1_HOME, "sources": {NOTES_PATH: CHANGED}, "backups": {D1_ID: NOTES}}, ShowCard(HERE, D1_ID),
+                 Displayed(a_doc_detail(REVISED, "updated", "# New\n")), id="a changed source shows updated, its new hash and time"),
+    pytest.param({"documents": D1_HOME}, ShowCard(HERE, D1_ID), Displayed(a_doc_detail(a_doc(), "lost", None)),
+                 id="a lost document has no content"),
+    pytest.param({"documents": ESCAPING}, ShowCard(HERE, D1_ID), Escaped("../outside.md", "/r/home"),
+                 id="a document whose stored path escapes the root"),
+    pytest.param({"cards": ((HOME.id, C1),), "documents": ESCAPING}, ShowCard(HERE, C1_ID), Escaped("../outside.md", "/r/home"),
+                 id="a card whose project holds an escaping document (brd views.py:86)"),
+    pytest.param({"issues": ((HOME.id, I1_HOME),), "documents": ESCAPING}, ShowCard(HERE, I1_ID), Escaped("../outside.md", "/r/home"),
+                 id="an issue whose project holds an escaping document"),
+    pytest.param({"cards": ((HOME.id, C1),), "documents": ((AWAY.id, a_doc(DA_ID, "../outside.md")),)}, ShowCard(HERE, C1_ID),
+                 Shown(a_detail(C1)), id="another project's escaping document does not stop this project's card"),
+    pytest.param({"cards": ((AWAY.id, F1),), "documents": ESCAPING}, ShowCard(HERE, F1_ID), Shown(a_detail(F1, (), AWAY)),
+                 id="a card of another project syncs its owner, not the current project"),
     pytest.param({"issues": ((HOME.id, I1_HOME),), "current": None}, ShowCard(Path("/elsewhere"), I1_ID), Outside("/elsewhere"),
                  id="outside every project even a known issue is refused"),
     pytest.param({}, ShowCard(HERE, "nope"), Missing("nope"), id="an unknown id is missing (brd test_cli.py:452)"),
@@ -98,3 +140,11 @@ ON_IA = a_comment(id=MA_ID, entity_id=IA_ID, body="far q")
 ])
 def test_show_card(given, when, then):
     assert controller(**given).show(when) == then
+
+
+def test_showing_a_card_syncs_its_projects_documents_and_no_others():
+    wiring = wired(cards=((HOME.id, C1),), documents=((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))),
+                   sources={NOTES_PATH: CHANGED, AWAY_ROOT / "docs" / "notes.md": CHANGED}, backups={D1_ID: NOTES, DA_ID: NOTES})
+    shown = wiring.board.show(ShowCard(HERE, C1_ID))
+    assert (shown, wiring.backups.stored, wiring.documents.in_project(HOME.id), wiring.documents.in_project(AWAY.id)) == (
+        Shown(a_detail(C1)), {D1_ID: CHANGED, DA_ID: NOTES}, (REVISED,), (a_doc(DA_ID),))

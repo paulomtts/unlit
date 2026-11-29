@@ -3,6 +3,7 @@ from unlit.modules.board.application.services.comment_service import CommentServ
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.contract import (
+    Abroad,
     Absent,
     AddCard,
     AddCardResult,
@@ -30,6 +31,8 @@ from unlit.modules.board.contract import (
     DeleteCommentResult,
     Deleted,
     Derived,
+    Displayed,
+    DocumentDetail,
     Elsewhere,
     Erased,
     Escaped,
@@ -95,6 +98,7 @@ from unlit.modules.board.domain.errors import (
     CardNotFound,
     CommentInOtherProject,
     CommentNotFound,
+    DocumentInOtherProject,
     DuplicatePath,
     DuplicateStem,
     EmptyComment,
@@ -147,6 +151,10 @@ class BoardController:
             return Outside(error.start)
         except CardNotFound as error:
             return Missing(error.card_id)
+        except PathOutsideProject as error:
+            return Escaped(error.path, error.root)
+        if isinstance(detail, DocumentDetail):
+            return Displayed(detail)
         if isinstance(detail, IssueDetail):
             return Viewed(detail)
         return Shown(detail)
@@ -189,6 +197,8 @@ class BoardController:
             return Parental(error.card_id)
         except IssueInOtherProject as error:
             return Elsewhere(error.issue_id, error.owner)
+        except DocumentInOtherProject as error:
+            return Abroad(error.document_id, error.owner)
         return Deleted(card_ids)
 
     def block(self, cmd: BlockCard) -> BlockCardResult:

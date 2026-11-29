@@ -20,6 +20,7 @@ from unlit.modules.board.contract.commands import (
     UpdateIssue,
 )
 from unlit.modules.board.contract.results import (
+    Abroad,
     Absent,
     AddCardResult,
     AddCommentResult,
@@ -40,6 +41,7 @@ from unlit.modules.board.contract.results import (
     DeleteCommentResult,
     Deleted,
     Derived,
+    Displayed,
     Elsewhere,
     Erased,
     Escaped,
@@ -154,6 +156,8 @@ __all__ = [
     "Sourceless",
     "Taken",
     "Ambiguous",
+    "Displayed",
+    "Abroad",
     "Outside",
     "Missing",
     "Foreign",

@@ -9,6 +9,7 @@ import pytest
 from unlit.bootstrap.settings import Settings
 
 SUMMARY_KEYS = ["id", "kind", "title", "source_path", "source_state", "tags", "created_at", "updated_at"]
+DETAIL_KEYS = [*SUMMARY_KEYS, "content", "refs", "referenced_by", "project"]
 
 
 def _data(result) -> object:
@@ -219,3 +220,93 @@ def test_doc_add_without_a_path_or_with_a_tag_is_a_usage_error(client, home):
 
 def test_bare_doc_shows_the_group_help(client):
     assert "Register and track markdown documents." in client(["doc"]).output
+
+
+def test_show_then_delete_of_a_document_keeps_its_source(client, settings, root, home):
+    source = _write(root / "docs" / "a.md", "x")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    shown = _data(client(["show", doc]))
+    assert (list(shown), shown["content"], shown["source_state"], shown["refs"], shown["referenced_by"], shown["project"]) == (
+        DETAIL_KEYS, "x", "ok", [], [], {"id": home["id"], "name": "home"})
+    assert (_data(client(["delete", doc])), source.read_bytes(), _backups(settings), _data(client(["doc", "list"])),
+            _error(client(["show", doc]))) == (
+        {"deleted": [doc]}, b"x", [], [], {"type": "CardNotFoundError", "message": f"no card, issue, or document with id {doc}"})
+
+
+def test_show_of_a_document_whose_source_is_gone_answers_its_backup_then_nothing(client, settings, root, home):
+    source = _write(root / "docs" / "a.md", "x")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    source.unlink()
+    missing = _data(client(["show", doc]))
+    _backup(settings, doc).unlink()
+    lost = _data(client(["show", doc]))
+    assert ((missing["source_state"], missing["content"]), (lost["source_state"], lost["content"])) == (("missing", "x"), ("lost", None))
+
+
+def test_showing_a_card_syncs_the_documents_of_its_project(client, settings, root, home):
+    source = _write(root / "docs" / "a.md", "x")
+    added = _data(client(["doc", "add", "docs/a.md"]))
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    source.write_text("y", encoding="utf-8")
+    _data(client(["show", card]))
+    backup = _backup(settings, added["id"]).read_bytes()
+    listed = _data(client(["doc", "list"]))[0]
+    newer = datetime.fromisoformat(listed["updated_at"]) > datetime.fromisoformat(added["updated_at"])
+    assert (backup, listed["source_state"], newer) == (b"y", "ok", True)
+
+
+def test_a_stored_path_escaping_the_root_fails_every_show_of_its_project(client, settings, root, home):
+    _write(root / "docs" / "a.md", "x")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    _sql(settings, "UPDATE documents SET source_path = '../outside.md' WHERE id = ?", doc)
+    error = {"type": "PathOutsideProjectError", "message": f"../outside.md is outside the project root {root.resolve()}"}
+    assert [_error(client(["show", entity])) for entity in (card, issue, doc)] == [error] * 3
+
+
+def test_a_document_of_another_project_is_shown_but_not_deleted(client, settings, home, away):
+    refused = _error(client(["delete", away["doc"]]))
+    shown = _data(client(["show", away["doc"]]))
+    owner = away["project"]
+    assert (refused, _backup(settings, away["doc"]).read_bytes(), shown["title"], shown["content"], shown["project"]) == (
+        {"type": "DocumentNotFoundError",
+         "message": f"no document with id {away['doc']} in this project; it belongs to project away ({owner['id']})"},
+        b"far", "notes", "far", {"id": owner["id"], "name": "away"})
+
+
+def test_a_document_whose_root_is_gone_shows_missing_from_another_project(client, tmp_path: Path, root, monkeypatch, home):
+    _write(root / "docs" / "a.md", "x")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    _project(client, tmp_path / "other", monkeypatch)
+    root.rename(tmp_path / "moved")
+    shown = _data(client(["show", doc]))
+    assert (shown["source_state"], shown["content"]) == ("missing", "x")
+
+
+@pytest.mark.parametrize("where", ["", "sub/deeper"])
+@pytest.mark.parametrize("flag", [[], ["--pretty"]])
+def test_show_of_an_own_document_names_nothing_of_the_other_project(client, root, monkeypatch, home, away, where, flag):
+    _write(root / "docs" / "a.md", "x")
+    mine = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    folder = root / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    shown = _shown(client(["show", mine, *flag]))
+    assert (mine in shown, away["doc"] in shown, away["project"]["id"] in shown) == (True, False, False)
+
+
+def test_forgetting_a_project_removes_its_backups_and_keeps_the_others(client, settings, tmp_path: Path, root, monkeypatch, home, away):
+    _write(root / "docs" / "a.md", "x")
+    mine = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["forget"]))
+    monkeypatch.chdir(root)
+    assert (_backups(settings), _data(client(["show", mine]))["source_state"]) == ([f"{mine}.md"], "ok")
+
+
+def test_pretty_show_of_a_document_is_brds_text(client, root, home):
+    _write(root / "docs" / "notes.md", "# Notes\n")
+    doc = _data(client(["doc", "add", "docs/notes.md"]))["id"]
+    lines = _shown(client(["show", doc, "--human"])).split("\n")
+    assert lines == [f"notes  [ok]  ({doc})", "path: docs/notes.md", "", "# Notes", "", ""]

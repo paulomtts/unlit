@@ -46,3 +46,16 @@ def test_a_write_that_cannot_replace_its_target_raises_and_leaves_no_tmp(tmp_pat
     with pytest.raises(IsADirectoryError):
         _backups(tmp_path / "docs").write(D1, b"x")
     assert _names(tmp_path / "docs") == [f"{D1}.md"]
+
+
+def test_a_discarded_backup_is_gone_and_the_others_are_kept(tmp_path: Path):
+    backups = _backups(tmp_path / "docs")
+    backups.write(D1, b"one")
+    backups.write("d2", b"two")
+    backups.discard(D1)
+    assert (backups.read(D1), _names(tmp_path / "docs")) == (None, ["d2.md"])
+
+
+def test_discarding_an_absent_backup_is_not_an_error(tmp_path: Path):
+    _backups(tmp_path / "docs").discard(D1)
+    assert not (tmp_path / "docs").exists()

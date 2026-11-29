@@ -32,6 +32,14 @@ class FakeDocumentRepo:
         project_id, document = self._documents[document_id]
         self._documents[document_id] = (project_id, replace(document, content_hash=content_hash, updated_at=updated_at))
 
+    def get(self, document_id: str) -> Document | None:
+        stored = self._documents.get(document_id)
+        return None if stored is None else stored[1]
+
+    def delete(self, document_id: str) -> None:
+        if self._documents.pop(document_id, None) is not None:
+            self._cards.drop(document_id)
+
 
 def _folded(text: str) -> str:
     return "".join(chr(ord(letter) + 32) if "A" <= letter <= "Z" else letter for letter in text)

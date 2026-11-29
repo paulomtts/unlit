@@ -3,13 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.helpers import controller, wired
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
     C2_ID,
-    D1_DOC,
     D1_ID,
+    DA_ID,
     F1_ID,
     G1_ID,
     HOME,
@@ -18,14 +18,18 @@ from tests.modules.board.builders import (
     IA_ID,
     K1_ID,
     K2_ID,
+    NOTES,
     P1_ID,
+    ROOT,
     UNKNOWN,
     a_card,
     a_detail,
+    a_doc,
     an_issue_detail,
     an_issue_value,
 )
 from unlit.modules.board.contract import (
+    Abroad,
     Blocker,
     Card,
     DeleteCard,
@@ -91,7 +95,15 @@ def _delete(card_id: str, cascade: bool = False, cwd: Path = HERE) -> DeleteCard
     pytest.param({"issues": ((AWAY.id, IA),)}, _delete(IA_ID), Elsewhere(IA_ID, AWAY),
                  id="another project's issue (brd test_project_scope.py:560)"),
     pytest.param({"issues": ((AWAY.id, IA),)}, _delete(IA_ID, True), Elsewhere(IA_ID, AWAY), id="another project's issue with cascade"),
-    pytest.param({"others": (D1_DOC,)}, _delete(D1_ID), Missing(D1_ID), id="a document id stays missing"),
+    pytest.param({"documents": ((HOME.id, a_doc()),)}, _delete(D1_ID), Deleted((D1_ID,)),
+                 id="a document of this project (brd test_documents.py:226)"),
+    pytest.param({"documents": ((HOME.id, a_doc()),)}, _delete(D1_ID, True), Deleted((D1_ID,)), id="a document, cascade ignored"),
+    pytest.param({"documents": ((HOME.id, a_doc(source_path="../outside.md")),)}, _delete(D1_ID), Deleted((D1_ID,)),
+                 id="delete does not sync: an escaping document is deleted"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),)}, _delete(DA_ID), Abroad(DA_ID, AWAY),
+                 id="another project's document (brd test_project_scope.py:684)"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),)}, _delete(DA_ID, True), Abroad(DA_ID, AWAY),
+                 id="another project's document with cascade"),
     pytest.param({"cards": _home(P1, K1)}, _delete(P1_ID), Parental(P1_ID),
                  id="a card with children, no cascade (brd test_core.py:349, test_cli.py:553)"),
 ])
@@ -148,3 +160,23 @@ def test_a_refused_delete_of_another_projects_issue_deletes_nothing():
     board = controller(issues=((AWAY.id, IA),))
     board.delete(_delete(IA_ID, True))
     assert board.show(ShowCard(HERE, IA_ID)) == Viewed(an_issue_detail(IA, AWAY))
+
+
+def test_a_deleted_document_loses_its_row_and_its_backup_and_keeps_its_source():
+    source = ROOT / "docs" / "notes.md"
+    wiring = wired(documents=((HOME.id, a_doc()),), sources={source: NOTES}, backups={D1_ID: NOTES, DA_ID: NOTES})
+    wiring.board.delete(_delete(D1_ID))
+    assert (wiring.board.show(ShowCard(HERE, D1_ID)), wiring.backups.stored, wiring.sources.files) == (
+        Missing(D1_ID), {DA_ID: NOTES}, {source: NOTES})
+
+
+def test_a_refused_delete_of_another_projects_document_removes_nothing():
+    wiring = wired(documents=((AWAY.id, a_doc(DA_ID)),), backups={DA_ID: NOTES})
+    wiring.board.delete(_delete(DA_ID, True))
+    assert (wiring.documents.in_project(AWAY.id), wiring.backups.stored) == ((a_doc(DA_ID),), {DA_ID: NOTES})
+
+
+def test_a_deleted_document_no_longer_shows_among_a_cards_blockers():
+    board = controller(cards=_home(C1), documents=((HOME.id, a_doc()),), edges=((C1_ID, D1_ID),))
+    board.delete(_delete(D1_ID))
+    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1))

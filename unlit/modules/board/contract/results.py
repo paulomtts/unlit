@@ -238,11 +238,22 @@ class Ambiguous:
     source_path: str
 
 
+@dataclass(frozen=True)
+class Displayed:
+    detail: DocumentDetail
+
+
+@dataclass(frozen=True)
+class Abroad:
+    document_id: str
+    owner: Owner
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
-ShowCardResult = Shown | Viewed | Outside | Missing
+ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
 UpdateCardResult = Updated | Outside | Missing | Foreign | Derived | Invalid | Cyclic
-DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental | Elsewhere
+DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental | Elsewhere | Abroad
 BlockCardResult = Blocked | Outside | Missing | Foreign | Unknown | Unfit | Looped
 UnblockCardResult = Unblocked | Outside | Missing | Foreign
 ShowTreeResult = Grown | Outside | Missing | Foreign

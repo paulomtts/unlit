@@ -2,6 +2,11 @@ from unlit.modules.board.domain.published import Document
 from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, source_path, stem, content_hash, created_at, updated_at"
+_UNLINK = (
+    "DELETE FROM blocked_by WHERE blocks_on_id = ?",
+    "DELETE FROM refs WHERE dst_id = ?",
+    "DELETE FROM entities WHERE id = ? AND kind = 'document'",
+)
 
 
 class DbDocumentRepo:
@@ -37,6 +42,21 @@ class DbDocumentRepo:
             try:
                 connection.execute("UPDATE documents SET content_hash = ?, updated_at = ? WHERE id = ?",
                                    (content_hash, updated_at, document_id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
+    def get(self, document_id: str) -> Document | None:
+        return next(iter(self._documents("id = ?", document_id)), None)
+
+    def delete(self, document_id: str) -> None:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                if connection.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone() is not None:
+                    for statement in _UNLINK:
+                        connection.execute(statement, (document_id,))
                 connection.commit()
             except BaseException:
                 connection.rollback()

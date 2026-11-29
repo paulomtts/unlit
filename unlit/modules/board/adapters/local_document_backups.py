@@ -13,3 +13,6 @@ class LocalDocumentBackups:
 
     def write(self, document_id: str, data: bytes) -> None:
         self._files.write_atomic(self._folder / f"{document_id}.md", data)
+
+    def discard(self, document_id: str) -> None:
+        self._files.delete(self._folder / f"{document_id}.md")

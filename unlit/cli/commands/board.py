@@ -7,6 +7,7 @@ import typer
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
+    Abroad,
     AddCard,
     Added,
     BlockCard,
@@ -19,8 +20,10 @@ from unlit.modules.board.contract import (
     DeleteCard,
     Deleted,
     Derived,
+    Displayed,
     DocumentDetail,
     Elsewhere,
+    Escaped,
     Foreign,
     Grown,
     Invalid,
@@ -108,10 +111,14 @@ def show(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool = _Pretty)
         case Viewed(detail):
             owner = {"id": detail.owner.id, "name": detail.owner.name}
             render(_issue_text(detail) if pretty else {**issue_detail(detail), "project": owner}, pretty=pretty)
+        case Displayed(detail):
+            render(_document_text(detail) if pretty else _document_detail(detail), pretty=pretty)
         case Outside(start):
             outside(start, pretty=pretty)
         case Missing(card_id):
             refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=pretty)
+        case Escaped(path, root):
+            escaped(path, root, pretty=pretty)
 
 
 def list_cards(
@@ -176,6 +183,8 @@ def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cas
             refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=pretty)
         case Elsewhere(issue_id, owner):
             elsewhere(issue_id, owner, pretty=pretty)
+        case Abroad(document_id, owner):
+            refuse("DocumentNotFoundError", foreign_message("document", document_id, owner), pretty=pretty)
 
 
 def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By, pretty: bool = _Pretty) -> None:
@@ -271,6 +280,18 @@ def document_summary(detail: DocumentDetail) -> dict[str, object]:
     document = detail.document
     return {"id": document.id, "kind": "document", "title": document.title, "source_path": document.source_path,
             "source_state": detail.state, "tags": [], "created_at": document.created_at, "updated_at": document.updated_at}
+
+
+def _document_detail(detail: DocumentDetail) -> dict[str, object]:
+    owner = {"id": detail.owner.id, "name": detail.owner.name}
+    return {**document_summary(detail), "content": detail.content, "refs": [], "referenced_by": [], "project": owner}
+
+
+def _document_text(detail: DocumentDetail) -> str:
+    parts = [f"{detail.document.title}  [{detail.state}]  ({detail.document.id})", f"path: {detail.document.source_path}"]
+    if detail.content:
+        parts += ["", detail.content]
+    return "\n".join(parts)
 
 
 def _unknown(blocker_id: str, *, pretty: bool = False) -> NoReturn:

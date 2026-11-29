@@ -57,8 +57,8 @@ def wired(
     papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
     issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source, notes)
     comment_service = CommentService(notes, repo, project, clock, source, author)
-    document_service = DocumentService(papers, files, kept, project, clock, source)
-    card_service = CardService(repo, project, clock, source, issue_service, notes)
+    document_service = DocumentService(papers, files, kept, project, clock, source, repo)
+    card_service = CardService(repo, project, clock, source, issue_service, notes, document_service)
     return Wired(BoardController(card_service, issue_service, comment_service, document_service), papers, files, kept)
 
 

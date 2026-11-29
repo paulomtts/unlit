@@ -61,8 +61,9 @@ def build_app(settings: Settings) -> App:
     issues = IssueService(DbIssueRepo(store), cards, current, SystemClock(), RandomIds(), comments)
     notes = CommentService(comments, cards, current, SystemClock(), RandomIds(), settings.author)
     documents = DocumentService(DbDocumentRepo(store), LocalSourceFiles(files), BoardDocumentBackups(files, settings.data_dir / "docs"),
-                                current, SystemClock(), RandomIds())
-    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments), issues, notes, documents)
+                                current, SystemClock(), RandomIds(), cards)
+    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments, documents), issues, notes,
+                            documents)
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")

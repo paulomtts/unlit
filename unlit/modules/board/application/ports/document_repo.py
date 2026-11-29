@@ -28,3 +28,14 @@ class DocumentRepo(Protocol):
     def revise(self, document_id: str, content_hash: str, updated_at: str) -> None:
         """Store `content_hash` and `updated_at` for the document whose id is `document_id`, in one statement."""
         ...
+
+    def get(self, document_id: str) -> Document | None:
+        """The document whose id is exactly `document_id`, of any project; `None` when there is none, the id of a card
+        or an issue included. Reads only."""
+        ...
+
+    def delete(self, document_id: str) -> None:
+        """Delete the document whose id is `document_id`, with every `blocked_by` and `refs` row pointing at it from any
+        project and every row of its own, all in one atomic step: every one of them, or none, the refusal raising. An id
+        that is not a document deletes nothing."""
+        ...

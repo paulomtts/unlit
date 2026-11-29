@@ -8,6 +8,7 @@ import pytest
 
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
+    Abroad,
     AddCard,
     Added,
     BlockCard,
@@ -22,7 +23,11 @@ from unlit.modules.board.contract import (
     DeleteCard,
     Deleted,
     Derived,
+    Displayed,
+    Document,
+    DocumentDetail,
     Elsewhere,
+    Escaped,
     Foreign,
     Grown,
     Invalid,
@@ -893,3 +898,57 @@ def test_pretty_show_ends_with_the_comments_section(client, flag, result, shown)
 ])
 def test_delete_of_another_projects_issue_names_its_owner(client, args, shown):
     assert client(board=_board(delete=lambda cmd: Elsewhere("i9", AWAY)))(args).output == shown
+
+
+DOC = Document(id="d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0", title="notes", source_path="docs/notes.md", stem="notes", content_hash="h",
+               created_at="2026-11-28T20:10:15.123456+00:00", updated_at="2026-11-28T20:10:16+00:00")
+PAPER = DocumentDetail(DOC, "ok", "# Notes\n\nSee [[x]].\n", AWAY)
+DOC_KEYS = ["id", "kind", "title", "source_path", "source_state", "tags", "created_at", "updated_at", "content", "refs", "referenced_by",
+            "project"]
+DOC_DATA = {"id": DOC.id, "kind": "document", "title": "notes", "source_path": "docs/notes.md", "source_state": "ok", "tags": [],
+            "created_at": DOC.created_at, "updated_at": DOC.updated_at, "content": "# Notes\n\nSee [[x]].\n", "refs": [],
+            "referenced_by": [], "project": {"id": AWAY.id, "name": "away"}}
+DOC_HEAD = f"notes  [ok]  ({DOC.id})\npath: docs/notes.md"
+ESCAPED = "../outside.md is outside the project root /r/home"
+ABROAD = f"no document with id d9 in this project; it belongs to project away ({AWAY.id})"
+
+
+def test_a_shown_document_is_its_summary_its_content_and_its_owner(client):
+    shown = client(board=_board(show=lambda cmd: Displayed(PAPER)))(["show", DOC.id]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, DOC_KEYS, {"ok": True, "data": DOC_DATA})
+
+
+def test_a_shown_lost_document_has_null_content(client):
+    lost = replace(PAPER, state="lost", content=None)
+    data = json.loads(client(board=_board(show=lambda cmd: Displayed(lost)))(["show", DOC.id]).output)["data"]
+    assert (data["source_state"], data["content"]) == ("lost", None)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Displayed(PAPER), f"{DOC_HEAD}\n\n# Notes\n\nSee [[x]].\n",
+                 id="header, path, an empty line, then the content raw, links not rendered (brd test_pretty.py:23)"),
+    pytest.param(Displayed(replace(PAPER, content="no newline")), f"{DOC_HEAD}\n\nno newline", id="content without a final newline"),
+    pytest.param(Displayed(replace(PAPER, state="lost", content=None)), f"notes  [lost]  ({DOC.id})\npath: docs/notes.md",
+                 id="no content, two lines"),
+    pytest.param(Displayed(replace(PAPER, content="")), DOC_HEAD, id="empty content, two lines"),
+])
+def test_pretty_show_of_a_document_is_brds_document_text(client, flag, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
+
+
+@pytest.mark.parametrize("args, shown", [
+    pytest.param(["show", "X"], _error("PathOutsideProjectError", ESCAPED), id="json"),
+    pytest.param(["show", "X", "--pretty"], f"Error (PathOutsideProjectError): {ESCAPED}\n", id="pretty"),
+])
+def test_show_refused_by_an_escaping_document_names_its_path_and_the_root(client, args, shown):
+    assert client(board=_board(show=lambda cmd: Escaped("../outside.md", "/r/home")))(args).output == shown
+
+
+@pytest.mark.parametrize("args, shown", [
+    pytest.param(["delete", "d9"], _error("DocumentNotFoundError", ABROAD), id="json"),
+    pytest.param(["delete", "d9", "--pretty"], f"Error (DocumentNotFoundError): {ABROAD}\n", id="pretty"),
+])
+def test_delete_of_another_projects_document_names_its_owner(client, args, shown):
+    assert client(board=_board(delete=lambda cmd: Abroad("d9", AWAY)))(args).output == shown

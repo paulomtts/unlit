@@ -7,7 +7,7 @@ import pytest
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.adapters.db_document_repo import DbDocumentRepo
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Document, Owner
+from unlit.modules.board.domain.published import Card, Document, Owner
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
 from unlit.platform.sql.tables.cards import CARDS
@@ -38,6 +38,22 @@ OLDEST = _doc("d4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4", "docs/z.md", "z", created_
 UMLAUT = _doc("d5d5d5d5-d5d5-4d5d-8d5d-d5d5d5d5d5d5", "docs/ä.md", "ä")
 FAR = _doc("dadadada-dada-4ada-8ada-dadadadadada", "docs/notes.md", "notes")
 SECOND = "d6d6d6d6-d6d6-4d6d-8d6d-d6d6d6d6d6d6"
+CARD = Card(id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", title="Work", description=None, status="todo", parent_id=None,
+            created_at=STAMP, updated_at=STAMP)
+UNKNOWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+
+def _linked(path: Path, client: SqliteClient, repo: DbDocumentRepo) -> None:
+    repo.add(HOME.id, NOTES)
+    DbCardRepo(client).add(HOME.id, CARD)
+    _plain(path, "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", CARD.id, NOTES.id)
+    _plain(path, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')", CARD.id, NOTES.id)
+    _plain(path, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'link')", NOTES.id, CARD.id)
+
+
+def _left(path: Path) -> tuple[list[tuple], ...]:
+    return (_plain(path, "SELECT id, kind FROM entities ORDER BY id"), _plain(path, "SELECT id FROM documents"),
+            _plain(path, "SELECT card_id, blocks_on_id FROM blocked_by"), _plain(path, "SELECT src_id, dst_id FROM refs ORDER BY src_id"))
 
 
 def _plain(path: Path, sql: str, *parameters: object) -> list[tuple]:
@@ -147,3 +163,33 @@ def test_the_card_graph_and_owner_see_an_added_document(repo: DbDocumentRepo, cl
     cards = DbCardRepo(client)
     assert (cards.graph()[NOTES.id], cards.owner(NOTES.id)) == (
         Node(kind="document", title="Title of notes", owner=HOME, status=None), HOME)
+
+
+@pytest.mark.parametrize("document_id, found", [
+    pytest.param(NOTES.id, NOTES, id="a document of this project, every field (brd test_documents.py:273)"),
+    pytest.param(FAR.id, FAR, id="a document of another project"),
+    pytest.param(CARD.id, None, id="a card id is no document"),
+    pytest.param(NOTES.id[:8], None, id="never by prefix"),
+])
+def test_get_answers_exactly_that_document_of_any_project(repo: DbDocumentRepo, client: SqliteClient, document_id, found):
+    repo.add(HOME.id, NOTES)
+    repo.add(AWAY.id, FAR)
+    DbCardRepo(client).add(HOME.id, CARD)
+    assert repo.get(document_id) == found
+
+
+def test_delete_removes_the_document_its_entity_and_every_row_pointing_at_it(repo: DbDocumentRepo, client: SqliteClient, path: Path):
+    _linked(path, client, repo)
+    repo.delete(NOTES.id)
+    assert (repo.get(NOTES.id), _left(path)) == (None, ([(CARD.id, "card")], [], [], []))
+
+
+@pytest.mark.parametrize("target", [
+    pytest.param(UNKNOWN, id="an unknown id"),
+    pytest.param(CARD.id, id="a card id"),
+])
+def test_delete_of_what_is_no_document_changes_nothing(repo: DbDocumentRepo, client: SqliteClient, path: Path, target):
+    _linked(path, client, repo)
+    before = _left(path)
+    repo.delete(target)
+    assert _left(path) == before
