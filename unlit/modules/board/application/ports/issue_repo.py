@@ -30,3 +30,9 @@ class IssueRepo(Protocol):
         """The cards, of any project, that the issue whose id is `issue_id` blocks, ascending by card id; `()` when
         there are none. Reads only."""
         ...
+
+    def delete(self, issue_id: str) -> None:
+        """Delete the issue whose id is `issue_id`, with every `blocked_by` and `refs` row pointing at it from any
+        project and every row of its own, all in one atomic step: every one of them, or none, the refusal raising. An id
+        that is not an issue deletes nothing."""
+        ...

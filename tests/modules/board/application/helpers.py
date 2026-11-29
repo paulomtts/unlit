@@ -27,4 +27,4 @@ def controller(
     repo = FakeCardRepo(owners, cards, edges, others)
     project, clock, source = FakeCurrentProject(current), FakeClock(now), FakeIdSource(*ids)
     issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source)
-    return BoardController(CardService(repo, project, clock, source), issue_service)
+    return BoardController(CardService(repo, project, clock, source, issue_service), issue_service)

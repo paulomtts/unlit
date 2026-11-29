@@ -13,6 +13,7 @@ from unlit.modules.board.application.logic.ready_cards import ready_cards
 from unlit.modules.board.application.logic.required_project import required_project
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
+from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.domain.errors import (
     BlockCycle,
     CardHasChildren,
@@ -23,18 +24,19 @@ from unlit.modules.board.domain.errors import (
     UnknownBlocker,
 )
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Card, CardDetail, CardTree, Owner
+from unlit.modules.board.domain.published import Card, CardDetail, CardTree, IssueDetail, Owner
 from unlit.modules.board.domain.status import StoredStatus
 
 _BLOCKER_KINDS = ("card", "issue")
 
 
 class CardService:
-    def __init__(self, repo: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource) -> None:
+    def __init__(self, repo: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource, issues: IssueService) -> None:
         self._repo = repo
         self._current = current
         self._clock = clock
         self._ids = ids
+        self._issues = issues
 
     def add(self, cwd: Path, title: str, description: str | None, parent_id: str | None,
             blocked_by: Sequence[str]) -> CardDetail:
@@ -57,12 +59,12 @@ class CardService:
         self._repo.add(project.id, card, blocked_by)
         return self._detail(card, project, self._repo.graph())
 
-    def show(self, cwd: Path, card_id: str) -> CardDetail:
+    def show(self, cwd: Path, card_id: str) -> CardDetail | IssueDetail:
         self._project(cwd)
         card = self._repo.get(card_id)
         owner = self._repo.owner(card_id)
         if card is None or owner is None:
-            raise CardNotFound(card_id)
+            return self._issues.show(cwd, card_id)
         return self._detail(card, owner, self._repo.graph())
 
     def list_cards(self, cwd: Path, status: str | None, parent_id: str | None) -> tuple[CardDetail, ...]:
@@ -95,6 +97,8 @@ class CardService:
 
     def delete(self, cwd: Path, card_id: str, cascade: bool) -> tuple[str, ...]:
         project = self._project(cwd)
+        if self._repo.get(card_id) is None:
+            return self._issues.delete(cwd, card_id)
         self._check_in_project(project, card_id)
         order = deletion_order(card_id, self._repo.in_project(project.id, None, None))
         if len(order) > 1 and not cascade:

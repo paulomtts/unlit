@@ -127,11 +127,16 @@ class Elsewhere:
     owner: Owner
 
 
+@dataclass(frozen=True)
+class Viewed:
+    detail: IssueDetail
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
-ShowCardResult = Shown | Outside | Missing
+ShowCardResult = Shown | Viewed | Outside | Missing
 ListCardsResult = Listed | Outside
 UpdateCardResult = Updated | Outside | Missing | Foreign | Derived | Invalid | Cyclic
-DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental
+DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental | Elsewhere
 BlockCardResult = Blocked | Outside | Missing | Foreign | Unknown | Unfit | Looped
 UnblockCardResult = Unblocked | Outside | Missing | Foreign
 ShowTreeResult = Grown | Outside | Missing | Foreign

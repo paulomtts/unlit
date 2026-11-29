@@ -210,3 +210,59 @@ def test_a_refused_update_changes_nothing(repo: DbIssueRepo, changes):
     with pytest.raises(ValueError, match="not a writable issue column"):
         repo.update(ISSUE.id, changes)
     assert repo.get(ISSUE.id) == ISSUE
+
+
+def _write(path: Path, sql: str, rows: list[tuple]) -> None:
+    connection = sqlite3.connect(path)
+    try:
+        connection.executemany(sql, rows)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _kept(path: Path) -> tuple[list[tuple], ...]:
+    return (_plain(path, "SELECT id FROM entities WHERE kind = 'issue' ORDER BY id"),
+            _plain(path, "SELECT id FROM issues ORDER BY id"),
+            _plain(path, "SELECT card_id, blocks_on_id FROM blocked_by ORDER BY card_id, blocks_on_id"),
+            _plain(path, "SELECT src_id, dst_id FROM refs ORDER BY src_id, dst_id"),
+            _plain(path, "SELECT id FROM comments ORDER BY id"),
+            _plain(path, "SELECT entity_id FROM tags ORDER BY entity_id"))
+
+
+def test_delete_removes_the_issue_its_own_rows_and_every_row_pointing_at_it_and_keeps_the_others(repo: DbIssueRepo, path: Path):
+    repo.open(HOME.id, ISSUE, (LOW.id, FAR.id))
+    repo.open(HOME.id, BARE, (LOW.id,))
+    _write(path, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, ?)",
+           [(ISSUE.id, LOW.id, "link"), (FAR.id, ISSUE.id, "explicit"), (LOW.id, BARE.id, "link")])
+    _write(path, "INSERT INTO comments (id, entity_id, author, body, created_at) VALUES (?, ?, 'me', 'b', ?)",
+           [("k1", ISSUE.id, STAMP), ("k2", BARE.id, STAMP)])
+    _write(path, "INSERT INTO tags (entity_id, tag) VALUES (?, 'x')", [(ISSUE.id,), (BARE.id,)])
+    repo.delete(ISSUE.id)
+    assert _kept(path) == ([(BARE.id,)], [(BARE.id,)], [(LOW.id, BARE.id)], [(LOW.id, BARE.id)], [("k2",)], [(BARE.id,)])
+
+
+@pytest.mark.parametrize("entity_id", [
+    pytest.param(LOW.id, id="a card id"),
+    pytest.param(UNKNOWN, id="an unknown id"),
+    pytest.param(ISSUE.id[:8], id="a prefix of an issue's id"),
+])
+def test_delete_of_what_is_not_an_issue_removes_nothing(repo: DbIssueRepo, cards: DbCardRepo, path: Path, entity_id):
+    repo.open(HOME.id, ISSUE, (LOW.id,))
+    _write(path, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, ?)", [(ISSUE.id, LOW.id, "link")])
+    before = _kept(path)
+    repo.delete(entity_id)
+    assert (_kept(path), cards.get(LOW.id)) == (before, LOW)
+
+
+def test_a_deleted_issue_leaves_the_card_graph(repo: DbIssueRepo, cards: DbCardRepo):
+    repo.open(HOME.id, ISSUE, (FAR.id,))
+    repo.delete(ISSUE.id)
+    graph = cards.graph()
+    assert (ISSUE.id in graph, graph[FAR.id].blocked_by, repo.get(ISSUE.id)) == (False, (), None)
+
+
+def test_a_card_deleted_leaves_the_issues_blocks(repo: DbIssueRepo, cards: DbCardRepo):
+    repo.open(HOME.id, ISSUE, (LOW.id, HIGH.id))
+    cards.delete([LOW.id])
+    assert repo.blocks(ISSUE.id) == (BlockedCard(HIGH.id, "High"),)

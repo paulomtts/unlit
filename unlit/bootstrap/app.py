@@ -50,7 +50,7 @@ def build_app(settings: Settings) -> App:
     cards = DbCardRepo(store)
     current = ProjectsCurrentProject(projects)
     issues = IssueService(DbIssueRepo(store), cards, current, SystemClock(), RandomIds())
-    board = BoardController(CardService(cards, current, SystemClock(), RandomIds()), issues)
+    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues), issues)
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")

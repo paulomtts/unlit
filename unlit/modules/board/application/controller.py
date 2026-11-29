@@ -18,6 +18,7 @@ from unlit.modules.board.contract import (
     Foreign,
     Grown,
     Invalid,
+    IssueDetail,
     ListCards,
     ListCardsResult,
     Listed,
@@ -49,6 +50,7 @@ from unlit.modules.board.contract import (
     Updated,
     UpdateIssue,
     UpdateIssueResult,
+    Viewed,
 )
 from unlit.modules.board.domain.errors import (
     BlockCycle,
@@ -94,6 +96,8 @@ class BoardController:
             return Outside(error.start)
         except CardNotFound as error:
             return Missing(error.card_id)
+        if isinstance(detail, IssueDetail):
+            return Viewed(detail)
         return Shown(detail)
 
     def list_cards(self, cmd: ListCards) -> ListCardsResult:
@@ -132,6 +136,8 @@ class BoardController:
             return Foreign(error.card_id, error.owner)
         except CardHasChildren as error:
             return Parental(error.card_id)
+        except IssueInOtherProject as error:
+            return Elsewhere(error.issue_id, error.owner)
         return Deleted(card_ids)
 
     def block(self, cmd: BlockCard) -> BlockCardResult:

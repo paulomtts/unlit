@@ -18,6 +18,7 @@ from unlit.modules.board.contract import (
     DeleteCard,
     Deleted,
     Derived,
+    Elsewhere,
     Foreign,
     Grown,
     Invalid,
@@ -40,6 +41,7 @@ from unlit.modules.board.contract import (
     Unknown,
     UpdateCard,
     Updated,
+    Viewed,
 )
 
 _Title = typer.Option(..., "--title", help="Card title.")
@@ -101,6 +103,9 @@ def show(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool = _Pretty)
         case Shown(detail):
             owner = {"id": detail.owner.id, "name": detail.owner.name}
             render(_described(detail) if pretty else {**_detail(detail), "project": owner}, pretty=pretty)
+        case Viewed(detail):
+            owner = {"id": detail.owner.id, "name": detail.owner.name}
+            render(_issue_text(detail) if pretty else {**issue_detail(detail), "project": owner}, pretty=pretty)
         case Outside(start):
             outside(start, pretty=pretty)
         case Missing(card_id):
@@ -167,6 +172,8 @@ def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cas
             _foreign(foreign_id, owner, pretty=pretty)
         case Parental(parent_id):
             refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=pretty)
+        case Elsewhere(issue_id, owner):
+            elsewhere(issue_id, owner, pretty=pretty)
 
 
 def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By, pretty: bool = _Pretty) -> None:
@@ -338,6 +345,17 @@ def _described(detail: CardDetail) -> str:
         parts.append("blocked by: " + ", ".join(_entry(blocker, detail.owner) for blocker in detail.blockers))
     if detail.card.description:
         parts += ["", detail.card.description]
+    return "\n".join(parts)
+
+
+def _issue_text(detail: IssueDetail) -> str:
+    issue = detail.issue
+    status = issue.status if issue.close_reason is None else f"{issue.status}: {issue.close_reason}"
+    parts = [f"{issue.title}  [{status}]  ({issue.id})"]
+    if detail.blocks:
+        parts.append("blocks: " + ", ".join(f"[[{card.title}]]" for card in detail.blocks))
+    if issue.body:
+        parts += ["", issue.body]
     return "\n".join(parts)
 
 

@@ -5,8 +5,26 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, F1_ID, GHOST, GONE, HOME, I1_ID, I2_ID, K1_ID, K2_ID, a_card, a_detail
-from unlit.modules.board.contract import Blocker, Missing, Outside, ShowCard, Shown
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    D1_DOC,
+    D1_ID,
+    F1_ID,
+    GHOST,
+    GONE,
+    HOME,
+    I1_ID,
+    I2_ID,
+    IA_ID,
+    K1_ID,
+    K2_ID,
+    a_card,
+    a_detail,
+    an_issue_detail,
+    an_issue_value,
+)
+from unlit.modules.board.contract import BlockedCard, Blocker, Missing, Outside, ShowCard, Shown, Viewed
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="Card")
@@ -15,6 +33,8 @@ K2 = a_card(id=K2_ID, title="Newer child", parent_id=C1_ID, created_at="2026-03-
 F1 = a_card(id=F1_ID, title="Far")
 FAMILY = ((HOME.id, C1), (HOME.id, K2), (HOME.id, K1))
 ISSUES = ((AWAY.id, I1_ID, "issue", "Open one", "open"), (HOME.id, I2_ID, "issue", "Closed one", "closed"))
+I1_HOME = an_issue_value(id=I1_ID, title="Mine", body="b")
+IA = an_issue_value(id=IA_ID, title="Theirs")
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -42,6 +62,16 @@ ISSUES = ((AWAY.id, I1_ID, "issue", "Open one", "open"), (HOME.id, I2_ID, "issue
                  id="an open and a closed issue, ascending by id"),
     pytest.param({"cards": ((HOME.id, replace(C1, status="done")),), "edges": ((C1_ID, GHOST),)}, ShowCard(HERE, C1_ID),
                  Shown(a_detail(replace(C1, status="done"), blockers=(GONE,))), id="a done card reads done whatever blocks it"),
+    pytest.param({"issues": ((HOME.id, I1_HOME),)}, ShowCard(HERE, I1_ID), Viewed(an_issue_detail(I1_HOME)),
+                 id="an issue of this project is viewed with its owner"),
+    pytest.param({"issues": ((AWAY.id, IA),)}, ShowCard(HERE, IA_ID), Viewed(an_issue_detail(IA, AWAY)),
+                 id="another project's issue, show is global (brd test_project_scope.py:572)"),
+    pytest.param({"cards": ((AWAY.id, F1), (HOME.id, C1)), "issues": ((HOME.id, I1_HOME),), "edges": ((F1_ID, I1_ID), (C1_ID, I1_ID))},
+                 ShowCard(HERE, I1_ID), Viewed(an_issue_detail(I1_HOME, blocks=(BlockedCard(C1_ID, "Card"), BlockedCard(F1_ID, "Far")))),
+                 id="an issue with the cards it blocks, ascending by id"),
+    pytest.param({"others": (D1_DOC,)}, ShowCard(HERE, D1_ID), Missing(D1_ID), id="a document id stays missing"),
+    pytest.param({"issues": ((HOME.id, I1_HOME),), "current": None}, ShowCard(Path("/elsewhere"), I1_ID), Outside("/elsewhere"),
+                 id="outside every project even a known issue is refused"),
     pytest.param({}, ShowCard(HERE, "nope"), Missing("nope"), id="an unknown id is missing (brd test_cli.py:452)"),
     pytest.param({"cards": ((HOME.id, C1),)}, ShowCard(HERE, C1_ID[:8]), Missing(C1_ID[:8]),
                  id="an id is matched exactly, never by prefix"),

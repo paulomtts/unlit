@@ -4,17 +4,42 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, G1_ID, HOME, K1_ID, K2_ID, P1_ID, UNKNOWN, a_card, a_detail
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    C2_ID,
+    D1_DOC,
+    D1_ID,
+    F1_ID,
+    G1_ID,
+    HOME,
+    I1_ID,
+    I2_ID,
+    IA_ID,
+    K1_ID,
+    K2_ID,
+    P1_ID,
+    UNKNOWN,
+    a_card,
+    a_detail,
+    an_issue_detail,
+    an_issue_value,
+)
 from unlit.modules.board.contract import (
+    Blocker,
     Card,
     DeleteCard,
     Deleted,
+    Elsewhere,
+    Filed,
     Foreign,
+    ListIssues,
     Missing,
     Outside,
     Parental,
     ShowCard,
     Shown,
+    Viewed,
 )
 
 HERE = Path("/r/home")
@@ -26,6 +51,9 @@ K2 = a_card(id=K2_ID, title="Grandchild", parent_id=K1_ID, created_at="2026-01-0
 F1 = a_card(id=F1_ID, title="Far")
 G1 = a_card(id=G1_ID, title="Far child", parent_id=F1_ID, created_at="2026-01-03T00:00:00+00:00")
 FAMILY_ORDER = (K2_ID, K1_ID, C2_ID, P1_ID)
+I1 = an_issue_value(id=I1_ID, title="Mine")
+I2 = an_issue_value(id=I2_ID, title="Other")
+IA = an_issue_value(id=IA_ID, title="Theirs")
 
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
@@ -58,6 +86,12 @@ def _delete(card_id: str, cascade: bool = False, cwd: Path = HERE) -> DeleteCard
                  id="a foreign card with cascade (brd test_cli.py:952, test_project_scope.py:240)"),
     pytest.param({"cards": ((AWAY.id, F1), (AWAY.id, G1))}, _delete(F1_ID), Foreign(F1_ID, AWAY),
                  id="a foreign card with children is refused as foreign"),
+    pytest.param({"issues": ((HOME.id, I1),)}, _delete(I1_ID), Deleted((I1_ID,)), id="an issue (brd test_cli_issues.py:55)"),
+    pytest.param({"issues": ((HOME.id, I1),)}, _delete(I1_ID, True), Deleted((I1_ID,)), id="an issue, cascade ignored"),
+    pytest.param({"issues": ((AWAY.id, IA),)}, _delete(IA_ID), Elsewhere(IA_ID, AWAY),
+                 id="another project's issue (brd test_project_scope.py:560)"),
+    pytest.param({"issues": ((AWAY.id, IA),)}, _delete(IA_ID, True), Elsewhere(IA_ID, AWAY), id="another project's issue with cascade"),
+    pytest.param({"others": (D1_DOC,)}, _delete(D1_ID), Missing(D1_ID), id="a document id stays missing"),
     pytest.param({"cards": _home(P1, K1)}, _delete(P1_ID), Parental(P1_ID),
                  id="a card with children, no cascade (brd test_core.py:349, test_cli.py:553)"),
 ])
@@ -94,3 +128,23 @@ def test_deleting_a_blocker_frees_the_card_it_blocked():
     board = controller(cards=_home(C1, C2), edges=((C1_ID, C2_ID),))
     board.delete(_delete(C2_ID))
     assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1))
+
+
+def test_a_deleted_issue_frees_the_card_it_blocked_and_is_listed_no_more():
+    board = controller(cards=_home(C1), issues=((HOME.id, I1),), edges=((C1_ID, I1_ID),))
+    board.delete(_delete(I1_ID))
+    assert (board.show(ShowCard(HERE, C1_ID)), board.list_issues(ListIssues(HERE, None)), board.show(ShowCard(HERE, I1_ID))) == (
+        Shown(a_detail(C1)), Filed(()), Missing(I1_ID))
+
+
+def test_a_card_held_by_two_issues_stays_held_by_the_one_left():
+    board = controller(cards=_home(C1), issues=((HOME.id, I1), (HOME.id, I2)), edges=((C1_ID, I1_ID), (C1_ID, I2_ID)))
+    board.delete(_delete(I1_ID))
+    held = Shown(a_detail(C1, status="blocked", blockers=(Blocker(I2_ID, "issue", HOME, "Other", "open", False),)))
+    assert board.show(ShowCard(HERE, C1_ID)) == held
+
+
+def test_a_refused_delete_of_another_projects_issue_deletes_nothing():
+    board = controller(issues=((AWAY.id, IA),))
+    board.delete(_delete(IA_ID, True))
+    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(an_issue_detail(IA, AWAY))

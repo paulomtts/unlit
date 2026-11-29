@@ -57,6 +57,19 @@ class DbIssueRepo:
                 connection.rollback()
                 raise
 
+    def delete(self, issue_id: str) -> None:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                if connection.execute("SELECT 1 FROM entities WHERE id = ? AND kind = 'issue'", (issue_id,)).fetchone() is not None:
+                    connection.execute("DELETE FROM blocked_by WHERE blocks_on_id = ?", (issue_id,))
+                    connection.execute("DELETE FROM refs WHERE dst_id = ?", (issue_id,))
+                    connection.execute("DELETE FROM entities WHERE id = ? AND kind = 'issue'", (issue_id,))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
     def blocks(self, issue_id: str) -> tuple[BlockedCard, ...]:
         with self._client.connect() as connection:
             rows = connection.execute(

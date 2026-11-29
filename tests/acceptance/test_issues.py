@@ -318,3 +318,84 @@ def test_issue_update_without_an_id_is_a_usage_error(client, home):
 def test_a_pretty_refused_update_is_one_error_line(client, home):
     assert _refused(client(["issue", "update", "nope", "--title", "x", "--pretty"])) == (
         "Error (IssueNotFoundError): no issue with id nope\n")
+
+
+def test_show_of_an_issue_answers_its_detail_and_its_project(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", card]))["id"]
+    shown = _data(client(["show", issue]))
+    assert (list(shown), shown["blocks"], shown["project"]) == ([*ISSUE_KEYS, "project"], [card], {"id": home["id"], "name": "home"})
+
+
+def test_show_of_another_projects_issue_answers_it_with_that_project(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    shown = _data(client(["show", theirs]))
+    assert (shown["title"], shown["status"], shown["project"]) == ("Theirs", "open", {"id": away["id"], "name": "away"})
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param([], id="without cascade (brd test_cli_issues.py:55)"),
+    pytest.param(["--cascade"], id="cascade is ignored for an issue"),
+])
+def test_delete_of_an_issue_frees_the_card_it_blocked(client, home, args):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", card]))["id"]
+    deleted = _data(client(["delete", issue, *args]))
+    shown = _data(client(["show", card]))
+    assert (deleted, _data(client(["issue", "list"])), shown["status"], shown["blocked_by"]) == ({"deleted": [issue]}, [], "todo", [])
+
+
+def test_delete_of_another_projects_issue_is_refused_and_deletes_nothing(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    message = f"no issue with id {theirs} in this project; it belongs to project away ({away['id']})"
+    errors = [_error(client(["delete", theirs, *args])) for args in ([], ["--cascade"])]
+    monkeypatch.chdir(tmp_path / "away")
+    assert (errors, [item["id"] for item in _data(client(["issue", "list"]))]) == (
+        [{"type": "IssueNotFoundError", "message": message}] * 2, [theirs])
+
+
+def test_a_deleted_card_leaves_the_blocks_of_the_issue(client, home):
+    gone = _data(client(["add", "--title", "Gone"]))["id"]
+    kept = _data(client(["add", "--title", "Kept"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", gone, "--blocks", kept]))["id"]
+    _data(client(["delete", gone]))
+    assert _data(client(["show", issue]))["blocks"] == [kept]
+
+
+def test_pretty_show_of_an_issue_is_brds_text(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--body", "line one\nline two", "--blocks", card]))["id"]
+    assert _shown(client(["show", issue, "--human"])) == f"Q  [open]  ({issue})\nblocks: [[Work]]\n\nline one\nline two\n"
+
+
+def test_pretty_show_of_a_closed_issue_names_its_reason(client, settings, home):
+    issue = _issue_by_sql(settings, home["id"], "closed", "wontfix", "Q")
+    assert _shown(client(["show", issue, "--pretty"])) == f"Q  [closed: wontfix]  ({issue})\n"
+
+
+def test_pretty_show_of_a_card_names_the_issue_blocking_it(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    _data(client(["issue", "open", "--title", "Grammar ambiguity", "--blocks", card]))
+    assert "blocked by: [[Grammar ambiguity]] (issue, open)" in _shown(client(["show", card, "--pretty"]))
+
+
+def test_show_and_delete_of_an_unknown_id_are_unchanged(client, home):
+    message = {"type": "CardNotFoundError", "message": "no card, issue, or document with id nope"}
+    assert (_error(client(["show", "nope"])), _error(client(["delete", "nope"]))) == (message, message)
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:143)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:150)"),
+])
+def test_show_of_a_home_issue_never_leaks_another_projects_issues(client, tmp_path: Path, monkeypatch, home, where):
+    ids = _away_marker(client, tmp_path, monkeypatch)
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    outputs = [_shown(client(["show", ids["mine"], *flag])) for flag in ([], ["--pretty"])]
+    assert [("AWAY-MARKER" in out, ids["theirs"] in out, "HOME-MARKER" in out) for out in outputs] == [(False, False, True)] * 2

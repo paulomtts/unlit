@@ -49,6 +49,7 @@ from unlit.modules.board.contract.results import (
     UpdateCardResult,
     Updated,
     UpdateIssueResult,
+    Viewed,
 )
 from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, CardTree, Issue, IssueDetail, Owner
 
@@ -79,6 +80,7 @@ __all__ = [
     "Revised",
     "Absent",
     "Elsewhere",
+    "Viewed",
     "Outside",
     "Missing",
     "Foreign",

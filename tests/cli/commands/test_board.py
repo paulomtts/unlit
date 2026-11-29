@@ -12,6 +12,7 @@ from unlit.modules.board.contract import (
     Added,
     BlockCard,
     Blocked,
+    BlockedCard,
     Blocker,
     Card,
     CardDetail,
@@ -20,9 +21,12 @@ from unlit.modules.board.contract import (
     DeleteCard,
     Deleted,
     Derived,
+    Elsewhere,
     Foreign,
     Grown,
     Invalid,
+    Issue,
+    IssueDetail,
     ListCards,
     Listed,
     Looped,
@@ -41,6 +45,7 @@ from unlit.modules.board.contract import (
     Unknown,
     UpdateCard,
     Updated,
+    Viewed,
 )
 
 C = Card(id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", title="My card", description=None, status="todo", parent_id=None,
@@ -784,3 +789,51 @@ def _b(blocker_id: str, kind: str, project: Owner, title: str, status: str | Non
 ])
 def test_pretty_show_is_brds_card_text(client, flag, result, shown):
     assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
+
+
+ISSUE = Issue(id="91919191-9191-4919-8919-919191919191", title="Q", body=None, status="open", close_reason=None,
+              created_at="2026-11-28T20:10:15+00:00", updated_at="2026-11-28T20:10:16+00:00")
+ISSUE_KEYS = ["id", "kind", "title", "body", "status", "close_reason", "blocks", "created_at", "updated_at", "comments", "refs",
+              "referenced_by"]
+ISSUE_HEAD = f"Q  [open]  ({ISSUE.id})"
+ELSEWHERE = f"no issue with id i9 in this project; it belongs to project away ({AWAY.id})"
+
+
+def _viewed(*blocks: BlockedCard, **changes) -> Viewed:
+    return Viewed(IssueDetail(replace(ISSUE, **changes), AWAY, blocks))
+
+
+def test_a_viewed_issue_is_its_detail_then_its_owner(client):
+    shown = client(board=_board(show=lambda cmd: _viewed(BlockedCard("a1", "A"))))(["show", ISSUE.id]).output
+    document = json.loads(shown)
+    data = {"id": ISSUE.id, "kind": "issue", "title": "Q", "body": None, "status": "open", "close_reason": None, "blocks": ["a1"],
+            "created_at": ISSUE.created_at, "updated_at": ISSUE.updated_at, "comments": [], "refs": [], "referenced_by": [],
+            "project": {"id": AWAY.id, "name": "away"}}
+    assert (shown.count("\n"), list(document["data"]), document) == (1, [*ISSUE_KEYS, "project"], {"ok": True, "data": data})
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(_viewed(), ISSUE_HEAD, id="no blocks and no body, the header alone"),
+    pytest.param(_viewed(status="closed", close_reason="wontfix"), f"Q  [closed: wontfix]  ({ISSUE.id})",
+                 id="a close reason beside the status (brd test_pretty.py:30)"),
+    pytest.param(_viewed(status="closed"), f"Q  [closed]  ({ISSUE.id})", id="closed without a reason"),
+    pytest.param(_viewed(BlockedCard("a1", "Work"), BlockedCard("e1", "Other")), f"{ISSUE_HEAD}\nblocks: [[Work]], [[Other]]",
+                 id="the cards it blocks in order, a foreign one unprefixed"),
+    pytest.param(_viewed(body="line one\n[[ghost]]"), f"{ISSUE_HEAD}\n\nline one\n[[ghost]]",
+                 id="the body after an empty line, raw, links not rendered"),
+    pytest.param(_viewed(body=""), ISSUE_HEAD, id="an empty body, the header alone"),
+    pytest.param(_viewed(BlockedCard("a1", "Work"), body="Why."), f"{ISSUE_HEAD}\nblocks: [[Work]]\n\nWhy.", id="blocks, then the body"),
+    pytest.param(_viewed(title="café → ✓", body='say "hi"'), f"café → ✓  [open]  ({ISSUE.id})\n\nsay \"hi\"",
+                 id="non-ascii and quotes printed as they are"),
+])
+def test_pretty_show_of_an_issue_is_brds_issue_text(client, flag, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
+
+
+@pytest.mark.parametrize("args, shown", [
+    pytest.param(["delete", "i9"], _error("IssueNotFoundError", ELSEWHERE), id="json"),
+    pytest.param(["delete", "i9", "--pretty"], f"Error (IssueNotFoundError): {ELSEWHERE}\n", id="pretty"),
+])
+def test_delete_of_another_projects_issue_names_its_owner(client, args, shown):
+    assert client(board=_board(delete=lambda cmd: Elsewhere("i9", AWAY)))(args).output == shown

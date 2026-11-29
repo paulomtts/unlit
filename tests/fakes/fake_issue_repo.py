@@ -37,3 +37,7 @@ class FakeIssueRepo:
     def blocks(self, issue_id: str) -> tuple[BlockedCard, ...]:
         return tuple(BlockedCard(id=entity_id, title=node.title) for entity_id, node in sorted(self._cards.graph().items())
                      if node.kind == "card" and issue_id in node.blocked_by)
+
+    def delete(self, issue_id: str) -> None:
+        if self._issues.pop(issue_id, None) is not None:
+            self._cards.drop(issue_id)

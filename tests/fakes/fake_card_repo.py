@@ -78,5 +78,9 @@ class FakeCardRepo:
     def hold(self, project_id: str, entity_id: str, kind: str, title: str, status: str | None) -> None:
         self._others[entity_id] = (project_id, kind, title, status)
 
+    def drop(self, entity_id: str) -> None:
+        self._others.pop(entity_id, None)
+        self._edges = [edge for edge in self._edges if entity_id not in edge]
+
     def _blockers_of(self, card_id: str) -> tuple[str, ...]:
         return tuple(sorted(blocker_id for blocked_id, blocker_id in self._edges if blocked_id == card_id))

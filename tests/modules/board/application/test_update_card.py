@@ -5,7 +5,23 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, F1_ID, GHOST, GONE, HOME, K1_ID, K2_ID, NOW, OLD, P1_ID, a_card, a_detail
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    F1_ID,
+    GHOST,
+    GONE,
+    HOME,
+    I1_ID,
+    K1_ID,
+    K2_ID,
+    NOW,
+    OLD,
+    P1_ID,
+    a_card,
+    a_detail,
+    an_issue_value,
+)
 from unlit.modules.board.contract import (
     Blocker,
     Card,
@@ -101,6 +117,8 @@ def _stamped(card: Card, **changes: str | None) -> CardDetail:
                  Outside("/elsewhere"), id="outside every project before any other check (brd test_cli.py:395)"),
     pytest.param({}, _update("nope", "x"), Missing("nope"), id="an unknown card (brd test_core.py:332)"),
     pytest.param({"cards": _home(C1)}, _update(C1_ID[:8], "x"), Missing(C1_ID[:8]), id="an id is matched exactly, no prefix"),
+    pytest.param({"issues": ((HOME.id, an_issue_value(id=I1_ID)),)}, _update(I1_ID, "x"), Missing(I1_ID),
+                 id="an issue id is no card (brd test_issues.py:96)"),
     pytest.param({"cards": ((AWAY.id, F1),)}, _update(F1_ID, "x"), Foreign(F1_ID, AWAY),
                  id="a card of another project (brd test_cli.py:938, test_project_scope.py:217)"),
     pytest.param({"cards": ((AWAY.id, F1),)}, _update(F1_ID, status="blocked"), Foreign(F1_ID, AWAY),

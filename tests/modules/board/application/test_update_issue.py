@@ -7,7 +7,7 @@ import pytest
 
 from tests.modules.board.application.helpers import controller
 from tests.modules.board.builders import AWAY, C1_ID, HOME, I1_ID, IA_ID, LATER, OLD, UNKNOWN, a_card, an_issue_detail, an_issue_value
-from unlit.modules.board.contract import Absent, Elsewhere, Filed, ListIssues, Outside, Revised, UpdateIssue
+from unlit.modules.board.contract import Absent, Elsewhere, Filed, ListIssues, Outside, Revised, ShowCard, UpdateIssue, Viewed
 
 HERE = Path("/r/home")
 THEN = datetime.fromisoformat(LATER)
@@ -54,3 +54,9 @@ def test_a_refused_update_of_another_projects_issue_writes_nothing():
     first = board.update_issue(UpdateIssue(HERE, IA_ID, "x", "y"))
     assert (first, board.update_issue(UpdateIssue(HERE, IA_ID, None, None)), board.list_issues(ListIssues(HERE, None))) == (
         Elsewhere(IA_ID, AWAY), Elsewhere(IA_ID, AWAY), Filed(()))
+
+
+def test_after_a_refused_update_another_projects_issue_shows_unchanged():
+    board = controller(issues=((AWAY.id, IA),))
+    board.update_issue(UpdateIssue(HERE, IA_ID, "x", "y"))
+    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(an_issue_detail(IA, AWAY))

@@ -46,6 +46,22 @@ class IssueService:
             self._issues.update(issue_id, {**changes, "updated_at": self._clock.now().isoformat()})
         return self._detail(self._owned(project, issue_id), project)
 
+    def show(self, cwd: Path, issue_id: str) -> IssueDetail:
+        self._project(cwd)
+        issue = self._issues.get(issue_id)
+        owner = self._cards.owner(issue_id)
+        if issue is None or owner is None:
+            raise CardNotFound(issue_id)
+        return self._detail(issue, owner)
+
+    def delete(self, cwd: Path, issue_id: str) -> tuple[str, ...]:
+        project = self._project(cwd)
+        if self._issues.get(issue_id) is None:
+            raise CardNotFound(issue_id)
+        self._owned(project, issue_id)
+        self._issues.delete(issue_id)
+        return (issue_id,)
+
     def _project(self, cwd: Path) -> Owner:
         return required_project(str(cwd), self._current.at(cwd))
 
