@@ -5,8 +5,10 @@ from unlit.modules.board.domain.published import (
     CardTree,
     Comment,
     DocumentDetail,
+    ImportReport,
     IssueDetail,
     Owner,
+    ProjectRecord,
     ProjectSnapshot,
     Reference,
     TagCount,
@@ -340,6 +342,47 @@ class Exported:
     snapshots: tuple[ProjectSnapshot, ...]
 
 
+@dataclass(frozen=True)
+class Imported:
+    report: ImportReport
+
+
+@dataclass(frozen=True)
+class Unreadable:
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class Corrupt:
+    detail: str
+
+
+@dataclass(frozen=True)
+class Inconsistent:
+    reason: str
+
+
+@dataclass(frozen=True)
+class Owned:
+    entity_id: str
+    owner: Owner
+
+
+@dataclass(frozen=True)
+class Repeated:
+    comment_id: str
+    owner: Owner | None
+
+
+@dataclass(frozen=True)
+class Occupied:
+    project: ProjectRecord
+    card_count: int
+    issue_count: int
+    document_count: int
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -367,3 +410,4 @@ ListTagsResult = Labels | Tally | Outside | Nowhere | Alien
 AddRefResult = Referenced | Outside | Nowhere | Alien | Reflexive
 RemoveRefResult = Unreferenced | Outside | Nowhere | Alien
 ExportBoardResult = Exported | Outside | Escaped
+ImportBoardResult = Imported | Unreadable | Corrupt | Inconsistent | Owned | Repeated | Occupied

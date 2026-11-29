@@ -193,3 +193,9 @@ class RemoveRef:
 class ExportBoard:
     cwd: Path
     everything: bool
+
+
+@dataclass(frozen=True)
+class ImportBoard:
+    cwd: Path
+    file: Path

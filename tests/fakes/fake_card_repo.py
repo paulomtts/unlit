@@ -85,5 +85,8 @@ class FakeCardRepo:
         self._edges = [edge for edge in self._edges if entity_id not in edge]
         self.refs = {row for row in self.refs if entity_id not in row[:2]}
 
+    def own(self, owner: Owner) -> None:
+        self._owners[owner.id] = owner
+
     def _blockers_of(self, card_id: str) -> tuple[str, ...]:
         return tuple(sorted(blocker_id for blocked_id, blocker_id in self._edges if blocked_id == card_id))

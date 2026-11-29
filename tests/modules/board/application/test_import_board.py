@@ -1,0 +1,202 @@
+"""Use case: import a one-project snapshot into the current project, or into the working directory registered as a new
+project when it is in none, everything checked before anything is written and the links rebuilt after."""
+from pathlib import Path
+
+import pytest
+
+from tests.modules.board.application.helpers import controller, wired
+from tests.modules.board.builders import (
+    AN_ID,
+    AWAY,
+    AWAY_RECORD,
+    C1_ID,
+    C2_ID,
+    C3_ID,
+    D1_ID,
+    D2_ID,
+    GHOST,
+    HOME,
+    HOME_RECORD,
+    I1_ID,
+    LATER,
+    M1_ID,
+    M2_ID,
+    OLD,
+    ROOT,
+    a_card,
+    a_comment,
+)
+from unlit.modules.board.contract import (
+    Card,
+    Comment,
+    Corrupt,
+    ImportBoard,
+    Imported,
+    ImportedProject,
+    ImportReport,
+    Inconsistent,
+    Issue,
+    Occupied,
+    Owned,
+    ProjectRecord,
+    Removed,
+    Repeated,
+    Unreadable,
+)
+
+FILE = Path("s.json")
+FRESH = Path("/r/fresh")
+SOURCE_ID = "5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e"
+SOURCE = {"id": SOURCE_ID, "name": "source", "root_path": "/elsewhere/source", "created_at": LATER}
+ZERO = Removed(0, 0, 0, 0)
+UNKNOWN = "expected a `brd export` object or a `brd tree` snapshot list"
+
+
+def _node(card_id: str, children=(), title: str = "t", status: str = "todo", blocked_by=(), description: str | None = None) -> dict:
+    return {"id": card_id, "title": title, "description": description, "status": status, "blocked_by": list(blocked_by),
+            "created_at": OLD, "updated_at": LATER, "children": list(children)}
+
+
+def _issue(issue_id: str = I1_ID, **more) -> dict:
+    return {"id": issue_id, "title": "Bug", "body": None, "status": "open", "close_reason": None, "created_at": OLD,
+            "updated_at": LATER, **more}
+
+
+def _document(document_id: str = D1_ID, source_path: str = "docs/notes.md", content: str | None = "# Notes\n", **more) -> dict:
+    return {"id": document_id, "title": "Notes", "source_path": source_path, "content": content, "content_hash": "stale",
+            "created_at": OLD, "updated_at": LATER, **more}
+
+
+def _comment(comment_id: str = M1_ID, entity_id: str = C1_ID, body: str = "a note", created_at: str = OLD) -> dict:
+    return {"id": comment_id, "entity_id": entity_id, "author": "claude", "body": body, "created_at": created_at}
+
+
+def _entry(project: dict = SOURCE, cards=(), issues=(), documents=(), comments=(), tags=(), refs=()) -> dict:
+    return {"project": dict(project), "cards": list(cards), "issues": list(issues), "documents": list(documents),
+            "comments": list(comments), "tags": list(tags), "refs": list(refs)}
+
+
+def _v2(entry: dict) -> dict:
+    return {"brd_export": 2, "projects": [entry]}
+
+
+def _given(entry: dict, **more) -> dict:
+    return {"files": {FILE: _v2(entry)}, **more}
+
+
+def _report(project: ProjectRecord, registered: bool, cards: int = 0, issues: int = 0, documents: int = 0, comments: int = 0,
+            not_found: int = 0) -> ImportReport:
+    imported = cards + issues + documents
+    line = ImportedProject(project, registered, imported, cards, issues, documents, comments, ZERO)
+    return ImportReport(imported, cards, issues, documents, comments, (line,), not_found)
+
+
+def _load(entry: dict, when: ImportBoard = ImportBoard(ROOT, FILE), **given):
+    board = wired(files={FILE: _v2(entry)}, **given)
+    return board, board.board.load(when)
+
+
+FULL = _entry(cards=[_node(C1_ID, [_node(C2_ID)])], issues=[_issue()], documents=[_document()], comments=[_comment()])
+HELD = ((HOME.id, a_card(C3_ID)),)
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param(_given(FULL), ImportBoard(ROOT, FILE), Imported(_report(HOME_RECORD, False, 2, 1, 1, 1)),
+                 id="a snapshot lands in the empty current project (brd test_snapshot.py:634)"),
+    pytest.param(_given(_entry(), current=None), ImportBoard(FRESH, FILE),
+                 Imported(_report(ProjectRecord(SOURCE_ID, "source", "/r/fresh", LATER), True)),
+                 id="from a folder in no project it registers the folder with the recorded id (brd test_snapshot.py:499)"),
+    pytest.param(_given(_entry(project={**SOURCE, "id": HOME.id}), current=None), ImportBoard(FRESH, FILE),
+                 Imported(_report(ProjectRecord(str(AN_ID), "source", "/r/fresh", LATER), True)),
+                 id="a recorded id already registered is replaced by a fresh one (brd test_snapshot.py:520)"),
+    pytest.param({}, ImportBoard(ROOT, FILE), Unreadable("s.json", "[Errno 2] No such file or directory: 's.json'"),
+                 id="a missing file is unreadable (brd test_cli.py:724)"),
+    pytest.param({"files": {FILE: {"hello": 1}}}, ImportBoard(ROOT, FILE), Corrupt(UNKNOWN),
+                 id="an unknown format is corrupt (brd test_snapshot.py:148)"),
+    pytest.param(_given(_entry(cards=[_node(C1_ID), _node(C1_ID)])), ImportBoard(ROOT, FILE), Corrupt("snapshot contains duplicate ids"),
+                 id="a repeated entity id is corrupt"),
+    pytest.param(_given(FULL, refusal="FOREIGN KEY constraint failed"), ImportBoard(ROOT, FILE),
+                 Inconsistent("FOREIGN KEY constraint failed"), id="a load the store refuses is inconsistent (brd test_snapshot.py:158)"),
+    pytest.param(_given(_entry(cards=[_node(C3_ID)]), cards=((AWAY.id, a_card(C3_ID)),)), ImportBoard(ROOT, FILE), Owned(C3_ID, AWAY),
+                 id="an entity id another project owns (brd test_snapshot.py:610)"),
+    pytest.param(_given(FULL, cards=((AWAY.id, a_card(C3_ID)),), comments=(a_comment(M1_ID, C3_ID),)), ImportBoard(ROOT, FILE),
+                 Repeated(M1_ID, AWAY), id="a comment id stored on another project's entity"),
+    pytest.param(_given(FULL, cards=HELD), ImportBoard(ROOT, FILE), Occupied(HOME_RECORD, 1, 0, 0),
+                 id="a current project holding a card is not empty (brd test_snapshot.py:116, brd test_cli.py:712)"),
+    pytest.param(_given(_entry(cards=[_node(C1_ID)]), cards=((HOME.id, a_card(C1_ID)),)), ImportBoard(ROOT, FILE),
+                 Occupied(HOME_RECORD, 1, 0, 0), id="an id the current project owns itself is no clash: the project is not empty"),
+    pytest.param(_given(_entry(documents=[_document(), _document(D2_ID)]), cards=HELD), ImportBoard(ROOT, FILE),
+                 Corrupt("snapshot has two documents with path docs/notes.md"),
+                 id="a repeated document path is answered before a non-empty target (brd test_snapshot.py:1089)"),
+    pytest.param(_given(_entry(cards=[_node(C2_ID)]), cards=(*HELD, (AWAY.id, a_card(C2_ID)))), ImportBoard(ROOT, FILE),
+                 Owned(C2_ID, AWAY), id="an id another project owns is answered before a non-empty target"),
+    pytest.param(_given(_entry(cards=[{"id": C1_ID}]), cards=HELD), ImportBoard(ROOT, FILE),
+                 Corrupt("malformed snapshot: KeyError: 'title'"), id="a malformed snapshot is answered before a non-empty target"),
+])
+def test_import_board(given, when, then):
+    assert controller(**given).load(when) == then
+
+
+def test_a_project_the_import_registers_is_stored_as_the_report_names_it():
+    board, result = _load(_entry(), ImportBoard(FRESH, FILE), current=None)
+    record = ProjectRecord(SOURCE_ID, "source", "/r/fresh", LATER)
+    assert (board.current.registered(), result.report.projects[0].project) == ((HOME_RECORD, AWAY_RECORD, record), record)
+
+
+def test_from_a_subfolder_the_entry_lands_in_the_current_project_its_recorded_root_ignored():
+    board, result = _load(_entry(cards=[_node(C1_ID)]), ImportBoard(ROOT / "src" / "deep", FILE))
+    assert (result, board.current.registered(), board.cards.owner(C1_ID)) == (
+        Imported(_report(HOME_RECORD, False, 1)), (HOME_RECORD, AWAY_RECORD), HOME)
+
+
+def test_every_record_is_stored_as_the_snapshot_holds_it_a_blocked_child_as_todo():
+    child = _node(C2_ID, title="Child", status="blocked", blocked_by=[I1_ID], description="d")
+    entry = _entry(cards=[_node(C1_ID, [child], title="Parent")],
+                   issues=[_issue(body="b", status="closed", close_reason="wontfix")],
+                   comments=[_comment(M2_ID, C1_ID, "second", LATER), _comment(M1_ID, I1_ID, "first")],
+                   tags=[{"entity_id": I1_ID, "tag": "#Odd"}],
+                   refs=[{"src_id": C1_ID, "dst_id": I1_ID, "origin": "explicit"}, {"src_id": C2_ID, "dst_id": GHOST, "origin": "link"}])
+    board, _ = _load(entry)
+    assert (board.cards.get(C1_ID), board.cards.get(C2_ID), board.cards.graph()[C2_ID].blocked_by, board.issues.get(I1_ID)) == (
+        Card(C1_ID, "Parent", None, "todo", None, OLD, LATER), Card(C2_ID, "Child", "d", "todo", C1_ID, OLD, LATER), (I1_ID,),
+        Issue(I1_ID, "Bug", "b", "closed", "wontfix", OLD, LATER))
+    assert (board.comments.stored, board.tags.stored, {row for row in board.refs.stored if row[2] == "explicit"},
+            (C2_ID, GHOST, "link") in board.refs.stored) == (
+        (Comment(M2_ID, C1_ID, "claude", "second", LATER), Comment(M1_ID, I1_ID, "claude", "first", OLD)), {(I1_ID, "#Odd")},
+        {(C1_ID, I1_ID, "explicit")}, False)
+
+
+def test_each_documents_content_becomes_its_backup():
+    board, _ = _load(_entry(documents=[_document()]))
+    assert board.backups.stored == {D1_ID: b"# Notes\n"}
+
+
+def test_a_refused_load_puts_an_earlier_backup_back_byte_for_byte_and_removes_a_new_one():
+    entry = _entry(documents=[_document(), _document(D2_ID, "docs/other.md", "# Other\n")])
+    board, result = _load(entry, backups={D1_ID: b"old \xff"}, refusal="FOREIGN KEY constraint failed")
+    assert (result, board.backups.stored) == (Inconsistent("FOREIGN KEY constraint failed"), {D1_ID: b"old \xff"})
+
+
+def test_a_document_without_content_leaves_an_existing_backup_alone_and_keeps_its_hash():
+    board, _ = _load(_entry(documents=[_document(content=None, content_hash="abc")]), backups={D1_ID: b"kept"})
+    assert (board.backups.stored, board.documents.get(D1_ID).content_hash) == ({D1_ID: b"kept"}, "abc")
+
+
+def test_a_blocker_stored_in_another_project_is_found():
+    _, result = _load(_entry(cards=[_node(C1_ID, blocked_by=[C3_ID])]), cards=((AWAY.id, a_card(C3_ID)),))
+    assert result.report.not_found_edges == 0
+
+
+def test_a_ghost_blocker_and_a_ghost_explicit_ref_are_stored_and_counted_a_link_ref_is_not():
+    entry = _entry(cards=[_node(C1_ID, blocked_by=[GHOST])],
+                   refs=[{"src_id": C1_ID, "dst_id": GHOST}, {"src_id": C1_ID, "dst_id": M2_ID, "origin": "link"}])
+    board, result = _load(entry)
+    assert (result.report.not_found_edges, board.cards.graph()[C1_ID].blocked_by, (C1_ID, GHOST, "explicit") in board.refs.stored) == (
+        2, (GHOST,), True)
+
+
+def test_links_are_rebuilt_after_the_load_against_the_whole_import():
+    entry = _entry(cards=[_node(C1_ID, description="see [[notes]]")], issues=[_issue()], documents=[_document()],
+                   comments=[_comment(M1_ID, C1_ID, f"about [[{I1_ID}]]")])
+    board, _ = _load(entry)
+    assert {row for row in board.refs.stored if row[2] == "link"} == {(C1_ID, D1_ID, "link"), (C1_ID, I1_ID, "link")}

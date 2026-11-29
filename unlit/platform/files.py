@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import tempfile
@@ -10,6 +11,11 @@ class LocalFiles:
             return path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
+
+    def read_json(self, path: Path) -> object:
+        """The JSON value in the file at `path`, read as UTF-8; an `OSError`, a `UnicodeDecodeError` or a
+        `json.JSONDecodeError` raises as it is."""
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def create_text(self, path: Path, text: str) -> bool:
         try:

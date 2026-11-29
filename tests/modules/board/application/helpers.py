@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
+from tests.fakes.fake_board_loader import FakeBoardLoader
 from tests.fakes.fake_card_repo import FakeCardRepo
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_comment_repo import FakeCommentRepo
@@ -13,6 +14,7 @@ from tests.fakes.fake_document_repo import FakeDocumentRepo
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_issue_repo import FakeIssueRepo
 from tests.fakes.fake_ref_repo import FakeRefRepo
+from tests.fakes.fake_snapshot_file import FakeSnapshotFile
 from tests.fakes.fake_source_files import FakeSourceFiles
 from tests.fakes.fake_tag_repo import FakeTagRepo
 from tests.modules.board.builders import AN_ID, AWAY, AWAY_RECORD, AWAY_ROOT, HOME, HOME_RECORD, NOW, ROOT
@@ -20,6 +22,7 @@ from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
+from unlit.modules.board.application.services.import_service import ImportService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
@@ -40,6 +43,10 @@ class Wired:
     backups: FakeDocumentBackups
     tags: FakeTagRepo
     refs: FakeRefRepo
+    cards: FakeCardRepo
+    issues: FakeIssueRepo
+    comments: FakeCommentRepo
+    current: FakeCurrentProject
 
 
 def wired(
@@ -61,22 +68,27 @@ def wired(
     tags: Iterable[tuple[str, str]] = (),
     refs: Iterable[tuple[str, str, str]] = (),
     registered: Sequence[ProjectRecord] = (HOME_RECORD, AWAY_RECORD),
+    files: Mapping[Path, object] = {},
+    refusal: str | None = None,
 ) -> Wired:
     repo = FakeCardRepo(owners, cards, edges, others)
     project, clock, source = FakeCurrentProject(current, roots, registered), FakeClock(now), FakeIdSource(*ids)
     notes, filed = FakeCommentRepo(repo, comments), FakeIssueRepo(repo, issues)
-    papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
+    papers, sourced, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
     labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, filed, notes, refs)
     linker = LinkService(repo, filed, notes, papers, kept, references)
     issue_service = IssueService(filed, repo, project, clock, source, notes, references, linker)
     comment_service = CommentService(notes, repo, project, clock, source, author, linker)
-    document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels, references, linker)
+    document_service = DocumentService(papers, sourced, kept, project, clock, source, repo, labels, references, linker)
     card_service = CardService(repo, project, clock, source, issue_service, notes, document_service, references, linker)
     tag_service = TagService(labels, repo, project)
     snapshots = SnapshotService(project, repo, filed, notes, labels, references, document_service)
+    loader = FakeBoardLoader(repo, filed, papers, notes, labels, references, project, refusal)
+    imports = ImportService(FakeSnapshotFile(files), project, repo, filed, papers, notes, kept, loader, source, linker)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,
-                            RefService(references, repo, project), snapshots)
-    return Wired(board, papers, files, kept, labels, references)
+                            RefService(references, repo, project), snapshots, imports)
+    return Wired(board=board, documents=papers, sources=sourced, backups=kept, tags=labels, refs=references, cards=repo, issues=filed,
+                 comments=notes, current=project)
 
 
 def controller(**given) -> BoardController:

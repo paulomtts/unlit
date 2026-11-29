@@ -18,3 +18,6 @@ class FakeCurrentProject:
 
     def registered(self) -> tuple[ProjectRecord, ...]:
         return self._registered
+
+    def register(self, record: ProjectRecord) -> None:
+        self._registered = (*self._registered, record)

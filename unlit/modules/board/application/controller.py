@@ -1,6 +1,7 @@
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
+from unlit.modules.board.application.services.import_service import ImportService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
@@ -32,6 +33,7 @@ from unlit.modules.board.contract import (
     CloseIssue,
     CloseIssueResult,
     Commented,
+    Corrupt,
     Cyclic,
     DeleteCard,
     DeleteCardResult,
@@ -51,6 +53,10 @@ from unlit.modules.board.contract import (
     Filed,
     Foreign,
     Grown,
+    ImportBoard,
+    ImportBoardResult,
+    Imported,
+    Inconsistent,
     Invalid,
     IssueDetail,
     Labels,
@@ -72,11 +78,13 @@ from unlit.modules.board.contract import (
     NextCards,
     NextCardsResult,
     Nowhere,
+    Occupied,
     Opened,
     OpenIssue,
     OpenIssueResult,
     Outside,
     Overseas,
+    Owned,
     Parental,
     Plain,
     Ready,
@@ -89,6 +97,7 @@ from unlit.modules.board.contract import (
     Reopened,
     ReopenIssue,
     ReopenIssueResult,
+    Repeated,
     Restored,
     RestoreDocument,
     RestoreDocumentResult,
@@ -111,6 +120,7 @@ from unlit.modules.board.contract import (
     Unfit,
     Unheard,
     Unknown,
+    Unreadable,
     Unreasoned,
     Unreferenced,
     Untaggable,
@@ -132,6 +142,7 @@ from unlit.modules.board.domain.errors import (
     CardNotFound,
     CommentInOtherProject,
     CommentNotFound,
+    CommentTaken,
     ContentLost,
     DocumentInOtherProject,
     DocumentNotFound,
@@ -140,6 +151,7 @@ from unlit.modules.board.domain.errors import (
     EmptyComment,
     EntityInOtherProject,
     EntityNotFound,
+    EntityTaken,
     InvalidTag,
     IssueInOtherProject,
     IssueNotFound,
@@ -150,8 +162,12 @@ from unlit.modules.board.domain.errors import (
     NotTaggable,
     ParentCycle,
     PathOutsideProject,
+    ProjectNotEmpty,
     RestoreConflict,
     SelfReference,
+    SnapshotInconsistent,
+    SnapshotMalformed,
+    SnapshotUnreadable,
     SourceNotFound,
     StatusIsDerived,
     UnfitBlocker,
@@ -164,7 +180,7 @@ from unlit.modules.board.domain.errors import (
 
 class BoardController:
     def __init__(self, service: CardService, issues: IssueService, comments: CommentService, documents: DocumentService,
-                 tags: TagService, refs: RefService, snapshots: SnapshotService) -> None:
+                 tags: TagService, refs: RefService, snapshots: SnapshotService, imports: ImportService) -> None:
         self._service = service
         self._issues = issues
         self._comments = comments
@@ -172,6 +188,7 @@ class BoardController:
         self._tags = tags
         self._refs = refs
         self._snapshots = snapshots
+        self._imports = imports
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -531,3 +548,20 @@ class BoardController:
         except PathOutsideProject as error:
             return Escaped(error.path, error.root)
         return Exported(snapshots)
+
+    def load(self, cmd: ImportBoard) -> ImportBoardResult:
+        try:
+            report = self._imports.load(cmd.cwd, cmd.file)
+        except SnapshotUnreadable as error:
+            return Unreadable(error.path, error.reason)
+        except SnapshotMalformed as error:
+            return Corrupt(error.detail)
+        except SnapshotInconsistent as error:
+            return Inconsistent(error.reason)
+        except EntityTaken as error:
+            return Owned(error.entity_id, error.owner)
+        except CommentTaken as error:
+            return Repeated(error.comment_id, error.owner)
+        except ProjectNotEmpty as error:
+            return Occupied(error.project, error.cards, error.issues, error.documents)
+        return Imported(report)
