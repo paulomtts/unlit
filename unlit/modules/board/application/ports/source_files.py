@@ -12,3 +12,8 @@ class SourceFiles(Protocol):
         """The bytes of the regular file at `path` joined to `base`, symlinks followed; `None` when there is no file
         there or it is not a regular file (a folder). Reads only."""
         ...
+
+    def write(self, base: Path, path: Path, data: bytes) -> None:
+        """Write `data` in place to the file at `path` joined to `base`, its missing parent folders created and a symlink
+        there followed, so an existing file keeps its mode; any failure raises."""
+        ...

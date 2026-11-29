@@ -143,3 +143,10 @@ class UpdateDocument:
     document_id: str
     path: Path | None
     title: str | None
+
+
+@dataclass(frozen=True)
+class RestoreDocument:
+    cwd: Path
+    document_id: str
+    force: bool

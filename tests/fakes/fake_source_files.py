@@ -13,6 +13,9 @@ class FakeSourceFiles:
     def read(self, base: Path, path: Path) -> bytes | None:
         return self.files.get(self.real(base, path))
 
+    def write(self, base: Path, path: Path, data: bytes) -> None:
+        self.files[self.real(base, path)] = data
+
     def _followed(self, path: Path) -> Path:
         real = Path(path.anchor)
         for part in path.parts[1:]:

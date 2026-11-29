@@ -12,3 +12,6 @@ class LocalSourceFiles:
 
     def read(self, base: Path, path: Path) -> bytes | None:
         return self._files.read_bytes(base / path)
+
+    def write(self, base: Path, path: Path, data: bytes) -> None:
+        self._files.write_bytes(base / path, data)

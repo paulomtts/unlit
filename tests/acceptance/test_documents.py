@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -195,6 +196,7 @@ def test_doc_list_names_nothing_of_the_other_project(client, root, monkeypatch, 
     pytest.param(["doc", "add", "x.md"], id="add"),
     pytest.param(["doc", "list"], id="list"),
     pytest.param(["doc", "update", "x"], id="update"),
+    pytest.param(["doc", "restore", "x"], id="restore"),
 ])
 def test_a_doc_command_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home, args):
     outside = tmp_path / "elsewhere"
@@ -357,7 +359,7 @@ def test_a_refused_doc_update_changes_no_row(client, settings, root, pair, path,
         {"type": type, "message": message.format(root=root.resolve(), second=second)}, before)
 
 
-@pytest.mark.parametrize("verb", ["update"])
+@pytest.mark.parametrize("verb", ["update", "restore"])
 def test_a_doc_command_on_an_unknown_id_or_a_cards_is_refused(client, home, verb):
     card = _data(client(["add", "--title", "Work"]))["id"]
     assert [_error(client(["doc", verb, target])) for target in ("nope", card)] == [
@@ -368,6 +370,7 @@ def test_a_doc_command_on_an_unknown_id_or_a_cards_is_refused(client, home, verb
     pytest.param(["doc", "update"], id="update, a sync (brd test_cli.py:1224)"),
     pytest.param(["doc", "update", "--title", "Mine"], id="update with a title (brd test_project_scope.py:688)"),
     pytest.param(["doc", "update", "--path", "docs/notes.md"], id="update with a path"),
+    pytest.param(["doc", "restore", "--force"], id="restore with force (brd test_project_scope.py:696)"),
 ])
 def test_a_doc_command_on_another_projects_document_is_refused_and_writes_nothing(client, settings, tmp_path: Path, root, away, args):
     _write(root / "docs" / "notes.md", "mine")
@@ -385,6 +388,55 @@ def test_a_doc_command_on_another_projects_document_is_refused_and_writes_nothin
 @pytest.mark.parametrize("args", [
     pytest.param(["doc", "update"], id="update without an id"),
     pytest.param(["doc", "update", "x", "--tag", "t"], id="update with a tag"),
+    pytest.param(["doc", "restore"], id="restore without an id"),
 ])
 def test_a_doc_command_without_its_id_or_with_an_unknown_option_is_a_usage_error(client, home, args):
     assert client(args).exit_code == 2
+
+
+def test_doc_restore_refuses_a_differing_source_forces_recreates_and_leaves_a_match(client, settings, root, home):
+    source = _write(root / "docs" / "a.md", "v1")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    source.write_text("local edit", encoding="utf-8")
+    conflict = _error(client(["doc", "restore", doc]))
+    kept = source.read_bytes()
+    forced = _data(client(["doc", "restore", doc, "--force"]))
+    after_force = source.read_bytes()
+    source.unlink()
+    (root / "docs").rmdir()
+    recreated = _data(client(["doc", "restore", doc]))
+    after_recreate = source.read_bytes()
+    os.utime(source, ns=(1_000_000_000, 1_000_000_000))
+    matching = _data(client(["doc", "restore", doc, "--force"]))
+    assert (conflict, kept, after_force, after_recreate, source.stat().st_mtime_ns) == (
+        {"type": "RestoreConflictError", "message": "docs/a.md exists and differs from unlit's backup; pass --force to overwrite it"},
+        b"local edit", b"v1", b"v1", 1_000_000_000)
+    assert [(list(item), item["source_state"], item["source_path"]) for item in (forced, recreated, matching)] == [
+        (SUMMARY_KEYS, "ok", "docs/a.md")] * 3
+
+
+def test_doc_restore_without_a_backup_is_refused(client, settings, root, home):
+    _write(root / "docs" / "a.md", "v1")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    _backup(settings, doc).unlink()
+    assert _error(client(["doc", "restore", doc])) == {
+        "type": "DocumentContentLostError", "message": f"no backup exists for document {doc}"}
+
+
+def test_doc_restore_of_a_stored_path_escaping_the_root_is_refused_even_with_force(client, settings, tmp_path: Path, root, home):
+    _write(root / "docs" / "a.md", "v1")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    outside = _write(tmp_path / "outside.md", "secret")
+    _sql(settings, "UPDATE documents SET source_path = '../outside.md' WHERE id = ?", doc)
+    assert (_error(client(["doc", "restore", doc, "--force"])), outside.read_bytes()) == (
+        {"type": "PathOutsideProjectError", "message": f"../outside.md is outside the project root {root.resolve()}"}, b"secret")
+
+
+def test_pretty_doc_restore_is_the_summary_text_and_a_refusal_is_one_error_line(client, root, home):
+    source = _write(root / "docs" / "a.md", "v1")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    restored = _shown(client(["doc", "restore", doc, "--human"]))
+    source.write_text("local edit", encoding="utf-8")
+    refused = _refused(client(["doc", "restore", doc, "--pretty"]))
+    assert (restored.startswith("{'id': '"), "'source_state': 'ok'" in restored, restored.count("\n"), refused) == (
+        True, True, 1, "Error (RestoreConflictError): docs/a.md exists and differs from unlit's backup; pass --force to overwrite it\n")

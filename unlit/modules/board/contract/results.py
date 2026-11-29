@@ -259,6 +259,21 @@ class Untracked:
     document_id: str
 
 
+@dataclass(frozen=True)
+class Restored:
+    detail: DocumentDetail
+
+
+@dataclass(frozen=True)
+class Unbacked:
+    document_id: str
+
+
+@dataclass(frozen=True)
+class Diverged:
+    source_path: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -279,3 +294,4 @@ DeleteCommentResult = Erased | Outside | Unheard | Overseas
 AddDocumentResult = Tracked | Outside | Escaped | Plain | Sourceless | Taken | Ambiguous
 ListDocumentsResult = Catalogued | Outside | Escaped
 UpdateDocumentResult = Amended | Outside | Untracked | Abroad | Escaped | Plain | Sourceless | Taken | Ambiguous
+RestoreDocumentResult = Restored | Outside | Untracked | Abroad | Unbacked | Escaped | Diverged

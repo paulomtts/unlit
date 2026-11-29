@@ -176,3 +176,15 @@ class DocumentNotFound(Exception):
     def __init__(self, document_id: str) -> None:
         super().__init__(document_id)
         self.document_id = document_id
+
+
+class ContentLost(Exception):
+    def __init__(self, document_id: str) -> None:
+        super().__init__(document_id)
+        self.document_id = document_id
+
+
+class RestoreConflict(Exception):
+    def __init__(self, source_path: str) -> None:
+        super().__init__(source_path)
+        self.source_path = source_path

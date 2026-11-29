@@ -12,6 +12,7 @@ from unlit.modules.board.contract import (
     Ambiguous,
     Amended,
     Catalogued,
+    Diverged,
     Document,
     DocumentDetail,
     Escaped,
@@ -19,9 +20,12 @@ from unlit.modules.board.contract import (
     Outside,
     Owner,
     Plain,
+    Restored,
+    RestoreDocument,
     Sourceless,
     Taken,
     Tracked,
+    Unbacked,
     Untracked,
     UpdateDocument,
 )
@@ -84,6 +88,17 @@ FOUND_REFUSALS = [
                  id="another project's document (brd documents.py:86)"),
 ]
 UPDATE_REFUSALS = [*ADD_REFUSALS, *FOUND_REFUSALS]
+RESTORE_REFUSALS = [
+    pytest.param(Outside("/r/x"), "ProjectNotFoundError", NOT_ABOVE, id="outside every project"),
+    *FOUND_REFUSALS,
+    pytest.param(Unbacked(DOC.id), "DocumentContentLostError", f"no backup exists for document {DOC.id}",
+                 id="no backup (brd documents.py:237)"),
+    pytest.param(Escaped("../outside.md", "/r/home"), "PathOutsideProjectError", "../outside.md is outside the project root /r/home",
+                 id="a stored path escaping the root (brd documents.py:237)"),
+    pytest.param(Diverged("docs/a.md"), "RestoreConflictError",
+                 "docs/a.md exists and differs from unlit's backup; pass --force to overwrite it",
+                 id="a differing source (brd documents.py:237)"),
+]
 
 
 def test_an_added_document_is_one_line_of_its_summary_in_order(client):
@@ -181,7 +196,7 @@ def test_the_doc_group_help_names_itself_and_its_commands_in_order(client):
     shown = _plain(client()(["doc", "--help"]).output)
     bare = _plain(client()(["doc"]).output)
     order = [shown.index(text) for text in ("Register a markdown file as a document", "List documents, syncing each backup first.",
-                                            "Sync unlit's backup")]
+                                            "Sync unlit's backup", "Write unlit's backup")]
     group = "Register and track markdown documents."
     assert (group in shown, group in bare, order == sorted(order)) == (True, True, True)
 
@@ -255,3 +270,52 @@ def test_update_help_explains_its_argument_and_options(client):
              "Record a move/rename to this path.", "New title.", "Human-readable output.")
     flags = ("DOC_ID", "--path", "--title", "--pretty", "--human")
     assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)
+
+
+def test_a_restored_document_is_one_line_of_its_summary_in_order(client):
+    shown = client(board=_board(restore_document=lambda cmd: Restored(OK)))(["doc", "restore", DOC.id]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": SUMMARY})
+
+
+@pytest.mark.parametrize("result, type, message", RESTORE_REFUSALS)
+def test_restore(client, result, type, message):
+    assert client(board=_board(restore_document=lambda cmd: result))(["doc", "restore", "D"]).output == _error(type, message)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_pretty_restore_is_the_python_text_of_the_summary(client, flag):
+    assert client(board=_board(restore_document=lambda cmd: Restored(OK)))(["doc", "restore", "D", flag]).output == str(SUMMARY) + "\n"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, type, message", RESTORE_REFUSALS)
+def test_a_pretty_refused_restore_is_one_error_line(client, flag, result, type, message):
+    shown = client(board=_board(restore_document=lambda cmd: result))(["doc", "restore", "D", flag]).output
+    assert shown == f"Error ({type}): {message}\n"
+
+
+@pytest.mark.parametrize("args, force", [
+    pytest.param(["D"], False, id="no force by default"),
+    pytest.param(["D", "--force"], True, id="force after the id"),
+    pytest.param(["--force", "D"], True, id="force before the id"),
+])
+def test_restore_sends_the_resolved_working_directory_the_id_and_force(client, tmp_path: Path, monkeypatch, args, force):
+    monkeypatch.chdir(tmp_path)
+    board = _board(restore_document=Mock(return_value=Restored(OK)))
+    client(board=board)(["doc", "restore", *args])
+    assert board.restore_document.call_args.args == (RestoreDocument(tmp_path.resolve(), "D", force),)
+
+
+def test_restore_without_an_id_is_a_usage_error_that_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["doc", "restore"])
+    assert (result.exit_code, "Missing argument" in _plain(result.output), board.restore_document.called) == (2, True, False)
+
+
+def test_restore_help_explains_its_argument_and_options(client):
+    shown = _plain(client()(["doc", "restore", "--help"]).output)
+    texts = ("Write unlit's backup back to the document's source path.", "Document id.", "Overwrite a source file that differs.",
+             "Human-readable output.")
+    flags = ("DOC_ID", "--force", "--pretty", "--human")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 4, [True] * 4)

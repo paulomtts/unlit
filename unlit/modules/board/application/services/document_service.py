@@ -7,6 +7,7 @@ from unlit.modules.board.application.logic.document_content import content_hash,
 from unlit.modules.board.application.logic.document_path import document_path
 from unlit.modules.board.application.logic.inside_root import require_inside
 from unlit.modules.board.application.logic.required_project import required_project
+from unlit.modules.board.application.logic.restore_step import restore_step
 from unlit.modules.board.application.logic.sync_step import sync_step
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
@@ -15,6 +16,7 @@ from unlit.modules.board.application.ports.document_repo import DocumentRepo
 from unlit.modules.board.application.ports.source_files import SourceFiles
 from unlit.modules.board.domain.errors import (
     CardNotFound,
+    ContentLost,
     DocumentInOtherProject,
     DocumentNotFound,
     DuplicatePath,
@@ -68,6 +70,20 @@ class DocumentService:
             document = replace(document, updated_at=self._clock.now().isoformat())
             self._documents.amend(document)
         return self._sync(document, project, root)
+
+    def restore(self, cwd: Path, document_id: str, force: bool) -> DocumentDetail:
+        project = self._project(cwd)
+        document = self._require(project, document_id)
+        backup = self._backups.read(document.id)
+        if backup is None:
+            raise ContentLost(document.id)
+        root = self._root(project)
+        source = Path(document.source_path)
+        require_inside(document.source_path, self._sources.real(root, source), root)
+        data = self._sources.read(root, source)
+        if restore_step(document.source_path, None if data is None else content_hash(data), document.content_hash, force):
+            self._sources.write(root, source, backup)
+        return DocumentDetail(document=document, state="ok", content=decoded(backup), owner=project)
 
     def delete(self, cwd: Path, document_id: str) -> tuple[str, ...]:
         project = self._project(cwd)

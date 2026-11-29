@@ -59,6 +59,12 @@ class LocalFiles:
             Path(temporary).unlink(missing_ok=True)
             raise
 
+    def write_bytes(self, path: Path, data: bytes) -> None:
+        """Write `data` to the file at `path` in place, its missing folders created: an existing file keeps its mode, a
+        symlink there is followed and its target written; any failure raises."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
     def real_path(self, path: Path) -> Path:
         """`path` made absolute, its symlinks followed and its `..` collapsed; a tail that does not exist is kept."""
         return path.resolve()

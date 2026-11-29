@@ -33,6 +33,7 @@ from unlit.modules.board.contract import (
     Deleted,
     Derived,
     Displayed,
+    Diverged,
     DocumentDetail,
     Elsewhere,
     Erased,
@@ -68,6 +69,9 @@ from unlit.modules.board.contract import (
     Reopened,
     ReopenIssue,
     ReopenIssueResult,
+    Restored,
+    RestoreDocument,
+    RestoreDocumentResult,
     Revised,
     ShowCard,
     ShowCardResult,
@@ -78,6 +82,7 @@ from unlit.modules.board.contract import (
     Taken,
     Thread,
     Tracked,
+    Unbacked,
     UnblockCard,
     UnblockCardResult,
     Unblocked,
@@ -102,6 +107,7 @@ from unlit.modules.board.domain.errors import (
     CardNotFound,
     CommentInOtherProject,
     CommentNotFound,
+    ContentLost,
     DocumentInOtherProject,
     DocumentNotFound,
     DuplicatePath,
@@ -117,6 +123,7 @@ from unlit.modules.board.domain.errors import (
     NotMarkdown,
     ParentCycle,
     PathOutsideProject,
+    RestoreConflict,
     SourceNotFound,
     StatusIsDerived,
     UnfitBlocker,
@@ -394,3 +401,20 @@ class BoardController:
         except DuplicateStem as error:
             return Ambiguous(error.stem, error.source_path)
         return Amended(detail)
+
+    def restore_document(self, cmd: RestoreDocument) -> RestoreDocumentResult:
+        try:
+            detail = self._documents.restore(cmd.cwd, cmd.document_id, cmd.force)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except DocumentNotFound as error:
+            return Untracked(error.document_id)
+        except DocumentInOtherProject as error:
+            return Abroad(error.document_id, error.owner)
+        except ContentLost as error:
+            return Unbacked(error.document_id)
+        except PathOutsideProject as error:
+            return Escaped(error.path, error.root)
+        except RestoreConflict as error:
+            return Diverged(error.source_path)
+        return Restored(detail)

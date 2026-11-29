@@ -13,14 +13,18 @@ from unlit.modules.board.contract import (
     Ambiguous,
     Amended,
     Catalogued,
+    Diverged,
     DocumentDetail,
     Escaped,
     ListDocuments,
     Outside,
     Plain,
+    Restored,
+    RestoreDocument,
     Sourceless,
     Taken,
     Tracked,
+    Unbacked,
     Untracked,
     UpdateDocument,
 )
@@ -33,6 +37,7 @@ _Missing = typer.Option(False, "--missing", help="Only documents whose source fi
 _DocId = typer.Argument(..., metavar="DOC_ID", help="Document id.")
 _NewPath = typer.Option(None, "--path", help="Record a move/rename to this path.")
 _NewTitle = typer.Option(None, "--title", help="New title.")
+_Force = typer.Option(False, "--force", help="Overwrite a source file that differs.")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 
 
@@ -79,6 +84,27 @@ def update(ctx: typer.Context, doc_id: str = _DocId, path: Path | None = _NewPat
             escaped(shown, root, pretty=pretty)
         case Plain() | Sourceless() | Taken() | Ambiguous() as refused:
             _misplaced(refused, pretty=pretty)
+
+
+@app.command(name="restore")
+def restore(ctx: typer.Context, doc_id: str = _DocId, force: bool = _Force, pretty: bool = _Pretty) -> None:
+    """Write unlit's backup back to the document's source path."""
+    match board_controller(ctx).restore_document(RestoreDocument(Path.cwd().resolve(), doc_id, force)):
+        case Restored(detail):
+            render(document_summary(detail), pretty=pretty)
+        case Outside(start):
+            outside(start, pretty=pretty)
+        case Untracked(document_id):
+            _untracked(document_id, pretty=pretty)
+        case Abroad(document_id, owner):
+            abroad(document_id, owner, pretty=pretty)
+        case Unbacked(document_id):
+            refuse("DocumentContentLostError", f"no backup exists for document {document_id}", pretty=pretty)
+        case Escaped(shown, root):
+            escaped(shown, root, pretty=pretty)
+        case Diverged(source_path):
+            refuse("RestoreConflictError", f"{source_path} exists and differs from unlit's backup; pass --force to overwrite it",
+                   pretty=pretty)
 
 
 def _untracked(document_id: str, *, pretty: bool) -> NoReturn:
