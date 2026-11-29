@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 28,
+  "draft": 29,
   "updated": "2026-11-29",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-11-29",
-    "note": "Phase 01 is built on the local branch `phase-01-scaffold`; only item 1.1 is open, waiting for the GitHub repository, a push and a first CI run. Phase 02 is built: milestone M02 finished under `am` on 11-29, all 7 stories and 27 subtasks, with a speed fix on top, on the local branch `board-speed`. It matches `brd` on real data in output and in speed. Phase 03 is designed as a draft and waits for decision Q6. Nothing is pushed or merged.",
-    "resume": "Owner merges `phase-01-scaffold` into `main` and then `board-speed` (phase 02 plus its speed fix), creates the private repository and pushes, and answers Q6."
+    "note": "Phase 01 is done: merged into `main`, pushed to the private GitHub repository, and its first CI run passed. Phase 02 is built: milestone M02 finished under `am` on 11-29, all 7 stories and 27 subtasks, with a speed fix on top, on the local branch `board-speed`. It matches `brd` on real data in output and in speed. Phase 02 is not merged or pushed yet. Phase 03 is designed as a draft and waits for decision Q6.",
+    "resume": "Owner approves merging `board-speed` (phase 02 plus its speed fix) into `main` and pushing it, and answers Q6."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -32,7 +32,7 @@
     {"id": "01", "name": "Scaffold", "depends": [], "critical": true, "sub": "xarch profile",
      "done_when": "`unlit --version` runs from a fresh install, `xarch check` is clean, and a profile file in a repository is read and validated.",
      "items": [
-       {"id": "1.1", "title": "New repository on xarch's `cli` profile", "size": "S", "state": "in_progress", "source": "built, reviewed as a whole and fixed on the local branch `phase-01-scaffold` (90 tests, `xarch check --strict` clean); the private GitHub repository, the push and the first CI run wait for the owner"},
+       {"id": "1.1", "title": "New repository on xarch's `cli` profile", "size": "S", "state": "done", "source": "built, reviewed as a whole and fixed on the branch `phase-01-scaffold` (90 tests, `xarch check --strict` clean), merged into `main` on 11-29 and pushed to the private GitHub repository `paulomtts/unlit`; the first CI run passed"},
        {"id": "1.2", "depends": ["1.1"], "title": "The project's own profile, with the extra test tiers", "size": "M", "state": "dropped", "source": "moved to 3.6: the bundled `cli` profile is enough until engine tests are ported"},
        {"id": "1.3", "depends": ["1.1"], "title": "Repository profile: format and loader", "size": "M", "state": "done", "decision": "Q4", "source": "`unlit.toml` at the repository root: verify suite, base branch, limits, doc paths", "link": "`docs/superpowers/specs/2026-11-28-phase-01-scaffold-design.md`"},
        {"id": "1.4", "depends": ["1.1"], "title": "`unlit` and `un` entry points, JSON output", "size": "S", "state": "done"},
