@@ -11,6 +11,7 @@ from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
+from unlit.cli.commands import tags as tags_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
@@ -37,5 +38,6 @@ def client():
         cli.add_typer(issues_commands.app, name="issue")
         cli.add_typer(comments_commands.app, name="comment")
         cli.add_typer(documents_commands.app, name="doc")
+        cli.add_typer(tags_commands.app, name="tag")
         return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board))
     return build

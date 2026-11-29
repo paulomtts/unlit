@@ -270,6 +270,21 @@ def abroad(document_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
     refuse("DocumentNotFoundError", foreign_message("document", document_id, owner), pretty=pretty)
 
 
+_NOT_FOUND = {"card": "CardNotFoundError", "issue": "IssueNotFoundError", "document": "DocumentNotFoundError"}
+
+
+def nowhere(entity_id: str, *, pretty: bool = False) -> NoReturn:
+    refuse("EntityNotFoundError", f"no entity with id {entity_id}", pretty=pretty)
+
+
+def alien(entity_id: str, kind: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
+    refuse(_NOT_FOUND[kind], foreign_message(kind, entity_id, owner), pretty=pretty)
+
+
+def malformed(tag: str, *, pretty: bool = False) -> NoReturn:
+    refuse("InvalidTagError", f"invalid tag {tag!r}: use lowercase letters, digits, '-', '_' and '/'", pretty=pretty)
+
+
 def foreign_message(what: str, item_id: str, owner: Owner) -> str:
     """`brd`'s refusal of an id another project owns: `what` names its kind."""
     return f"no {what} with id {item_id} in this project; it belongs to project {owner.name} ({owner.id})"

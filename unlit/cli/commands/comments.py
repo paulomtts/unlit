@@ -3,7 +3,7 @@ from pathlib import Path
 
 import typer
 
-from unlit.cli.commands.board import comment_dict, comment_lines, foreign_message, outside
+from unlit.cli.commands.board import alien, comment_dict, comment_lines, foreign_message, nowhere, outside
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
@@ -30,7 +30,6 @@ _Body = typer.Argument(..., metavar="BODY", help='Comment text; "-" reads it fro
 _Author = typer.Option(None, "--author", help="Author name (default: $UNLIT_AUTHOR, then $BRD_AUTHOR, then the OS user).")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 _CommentId = typer.Argument(..., metavar="COMMENT_ID", help="Comment id.")
-_NOT_FOUND = {"card": "CardNotFoundError", "issue": "IssueNotFoundError", "document": "DocumentNotFoundError"}
 
 
 @app.command(name="add")
@@ -51,9 +50,9 @@ def add(
         case Anonymous():
             refuse("NoAuthorError", "no comment author; pass --author or set $UNLIT_AUTHOR", pretty=pretty)
         case Nowhere(missing_id):
-            refuse("EntityNotFoundError", f"no entity with id {missing_id}", pretty=pretty)
+            nowhere(missing_id, pretty=pretty)
         case Alien(foreign_id, kind, owner):
-            refuse(_NOT_FOUND[kind], foreign_message(kind, foreign_id, owner), pretty=pretty)
+            alien(foreign_id, kind, owner, pretty=pretty)
         case Mute(kind):
             refuse("NotCommentableError", f"{kind}s can't be commented on", pretty=pretty)
         case Blank():
@@ -69,9 +68,9 @@ def list_comments(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool =
         case Outside(start):
             outside(start, pretty=pretty)
         case Nowhere(missing_id):
-            refuse("EntityNotFoundError", f"no entity with id {missing_id}", pretty=pretty)
+            nowhere(missing_id, pretty=pretty)
         case Alien(foreign_id, kind, owner):
-            refuse(_NOT_FOUND[kind], foreign_message(kind, foreign_id, owner), pretty=pretty)
+            alien(foreign_id, kind, owner, pretty=pretty)
 
 
 @app.command(name="delete")
