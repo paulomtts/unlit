@@ -51,6 +51,9 @@ class IssueService:
         CloseReason(reason)
         return self._set(project, issue_id, "closed", reason)
 
+    def reopen(self, cwd: Path, issue_id: str) -> IssueDetail:
+        return self._set(self._project(cwd), issue_id, "open", None)
+
     def show(self, cwd: Path, issue_id: str) -> IssueDetail:
         self._project(cwd)
         issue = self._issues.get(issue_id)

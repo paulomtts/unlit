@@ -37,6 +37,9 @@ from unlit.modules.board.contract import (
     Outside,
     Parental,
     Ready,
+    Reopened,
+    ReopenIssue,
+    ReopenIssueResult,
     Revised,
     ShowCard,
     ShowCardResult,
@@ -236,3 +239,14 @@ class BoardController:
         except IssueInOtherProject as error:
             return Elsewhere(error.issue_id, error.owner)
         return Closed(detail)
+
+    def reopen_issue(self, cmd: ReopenIssue) -> ReopenIssueResult:
+        try:
+            detail = self._issues.reopen(cmd.cwd, cmd.issue_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except IssueNotFound as error:
+            return Absent(error.issue_id)
+        except IssueInOtherProject as error:
+            return Elsewhere(error.issue_id, error.owner)
+        return Reopened(detail)

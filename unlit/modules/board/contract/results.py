@@ -142,6 +142,11 @@ class Unreasoned:
     reason: str
 
 
+@dataclass(frozen=True)
+class Reopened:
+    detail: IssueDetail
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -155,3 +160,4 @@ OpenIssueResult = Opened | Outside | Missing
 ListIssuesResult = Filed | Outside | Invalid
 UpdateIssueResult = Revised | Outside | Absent | Elsewhere
 CloseIssueResult = Closed | Outside | Unreasoned | Absent | Elsewhere
+ReopenIssueResult = Reopened | Outside | Absent | Elsewhere

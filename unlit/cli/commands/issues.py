@@ -19,6 +19,8 @@ from unlit.modules.board.contract import (
     Opened,
     OpenIssue,
     Outside,
+    Reopened,
+    ReopenIssue,
     Revised,
     Unreasoned,
     UpdateIssue,
@@ -102,6 +104,20 @@ def close_issue(ctx: typer.Context, issue_id: str = _IssueId, reason: str = _Rea
         case Unreasoned(unreasoned):
             refuse("InvalidCloseReasonError", f"invalid close reason {unreasoned!r}; use one of resolved, wontfix, duplicate",
                    pretty=pretty)
+        case Absent(absent_id):
+            refuse("IssueNotFoundError", f"no issue with id {absent_id}", pretty=pretty)
+        case Elsewhere(foreign_id, owner):
+            elsewhere(foreign_id, owner, pretty=pretty)
+
+
+@app.command(name="reopen")
+def reopen_issue(ctx: typer.Context, issue_id: str = _IssueId, pretty: bool = _Pretty) -> None:
+    """Reopen a closed issue."""
+    match board_controller(ctx).reopen_issue(ReopenIssue(Path.cwd().resolve(), issue_id)):
+        case Reopened(detail):
+            render(issue_detail(detail), pretty=pretty)
+        case Outside(start):
+            outside(start, pretty=pretty)
         case Absent(absent_id):
             refuse("IssueNotFoundError", f"no issue with id {absent_id}", pretty=pretty)
         case Elsewhere(foreign_id, owner):

@@ -23,6 +23,8 @@ from unlit.modules.board.contract import (
     OpenIssue,
     Outside,
     Owner,
+    Reopened,
+    ReopenIssue,
     Revised,
     Unreasoned,
     UpdateIssue,
@@ -324,3 +326,69 @@ def test_close_help_explains_its_argument_and_options(client):
     texts = ("Close an issue (unblocks any cards it blocks).", "Issue id.", "resolved, wontfix, or duplicate.", "Human-readable output.")
     flags = ("ISSUE_ID", "--reason", "--pretty", "--human")
     assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 4, [True] * 4)
+
+
+def test_a_reopened_issue_is_one_line_of_its_detail_with_no_reason(client):
+    shown = client(board=_board(reopen_issue=lambda cmd: Reopened(_d(ISSUE))))(["issue", "reopen", "X"]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document["data"]["close_reason"], document) == (
+        1, KEYS, None, {"ok": True, "data": DETAIL})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project"),
+    pytest.param(Absent("nope"), _error("IssueNotFoundError", "no issue with id nope"), id="no such issue"),
+    pytest.param(Elsewhere("i9", AWAY), _error("IssueNotFoundError", ELSEWHERE), id="another project's issue names its owner"),
+])
+def test_reopen(client, result, shown):
+    assert client(board=_board(reopen_issue=lambda cmd: result))(["issue", "reopen", "X"]).output == shown
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Reopened(_d(ISSUE)), str(DETAIL) + "\n", id="the python text of the detail, close_reason None"),
+    pytest.param(Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n", id="outside every project"),
+    pytest.param(Absent("nope"), "Error (IssueNotFoundError): no issue with id nope\n", id="no such issue"),
+    pytest.param(Elsewhere("i9", AWAY), f"Error (IssueNotFoundError): {ELSEWHERE}\n", id="another project's issue"),
+])
+def test_pretty_reopen(client, flag, result, shown):
+    assert client(board=_board(reopen_issue=lambda cmd: result))(["issue", "reopen", "X", flag]).output == shown
+
+
+def test_pretty_reopen_shows_no_reason(client):
+    shown = client(board=_board(reopen_issue=lambda cmd: Reopened(_d(ISSUE))))(["issue", "reopen", "X", "--pretty"]).output
+    assert "'close_reason': None" in shown
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["X"], id="the id"),
+    pytest.param(["X", "--human"], id="the flag sends the same command"),
+])
+def test_reopen_sends_the_resolved_working_directory_and_the_id(client, tmp_path: Path, monkeypatch, args):
+    monkeypatch.chdir(tmp_path)
+    board = _board(reopen_issue=Mock(return_value=Reopened(_d(ISSUE))))
+    client(board=board)(["issue", "reopen", *args])
+    assert board.reopen_issue.call_args.args == (ReopenIssue(tmp_path.resolve(), "X"),)
+
+
+@pytest.mark.parametrize("args, named", [
+    pytest.param([], "ISSUE_ID", id="without an id"),
+    pytest.param(["X", "--reason", "wontfix"], "No such option: --reason", id="reopen takes no reason"),
+])
+def test_a_reopen_usage_error_does_not_ask_the_controller(client, args, named):
+    board = _board()
+    result = client(board=board)(["issue", "reopen", *args])
+    assert named in _plain(result.output)
+    board.reopen_issue.assert_not_called()
+
+
+def test_the_issue_group_help_names_reopen_after_close(client):
+    shown = _plain(client()(["issue", "--help"]).output)
+    assert (shown.index("close ") < shown.index("reopen "), "Reopen a closed issue." in shown) == (True, True)
+
+
+def test_reopen_help_explains_its_argument(client):
+    shown = _plain(client()(["issue", "reopen", "--help"]).output)
+    texts = ("Reopen a closed issue.", "Issue id.", "Human-readable output.")
+    flags = ("ISSUE_ID", "--pretty", "--human")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts], "--reason" in shown) == ([True] * 3, [True] * 3, False)

@@ -96,3 +96,9 @@ class CloseIssue:
     cwd: Path
     issue_id: str
     reason: str
+
+
+@dataclass(frozen=True)
+class ReopenIssue:
+    cwd: Path
+    issue_id: str

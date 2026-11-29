@@ -530,3 +530,76 @@ def test_pretty_show_after_a_close_names_the_reason_and_the_released_blocker(cli
 def test_a_pretty_refused_close_is_one_error_line(client, home):
     issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
     assert _refused(client(["issue", "close", issue, "--reason", "meh", "--pretty"])) == f"Error (InvalidCloseReasonError): {CLOSE_MEH}\n"
+
+
+def test_issue_close_reopen_and_close_again_round_trips_the_reason(client, settings, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    closed = _data(client(["issue", "close", issue, "--reason", "wontfix"]))
+    reopened = _data(client(["issue", "reopen", issue]))
+    stored = _sql(settings, "SELECT status, close_reason FROM issues WHERE id = ?", issue)
+    again = _data(client(["issue", "close", issue]))
+    assert ((closed["status"], closed["close_reason"]), list(reopened), (reopened["status"], reopened["close_reason"]),
+            reopened["updated_at"] >= closed["updated_at"], stored, (again["status"], again["close_reason"])) == (
+        ("closed", "wontfix"), ISSUE_KEYS, ("open", None), True, [("open", None)], ("closed", "resolved"))
+
+
+def test_issue_reopen_holds_the_card_back_again(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", card]))["id"]
+    _data(client(["issue", "close", issue]))
+    released = [item["id"] for item in _data(client(["next"]))]
+    _data(client(["issue", "reopen", issue]))
+    assert (released, _data(client(["show", card]))["status"], _data(client(["next"]))) == ([card], "blocked", [])
+
+
+def test_issue_list_after_a_reopen_lists_it_open_again(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    _data(client(["issue", "close", issue]))
+    _data(client(["issue", "reopen", issue]))
+    lists = [[item["id"] for item in _data(client(["issue", "list", "--status", status]))] for status in ("open", "closed")]
+    assert lists == [[issue], []]
+
+
+def test_issue_reopen_of_another_projects_issue_is_refused_and_leaves_it_closed(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "Theirs"]))["id"]
+    closed = _data(client(["issue", "close", theirs, "--reason", "wontfix"]))
+    monkeypatch.chdir(tmp_path / "home")
+    message = f"no issue with id {theirs} in this project; it belongs to project away ({away['id']})"
+    error = _error(client(["issue", "reopen", theirs]))
+    shown = _data(client(["show", theirs]))
+    assert (error, shown["status"], shown["close_reason"], shown["updated_at"]) == (
+        {"type": "IssueNotFoundError", "message": message}, "closed", "wontfix", closed["updated_at"])
+
+
+def test_issue_reopen_of_an_unknown_id_or_a_card_is_refused(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    assert (_error(client(["issue", "reopen", "nope"])), _error(client(["issue", "reopen", card]))) == (
+        {"type": "IssueNotFoundError", "message": "no issue with id nope"},
+        {"type": "IssueNotFoundError", "message": f"no issue with id {card}"})
+
+
+def test_issue_reopen_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["issue", "reopen", "X"])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param([], id="without an id"),
+    pytest.param(["X", "--reason", "wontfix"], id="reopen takes no reason"),
+])
+def test_issue_reopen_usage_errors(client, home, args):
+    result = client(["issue", "reopen", *args])
+    assert (result.exit_code, result.stdout) == (2, "")
+
+
+def test_pretty_issue_reopen_is_the_python_text_and_show_reads_open(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    _data(client(["issue", "close", issue, "--reason", "wontfix"]))
+    shown = _shown(client(["issue", "reopen", issue, "--human"]))
+    data = ast.literal_eval(shown)
+    assert (shown.count("\n"), data["status"], data["close_reason"], _shown(client(["show", issue, "--pretty"]))) == (
+        1, "open", None, f"Q  [open]  ({issue})\n")
