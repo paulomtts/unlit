@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 
 from tests.fakes.fake_card_repo import FakeCardRepo
 from unlit.modules.board.domain.graph import Node
@@ -20,6 +20,12 @@ class FakeRefRepo:
 
     def remove(self, src_id: str, dst_id: str) -> None:
         self._cards.refs.discard((src_id, dst_id, "explicit"))
+
+    def relink(self, src_id: str, dst_ids: Sequence[str]) -> None:
+        if len(set(dst_ids)) < len(dst_ids):
+            raise ValueError(f"a link target is given twice for {src_id}")
+        kept = {row for row in self._cards.refs if row[0] != src_id or row[2] != "link"}
+        self._cards.refs = kept | {(src_id, dst_id, "link") for dst_id in dst_ids}
 
     def outgoing(self, entity_id: str) -> tuple[Reference, ...]:
         ends = sorted((origin, dst_id) for src_id, dst_id, origin in self._cards.refs if src_id == entity_id)

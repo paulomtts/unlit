@@ -141,3 +141,38 @@ def test_a_deleted_source_takes_its_rows_with_it(repo: DbRefRepo, client: Sqlite
     repo.add(C2.id, GHOST)
     DbCardRepo(client).delete([C2.id])
     assert (_rows(path), repo.incoming(C1.id)) == ([], ())
+
+
+def test_relink_replaces_only_the_link_rows_of_its_source(repo: DbRefRepo, path: Path):
+    repo.add(C1.id, C2.id)
+    _link(path, C1.id, GHOST)
+    _link(path, C2.id, C1.id)
+    repo.relink(C1.id, (C2.id, IA.id))
+    assert _rows(path) == [(C1.id, IA.id, "link"), (C1.id, C2.id, "explicit"), (C1.id, C2.id, "link"), (C2.id, C1.id, "link")]
+
+
+def test_relink_twice_gives_the_same_rows(repo: DbRefRepo, path: Path):
+    repo.relink(C1.id, (C2.id,))
+    repo.relink(C1.id, (C2.id,))
+    assert _rows(path) == [(C1.id, C2.id, "link")]
+
+
+def test_relink_with_no_target_only_deletes(repo: DbRefRepo, path: Path):
+    repo.add(C1.id, C2.id)
+    _link(path, C1.id, C2.id)
+    repo.relink(C1.id, ())
+    assert _rows(path) == [(C1.id, C2.id, "explicit")]
+
+
+def test_relink_given_an_id_twice_raises_keeps_the_old_rows_and_leaves_no_lock(repo: DbRefRepo, path: Path):
+    _link(path, C1.id, GHOST)
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        repo.relink(C1.id, (C2.id, C2.id))
+    repo.add(C2.id, C1.id)
+    assert _rows(path) == [(C1.id, GHOST, "link"), (C2.id, C1.id, "explicit")]
+
+
+def test_relink_from_an_id_that_is_no_entity_raises_and_stores_nothing(repo: DbRefRepo, path: Path):
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        repo.relink(GHOST, (C1.id,))
+    assert _rows(path) == []

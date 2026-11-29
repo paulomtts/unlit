@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Protocol
 
 from unlit.modules.board.domain.published import Reference
@@ -13,6 +14,12 @@ class RefRepo(Protocol):
     def remove(self, src_id: str, dst_id: str) -> None:
         """Delete the `explicit` reference from `src_id` to `dst_id` when it is stored, in one atomic step; a `link`
         one is never deleted, and nothing happens otherwise."""
+        ...
+
+    def relink(self, src_id: str, dst_ids: Sequence[str]) -> None:
+        """In one atomic step, delete every `link` reference from the entity whose id is `src_id` and store one `link`
+        reference from it to each id of `dst_ids`; its `explicit` references are untouched. A refused row (an id given
+        twice, a `src_id` that is no entity while an id is to be stored) stores nothing, keeps the old rows and raises."""
         ...
 
     def outgoing(self, entity_id: str) -> tuple[Reference, ...]:

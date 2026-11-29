@@ -1,8 +1,12 @@
+from collections.abc import Sequence
+
 from unlit.modules.board.domain.published import Reference
 from unlit.platform.sql.client import SqliteClient
 
 _ADD = "INSERT OR IGNORE INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')"
 _REMOVE = "DELETE FROM refs WHERE src_id = ? AND dst_id = ? AND origin = 'explicit'"
+_UNLINK = "DELETE FROM refs WHERE src_id = ? AND origin = 'link'"
+_LINK = "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'link')"
 _ENDS = (
     "SELECT refs.{end} AS id, entities.kind AS kind, COALESCE(cards.title, issues.title, documents.title) AS title, "
     "refs.origin AS origin FROM refs LEFT JOIN entities ON entities.id = refs.{end} "
@@ -18,10 +22,13 @@ class DbRefRepo:
         self._client = client
 
     def add(self, src_id: str, dst_id: str) -> None:
-        self._write(_ADD, src_id, dst_id)
+        self._write((_ADD, [(src_id, dst_id)]))
 
     def remove(self, src_id: str, dst_id: str) -> None:
-        self._write(_REMOVE, src_id, dst_id)
+        self._write((_REMOVE, [(src_id, dst_id)]))
+
+    def relink(self, src_id: str, dst_ids: Sequence[str]) -> None:
+        self._write((_UNLINK, [(src_id,)]), (_LINK, [(src_id, dst_id) for dst_id in dst_ids]))
 
     def outgoing(self, entity_id: str) -> tuple[Reference, ...]:
         return self._ends(_OUTGOING, entity_id)
@@ -34,11 +41,12 @@ class DbRefRepo:
             rows = connection.execute(sql, (entity_id,)).fetchall()
         return tuple(Reference(id=row["id"], kind=row["kind"], title=row["title"], origin=row["origin"]) for row in rows)
 
-    def _write(self, statement: str, src_id: str, dst_id: str) -> None:
+    def _write(self, *steps: tuple[str, Sequence[tuple[str, ...]]]) -> None:
         with self._client.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                connection.execute(statement, (src_id, dst_id))
+                for statement, rows in steps:
+                    connection.executemany(statement, rows)
                 connection.commit()
             except BaseException:
                 connection.rollback()
