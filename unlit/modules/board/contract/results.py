@@ -39,6 +39,11 @@ class Grown:
 
 
 @dataclass(frozen=True)
+class Ready:
+    details: tuple[CardDetail, ...]
+
+
+@dataclass(frozen=True)
 class Outside:
     start: str
 
@@ -104,3 +109,4 @@ DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental
 BlockCardResult = Blocked | Outside | Missing | Foreign | Unknown | Unfit | Looped
 UnblockCardResult = Unblocked | Outside | Missing | Foreign
 ShowTreeResult = Grown | Outside | Missing | Foreign
+NextCardsResult = Ready | Outside | Missing | Foreign

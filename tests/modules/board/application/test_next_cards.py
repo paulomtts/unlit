@@ -1,0 +1,86 @@
+"""Use case: list the current project's cards that are ready to work on, across the board or under one of its cards."""
+from pathlib import Path
+
+import pytest
+
+from tests.modules.board.application.helpers import controller
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    C2_ID,
+    C3_ID,
+    F1_ID,
+    G1_ID,
+    GHOST,
+    HOME,
+    I1_ID,
+    I1_OPEN,
+    K1_ID,
+    K2_ID,
+    LATER,
+    OLD,
+    P1_ID,
+    UNKNOWN,
+    a_card,
+    a_detail,
+)
+from unlit.modules.board.contract import Card, CardDetail, Foreign, Missing, NextCards, Outside, Ready
+
+HERE = Path("/r/home")
+C1 = a_card(id=C1_ID, title="First", created_at=OLD)
+C2 = a_card(id=C2_ID, title="Second", created_at=LATER)
+C3 = a_card(id=C3_ID, title="Third", created_at="2026-03-01T00:00:00+00:00")
+P1 = a_card(id=P1_ID, title="Parent", created_at="2026-04-01T00:00:00+00:00")
+K1 = a_card(id=K1_ID, title="Older child", parent_id=P1_ID, created_at="2026-05-01T00:00:00+00:00")
+K2 = a_card(id=K2_ID, title="Newer child", parent_id=P1_ID, created_at="2026-06-01T00:00:00+00:00")
+G1 = a_card(id=G1_ID, title="Grandchild", parent_id=K1_ID, created_at="2026-07-01T00:00:00+00:00")
+F1 = a_card(id=F1_ID, title="Far")
+
+
+def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
+    return tuple((HOME.id, card) for card in cards)
+
+
+def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
+    return a_detail(card, children)
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param({}, NextCards(HERE, None, None), Ready(()), id="an empty board"),
+    pytest.param({"cards": _home(C2, C1)}, NextCards(HERE, None, None), Ready((_d(C1), _d(C2))),
+                 id="ready cards oldest first as details (brd test_cli.py:732)"),
+    pytest.param({"cards": _home(C1, C2, C3), "edges": ((C1_ID, C2_ID),)}, NextCards(HERE, 1, None), Ready((_d(C2),)),
+                 id="a limit after the filter (brd test_cli.py:744, test_core.py:471)"),
+    pytest.param({"cards": _home(C1, C2)}, NextCards(HERE, 0, None), Ready(()), id="a limit of zero (brd test_core.py:528)"),
+    pytest.param({"cards": _home(C1)}, NextCards(HERE, 5, None), Ready((_d(C1),)), id="a limit above the count"),
+    pytest.param({"cards": _home(C1, C2, C3)}, NextCards(HERE, -1, None), Ready((_d(C1), _d(C2))),
+                 id="a negative limit drops from the end"),
+    pytest.param({"cards": _home(C1, C2, C3)}, NextCards(HERE, -5, None), Ready(()),
+                 id="a negative limit past the count answers nothing"),
+    pytest.param({"cards": _home(C1, C2), "edges": ((C1_ID, GHOST),)}, NextCards(HERE, None, None), Ready((_d(C2),)),
+                 id="a blocked card is left out"),
+    pytest.param({"cards": _home(P1, K1, G1)}, NextCards(HERE, None, None), Ready((_d(G1),)),
+                 id="the whole board answers leaves only"),
+    pytest.param({"cards": _home(P1, K1, K2), "edges": ((K2_ID, K1_ID),)}, NextCards(HERE, None, P1_ID), Ready((_d(K1),)),
+                 id="ready direct children (brd test_cli.py:770)"),
+    pytest.param({"cards": _home(P1, K1, G1)}, NextCards(HERE, None, P1_ID), Ready((_d(K1, (G1_ID,)),)),
+                 id="a ready child with children names them"),
+    pytest.param({"cards": _home(P1, K1, K2)}, NextCards(HERE, 1, P1_ID), Ready((_d(K1),)), id="a limit applies to --parent too"),
+    pytest.param({"cards": _home(C1, P1, K1, K2)}, NextCards(HERE, -1, P1_ID), Ready((_d(K1),)),
+                 id="a negative limit drops from the end under --parent too"),
+    pytest.param({"cards": _home(P1, K1, K2), "edges": ((K1_ID, GHOST),)}, NextCards(HERE, None, P1_ID), Ready((_d(K2),)),
+                 id="a child blocked by a blocker not found is left out under --parent"),
+    pytest.param({"cards": (*_home(C1), (AWAY.id, F1))}, NextCards(HERE, None, None), Ready((_d(C1),)),
+                 id="another project's cards are left out (brd test_project_scope.py:437, test_cli.py:1183)"),
+    pytest.param({"cards": _home(C1), "current": None}, NextCards(Path("/elsewhere"), None, UNKNOWN), Outside("/elsewhere"),
+                 id="outside every project, before any other check (brd test_cli.py:395)"),
+    pytest.param({"cards": _home(C1)}, NextCards(HERE, None, UNKNOWN), Missing(UNKNOWN),
+                 id="an unknown parent (brd test_core.py:573, test_cli.py:792)"),
+    pytest.param({"cards": _home(C1)}, NextCards(HERE, None, C1_ID[:8]), Missing(C1_ID[:8]), id="a parent id matched exactly"),
+    pytest.param({"cards": _home(C1)}, NextCards(HERE, None, ""), Missing(""), id="an empty parent id is checked"),
+    pytest.param({"others": (I1_OPEN,)}, NextCards(HERE, None, I1_ID), Missing(I1_ID), id="an issue id is no parent"),
+    pytest.param({"cards": ((AWAY.id, F1),)}, NextCards(HERE, None, F1_ID), Foreign(F1_ID, AWAY),
+                 id="a parent of another project names its owner (brd test_project_scope.py:262, test_cli.py:1193)"),
+])
+def test_next_cards(given, when, then):
+    assert controller(**given).next_cards(when) == then

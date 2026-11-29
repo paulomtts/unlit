@@ -60,3 +60,10 @@ class UnblockCard:
 class ShowTree:
     cwd: Path
     card_id: str | None
+
+
+@dataclass(frozen=True)
+class NextCards:
+    cwd: Path
+    limit: int | None
+    parent_id: str | None

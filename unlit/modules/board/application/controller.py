@@ -19,8 +19,11 @@ from unlit.modules.board.contract import (
     Listed,
     Looped,
     Missing,
+    NextCards,
+    NextCardsResult,
     Outside,
     Parental,
+    Ready,
     ShowCard,
     ShowCardResult,
     Shown,
@@ -153,3 +156,14 @@ class BoardController:
         except CardInOtherProject as error:
             return Foreign(error.card_id, error.owner)
         return Grown(trees)
+
+    def next_cards(self, cmd: NextCards) -> NextCardsResult:
+        try:
+            details = self._service.next_cards(cmd.cwd, cmd.limit, cmd.parent_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        return Ready(details)

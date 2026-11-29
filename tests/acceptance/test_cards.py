@@ -869,3 +869,133 @@ def test_tree_of_a_card_blocked_by_a_forgotten_projects_card_reads_blocked(clien
     [node] = _data(client(["tree", mine]))
     assert (node["status"], node["blocked_by"], node["blockers"]) == ("blocked", [theirs], [{**NOT_FOUND, "id": theirs}])
     assert _shown(client(["tree", mine, "--pretty"])) == f"└── Mine [blocked] ({mine})\n"
+
+
+def _ids(result) -> list[str]:
+    return [item["id"] for item in _data(result)]
+
+
+def test_next_of_a_new_project_is_an_empty_list(client, home):
+    assert _data(client(["next"])) == []
+
+
+def test_next_answers_ready_cards_oldest_first_as_details_and_keeps_the_first_n(client, home):
+    first = _data(client(["add", "--title", "First"]))
+    second = _data(client(["add", "--title", "Second"]))
+    ready = _data(client(["next"]))
+    assert ([item["id"] for item in ready], [item["status"] for item in ready], [list(item) for item in ready]) == (
+        [first["id"], second["id"]], ["todo", "todo"], [KEYS, KEYS])
+    assert ready == [first, second]
+    assert (_ids(client(["next", "--limit", "1"])), _data(client(["next", "--limit", "0"]))) == ([first["id"]], [])
+
+
+def test_next_leaves_out_a_blocked_card_its_child_and_every_container(client, home):
+    story = _data(client(["add", "--title", "Story"]))["id"]
+    blocker = _data(client(["add", "--title", "Blocker"]))["id"]
+    _data(client(["block", story, "--by", blocker]))
+    _data(client(["add", "--title", "Subtask", "--parent", story]))
+    assert _ids(client(["next"])) == [blocker]
+
+
+def test_next_with_a_parent_answers_its_ready_direct_children(client, home):
+    milestone = _data(client(["add", "--title", "Milestone"]))["id"]
+    story_a = _data(client(["add", "--title", "Story A", "--parent", milestone]))["id"]
+    story_b = _data(client(["add", "--title", "Story B", "--parent", milestone]))["id"]
+    _data(client(["block", story_b, "--by", story_a]))
+    assert _ids(client(["next", "--parent", milestone])) == [story_a]
+
+
+def test_a_done_blocker_puts_its_subtask_in_next_and_never_the_story(client, home):
+    story = _data(client(["add", "--title", "Story"]))["id"]
+    blocker = _data(client(["add", "--title", "Blocker"]))["id"]
+    subtask = _data(client(["add", "--title", "Subtask", "--parent", story, "--blocked-by", blocker]))["id"]
+    before = _ids(client(["next"]))
+    _data(client(["update", blocker, "--status", "done"]))
+    assert (before, _ids(client(["next"]))) == ([blocker], [subtask])
+
+
+def test_next_with_an_unknown_parent_is_refused(client, home):
+    assert _error(client(["next", "--parent", "nope"])) == {"type": "CardNotFoundError", "message": "no card with id nope"}
+
+
+def test_a_card_blocked_by_an_id_never_stored_is_not_ready(client, settings, home):
+    held = _data(client(["add", "--title", "Held"]))["id"]
+    free = _data(client(["add", "--title", "Free"]))["id"]
+    _block_by_sql(settings, held, NEVER)
+    assert _ids(client(["next"])) == [free]
+
+
+def test_an_open_issue_holds_a_card_out_of_next_and_a_closed_one_releases_it(client, settings, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    issue = _issue_by_sql(settings, home["id"], "open")
+    _block_by_sql(settings, mine, issue)
+    before = _data(client(["next"]))
+    _sql(settings, "UPDATE issues SET status = 'closed' WHERE id = ?", issue)
+    assert (before, _ids(client(["next"]))) == ([], [mine])
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:139)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:140)"),
+])
+def test_next_never_leaks_another_projects_cards(client, tmp_path: Path, monkeypatch, home, where):
+    story = _data(client(["add", "--title", "Home story"]))["id"]
+    child = _data(client(["add", "--title", "Home child", "--parent", story]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    far_child = _data(client(["add", "--title", "AWAY-MARKER child", "--parent", far]))["id"]
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    results = [client(args) for args in (["next"], ["next", "--parent", story])]
+    assert [_ids(result) for result in results] == [[child], [child]]
+    assert [[far in result.stdout, far_child in result.stdout, "AWAY-MARKER" in result.stdout] for result in results] == [
+        [False, False, False]] * 2
+
+
+def test_next_with_a_parent_of_another_project_is_refused_with_its_owner(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    result = client(["next", "--parent", far])
+    message = f"no card with id {far} in this project; it belongs to project away ({away['id']})"
+    assert (_error(result), "AWAY-MARKER" in result.stdout) == ({"type": "CardNotFoundError", "message": message}, False)
+
+
+def test_a_blocker_of_another_project_holds_a_card_out_of_next_until_it_is_done(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _data(client(["block", mine, "--by", far]))
+    before = _data(client(["next"]))
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["update", far, "--status", "done"]))
+    monkeypatch.chdir(tmp_path / "home")
+    assert (before, _ids(client(["next"]))) == ([], [mine])
+
+
+def test_a_card_blocked_by_a_forgotten_projects_card_is_not_ready_on_the_board_or_under_its_parent(client, settings, tmp_path: Path,
+                                                                                                   monkeypatch, home):
+    story = _data(client(["add", "--title", "Story"]))["id"]
+    mine = _data(client(["add", "--title", "Mine", "--parent", story]))["id"]
+    sibling = _data(client(["add", "--title", "Sibling", "--parent", story]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["add", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _block_by_sql(settings, mine, theirs)
+    _data(client(["forget", "--project", away["id"]]))
+    assert (_ids(client(["next"])), _ids(client(["next", "--parent", story]))) == ([sibling], [sibling])
+
+
+def test_next_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["next"])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_next_with_a_limit_that_is_no_integer_is_a_usage_error(client, home):
+    result = client(["next", "--limit", "x"])
+    assert (result.exit_code, result.stdout) == (2, "")

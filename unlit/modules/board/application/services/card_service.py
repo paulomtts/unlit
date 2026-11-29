@@ -9,6 +9,7 @@ from unlit.modules.board.application.logic.card_trees import card_trees
 from unlit.modules.board.application.logic.deletion_order import deletion_order
 from unlit.modules.board.application.logic.derived_status import resolve_status
 from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
+from unlit.modules.board.application.logic.ready_cards import ready_cards
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.domain.errors import (
@@ -122,6 +123,15 @@ class CardService:
         if card_id is not None:
             self._check_in_project(project, card_id)
         return card_trees(card_id, self._repo.in_project(project.id, None, None), self._repo.graph())
+
+    def next_cards(self, cwd: Path, limit: int | None, parent_id: str | None) -> tuple[CardDetail, ...]:
+        project = self._project(cwd)
+        if parent_id is not None:
+            self._check_in_project(project, parent_id)
+        graph = self._repo.graph()
+        ready = ready_cards(parent_id, self._repo.in_project(project.id, None, None), graph)
+        ready = ready if limit is None else ready[:limit]
+        return tuple(self._detail(card, project, graph) for card in ready)
 
     def _project(self, cwd: Path) -> Owner:
         project = self._current.at(cwd)

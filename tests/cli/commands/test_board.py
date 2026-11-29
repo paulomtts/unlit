@@ -27,9 +27,11 @@ from unlit.modules.board.contract import (
     Listed,
     Looped,
     Missing,
+    NextCards,
     Outside,
     Owner,
     Parental,
+    Ready,
     ShowCard,
     Shown,
     ShowTree,
@@ -527,3 +529,67 @@ def test_pretty_tree_sends_the_same_command(client, tmp_path: Path, monkeypatch,
 def test_tree_help_explains_its_flag(client):
     shown = _plain(client()(["tree", "--help"]).output)
     assert [text in shown for text in ("--pretty", "--human", "Human-readable output.")] == [True] * 3
+
+
+def test_ready_cards_are_one_line_of_their_details_in_order(client):
+    ready = Ready((_d(C, ("k1",)), _d(C2)))
+    shown = client(board=_board(next_cards=lambda cmd: ready))(["next"]).output
+    document = json.loads(shown)
+    second = {**DETAIL, "id": C2.id, "title": "Second", "description": "d", "status": "done", "parent_id": "p1",
+              "created_at": C2.created_at, "updated_at": C2.updated_at}
+    assert (shown.count("\n"), [list(item) for item in document["data"]], document) == (
+        1, [KEYS, KEYS], {"ok": True, "data": [{**DETAIL, "children": ["k1"]}, second]})
+
+
+@pytest.mark.parametrize("args, result, shown", [
+    pytest.param(["next"], Ready(()), json.dumps({"ok": True, "data": []}) + "\n", id="no ready card is an empty data list"),
+    pytest.param(["next"], Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(["next", "--parent", "x"], Missing("x"), _error("CardNotFoundError", "no card with id x"), id="an unknown parent"),
+    pytest.param(["next", "--parent", "f1"], Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN),
+                 id="a parent of another project names its owner"),
+])
+def test_next(client, args, result, shown):
+    assert client(board=_board(next_cards=lambda cmd: result))(args).output == shown
+
+
+def test_a_non_ascii_ready_title_is_escaped_in_json(client):
+    shown = client(board=_board(next_cards=lambda cmd: Ready((_d(replace(C, title="café → ✓")),))))(["next"]).output
+    assert '"title": "caf\\u00e9 \\u2192 \\u2713"' in shown
+
+
+def _sent_next(cmd: NextCards) -> Ready:
+    card = Card(str(cmd.cwd), repr(cmd.limit), None, type(cmd).__name__, repr(cmd.parent_id), "t", "t")
+    return Ready((_d(card),))
+
+
+@pytest.mark.parametrize("args, limit, parent_id", [
+    pytest.param(["next"], None, None, id="no limit and no parent are sent as none"),
+    pytest.param(["next", "--limit", "2", "--parent", "X"], 2, "X", id="both are sent"),
+    pytest.param(["next", "--limit", "-1"], -1, None, id="a negative limit is sent as given"),
+    pytest.param(["next", "--parent", ""], None, "", id="an empty parent is sent as given"),
+])
+def test_next_sends_the_resolved_working_directory_the_limit_and_the_parent(client, tmp_path: Path, monkeypatch, args, limit,
+                                                                            parent_id):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(next_cards=_sent_next))(args).output)["data"][0]
+    sent = (data["id"], data["title"], data["status"], data["parent_id"])
+    assert sent == (str(tmp_path.resolve()), repr(limit), "NextCards", repr(parent_id))
+
+
+@pytest.mark.parametrize("args, said", [
+    pytest.param(["next", "--limit", "x"], "Invalid value for '--limit'", id="a limit that is no integer"),
+    pytest.param(["next", "X"], "Got unexpected extra argument", id="a positional argument"),
+    pytest.param(["next", "--pretty"], "No such option: --pretty", id="no pretty flag until 02.3.7"),
+])
+def test_next_with_a_usage_error_does_not_ask_the_controller(client, args, said):
+    board = _board()
+    result = client(board=board)(args)
+    assert said in _plain(result.output)
+    board.next_cards.assert_not_called()
+
+
+def test_next_help_explains_its_options(client):
+    shown = _plain(client()(["next", "--help"]).output)
+    texts = ("List unblocked todo cards, oldest first.", "--limit", "Return at most this many cards.", "--parent",
+             "Ready direct children of this card id, instead of leaf cards across the whole board.")
+    assert [text in shown for text in texts] == [True] * 5

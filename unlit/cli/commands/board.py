@@ -25,9 +25,11 @@ from unlit.modules.board.contract import (
     Listed,
     Looped,
     Missing,
+    NextCards,
     Outside,
     Owner,
     Parental,
+    Ready,
     ShowCard,
     Shown,
     ShowTree,
@@ -62,6 +64,10 @@ _UnblockedId = typer.Argument(..., metavar="CARD_ID", help="Id of the card to un
 _UnblockBy = typer.Option(..., "--by", help="Id of the blocker to remove.")
 _TreeRoot = typer.Argument(None, help="Root the tree at this card id (default: whole board).")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
+_Limit = typer.Option(None, "--limit", help="Return at most this many cards.")
+_ReadyParent = typer.Option(
+    None, "--parent", help="Ready direct children of this card id, instead of leaf cards across the whole board."
+)
 
 
 def add(
@@ -200,6 +206,19 @@ def tree(ctx: typer.Context, card_id: str | None = _TreeRoot, pretty: bool = _Pr
             _foreign(foreign_id, owner, pretty=pretty)
 
 
+def next_cards(ctx: typer.Context, limit: int | None = _Limit, parent: str | None = _ReadyParent) -> None:
+    """List unblocked todo cards, oldest first."""
+    match board_controller(ctx).next_cards(NextCards(Path.cwd().resolve(), limit, parent)):
+        case Ready(details):
+            render([_detail(detail) for detail in details], pretty=False)
+        case Outside(start):
+            _outside(start)
+        case Missing(missing_id):
+            _missing(missing_id)
+        case Foreign(foreign_id, owner):
+            _foreign(foreign_id, owner)
+
+
 def _outside(start: str, *, pretty: bool = False) -> NoReturn:
     refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=pretty)
 
@@ -276,7 +295,7 @@ def _blocker(blocker: Blocker) -> dict[str, object]:
 
 
 def register(cli: typer.Typer) -> None:
-    """Add `add`, `show`, `list`, `update`, `delete`, `block`, `unblock` and `tree` to `cli` as top-level commands."""
+    """Add `add`, `show`, `list`, `update`, `delete`, `block`, `unblock`, `tree` and `next` to `cli` as top-level commands."""
     cli.command()(add)
     cli.command()(show)
     cli.command(name="list")(list_cards)
@@ -285,3 +304,4 @@ def register(cli: typer.Typer) -> None:
     cli.command()(block)
     cli.command()(unblock)
     cli.command()(tree)
+    cli.command(name="next")(next_cards)
