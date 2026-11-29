@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from unlit.cli import root
 from unlit.cli.commands import board as board_commands
+from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.modules.board.application.controller import BoardController
@@ -31,5 +32,6 @@ def client():
         cli.add_typer(profile_commands.app, name="profile")
         projects_commands.register(cli)
         board_commands.register(cli)
+        cli.add_typer(issues_commands.app, name="issue")
         return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board))
     return build

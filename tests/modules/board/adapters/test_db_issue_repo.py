@@ -1,0 +1,126 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from unlit.modules.board.adapters.db_card_repo import DbCardRepo
+from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
+from unlit.modules.board.domain.graph import Node
+from unlit.modules.board.domain.published import BlockedCard, Card, Issue, Owner
+from unlit.platform.sql.client import Migration, SqliteClient
+from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
+from unlit.platform.sql.tables.cards import CARDS
+from unlit.platform.sql.tables.comments import COMMENTS
+from unlit.platform.sql.tables.documents import DOCUMENTS
+from unlit.platform.sql.tables.entities import ENTITIES
+from unlit.platform.sql.tables.issues import ISSUES
+from unlit.platform.sql.tables.projects import PROJECTS
+from unlit.platform.sql.tables.refs import REFS
+from unlit.platform.sql.tables.tags import TAGS
+
+HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
+AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
+UNKNOWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+STAMP = "2026-11-28T20:10:15.123456+00:00"
+ISSUE = Issue(id="91919191-9191-4919-8919-919191919191", title="Grammar ambiguity", body="details", status="open",
+              close_reason=None, created_at=STAMP, updated_at=STAMP)
+BARE = Issue(id="92929292-9292-4929-8929-929292929292", title="", body=None, status="open", close_reason=None,
+             created_at=STAMP, updated_at=STAMP)
+
+
+def _card(id: str, title: str) -> Card:
+    return Card(id=id, title=title, description=None, status="todo", parent_id=None, created_at=STAMP, updated_at=STAMP)
+
+
+LOW = _card("c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1", "Low")
+HIGH = _card("c9c9c9c9-c9c9-4c9c-8c9c-c9c9c9c9c9c9", "High")
+FAR = _card("e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1", "Far")
+
+
+def _plain(path: Path, sql: str, *parameters: object) -> list[tuple]:
+    connection = sqlite3.connect(path)
+    try:
+        return connection.execute(sql, parameters).fetchall()
+    finally:
+        connection.close()
+
+
+def _rows(path: Path) -> tuple[list[tuple], list[tuple], list[tuple]]:
+    return (_plain(path, "SELECT id, kind, project_id FROM entities WHERE kind = 'issue' ORDER BY id"),
+            _plain(path, "SELECT id FROM issues ORDER BY id"),
+            _plain(path, "SELECT card_id, blocks_on_id FROM blocked_by ORDER BY card_id"))
+
+
+@pytest.fixture
+def path(tmp_path: Path) -> Path:
+    return tmp_path / "unlit.db"
+
+
+@pytest.fixture
+def client(path: Path) -> SqliteClient:
+    client = SqliteClient(path, (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES, *DOCUMENTS, *BLOCKED_BY, *REFS, *COMMENTS,
+                                               *TAGS)),))
+    with client.connect() as connection:
+        connection.executemany(
+            "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, '2026-01-02T03:04:05+00:00')",
+            [(HOME.id, HOME.name, "/r/home"), (AWAY.id, AWAY.name, "/r/away")],
+        )
+        connection.commit()
+    return client
+
+
+@pytest.fixture
+def cards(client: SqliteClient) -> DbCardRepo:
+    repo = DbCardRepo(client)
+    repo.add(HOME.id, HIGH)
+    repo.add(HOME.id, LOW)
+    repo.add(AWAY.id, FAR)
+    return repo
+
+
+@pytest.fixture
+def repo(client: SqliteClient, cards: DbCardRepo) -> DbIssueRepo:
+    return DbIssueRepo(client)
+
+
+def test_open_writes_the_entity_of_its_project_and_the_issue_row_seen_by_a_plain_connection(repo: DbIssueRepo, path: Path):
+    repo.open(HOME.id, ISSUE)
+    entity = _plain(path, "SELECT kind, project_id FROM entities WHERE id = ?", ISSUE.id)
+    row = _plain(path, "SELECT title, body, status, close_reason, created_at, updated_at FROM issues WHERE id = ?", ISSUE.id)
+    assert (entity, row) == ([("issue", HOME.id)], [("Grammar ambiguity", "details", "open", None, STAMP, STAMP)])
+
+
+def test_open_with_blocks_writes_one_edge_per_card(repo: DbIssueRepo, path: Path):
+    repo.open(HOME.id, ISSUE, (HIGH.id, FAR.id, LOW.id))
+    assert _rows(path)[2] == [(LOW.id, ISSUE.id), (HIGH.id, ISSUE.id), (FAR.id, ISSUE.id)]
+
+
+def test_blocks_answers_the_cards_ascending_by_id_with_their_titles_another_projects_included(repo: DbIssueRepo):
+    repo.open(HOME.id, ISSUE, (HIGH.id, FAR.id, LOW.id))
+    assert repo.blocks(ISSUE.id) == (BlockedCard(LOW.id, "Low"), BlockedCard(HIGH.id, "High"), BlockedCard(FAR.id, "Far"))
+
+
+def test_blocks_of_an_issue_blocking_nothing_is_empty(repo: DbIssueRepo):
+    repo.open(HOME.id, BARE)
+    assert repo.blocks(BARE.id) == ()
+
+
+def test_the_card_graph_sees_the_opened_issue_and_its_edge(repo: DbIssueRepo, cards: DbCardRepo):
+    repo.open(HOME.id, ISSUE, (FAR.id,))
+    graph = cards.graph()
+    assert (graph[ISSUE.id], graph[FAR.id].blocked_by) == (Node(kind="issue", title="Grammar ambiguity", owner=HOME, status="open"),
+                                                           (ISSUE.id,))
+
+
+def test_open_with_a_card_given_twice_raises_and_writes_nothing(repo: DbIssueRepo, path: Path):
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.open(HOME.id, ISSUE, (LOW.id, LOW.id))
+    assert _rows(path) == ([], [], [])
+
+
+def test_open_with_an_id_that_is_no_entity_raises_writes_nothing_and_leaves_no_lock(repo: DbIssueRepo, path: Path):
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        repo.open(HOME.id, ISSUE, (LOW.id, UNKNOWN))
+    before = _rows(path)
+    repo.open(HOME.id, BARE)
+    assert (before, _rows(path)[1]) == (([], [], []), [(BARE.id,)])

@@ -67,3 +67,11 @@ class NextCards:
     cwd: Path
     limit: int | None
     parent_id: str | None
+
+
+@dataclass(frozen=True)
+class OpenIssue:
+    cwd: Path
+    title: str
+    body: str | None
+    blocks: tuple[str, ...]

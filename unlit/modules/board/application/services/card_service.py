@@ -10,6 +10,7 @@ from unlit.modules.board.application.logic.deletion_order import deletion_order
 from unlit.modules.board.application.logic.derived_status import resolve_status
 from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
 from unlit.modules.board.application.logic.ready_cards import ready_cards
+from unlit.modules.board.application.logic.required_project import required_project
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.domain.errors import (
@@ -17,7 +18,6 @@ from unlit.modules.board.domain.errors import (
     CardHasChildren,
     CardInOtherProject,
     CardNotFound,
-    NoCurrentProject,
     ParentCycle,
     UnfitBlocker,
     UnknownBlocker,
@@ -134,10 +134,7 @@ class CardService:
         return tuple(self._detail(card, project, graph) for card in ready)
 
     def _project(self, cwd: Path) -> Owner:
-        project = self._current.at(cwd)
-        if project is None:
-            raise NoCurrentProject(str(cwd))
-        return project
+        return required_project(str(cwd), self._current.at(cwd))
 
     def _check_in_project(self, project: Owner, card_id: str) -> None:
         if self._repo.get(card_id) is None:

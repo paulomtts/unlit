@@ -1,4 +1,5 @@
 from unlit.modules.board.application.services.card_service import CardService
+from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.contract import (
     AddCard,
     AddCardResult,
@@ -21,6 +22,9 @@ from unlit.modules.board.contract import (
     Missing,
     NextCards,
     NextCardsResult,
+    Opened,
+    OpenIssue,
+    OpenIssueResult,
     Outside,
     Parental,
     Ready,
@@ -53,8 +57,9 @@ from unlit.modules.board.domain.errors import (
 
 
 class BoardController:
-    def __init__(self, service: CardService) -> None:
+    def __init__(self, service: CardService, issues: IssueService) -> None:
         self._service = service
+        self._issues = issues
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -167,3 +172,12 @@ class BoardController:
         except CardInOtherProject as error:
             return Foreign(error.card_id, error.owner)
         return Ready(details)
+
+    def open_issue(self, cmd: OpenIssue) -> OpenIssueResult:
+        try:
+            detail = self._issues.open(cmd.cwd, cmd.title, cmd.body, cmd.blocks)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        return Opened(detail)

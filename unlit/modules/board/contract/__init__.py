@@ -4,6 +4,7 @@ from unlit.modules.board.contract.commands import (
     DeleteCard,
     ListCards,
     NextCards,
+    OpenIssue,
     ShowCard,
     ShowTree,
     UnblockCard,
@@ -26,6 +27,8 @@ from unlit.modules.board.contract.results import (
     Looped,
     Missing,
     NextCardsResult,
+    Opened,
+    OpenIssueResult,
     Outside,
     Parental,
     Ready,
@@ -39,7 +42,7 @@ from unlit.modules.board.contract.results import (
     UpdateCardResult,
     Updated,
 )
-from unlit.modules.board.domain.published import Blocker, Card, CardDetail, CardTree, Owner
+from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, CardTree, Issue, IssueDetail, Owner
 
 __all__ = [
     "AddCard",
@@ -51,6 +54,7 @@ __all__ = [
     "UnblockCard",
     "ShowTree",
     "NextCards",
+    "OpenIssue",
     "Added",
     "Shown",
     "Listed",
@@ -60,6 +64,7 @@ __all__ = [
     "Unblocked",
     "Grown",
     "Ready",
+    "Opened",
     "Outside",
     "Missing",
     "Foreign",
@@ -79,9 +84,13 @@ __all__ = [
     "UnblockCardResult",
     "ShowTreeResult",
     "NextCardsResult",
+    "OpenIssueResult",
     "Blocker",
     "Card",
     "CardDetail",
     "CardTree",
+    "BlockedCard",
+    "Issue",
+    "IssueDetail",
     "Owner",
 ]

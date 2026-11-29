@@ -21,6 +21,7 @@ from unlit.modules.board.contract import (
     Foreign,
     Grown,
     Invalid,
+    IssueDetail,
     ListCards,
     Listed,
     Looped,
@@ -83,7 +84,7 @@ def add(
         case Added(detail):
             render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(card_id):
             _missing(card_id, pretty=pretty)
         case Foreign(card_id, owner):
@@ -101,7 +102,7 @@ def show(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool = _Pretty)
             owner = {"id": detail.owner.id, "name": detail.owner.name}
             render(_described(detail) if pretty else {**_detail(detail), "project": owner}, pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(card_id):
             refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=pretty)
 
@@ -117,7 +118,7 @@ def list_cards(
         case Listed(details):
             render(_lines(details) if pretty else [_detail(detail) for detail in details], pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
 
 
 def update(
@@ -136,7 +137,7 @@ def update(
         case Updated(detail):
             render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(missing_id):
             _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
@@ -159,7 +160,7 @@ def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cas
         case Deleted(card_ids):
             render({"deleted": list(card_ids)}, pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(missing_id):
             refuse("CardNotFoundError", f"no card, issue, or document with id {missing_id}", pretty=pretty)
         case Foreign(foreign_id, owner):
@@ -174,7 +175,7 @@ def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By, pretty: 
         case Blocked(detail):
             render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(missing_id):
             _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
@@ -193,7 +194,7 @@ def unblock(ctx: typer.Context, card_id: str = _UnblockedId, by: str = _UnblockB
         case Unblocked(detail):
             render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(missing_id):
             _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
@@ -206,7 +207,7 @@ def tree(ctx: typer.Context, card_id: str | None = _TreeRoot, pretty: bool = _Pr
         case Grown(trees):
             render(_drawn(trees) if pretty else [_tree(grown) for grown in trees], pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(missing_id):
             _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
@@ -224,14 +225,14 @@ def next_cards(
         case Ready(details):
             render(_lines(details) if pretty else [_detail(detail) for detail in details], pretty=pretty)
         case Outside(start):
-            _outside(start, pretty=pretty)
+            outside(start, pretty=pretty)
         case Missing(missing_id):
             _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
             _foreign(foreign_id, owner, pretty=pretty)
 
 
-def _outside(start: str, *, pretty: bool = False) -> NoReturn:
+def outside(start: str, *, pretty: bool = False) -> NoReturn:
     refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=pretty)
 
 
@@ -269,6 +270,25 @@ def _detail(detail: CardDetail) -> dict[str, object]:
         "blocked_by": [blocker.id for blocker in detail.blockers],
         "blockers": [_blocker(blocker) for blocker in detail.blockers],
         "children": list(detail.children),
+        "comments": [],
+        "refs": [],
+        "referenced_by": [],
+    }
+
+
+def issue_detail(detail: IssueDetail) -> dict[str, object]:
+    """The issue detail as every issue command answers it, keys in `brd`'s order; `show` adds `project`."""
+    issue = detail.issue
+    return {
+        "id": issue.id,
+        "kind": "issue",
+        "title": issue.title,
+        "body": issue.body,
+        "status": issue.status,
+        "close_reason": issue.close_reason,
+        "blocks": [card.id for card in detail.blocks],
+        "created_at": issue.created_at,
+        "updated_at": issue.updated_at,
         "comments": [],
         "refs": [],
         "referenced_by": [],

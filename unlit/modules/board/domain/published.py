@@ -59,3 +59,35 @@ class CardTree:
     status: str
     blockers: tuple[Blocker, ...]
     children: tuple["CardTree", ...]
+
+
+@dataclass(frozen=True)
+class Issue:
+    """An issue: its fields, in this order, open the issue detail the commands show. `body` and `close_reason` are
+    `None` when not set; `status` is `open` or `closed`."""
+
+    id: str
+    title: str
+    body: str | None
+    status: str
+    close_reason: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class BlockedCard:
+    """A card an issue blocks: its id and its title, whichever project owns it."""
+
+    id: str
+    title: str
+
+
+@dataclass(frozen=True)
+class IssueDetail:
+    """What the issue commands answer: the issue as stored, the project that owns it, and the cards it blocks,
+    ascending by card id."""
+
+    issue: Issue
+    owner: Owner
+    blocks: tuple[BlockedCard, ...]

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, CardTree, Owner
+from unlit.modules.board.domain.published import CardDetail, CardTree, IssueDetail, Owner
 
 
 @dataclass(frozen=True)
@@ -101,6 +101,11 @@ class Looped:
     blocker_id: str
 
 
+@dataclass(frozen=True)
+class Opened:
+    detail: IssueDetail
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -110,3 +115,4 @@ BlockCardResult = Blocked | Outside | Missing | Foreign | Unknown | Unfit | Loop
 UnblockCardResult = Unblocked | Outside | Missing | Foreign
 ShowTreeResult = Grown | Outside | Missing | Foreign
 NextCardsResult = Ready | Outside | Missing | Foreign
+OpenIssueResult = Opened | Outside | Missing

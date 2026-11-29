@@ -1,6 +1,6 @@
 from dataclasses import fields
 
-from unlit.modules.board.domain.published import Blocker, Card, CardDetail, CardTree, Owner
+from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, CardTree, Issue, IssueDetail, Owner
 
 
 def test_a_card_opens_its_detail_with_its_fields_in_this_order():
@@ -22,3 +22,16 @@ def test_a_blocker_entry_names_its_fields_in_this_order():
 
 def test_a_card_tree_is_the_card_its_derived_status_its_blockers_and_its_child_trees():
     assert [field.name for field in fields(CardTree)] == ["card", "status", "blockers", "children"]
+
+
+def test_an_issue_opens_its_detail_with_its_fields_in_this_order():
+    names = [field.name for field in fields(Issue)]
+    assert names == ["id", "title", "body", "status", "close_reason", "created_at", "updated_at"]
+
+
+def test_a_blocked_card_is_an_id_and_a_title():
+    assert [field.name for field in fields(BlockedCard)] == ["id", "title"]
+
+
+def test_an_issue_detail_is_the_issue_its_owner_and_the_cards_it_blocks():
+    assert [field.name for field in fields(IssueDetail)] == ["issue", "owner", "blocks"]
