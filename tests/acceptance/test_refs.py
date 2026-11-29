@@ -238,3 +238,38 @@ def test_a_stem_resolves_in_the_project_owning_the_text_brd_test_project_scope_p
     task = _data(client(["add", "--title", "Task", "--description", "read [[notes]]"]))["id"]
     assert (_data(client(["show", far]))["refs"], _data(client(["show", task]))["refs"]) == (
         [_entry(theirs, "document", "Away notes", "link")], [_entry(mine, "document", "Home notes", "link")])
+
+
+def test_pretty_show_renders_links_by_title_brd_test_pretty_py_4(client, home):
+    spike = _card(client, "Tokenizer spike")
+    parser = _data(client(["add", "--title", "Parser", "--description", f"after [[{spike}]] and [[ghost]]"]))["id"]
+    made = _data(client(["comment", "add", parser, f"see [[{spike}|the spike]]", "--author", "me"]))["created_at"]
+    shown, raw = _shown(client(["show", parser, "--human"])), _data(client(["show", parser]))
+    assert (shown, raw["description"], raw["comments"][0]["body"]) == (
+        f"Parser  [todo]  ({parser})\n\nafter [[Tokenizer spike]] and [[ghost]] (unresolved)\n\nrefs: Tokenizer spike (card)"
+        f"\n\n── comments ──\nme · {made[:16].replace('T', ' ')}\n  see [[the spike]]\n",
+        f"after [[{spike}]] and [[ghost]]", f"see [[{spike}|the spike]]")
+
+
+def test_pretty_show_of_an_issue_and_its_document_brd_test_pretty_py_23(client, tmp_path: Path, home):
+    notes = _doc(client, tmp_path / "home", "notes.md", "# Notes\n", "notes")
+    issue = _data(client(["issue", "open", "--title", "Q", "--body", "read [[notes]]"]))["id"]
+    issue_text, doc_text = _shown(client(["show", issue, "--human"])), _shown(client(["show", notes, "--human"]))
+    assert ("read [[notes]]" in issue_text, "referenced by: Q (issue)" in doc_text) == (True, True)
+
+
+def test_pretty_show_renders_a_stem_by_the_owning_projects_document_brd_test_project_scope_py_850(client, tmp_path: Path,
+                                                                                                  monkeypatch, home):
+    _doc(client, tmp_path / "home", "notes.md", "# Home\n", "Home notes")
+    _project(client, tmp_path / "away", monkeypatch)
+    _doc(client, tmp_path / "away", "notes.md", "# Away\n", "Away notes")
+    far = _data(client(["add", "--title", "Far", "--description", "see [[notes]]"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    assert _shown(client(["show", far, "--human"])) == f"Far  [todo]  ({far})\n\nsee [[Away notes]]\n\nrefs: Away notes (document)\n"
+
+
+def test_pretty_comment_list_renders_links(client, home):
+    b = _card(client, "B")
+    a = _card(client, "A")
+    _data(client(["comment", "add", a, f"see [[{b}]] and [[nowhere]]", "--author", "me"]))
+    assert _shown(client(["comment", "list", a, "--human"])).splitlines()[1:] == ["  see [[B]] and [[nowhere]] (unresolved)"]

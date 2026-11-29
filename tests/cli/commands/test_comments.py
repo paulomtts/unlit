@@ -256,3 +256,15 @@ def test_the_comment_group_lists_add_list_and_delete_in_order(client):
 def test_delete_help_explains_its_argument(client):
     shown = _plain(client()(["comment", "delete", "--help"]).output)
     assert ("Delete a comment." in shown, "Comment id." in shown, "COMMENT_ID" in shown, "--pretty" in shown) == (True, True, True, True)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_pretty_list_prints_the_rendered_bodies_paired_by_position(client, flag):
+    thread = Thread((NOTE, SECOND), ("line [[one]]\nline two", "hi [[there]] (unresolved)"))
+    shown = client(board=_board(list_comments=lambda cmd: thread))(["comment", "list", "X", flag]).output
+    assert shown == "claude · 2026-11-28 20:10\n  line [[one]]\n  line two\nme · 2026-11-29 08:00\n  hi [[there]] (unresolved)\n"
+
+
+def test_a_listed_thread_keeps_the_stored_bodies_in_json(client):
+    thread = Thread((NOTE,), ("rendered",))
+    assert json.loads(client(board=_board(list_comments=lambda cmd: thread))(["comment", "list", "X"]).output)["data"] == [OBJECT]

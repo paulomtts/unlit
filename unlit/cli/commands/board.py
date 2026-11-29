@@ -38,6 +38,7 @@ from unlit.modules.board.contract import (
     Parental,
     Ready,
     Reference,
+    Rendered,
     ShowCard,
     Shown,
     ShowTree,
@@ -314,7 +315,7 @@ def _document_text(detail: DocumentDetail) -> str:
     if detail.tags:
         parts.append("tags: " + " ".join(f"#{tag}" for tag in detail.tags))
     if detail.content:
-        parts += ["", detail.content]
+        parts += ["", _own_text(detail.rendered, detail.content)]
     parts += _reference_lines(detail.refs, detail.referenced_by)
     return "\n".join(parts)
 
@@ -391,13 +392,14 @@ def comment_dict(comment: Comment) -> dict[str, object]:
             "created_at": comment.created_at}
 
 
-def comment_lines(comments: Sequence[Comment]) -> list[str]:
+def comment_lines(comments: Sequence[Comment], bodies: Sequence[str] = ()) -> list[str]:
     """`brd`'s text of `comments`, in their order: for each, `author · YYYY-MM-DD HH:MM`, then each line of its body
-    after two spaces."""
+    after two spaces, the body being the one of `bodies` at the comment's position, its links rendered, or the stored
+    one when `bodies` is empty."""
     lines: list[str] = []
-    for comment in comments:
+    for comment, body in zip(comments, bodies or [comment.body for comment in comments], strict=True):
         lines.append(f"{comment.author} · {comment.created_at[:16].replace('T', ' ')}")
-        lines += [f"  {line}" for line in comment.body.splitlines()]
+        lines += [f"  {line}" for line in body.splitlines()]
     return lines
 
 
@@ -435,10 +437,10 @@ def _described(detail: CardDetail) -> str:
     if detail.blockers:
         parts.append("blocked by: " + ", ".join(_entry(blocker, detail.owner) for blocker in detail.blockers))
     if detail.card.description:
-        parts += ["", detail.card.description]
+        parts += ["", _own_text(detail.rendered, detail.card.description)]
     parts += _reference_lines(detail.refs, detail.referenced_by)
     if detail.comments:
-        parts += ["", "── comments ──", *comment_lines(detail.comments)]
+        parts += ["", "── comments ──", *comment_lines(detail.comments, _bodies(detail.rendered))]
     return "\n".join(parts)
 
 
@@ -449,11 +451,19 @@ def _issue_text(detail: IssueDetail) -> str:
     if detail.blocks:
         parts.append("blocks: " + ", ".join(f"[[{card.title}]]" for card in detail.blocks))
     if issue.body:
-        parts += ["", issue.body]
+        parts += ["", _own_text(detail.rendered, issue.body)]
     parts += _reference_lines(detail.refs, detail.referenced_by)
     if detail.comments:
-        parts += ["", "── comments ──", *comment_lines(detail.comments)]
+        parts += ["", "── comments ──", *comment_lines(detail.comments, _bodies(detail.rendered))]
     return "\n".join(parts)
+
+
+def _own_text(rendered: Rendered | None, stored: str) -> str:
+    return stored if rendered is None else rendered.body
+
+
+def _bodies(rendered: Rendered | None) -> tuple[str, ...]:
+    return () if rendered is None else rendered.comments
 
 
 def _entry(blocker: Blocker, owner: Owner) -> str:

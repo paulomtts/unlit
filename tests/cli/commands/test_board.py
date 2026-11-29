@@ -43,6 +43,7 @@ from unlit.modules.board.contract import (
     Parental,
     Ready,
     Reference,
+    Rendered,
     ShowCard,
     Shown,
     ShowTree,
@@ -848,8 +849,12 @@ def test_a_viewed_issue_is_its_detail_then_its_owner(client):
     pytest.param(_viewed(status="closed"), f"Q  [closed]  ({ISSUE.id})", id="closed without a reason"),
     pytest.param(_viewed(BlockedCard("a1", "Work"), BlockedCard("e1", "Other")), f"{ISSUE_HEAD}\nblocks: [[Work]], [[Other]]",
                  id="the cards it blocks in order, a foreign one unprefixed"),
+    pytest.param(Viewed(IssueDetail(replace(ISSUE, body="line one\n[[ghost]]"), AWAY, (),
+                                    rendered=Rendered("line one\n[[ghost]] (unresolved)", ()))),
+                 f"{ISSUE_HEAD}\n\nline one\n[[ghost]] (unresolved)",
+                 id="the body after an empty line, its links rendered (brd pretty.py:96)"),
     pytest.param(_viewed(body="line one\n[[ghost]]"), f"{ISSUE_HEAD}\n\nline one\n[[ghost]]",
-                 id="the body after an empty line, raw, links not rendered"),
+                 id="with no rendered text the stored body is printed"),
     pytest.param(_viewed(body=""), ISSUE_HEAD, id="an empty body, the header alone"),
     pytest.param(_viewed(BlockedCard("a1", "Work"), body="Why."), f"{ISSUE_HEAD}\nblocks: [[Work]]\n\nWhy.", id="blocks, then the body"),
     pytest.param(_viewed(title="café → ✓", body='say "hi"'), f"café → ✓  [open]  ({ISSUE.id})\n\nsay \"hi\"",
@@ -879,8 +884,15 @@ def _discussed(*comments: Comment, body: str | None = None, blocks: tuple[Blocke
     pytest.param(_talked(SECOND, status="blocked", blockers=(_b("b2", "card", HOME, "Blocker"),)),
                  f"{HELD_HEAD}\nblocked by: [[Blocker]] (card)\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
                  id="a card's blocker line, then its comments"),
+    pytest.param(Shown(CardDetail(C, (), HOME, "todo", (), (replace(SECOND, body="see [[ghost]]"),),
+                                  rendered=Rendered("", ("see [[ghost]] (unresolved)",)))),
+                 f"{HEAD}\n\n── comments ──\nme · 2026-11-29 08:00\n  see [[ghost]] (unresolved)",
+                 id="a comment body rendered (brd pretty.py:99)"),
+    pytest.param(Shown(CardDetail(C, (), HOME, "todo", (), (NOTE,), rendered=Rendered("", ("rendered one\nrendered two",)))),
+                 f"{HEAD}\n\n── comments ──\nclaude · 2026-11-28 20:10\n  rendered one\n  rendered two",
+                 id="a rendered comment body split into lines"),
     pytest.param(_talked(replace(SECOND, body="see [[ghost]]")), f"{HEAD}\n\n── comments ──\nme · 2026-11-29 08:00\n  see [[ghost]]",
-                 id="a comment body printed raw, links not rendered"),
+                 id="with no rendered texts the stored comment body is printed"),
     pytest.param(_discussed(NOTE, SECOND, body="Why."), f"{ISSUE_HEAD}\n\nWhy.\n\n── comments ──\n{COMMENT_LINES}",
                  id="an issue's body, then its comments (brd test_pretty.py:10)"),
     pytest.param(_discussed(SECOND), f"{ISSUE_HEAD}\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
@@ -913,6 +925,7 @@ DOC_HEAD = f"notes  [ok]  ({DOC.id})\npath: docs/notes.md"
 ESCAPED = "../outside.md is outside the project root /r/home"
 ABROAD = f"no document with id d9 in this project; it belongs to project away ({AWAY.id})"
 TAGGED_PAPER = replace(PAPER, tags=("design", "wip"))
+PAPER_SHOWN = replace(PAPER, rendered=Rendered("# Notes\n\nSee [[x]] (unresolved).\n", ()))
 
 
 def test_a_shown_document_is_its_summary_its_content_and_its_owner(client):
@@ -929,8 +942,10 @@ def test_a_shown_lost_document_has_null_content(client):
 
 @pytest.mark.parametrize("flag", FLAGS)
 @pytest.mark.parametrize("result, shown", [
-    pytest.param(Displayed(PAPER), f"{DOC_HEAD}\n\n# Notes\n\nSee [[x]].\n",
-                 id="header, path, an empty line, then the content raw, links not rendered (brd test_pretty.py:23)"),
+    pytest.param(Displayed(PAPER_SHOWN), f"{DOC_HEAD}\n\n# Notes\n\nSee [[x]] (unresolved).\n",
+                 id="header, path, an empty line, then the content, its links rendered (brd test_pretty.py:23)"),
+    pytest.param(Displayed(PAPER), f"{DOC_HEAD}\n\n# Notes\n\nSee [[x]].\n", id="with no rendered text the stored content is printed"),
+    pytest.param(Displayed(replace(PAPER_SHOWN, content="")), DOC_HEAD, id="an empty stored content prints none, rendered or not"),
     pytest.param(Displayed(replace(PAPER, content="no newline")), f"{DOC_HEAD}\n\nno newline", id="content without a final newline"),
     pytest.param(Displayed(replace(PAPER, state="lost", content=None)), f"notes  [lost]  ({DOC.id})\npath: docs/notes.md",
                  id="no content, two lines"),
@@ -1024,11 +1039,36 @@ def test_a_pretty_detail_shows_its_references_inside_its_python_text(client, fla
     pytest.param(Viewed(IssueDetail(replace(ISSUE, body="Why."), AWAY, (BlockedCard("a1", "Work"),), (), (SPIKE,), (LOST,))),
                  f"{ISSUE_HEAD}\nblocks: [[Work]]\n\nWhy.\n\nrefs: Tokenizer spike (card)\nreferenced by: not-found g1",
                  id="an issue's blocks, its body, then its references"),
-    pytest.param(Displayed(replace(TAGGED_PAPER, referenced_by=(ASKED,))),
-                 f"{DOC_HEAD}\ntags: #design #wip\n\n# Notes\n\nSee [[x]].\n\n\nreferenced by: Q (issue)",
-                 id="a document's tags, its content, then its references (brd test_pretty.py:35)"),
+    pytest.param(Displayed(replace(TAGGED_PAPER, referenced_by=(ASKED,), rendered=PAPER_SHOWN.rendered)),
+                 f"{DOC_HEAD}\ntags: #design #wip\n\n# Notes\n\nSee [[x]] (unresolved).\n\n\nreferenced by: Q (issue)",
+                 id="a document's tags, its rendered content, then its references (brd test_pretty.py:35)"),
     pytest.param(Displayed(replace(PAPER, state="lost", content=None, refs=(SPIKE,))),
                  f"notes  [lost]  ({DOC.id})\npath: docs/notes.md\n\nrefs: Tokenizer spike (card)", id="a document with no content"),
 ])
 def test_pretty_show_adds_the_reference_lines_before_the_comments(client, flag, result, shown):
     assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Shown(CardDetail(replace(C, description="after [[b1]]"), (), HOME, "todo", (),
+                                  rendered=Rendered("after [[Tokenizer spike]]", ()))),
+                 f"{HEAD}\n\nafter [[Tokenizer spike]]", id="a card's description rendered (brd test_pretty.py:4)"),
+    pytest.param(Shown(CardDetail(replace(C, description=""), (), HOME, "todo", (), rendered=Rendered("x", ()))), HEAD,
+                 id="an empty stored description prints none, rendered or not (brd pretty.py:96)"),
+])
+def test_pretty_show_prints_the_rendered_texts(client, flag, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
+
+
+@pytest.mark.parametrize("result, pick, stored", [
+    pytest.param(Shown(CardDetail(replace(C, description="see [[b1]]"), (), HOME, "todo", (), (replace(SECOND, body="[[b1]]"),),
+                                  rendered=Rendered("see [[B]]", ("[[B]]",)))),
+                 lambda data: (data["description"], data["comments"][0]["body"]), ("see [[b1]]", "[[b1]]"), id="a card"),
+    pytest.param(Viewed(IssueDetail(replace(ISSUE, body="see [[b1]]"), AWAY, (), rendered=Rendered("see [[B]]", ()))),
+                 lambda data: data["body"], "see [[b1]]", id="an issue"),
+    pytest.param(Displayed(PAPER_SHOWN), lambda data: data["content"], "# Notes\n\nSee [[x]].\n", id="a document"),
+])
+def test_json_keeps_the_stored_texts(client, result, pick, stored):
+    document = json.loads(client(board=_board(show=lambda cmd: result))(["show", "X"]).output)
+    assert pick(document["data"]) == stored

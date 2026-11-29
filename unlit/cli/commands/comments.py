@@ -63,8 +63,9 @@ def add(
 def list_comments(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool = _Pretty) -> None:
     """List comments, oldest first."""
     match board_controller(ctx).list_comments(ListComments(Path.cwd().resolve(), entity_id)):
-        case Thread(comments):
-            render("\n".join(comment_lines(comments)) if pretty else [comment_dict(comment) for comment in comments], pretty=pretty)
+        case Thread(comments, bodies):
+            render("\n".join(comment_lines(comments, bodies)) if pretty else [comment_dict(comment) for comment in comments],
+                   pretty=pretty)
         case Outside(start):
             outside(start, pretty=pretty)
         case Nowhere(missing_id):
