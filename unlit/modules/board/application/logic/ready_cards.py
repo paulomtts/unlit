@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 
-from unlit.modules.board.application.logic.derived_status import resolve_status
+from unlit.modules.board.application.logic.derived_status import child_index, resolve_status
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card
 
@@ -15,4 +15,5 @@ def ready_cards(parent_id: str | None, cards: Sequence[Card], graph: Mapping[str
         candidates = [card for card in cards if card.id not in parents]
     else:
         candidates = [card for card in cards if card.parent_id == parent_id]
-    return tuple(card for card in candidates if resolve_status(card.id, graph) == "todo")
+    index = child_index(graph)
+    return tuple(card for card in candidates if resolve_status(card.id, graph, index) == "todo")

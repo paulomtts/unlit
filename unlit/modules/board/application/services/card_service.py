@@ -8,7 +8,7 @@ from unlit.modules.board.application.logic.block_cycle import closes_a_block_cyc
 from unlit.modules.board.application.logic.blocker_entries import blocker_entries
 from unlit.modules.board.application.logic.card_trees import card_trees
 from unlit.modules.board.application.logic.deletion_order import deletion_order
-from unlit.modules.board.application.logic.derived_status import resolve_status
+from unlit.modules.board.application.logic.derived_status import child_index, resolve_status
 from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
 from unlit.modules.board.application.logic.ready_cards import ready_cards
 from unlit.modules.board.application.logic.required_project import required_project
@@ -69,7 +69,7 @@ class CardService:
         self._repo.add(project.id, card, blocked_by)
         if description:
             self._links.reindex(card.id)
-        return self._detail(card, project, self._repo.graph())
+        return self._detail(card, project, self._repo.graph(), None)
 
     def show(self, cwd: Path, card_id: str) -> CardDetail | IssueDetail | DocumentDetail:
         self._project(cwd)
@@ -82,14 +82,15 @@ class CardService:
         card = self._repo.get(card_id)
         if card is None:
             return self._issues.show(cwd, card_id)
-        detail = self._detail(card, owner, self._repo.graph())
+        detail = self._detail(card, owner, self._repo.graph(), None)
         return replace(detail, rendered=self._links.rendered(card_id, card.description, detail.comments))
 
     def list_cards(self, cwd: Path, status: str | None, parent_id: str | None) -> tuple[CardDetail, ...]:
         project = self._project(cwd)
         cards = self._repo.in_project(project.id, status, parent_id)
         graph = self._repo.graph()
-        return tuple(self._detail(card, project, graph) for card in cards)
+        index = child_index(graph)
+        return tuple(self._detail(card, project, graph, index) for card in cards)
 
     def update(self, cwd: Path, card_id: str, title: str | None, description: str | None, status: str | None,
                parent_id: str | None, clear_parent: bool) -> CardDetail:
@@ -158,7 +159,8 @@ class CardService:
         graph = self._repo.graph()
         ready = ready_cards(parent_id, self._repo.in_project(project.id, None, None), graph)
         ready = ready if limit is None else ready[:limit]
-        return tuple(self._detail(card, project, graph) for card in ready)
+        index = child_index(graph)
+        return tuple(self._detail(card, project, graph, index) for card in ready)
 
     def _project(self, cwd: Path) -> Owner:
         return required_project(str(cwd), self._current.at(cwd))
@@ -174,12 +176,16 @@ class CardService:
         card = self._repo.get(card_id)
         if card is None:
             raise CardNotFound(card_id)
-        return self._detail(card, owner, self._repo.graph())
+        return self._detail(card, owner, self._repo.graph(), None)
 
-    def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node]) -> CardDetail:
-        return CardDetail(card=card, children=self._repo.children(card.id), owner=owner, status=resolve_status(card.id, graph),
-                          blockers=blocker_entries(card.id, graph), comments=self._comments.on(card.id),
-                          refs=self._refs.outgoing(card.id), referenced_by=self._refs.incoming(card.id))
+    def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node],
+                index: Mapping[str, list[str]] | None) -> CardDetail:
+        index = child_index(graph) if index is None else index
+        return CardDetail(card=card, children=self._repo.children(card.id), owner=owner,
+                          status=resolve_status(card.id, graph, index),
+                          blockers=blocker_entries(card.id, graph, index),
+                          comments=self._comments.on(card.id), refs=self._refs.outgoing(card.id),
+                          referenced_by=self._refs.incoming(card.id))
 
 
 def _check_blocker(blocker_id: str, graph: Mapping[str, Node]) -> None:

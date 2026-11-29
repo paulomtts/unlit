@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 
 from unlit.modules.board.application.logic.blocker_entries import blocker_entries
-from unlit.modules.board.application.logic.derived_status import resolve_status
+from unlit.modules.board.application.logic.derived_status import child_index, resolve_status
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, CardTree
 
@@ -16,17 +16,18 @@ def card_trees(root_id: str | None, cards: Sequence[Card], graph: Mapping[str, N
     for card in cards:
         children.setdefault(card.parent_id, []).append(card)
     tops = children.get(None, []) if root_id is None else [card for card in cards if card.id == root_id]
-    return _grow(tops, children, graph, set())
+    return _grow(tops, children, graph, child_index(graph), set())
 
 
 def _grow(cards: Sequence[Card], children: Mapping[str | None, list[Card]], graph: Mapping[str, Node],
-          placed: set[str]) -> tuple[CardTree, ...]:
+          index: Mapping[str, list[str]], placed: set[str]) -> tuple[CardTree, ...]:
     trees: list[CardTree] = []
     for card in cards:
         if card.id in placed:
             continue
         placed.add(card.id)
-        grown = _grow(children.get(card.id, []), children, graph, placed)
-        trees.append(CardTree(card=card, status=resolve_status(card.id, graph), blockers=blocker_entries(card.id, graph),
+        grown = _grow(children.get(card.id, []), children, graph, index, placed)
+        trees.append(CardTree(card=card, status=resolve_status(card.id, graph, index),
+                              blockers=blocker_entries(card.id, graph, index),
                               children=grown))
     return tuple(trees)

@@ -1,7 +1,7 @@
 import pytest
 
 from tests.modules.board.builders import AWAY, a_document, a_node, an_issue
-from unlit.modules.board.application.logic.derived_status import is_released, resolve_status
+from unlit.modules.board.application.logic.derived_status import child_index, is_released, resolve_status
 
 RELEASING = ("done", "merged", "canceled", "archived")
 DEPTH = 100
@@ -92,7 +92,7 @@ PARENT_CYCLE = {"p": a_node(parent_id="q"), "q": a_node(parent_id="p"), "d": a_n
     pytest.param(CHAIN, "n0", "blocked", id="a chain of a hundred blockers resolves to its end"),
 ])
 def test_resolve_status(graph, card_id, then):
-    assert resolve_status(card_id, graph) == then
+    assert resolve_status(card_id, graph, child_index(graph)) == then
 
 
 @pytest.mark.parametrize("graph, card_id, then", [
@@ -111,4 +111,15 @@ def test_resolve_status(graph, card_id, then):
     pytest.param(PARENT_CYCLE, "p", False, id="a card of a stored parent cycle is not"),
 ])
 def test_is_released(graph, card_id, then):
-    assert is_released(card_id, graph) is then
+    assert is_released(card_id, graph, child_index(graph)) is then
+
+
+@pytest.mark.parametrize("graph, then", [
+    pytest.param({}, {}, id="an empty graph has no children"),
+    pytest.param({"p": a_node(), "a": a_node(parent_id="p"), "b": a_node(parent_id="p"), "c": a_node(parent_id="a")},
+                 {"p": ["a", "b"], "a": ["c"]}, id="each parent lists its children in the order of the graph"),
+    pytest.param({"i": an_issue("open", "I"), "k": a_node(parent_id="i"), "d": a_document("Doc")}, {"i": ["k"]},
+                 id="only cards are children"),
+])
+def test_child_index(graph, then):
+    assert child_index(graph) == then

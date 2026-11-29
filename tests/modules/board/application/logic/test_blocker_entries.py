@@ -2,6 +2,7 @@ import pytest
 
 from tests.modules.board.builders import AWAY, HOME, a_document, a_node, an_issue
 from unlit.modules.board.application.logic.blocker_entries import blocker_entries
+from unlit.modules.board.application.logic.derived_status import child_index
 from unlit.modules.board.domain.published import Blocker
 
 MILESTONE = {"c": a_node(blocked_by=("m",)), "m": a_node(), "s": a_node(parent_id="m"), "s1": a_node("done", "s"),
@@ -41,4 +42,4 @@ ISSUES = {"c": a_node(blocked_by=("i1", "i2")), "i1": an_issue("open", "Open one
                  id="the order is the node's blocked_by"),
 ])
 def test_blocker_entries(graph, card_id, then):
-    assert blocker_entries(card_id, graph) == then
+    assert blocker_entries(card_id, graph, child_index(graph)) == then
