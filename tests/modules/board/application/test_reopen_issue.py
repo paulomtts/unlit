@@ -15,6 +15,7 @@ from unlit.modules.board.contract import (
     NextCards,
     Outside,
     Ready,
+    Reference,
     Reopened,
     ReopenIssue,
     ShowCard,
@@ -44,6 +45,10 @@ def _home(issue=SHUT) -> dict:
     pytest.param({"cards": ((HOME.id, C1),)}, ReopenIssue(HERE, C1_ID), Absent(C1_ID), id="a card id is no issue"),
     pytest.param({"issues": ((AWAY.id, IA_SHUT),)}, ReopenIssue(HERE, IA_ID), Elsewhere(IA_ID, AWAY),
                  id="another project's issue (brd test_project_scope.py:567 issue_reopen, test_cli.py:1217)"),
+    pytest.param({**_home(), "cards": ((HOME.id, C1),), "refs": ((I1_ID, C1_ID, "explicit"),)}, ReopenIssue(HERE, I1_ID),
+                 Reopened(an_issue_detail(replace(SHUT, status="open", close_reason=None, updated_at=LATER),
+                                          refs=(Reference(C1_ID, "card", "Work", "explicit"),))),
+                 id="the detail answers its references"),
 ])
 def test_reopen_issue(given, when, then):
     assert controller(**given).reopen_issue(when) == then

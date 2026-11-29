@@ -5,7 +5,7 @@ import pytest
 
 from tests.modules.board.application.helpers import controller
 from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, HOME, K1_ID, K2_ID, LATER, P1_ID, UNKNOWN, a_card, a_detail
-from unlit.modules.board.contract import Blocker, Card, CardDetail, ListCards, Listed, Outside
+from unlit.modules.board.contract import Blocker, Card, CardDetail, ListCards, Listed, Outside, Reference
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="Earlier")
@@ -61,6 +61,10 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
     pytest.param({}, ListCards(HERE, None, None), Listed(()), id="an empty board"),
     pytest.param({"cards": _home(C1), "current": None}, ListCards(Path("/elsewhere"), None, None), Outside("/elsewhere"),
                  id="outside every project (brd test_cli.py:395)"),
+    pytest.param({"cards": _home(C1, C2), "refs": ((C1_ID, C2_ID, "explicit"),)}, ListCards(HERE, None, None),
+                 Listed((a_detail(C1, refs=(Reference(C2_ID, "card", "Later", "explicit"),)),
+                         a_detail(C2, referenced_by=(Reference(C1_ID, "card", "Earlier", "explicit"),)))),
+                 id="each detail answers its references both ways"),
 ])
 def test_list_cards(given, when, then):
     assert controller(**given).list_cards(when) == then

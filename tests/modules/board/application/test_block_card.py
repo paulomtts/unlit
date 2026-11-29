@@ -32,6 +32,7 @@ from unlit.modules.board.contract import (
     Looped,
     Missing,
     Outside,
+    Reference,
     ShowCard,
     Shown,
     Unfit,
@@ -94,6 +95,9 @@ def _block(card_id: str, blocker_id: str, cwd: Path = HERE) -> BlockCard:
     pytest.param({"cards": _home(C1)}, _block(C1_ID, C1_ID), Looped(C1_ID, C1_ID), id="itself (brd test_project_scope.py:335)"),
     pytest.param({"cards": (*_home(C1, C2), (AWAY.id, F1)), "edges": ((C1_ID, F1_ID), (F1_ID, C2_ID))}, _block(C2_ID, C1_ID),
                  Looped(C2_ID, C1_ID), id="a cycle through another project (brd test_project_scope.py:387)"),
+    pytest.param({"cards": _home(C1, C2), "refs": ((C2_ID, C1_ID, "link"),)}, _block(C1_ID, C2_ID),
+                 Blocked(a_detail(C1, status="blocked", blockers=(BY_C2,), referenced_by=(Reference(C2_ID, "card", "Theirs", "link"),))),
+                 id="the detail answers its references, a reference never blocks"),
 ])
 def test_block_card(given, when, then):
     assert controller(**given).block(when) == then

@@ -23,7 +23,7 @@ from tests.modules.board.builders import (
     a_card,
     a_detail,
 )
-from unlit.modules.board.contract import AddCard, Added, Blocker, Foreign, Missing, Outside, ShowCard, Shown, Unfit, Unknown
+from unlit.modules.board.contract import AddCard, Added, Blocker, Foreign, Missing, Outside, Reference, ShowCard, Shown, Unfit, Unknown
 
 HERE = Path("/r/home")
 ELSEWHERE = Path("/elsewhere")
@@ -74,6 +74,9 @@ BY_K2 = Blocker(K2_ID, "card", HOME, "Other", "todo", False)
                  id="outside every project (brd test_cli.py:395)"),
     pytest.param({"current": None}, AddCard(ELSEWHERE, "X", None, "nope", (GHOST,)), Outside("/elsewhere"),
                  id="outside wins over a bad parent and a bad blocker"),
+    pytest.param({"cards": ((HOME.id, C2),), "refs": ((C2_ID, str(AN_ID), "explicit"),)}, AddCard(HERE, "My card", None, None, ()),
+                 Added(a_detail(NEW, referenced_by=(Reference(C2_ID, "card", "Second", "explicit"),))),
+                 id="the detail answers its references"),
 ])
 def test_add_card(given, when, then):
     assert controller(**given).add(when) == then

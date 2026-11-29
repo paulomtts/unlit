@@ -10,6 +10,7 @@ from tests.modules.board.builders import (
     AWAY,
     AWAY_ROOT,
     C1_ID,
+    C2_ID,
     D1_ID,
     DA_ID,
     F1_ID,
@@ -43,6 +44,7 @@ from unlit.modules.board.contract import (
     Escaped,
     Missing,
     Outside,
+    Reference,
     ShowCard,
     Shown,
     Viewed,
@@ -53,6 +55,9 @@ C1 = a_card(id=C1_ID, title="Card")
 K1 = a_card(id=K1_ID, title="Older child", parent_id=C1_ID, created_at="2026-02-01T00:00:00+00:00")
 K2 = a_card(id=K2_ID, title="Newer child", parent_id=C1_ID, created_at="2026-03-01T00:00:00+00:00")
 F1 = a_card(id=F1_ID, title="Far")
+C2 = a_card(id=C2_ID, title="Second")
+BY_C1 = Reference(C1_ID, "card", "Card", "explicit")
+TRIPLE = ((C1_ID, C2_ID, "explicit"), (C1_ID, GHOST, "explicit"), (C1_ID, GHOST, "link"))
 FAMILY = ((HOME.id, C1), (HOME.id, K2), (HOME.id, K1))
 ISSUES = ((AWAY.id, I1_ID, "issue", "Open one", "open"), (HOME.id, I2_ID, "issue", "Closed one", "closed"))
 I1_HOME = an_issue_value(id=I1_ID, title="Mine", body="b")
@@ -142,6 +147,26 @@ REVISED = a_doc(content_hash=CHANGED_HASH, updated_at=STAMP)
     pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),), "sources": {AWAY_ROOT / "docs" / "notes.md": NOTES}, "backups": {DA_ID: NOTES},
                   "tags": ((DA_ID, "t"),)}, ShowCard(HERE, DA_ID), Displayed(a_doc_detail(a_doc(DA_ID), owner=AWAY, tags=("t",))),
                  id="another project's document shows its tags, show is global (brd test_project_scope.py:916)"),
+    pytest.param({"cards": ((HOME.id, C1), (HOME.id, C2)), "refs": TRIPLE}, ShowCard(HERE, C1_ID),
+                 Shown(a_detail(C1, refs=(Reference(GHOST, None, None, "explicit"), Reference(C2_ID, "card", "Second", "explicit"),
+                                          Reference(GHOST, None, None, "link")))),
+                 id="a card's refs, explicit before link, then by id, an id held twice listed twice (brd test_refs.py:148)"),
+    pytest.param({"cards": ((HOME.id, C1), (HOME.id, C2)), "refs": TRIPLE}, ShowCard(HERE, C2_ID),
+                 Shown(a_detail(C2, referenced_by=(BY_C1,))),
+                 id="a card's referenced_by (brd test_cli_social.py:55)"),
+    pytest.param({"cards": ((HOME.id, C1),), "issues": ((HOME.id, I1_HOME),), "refs": ((I1_ID, C1_ID, "explicit"), (C1_ID, I1_ID, "link"))},
+                 ShowCard(HERE, I1_ID),
+                 Viewed(an_issue_detail(I1_HOME, refs=(BY_C1,), referenced_by=(Reference(C1_ID, "card", "Card", "link"),))),
+                 id="an issue's references both ways"),
+    pytest.param({"cards": ((HOME.id, C1),), "documents": D1_HOME, "sources": {NOTES_PATH: NOTES}, "backups": {D1_ID: NOTES},
+                  "refs": ((D1_ID, C1_ID, "explicit"), (C1_ID, D1_ID, "explicit"))}, ShowCard(HERE, D1_ID),
+                 Displayed(a_doc_detail(a_doc(), refs=(BY_C1,), referenced_by=(BY_C1,))), id="a document's references both ways"),
+    pytest.param({"cards": ((HOME.id, C1),), "documents": ((AWAY.id, a_doc(DA_ID)),), "sources": {AWAY_ROOT / "docs" / "notes.md": NOTES},
+                  "backups": {DA_ID: NOTES}, "refs": ((C1_ID, DA_ID, "explicit"),)}, ShowCard(HERE, DA_ID),
+                 Displayed(a_doc_detail(a_doc(DA_ID), owner=AWAY, referenced_by=(BY_C1,))),
+                 id="another project's document lists this project's source, show is global (brd test_cli.py:1248)"),
+    pytest.param({"cards": ((AWAY.id, F1), (HOME.id, C1)), "refs": ((F1_ID, C1_ID, "explicit"),)}, ShowCard(HERE, F1_ID),
+                 Shown(a_detail(F1, (), AWAY, refs=(BY_C1,))), id="another project's card shows its own refs"),
 ])
 def test_show_card(given, when, then):
     assert controller(**given).show(when) == then

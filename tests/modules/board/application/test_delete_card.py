@@ -41,6 +41,7 @@ from unlit.modules.board.contract import (
     Missing,
     Outside,
     Parental,
+    Reference,
     ShowCard,
     Shown,
     Viewed,
@@ -180,3 +181,30 @@ def test_a_deleted_document_no_longer_shows_among_a_cards_blockers():
     board = controller(cards=_home(C1), documents=((HOME.id, a_doc()),), edges=((C1_ID, D1_ID),))
     board.delete(_delete(D1_ID))
     assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1))
+
+
+TWO_WAYS = ((C1_ID, P1_ID, "explicit"), (P1_ID, C1_ID, "link"))
+
+
+def test_a_deleted_card_leaves_no_reference_to_it_and_none_of_its_own():
+    wiring = wired(cards=_home(C1, P1), refs=TWO_WAYS)
+    wiring.board.delete(_delete(P1_ID))
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_detail(C1)), set())
+
+
+def test_a_deleted_issue_leaves_no_reference_to_it_and_none_of_its_own():
+    wiring = wired(cards=_home(C1), issues=((HOME.id, I1),), refs=((C1_ID, I1_ID, "explicit"), (I1_ID, C1_ID, "explicit")))
+    wiring.board.delete(_delete(I1_ID))
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_detail(C1)), set())
+
+
+def test_a_deleted_document_leaves_no_reference_to_it_and_none_of_its_own():
+    wiring = wired(cards=_home(C1), documents=((HOME.id, a_doc()),), refs=((C1_ID, D1_ID, "explicit"), (D1_ID, C1_ID, "link")))
+    wiring.board.delete(_delete(D1_ID))
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_detail(C1)), set())
+
+
+def test_a_deleted_target_vanishes_from_a_refs_list_while_another_is_kept():
+    wiring = wired(cards=_home(C1, P1, F1), refs=((C1_ID, P1_ID, "explicit"), (C1_ID, F1_ID, "explicit")))
+    wiring.board.delete(_delete(P1_ID))
+    assert wiring.board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1, refs=(Reference(F1_ID, "card", "Far", "explicit"),)))

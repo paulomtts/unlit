@@ -14,6 +14,7 @@ from unlit.modules.board.application.logic.required_project import required_proj
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.comment_repo import CommentRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
+from unlit.modules.board.application.ports.ref_repo import RefRepo
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.domain.errors import (
@@ -34,7 +35,7 @@ _BLOCKER_KINDS = ("card", "issue")
 
 class CardService:
     def __init__(self, repo: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource, issues: IssueService,
-                 comments: CommentRepo, documents: DocumentService) -> None:
+                 comments: CommentRepo, documents: DocumentService, refs: RefRepo) -> None:
         self._repo = repo
         self._current = current
         self._clock = clock
@@ -42,6 +43,7 @@ class CardService:
         self._issues = issues
         self._comments = comments
         self._documents = documents
+        self._refs = refs
 
     def add(self, cwd: Path, title: str, description: str | None, parent_id: str | None,
             blocked_by: Sequence[str]) -> CardDetail:
@@ -168,7 +170,8 @@ class CardService:
 
     def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node]) -> CardDetail:
         return CardDetail(card=card, children=self._repo.children(card.id), owner=owner, status=resolve_status(card.id, graph),
-                          blockers=blocker_entries(card.id, graph), comments=self._comments.on(card.id))
+                          blockers=blocker_entries(card.id, graph), comments=self._comments.on(card.id),
+                          refs=self._refs.outgoing(card.id), referenced_by=self._refs.incoming(card.id))
 
 
 def _check_blocker(blocker_id: str, graph: Mapping[str, Node]) -> None:

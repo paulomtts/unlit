@@ -15,6 +15,7 @@ from unlit.modules.board.domain.published import (
     Issue,
     IssueDetail,
     Owner,
+    Reference,
 )
 
 NOW = datetime(2026, 11, 28, 20, 10, 15, 123456, tzinfo=UTC)
@@ -66,9 +67,10 @@ def a_card(
 
 
 def a_detail(card: Card, children: tuple[str, ...] = (), owner: Owner = HOME, status: str | None = None,
-             blockers: tuple[Blocker, ...] = (), comments: tuple[Comment, ...] = ()) -> CardDetail:
+             blockers: tuple[Blocker, ...] = (), comments: tuple[Comment, ...] = (), refs: tuple[Reference, ...] = (),
+             referenced_by: tuple[Reference, ...] = ()) -> CardDetail:
     return CardDetail(card=card, children=children, owner=owner, status=card.status if status is None else status,
-                      blockers=blockers, comments=comments)
+                      blockers=blockers, comments=comments, refs=refs, referenced_by=referenced_by)
 
 
 def a_node(status: str = "todo", parent_id: str | None = None, blocked_by: tuple[str, ...] = (), owner: Owner = HOME,
@@ -97,9 +99,9 @@ def an_issue_value(
                  updated_at=created_at if updated_at is None else updated_at)
 
 
-def an_issue_detail(issue: Issue, owner: Owner = HOME, blocks: tuple[BlockedCard, ...] = (),
-                    comments: tuple[Comment, ...] = ()) -> IssueDetail:
-    return IssueDetail(issue=issue, owner=owner, blocks=blocks, comments=comments)
+def an_issue_detail(issue: Issue, owner: Owner = HOME, blocks: tuple[BlockedCard, ...] = (), comments: tuple[Comment, ...] = (),
+                    refs: tuple[Reference, ...] = (), referenced_by: tuple[Reference, ...] = ()) -> IssueDetail:
+    return IssueDetail(issue=issue, owner=owner, blocks=blocks, comments=comments, refs=refs, referenced_by=referenced_by)
 
 
 def a_comment(id: str = M1_ID, entity_id: str = C1_ID, author: str = "bob", body: str = "b", created_at: str = OLD) -> Comment:
@@ -114,5 +116,7 @@ def a_doc(id: str = D1_ID, source_path: str = "docs/notes.md", title: str | None
 
 
 def a_doc_detail(document: Document, state: str = "ok", content: str | None = "# Notes\n", owner: Owner = HOME,
-                 tags: tuple[str, ...] = ()) -> DocumentDetail:
-    return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=tags)
+                 tags: tuple[str, ...] = (), refs: tuple[Reference, ...] = (),
+                 referenced_by: tuple[Reference, ...] = ()) -> DocumentDetail:
+    return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=tags, refs=refs,
+                          referenced_by=referenced_by)

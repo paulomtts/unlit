@@ -51,10 +51,23 @@ class Comment:
 
 
 @dataclass(frozen=True)
+class Reference:
+    """One entry of a detail's `refs` or `referenced_by`: the other entity's id, its kind (`card`, `issue` or
+    `document`) and its title, whichever project owns it, both `None` when that id is no entity (its project was
+    forgotten), and the reference's origin, `explicit` or `link`."""
+
+    id: str
+    kind: str | None
+    title: str | None
+    origin: str
+
+
+@dataclass(frozen=True)
 class CardDetail:
     """What the card commands answer: the card as stored, the ids of its children oldest first, the project that owns
-    it, its derived status (a stored `todo` reads `blocked` while held back), its blockers, ascending by id, and its
-    comments, oldest first."""
+    it, its derived status (a stored `todo` reads `blocked` while held back), its blockers, ascending by id, its
+    comments, oldest first, the references it makes (`refs`) and those made to it from any project (`referenced_by`),
+    each `explicit` before `link`, then ascending by the other end's id."""
 
     card: Card
     children: tuple[str, ...]
@@ -62,6 +75,8 @@ class CardDetail:
     status: str
     blockers: tuple[Blocker, ...]
     comments: tuple[Comment, ...] = ()
+    refs: tuple[Reference, ...] = ()
+    referenced_by: tuple[Reference, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -100,12 +115,15 @@ class BlockedCard:
 @dataclass(frozen=True)
 class IssueDetail:
     """What the issue commands answer: the issue as stored, the project that owns it, the cards it blocks, ascending by
-    card id, and its comments, oldest first."""
+    card id, its comments, oldest first, the references it makes (`refs`) and those made to it from any project
+    (`referenced_by`), each `explicit` before `link`, then ascending by the other end's id."""
 
     issue: Issue
     owner: Owner
     blocks: tuple[BlockedCard, ...]
     comments: tuple[Comment, ...] = ()
+    refs: tuple[Reference, ...] = ()
+    referenced_by: tuple[Reference, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -128,13 +146,16 @@ class Document:
 class DocumentDetail:
     """What the document commands answer: the document as stored once synced, its state (`ok`, `updated`, `missing` or
     `lost`), its text (the source's, the backup's when the source is gone, `None` when both are), the project that
-    owns it, and its tags, ascending."""
+    owns it, its tags, ascending, the references it makes (`refs`) and those made to it from any project
+    (`referenced_by`), each `explicit` before `link`, then ascending by the other end's id."""
 
     document: Document
     state: str
     content: str | None
     owner: Owner
     tags: tuple[str, ...] = ()
+    refs: tuple[Reference, ...] = ()
+    referenced_by: tuple[Reference, ...] = ()
 
 
 @dataclass(frozen=True)

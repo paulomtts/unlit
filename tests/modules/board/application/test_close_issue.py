@@ -36,6 +36,7 @@ from unlit.modules.board.contract import (
     NextCards,
     Outside,
     Ready,
+    Reference,
     ShowCard,
     Unreasoned,
     UpdateCard,
@@ -86,6 +87,9 @@ def _closed(issue, reason: str):
     pytest.param(_home(), CloseIssue(HERE, I1_ID[:8], "resolved"), Absent(I1_ID[:8]), id="a prefix is no id"),
     pytest.param({"issues": ((AWAY.id, IA),)}, CloseIssue(HERE, IA_ID, "resolved"), Elsewhere(IA_ID, AWAY),
                  id="another project's issue (brd test_project_scope.py:564 issue_close, test_cli.py:1216)"),
+    pytest.param({**_home(), "cards": ((HOME.id, C1),), "refs": ((C1_ID, I1_ID, "explicit"),)}, CloseIssue(HERE, I1_ID, "resolved"),
+                 Closed(an_issue_detail(_closed(I1, "resolved"), referenced_by=(Reference(C1_ID, "card", "Work", "explicit"),))),
+                 id="the detail answers its references"),
 ])
 def test_close_issue(given, when, then):
     assert controller(**given).close_issue(when) == then

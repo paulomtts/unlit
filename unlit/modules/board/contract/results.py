@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner, TagCount
+from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner, Reference, TagCount
 
 
 @dataclass(frozen=True)
@@ -307,6 +307,23 @@ class Malformed:
     tag: str
 
 
+@dataclass(frozen=True)
+class Referenced:
+    entity_id: str
+    refs: tuple[Reference, ...]
+
+
+@dataclass(frozen=True)
+class Unreferenced:
+    entity_id: str
+    refs: tuple[Reference, ...]
+
+
+@dataclass(frozen=True)
+class Reflexive:
+    entity_id: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -331,3 +348,5 @@ RestoreDocumentResult = Restored | Outside | Untracked | Abroad | Unbacked | Esc
 AddTagsResult = Tagged | Outside | Nowhere | Alien | Untaggable | Malformed
 RemoveTagsResult = Untagged | Outside | Nowhere | Alien | Untaggable | Malformed
 ListTagsResult = Labels | Tally | Outside | Nowhere | Alien
+AddRefResult = Referenced | Outside | Nowhere | Alien | Reflexive
+RemoveRefResult = Unreferenced | Outside | Nowhere | Alien

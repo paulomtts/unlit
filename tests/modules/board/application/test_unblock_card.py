@@ -5,7 +5,7 @@ import pytest
 
 from tests.modules.board.application.helpers import controller
 from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, GHOST, HOME, K2_ID, UNKNOWN, a_card, a_detail
-from unlit.modules.board.contract import Blocker, Card, Foreign, Missing, Outside, ShowCard, Shown, UnblockCard, Unblocked
+from unlit.modules.board.contract import Blocker, Card, Foreign, Missing, Outside, Reference, ShowCard, Shown, UnblockCard, Unblocked
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="Mine")
@@ -40,6 +40,9 @@ def _unblock(card_id: str, blocker_id: str, cwd: Path = HERE) -> UnblockCard:
     pytest.param({}, _unblock(UNKNOWN, C2_ID), Missing(UNKNOWN), id="an unknown card (brd test_core.py:445)"),
     pytest.param({"cards": (*_home(C1), (AWAY.id, F1)), "edges": ((F1_ID, C1_ID),)}, _unblock(F1_ID, C1_ID), Foreign(F1_ID, AWAY),
                  id="a card of another project (brd test_cli.py:956)"),
+    pytest.param({"cards": _home(C1, C2), "edges": ((C1_ID, C2_ID),), "refs": ((C1_ID, C2_ID, "explicit"),)}, _unblock(C1_ID, C2_ID),
+                 Unblocked(a_detail(C1, refs=(Reference(C2_ID, "card", "Theirs", "explicit"),))),
+                 id="unblocking keeps the reference to the same card"),
 ])
 def test_unblock_card(given, when, then):
     assert controller(**given).unblock(when) == then

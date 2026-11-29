@@ -24,7 +24,7 @@ from tests.modules.board.builders import (
     a_card,
     a_detail,
 )
-from unlit.modules.board.contract import Card, CardDetail, Foreign, Missing, NextCards, Outside, Ready
+from unlit.modules.board.contract import Card, CardDetail, Foreign, Missing, NextCards, Outside, Ready, Reference
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="First", created_at=OLD)
@@ -81,6 +81,9 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
     pytest.param({"others": (I1_OPEN,)}, NextCards(HERE, None, I1_ID), Missing(I1_ID), id="an issue id is no parent"),
     pytest.param({"cards": ((AWAY.id, F1),)}, NextCards(HERE, None, F1_ID), Foreign(F1_ID, AWAY),
                  id="a parent of another project names its owner (brd test_project_scope.py:262, test_cli.py:1193)"),
+    pytest.param({"cards": _home(C1), "refs": ((C1_ID, GHOST, "explicit"),)}, NextCards(HERE, None, None),
+                 Ready((a_detail(C1, refs=(Reference(GHOST, None, None, "explicit"),)),)),
+                 id="a ready card answers its references, one to no entity does not hold it back"),
 ])
 def test_next_cards(given, when, then):
     assert controller(**given).next_cards(when) == then

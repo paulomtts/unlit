@@ -2,6 +2,7 @@ from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
+from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.board.contract import (
     Abroad,
@@ -13,6 +14,8 @@ from unlit.modules.board.contract import (
     AddDocument,
     AddDocumentResult,
     Added,
+    AddRef,
+    AddRefResult,
     AddTags,
     AddTagsResult,
     Alien,
@@ -73,6 +76,10 @@ from unlit.modules.board.contract import (
     Parental,
     Plain,
     Ready,
+    Referenced,
+    Reflexive,
+    RemoveRef,
+    RemoveRefResult,
     RemoveTags,
     RemoveTagsResult,
     Reopened,
@@ -101,6 +108,7 @@ from unlit.modules.board.contract import (
     Unheard,
     Unknown,
     Unreasoned,
+    Unreferenced,
     Untaggable,
     Untagged,
     Untracked,
@@ -139,6 +147,7 @@ from unlit.modules.board.domain.errors import (
     ParentCycle,
     PathOutsideProject,
     RestoreConflict,
+    SelfReference,
     SourceNotFound,
     StatusIsDerived,
     UnfitBlocker,
@@ -151,12 +160,13 @@ from unlit.modules.board.domain.errors import (
 
 class BoardController:
     def __init__(self, service: CardService, issues: IssueService, comments: CommentService, documents: DocumentService,
-                 tags: TagService) -> None:
+                 tags: TagService, refs: RefService) -> None:
         self._service = service
         self._issues = issues
         self._comments = comments
         self._documents = documents
         self._tags = tags
+        self._refs = refs
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -481,3 +491,27 @@ class BoardController:
             return Nowhere(error.entity_id)
         except EntityInOtherProject as error:
             return Alien(error.entity_id, error.kind, error.owner)
+
+    def add_ref(self, cmd: AddRef) -> AddRefResult:
+        try:
+            refs = self._refs.add(cmd.cwd, cmd.src_id, cmd.dst_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)
+        except SelfReference as error:
+            return Reflexive(error.entity_id)
+        return Referenced(cmd.src_id, refs)
+
+    def remove_ref(self, cmd: RemoveRef) -> RemoveRefResult:
+        try:
+            refs = self._refs.remove(cmd.cwd, cmd.src_id, cmd.dst_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)
+        return Unreferenced(cmd.src_id, refs)

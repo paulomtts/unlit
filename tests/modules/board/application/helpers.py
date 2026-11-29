@@ -12,6 +12,7 @@ from tests.fakes.fake_document_backups import FakeDocumentBackups
 from tests.fakes.fake_document_repo import FakeDocumentRepo
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_issue_repo import FakeIssueRepo
+from tests.fakes.fake_ref_repo import FakeRefRepo
 from tests.fakes.fake_source_files import FakeSourceFiles
 from tests.fakes.fake_tag_repo import FakeTagRepo
 from tests.modules.board.builders import AN_ID, AWAY, AWAY_ROOT, HOME, NOW, ROOT
@@ -20,6 +21,7 @@ from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
+from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner
 
@@ -35,6 +37,7 @@ class Wired:
     sources: FakeSourceFiles
     backups: FakeDocumentBackups
     tags: FakeTagRepo
+    refs: FakeRefRepo
 
 
 def wired(
@@ -54,19 +57,21 @@ def wired(
     backups: Mapping[str, bytes] = {},
     roots: Mapping[str, Path] = ROOTS,
     tags: Iterable[tuple[str, str]] = (),
+    refs: Iterable[tuple[str, str, str]] = (),
 ) -> Wired:
     repo = FakeCardRepo(owners, cards, edges, others)
     project, clock, source = FakeCurrentProject(current, roots), FakeClock(now), FakeIdSource(*ids)
     notes = FakeCommentRepo(comments)
     papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
-    labels = FakeTagRepo(repo, tags)
-    issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source, notes)
+    labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, refs)
+    issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source, notes, references)
     comment_service = CommentService(notes, repo, project, clock, source, author)
-    document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels)
-    card_service = CardService(repo, project, clock, source, issue_service, notes, document_service)
+    document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels, references)
+    card_service = CardService(repo, project, clock, source, issue_service, notes, document_service, references)
     tag_service = TagService(labels, repo, project)
-    board = BoardController(card_service, issue_service, comment_service, document_service, tag_service)
-    return Wired(board, papers, files, kept, labels)
+    board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,
+                            RefService(references, repo, project))
+    return Wired(board, papers, files, kept, labels, references)
 
 
 def controller(**given) -> BoardController:

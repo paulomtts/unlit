@@ -172,3 +172,17 @@ class RemoveTags:
 class ListTags:
     cwd: Path
     entity_id: str | None
+
+
+@dataclass(frozen=True)
+class AddRef:
+    cwd: Path
+    src_id: str
+    dst_id: str
+
+
+@dataclass(frozen=True)
+class RemoveRef:
+    cwd: Path
+    src_id: str
+    dst_id: str

@@ -1,0 +1,27 @@
+from typing import Protocol
+
+from unlit.modules.board.domain.published import Reference
+
+
+class RefRepo(Protocol):
+    def add(self, src_id: str, dst_id: str) -> None:
+        """Store the `explicit` reference from the entity whose id is `src_id` to `dst_id`, an id of any project or of
+        none, in one atomic step; a pair already held `explicit` is kept once, and a `link` one for the same pair is
+        kept beside it. A `src_id` that is no entity stores nothing and raises."""
+        ...
+
+    def remove(self, src_id: str, dst_id: str) -> None:
+        """Delete the `explicit` reference from `src_id` to `dst_id` when it is stored, in one atomic step; a `link`
+        one is never deleted, and nothing happens otherwise."""
+        ...
+
+    def outgoing(self, entity_id: str) -> tuple[Reference, ...]:
+        """The references the entity whose id is `entity_id` makes, every `explicit` one before every `link` one, then
+        ascending by the target's id, each describing the target whichever project owns it, with `None` kind and title
+        for an id that is no entity; `()` when there are none. Reads only."""
+        ...
+
+    def incoming(self, entity_id: str) -> tuple[Reference, ...]:
+        """The references made to `entity_id` from any project, every `explicit` one before every `link` one, then
+        ascending by the source's id, each describing the source; `()` when there are none. Reads only."""
+        ...

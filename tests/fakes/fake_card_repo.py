@@ -17,6 +17,7 @@ class FakeCardRepo:
         self._cards: dict[str, tuple[str, Card]] = {}
         self._edges = list(edges)
         self._others = {entity_id: (project_id, kind, title, status) for project_id, entity_id, kind, title, status in others}
+        self.refs: set[tuple[str, str, str]] = set()
         for project_id, card in cards:
             self.add(project_id, card)
 
@@ -58,6 +59,7 @@ class FakeCardRepo:
         for card_id in card_ids:
             if self._cards.pop(card_id, None) is not None:
                 self._edges = [edge for edge in self._edges if card_id not in edge]
+                self.refs = {row for row in self.refs if card_id not in row[:2]}
 
     def graph(self) -> Mapping[str, Node]:
         others = {entity_id: Node(kind=kind, title=title, owner=self._owners[project_id], status=status)
@@ -81,6 +83,7 @@ class FakeCardRepo:
     def drop(self, entity_id: str) -> None:
         self._others.pop(entity_id, None)
         self._edges = [edge for edge in self._edges if entity_id not in edge]
+        self.refs = {row for row in self.refs if entity_id not in row[:2]}
 
     def _blockers_of(self, card_id: str) -> tuple[str, ...]:
         return tuple(sorted(blocker_id for blocked_id, blocker_id in self._edges if blocked_id == card_id))

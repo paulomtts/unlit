@@ -32,6 +32,7 @@ from unlit.modules.board.contract import (
     Invalid,
     Missing,
     Outside,
+    Reference,
     ShowCard,
     Shown,
     UpdateCard,
@@ -145,6 +146,9 @@ def _stamped(card: Card, **changes: str | None) -> CardDetail:
     pytest.param({"cards": _home(P1, K1, K2)}, _update(P1_ID, parent=K2_ID), Cyclic(P1_ID, K2_ID), id="under its grandchild"),
     pytest.param({"cards": _home(C1, LOOP_K1, LOOP_K2)}, _update(C1_ID, parent=K1_ID), Cyclic(C1_ID, K1_ID),
                  id="under a card hanging off a stored cycle fails closed"),
+    pytest.param({"cards": _home(C1, P1), "refs": ((C1_ID, P1_ID, "explicit"),)}, _update(C1_ID, "New"),
+                 Updated(replace(_stamped(C1, title="New"), refs=(Reference(P1_ID, "card", "Parent", "explicit"),))),
+                 id="the detail answers its references"),
 ])
 def test_update_card(given, when, then):
     assert controller(**given).update(when) == then

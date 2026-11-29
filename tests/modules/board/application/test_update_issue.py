@@ -7,7 +7,7 @@ import pytest
 
 from tests.modules.board.application.helpers import controller
 from tests.modules.board.builders import AWAY, C1_ID, HOME, I1_ID, IA_ID, LATER, OLD, UNKNOWN, a_card, an_issue_detail, an_issue_value
-from unlit.modules.board.contract import Absent, Elsewhere, Outside, Revised, ShowCard, UpdateIssue, Viewed
+from unlit.modules.board.contract import Absent, Elsewhere, Outside, Reference, Revised, ShowCard, UpdateIssue, Viewed
 
 HERE = Path("/r/home")
 THEN = datetime.fromisoformat(LATER)
@@ -44,6 +44,10 @@ def _home(issue=I1) -> dict:
                  id="another project's issue (brd test_project_scope.py:550)"),
     pytest.param({"issues": ((AWAY.id, IA),)}, UpdateIssue(HERE, IA_ID, None, None), Elsewhere(IA_ID, AWAY),
                  id="another project's issue, no field (brd test_project_scope.py:555 issue_update_no_fields)"),
+    pytest.param({**_home(), "cards": ((HOME.id, C1),), "refs": ((I1_ID, C1_ID, "explicit"),)}, UpdateIssue(HERE, I1_ID, "Renamed", None),
+                 Revised(an_issue_detail(replace(I1, title="Renamed", updated_at=LATER),
+                                         refs=(Reference(C1_ID, "card", "Work", "explicit"),))),
+                 id="the detail answers its references"),
 ])
 def test_update_issue(given, when, then):
     assert controller(**given).update_issue(when) == then

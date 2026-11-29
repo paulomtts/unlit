@@ -14,6 +14,7 @@ from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.document_backups import DocumentBackups
 from unlit.modules.board.application.ports.document_repo import DocumentRepo
+from unlit.modules.board.application.ports.ref_repo import RefRepo
 from unlit.modules.board.application.ports.source_files import SourceFiles
 from unlit.modules.board.application.ports.tag_repo import TagRepo
 from unlit.modules.board.domain.errors import (
@@ -33,7 +34,7 @@ _GONE = ("missing", "lost")
 
 class DocumentService:
     def __init__(self, documents: DocumentRepo, sources: SourceFiles, backups: DocumentBackups, current: CurrentProject,
-                 clock: Clock, ids: IdSource, cards: CardRepo, tags: TagRepo) -> None:
+                 clock: Clock, ids: IdSource, cards: CardRepo, tags: TagRepo, refs: RefRepo) -> None:
         self._documents = documents
         self._sources = sources
         self._backups = backups
@@ -42,6 +43,7 @@ class DocumentService:
         self._ids = ids
         self._cards = cards
         self._tags = tags
+        self._refs = refs
 
     def add(self, cwd: Path, path: Path, title: str | None, tags: Sequence[str] = ()) -> DocumentDetail:
         project = self._project(cwd)
@@ -54,7 +56,7 @@ class DocumentService:
         self._documents.add(project.id, document)
         if wanted:
             self._tags.add(document.id, wanted)
-        return DocumentDetail(document=document, state="ok", content=decoded(data), owner=project, tags=self._tags.on(document.id))
+        return self._detail(document, "ok", decoded(data), project)
 
     def list_documents(self, cwd: Path, missing: bool, tags: Sequence[str] = ()) -> tuple[DocumentDetail, ...]:
         project = self._project(cwd)
@@ -93,7 +95,7 @@ class DocumentService:
         data = self._sources.read(root, source)
         if restore_step(document.source_path, None if data is None else content_hash(data), document.content_hash, force):
             self._sources.write(root, source, backup)
-        return DocumentDetail(document=document, state="ok", content=decoded(backup), owner=project, tags=self._tags.on(document.id))
+        return self._detail(document, "ok", decoded(backup), project)
 
     def delete(self, cwd: Path, document_id: str) -> tuple[str, ...]:
         project = self._project(cwd)
@@ -148,4 +150,8 @@ class DocumentService:
             self._documents.revise(document.id, document.content_hash, document.updated_at)
         text = backup if data is None else data
         content = None if text is None else decoded(text)
-        return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=self._tags.on(document.id))
+        return self._detail(document, state, content, owner)
+
+    def _detail(self, document: Document, state: str, content: str | None, owner: Owner) -> DocumentDetail:
+        return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=self._tags.on(document.id),
+                              refs=self._refs.outgoing(document.id), referenced_by=self._refs.incoming(document.id))
