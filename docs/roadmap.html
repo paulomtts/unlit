@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 21,
+  "draft": 22,
   "updated": "2026-11-29",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
-    "date": "2026-11-28",
-    "note": "Q3, Q4 and Q5 are answered; Q1 and Q2 wait for the phases they block. The repository will be private on GitHub. Items are reviewed phase by phase. Dependencies were corrected: the phases run in five waves, and items inside a phase run side by side unless marked. The owner approved the phases and waves. Phase 01's items are reviewed and its design is written; phases 02 and 03 will be driven by `am`, 04 by hand, 05 to 08 by `unlit`. Nothing is on the board.",
-    "resume": "Owner approves the phase 01 design, then a plan is written and 1.1 starts."
+    "date": "2026-11-29",
+    "note": "Phase 01 is built on the local branch `phase-01-scaffold`; only item 1.1 is open, waiting for the GitHub repository, a push and a first CI run. Phase 02 is running under `am` as milestone M02: 4 of 7 stories and 15 of 27 subtasks done, now on documents, tags and references. Phase 03 is designed as a draft and waits for decision Q6. Nothing is pushed or merged.",
+    "resume": "Owner merges `phase-01-scaffold` into `main`, creates the private repository and pushes, and answers Q6. The phase 02 run continues meanwhile."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -41,7 +41,7 @@
     {"id": "02", "name": "Port the board", "depends": ["01"], "critical": false, "sub": "brd",
      "done_when": "Every `brd` command gives the same output from `unlit`, and an existing `brd` database imports without loss.",
      "items": [
-       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "in_progress", "source": "milestone M02 on the board, run by `am` from the branch `phase-01-scaffold`: stories 1 to 4 of 7 done, 15 of 27 subtasks (foundations, the project registry, cards, issues and comments), now on documents, tags and references. Also stopped for about five hours on 11-29 when a model usage limit was hit, resumed. Stopped once at 22:52 UTC when the machine ran low on memory, resumed with nothing lost", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
+       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "in_progress", "source": "milestone M02 on the board, run by `am` from the branch `phase-01-scaffold`: stories 1 to 4 of 7 done, 15 of 27 subtasks (foundations, the project registry, cards, issues and comments), now on documents, tags and references. Interrupted twice and resumed with nothing lost: low memory on 11-28, a model usage limit on 11-29 (about five hours)", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
        {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "in_progress", "source": "built along with 2.1: the project, card, issue and comment commands exist; documents, tags, references and the parity sweep are still to come"},
        {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "not_started"}
      ]},
