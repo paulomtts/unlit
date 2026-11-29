@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
+from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, Owner
 
 NOW = datetime(2026, 11, 28, 20, 10, 15, 123456, tzinfo=UTC)
@@ -29,3 +30,16 @@ def a_card(
 ) -> Card:
     return Card(id=id, title=title, description=description, status=status, parent_id=parent_id, created_at=created_at,
                 updated_at=created_at)
+
+
+def a_node(status: str = "todo", parent_id: str | None = None, blocked_by: tuple[str, ...] = (), owner: Owner = HOME,
+           title: str = "t") -> Node:
+    return Node(kind="card", title=title, owner=owner, status=status, parent_id=parent_id, blocked_by=blocked_by)
+
+
+def an_issue(status: str, title: str = "t", owner: Owner = HOME) -> Node:
+    return Node(kind="issue", title=title, owner=owner, status=status)
+
+
+def a_document(title: str = "t", owner: Owner = HOME) -> Node:
+    return Node(kind="document", title=title, owner=owner, status=None)

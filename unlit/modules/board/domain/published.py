@@ -23,6 +23,22 @@ class Owner:
 
 
 @dataclass(frozen=True)
+class Blocker:
+    """One entry of a card's `blockers`: the blocker's id, its kind (`card`, `issue` or `document`), the project that
+    owns it, its title, its status, and whether it has released the card. A card shows its derived status and is
+    released by the derived rule; an issue shows `open` or `closed` and is released once closed; a document shows no
+    status and is always released; an id that is not found has no kind, project or title, shows `not-found` and is
+    never released."""
+
+    id: str
+    kind: str | None
+    project: Owner | None
+    title: str | None
+    status: str | None
+    released: bool
+
+
+@dataclass(frozen=True)
 class CardDetail:
     """What `show` answers: the card, the ids of its children oldest first, and the project that owns it."""
 
