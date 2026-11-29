@@ -1211,3 +1211,96 @@ def test_pretty_show_of_an_unknown_id_is_the_error_line(client, home):
 def test_pretty_show_without_an_id_is_a_usage_error(client, home):
     result = client(["show", "--pretty"])
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+def test_the_workflow_from_init_to_a_released_subtask(client, home):
+    story = _data(client(["add", "--title", "Story: ship feature"]))["id"]
+    blocker = _data(client(["add", "--title", "Subtask: write migration"]))["id"]
+    subtask = _data(client(["add", "--title", "Subtask: write endpoint", "--parent", story, "--blocked-by", blocker]))["id"]
+    before = [card["id"] for card in _data(client(["next"]))]
+    _data(client(["update", blocker, "--status", "done"]))
+    after = [card["id"] for card in _data(client(["next"]))]
+    [root] = _data(client(["tree", story]))
+    assert (before, after, root["id"], root["children"][0]["id"], _data(client(["projects"]))[0]["name"]) == (
+        [blocker], [subtask], story, subtask, "home")
+
+
+def test_pretty_show_lists_mixed_blockers_in_the_order_of_blocked_by(client, settings, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    foreign = _data(client(["add", "--title", "Foreign"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    lexer = _data(client(["add", "--title", "Lexer"]))["id"]
+    mine = _data(client(["add", "--title", "mine", "--blocked-by", lexer, "--blocked-by", foreign]))["id"]
+    _block_by_sql(settings, mine, NEVER)
+    rendered = {lexer: "[[Lexer]] (card)", foreign: f"{away['name']}: Foreign", NEVER: f"not-found {NEVER}"}
+    blocked_by = _data(client(["show", mine]))["blocked_by"]
+    line = "blocked by: " + ", ".join(rendered[blocker] for blocker in blocked_by)
+    assert (sorted(blocked_by), line in _shown(client(["show", mine, "--pretty"])).splitlines()) == (sorted(rendered), True)
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+def test_pretty_show_tells_a_same_named_project_apart(client, tmp_path: Path, monkeypatch, home, flag):
+    mine = _data(client(["add", "--title", "mine"]))["id"]
+    twin_folder = tmp_path / "twin"
+    twin_folder.mkdir()
+    monkeypatch.chdir(twin_folder)
+    twin = _data(client(["init", "--name", home["name"]]))
+    twin_card = _data(client(["add", "--title", "Twin"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _data(client(["block", mine, "--by", twin_card]))
+    lines = _shown(client(["show", mine, flag])).splitlines()
+    assert (twin["name"], twin["id"] != home["id"], f"blocked by: {home['name']}: Twin" in lines,
+            "blocked by: [[Twin]] (card)" in lines) == ("home", True, True, False)
+
+
+def test_every_card_answer_carries_foreign_blockers_in_the_order_of_blocked_by(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    foreign = _data(client(["add", "--title", "Foreign"]))["id"]
+    foreign_issue = _data(client(["issue", "open", "--title", "Foreign issue"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    owner = {"id": away["id"], "name": away["name"]}
+    expected = {
+        foreign: {"id": foreign, "kind": "card", "project": owner, "title": "Foreign", "status": "todo", "released": False},
+        foreign_issue: {"id": foreign_issue, "kind": "issue", "project": owner, "title": "Foreign issue", "status": "open",
+                        "released": False},
+    }
+    mine = _data(client(["add", "--title", "mine"]))["id"]
+    _data(client(["block", mine, "--by", foreign]))
+    blocked = _data(client(["block", mine, "--by", foreign_issue]))
+    [listed] = [card for card in _data(client(["list"])) if card["id"] == mine]
+    [node] = [node for node in _data(client(["tree"])) if node["id"] == mine]
+    answers = [blocked, _data(client(["show", mine])), listed, node]
+    assert [(sorted(answer["blocked_by"]), answer["blockers"] == [expected[b] for b in answer["blocked_by"]]) for answer in answers] == [
+        (sorted([foreign, foreign_issue]), True)] * 4
+    added = _data(client(["add", "--title", "t", "--blocked-by", foreign]))
+    updated = _data(client(["update", added["id"], "--title", "t2"]))
+    unblocked = _data(client(["unblock", mine, "--by", foreign]))
+    free = _data(client(["add", "--title", "free"]))["id"]
+    assert ((added["blocked_by"], added["blockers"]), updated["blockers"], (unblocked["blocked_by"], unblocked["blockers"]),
+            [card["blockers"] for card in _data(client(["next"])) if card["id"] == free]) == (
+        ([foreign], [expected[foreign]]), [expected[foreign]], ([foreign_issue], [expected[foreign_issue]]), [[]])
+
+
+def test_a_card_blocked_by_a_forgotten_projects_card_stays_blocked_until_unblocked(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["add", "--title", "theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    mine = _data(client(["add", "--title", "mine"]))["id"]
+    _data(client(["block", mine, "--by", theirs]))
+    _data(client(["ref", "add", mine, theirs]))
+    _data(client(["forget", "--project", away["id"]]))
+    gone = [{"id": theirs, "kind": None, "project": None, "title": None, "status": "not-found", "released": False}]
+    shown = _data(client(["show", mine]))
+    assert (shown["status"], shown["blocked_by"], shown["blockers"], shown["refs"]) == (
+        "blocked", [theirs], gone, [{"id": theirs, "kind": None, "title": None, "origin": "explicit"}])
+    ready = [card["id"] for card in _data(client(["next"]))]
+    listed = [(card["id"], card["status"], card["blockers"]) for card in _data(client(["list"]))]
+    nodes = [(node["id"], node["status"], node["blockers"]) for node in _data(client(["tree"]))]
+    assert (ready, listed, nodes) == ([], [(mine, "blocked", gone)], [(mine, "blocked", gone)])
+    texts = (_shown(client(["show", mine, "--pretty"])), _shown(client(["list", "--pretty"])), _shown(client(["tree", "--pretty"])))
+    assert (f"blocked by: not-found {theirs}" in texts[0].splitlines(), "blocked by" in texts[1] + texts[2]) == (True, False)
+    unblocked = _data(client(["unblock", mine, "--by", theirs]))
+    assert ((unblocked["blocked_by"], unblocked["status"]), mine in [card["id"] for card in _data(client(["next"]))],
+            _data(client(["ref", "remove", mine, theirs]))["refs"]) == (([], "todo"), True, [])
+    assert (_error(client(["block", mine, "--by", theirs]))["type"], _error(client(["ref", "add", mine, theirs]))["type"]) == (
+        "CardNotFoundError", "EntityNotFoundError")

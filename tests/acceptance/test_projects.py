@@ -698,3 +698,12 @@ def test_init_after_a_purge_starts_a_fresh_store(client, settings, repo: Path):
     _data(client(["purge", "--yes"]))
     second = _data(client(["init"]))
     assert (second["id"] != first["id"], _data(client(["projects"])), _query(settings, "PRAGMA user_version")) == (True, [second], [(1,)])
+
+
+def test_init_again_keeps_the_cards_of_the_project(client, repo: Path):
+    project = _data(client(["init"]))
+    card = _data(client(["add", "--title", "Existing card"]))
+    again = _data(client(["init"]))
+    shown = _data(client(["show", card["id"]]))
+    assert (again["id"], shown["id"], shown["title"], shown["project"]["id"]) == (project["id"], card["id"], "Existing card",
+                                                                                   project["id"])
