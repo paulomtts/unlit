@@ -50,8 +50,6 @@ class CardDetail:
     blockers: tuple[Blocker, ...]
 
 
-
-
 @dataclass(frozen=True)
 class CardTree:
     """One node of the board's tree: the card as stored, its derived status, its blockers ascending by id, and the trees

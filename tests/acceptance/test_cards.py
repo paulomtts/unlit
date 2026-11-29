@@ -683,8 +683,6 @@ def test_block_and_unblock_without_their_arguments_are_usage_errors(client, home
     assert (result.exit_code, result.stdout) == (2, "")
 
 
-
-
 NODE_KEYS = ["id", "title", "description", "status", "blocked_by", "blockers", "created_at", "updated_at", "children"]
 
 
@@ -794,8 +792,6 @@ def test_tree_outside_every_project_is_refused(client, tmp_path: Path, monkeypat
 def test_tree_with_two_card_ids_is_a_usage_error(client, home):
     result = client(["tree", "a", "b"])
     assert (result.exit_code, result.stdout) == (2, "")
-
-
 
 
 def _shown(result) -> str:

@@ -393,8 +393,6 @@ def test_block_and_unblock_help_explain_their_argument_and_option(client, comman
     assert ([flag in shown for flag in ("CARD_ID", "--by")], [text in shown for text in texts]) == ([True, True], [True] * 3)
 
 
-
-
 NODE_KEYS = ["id", "title", "description", "status", "blocked_by", "blockers", "created_at", "updated_at", "children"]
 LEAF = {"id": C2.id, "title": "Second", "description": "d", "status": "blocked", "blocked_by": ["b1", "g1"], "blockers": ENTRIES,
         "created_at": C2.created_at, "updated_at": C2.updated_at, "children": []}
@@ -463,8 +461,6 @@ def test_tree_help_explains_its_argument(client):
     shown = _plain(client()(["tree", "--help"]).output)
     texts = ("Print the hierarchy and dependency tree.", "[card_id]", "Root the tree at this card id (default: whole board).")
     assert [text in shown for text in texts] == [True] * 3
-
-
 
 
 def _n(card_id: str, title: str, *children: CardTree, status: str = "todo", blockers: tuple[Blocker, ...] = ()) -> CardTree:

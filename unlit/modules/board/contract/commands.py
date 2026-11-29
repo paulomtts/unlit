@@ -56,8 +56,6 @@ class UnblockCard:
     blocker_id: str
 
 
-
-
 @dataclass(frozen=True)
 class ShowTree:
     cwd: Path
