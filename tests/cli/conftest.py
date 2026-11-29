@@ -11,6 +11,7 @@ from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
+from unlit.cli.commands import prompt as prompt_commands
 from unlit.cli.commands import refs as refs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import tags as tags_commands
@@ -33,8 +34,9 @@ def client():
     def build(profile: ProfileController | None = None, version: str = "0.0.0", projects: ProjectsController | None = None,
               board: BoardController | None = None):
         cli = Typer()
-        cli.callback()(root.root)
+        root.register(cli)
         cli.add_typer(profile_commands.app, name="profile")
+        prompt_commands.register(cli)
         projects_commands.register(cli)
         board_commands.register(cli)
         snapshot_commands.register(cli)
