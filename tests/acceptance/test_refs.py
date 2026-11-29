@@ -252,10 +252,10 @@ def test_pretty_show_renders_links_by_title_brd_test_pretty_py_4(client, home):
 
 
 def test_pretty_show_of_an_issue_and_its_document_brd_test_pretty_py_23(client, tmp_path: Path, home):
-    notes = _doc(client, tmp_path / "home", "notes.md", "# Notes\n", "notes")
+    notes = _doc(client, tmp_path / "home", "notes.md", "# Notes\n", "Design")
     issue = _data(client(["issue", "open", "--title", "Q", "--body", "read [[notes]]"]))["id"]
     issue_text, doc_text = _shown(client(["show", issue, "--human"])), _shown(client(["show", notes, "--human"]))
-    assert ("read [[notes]]" in issue_text, "referenced by: Q (issue)" in doc_text) == (True, True)
+    assert ("read [[Design]]" in issue_text, "referenced by: Q (issue)" in doc_text) == (True, True)
 
 
 def test_pretty_show_renders_a_stem_by_the_owning_projects_document_brd_test_project_scope_py_850(client, tmp_path: Path,
