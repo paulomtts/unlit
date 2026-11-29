@@ -17,6 +17,7 @@ from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.ref_repo import RefRepo
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
+from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.domain.errors import (
     BlockCycle,
     CardHasChildren,
@@ -35,7 +36,7 @@ _BLOCKER_KINDS = ("card", "issue")
 
 class CardService:
     def __init__(self, repo: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource, issues: IssueService,
-                 comments: CommentRepo, documents: DocumentService, refs: RefRepo) -> None:
+                 comments: CommentRepo, documents: DocumentService, refs: RefRepo, links: LinkService) -> None:
         self._repo = repo
         self._current = current
         self._clock = clock
@@ -44,6 +45,7 @@ class CardService:
         self._comments = comments
         self._documents = documents
         self._refs = refs
+        self._links = links
 
     def add(self, cwd: Path, title: str, description: str | None, parent_id: str | None,
             blocked_by: Sequence[str]) -> CardDetail:
@@ -64,6 +66,8 @@ class CardService:
             updated_at=now,
         )
         self._repo.add(project.id, card, blocked_by)
+        if description:
+            self._links.reindex(card.id)
         return self._detail(card, project, self._repo.graph())
 
     def show(self, cwd: Path, card_id: str) -> CardDetail | IssueDetail | DocumentDetail:
@@ -105,6 +109,8 @@ class CardService:
             changes["description"] = description
         if changes:
             self._repo.update(card_id, {**changes, "updated_at": self._clock.now().isoformat()})
+        if description is not None:
+            self._links.reindex(card_id)
         return self._stored_detail(card_id, project)
 
     def delete(self, cwd: Path, card_id: str, cascade: bool) -> tuple[str, ...]:

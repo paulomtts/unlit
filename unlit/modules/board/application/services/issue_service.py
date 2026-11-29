@@ -9,6 +9,7 @@ from unlit.modules.board.application.ports.comment_repo import CommentRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.issue_repo import IssueRepo
 from unlit.modules.board.application.ports.ref_repo import RefRepo
+from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.domain.errors import CardNotFound, EntityNotFound, IssueInOtherProject, IssueNotFound
 from unlit.modules.board.domain.published import Issue, IssueDetail, Owner
 from unlit.modules.board.domain.status import CloseReason, IssueStatus
@@ -16,7 +17,7 @@ from unlit.modules.board.domain.status import CloseReason, IssueStatus
 
 class IssueService:
     def __init__(self, issues: IssueRepo, cards: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource,
-                 comments: CommentRepo, refs: RefRepo) -> None:
+                 comments: CommentRepo, refs: RefRepo, links: LinkService) -> None:
         self._issues = issues
         self._cards = cards
         self._current = current
@@ -24,6 +25,7 @@ class IssueService:
         self._ids = ids
         self._comments = comments
         self._refs = refs
+        self._links = links
 
     def open(self, cwd: Path, title: str, body: str | None, blocks: Sequence[str], refs: Sequence[str] = ()) -> IssueDetail:
         project = self._project(cwd)
@@ -40,6 +42,8 @@ class IssueService:
         issue = Issue(id=str(self._ids.new()), title=title, body=body, status="open", close_reason=None, created_at=now,
                       updated_at=now)
         self._issues.open(project.id, issue, card_ids, ref_ids)
+        if body:
+            self._links.reindex(issue.id)
         return self._detail(issue, project)
 
     def list_issues(self, cwd: Path, status: str | None) -> tuple[IssueDetail, ...]:
@@ -54,6 +58,8 @@ class IssueService:
         changes = {column: value for column, value in (("title", title), ("body", body)) if value is not None}
         if changes:
             self._issues.update(issue_id, {**changes, "updated_at": self._clock.now().isoformat()})
+        if body is not None:
+            self._links.reindex(issue_id)
         return self._detail(self._owned(project, issue_id), project)
 
     def close(self, cwd: Path, issue_id: str, reason: str) -> IssueDetail:

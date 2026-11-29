@@ -44,6 +44,7 @@ from unlit.modules.board.contract import (
     Reference,
     ShowCard,
     Shown,
+    UpdateCard,
     Viewed,
 )
 
@@ -208,3 +209,17 @@ def test_a_deleted_target_vanishes_from_a_refs_list_while_another_is_kept():
     wiring = wired(cards=_home(C1, P1, F1), refs=((C1_ID, P1_ID, "explicit"), (C1_ID, F1_ID, "explicit")))
     wiring.board.delete(_delete(P1_ID))
     assert wiring.board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1, refs=(Reference(F1_ID, "card", "Far", "explicit"),)))
+
+
+def test_a_deleted_card_leaves_no_link_to_it_brd_test_refs_py_95():
+    board = controller(cards=((HOME.id, C1), (HOME.id, P1)))
+    board.update(UpdateCard(HERE, C1_ID, None, f"see [[{P1_ID}]]", None, None, False))
+    board.delete(DeleteCard(HERE, P1_ID, False))
+    assert board.show(ShowCard(HERE, C1_ID)).detail.refs == ()
+
+
+def test_a_deleted_document_leaves_no_link_from_a_card_naming_its_stem_brd_test_documents_py_250():
+    board = controller(cards=((HOME.id, C1),), documents=((HOME.id, a_doc()),))
+    board.update(UpdateCard(HERE, C1_ID, None, "see [[notes]]", None, None, False))
+    board.delete(DeleteCard(HERE, D1_ID, False))
+    assert board.show(ShowCard(HERE, C1_ID)).detail.refs == ()

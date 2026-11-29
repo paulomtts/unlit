@@ -98,6 +98,13 @@ TO_C1 = Reference(C1_ID, "card", "Work", "explicit")
     pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(HERE, "q", None, (), (C1_ID[:8],)), Nowhere(C1_ID[:8]), id="a ref prefix is no id"),
     pytest.param({"current": None}, OpenIssue(ELSEWHERE, "q", None, (), ("nope",)), Outside("/elsewhere"),
                  id="outside wins over a bad ref"),
+    pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(HERE, "Grammar ambiguity", f"about [[{C1_ID}]]", ()),
+                 Opened(an_issue_detail(replace(NEW, body=f"about [[{C1_ID}]]"), refs=(Reference(C1_ID, "card", "Work", "link"),))),
+                 id="a body's link is the issue's reference (brd issues.py:103)"),
+    pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(HERE, "Grammar ambiguity", f"about [[{C1_ID}]]", (), (C1_ID,)),
+                 Opened(an_issue_detail(replace(NEW, body=f"about [[{C1_ID}]]"),
+                                        refs=(Reference(C1_ID, "card", "Work", "explicit"), Reference(C1_ID, "card", "Work", "link")))),
+                 id="an explicit and a link reference to one card, side by side"),
 ])
 def test_open_issue(given, when, then):
     assert controller(**given).open_issue(when) == then

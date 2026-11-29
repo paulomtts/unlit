@@ -48,6 +48,13 @@ def _home(issue=I1) -> dict:
                  Revised(an_issue_detail(replace(I1, title="Renamed", updated_at=LATER),
                                          refs=(Reference(C1_ID, "card", "Work", "explicit"),))),
                  id="the detail answers its references"),
+    pytest.param({**_home(), "cards": ((HOME.id, C1),)}, UpdateIssue(HERE, I1_ID, None, f"see [[{C1_ID}]]"),
+                 Revised(an_issue_detail(replace(I1, body=f"see [[{C1_ID}]]", updated_at=LATER),
+                                         refs=(Reference(C1_ID, "card", "Work", "link"),))),
+                 id="a new body's links become its refs (brd test_issues.py:44)"),
+    pytest.param({**_home(replace(I1, body=f"see [[{C1_ID}]]")), "cards": ((HOME.id, C1),)}, UpdateIssue(HERE, I1_ID, "Renamed", None),
+                 Revised(an_issue_detail(replace(I1, title="Renamed", body=f"see [[{C1_ID}]]", updated_at=LATER))),
+                 id="a title-only update reindexes nothing"),
 ])
 def test_update_issue(given, when, then):
     assert controller(**given).update_issue(when) == then

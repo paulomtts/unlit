@@ -11,6 +11,7 @@ from tests.modules.board.builders import (
     C2_ID,
     D1_DOC,
     D1_ID,
+    DA_ID,
     F1_ID,
     GHOST,
     HOME,
@@ -22,6 +23,7 @@ from tests.modules.board.builders import (
     UNKNOWN,
     a_card,
     a_detail,
+    a_doc,
 )
 from unlit.modules.board.contract import AddCard, Added, Blocker, Foreign, Missing, Outside, Reference, ShowCard, Shown, Unfit, Unknown
 
@@ -34,6 +36,10 @@ C2 = a_card(id=C2_ID, title="Second")
 K2 = a_card(id=K2_ID, title="Other")
 BY_C2 = Blocker(C2_ID, "card", HOME, "Second", "todo", False)
 BY_K2 = Blocker(K2_ID, "card", HOME, "Other", "todo", False)
+LINKED = f"see [[{C2_ID}]], [[notes]] and [[nowhere]]"
+LINK_C2 = Reference(C2_ID, "card", "Second", "link")
+LINK_D1 = Reference(D1_ID, "document", "notes", "link")
+GHOST_STEM = ((HOME.id, a_doc(source_path=f"docs/{GHOST}.md")),)
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -77,6 +83,19 @@ BY_K2 = Blocker(K2_ID, "card", HOME, "Other", "todo", False)
     pytest.param({"cards": ((HOME.id, C2),), "refs": ((C2_ID, str(AN_ID), "explicit"),)}, AddCard(HERE, "My card", None, None, ()),
                  Added(a_detail(NEW, referenced_by=(Reference(C2_ID, "card", "Second", "explicit"),))),
                  id="the detail answers its references"),
+    pytest.param({"cards": ((HOME.id, C2),), "documents": ((HOME.id, a_doc()),)}, AddCard(HERE, "My card", LINKED, None, ()),
+                 Added(a_detail(replace(NEW, description=LINKED), refs=(LINK_C2, LINK_D1))),
+                 id="a card and a stem are linked, a link to nothing is not stored (brd test_refs.py:37, test_core.py:647)"),
+    pytest.param({"cards": ((AWAY.id, F1),)}, AddCard(HERE, "My card", f"[[{F1_ID}]]", None, ()),
+                 Added(a_detail(replace(NEW, description=f"[[{F1_ID}]]"), refs=(Reference(F1_ID, "card", "Far", "link"),))),
+                 id="an id resolves in any project (brd test_project_scope.py:790)"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),)}, AddCard(HERE, "My card", "[[notes]]", None, ()),
+                 Added(a_detail(replace(NEW, description="[[notes]]"))),
+                 id="a stem only another project has resolves to nothing (brd test_project_scope.py:808)"),
+    pytest.param({"documents": GHOST_STEM}, AddCard(HERE, "My card", f"[[{GHOST}]]", None, ()),
+                 Added(a_detail(replace(NEW, description=f"[[{GHOST}]]"))), id="an unknown id is never read as a stem (brd refs.py:24)"),
+    pytest.param({"cards": ((HOME.id, C2),)}, AddCard(HERE, "My card", f"`[[{C2_ID}]]`", None, ()),
+                 Added(a_detail(replace(NEW, description=f"`[[{C2_ID}]]`"))), id="a link in inline code is not stored"),
 ])
 def test_add_card(given, when, then):
     assert controller(**given).add(when) == then

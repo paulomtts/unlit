@@ -1,0 +1,54 @@
+from collections.abc import Mapping
+
+from unlit.modules.board.application.logic.document_content import decoded
+from unlit.modules.board.application.logic.links import entity_target, parse_links, stem_of
+from unlit.modules.board.application.ports.card_repo import CardRepo
+from unlit.modules.board.application.ports.comment_repo import CommentRepo
+from unlit.modules.board.application.ports.document_backups import DocumentBackups
+from unlit.modules.board.application.ports.document_repo import DocumentRepo
+from unlit.modules.board.application.ports.issue_repo import IssueRepo
+from unlit.modules.board.application.ports.ref_repo import RefRepo
+from unlit.modules.board.domain.graph import Node
+from unlit.modules.board.domain.published import Owner
+
+
+class LinkService:
+    def __init__(self, cards: CardRepo, issues: IssueRepo, comments: CommentRepo, documents: DocumentRepo,
+                 backups: DocumentBackups, refs: RefRepo) -> None:
+        self._cards = cards
+        self._issues = issues
+        self._comments = comments
+        self._documents = documents
+        self._backups = backups
+        self._refs = refs
+
+    def reindex(self, entity_id: str) -> None:
+        """Rebuild the `link` references of the entity whose id is `entity_id` from its own text (a card's description,
+        an issue's body, a document's backup) and the body of each of its comments, in one atomic step: one per
+        distinct entity they link to, an id naming an entity of any project and a stem a document of the project owning
+        the entity, the entity itself and every link resolving to nothing left out; its `explicit` references are
+        untouched."""
+        owner, graph = self._cards.owner(entity_id), self._cards.graph()
+        texts = (self._own_text(entity_id), *(comment.body for comment in self._comments.on(entity_id)))
+        targets = {self._resolved(token.target, owner, graph) for text in texts for token in parse_links(text)}
+        self._refs.relink(entity_id, tuple(sorted(target for target in targets if target is not None and target != entity_id)))
+
+    def _own_text(self, entity_id: str) -> str | None:
+        card = self._cards.get(entity_id)
+        if card is not None:
+            return card.description
+        issue = self._issues.get(entity_id)
+        if issue is not None:
+            return issue.body
+        return self._document_text(entity_id)
+
+    def _document_text(self, document_id: str) -> str:
+        backup = self._backups.read(document_id)
+        return "" if backup is None else decoded(backup)
+
+    def _resolved(self, target: str, owner: Owner | None, graph: Mapping[str, Node]) -> str | None:
+        entity_id = entity_target(target)
+        if entity_id is not None:
+            return entity_id if entity_id in graph else None
+        document = None if owner is None else self._documents.named(owner.id, stem_of(target))
+        return None if document is None else document.id

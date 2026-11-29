@@ -194,3 +194,17 @@ def test_a_ref_command_outside_every_project_is_refused(client, tmp_path: Path, 
     monkeypatch.chdir(outside)
     assert _error(client(["ref", verb, "x", "y"])) == {
         "type": "ProjectNotFoundError", "message": f"no registered project at or above {outside.resolve()}; run `unlit init` there"}
+
+
+def test_a_description_link_is_a_link_reference_brd_test_cli_social_py_62(client, home):
+    b = _card(client, "B")
+    a = _data(client(["add", "--title", "A", "--description", f"depends on [[{b}]]"]))["id"]
+    assert _data(client(["show", a]))["refs"] == [_entry(b, "card", "B", "link")]
+
+
+def test_an_issue_body_and_a_comment_link_their_targets(client, home):
+    a, b = _card(client, "A"), _card(client, "B")
+    issue = _data(client(["issue", "open", "--title", "Q", "--body", f"about [[{a}]]"]))["id"]
+    _data(client(["comment", "add", a, f"see [[{b}]]", "--author", "me"]))
+    assert (_data(client(["show", issue]))["refs"], _data(client(["show", b]))["referenced_by"]) == (
+        [_entry(a, "card", "A", "link")], [_entry(a, "card", "A", "link")])

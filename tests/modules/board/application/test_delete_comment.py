@@ -4,8 +4,34 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, F1_ID, HOME, I1_ID, M1_ID, M2_ID, MA_ID, a_card, a_comment, a_detail, an_issue_value
-from unlit.modules.board.contract import DeleteComment, Erased, ListComments, Outside, Overseas, ShowCard, Shown, Thread, Unheard
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    C2_ID,
+    F1_ID,
+    HOME,
+    I1_ID,
+    LATER,
+    M1_ID,
+    M2_ID,
+    MA_ID,
+    a_card,
+    a_comment,
+    a_detail,
+    an_issue_value,
+)
+from unlit.modules.board.contract import (
+    DeleteComment,
+    Erased,
+    ListComments,
+    Outside,
+    Overseas,
+    Reference,
+    ShowCard,
+    Shown,
+    Thread,
+    Unheard,
+)
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="Work")
@@ -45,3 +71,18 @@ def test_a_refused_delete_of_another_projects_comment_keeps_it_brd_test_project_
     board = controller(**THEIRS)
     board.delete_comment(DeleteComment(HERE, MA_ID))
     assert board.show(ShowCard(HERE, F1_ID)) == Shown(a_detail(F1, (), AWAY, comments=(MA,)))
+
+
+C2 = a_card(id=C2_ID, title="Other")
+LINKS_C2 = a_comment(id=M1_ID, body=f"see [[{C2_ID}]]")
+ALSO_C2 = a_comment(id=M2_ID, body=f"and [[{C2_ID}]]", created_at=LATER)
+
+
+@pytest.mark.parametrize("comments, refs", [
+    pytest.param((LINKS_C2,), (), id="the only comment linking a card takes its reference with it (brd test_comments.py:50)"),
+    pytest.param((LINKS_C2, ALSO_C2), (Reference(C2_ID, "card", "Other", "link"),), id="another comment still linking it keeps it"),
+])
+def test_deleting_a_comment_reindexes_its_entity(comments, refs):
+    board = controller(cards=((HOME.id, C1), (HOME.id, C2)), comments=comments, refs=((C1_ID, C2_ID, "link"),))
+    board.delete_comment(DeleteComment(HERE, M1_ID))
+    assert board.show(ShowCard(HERE, C1_ID)).detail.refs == refs

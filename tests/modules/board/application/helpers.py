@@ -21,6 +21,7 @@ from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
+from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner
@@ -61,13 +62,14 @@ def wired(
 ) -> Wired:
     repo = FakeCardRepo(owners, cards, edges, others)
     project, clock, source = FakeCurrentProject(current, roots), FakeClock(now), FakeIdSource(*ids)
-    notes = FakeCommentRepo(comments)
+    notes, filed = FakeCommentRepo(comments), FakeIssueRepo(repo, issues)
     papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
     labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, refs)
-    issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source, notes, references)
-    comment_service = CommentService(notes, repo, project, clock, source, author)
+    linker = LinkService(repo, filed, notes, papers, kept, references)
+    issue_service = IssueService(filed, repo, project, clock, source, notes, references, linker)
+    comment_service = CommentService(notes, repo, project, clock, source, author, linker)
     document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels, references)
-    card_service = CardService(repo, project, clock, source, issue_service, notes, document_service, references)
+    card_service = CardService(repo, project, clock, source, issue_service, notes, document_service, references, linker)
     tag_service = TagService(labels, repo, project)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,
                             RefService(references, repo, project))

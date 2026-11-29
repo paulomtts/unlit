@@ -22,6 +22,7 @@ from tests.modules.board.builders import (
     a_card,
     a_comment,
     a_detail,
+    a_doc,
     an_issue_value,
 )
 from unlit.modules.board.contract import (
@@ -40,6 +41,7 @@ from unlit.modules.board.contract import (
     NextCards,
     Nowhere,
     Outside,
+    Reference,
     ShowCard,
     Shown,
     Thread,
@@ -147,3 +149,20 @@ def test_every_detail_of_a_card_carries_its_comment():
     unblocked = board.unblock(UnblockCard(HERE, C1_ID, C2_ID))
     assert (listed.details[0].comments, ready.details[0].comments, updated.detail.comments, blocked.detail.comments,
             unblocked.detail.comments) == ((MADE,),) * 5
+
+
+@pytest.mark.parametrize("given, entity_id, body, refs", [
+    pytest.param({"cards": ((HOME.id, C1), (HOME.id, C2))}, C1_ID, f"see [[{C2_ID}]]", (Reference(C2_ID, "card", "Other", "link"),),
+                 id="a comment's link is its card's reference (brd test_comments.py:44)"),
+    pytest.param({"cards": ((HOME.id, C1), (HOME.id, C2)), "refs": ((C1_ID, C2_ID, "explicit"),)}, C1_ID, f"see [[{C2_ID}]]",
+                 (Reference(C2_ID, "card", "Other", "explicit"), Reference(C2_ID, "card", "Other", "link")),
+                 id="beside an explicit one for the same target"),
+    pytest.param({"cards": ((HOME.id, C1),), "documents": ((HOME.id, a_doc()),)}, C1_ID, "read [[Notes]]",
+                 (Reference(D1_ID, "document", "notes", "link"),), id="a stem in another ascii case"),
+    pytest.param({"cards": ((HOME.id, C2),), "issues": ((HOME.id, I1),)}, I1_ID, f"see [[{C2_ID}]]",
+                 (Reference(C2_ID, "card", "Other", "link"),), id="a comment's link is its issue's reference"),
+])
+def test_a_comments_links_become_its_entitys_references(given, entity_id, body, refs):
+    board = controller(**given)
+    board.add_comment(AddComment(HERE, entity_id, body, "bob"))
+    assert board.show(ShowCard(HERE, entity_id)).detail.refs == refs

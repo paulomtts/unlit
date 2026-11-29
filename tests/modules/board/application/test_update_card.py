@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.helpers import controller, wired
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
+    C2_ID,
     F1_ID,
     GHOST,
     GONE,
@@ -19,6 +20,7 @@ from tests.modules.board.builders import (
     OLD,
     P1_ID,
     a_card,
+    a_comment,
     a_detail,
     an_issue_value,
 )
@@ -50,6 +52,10 @@ LOOP_K1 = a_card(id=K1_ID, title="Loop one", parent_id=K2_ID)
 LOOP_K2 = a_card(id=K2_ID, title="Loop two", parent_id=K1_ID)
 UNDER_C1 = a_card(id=K1_ID, title="Child", parent_id=C1_ID, created_at="2026-01-03T00:00:00+00:00")
 P1_ENTRY = Blocker(P1_ID, "card", HOME, "Parent", "todo", False)
+C2 = a_card(id=C2_ID, title="Second")
+LINK_C2 = Reference(C2_ID, "card", "Second", "link")
+BOTH_TO_C2 = ((C1_ID, C2_ID, "explicit"), (C1_ID, C2_ID, "link"))
+ON_C1 = a_comment(entity_id=C1_ID, body=f"see [[{C2_ID}]]")
 
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
@@ -149,6 +155,27 @@ def _stamped(card: Card, **changes: str | None) -> CardDetail:
     pytest.param({"cards": _home(C1, P1), "refs": ((C1_ID, P1_ID, "explicit"),)}, _update(C1_ID, "New"),
                  Updated(replace(_stamped(C1, title="New"), refs=(Reference(P1_ID, "card", "Parent", "explicit"),))),
                  id="the detail answers its references"),
+    pytest.param({"cards": _home(C1, C2), "refs": BOTH_TO_C2}, _update(C1_ID, description="plain"),
+                 Updated(replace(_stamped(C1, description="plain"), refs=(Reference(C2_ID, "card", "Second", "explicit"),))),
+                 id="a link taken out drops its row, the explicit one kept (brd test_core.py:653, test_refs.py:53)"),
+    pytest.param({"cards": _home(C1, C2)}, _update(C1_ID, description=f"[[{C2_ID}]]"),
+                 Updated(replace(_stamped(C1, description=f"[[{C2_ID}]]"), refs=(LINK_C2,))), id="a new description's link is stored"),
+    pytest.param({"cards": _home(C1)}, _update(C1_ID, description=f"[[{C1_ID}]]"), Updated(_stamped(C1, description=f"[[{C1_ID}]]")),
+                 id="a link to itself is not stored (brd test_refs.py:62)"),
+    pytest.param({"cards": _home(C1, C2), "refs": ((C1_ID, C2_ID, "link"),)}, _update(C1_ID, description=""),
+                 Updated(_stamped(C1, description="")), id="an emptied description drops its links"),
+    pytest.param({"cards": _home(C1), "refs": ((C1_ID, GHOST, "link"),)}, _update(C1_ID, "New"),
+                 Updated(replace(_stamped(C1, title="New"), refs=(Reference(GHOST, None, None, "link"),))),
+                 id="a title-only update reindexes nothing, a stale row is kept"),
+    pytest.param({"cards": _home(C1, C2), "comments": (ON_C1,)}, _update(C1_ID, description="plain"),
+                 Updated(replace(_stamped(C1, description="plain"), comments=(ON_C1,), refs=(LINK_C2,))),
+                 id="a link in a comment survives a description update"),
+    pytest.param({"cards": _home(C1, C2)}, _update(C1_ID, description=f"[[{C2_ID}]] and [[{C2_ID}|again]]"),
+                 Updated(replace(_stamped(C1, description=f"[[{C2_ID}]] and [[{C2_ID}|again]]"), refs=(LINK_C2,))),
+                 id="a target linked twice is stored once"),
+    pytest.param({"cards": _home(C1, C2)}, _update(C1_ID, description=f"[[{C2_ID.upper()}]]"),
+                 Updated(replace(_stamped(C1, description=f"[[{C2_ID.upper()}]]"), refs=(LINK_C2,))),
+                 id="an upper-case id resolves to its card (brd test_refs.py:20)"),
 ])
 def test_update_card(given, when, then):
     assert controller(**given).update(when) == then
@@ -177,3 +204,9 @@ def test_an_update_is_stored_and_keeps_the_creation_time():
     shown = board.show(ShowCard(HERE, C1_ID))
     assert shown == Shown(a_detail(replace(C1, title="New", status="done", updated_at=STAMP), (), HOME))
     assert isinstance(shown, Shown) and shown.detail.card.created_at == OLD
+
+
+def test_a_refused_update_reindexes_nothing():
+    wiring = wired(cards=_home(C1, C2), refs=((C1_ID, GHOST, "link"),))
+    wiring.board.update(_update(C1_ID, description=f"[[{C2_ID}]]", status="blocked"))
+    assert wiring.refs.stored == {(C1_ID, GHOST, "link")}
