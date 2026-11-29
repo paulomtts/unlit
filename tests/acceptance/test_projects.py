@@ -707,3 +707,54 @@ def test_init_again_keeps_the_cards_of_the_project(client, repo: Path):
     shown = _data(client(["show", card["id"]]))
     assert (again["id"], shown["id"], shown["title"], shown["project"]["id"]) == (project["id"], card["id"], "Existing card",
                                                                                    project["id"])
+
+
+@pytest.mark.parametrize("marker", [
+    pytest.param("", id="an empty file (brd test_cli_app.py:152)"),
+    pytest.param("legacy marker\n", id="a file with a legacy marker's text"),
+])
+def test_an_empty_brd_file_in_a_subfolder_hides_nothing(client, repo: Path, monkeypatch, marker):
+    _data(client(["init"]))
+    card = _data(client(["add", "--title", "Root card"]))["id"]
+    sub = repo / "sub"
+    sub.mkdir()
+    (sub / ".brd").write_text(marker, encoding="utf-8")
+    monkeypatch.chdir(sub)
+    assert [item["id"] for item in _data(client(["list"]))] == [card]
+
+
+def test_a_refusal_for_an_unregistered_folder_closes_every_connection_it_opened(client, repo: Path, monkeypatch):
+    opened: list[sqlite3.Connection] = []
+    real_connect = sqlite3.connect
+
+    def tracking_connect(*args, **kwargs) -> sqlite3.Connection:
+        connection = real_connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", tracking_connect)
+    error = _error(client(["list"]))
+    monkeypatch.undo()
+    assert (error["type"], len(opened) > 0) == ("ProjectNotFoundError", True)
+    for connection in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
+
+
+def test_a_command_that_succeeds_closes_every_connection_it_opened(client, repo: Path, monkeypatch):
+    _data(client(["init"]))
+    opened: list[sqlite3.Connection] = []
+    real_connect = sqlite3.connect
+
+    def tracking_connect(*args, **kwargs) -> sqlite3.Connection:
+        connection = real_connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", tracking_connect)
+    listed = _data(client(["list"]))
+    monkeypatch.undo()
+    assert (listed, len(opened) > 0) == ([], True)
+    for connection in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")

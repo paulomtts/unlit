@@ -1304,3 +1304,13 @@ def test_a_card_blocked_by_a_forgotten_projects_card_stays_blocked_until_unblock
             _data(client(["ref", "remove", mine, theirs]))["refs"]) == (([], "todo"), True, [])
     assert (_error(client(["block", mine, "--by", theirs]))["type"], _error(client(["ref", "add", mine, theirs]))["type"]) == (
         "CardNotFoundError", "EntityNotFoundError")
+
+
+def test_list_from_an_unregistered_folder_is_refused_and_registers_nothing(client, settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    error = _error(client(["list"]))
+    assert (error, _sql(settings, "SELECT COUNT(*) FROM projects")) == (
+        {"type": "ProjectNotFoundError", "message": f"no registered project at or above {folder.resolve()}; run `unlit init` there"},
+        [(0,)])
