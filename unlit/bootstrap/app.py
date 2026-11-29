@@ -64,29 +64,156 @@ class App:
 
 def build_app(settings: Settings) -> App:
     files = LocalFiles()
-    profile = ProfileController(ProfileService(TomlProfileFile(files)))
+    clock = SystemClock()
+    ids = RandomIds()
     store = SqliteClient(settings.data_dir / "unlit.db", MIGRATIONS)
-    backups = LocalDocumentBackups(files, settings.data_dir / "docs")
-    folder = LocalDataFolder(store, files, settings.data_dir)
-    projects = ProjectsController(ProjectService(DbProjectRepo(store), SystemClock(), RandomIds(), backups, folder))
-    cards = DbCardRepo(store)
-    current = ProjectsCurrentProject(projects)
-    comments = DbCommentRepo(store)
-    refs = DbRefRepo(store)
-    filed, papers = DbIssueRepo(store), DbDocumentRepo(store)
-    kept = BoardDocumentBackups(files, settings.data_dir / "docs")
-    links = LinkService(cards, filed, comments, papers, kept, refs)
-    issues = IssueService(filed, cards, current, SystemClock(), RandomIds(), comments, refs, links)
-    notes = CommentService(comments, cards, current, SystemClock(), RandomIds(), settings.author, links)
-    labels = DbTagRepo(store)
-    documents = DocumentService(papers, LocalSourceFiles(files), kept, current, SystemClock(), RandomIds(), cards, labels, refs, links)
-    service = CardService(cards, current, SystemClock(), RandomIds(), issues, comments, documents, refs, links)
-    snapshots = SnapshotService(current, cards, filed, comments, labels, refs, documents)
-    imports = ImportService(LocalSnapshotFile(files), current, cards, filed, papers, comments, kept, DbBoardLoader(store), RandomIds(),
-                            SystemClock(), LocalSourceFiles(files), links)
-    board = BoardController(service, issues, notes, documents, TagService(labels, cards, current), RefService(refs, cards, current),
-                            snapshots, imports)
+
+    profile = _profile(files=files)
+    projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
+    board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    cli = _cli()
+
+    return App(
+        cli=cli,
+        version=importlib.metadata.version("unlit"),
+        profile=profile,
+        projects=projects,
+        board=board,
+        settings=settings,
+        store=store,
+    )
+
+
+def _profile(*, files: LocalFiles) -> ProfileController:
+    profile_file = TomlProfileFile(files)
+
+    profile_service = ProfileService(profile_file)
+
+    return ProfileController(profile_service)
+
+
+def _projects(*, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, store: SqliteClient) -> ProjectsController:
+    project_repo = DbProjectRepo(store)
+    document_backups = LocalDocumentBackups(files, settings.data_dir / "docs")
+    data_folder = LocalDataFolder(store, files, settings.data_dir)
+
+    project_service = ProjectService(
+        repo=project_repo,
+        clock=clock,
+        ids=ids,
+        backups=document_backups,
+        folder=data_folder,
+    )
+
+    return ProjectsController(project_service)
+
+
+def _board(
+    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, store: SqliteClient, projects: ProjectsController
+) -> BoardController:
+    card_repo = DbCardRepo(store)
+    comment_repo = DbCommentRepo(store)
+    ref_repo = DbRefRepo(store)
+    issue_repo = DbIssueRepo(store)
+    document_repo = DbDocumentRepo(store)
+    tag_repo = DbTagRepo(store)
+    board_loader = DbBoardLoader(store)
+    current_project = ProjectsCurrentProject(projects)
+    document_backups = BoardDocumentBackups(files, settings.data_dir / "docs")
+    source_files = LocalSourceFiles(files)
+    snapshot_file = LocalSnapshotFile(files)
+
+    link_service = LinkService(
+        cards=card_repo,
+        issues=issue_repo,
+        comments=comment_repo,
+        documents=document_repo,
+        backups=document_backups,
+        refs=ref_repo,
+    )
+    issue_service = IssueService(
+        issues=issue_repo,
+        cards=card_repo,
+        current=current_project,
+        clock=clock,
+        ids=ids,
+        comments=comment_repo,
+        refs=ref_repo,
+        links=link_service,
+    )
+    comment_service = CommentService(
+        comments=comment_repo,
+        cards=card_repo,
+        current=current_project,
+        clock=clock,
+        ids=ids,
+        author=settings.author,
+        links=link_service,
+    )
+    document_service = DocumentService(
+        documents=document_repo,
+        sources=source_files,
+        backups=document_backups,
+        current=current_project,
+        clock=clock,
+        ids=ids,
+        cards=card_repo,
+        tags=tag_repo,
+        refs=ref_repo,
+        links=link_service,
+    )
+    card_service = CardService(
+        repo=card_repo,
+        current=current_project,
+        clock=clock,
+        ids=ids,
+        issues=issue_service,
+        comments=comment_repo,
+        documents=document_service,
+        refs=ref_repo,
+        links=link_service,
+    )
+    snapshot_service = SnapshotService(
+        current=current_project,
+        cards=card_repo,
+        issues=issue_repo,
+        comments=comment_repo,
+        tags=tag_repo,
+        refs=ref_repo,
+        documents=document_service,
+    )
+    import_service = ImportService(
+        files=snapshot_file,
+        current=current_project,
+        cards=card_repo,
+        issues=issue_repo,
+        documents=document_repo,
+        comments=comment_repo,
+        backups=document_backups,
+        loader=board_loader,
+        ids=ids,
+        clock=clock,
+        sources=source_files,
+        links=link_service,
+    )
+    tag_service = TagService(tags=tag_repo, cards=card_repo, current=current_project)
+    ref_service = RefService(refs=ref_repo, cards=card_repo, current=current_project)
+
+    return BoardController(
+        service=card_service,
+        issues=issue_service,
+        comments=comment_service,
+        documents=document_service,
+        tags=tag_service,
+        refs=ref_service,
+        snapshots=snapshot_service,
+        imports=import_service,
+    )
+
+
+def _cli() -> Typer:
     cli = Typer(name="unlit")
+
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
     prompt_commands.register(cli)
@@ -98,5 +225,5 @@ def build_app(settings: Settings) -> App:
     cli.add_typer(documents_commands.app, name="doc")
     cli.add_typer(tags_commands.app, name="tag")
     cli.add_typer(refs_commands.app, name="ref")
-    return App(cli=cli, version=importlib.metadata.version("unlit"), profile=profile, projects=projects, board=board,
-               settings=settings, store=store)
+
+    return cli
