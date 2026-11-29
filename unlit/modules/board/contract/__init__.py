@@ -147,6 +147,7 @@ from unlit.modules.board.domain.published import (
     Reference,
     Removed,
     Rendered,
+    Replacement,
     StoredRef,
     TagCount,
 )
@@ -297,5 +298,6 @@ __all__ = [
     "ImportReport",
     "ImportedProject",
     "Removed",
+    "Replacement",
     "StoredRef",
 ]

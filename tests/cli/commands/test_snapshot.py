@@ -32,6 +32,7 @@ from unlit.modules.board.contract import (
     ProjectSnapshot,
     Removed,
     Repeated,
+    Replacement,
     StoredRef,
     Unreadable,
 )
@@ -173,6 +174,9 @@ def test_export_help_explains_the_command_and_its_options(client):
 
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
 CAFE = ProjectRecord(id=HOME.id, name="café", root_path="/r/café", created_at=STAMP)
+AWAY_RECORD = ProjectRecord(id=AWAY.id, name="away", root_path="/r/away", created_at=STAMP)
+ONE = Replacement(RECORD, Removed(2, 1, 0, 3), Removed(1, 0, 1, 0))
+TWO = Replacement(AWAY_RECORD, Removed(0, 0, 1, 0), Removed(0, 2, 0, 0))
 REPORT = ImportReport(4, 2, 1, 1, 1, (ImportedProject(RECORD, False, 4, 2, 1, 1, 1, Removed(0, 0, 0, 0)),), 3)
 REGISTERED = ImportReport(1, 1, 0, 0, 0, (ImportedProject(CAFE, True, 1, 1, 0, 0, 0, Removed(0, 0, 0, 0)),), 0)
 REPORT_LINE = ('{"ok": true, "data": {"imported": 4, "cards": 2, "issues": 1, "documents": 1, "comments": 1, "projects": [{"project": '
@@ -181,6 +185,8 @@ REPORT_LINE = ('{"ok": true, "data": {"imported": 4, "cards": 2, "issues": 1, "d
                '"comments": 1, "removed": {"cards": 0, "issues": 0, "documents": 0, "comments": 0}}], "not_found_edges": 3}}\n')
 NOT_EMPTY = (f"target project already has entities: home ({HOME.id}) has 2 cards, 1 issues and 0 documents; "
              "pass --yes to replace their contents")
+NOT_EMPTY_TWO = (f"target project already has entities: home ({HOME.id}) has 2 cards, 1 issues and 0 documents; away ({AWAY.id}) "
+                 "has 0 cards, 0 issues and 1 documents; pass --yes to replace their contents")
 MISSING = "[Errno 2] No such file or directory: 's.json'"
 IMPORT_REFUSALS = [
     pytest.param(Unreadable("s.json", MISSING), "ImportReadError", f"could not read a JSON snapshot from s.json: {MISSING}",
@@ -196,8 +202,8 @@ IMPORT_REFUSALS = [
                  f"comment {COMMENT_ID} already exists in project away ({AWAY.id})", id="a comment id stored in another project"),
     pytest.param(Repeated(COMMENT_ID, None), "EntityAlreadyExistsError", f"comment {COMMENT_ID} already exists",
                  id="a comment id stored on an entity no project owns"),
-    pytest.param(Occupied(RECORD, 2, 1, 0), "ProjectNotEmptyError", NOT_EMPTY,
-                 id="a current project that is not empty (brd test_snapshot.py:116)"),
+    pytest.param(Occupied((ONE,)), "ProjectNotEmptyError", NOT_EMPTY, id="a current project that is not empty (brd test_snapshot.py:116)"),
+    pytest.param(Occupied((ONE, TWO)), "ProjectNotEmptyError", NOT_EMPTY_TWO, id="two projects that are not empty, joined in file order"),
 ]
 
 

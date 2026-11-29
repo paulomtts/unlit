@@ -1,4 +1,4 @@
-from unlit.modules.board.domain.published import Owner, ProjectRecord
+from unlit.modules.board.domain.published import Owner, Replacement
 
 
 class NoCurrentProject(Exception):
@@ -242,9 +242,6 @@ class CommentTaken(Exception):
 
 
 class ProjectNotEmpty(Exception):
-    def __init__(self, project: ProjectRecord, cards: int, issues: int, documents: int) -> None:
-        super().__init__(project, cards, issues, documents)
-        self.project = project
-        self.cards = cards
-        self.issues = issues
-        self.documents = documents
+    def __init__(self, replacements: tuple[Replacement, ...]) -> None:
+        super().__init__(replacements)
+        self.replacements = replacements

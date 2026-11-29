@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from unlit.modules.board.domain.graph import Node
@@ -84,6 +84,14 @@ class FakeCardRepo:
         self._others.pop(entity_id, None)
         self._edges = [edge for edge in self._edges if entity_id not in edge]
         self.refs = {row for row in self.refs if entity_id not in row[:2]}
+
+    def wipe(self, entity_ids: Collection[str]) -> None:
+        """Remove the cards and held entities of `entity_ids` with their own blocker edges and references, as the store's
+        cascades do: edges and references of other entities that point at them stay."""
+        self._cards = {card_id: held for card_id, held in self._cards.items() if card_id not in entity_ids}
+        self._others = {entity_id: held for entity_id, held in self._others.items() if entity_id not in entity_ids}
+        self._edges = [edge for edge in self._edges if edge[0] not in entity_ids]
+        self.refs = {row for row in self.refs if row[0] not in entity_ids}
 
     def own(self, owner: Owner) -> None:
         self._owners[owner.id] = owner

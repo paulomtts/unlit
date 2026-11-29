@@ -44,3 +44,7 @@ class FakeIssueRepo:
     def delete(self, issue_id: str) -> None:
         if self._issues.pop(issue_id, None) is not None:
             self._cards.drop(issue_id)
+
+    def wipe(self, project_id: str) -> None:
+        """Forget every issue of `project_id` here only; the card repo's view of them is the caller's to clear."""
+        self._issues = {issue_id: held for issue_id, held in self._issues.items() if held[0] != project_id}

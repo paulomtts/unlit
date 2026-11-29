@@ -1,3 +1,4 @@
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
@@ -6,6 +7,7 @@ from unlit.modules.board.application.logic.distinct_ids import require_distinct_
 from unlit.modules.board.application.logic.import_report import import_report
 from unlit.modules.board.application.logic.import_target import import_target
 from unlit.modules.board.application.logic.incoming_entry import incoming_entry
+from unlit.modules.board.application.logic.replacements import replacements
 from unlit.modules.board.application.logic.safe_documents import require_safe_documents
 from unlit.modules.board.application.logic.snapshot_entries import snapshot_entries
 from unlit.modules.board.application.ports.board_loader import BoardLoader
@@ -18,8 +20,8 @@ from unlit.modules.board.application.ports.issue_repo import IssueRepo
 from unlit.modules.board.application.ports.snapshot_file import SnapshotFile
 from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.domain.errors import CommentTaken, EntityTaken, ProjectNotEmpty
-from unlit.modules.board.domain.incoming import IncomingEntry
-from unlit.modules.board.domain.published import ImportReport, ProjectRecord
+from unlit.modules.board.domain.incoming import IncomingEntry, PlacedEntry
+from unlit.modules.board.domain.published import ImportReport, Removed
 
 
 class ImportService:
@@ -38,51 +40,60 @@ class ImportService:
         self._clock = clock
         self._links = links
 
-    def load(self, cwd: Path, file: Path) -> ImportReport:
-        entry = incoming_entry(snapshot_entries(self._files.read(file))[0])
-        now = None if entry.project is not None else self._clock.now().isoformat()
-        placed = import_target(self._current.at(cwd), self._current.registered(), entry, cwd, str(self._ids.new()), now)
-        target, registered = placed.target, placed.registered
-        require_distinct_ids(entry)
-        self._require_unowned(entry, target)
-        require_safe_documents(entry.documents)
-        if not registered:
-            self._require_empty(target)
-        self._write(target, registered, entry)
-        for entity_id in entry.entity_ids():
-            self._links.reindex(entity_id)
-        stored = next(record for record in self._current.registered() if record.id == target.id)
-        return import_report(entry, stored, registered, self._cards.graph().keys())
+    def load(self, cwd: Path, file: Path, replace: Collection[str]) -> ImportReport:
+        entries = tuple(incoming_entry(raw) for raw in snapshot_entries(self._files.read(file)))
+        placed = self._placed(cwd, entries)
+        found = replacements(placed, {item.target.id: self._held(item.target.id) for item in placed if not item.registered})
+        replaced = tuple(replacement.project.id for replacement in found)
+        require_distinct_ids(entries)
+        self._require_unowned(entries, replaced)
+        for entry in entries:
+            require_safe_documents(entry.documents)
+        if any(project_id not in replace for project_id in replaced):
+            raise ProjectNotEmpty(found)
+        old = [document.id for project_id in replaced for document in self._documents.in_project(project_id)]
+        written = self._write(placed, replaced)
+        for document_id in old:
+            if document_id not in written:
+                self._backups.discard(document_id)
+        for entry in entries:
+            for entity_id in entry.entity_ids():
+                self._links.reindex(entity_id)
+        return import_report(placed, found, self._current.registered(), self._cards.graph().keys())
 
-    def _require_unowned(self, entry: IncomingEntry, target: ProjectRecord) -> None:
-        for entity_id in entry.entity_ids():
+    def _placed(self, cwd: Path, entries: Sequence[IncomingEntry]) -> tuple[PlacedEntry, ...]:
+        entry = entries[0]
+        now = None if entry.project is not None else self._clock.now().isoformat()
+        return (import_target(self._current.at(cwd), self._current.registered(), entry, cwd, str(self._ids.new()), now),)
+
+    def _held(self, project_id: str) -> Removed:
+        return Removed(len(self._cards.in_project(project_id, None, None)), len(self._issues.in_project(project_id, None)),
+                       len(self._documents.in_project(project_id)), len(self._comments.in_project(project_id)))
+
+    def _require_unowned(self, entries: Sequence[IncomingEntry], replaced: Collection[str]) -> None:
+        for entity_id in (entity_id for entry in entries for entity_id in entry.entity_ids()):
             owner = self._cards.owner(entity_id)
-            if owner is not None and owner.id != target.id:
+            if owner is not None and owner.id not in replaced:
                 raise EntityTaken(entity_id, owner)
-        for comment in entry.comments:
+        for comment in (comment for entry in entries for comment in entry.comments):
             stored = self._comments.get(comment.id)
             owner = None if stored is None else self._cards.owner(stored.entity_id)
-            if stored is not None and (owner is None or owner.id != target.id):
+            if stored is not None and (owner is None or owner.id not in replaced):
                 raise CommentTaken(comment.id, owner)
 
-    def _require_empty(self, target: ProjectRecord) -> None:
-        cards = len(self._cards.in_project(target.id, None, None))
-        issues = len(self._issues.in_project(target.id, None))
-        documents = len(self._documents.in_project(target.id))
-        if cards or issues or documents or self._comments.in_project(target.id):
-            raise ProjectNotEmpty(target, cards, issues, documents)
-
-    def _write(self, target: ProjectRecord, registered: bool, entry: IncomingEntry) -> None:
-        contents = {item.document.id: item.content.encode("utf-8") for item in entry.documents if item.content is not None}
+    def _write(self, placed: Sequence[PlacedEntry], replaced: Collection[str]) -> Collection[str]:
+        contents = {item.document.id: item.content.encode("utf-8") for placement in placed for item in placement.entry.documents
+                    if item.content is not None}
         kept = {document_id: self._backups.read(document_id) for document_id in contents}
         try:
             for document_id, data in contents.items():
                 self._backups.write(document_id, data)
-            self._loader.load(target, registered, entry)
+            self._loader.load(placed, replaced)
         except BaseException:
             for document_id, data in kept.items():
                 self._put_back(document_id, data)
             raise
+        return contents.keys()
 
     def _put_back(self, document_id: str, data: bytes | None) -> None:
         if data is None:

@@ -551,7 +551,7 @@ class BoardController:
 
     def load(self, cmd: ImportBoard) -> ImportBoardResult:
         try:
-            report = self._imports.load(cmd.cwd, cmd.file)
+            report = self._imports.load(cmd.cwd, cmd.file, cmd.replace)
         except SnapshotUnreadable as error:
             return Unreadable(error.path, error.reason)
         except SnapshotMalformed as error:
@@ -563,5 +563,5 @@ class BoardController:
         except CommentTaken as error:
             return Repeated(error.comment_id, error.owner)
         except ProjectNotEmpty as error:
-            return Occupied(error.project, error.cards, error.issues, error.documents)
+            return Occupied(error.replacements)
         return Imported(report)

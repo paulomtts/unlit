@@ -8,9 +8,9 @@ from unlit.modules.board.domain.published import (
     ImportReport,
     IssueDetail,
     Owner,
-    ProjectRecord,
     ProjectSnapshot,
     Reference,
+    Replacement,
     TagCount,
 )
 
@@ -377,10 +377,7 @@ class Repeated:
 
 @dataclass(frozen=True)
 class Occupied:
-    project: ProjectRecord
-    card_count: int
-    issue_count: int
-    document_count: int
+    replacements: tuple[Replacement, ...]
 
 
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit

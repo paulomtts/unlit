@@ -29,16 +29,17 @@ def _entry(cards=(), issues=(), documents=()) -> IncomingEntry:
     return IncomingEntry(RECORD, tuple(cards), tuple(issues), tuple(documents), (), (), ())
 
 
-@pytest.mark.parametrize("entry", [
-    pytest.param(_entry([_card(C1)], [_issue(C1)]), id="a card id equal to an issue id"),
-    pytest.param(_entry([_card(C1), _card(C1, C1)]), id="a child repeating its parent"),
-    pytest.param(_entry([_card(C1)], [], [_document(C1)]), id="a card id equal to a document id"),
+@pytest.mark.parametrize("entries", [
+    pytest.param((_entry([_card(C1)], [_issue(C1)]),), id="a card id equal to an issue id"),
+    pytest.param((_entry([_card(C1), _card(C1, C1)]),), id="a child repeating its parent"),
+    pytest.param((_entry([_card(C1)], [], [_document(C1)]),), id="a card id equal to a document id"),
+    pytest.param((_entry([_card(C1)]), _entry([], [], [_document(C1)])), id="an id repeated across two entries (brd snapshot.py:397)"),
 ])
-def test_repeated_entity_ids_are_refused(entry):
+def test_repeated_entity_ids_are_refused(entries):
     with pytest.raises(SnapshotMalformed) as raised:
-        require_distinct_ids(entry)
+        require_distinct_ids(entries)
     assert raised.value.detail == "snapshot contains duplicate ids"
 
 
-def test_distinct_entity_ids_pass():
-    assert require_distinct_ids(_entry([_card(C1), _card(C2, C1)], [_issue(I1)], [_document(D1)])) is None
+def test_distinct_entity_ids_pass_within_and_across_entries():
+    assert require_distinct_ids((_entry([_card(C1), _card(C2, C1)], [_issue(I1)]), _entry([], [], [_document(D1)]))) is None

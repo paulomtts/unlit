@@ -228,13 +228,24 @@ class ProjectSnapshot:
 
 @dataclass(frozen=True)
 class Removed:
-    """What an import removed from a project whose contents it replaced: how many cards, issues, documents and
-    comments; all zero when it replaced nothing."""
+    """Four counts of a project's contents: its cards (nested ones included), issues, documents and comments on them. In
+    an import's report line, what the import removed from a project whose contents it replaced, all zero when it
+    replaced nothing; in a `Replacement`, what the project holds before the import and what its entry brings."""
 
     cards: int
     issues: int
     documents: int
     comments: int
+
+
+@dataclass(frozen=True)
+class Replacement:
+    """A registered project an import would replace because it is not empty: its registry record, what it holds now
+    (`removed`) and what the snapshot's entry brings in its place (`added`)."""
+
+    project: ProjectRecord
+    removed: Removed
+    added: Removed
 
 
 @dataclass(frozen=True)

@@ -14,10 +14,13 @@ from tests.modules.board.builders import (
     C3_ID,
     D1_ID,
     D2_ID,
+    D3_ID,
     GHOST,
     HOME,
     HOME_RECORD,
     I1_ID,
+    I2_ID,
+    K1_ID,
     LATER,
     M1_ID,
     M2_ID,
@@ -26,6 +29,8 @@ from tests.modules.board.builders import (
     ROOT,
     a_card,
     a_comment,
+    a_doc,
+    an_issue_value,
 )
 from unlit.modules.board.contract import (
     Card,
@@ -43,6 +48,7 @@ from unlit.modules.board.contract import (
     ProjectRecord,
     Removed,
     Repeated,
+    Replacement,
     Unreadable,
 )
 
@@ -87,9 +93,9 @@ def _given(entry: dict, **more) -> dict:
 
 
 def _report(project: ProjectRecord, registered: bool, cards: int = 0, issues: int = 0, documents: int = 0, comments: int = 0,
-            not_found: int = 0) -> ImportReport:
+            not_found: int = 0, removed: Removed = ZERO) -> ImportReport:
     imported = cards + issues + documents
-    line = ImportedProject(project, registered, imported, cards, issues, documents, comments, ZERO)
+    line = ImportedProject(project, registered, imported, cards, issues, documents, comments, removed)
     return ImportReport(imported, cards, issues, documents, comments, (line,), not_found)
 
 
@@ -100,6 +106,8 @@ def _load(entry: dict, when: ImportBoard = ImportBoard(ROOT, FILE), **given):
 
 FULL = _entry(cards=[_node(C1_ID, [_node(C2_ID)])], issues=[_issue()], documents=[_document()], comments=[_comment()])
 HELD = ((HOME.id, a_card(C3_ID)),)
+AGREED = ImportBoard(ROOT, FILE, (HOME.id,))
+FULL_ADDED = Removed(2, 1, 1, 1)
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -123,10 +131,21 @@ HELD = ((HOME.id, a_card(C3_ID)),)
                  id="an entity id another project owns (brd test_snapshot.py:610)"),
     pytest.param(_given(FULL, cards=((AWAY.id, a_card(C3_ID)),), comments=(a_comment(M1_ID, C3_ID),)), ImportBoard(ROOT, FILE),
                  Repeated(M1_ID, AWAY), id="a comment id stored on another project's entity"),
-    pytest.param(_given(FULL, cards=HELD), ImportBoard(ROOT, FILE), Occupied(HOME_RECORD, 1, 0, 0),
-                 id="a current project holding a card is not empty (brd test_snapshot.py:116, brd test_cli.py:712)"),
+    pytest.param(_given(FULL, cards=HELD, comments=(a_comment(M2_ID, C3_ID),)), ImportBoard(ROOT, FILE),
+                 Occupied((Replacement(HOME_RECORD, Removed(1, 0, 0, 1), FULL_ADDED),)),
+                 id="a current project holding a card and a comment on it, not agreed (brd test_snapshot.py:923, brd test_cli.py:712)"),
     pytest.param(_given(_entry(cards=[_node(C1_ID)]), cards=((HOME.id, a_card(C1_ID)),)), ImportBoard(ROOT, FILE),
-                 Occupied(HOME_RECORD, 1, 0, 0), id="an id the current project owns itself is no clash: the project is not empty"),
+                 Occupied((Replacement(HOME_RECORD, Removed(1, 0, 0, 0), Removed(1, 0, 0, 0)),)),
+                 id="an id the current project owns itself is no clash: the project is not empty"),
+    pytest.param(_given(FULL, cards=HELD), ImportBoard(ROOT, FILE, (AWAY.id,)),
+                 Occupied((Replacement(HOME_RECORD, Removed(1, 0, 0, 0), FULL_ADDED),)),
+                 id="agreeing to another project only is no agreement"),
+    pytest.param(_given(_entry(cards=[_node(C1_ID), _node(C1_ID)]), cards=HELD), ImportBoard(ROOT, FILE),
+                 Corrupt("snapshot contains duplicate ids"),
+                 id="repeated ids are answered before a non-empty target (brd test_snapshot.py:1007)"),
+    pytest.param(_given(_entry(documents=[_document(), _document(D2_ID, "other/NOTES.md")]), cards=HELD), ImportBoard(ROOT, FILE),
+                 Corrupt("snapshot has two documents with stem NOTES"),
+                 id="a repeated document stem is answered before a non-empty target (brd test_snapshot.py:1089)"),
     pytest.param(_given(_entry(documents=[_document(), _document(D2_ID)]), cards=HELD), ImportBoard(ROOT, FILE),
                  Corrupt("snapshot has two documents with path docs/notes.md"),
                  id="a repeated document path is answered before a non-empty target (brd test_snapshot.py:1089)"),
@@ -226,3 +245,50 @@ def test_a_snapshot_recording_no_project_lands_in_the_current_project():
 def test_an_envelope_around_format_2_is_unwrapped():
     board = wired(files={FILE: {"ok": True, "data": _v2(_entry(cards=[_node(C1_ID)]))}})
     assert board.board.load(ImportBoard(ROOT, FILE)) == Imported(_report(HOME_RECORD, False, 1))
+
+
+def test_an_agreed_replacement_removes_the_old_contents_and_keeps_the_registry_record():
+    entry = _entry(project={**SOURCE, "name": "renamed"}, cards=[_node(C1_ID)])
+    board, result = _load(entry, AGREED, cards=HELD, issues=((HOME.id, an_issue_value(I2_ID)),), comments=(a_comment(M2_ID, C3_ID),))
+    assert (result, board.cards.get(C3_ID), board.issues.get(I2_ID), I2_ID in board.cards.graph(), board.comments.stored,
+            board.cards.owner(C1_ID), board.current.registered()) == (
+        Imported(_report(HOME_RECORD, False, 1, removed=Removed(1, 1, 0, 1))), None, None, False, (), HOME, (HOME_RECORD, AWAY_RECORD))
+
+
+@pytest.mark.parametrize("given, then", [
+    pytest.param({"cards": (*HELD, (AWAY.id, a_card(C2_ID)))}, Owned(C2_ID, AWAY),
+                 id="an entity of a project not replaced (brd test_snapshot.py:1052)"),
+    pytest.param({"cards": (*HELD, (AWAY.id, a_card(K1_ID))), "comments": (a_comment(M1_ID, K1_ID),)}, Repeated(M1_ID, AWAY),
+                 id="a comment of a project not replaced (brd test_snapshot.py:1052)"),
+])
+def test_with_the_target_agreed_what_another_project_owns_is_still_refused_and_nothing_is_written(given, then):
+    board, result = _load(FULL, AGREED, **given)
+    assert (result, board.cards.get(C3_ID), board.cards.get(C1_ID), board.backups.stored) == (then, a_card(C3_ID), None, {})
+
+
+def test_after_an_agreed_replacement_old_backups_go_new_content_stays_and_other_projects_keep_theirs():
+    entry = _entry(documents=[_document(D2_ID, "docs/two.md", "# Two\n")])
+    held = ((HOME.id, a_doc(D1_ID)), (HOME.id, a_doc(D2_ID, "docs/old-two.md")), (AWAY.id, a_doc(D3_ID, "docs/away.md")))
+    board, _ = _load(entry, AGREED, documents=held, backups={D1_ID: b"one", D2_ID: b"old two", D3_ID: b"away"})
+    assert (board.backups.stored, board.documents.get(D1_ID)) == ({D2_ID: b"# Two\n", D3_ID: b"away"}, None)
+
+
+def test_a_replacement_bringing_a_document_back_without_content_discards_its_old_backup():
+    board, _ = _load(_entry(documents=[_document(content=None, content_hash="abc")]), AGREED, documents=((HOME.id, a_doc(D1_ID)),),
+                     backups={D1_ID: b"old"})
+    assert (board.backups.stored, board.documents.get(D1_ID).content_hash) == ({}, "abc")
+
+
+def test_a_refused_replacement_keeps_every_old_entity_and_puts_every_backup_back():
+    entry = _entry(cards=[_node(C1_ID)], documents=[_document(), _document(D2_ID, "docs/other.md", "# Other\n")])
+    board, result = _load(entry, AGREED, cards=HELD, documents=((HOME.id, a_doc(D1_ID)),), backups={D1_ID: b"old \xff"},
+                          refusal="FOREIGN KEY constraint failed")
+    assert (result, board.cards.get(C3_ID), board.documents.get(D1_ID), board.cards.get(C1_ID), board.backups.stored) == (
+        Inconsistent("FOREIGN KEY constraint failed"), a_card(C3_ID), a_doc(D1_ID), None, {D1_ID: b"old \xff"})
+
+
+def test_another_projects_blocker_and_reference_into_a_replaced_project_survive_it():
+    board, result = _load(_entry(cards=[_node(C1_ID)]), AGREED, cards=(*HELD, (AWAY.id, a_card(C2_ID))), edges=((C2_ID, C3_ID),),
+                          refs=((C2_ID, C3_ID, "explicit"),))
+    assert (result.report.not_found_edges, board.cards.get(C3_ID), board.cards.graph()[C2_ID].blocked_by,
+            (C2_ID, C3_ID, "explicit") in board.refs.stored) == (0, None, (C3_ID,), True)

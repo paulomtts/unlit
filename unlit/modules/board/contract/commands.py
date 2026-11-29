@@ -199,3 +199,4 @@ class ExportBoard:
 class ImportBoard:
     cwd: Path
     file: Path
+    replace: tuple[str, ...] = ()

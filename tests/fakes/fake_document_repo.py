@@ -48,6 +48,10 @@ class FakeDocumentRepo:
         if self._documents.pop(document_id, None) is not None:
             self._cards.drop(document_id)
 
+    def wipe(self, project_id: str) -> None:
+        """Forget every document of `project_id` here only; the card repo's view of them is the caller's to clear."""
+        self._documents = {document_id: held for document_id, held in self._documents.items() if held[0] != project_id}
+
 
 def _folded(text: str) -> str:
     return "".join(chr(ord(letter) + 32) if "A" <= letter <= "Z" else letter for letter in text)

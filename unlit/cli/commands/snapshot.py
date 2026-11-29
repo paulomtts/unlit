@@ -1,6 +1,8 @@
 import json
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
@@ -23,6 +25,7 @@ from unlit.modules.board.contract import (
     Owned,
     ProjectSnapshot,
     Repeated,
+    Replacement,
     Unreadable,
 )
 
@@ -94,9 +97,8 @@ def import_snapshot(ctx: typer.Context, file: Path = _File, pretty: bool = _Pret
             refuse("EntityAlreadyExistsError", f"comment {comment_id} already exists", pretty=pretty)
         case Repeated(comment_id, owner):
             refuse("EntityAlreadyExistsError", f"comment {comment_id} already exists in project {owner.name} ({owner.id})", pretty=pretty)
-        case Occupied(project, cards, issues, documents):
-            refuse("ProjectNotEmptyError", f"target project already has entities: {project.name} ({project.id}) has {cards} cards, "
-                   f"{issues} issues and {documents} documents; pass --yes to replace their contents", pretty=pretty)
+        case Occupied(replacements):
+            _not_empty(replacements, pretty=pretty)
 
 
 def _import_text(report: ImportReport) -> str:
@@ -109,3 +111,9 @@ def register(cli: typer.Typer) -> None:
     """Add `export` and `import` to `cli` as top-level commands."""
     cli.command()(export)
     cli.command(name="import")(import_snapshot)
+
+
+def _not_empty(replacements: Sequence[Replacement], *, pretty: bool) -> NoReturn:
+    held = "; ".join(f"{item.project.name} ({item.project.id}) has {item.removed.cards} cards, {item.removed.issues} issues and "
+                     f"{item.removed.documents} documents" for item in replacements)
+    refuse("ProjectNotEmptyError", f"target project already has entities: {held}; pass --yes to replace their contents", pretty=pretty)

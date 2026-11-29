@@ -5,7 +5,7 @@ import pytest
 
 from unlit.modules.board.adapters.db_board_loader import DbBoardLoader
 from unlit.modules.board.domain.errors import SnapshotInconsistent
-from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry
+from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry, PlacedEntry
 from unlit.modules.board.domain.published import Card, Comment, Document, EntityTag, Issue, ProjectRecord, StoredRef
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
@@ -22,6 +22,9 @@ OLD = "2026-01-02T03:04:05.000006+00:00"
 LATER = "2026-02-03T04:05:06.000007+00:00"
 SOURCE = ProjectRecord(id="5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e", name="source", root_path="/r/source", created_at=OLD)
 HOME = ProjectRecord(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home", root_path="/r/home", created_at=OLD)
+AWAY = ProjectRecord(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away", root_path="/r/away", created_at=OLD)
+C3 = "c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3"
+C4 = "c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4"
 C1 = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1"
 C2 = "c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2"
 I1 = "91919191-9191-4919-8919-919191919191"
@@ -59,6 +62,14 @@ def _counts(path: Path) -> list[int]:
     return [_rows(path, f"SELECT COUNT(*) FROM {table}")[0][0] for table in TABLES]
 
 
+def _load(client: SqliteClient, *placed: PlacedEntry, replaced: tuple[str, ...] = ()) -> None:
+    DbBoardLoader(client).load(placed, replaced)
+
+
+def _every_row(path: Path) -> list[list[tuple]]:
+    return [_rows(path, f"SELECT * FROM {table} ORDER BY rowid") for table in TABLES]
+
+
 @pytest.fixture
 def path(tmp_path: Path) -> Path:
     return tmp_path / "unlit.db"
@@ -86,18 +97,18 @@ def home(path: Path, client: SqliteClient) -> ProjectRecord:
 
 
 def test_with_register_the_project_row_holds_the_four_recorded_fields(path: Path, client: SqliteClient):
-    DbBoardLoader(client).load(SOURCE, True, _entry())
+    _load(client, PlacedEntry(SOURCE, True, _entry()))
     assert _rows(path, "SELECT id, name, root_path, created_at FROM projects") == [(SOURCE.id, "source", "/r/source", OLD)]
 
 
 def test_without_register_no_project_row_is_written_and_the_entities_are_the_targets(path: Path, client: SqliteClient, home):
-    DbBoardLoader(client).load(home, False, _entry(project=SOURCE, cards=(IncomingCard(PARENT, ()),)))
+    _load(client, PlacedEntry(home, False, _entry(cards=(IncomingCard(PARENT, ()),))))
     assert (_rows(path, "SELECT id FROM projects"), _rows(path, "SELECT id, kind, project_id FROM entities")) == (
         [(HOME.id,)], [(C1, "card", HOME.id)])
 
 
 def test_every_row_and_field_is_stored_as_the_entry_holds_it_in_its_order(path: Path, client: SqliteClient):
-    DbBoardLoader(client).load(SOURCE, True, FULL)
+    _load(client, PlacedEntry(SOURCE, True, FULL))
     assert _rows(path, "SELECT id, kind, project_id FROM entities ORDER BY rowid") == [
         (C1, "card", SOURCE.id), (C2, "card", SOURCE.id), (I1, "issue", SOURCE.id), (D1, "document", SOURCE.id)]
     assert _rows(path, "SELECT id, title, description, status, parent_id, created_at, updated_at FROM cards ORDER BY rowid") == [
@@ -126,5 +137,35 @@ def test_every_row_and_field_is_stored_as_the_entry_holds_it_in_its_order(path: 
 ])
 def test_a_failed_load_leaves_no_row_in_any_table(path: Path, client: SqliteClient, entry, reason):
     with pytest.raises(SnapshotInconsistent) as raised:
-        DbBoardLoader(client).load(SOURCE, True, entry)
+        _load(client, PlacedEntry(SOURCE, True, entry))
     assert (raised.value.reason.startswith(reason), _counts(path)) == (True, [0] * len(TABLES))
+
+
+def test_two_entries_are_written_each_into_its_target_with_blockers_across_them(path: Path, client: SqliteClient, home):
+    _load(client, PlacedEntry(SOURCE, True, _entry(cards=(IncomingCard(PARENT, (C3,)),))),
+          PlacedEntry(home, False, _entry(cards=(IncomingCard(Card(C3, "t", None, "todo", None, OLD, OLD), (C1,)),))))
+    assert (_rows(path, "SELECT id FROM projects ORDER BY rowid"), _rows(path, "SELECT id, kind, project_id FROM entities ORDER BY rowid"),
+            _rows(path, "SELECT card_id, blocks_on_id FROM blocked_by ORDER BY rowid")) == (
+        [(HOME.id,), (SOURCE.id,)], [(C1, "card", SOURCE.id), (C3, "card", HOME.id)], [(C1, C3), (C3, C1)])
+
+
+def test_a_replaced_project_loses_all_it_held_keeps_its_row_and_other_projects_edges_into_it(path: Path, client: SqliteClient, home):
+    outsider = IncomingCard(Card(C3, "t", None, "todo", None, OLD, OLD), (C1,))
+    _load(client, PlacedEntry(home, False, FULL), PlacedEntry(AWAY, True, _entry(cards=(outsider,), refs=(StoredRef(C3, C1, "explicit"),))))
+    _load(client, PlacedEntry(home, False, _entry(cards=(IncomingCard(Card(C4, "new", None, "todo", None, OLD, OLD), ()),))),
+          replaced=(HOME.id,))
+    assert (_rows(path, "SELECT id FROM projects ORDER BY rowid"), _rows(path, "SELECT id, kind, project_id FROM entities ORDER BY rowid"),
+            _rows(path, "SELECT id FROM cards ORDER BY rowid"),
+            [_rows(path, f"SELECT COUNT(*) FROM {table}")[0][0] for table in ("issues", "documents", "comments", "tags")],
+            _rows(path, "SELECT card_id, blocks_on_id FROM blocked_by"), _rows(path, "SELECT src_id, dst_id, origin FROM refs")) == (
+        [(HOME.id,), (AWAY.id,)], [(C3, "card", AWAY.id), (C4, "card", HOME.id)], [(C3,), (C4,)], [0, 0, 0, 0], [(C3, C1)],
+        [(C3, C1, "explicit")])
+
+
+def test_a_refusal_after_the_wipe_keeps_every_old_row_and_registers_nothing(path: Path, client: SqliteClient, home):
+    _load(client, PlacedEntry(home, False, FULL))
+    before = _every_row(path)
+    with pytest.raises(SnapshotInconsistent) as raised:
+        _load(client, PlacedEntry(SOURCE, True, _entry()),
+              PlacedEntry(home, False, _entry(comments=(Comment(M1, "does-not-exist", "bob", "b", OLD),))), replaced=(HOME.id,))
+    assert (raised.value.reason, _every_row(path)) == ("FOREIGN KEY constraint failed", before)

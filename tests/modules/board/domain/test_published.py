@@ -22,6 +22,7 @@ from unlit.modules.board.domain.published import (
     Reference,
     Removed,
     Rendered,
+    Replacement,
     StoredRef,
     TagCount,
 )
@@ -154,3 +155,11 @@ def test_the_import_report_records_are_frozen_and_equal_by_value():
         report.not_found_edges = 1
     assert report == ImportReport(1, 1, 0, 0, 0, (ImportedProject(ProjectRecord("p", "n", "/r", "s"), True, 1, 1, 0, 0, 0,
                                                                   Removed(0, 0, 0, 0)),), 0)
+
+
+def test_a_replacement_names_its_project_what_it_removes_and_what_it_adds_and_is_frozen():
+    replacement = Replacement(ProjectRecord("p", "n", "/r", "s"), Removed(1, 0, 0, 2), Removed(0, 1, 0, 0))
+    with pytest.raises(FrozenInstanceError):
+        replacement.added = Removed(0, 0, 0, 0)
+    assert ([field.name for field in fields(Replacement)], replacement) == (
+        ["project", "removed", "added"], Replacement(ProjectRecord("p", "n", "/r", "s"), Removed(1, 0, 0, 2), Removed(0, 1, 0, 0)))

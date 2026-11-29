@@ -1,7 +1,7 @@
 import pytest
 
 from unlit.modules.board.application.logic.import_report import import_report
-from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry
+from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry, PlacedEntry
 from unlit.modules.board.domain.published import (
     Card,
     Comment,
@@ -11,12 +11,14 @@ from unlit.modules.board.domain.published import (
     Issue,
     ProjectRecord,
     Removed,
+    Replacement,
     StoredRef,
 )
 
 OLD = "2026-01-02T03:04:05.000006+00:00"
 RECORD = ProjectRecord(id="5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e", name="source", root_path="/r/source", created_at=OLD)
 STORED = ProjectRecord(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home", root_path="/r/home", created_at=OLD)
+RECORDED_HOME = ProjectRecord(id=STORED.id, name="recorded", root_path="/r/elsewhere", created_at="2020-01-01T00:00:00+00:00")
 C1 = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1"
 C2 = "c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2"
 C3 = "c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3"
@@ -54,5 +56,15 @@ def _report(imported: int, cards: int, issues: int, documents: int, comments: in
     pytest.param(_entry([_card(C1, None, (FAR,))], refs=[StoredRef(C1, FAR, "explicit")]), False, {C1, FAR},
                  _report(1, 1, 0, 0, 0, False, 0), id="a target stored in another project is not counted (brd test_snapshot.py:279)"),
 ])
-def test_import_report(entry, registered, known, expected):
-    assert import_report(entry, STORED, registered, known) == expected
+def test_import_report_of_one_entry(entry, registered, known, expected):
+    assert import_report((PlacedEntry(STORED, registered, entry),), (), (STORED,), known) == expected
+
+
+def test_two_entries_give_two_lines_in_order_their_sums_the_stored_records_and_every_ghost():
+    first = _entry([_card(C1, None, (GHOST,))])
+    second = _entry([_card(C2), _card(C3, C2)], comments=[Comment(M1, C2, "a", "b", OLD)], refs=[StoredRef(C2, GHOST, "explicit")])
+    removed = Removed(4, 0, 0, 1)
+    placed = (PlacedEntry(RECORD, True, first), PlacedEntry(RECORDED_HOME, False, second))
+    report = import_report(placed, (Replacement(STORED, removed, Removed(2, 0, 0, 1)),), (STORED, RECORD), {C1, C2, C3})
+    assert report == ImportReport(3, 3, 0, 0, 1, (ImportedProject(RECORD, True, 1, 1, 0, 0, 0, ZERO),
+                                                  ImportedProject(STORED, False, 2, 2, 0, 0, 1, removed)), 2)
