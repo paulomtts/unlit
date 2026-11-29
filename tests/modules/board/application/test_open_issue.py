@@ -26,6 +26,8 @@ from tests.modules.board.builders import (
 from unlit.modules.board.contract import (
     BlockedCard,
     Blocker,
+    Filed,
+    ListIssues,
     Missing,
     NextCards,
     Opened,
@@ -92,3 +94,9 @@ def test_an_opened_issue_holds_back_the_card_it_blocks():
     board.open_issue(OpenIssue(HERE, "q", None, (C1_ID,)))
     held = Shown(a_detail(C1, status="blocked", blockers=(Blocker(str(AN_ID), "issue", HOME, "q", "open", False),)))
     assert (board.show(ShowCard(HERE, C1_ID)), board.next_cards(NextCards(HERE, None, None))) == (held, Ready(()))
+
+
+def test_a_refused_open_lists_no_issue():
+    board = controller(cards=((HOME.id, C1),))
+    board.open_issue(OpenIssue(HERE, "q", None, (C1_ID, GHOST)))
+    assert board.list_issues(ListIssues(HERE, None)) == Filed(())

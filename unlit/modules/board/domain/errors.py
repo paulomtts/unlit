@@ -62,3 +62,9 @@ class BlockCycle(Exception):
         super().__init__(card_id, blocker_id)
         self.card_id = card_id
         self.blocker_id = blocker_id
+
+
+class UnknownIssueStatus(Exception):
+    def __init__(self, status: str) -> None:
+        super().__init__(status)
+        self.status = status

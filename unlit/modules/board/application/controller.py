@@ -12,12 +12,15 @@ from unlit.modules.board.contract import (
     DeleteCardResult,
     Deleted,
     Derived,
+    Filed,
     Foreign,
     Grown,
     Invalid,
     ListCards,
     ListCardsResult,
     Listed,
+    ListIssues,
+    ListIssuesResult,
     Looped,
     Missing,
     NextCards,
@@ -52,6 +55,7 @@ from unlit.modules.board.domain.errors import (
     StatusIsDerived,
     UnfitBlocker,
     UnknownBlocker,
+    UnknownIssueStatus,
     UnknownStatus,
 )
 
@@ -181,3 +185,12 @@ class BoardController:
         except CardNotFound as error:
             return Missing(error.card_id)
         return Opened(detail)
+
+    def list_issues(self, cmd: ListIssues) -> ListIssuesResult:
+        try:
+            details = self._issues.list_issues(cmd.cwd, cmd.status)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except UnknownIssueStatus as error:
+            return Invalid(error.status)
+        return Filed(details)

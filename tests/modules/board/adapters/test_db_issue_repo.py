@@ -124,3 +124,32 @@ def test_open_with_an_id_that_is_no_entity_raises_writes_nothing_and_leaves_no_l
     before = _rows(path)
     repo.open(HOME.id, BARE)
     assert (before, _rows(path)[1]) == (([], [], []), [(BARE.id,)])
+
+
+def _issue(id: str, created_at: str, status: str = "open", close_reason: str | None = None) -> Issue:
+    return Issue(id=id, title="t", body=None, status=status, close_reason=close_reason, created_at=created_at,
+                 updated_at=created_at)
+
+
+EARLY = _issue("f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1", "2026-11-28T20:10:01+00:00")
+LATE = _issue("01010101-0101-4101-8101-010101010101", "2026-11-28T20:10:02+00:00")
+TIED = _issue("02020202-0202-4202-8202-020202020202", "2026-11-28T20:10:01+00:00")
+SHUT = _issue("03030303-0303-4303-8303-030303030303", "2026-11-28T20:10:03+00:00", "closed", "wontfix")
+FOREIGN = _issue("04040404-0404-4404-8404-040404040404", "2026-11-28T20:10:00+00:00")
+
+
+@pytest.mark.parametrize("status, then", [
+    pytest.param(None, (EARLY, TIED, LATE, SHUT), id="by created_at, a tie in insertion order, not by id"),
+    pytest.param("open", (EARLY, TIED, LATE), id="open only"),
+    pytest.param("closed", (SHUT,), id="closed only, its reason read back"),
+    pytest.param("blocked", (), id="a status no issue has"),
+])
+def test_in_project(repo: DbIssueRepo, status, then):
+    for project_id, issue in ((HOME.id, LATE), (HOME.id, EARLY), (AWAY.id, FOREIGN), (HOME.id, SHUT), (HOME.id, TIED)):
+        repo.open(project_id, issue)
+    assert repo.in_project(HOME.id, status) == then
+
+
+def test_a_project_with_no_issues_lists_none(repo: DbIssueRepo):
+    repo.open(AWAY.id, FOREIGN)
+    assert repo.in_project(HOME.id, None) == ()

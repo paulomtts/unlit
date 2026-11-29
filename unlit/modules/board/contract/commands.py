@@ -75,3 +75,9 @@ class OpenIssue:
     title: str
     body: str | None
     blocks: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ListIssues:
+    cwd: Path
+    status: str | None

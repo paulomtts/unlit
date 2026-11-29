@@ -164,3 +164,97 @@ def test_pretty_issue_open_is_the_python_text_of_its_detail(client, home):
 def test_a_pretty_refused_open_is_one_error_line(client, home):
     assert _refused(client(["issue", "open", "--title", "Q", "--blocks", "nope", "--human"])) == (
         "Error (CardNotFoundError): no card with id nope\n")
+
+
+def test_issue_list_answers_the_projects_issues_oldest_first(client, home):
+    first = _data(client(["issue", "open", "--title", "First"]))["id"]
+    second = _data(client(["issue", "open", "--title", "Second"]))["id"]
+    listed = _data(client(["issue", "list"]))
+    assert ([item["id"] for item in listed], [list(item) for item in listed]) == ([first, second], [ISSUE_KEYS] * 2)
+
+
+def test_issue_list_of_a_new_project_is_empty(client, home):
+    assert _data(client(["issue", "list"])) == []
+
+
+def test_issue_list_filters_by_stored_status(client, settings, home):
+    opened = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    closed = _issue_by_sql(settings, home["id"], "closed", "wontfix")
+    shut = [(item["id"], item["status"], item["close_reason"]) for item in _data(client(["issue", "list", "--status", "closed"]))]
+    still = [item["id"] for item in _data(client(["issue", "list", "--status", "open"]))]
+    assert (shut, still) == ([(closed, "closed", "wontfix")], [opened])
+
+
+@pytest.mark.parametrize("status", [
+    pytest.param("opne", id="a misspelling (brd test_cli_issues.py:72)"),
+    pytest.param("", id="an empty status"),
+    pytest.param("Open", id="case matters"),
+])
+def test_issue_list_refuses_an_unknown_status(client, home, status):
+    assert _error(client(["issue", "list", "--status", status])) == {
+        "type": "InvalidStatusError", "message": f"invalid issue status {status!r}; use one of open, closed"}
+
+
+def test_a_refused_open_lists_no_issue(client, home):
+    _error(client(["issue", "open", "--title", "Q", "--blocks", "ghost"]))
+    assert _data(client(["issue", "list"])) == []
+
+
+def test_issue_list_answers_only_the_current_projects_issues(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["issue", "open", "--title", "Mine"]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "Theirs"]))["id"]
+    away = [item["id"] for item in _data(client(["issue", "list"]))]
+    monkeypatch.chdir(tmp_path / "home")
+    assert ([item["id"] for item in _data(client(["issue", "list"]))], away) == ([mine], [theirs])
+
+
+def test_an_issue_blocking_another_projects_card_is_listed_where_it_was_opened(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", far]))["id"]
+    here = [item["id"] for item in _data(client(["issue", "list"]))]
+    monkeypatch.chdir(tmp_path / "away")
+    assert (here, _data(client(["issue", "list"])), _data(client(["show", far]))["status"]) == ([issue], [], "blocked")
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["issue", "list"], id="list"),
+    pytest.param(["issue", "list", "--status", "opne"], id="list with a bad status, the project checked first"),
+])
+def test_issue_list_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home, args):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(args)) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_pretty_issue_list_is_one_line_per_issue(client, settings, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    assert _shown(client(["issue", "list", "--pretty"])) == f"{issue}  [open]  Q\n"
+
+
+def test_pretty_issue_list_of_a_new_project_is_one_empty_line(client, home):
+    assert _shown(client(["issue", "list", "--human"])) == "\n"
+
+
+def _away_marker(client, tmp_path: Path, monkeypatch) -> dict:
+    mine = _data(client(["issue", "open", "--title", "HOME-MARKER"]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "AWAY-MARKER"]))["id"]
+    return {"mine": mine, "theirs": theirs}
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:143)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:150)"),
+])
+def test_issue_list_never_leaks_another_projects_issues(client, tmp_path: Path, monkeypatch, home, where):
+    ids = _away_marker(client, tmp_path, monkeypatch)
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    outputs = [_shown(client(args)).strip() for args in (["issue", "list"], ["issue", "list", "--pretty"])]
+    assert ([("AWAY-MARKER" in out, ids["theirs"] in out, ids["mine"] in out) for out in outputs]) == [(False, False, True)] * 2

@@ -7,7 +7,19 @@ from unittest.mock import Mock
 import pytest
 
 from unlit.modules.board.application.controller import BoardController
-from unlit.modules.board.contract import BlockedCard, Issue, IssueDetail, Missing, Opened, OpenIssue, Outside, Owner
+from unlit.modules.board.contract import (
+    BlockedCard,
+    Filed,
+    Invalid,
+    Issue,
+    IssueDetail,
+    ListIssues,
+    Missing,
+    Opened,
+    OpenIssue,
+    Outside,
+    Owner,
+)
 
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
 STAMP = "2026-11-28T20:10:15.123456+00:00"
@@ -113,3 +125,64 @@ def test_open_help_explains_its_options(client):
              "Id of a card it blocks while open (repeatable).", "Human-readable output.")
     flags = ("--title", "--body", "--blocks", "--pretty", "--human")
     assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)
+
+
+CLOSED = replace(ISSUE, id="92929292-9292-4929-8929-929292929292", title="Done one", status="closed", close_reason="wontfix")
+INVALID = "invalid issue status {}; use one of open, closed"
+
+
+def test_listed_issues_are_one_line_of_their_details_in_order(client):
+    shown = client(board=_board(list_issues=lambda cmd: Filed((_d(ISSUE), _d(CLOSED)))))(["issue", "list"]).output
+    document = json.loads(shown)
+    second = {**DETAIL, "id": CLOSED.id, "title": "Done one", "status": "closed", "close_reason": "wontfix"}
+    assert (shown.count("\n"), [list(item) for item in document["data"]], document) == (
+        1, [KEYS, KEYS], {"ok": True, "data": [DETAIL, second]})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Filed(()), json.dumps({"ok": True, "data": []}) + "\n", id="no issue is an empty data list"),
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project"),
+    pytest.param(Invalid("opne"), _error("InvalidStatusError", INVALID.format("'opne'")),
+                 id="an unknown status (brd issues.py:60)"),
+    pytest.param(Invalid(""), _error("InvalidStatusError", INVALID.format("''")), id="an empty status, quoted"),
+])
+def test_list(client, result, shown):
+    assert client(board=_board(list_issues=lambda cmd: result))(["issue", "list"]).output == shown
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Filed((_d(ISSUE), _d(CLOSED))), f"{ISSUE.id}  [open]  Grammar ambiguity\n{CLOSED.id}  [closed]  Done one\n",
+                 id="one line per issue, the status alone (brd test_pretty.py:45)"),
+    pytest.param(Filed(()), "\n", id="no issue is one empty line"),
+    pytest.param(Filed((_d(replace(ISSUE, title="café → ✓")),)), f"{ISSUE.id}  [open]  café → ✓\n", id="a non-ascii title as it is"),
+    pytest.param(Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n", id="outside every project"),
+    pytest.param(Invalid("opne"), f"Error (InvalidStatusError): {INVALID.format(repr('opne'))}\n", id="an unknown status"),
+])
+def test_pretty_list(client, flag, result, shown):
+    assert client(board=_board(list_issues=lambda cmd: result))(["issue", "list", flag]).output == shown
+
+
+@pytest.mark.parametrize("args, sent", [
+    pytest.param([], lambda cwd: ListIssues(cwd, None), id="no filter"),
+    pytest.param(["--status", "closed"], lambda cwd: ListIssues(cwd, "closed"), id="a status"),
+    pytest.param(["--status", ""], lambda cwd: ListIssues(cwd, ""), id="an empty status is sent"),
+    pytest.param(["--pretty", "--status", "open"], lambda cwd: ListIssues(cwd, "open"), id="the flag sends the same command"),
+])
+def test_list_sends_the_resolved_working_directory_and_the_status(client, tmp_path: Path, monkeypatch, args, sent):
+    monkeypatch.chdir(tmp_path)
+    board = _board(list_issues=Mock(return_value=Filed(())))
+    client(board=board)(["issue", "list", *args])
+    assert board.list_issues.call_args.args == (sent(tmp_path.resolve()),)
+
+
+def test_the_issue_group_help_names_list(client):
+    shown = _plain(client()(["issue", "--help"]).output)
+    assert ("list" in shown, "List issues, oldest first." in shown) == (True, True)
+
+
+def test_list_help_explains_its_options(client):
+    shown = _plain(client()(["issue", "list", "--help"]).output)
+    texts = ("List issues, oldest first.", "open or closed.", "Human-readable output.")
+    assert ([flag in shown for flag in ("--status", "--pretty", "--human")], [text in shown for text in texts]) == (
+        [True] * 3, [True] * 3)

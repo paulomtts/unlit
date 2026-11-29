@@ -1,7 +1,7 @@
 import pytest
 
-from unlit.modules.board.domain.errors import StatusIsDerived, UnknownStatus
-from unlit.modules.board.domain.status import STORED_STATUSES, StoredStatus
+from unlit.modules.board.domain.errors import StatusIsDerived, UnknownIssueStatus, UnknownStatus
+from unlit.modules.board.domain.status import ISSUE_STATUSES, STORED_STATUSES, IssueStatus, StoredStatus
 
 
 def test_the_stored_statuses_are_brds_six_in_its_order():
@@ -27,4 +27,26 @@ def test_blocked_is_derived_and_cannot_be_stored():
 def test_any_other_value_is_unknown_and_names_itself(value):
     with pytest.raises(UnknownStatus) as raised:
         StoredStatus(value)
+    assert raised.value.status == value
+
+
+def test_the_issue_statuses_are_open_and_closed():
+    assert ISSUE_STATUSES == ("open", "closed")
+
+
+@pytest.mark.parametrize("value", ISSUE_STATUSES)
+def test_each_issue_status_builds_a_value_holding_it(value):
+    assert IssueStatus(value).value == value
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param("opne", id="a misspelling (brd test_issues.py:118)"),
+    pytest.param("", id="an empty status"),
+    pytest.param("Open", id="case matters"),
+    pytest.param("blocked", id="a card's derived status"),
+    pytest.param("todo", id="a card's stored status"),
+])
+def test_any_other_issue_status_is_unknown_and_names_itself(value):
+    with pytest.raises(UnknownIssueStatus) as raised:
+        IssueStatus(value)
     assert raised.value.status == value

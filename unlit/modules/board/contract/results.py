@@ -106,6 +106,11 @@ class Opened:
     detail: IssueDetail
 
 
+@dataclass(frozen=True)
+class Filed:
+    details: tuple[IssueDetail, ...]
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -116,3 +121,4 @@ UnblockCardResult = Unblocked | Outside | Missing | Foreign
 ShowTreeResult = Grown | Outside | Missing | Foreign
 NextCardsResult = Ready | Outside | Missing | Foreign
 OpenIssueResult = Opened | Outside | Missing
+ListIssuesResult = Filed | Outside | Invalid
