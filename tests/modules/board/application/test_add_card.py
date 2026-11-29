@@ -24,6 +24,7 @@ from tests.modules.board.builders import (
     a_card,
     a_detail,
     a_doc,
+    a_shown_detail,
 )
 from unlit.modules.board.contract import AddCard, Added, Blocker, Foreign, Missing, Outside, Reference, ShowCard, Shown, Unfit, Unknown
 
@@ -109,19 +110,19 @@ def test_a_new_card_is_created_and_updated_at_the_same_moment():
 def test_an_added_card_is_then_shown_in_its_project():
     board = controller()
     board.add(AddCard(HERE, "My card", None, None, ()))
-    assert board.show(ShowCard(HERE, NEW.id)) == Shown(a_detail(NEW))
+    assert board.show(ShowCard(HERE, NEW.id)) == Shown(a_shown_detail(NEW))
 
 
 def test_a_new_child_is_listed_by_its_parent():
     board = controller(cards=((HOME.id, P1),))
     board.add(AddCard(HERE, "Child", None, P1_ID, ()))
-    assert board.show(ShowCard(HERE, P1_ID)) == Shown(a_detail(P1, (NEW.id,)))
+    assert board.show(ShowCard(HERE, P1_ID)) == Shown(a_shown_detail(P1, (NEW.id,)))
 
 
 def test_an_added_card_keeps_its_blockers():
     board = controller(cards=((HOME.id, C2),))
     board.add(AddCard(HERE, "My card", None, None, (C2_ID,)))
-    assert board.show(ShowCard(HERE, NEW.id)) == Shown(a_detail(NEW, status="blocked", blockers=(BY_C2,)))
+    assert board.show(ShowCard(HERE, NEW.id)) == Shown(a_shown_detail(NEW, status="blocked", blockers=(BY_C2,)))
 
 
 @pytest.mark.parametrize("parent_id, blocked_by", [

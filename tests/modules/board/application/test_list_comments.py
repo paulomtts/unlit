@@ -7,8 +7,10 @@ from tests.modules.board.application.helpers import controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
+    C2_ID,
     D1_ID,
     F1_ID,
+    GHOST,
     HOME,
     I1_ID,
     IA_ID,
@@ -37,15 +39,16 @@ A = a_comment(id=M2_ID, body="a", created_at=OLD)
 B = a_comment(id=M1_ID, body="b", created_at=OLD)
 ASKED = a_comment(id=M1_ID, entity_id=I1_ID, body="q")
 MA = a_comment(id=MA_ID, entity_id=F1_ID, body="there")
+LINKING = a_comment(id=M1_ID, body=f"see [[{C2_ID}|that]] and [[{GHOST}]]")
 
 
 @pytest.mark.parametrize("given, when, then", [
-    pytest.param({**MINE, "comments": (TWO, ONE)}, ListComments(HERE, C1_ID), Thread((ONE, TWO)),
+    pytest.param({**MINE, "comments": (TWO, ONE)}, ListComments(HERE, C1_ID), Thread((ONE, TWO), ("one", "two")),
                  id="oldest first (brd test_comments.py:21)"),
-    pytest.param({**MINE, "comments": (A, B)}, ListComments(HERE, C1_ID), Thread((A, B)),
+    pytest.param({**MINE, "comments": (A, B)}, ListComments(HERE, C1_ID), Thread((A, B), ("a", "b")),
                  id="equal times keep the order stored, not the id order"),
     pytest.param(MINE, ListComments(HERE, C1_ID), Thread(()), id="none"),
-    pytest.param({"issues": ((HOME.id, I1),), "comments": (ASKED,)}, ListComments(HERE, I1_ID), Thread((ASKED,)),
+    pytest.param({"issues": ((HOME.id, I1),), "comments": (ASKED,)}, ListComments(HERE, I1_ID), Thread((ASKED,), ("q",)),
                  id="an issue's"),
     pytest.param({"others": (D1,)}, ListComments(HERE, D1_ID), Thread(()), id="an own document, no capability check"),
     pytest.param({**MINE, "current": None}, ListComments(Path("/elsewhere"), C1_ID), Outside("/elsewhere"),
@@ -55,6 +58,9 @@ MA = a_comment(id=MA_ID, entity_id=F1_ID, body="there")
                  id="another project's card (brd test_project_scope.py:620 comments_list_foreign_card)"),
     pytest.param({"issues": ((AWAY.id, IA),)}, ListComments(HERE, IA_ID), Alien(IA_ID, "issue", AWAY),
                  id="another project's issue (brd test_project_scope.py:616)"),
+    pytest.param({"cards": ((HOME.id, C1), (HOME.id, a_card(id=C2_ID, title="Other"))), "comments": (LINKING,)},
+                 ListComments(HERE, C1_ID), Thread((LINKING,), (f"see [[that]] and [[{GHOST}]] (unresolved)",)),
+                 id="each body rendered, in order (brd pretty.py:115)"),
 ])
 def test_list_comments(given, when, then):
     assert controller(**given).list_comments(when) == then

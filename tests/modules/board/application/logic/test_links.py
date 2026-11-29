@@ -1,6 +1,6 @@
 import pytest
 
-from unlit.modules.board.application.logic.links import LinkToken, entity_target, parse_links, stem_of
+from unlit.modules.board.application.logic.links import LinkToken, entity_target, parse_links, render_links, stem_of
 
 C1_ID = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1"
 
@@ -67,3 +67,18 @@ def test_entity_target(target, entity_id):
 ])
 def test_stem_of(target, stem):
     assert stem_of(target) == stem
+
+
+@pytest.mark.parametrize("text, titles, rendered", [
+    pytest.param("[[a]], [[a|custom]], [[ghost]], [[ghost|named]], `[[a]]`", {"a": "Alpha"},
+                 "[[Alpha]], [[custom]], [[ghost]] (unresolved), [[named]] (unresolved), `[[a]]`",
+                 id="title, alias, unresolved marked, code untouched (brd test_links.py:41)"),
+    pytest.param(None, {}, "", id="no text (brd test_links.py:52)"),
+    pytest.param("", {"a": "A"}, "", id="an empty text"),
+    pytest.param("```\n[[a]]\n```\n[[a]]", {"a": "A"}, "```\n[[a]]\n```\n[[A]]", id="a link in a fence untouched"),
+    pytest.param("one [[a#Intro]] two [[ b ]] three", {"a": "A", "b": "B"}, "one [[A]] two [[B]] three",
+                 id="the text between links kept, a heading and spaces dropped from the target"),
+    pytest.param("[[a|]]", {}, "[[a]] (unresolved)", id="an empty alias is none, the target named"),
+])
+def test_render_links(text, titles, rendered):
+    assert render_links(text, titles) == rendered

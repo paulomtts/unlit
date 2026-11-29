@@ -17,7 +17,7 @@ from tests.modules.board.builders import (
     MA_ID,
     a_card,
     a_comment,
-    a_detail,
+    a_shown_detail,
     an_issue_value,
 )
 from unlit.modules.board.contract import (
@@ -64,13 +64,13 @@ def test_delete_comment(given, when, then):
 def test_an_erased_comment_is_no_longer_listed_or_shown():
     board = controller(**MINE)
     board.delete_comment(DeleteComment(HERE, M1_ID))
-    assert (board.list_comments(ListComments(HERE, C1_ID)), board.show(ShowCard(HERE, C1_ID))) == (Thread(()), Shown(a_detail(C1)))
+    assert (board.list_comments(ListComments(HERE, C1_ID)), board.show(ShowCard(HERE, C1_ID))) == (Thread(()), Shown(a_shown_detail(C1)))
 
 
 def test_a_refused_delete_of_another_projects_comment_keeps_it_brd_test_project_scope_937():
     board = controller(**THEIRS)
     board.delete_comment(DeleteComment(HERE, MA_ID))
-    assert board.show(ShowCard(HERE, F1_ID)) == Shown(a_detail(F1, (), AWAY, comments=(MA,)))
+    assert board.show(ShowCard(HERE, F1_ID)) == Shown(a_shown_detail(F1, (), AWAY, comments=(MA,)))
 
 
 C2 = a_card(id=C2_ID, title="Other")

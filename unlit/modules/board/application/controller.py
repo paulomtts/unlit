@@ -364,14 +364,14 @@ class BoardController:
 
     def list_comments(self, cmd: ListComments) -> ListCommentsResult:
         try:
-            comments = self._comments.list_comments(cmd.cwd, cmd.entity_id)
+            comments, rendered = self._comments.list_comments(cmd.cwd, cmd.entity_id)
         except NoCurrentProject as error:
             return Outside(error.start)
         except EntityNotFound as error:
             return Nowhere(error.entity_id)
         except EntityInOtherProject as error:
             return Alien(error.entity_id, error.kind, error.owner)
-        return Thread(comments)
+        return Thread(comments, rendered)
 
     def delete_comment(self, cmd: DeleteComment) -> DeleteCommentResult:
         try:

@@ -41,9 +41,10 @@ class CommentService:
         self._links.reindex(entity_id)
         return comment
 
-    def list_comments(self, cwd: Path, entity_id: str) -> tuple[Comment, ...]:
+    def list_comments(self, cwd: Path, entity_id: str) -> tuple[tuple[Comment, ...], tuple[str, ...]]:
         owned_node(entity_id, self._project(cwd), self._cards.graph())
-        return self._comments.on(entity_id)
+        comments = self._comments.on(entity_id)
+        return comments, self._links.rendered(entity_id, None, comments).comments
 
     def delete(self, cwd: Path, comment_id: str) -> Comment:
         project = self._project(cwd)

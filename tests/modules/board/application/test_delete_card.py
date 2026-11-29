@@ -23,9 +23,9 @@ from tests.modules.board.builders import (
     ROOT,
     UNKNOWN,
     a_card,
-    a_detail,
     a_doc,
-    an_issue_detail,
+    a_shown_detail,
+    a_viewed_detail,
     an_issue_value,
 )
 from unlit.modules.board.contract import (
@@ -135,33 +135,33 @@ def test_deleted_cards_are_gone_and_the_others_are_kept():
     assert board.delete(_delete(P1_ID, True)) == Deleted(FAMILY_ORDER)
     gone = [board.show(ShowCard(HERE, card_id)) for card_id in FAMILY_ORDER]
     assert (gone, board.show(ShowCard(HERE, C1_ID))) == ([Missing(card_id) for card_id in FAMILY_ORDER],
-                                                         Shown(a_detail(C1)))
+                                                         Shown(a_shown_detail(C1)))
 
 
 def test_deleting_a_blocker_frees_the_card_it_blocked():
     board = controller(cards=_home(C1, C2), edges=((C1_ID, C2_ID),))
     board.delete(_delete(C2_ID))
-    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1))
+    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_shown_detail(C1))
 
 
 def test_a_deleted_issue_frees_the_card_it_blocked_and_is_listed_no_more():
     board = controller(cards=_home(C1), issues=((HOME.id, I1),), edges=((C1_ID, I1_ID),))
     board.delete(_delete(I1_ID))
     assert (board.show(ShowCard(HERE, C1_ID)), board.list_issues(ListIssues(HERE, None)), board.show(ShowCard(HERE, I1_ID))) == (
-        Shown(a_detail(C1)), Filed(()), Missing(I1_ID))
+        Shown(a_shown_detail(C1)), Filed(()), Missing(I1_ID))
 
 
 def test_a_card_held_by_two_issues_stays_held_by_the_one_left():
     board = controller(cards=_home(C1), issues=((HOME.id, I1), (HOME.id, I2)), edges=((C1_ID, I1_ID), (C1_ID, I2_ID)))
     board.delete(_delete(I1_ID))
-    held = Shown(a_detail(C1, status="blocked", blockers=(Blocker(I2_ID, "issue", HOME, "Other", "open", False),)))
+    held = Shown(a_shown_detail(C1, status="blocked", blockers=(Blocker(I2_ID, "issue", HOME, "Other", "open", False),)))
     assert board.show(ShowCard(HERE, C1_ID)) == held
 
 
 def test_a_refused_delete_of_another_projects_issue_deletes_nothing():
     board = controller(issues=((AWAY.id, IA),))
     board.delete(_delete(IA_ID, True))
-    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(an_issue_detail(IA, AWAY))
+    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(a_viewed_detail(IA, AWAY))
 
 
 def test_a_deleted_document_loses_its_row_and_its_backup_and_keeps_its_source():
@@ -181,7 +181,7 @@ def test_a_refused_delete_of_another_projects_document_removes_nothing():
 def test_a_deleted_document_no_longer_shows_among_a_cards_blockers():
     board = controller(cards=_home(C1), documents=((HOME.id, a_doc()),), edges=((C1_ID, D1_ID),))
     board.delete(_delete(D1_ID))
-    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1))
+    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_shown_detail(C1))
 
 
 TWO_WAYS = ((C1_ID, P1_ID, "explicit"), (P1_ID, C1_ID, "link"))
@@ -190,25 +190,25 @@ TWO_WAYS = ((C1_ID, P1_ID, "explicit"), (P1_ID, C1_ID, "link"))
 def test_a_deleted_card_leaves_no_reference_to_it_and_none_of_its_own():
     wiring = wired(cards=_home(C1, P1), refs=TWO_WAYS)
     wiring.board.delete(_delete(P1_ID))
-    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_detail(C1)), set())
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_shown_detail(C1)), set())
 
 
 def test_a_deleted_issue_leaves_no_reference_to_it_and_none_of_its_own():
     wiring = wired(cards=_home(C1), issues=((HOME.id, I1),), refs=((C1_ID, I1_ID, "explicit"), (I1_ID, C1_ID, "explicit")))
     wiring.board.delete(_delete(I1_ID))
-    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_detail(C1)), set())
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_shown_detail(C1)), set())
 
 
 def test_a_deleted_document_leaves_no_reference_to_it_and_none_of_its_own():
     wiring = wired(cards=_home(C1), documents=((HOME.id, a_doc()),), refs=((C1_ID, D1_ID, "explicit"), (D1_ID, C1_ID, "link")))
     wiring.board.delete(_delete(D1_ID))
-    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_detail(C1)), set())
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_shown_detail(C1)), set())
 
 
 def test_a_deleted_target_vanishes_from_a_refs_list_while_another_is_kept():
     wiring = wired(cards=_home(C1, P1, F1), refs=((C1_ID, P1_ID, "explicit"), (C1_ID, F1_ID, "explicit")))
     wiring.board.delete(_delete(P1_ID))
-    assert wiring.board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1, refs=(Reference(F1_ID, "card", "Far", "explicit"),)))
+    assert wiring.board.show(ShowCard(HERE, C1_ID)) == Shown(a_shown_detail(C1, refs=(Reference(F1_ID, "card", "Far", "explicit"),)))
 
 
 def test_a_deleted_card_leaves_no_link_to_it_brd_test_refs_py_95():

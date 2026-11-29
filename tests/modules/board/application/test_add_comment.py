@@ -21,8 +21,8 @@ from tests.modules.board.builders import (
     UNKNOWN,
     a_card,
     a_comment,
-    a_detail,
     a_doc,
+    a_shown_detail,
     an_issue_value,
 )
 from unlit.modules.board.contract import (
@@ -113,7 +113,7 @@ def test_an_added_comment_is_listed_and_shown_and_the_card_is_unchanged():
     board = controller(cards=((HOME.id, C1),))
     added = board.add_comment(AddComment(HERE, C1_ID, "one", "bob"))
     assert (added, board.list_comments(ListComments(HERE, C1_ID)), board.show(ShowCard(HERE, C1_ID))) == (
-        Commented(MADE), Thread((MADE,)), Shown(a_detail(C1, comments=(MADE,))))
+        Commented(MADE), Thread((MADE,), ("one",)), Shown(a_shown_detail(C1, comments=(MADE,))))
 
 
 @pytest.mark.parametrize("given, when, target", [

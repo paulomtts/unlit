@@ -1,5 +1,6 @@
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 _LINK = re.compile(r"\[\[([^\[\]\n]+?)\]\]")
@@ -47,6 +48,22 @@ def stem_of(target: str) -> str:
     stripped."""
     name = target.rsplit("/", 1)[-1]
     return (name[:-3] if name.lower().endswith(".md") else name).strip()
+
+
+def render_links(text: str | None, titles: Mapping[str, str]) -> str:
+    """`text` with each of its links rewritten, everything else kept as it is, the links inside code included: a link
+    whose target `titles` maps reads `[[alias]]`, or `[[title]]` when it has no alias; any other reads `[[alias]]
+    (unresolved)`, or `[[target]] (unresolved)` when it has no alias. `None` and `""` read `""`."""
+    if not text:
+        return ""
+    parts: list[str] = []
+    position = 0
+    for token in parse_links(text):
+        title = titles.get(token.target)
+        shown = f"[[{token.alias or token.target}]] (unresolved)" if title is None else f"[[{token.alias or title}]]"
+        parts += [text[position:token.start], shown]
+        position = token.end
+    return "".join([*parts, text[position:]])
 
 
 def _token(match: re.Match[str]) -> LinkToken | None:

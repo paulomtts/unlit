@@ -6,7 +6,20 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, HOME, I1_ID, IA_ID, LATER, OLD, UNKNOWN, a_card, an_issue_detail, an_issue_value
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    HOME,
+    I1_ID,
+    IA_ID,
+    LATER,
+    OLD,
+    UNKNOWN,
+    a_card,
+    a_viewed_detail,
+    an_issue_detail,
+    an_issue_value,
+)
 from unlit.modules.board.contract import (
     Absent,
     Blocker,
@@ -57,7 +70,7 @@ def test_reopen_issue(given, when, then):
 def test_a_refused_reopen_of_another_projects_issue_leaves_it_closed():
     board = controller(issues=((AWAY.id, IA_SHUT),), now=THEN)
     board.reopen_issue(ReopenIssue(HERE, IA_ID))
-    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(an_issue_detail(IA_SHUT, AWAY))
+    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(a_viewed_detail(IA_SHUT, AWAY))
 
 
 def test_a_reopened_issue_holds_the_card_back_again():

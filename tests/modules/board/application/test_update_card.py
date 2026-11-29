@@ -22,6 +22,7 @@ from tests.modules.board.builders import (
     a_card,
     a_comment,
     a_detail,
+    a_shown_detail,
     an_issue_value,
 )
 from unlit.modules.board.contract import (
@@ -202,7 +203,7 @@ def test_an_update_is_stored_and_keeps_the_creation_time():
     board = controller(cards=_home(C1))
     board.update(_update(C1_ID, "New", status="done"))
     shown = board.show(ShowCard(HERE, C1_ID))
-    assert shown == Shown(a_detail(replace(C1, title="New", status="done", updated_at=STAMP), (), HOME))
+    assert shown == Shown(a_shown_detail(replace(C1, title="New", status="done", updated_at=STAMP), (), HOME))
     assert isinstance(shown, Shown) and shown.detail.card.created_at == OLD
 
 

@@ -155,6 +155,7 @@ class Commented:
 @dataclass(frozen=True)
 class Thread:
     comments: tuple[Comment, ...]
+    rendered: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
@@ -77,11 +78,12 @@ class CardService:
             raise CardNotFound(card_id)
         document = next((detail for detail in self._documents.sync_all(owner) if detail.document.id == card_id), None)
         if document is not None:
-            return document
+            return replace(document, rendered=self._links.rendered(card_id, document.content, ()))
         card = self._repo.get(card_id)
         if card is None:
             return self._issues.show(cwd, card_id)
-        return self._detail(card, owner, self._repo.graph())
+        detail = self._detail(card, owner, self._repo.graph())
+        return replace(detail, rendered=self._links.rendered(card_id, card.description, detail.comments))
 
     def list_cards(self, cwd: Path, status: str | None, parent_id: str | None) -> tuple[CardDetail, ...]:
         project = self._project(cwd)

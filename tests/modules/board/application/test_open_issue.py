@@ -20,7 +20,7 @@ from tests.modules.board.builders import (
     NOW,
     UNKNOWN,
     a_card,
-    a_detail,
+    a_shown_detail,
     an_issue_detail,
     an_issue_value,
 )
@@ -114,13 +114,13 @@ def test_a_refused_open_writes_nothing():
     board = controller(cards=((HOME.id, C1),), issues=((AWAY.id, IA),))
     board.open_issue(OpenIssue(HERE, "q", None, (C1_ID, GHOST)))
     shown = (board.show(ShowCard(HERE, C1_ID)), board.show(ShowCard(HERE, str(AN_ID))))
-    assert shown == (Shown(a_detail(C1)), Missing(str(AN_ID)))
+    assert shown == (Shown(a_shown_detail(C1)), Missing(str(AN_ID)))
 
 
 def test_an_opened_issue_holds_back_the_card_it_blocks():
     board = controller(cards=((HOME.id, C1),))
     board.open_issue(OpenIssue(HERE, "q", None, (C1_ID,)))
-    held = Shown(a_detail(C1, status="blocked", blockers=(Blocker(str(AN_ID), "issue", HOME, "q", "open", False),)))
+    held = Shown(a_shown_detail(C1, status="blocked", blockers=(Blocker(str(AN_ID), "issue", HOME, "q", "open", False),)))
     assert (board.show(ShowCard(HERE, C1_ID)), board.next_cards(NextCards(HERE, None, None))) == (held, Ready(()))
 
 
@@ -135,10 +135,10 @@ def test_a_refused_ref_writes_no_issue_and_no_reference():
     wiring.board.open_issue(OpenIssue(HERE, "q", None, (C1_ID,), (C1_ID, "nope")))
     shown = wiring.board.show(ShowCard(HERE, C1_ID))
     assert (wiring.board.list_issues(ListIssues(HERE, None)), wiring.refs.stored, shown) == (
-        Filed(()), {(C1_ID, GHOST, "link")}, Shown(a_detail(C1, refs=(Reference(GHOST, None, None, "link"),))))
+        Filed(()), {(C1_ID, GHOST, "link")}, Shown(a_shown_detail(C1, refs=(Reference(GHOST, None, None, "link"),))))
 
 
 def test_an_opened_issue_is_in_its_targets_referenced_by():
     board = controller(cards=((HOME.id, C1),))
     board.open_issue(OpenIssue(HERE, "q", None, (), (C1_ID,)))
-    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1, referenced_by=(Reference(str(AN_ID), "issue", "q", "explicit"),)))
+    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_shown_detail(C1, referenced_by=(Reference(str(AN_ID), "issue", "q", "explicit"),)))

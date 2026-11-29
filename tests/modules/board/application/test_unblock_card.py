@@ -4,7 +4,19 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, GHOST, HOME, K2_ID, UNKNOWN, a_card, a_detail
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    C2_ID,
+    F1_ID,
+    GHOST,
+    HOME,
+    K2_ID,
+    UNKNOWN,
+    a_card,
+    a_detail,
+    a_shown_detail,
+)
 from unlit.modules.board.contract import Blocker, Card, Foreign, Missing, Outside, Reference, ShowCard, Shown, UnblockCard, Unblocked
 
 HERE = Path("/r/home")
@@ -51,5 +63,5 @@ def test_unblock_card(given, when, then):
 def test_a_refused_unblock_keeps_the_edge():
     board = controller(cards=(*_home(C1), (AWAY.id, F1)), edges=((F1_ID, C1_ID),))
     board.unblock(_unblock(F1_ID, C1_ID))
-    shown = Shown(a_detail(F1, (), AWAY, "blocked", (Blocker(C1_ID, "card", HOME, "Mine", "todo", False),)))
+    shown = Shown(a_shown_detail(F1, (), AWAY, "blocked", (Blocker(C1_ID, "card", HOME, "Mine", "todo", False),)))
     assert board.show(ShowCard(HERE, F1_ID)) == shown

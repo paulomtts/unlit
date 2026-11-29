@@ -128,6 +128,7 @@ from unlit.modules.board.domain.published import (
     IssueDetail,
     Owner,
     Reference,
+    Rendered,
     TagCount,
 )
 
@@ -257,5 +258,6 @@ __all__ = [
     "IssueDetail",
     "Owner",
     "Reference",
+    "Rendered",
     "TagCount",
 ]

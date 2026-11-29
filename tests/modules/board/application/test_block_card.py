@@ -22,6 +22,7 @@ from tests.modules.board.builders import (
     UNKNOWN,
     a_card,
     a_detail,
+    a_shown_detail,
 )
 from unlit.modules.board.contract import (
     BlockCard,
@@ -121,4 +122,4 @@ def test_a_refused_block_writes_nothing(state, refused, card_id):
 def test_a_block_is_stored_and_does_not_stamp_the_card():
     board = controller(cards=_home(C1, C2))
     board.block(_block(C1_ID, C2_ID))
-    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1, status="blocked", blockers=(BY_C2,)))
+    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_shown_detail(C1, status="blocked", blockers=(BY_C2,)))

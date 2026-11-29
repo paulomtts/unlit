@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
@@ -76,7 +77,8 @@ class IssueService:
         owner = self._cards.owner(issue_id)
         if issue is None or owner is None:
             raise CardNotFound(issue_id)
-        return self._detail(issue, owner)
+        detail = self._detail(issue, owner)
+        return replace(detail, rendered=self._links.rendered(issue_id, issue.body, detail.comments))
 
     def delete(self, cwd: Path, issue_id: str) -> tuple[str, ...]:
         project = self._project(cwd)

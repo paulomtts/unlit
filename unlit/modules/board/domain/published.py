@@ -63,11 +63,22 @@ class Reference:
 
 
 @dataclass(frozen=True)
+class Rendered:
+    """A detail's texts as `show` prints them, each link rewritten by its target's title or marked unresolved: the
+    entity's own text (a card's description, an issue's body, a document's content; `""` when there is none) and the
+    body of each of its comments, in the order of its `comments`."""
+
+    body: str
+    comments: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class CardDetail:
     """What the card commands answer: the card as stored, the ids of its children oldest first, the project that owns
     it, its derived status (a stored `todo` reads `blocked` while held back), its blockers, ascending by id, its
     comments, oldest first, the references it makes (`refs`) and those made to it from any project (`referenced_by`),
-    each `explicit` before `link`, then ascending by the other end's id."""
+    each `explicit` before `link`, then ascending by the other end's id. From `show`, its texts with their links
+    rendered (`rendered`); `None` from any other command."""
 
     card: Card
     children: tuple[str, ...]
@@ -77,6 +88,7 @@ class CardDetail:
     comments: tuple[Comment, ...] = ()
     refs: tuple[Reference, ...] = ()
     referenced_by: tuple[Reference, ...] = ()
+    rendered: Rendered | None = None
 
 
 @dataclass(frozen=True)
@@ -116,7 +128,8 @@ class BlockedCard:
 class IssueDetail:
     """What the issue commands answer: the issue as stored, the project that owns it, the cards it blocks, ascending by
     card id, its comments, oldest first, the references it makes (`refs`) and those made to it from any project
-    (`referenced_by`), each `explicit` before `link`, then ascending by the other end's id."""
+    (`referenced_by`), each `explicit` before `link`, then ascending by the other end's id. From `show`, its texts with
+    their links rendered (`rendered`); `None` from any other command."""
 
     issue: Issue
     owner: Owner
@@ -124,6 +137,7 @@ class IssueDetail:
     comments: tuple[Comment, ...] = ()
     refs: tuple[Reference, ...] = ()
     referenced_by: tuple[Reference, ...] = ()
+    rendered: Rendered | None = None
 
 
 @dataclass(frozen=True)
@@ -145,9 +159,10 @@ class Document:
 @dataclass(frozen=True)
 class DocumentDetail:
     """What the document commands answer: the document as stored once synced, its state (`ok`, `updated`, `missing` or
-    `lost`), its text (the source's, the backup's when the source is gone, `None` when both are), the project that
-    owns it, its tags, ascending, the references it makes (`refs`) and those made to it from any project
-    (`referenced_by`), each `explicit` before `link`, then ascending by the other end's id."""
+    `lost`), its text (the source's, the backup's when the source is gone, `None` when both are), the project that owns
+    it, its tags, ascending, the references it makes (`refs`) and those made to it from any project (`referenced_by`),
+    each `explicit` before `link`, then ascending by the other end's id. From `show`, its texts with their links
+    rendered (`rendered`); `None` from any other command."""
 
     document: Document
     state: str
@@ -156,6 +171,7 @@ class DocumentDetail:
     tags: tuple[str, ...] = ()
     refs: tuple[Reference, ...] = ()
     referenced_by: tuple[Reference, ...] = ()
+    rendered: Rendered | None = None
 
 
 @dataclass(frozen=True)

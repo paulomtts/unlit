@@ -21,6 +21,7 @@ from tests.modules.board.builders import (
     P1_ID,
     UNKNOWN,
     a_card,
+    a_viewed_detail,
     an_issue_detail,
     an_issue_value,
 )
@@ -98,13 +99,13 @@ def test_close_issue(given, when, then):
 def test_a_bad_reason_leaves_the_issue_unchanged():
     board = controller(**_home())
     board.close_issue(CloseIssue(HERE, I1_ID, "meh"))
-    assert board.show(ShowCard(HERE, I1_ID)) == Viewed(an_issue_detail(I1))
+    assert board.show(ShowCard(HERE, I1_ID)) == Viewed(a_viewed_detail(I1))
 
 
 def test_a_refused_close_of_another_projects_issue_leaves_it_open_and_unstamped():
     board = controller(issues=((AWAY.id, IA),), now=THEN)
     board.close_issue(CloseIssue(HERE, IA_ID, "resolved"))
-    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(an_issue_detail(IA, AWAY))
+    assert board.show(ShowCard(HERE, IA_ID)) == Viewed(a_viewed_detail(IA, AWAY))
 
 
 @pytest.mark.parametrize("reason", CLOSE_REASONS)
@@ -114,7 +115,7 @@ def test_closing_with_any_reason_releases_the_card_it_blocks(reason):
     board.close_issue(CloseIssue(HERE, I1_ID, reason))
     after = board.show(ShowCard(HERE, C1_ID)).detail
     assert (before, after.status, after.blockers, board.next_cards(NextCards(HERE, None, None))) == (
-        ("blocked", Ready(())), "todo", (Blocker(I1_ID, "issue", HOME, "Q", "closed", True),), Ready((after,)))
+        ("blocked", Ready(())), "todo", (Blocker(I1_ID, "issue", HOME, "Q", "closed", True),), Ready((replace(after, rendered=None),)))
 
 
 def test_closing_releases_a_card_of_another_project():
