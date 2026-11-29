@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.published import Reference, StoredRef
-from unlit.platform.sql.client import SqliteClient
 
 _ADD = "INSERT OR IGNORE INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')"
 _REMOVE = "DELETE FROM refs WHERE src_id = ? AND dst_id = ? AND origin = 'explicit'"

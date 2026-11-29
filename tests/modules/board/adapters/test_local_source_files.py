@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.files import LocalFiles
 from unlit.modules.board.adapters.local_source_files import LocalSourceFiles
-from unlit.platform.files import LocalFiles
 
 
 @pytest.fixture

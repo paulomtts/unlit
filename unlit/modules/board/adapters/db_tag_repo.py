@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.published import EntityTag, TagCount
-from unlit.platform.sql.client import SqliteClient
 
 _ADD = "INSERT OR IGNORE INTO tags (entity_id, tag) VALUES (?, ?)"
 _REMOVE = "DELETE FROM tags WHERE entity_id = ? AND tag = ?"

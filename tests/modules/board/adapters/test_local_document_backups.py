@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.files import LocalFiles
 from unlit.modules.board.adapters.local_document_backups import LocalDocumentBackups
-from unlit.platform.files import LocalFiles
 
 D1 = "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0"
 

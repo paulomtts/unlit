@@ -1,8 +1,8 @@
 import sqlite3
 from pathlib import Path
 
-from unlit.platform.files import LocalFiles
-from unlit.platform.sql.client import SqliteClient
+from unlit.infra.files import LocalFiles
+from unlit.infra.sql.client import SqliteClient
 
 
 class LocalDataFolder:

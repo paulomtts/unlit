@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from pathlib import Path
 
-from unlit.platform.files import LocalFiles
+from unlit.infra.files import LocalFiles
 
 
 class LocalDocumentBackups:

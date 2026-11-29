@@ -1,4 +1,4 @@
-# A command-line app of modules: each module is a vertical slice; shared technology sits in platform/, commands in cli/.
+# A command-line app of modules: each module is a vertical slice; shared technology sits in infra/, commands in cli/.
 name: unlit
 based_on: cli
 language: python
@@ -97,17 +97,17 @@ parts:
             built_by: [bootstrap]
         tests: integration
     adapters/:
-      role: "driven only: repos, which translate the platform/ table models; use platform/ clients"
+      role: "driven only: repos, which translate the infra/ table models; use infra/ clients"
       litmus: >-
         Does it implement one of this module's ports against a real system, or against another module's controller (it
         calls that controller and turns the `Result` that comes back into the port's own answer), translating between
         the module's types and theirs, and naming no other module except the `contract/` of one whose controller it
         wraps? If yes, it goes here, and so does the private `Protocol` it declares for the little it calls of what it
         wraps. If it knows no module's types and is only a client or engine for a technology, it belongs in
-        `platform/`. If it contains a business rule, it belongs in `domain/`.
+        `infra/`. If it contains a business rule, it belongs in `domain/`.
       imports:
-        may: [module.ports, module.domain, parts.kernel, parts.kernel-logic, parts.platform, parts.contract]
-        must: [parts.platform, parts.contract]
+        may: [module.ports, module.domain, parts.kernel, parts.kernel-logic, parts.infra, parts.contract]
+        must: [parts.infra, parts.contract]
         libraries: [sqlmodel]
       uses:
         never: ambient
@@ -130,7 +130,7 @@ parts:
         never: published
       package_only: true
       tests: integration
-  platform/:
+  infra/:
     role: >-
       shared technology clients: llm, embeddings, email, crypto, blob_storage, system clock, sql engine, sessions and
       table models
@@ -181,7 +181,7 @@ parts:
       of its arguments is not a primitive: when two or more modules need it, it goes in `kernel/logic/`. If only one
       module needs it, or it names one module's thing, such as a concrete id like `DocumentId` or an error like
       `DocumentNotFound`, it belongs in the owning module. If it wraps a technology or reads the real time, it belongs
-      in `platform/`. `xarch check` holds it to its `uses.never` list: no clock and no I/O by name.
+      in `infra/`. `xarch check` holds it to its `uses.never` list: no clock and no I/O by name.
     uses:
       never: pure
     tests: unit
@@ -217,7 +217,7 @@ never:
             .resolve(), .expanduser(), .chdir(), os.environ, os.getenv]
   environment: [os.environ, os.getenv]
 
-layers: {application: [domain, contract, logic, ports, services, controller], edge: [platform, adapters]}
+layers: {application: [domain, contract, logic, ports, services, controller], edge: [infra, adapters]}
 
 tiers:
   unit:
@@ -231,7 +231,7 @@ tiers:
     docs:
       may_touch: >-
         nothing: no I/O, no clock (checked by `uses.never` for the pure parts), no fakes; an adapter gets a stub of its
-        `platform/` client
+        `infra/` client
       one_file_per: domain object or rule
       cases_from: the invariants in the module doc; a rule's cases are a table of its inputs and its answer
       data: built in the test; a rule's inputs are the columns of its table
@@ -368,7 +368,7 @@ docs:
        example: [DocumentRepo, ContentReview]}
     - {kind: adapter, where: adapters/, pattern: "`<System><PortName>`",
        example: [DbDocumentRepo, ModerationContentReview]}
-    - {kind: table model, where: platform/sql/tables/, pattern: thing and `Row`, example: DocumentRow}
+    - {kind: table model, where: infra/sql/tables/, pattern: thing and `Row`, example: DocumentRow}
     - {kind: test fake, where: tests/fakes/, pattern: "`Fake` and the port's name", example: FakeDocumentRepo}
   examples: [examples/shared, examples/cli]
   example_notes:
@@ -377,7 +377,7 @@ docs:
     modules/documents/contract/__init__.py: the public names; what is not listed here is not part of the contract
     modules/documents/domain/errors.py: each module subclasses the kernel's base errors
     kernel/logic/text.py: a pure function two modules need
-    platform/sql/tables/documents.py: columns only, no module's types
+    infra/sql/tables/documents.py: columns only, no module's types
     cli/dependencies.py: how a command reaches its controller
     bootstrap/main.py: the script that starts the program
     tests/modules/documents/application/test_publish.py: its table is in section 5.2

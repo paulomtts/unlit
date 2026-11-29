@@ -1,8 +1,8 @@
 from app.cli.commands import documents as documents_commands
 from app.modules.documents.adapters.moderation_content_review import ModerationContentReview
 from app.modules.documents.application.controller import DocumentController
-from app.platform.clock import SystemClock
-from app.platform.sql import Session, create_engine
+from app.infra.clock import SystemClock
+from app.infra.sql import Session, create_engine
 # reads the environment: bootstrap/settings.py
 from app.bootstrap.settings import Settings
 from app.bootstrap.wiring import build_documents, build_moderation
@@ -14,10 +14,10 @@ class App:
     documents: DocumentController
 
 def build_app(settings: Settings) -> App:
-    # from platform/sql
+    # from infra/sql
     engine = create_engine(settings.database_url)
     session = Session(engine)
-    # from platform/, used as the kernel's Clock
+    # from infra/, used as the kernel's Clock
     clock = SystemClock()
     moderation = build_moderation(session)
     # an adapter wraps the provider's controller

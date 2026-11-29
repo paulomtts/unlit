@@ -1,9 +1,9 @@
 import sqlite3
 from collections.abc import Collection, Sequence
 
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.errors import SnapshotInconsistent
 from unlit.modules.board.domain.incoming import IncomingEntry, PlacedEntry
-from unlit.platform.sql.client import SqliteClient
 
 _PROJECT = "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, ?)"
 _WIPE = "DELETE FROM entities WHERE project_id = ?"

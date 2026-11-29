@@ -4,19 +4,19 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.sql.client import Migration, SqliteClient
+from unlit.infra.sql.tables.blocked_by import BLOCKED_BY
+from unlit.infra.sql.tables.cards import CARDS
+from unlit.infra.sql.tables.comments import COMMENTS
+from unlit.infra.sql.tables.documents import DOCUMENTS
+from unlit.infra.sql.tables.entities import ENTITIES
+from unlit.infra.sql.tables.issues import ISSUES
+from unlit.infra.sql.tables.projects import PROJECTS
+from unlit.infra.sql.tables.refs import REFS
+from unlit.infra.sql.tables.tags import TAGS
 from unlit.modules.projects.adapters.db_project_repo import DbProjectRepo
 from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
 from unlit.modules.projects.domain.published import Project
-from unlit.platform.sql.client import Migration, SqliteClient
-from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
-from unlit.platform.sql.tables.cards import CARDS
-from unlit.platform.sql.tables.comments import COMMENTS
-from unlit.platform.sql.tables.documents import DOCUMENTS
-from unlit.platform.sql.tables.entities import ENTITIES
-from unlit.platform.sql.tables.issues import ISSUES
-from unlit.platform.sql.tables.projects import PROJECTS
-from unlit.platform.sql.tables.refs import REFS
-from unlit.platform.sql.tables.tags import TAGS
 
 FIRST = Project(id="9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", name="myrepo", root_path="/r/myrepo",
                 created_at="2026-01-02T03:04:05.000006+00:00")

@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.files import LocalFiles
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.domain.errors import ProfileExists, ProfileUnreadable, ProfileUnwritable
-from unlit.platform.files import LocalFiles
 
 
 def adapter() -> TomlProfileFile:

@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.published import BlockedCard, Issue
-from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, body, status, close_reason, created_at, updated_at"
 _QUALIFIED = ", ".join(f"issues.{column}" for column in _COLUMNS.split(", "))

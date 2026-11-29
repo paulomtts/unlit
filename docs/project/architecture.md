@@ -22,7 +22,7 @@ How the system is structured: where code lives, what each part is for, and the d
   - [[#8.8 Naming]]
 - [[#9. Outside the modules]]
   - [[#9.1 kernel/]]
-  - [[#9.2 platform/]]
+  - [[#9.2 infra/]]
   - [[#9.3 cli/]]
   - [[#9.4 bootstrap/]]
 - [[#10. Callers other than the entry point]]
@@ -47,9 +47,9 @@ app/
 │       │   ├── ports/          Protocols for what the module needs from the outside
 │       │   ├── services/       use-case steps: load, check, act, persist; they assemble what the use case hands out
 │       │   └── controller.py   maps failures to Result variants
-│       ├── adapters/           driven only: repos, which translate the platform/ table models; use platform/ clients
+│       ├── adapters/           driven only: repos, which translate the infra/ table models; use infra/ clients
 │       └── contract/           the module's published language: commands, DTOs, Results (one union per use case), ids
-├── platform/                   shared technology clients: llm, embeddings, email, crypto, blob_storage, system clock, sql engine, sessions and table models
+├── infra/                   shared technology clients: llm, embeddings, email, crypto, blob_storage, system clock, sql engine, sessions and table models
 ├── cli/                        the only place for commands and terminal output
 │   └── commands/               one file per command group; each calls module controllers
 ├── bootstrap/                  composition root: binds ports to adapters, hands controllers to cli/
@@ -84,7 +84,7 @@ Seen from the whole app, the code is arranged in rings. The rings cut across the
 ```mermaid
 flowchart TB
   subgraph r4["bootstrap/ · wires everything"]
-    subgraph r3["Edge ring · cli/ · platform/ · each module's adapters/"]
+    subgraph r3["Edge ring · cli/ · infra/ · each module's adapters/"]
       subgraph r2["Application ring · each module's application/ and contract/"]
         subgraph r1["Domain ring · each module's domain/"]
           r0["kernel/ · pure primitives · logic/"]
@@ -99,16 +99,16 @@ flowchart TB
 | 0, kernel | `kernel/` | Primitives with no business meaning, and the pure functions modules share (`kernel/logic/`) |
 | 1, domain | every module's `domain/` | Invariants |
 | 2, application | every module's `application/` and `contract/` | Use cases and the caller-facing vocabulary |
-| 3, edge | `cli/`, `platform/`, every module's `adapters/` | Everything that touches the outside world |
+| 3, edge | `cli/`, `infra/`, every module's `adapters/` | Everything that touches the outside world |
 | bootstrap | `bootstrap/` | Connects ring 3 to ring 2 at startup; the only part allowed to see every ring |
 
 Each ring depends on rings inside it. Inside a module the parts are layered as well (section 3), and a part imports only from layers inward of it. The exact imports are in the dependency rules below.
 
 > [!NOTE]
-> Terms. An **adapter** is a module's driven implementation of one of its own ports, and lives in `adapters/`. An adapter can also wrap another module's controller behind one of the module's own ports (section 6). `cli/` and `platform/` sit in the edge ring with the adapters, but they are not adapters: `cli/` drives the modules, and `platform/` supplies technology clients that adapters use. Test fakes in `tests/fakes/` implement ports in memory and are not adapters either.
+> Terms. An **adapter** is a module's driven implementation of one of its own ports, and lives in `adapters/`. An adapter can also wrap another module's controller behind one of the module's own ports (section 6). `cli/` and `infra/` sit in the edge ring with the adapters, but they are not adapters: `cli/` drives the modules, and `infra/` supplies technology clients that adapters use. Test fakes in `tests/fakes/` implement ports in memory and are not adapters either.
 
 > [!NOTE]
-> Inside the edge ring, `cli/` depends on neither `adapters/` nor `platform/`, and `platform/` depends on no module. A module's `adapters/` may use `platform/`. The command reaches a module through its controller, and `bootstrap/` connects everything else.
+> Inside the edge ring, `cli/` depends on neither `adapters/` nor `infra/`, and `infra/` depends on no module. A module's `adapters/` may use `infra/`. The command reaches a module through its controller, and `bootstrap/` connects everything else.
 
 ## 3. The rings inside a module
 
@@ -130,11 +130,11 @@ flowchart TB
   end
 ```
 
-Within those rings, the parts of a module sit in layers, and every import points from an outer layer to an inner one. From the inside out, the application side runs `domain/` → `contract/` → `application/logic/` → `application/ports/` → `application/services/` → `application/controller.py`, and the edge side runs `platform/` → `adapters/`. A service may import its logic, its ports, the contract and the domain because each is inward of it. A controller may import its services for the same reason. `application/logic/` imports only the domain, so the services and the controller call it and it calls neither. An adapter may use `platform/`, which sits just inward of it and is shared by every module. `kernel/` is inward of all of them. The table in section 5 lists which of these inward parts each part may import.
+Within those rings, the parts of a module sit in layers, and every import points from an outer layer to an inner one. From the inside out, the application side runs `domain/` → `contract/` → `application/logic/` → `application/ports/` → `application/services/` → `application/controller.py`, and the edge side runs `infra/` → `adapters/`. A service may import its logic, its ports, the contract and the domain because each is inward of it. A controller may import its services for the same reason. `application/logic/` imports only the domain, so the services and the controller call it and it calls neither. An adapter may use `infra/`, which sits just inward of it and is shared by every module. `kernel/` is inward of all of them. The table in section 5 lists which of these inward parts each part may import.
 
 ## 4. A request through the rings
 
-One request, left to right. The command translates the user's invocation into a controller call. The adapter sits on the other side of the port from the service: the service calls the port, `bootstrap/` injects the adapter into the service at startup (dashed edge), and the service never names the adapter. The adapter reaches the outside world through a `platform/` client.
+One request, left to right. The command translates the user's invocation into a controller call. The adapter sits on the other side of the port from the service: the service calls the port, `bootstrap/` injects the adapter into the service at startup (dashed edge), and the service never names the adapter. The adapter reaches the outside world through a `infra/` client.
 
 ```mermaid
 flowchart LR
@@ -145,7 +145,7 @@ flowchart LR
   svc --> port["port"]
   adp["adapter"] -. implements .-> port
   adp -. "injected into (bootstrap)" .-> svc
-  adp --> plat["platform/ client"]
+  adp --> plat["infra/ client"]
   plat --> db["Database · LLM · email"]
 ```
 
@@ -165,9 +165,9 @@ Dependencies point inward: a part imports only from the rings inside it (section
 | `application/ports/` | its own module's `domain/`, `kernel/`, `kernel/logic/` |
 | `application/services/` | its own module's `application/logic/`, `domain/`, `application/ports/` and `contract/`, `kernel/`, `kernel/logic/` |
 | `application/controller.py` | its own module's `application/services/`, `application/logic/`, `domain/`, `application/ports/` and `contract/`, `kernel/`, `kernel/logic/` |
-| `adapters/` | its own module's `application/ports/` and `domain/`, `kernel/`, `kernel/logic/`, `platform/`, any module's `contract/` |
+| `adapters/` | its own module's `application/ports/` and `domain/`, `kernel/`, `kernel/logic/`, `infra/`, any module's `contract/` |
 | `contract/` | its own module's `domain/values:*Id` and `domain/published`, `kernel/`, `kernel/logic/` |
-| `platform/` | `kernel/`, `kernel/logic/` |
+| `infra/` | `kernel/`, `kernel/logic/` |
 | `cli/` | any module's `application/controller.py` and `contract/`, `kernel/`, `kernel/logic/` |
 | `bootstrap/` | everything |
 | `kernel/` | nothing |
@@ -182,7 +182,7 @@ Dependencies point inward: a part imports only from the rings inside it (section
 
 Modules do not import each other. They meet in two ways.
 
-**Through the data layer.** The data layer is shared: no module owns a table exclusively. Each table is defined once, in `platform/`, as a table model with columns only. Each module gets the repos it needs, shaped by its own ports, and each repo translates the table model into the module's own vocabulary, so two modules may read the same table, each in its own words. What one module writes, another reads through its own repos. They share consequences, not code. The table models and the generic repository plumbing live once in `platform/`, and the migrations that create the tables live in `bootstrap/migrations/`.
+**Through the data layer.** The data layer is shared: no module owns a table exclusively. Each table is defined once, in `infra/`, as a table model with columns only. Each module gets the repos it needs, shaped by its own ports, and each repo translates the table model into the module's own vocabulary, so two modules may read the same table, each in its own words. What one module writes, another reads through its own repos. They share consequences, not code. The table models and the generic repository plumbing live once in `infra/`, and the migrations that create the tables live in `bootstrap/migrations/`.
 
 > [!WARNING]
 > Because the data layer is shared, two modules that map the same table can break each other's invariants. This is an accepted risk for now, on the judgment that it will be uncommon. If it becomes common, the options are one writing module per table with read-only access elsewhere, or a schema per module.
@@ -245,7 +245,7 @@ class ModerationContentReview:
 
 When a piece of code does not obviously fit, run the litmus tests in this order. The first one it passes is where it goes. The order governs code that belongs in the tree. Code that is deliberately outside the tree (section 1) has no home to find and is not checked.
 
-`domain` → `logic` → `ports` → `services` → `controller` → `adapters` → `contract` → `platform` → `cli` → `bootstrap` → `kernel` → `kernel-logic`
+`domain` → `logic` → `ports` → `services` → `controller` → `adapters` → `contract` → `infra` → `cli` → `bootstrap` → `kernel` → `kernel-logic`
 
 The ports test excludes generic primitives, so `Clock` falls through to `kernel`. The logic test excludes a rule another module also needs, so it falls through to `kernel/logic/`. `kernel` comes last because its test is the broadest: anything that fails every earlier test and either carries no business meaning or is a pure function that modules share goes there.
 
@@ -500,16 +500,16 @@ class DocumentRepo(Protocol):
 
 ### 8.7 adapters/
 
-Code that implements this module's ports against a real system, using `platform/` clients for the technology: repositories, which translate between the module's types and the table models defined in `platform/`. The schema itself is created by `bootstrap/migrations/` (section 9.4 shows one), and no module owns a table exclusively. An adapter can also wrap another module's controller behind a port (section 6).
+Code that implements this module's ports against a real system, using `infra/` clients for the technology: repositories, which translate between the module's types and the table models defined in `infra/`. The schema itself is created by `bootstrap/migrations/` (section 9.4 shows one), and no module owns a table exclusively. An adapter can also wrap another module's controller behind a port (section 6).
 
 ```python
 # modules/documents/adapters/db_document_repo.py
 from app.modules.documents.domain.document import Document
 from app.modules.documents.domain.values import DocumentId
-# the engine and sessions are platform clients
-from app.platform.sql import Session
-# the table model, defined once in platform/
-from app.platform.sql.tables.documents import DocumentRow
+# the engine and sessions are infra clients
+from app.infra.sql import Session
+# the table model, defined once in infra/
+from app.infra.sql.tables.documents import DocumentRow
 
 # satisfies DocumentRepo
 class DbDocumentRepo:
@@ -534,7 +534,7 @@ class DbDocumentRepo:
 The translation between the database's rows and the domain's entities lives here, in the adapter class, and never in `domain/` or in the table model: the domain never sees a row, and the service never sees one either.
 
 > [!TIP]
-> **Litmus test.** Does it implement one of this module's ports against a real system, or against another module's controller (it calls that controller and turns the `Result` that comes back into the port's own answer), translating between the module's types and theirs, and naming no other module except the `contract/` of one whose controller it wraps? If yes, it goes here, and so does the private `Protocol` it declares for the little it calls of what it wraps. If it knows no module's types and is only a client or engine for a technology, it belongs in `platform/`. If it contains a business rule, it belongs in `domain/`.
+> **Litmus test.** Does it implement one of this module's ports against a real system, or against another module's controller (it calls that controller and turns the `Result` that comes back into the port's own answer), translating between the module's types and theirs, and naming no other module except the `contract/` of one whose controller it wraps? If yes, it goes here, and so does the private `Protocol` it declares for the little it calls of what it wraps. If it knows no module's types and is only a client or engine for a technology, it belongs in `infra/`. If it contains a business rule, it belongs in `domain/`.
 
 > [!NOTE]
 > Adapters are driven only. Whatever drives the module (today, a CLI command) calls the controller directly. The command is the translation from the caller's world to a controller call, so it lives in `cli/`.
@@ -557,7 +557,7 @@ Each kind of part has one naming pattern, so a name says what the thing is witho
 | controller | `application/` | thing and `Controller` | `DocumentController` |
 | port | `application/ports/` | what the application needs, in its own words | `DocumentRepo`, `ContentReview` |
 | adapter | `adapters/` | `<System><PortName>` | `DbDocumentRepo`, `ModerationContentReview` |
-| table model | `platform/sql/tables/` | thing and `Row` | `DocumentRow` |
+| table model | `infra/sql/tables/` | thing and `Row` | `DocumentRow` |
 | test fake | `tests/fakes/` | `Fake` and the port's name | `FakeDocumentRepo` |
 
 An adapter's name starts with the system it talks to (a technology such as `Db` or `Smtp`, or the provider module, as in `Moderation`) and always ends with the name of the port it fills. `DbDocumentRepo` fills `DocumentRepo`, and `ModerationContentReview` fills `ContentReview`. The `adapters/` folder says it is an adapter, and the end of the name says which port it fills.
@@ -598,17 +598,17 @@ def shortened(text: str, limit: int) -> str:
 ```
 
 > [!TIP]
-> **Litmus test.** Is it a primitive with no business meaning, one that could be lifted unchanged into an unrelated system: a base type, a protocol with no body, or a helper that makes a new id (base errors, lifecycle fields, tracing carriers, the `Clock` protocol, but no class that implements it)? If yes, it goes here. A function that works a result out of its arguments is not a primitive: when two or more modules need it, it goes in `kernel/logic/`. If only one module needs it, or it names one module's thing, such as a concrete id like `DocumentId` or an error like `DocumentNotFound`, it belongs in the owning module. If it wraps a technology or reads the real time, it belongs in `platform/`. `xarch check` holds it to its `uses.never` list: no clock and no I/O by name.
+> **Litmus test.** Is it a primitive with no business meaning, one that could be lifted unchanged into an unrelated system: a base type, a protocol with no body, or a helper that makes a new id (base errors, lifecycle fields, tracing carriers, the `Clock` protocol, but no class that implements it)? If yes, it goes here. A function that works a result out of its arguments is not a primitive: when two or more modules need it, it goes in `kernel/logic/`. If only one module needs it, or it names one module's thing, such as a concrete id like `DocumentId` or an error like `DocumentNotFound`, it belongs in the owning module. If it wraps a technology or reads the real time, it belongs in `infra/`. `xarch check` holds it to its `uses.never` list: no clock and no I/O by name.
 
 > [!TIP]
 > **Litmus test.** Is it a pure function with no port and no I/O, over `kernel/` primitives or plain values, that two or more modules need? If yes, it goes here, in a file named for the rule. If only one module needs it, it belongs in that module's `application/logic/`. If it is a value or a type rather than a function, it belongs in `kernel/`. If it must load or save anything, it is a service step. `xarch check` holds it to its `uses.never` list: no clock and no I/O by name.
 
-### 9.2 platform/
+### 9.2 infra/
 
-Clients and engines for technology used by several modules and owned by none: the LLM client, embeddings, email, crypto, blob storage, the SQL engine, sessions and table models, and the system clock. Module adapters use most of them, while `bootstrap/` passes `SystemClock` straight to services as the kernel's `Clock`. Platform implements no module's port and imports no module.
+Clients and engines for technology used by several modules and owned by none: the LLM client, embeddings, email, crypto, blob storage, the SQL engine, sessions and table models, and the system clock. Module adapters use most of them, while `bootstrap/` passes `SystemClock` straight to services as the kernel's `Clock`. Infra implements no module's port and imports no module.
 
 ```python
-# platform/email/smtp_client.py
+# infra/email/smtp_client.py
 import smtplib
 
 # knows SMTP and no module: a module's adapter turns its own words into this call
@@ -619,14 +619,14 @@ class SmtpClient:
         with smtplib.SMTP(self._host) as smtp:
             smtp.sendmail(self._sender, to, f"Subject: {subject}\n\n{body}")
 
-# platform/clock.py
+# infra/clock.py
 from datetime import UTC, datetime
 
 # the real time, read from the machine; it has the shape of kernel's Clock
 class SystemClock:
     def now(self) -> datetime: return datetime.now(UTC)
 
-# platform/sql/tables/documents.py: columns only, no module's types
+# infra/sql/tables/documents.py: columns only, no module's types
 # the table model: the database's shape, defined once
 class DocumentRow(SQLModel, table=True):
     __tablename__ = "documents"
@@ -691,7 +691,7 @@ Builds each module's adapters, hands them to its services, and hands the service
 ```python
 # bootstrap/wiring.py
 from app.kernel.time import Clock
-from app.platform.sql import Session
+from app.infra.sql import Session
 from app.modules.documents.adapters.db_document_repo import DbDocumentRepo
 from app.modules.documents.application.controller import DocumentController
 from app.modules.documents.application.ports.content_review import ContentReview
@@ -715,8 +715,8 @@ def build_moderation(session: Session) -> ModerationController:
 from app.cli.commands import documents as documents_commands
 from app.modules.documents.adapters.moderation_content_review import ModerationContentReview
 from app.modules.documents.application.controller import DocumentController
-from app.platform.clock import SystemClock
-from app.platform.sql import Session, create_engine
+from app.infra.clock import SystemClock
+from app.infra.sql import Session, create_engine
 # reads the environment: bootstrap/settings.py
 from app.bootstrap.settings import Settings
 from app.bootstrap.wiring import build_documents, build_moderation
@@ -728,10 +728,10 @@ class App:
     documents: DocumentController
 
 def build_app(settings: Settings) -> App:
-    # from platform/sql
+    # from infra/sql
     engine = create_engine(settings.database_url)
     session = Session(engine)
-    # from platform/, used as the kernel's Clock
+    # from infra/, used as the kernel's Clock
     clock = SystemClock()
     moderation = build_moderation(session)
     # an adapter wraps the provider's controller
@@ -751,12 +751,12 @@ def main() -> None:
     app.cli(obj=app)
 ```
 
-The schema is created by the migrations, one file per change, applied in order. A migration builds its tables from the table models in `platform/`, which SQLModel turns into DDL:
+The schema is created by the migrations, one file per change, applied in order. A migration builds its tables from the table models in `infra/`, which SQLModel turns into DDL:
 
 ```python
 # bootstrap/migrations/0001_create_documents.py
 # importing it registers its table
-from app.platform.sql.tables.documents import DocumentRow
+from app.infra.sql.tables.documents import DocumentRow
 
 def upgrade(engine: Engine) -> None:
     # SQLModel builds the table from the table model
@@ -774,7 +774,7 @@ def upgrade(engine: Engine) -> None:
 A scheduled job or an incoming event calls a controller exactly as a command does, and needs nothing else from the architecture:
 
 - **A job** is an entry point wired by `bootstrap/`, in `bootstrap/jobs/<job>.py`. It builds the app as `main` does, builds the command, calls the controller and exits. The work is a function that takes the controller, so it can be handed a fake one.
-- **A request from another system**, such as a webhook, is still a request to the entry point's folder, so it lives in `cli/`. `cli/` cannot import `platform/`, so a check that needs a technology client, such as verifying a signature, is a port of the module that an adapter fills from `platform/` (section 8.7). A failed check is a `Result` variant like any other.
+- **A request from another system**, such as a webhook, is still a request to the entry point's folder, so it lives in `cli/`. `cli/` cannot import `infra/`, so a check that needs a technology client, such as verifying a signature, is a port of the module that an adapter fills from `infra/` (section 8.7). A failed check is a `Result` variant like any other.
 - **A message from a queue** is handled like a job.
 
 > [!TIP]

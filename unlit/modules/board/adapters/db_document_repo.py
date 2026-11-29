@@ -1,5 +1,5 @@
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.published import Document
-from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, source_path, stem, content_hash, created_at, updated_at"
 _UNLINK = (

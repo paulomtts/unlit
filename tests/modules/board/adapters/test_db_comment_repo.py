@@ -3,20 +3,20 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.sql.client import Migration, SqliteClient
+from unlit.infra.sql.tables.blocked_by import BLOCKED_BY
+from unlit.infra.sql.tables.cards import CARDS
+from unlit.infra.sql.tables.comments import COMMENTS
+from unlit.infra.sql.tables.documents import DOCUMENTS
+from unlit.infra.sql.tables.entities import ENTITIES
+from unlit.infra.sql.tables.issues import ISSUES
+from unlit.infra.sql.tables.projects import PROJECTS
+from unlit.infra.sql.tables.refs import REFS
+from unlit.infra.sql.tables.tags import TAGS
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
 from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
 from unlit.modules.board.domain.published import Card, Comment, Issue, Owner
-from unlit.platform.sql.client import Migration, SqliteClient
-from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
-from unlit.platform.sql.tables.cards import CARDS
-from unlit.platform.sql.tables.comments import COMMENTS
-from unlit.platform.sql.tables.documents import DOCUMENTS
-from unlit.platform.sql.tables.entities import ENTITIES
-from unlit.platform.sql.tables.issues import ISSUES
-from unlit.platform.sql.tables.projects import PROJECTS
-from unlit.platform.sql.tables.refs import REFS
-from unlit.platform.sql.tables.tags import TAGS
 
 HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
 UNKNOWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"

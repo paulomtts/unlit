@@ -22,7 +22,7 @@ How the system is structured: where code lives, what each part is for, and the d
   - [[#8.8 Naming]]
 - [[#9. Outside the modules]]
   - [[#9.1 kernel/]]
-  - [[#9.2 platform/]]
+  - [[#9.2 infra/]]
   - [[#9.3 cli/]]
   - [[#9.4 bootstrap/]]
 - [[#10. Callers other than the entry point]]
@@ -55,7 +55,7 @@ Seen from the whole app, the code is arranged in rings. The rings cut across the
 ```mermaid
 flowchart TB
   subgraph r4["bootstrap/ · wires everything"]
-    subgraph r3["Edge ring · cli/ · platform/ · each module's adapters/"]
+    subgraph r3["Edge ring · cli/ · infra/ · each module's adapters/"]
       subgraph r2["Application ring · each module's application/ and contract/"]
         subgraph r1["Domain ring · each module's domain/"]
           r0["kernel/ · pure primitives · logic/"]
@@ -70,16 +70,16 @@ flowchart TB
 | 0, kernel | `kernel/` | Primitives with no business meaning, and the pure functions modules share (`kernel/logic/`) |
 | 1, domain | every module's `domain/` | Invariants |
 | 2, application | every module's `application/` and `contract/` | Use cases and the caller-facing vocabulary |
-| 3, edge | `cli/`, `platform/`, every module's `adapters/` | Everything that touches the outside world |
+| 3, edge | `cli/`, `infra/`, every module's `adapters/` | Everything that touches the outside world |
 | bootstrap | `bootstrap/` | Connects ring 3 to ring 2 at startup; the only part allowed to see every ring |
 
 Each ring depends on rings inside it. Inside a module the parts are layered as well (section 3), and a part imports only from layers inward of it. The exact imports are in the dependency rules below.
 
 > [!NOTE]
-> Terms. An **adapter** is a module's driven implementation of one of its own ports, and lives in `adapters/`. An adapter can also wrap another module's controller behind one of the module's own ports (section 6). `cli/` and `platform/` sit in the edge ring with the adapters, but they are not adapters: `cli/` drives the modules, and `platform/` supplies technology clients that adapters use. Test fakes in `tests/fakes/` implement ports in memory and are not adapters either.
+> Terms. An **adapter** is a module's driven implementation of one of its own ports, and lives in `adapters/`. An adapter can also wrap another module's controller behind one of the module's own ports (section 6). `cli/` and `infra/` sit in the edge ring with the adapters, but they are not adapters: `cli/` drives the modules, and `infra/` supplies technology clients that adapters use. Test fakes in `tests/fakes/` implement ports in memory and are not adapters either.
 
 > [!NOTE]
-> Inside the edge ring, `cli/` depends on neither `adapters/` nor `platform/`, and `platform/` depends on no module. A module's `adapters/` may use `platform/`. The command reaches a module through its controller, and `bootstrap/` connects everything else.
+> Inside the edge ring, `cli/` depends on neither `adapters/` nor `infra/`, and `infra/` depends on no module. A module's `adapters/` may use `infra/`. The command reaches a module through its controller, and `bootstrap/` connects everything else.
 
 ## 3. The rings inside a module
 
@@ -101,11 +101,11 @@ flowchart TB
   end
 ```
 
-Within those rings, the parts of a module sit in layers, and every import points from an outer layer to an inner one. From the inside out, the application side runs {{layers:application}}, and the edge side runs {{layers:edge}}. A service may import its logic, its ports, the contract and the domain because each is inward of it. A controller may import its services for the same reason. `application/logic/` imports only the domain, so the services and the controller call it and it calls neither. An adapter may use `platform/`, which sits just inward of it and is shared by every module. `kernel/` is inward of all of them. The table in section 5 lists which of these inward parts each part may import.
+Within those rings, the parts of a module sit in layers, and every import points from an outer layer to an inner one. From the inside out, the application side runs {{layers:application}}, and the edge side runs {{layers:edge}}. A service may import its logic, its ports, the contract and the domain because each is inward of it. A controller may import its services for the same reason. `application/logic/` imports only the domain, so the services and the controller call it and it calls neither. An adapter may use `infra/`, which sits just inward of it and is shared by every module. `kernel/` is inward of all of them. The table in section 5 lists which of these inward parts each part may import.
 
 ## 4. A request through the rings
 
-One request, left to right. The command translates the user's invocation into a controller call. The adapter sits on the other side of the port from the service: the service calls the port, `bootstrap/` injects the adapter into the service at startup (dashed edge), and the service never names the adapter. The adapter reaches the outside world through a `platform/` client.
+One request, left to right. The command translates the user's invocation into a controller call. The adapter sits on the other side of the port from the service: the service calls the port, `bootstrap/` injects the adapter into the service at startup (dashed edge), and the service never names the adapter. The adapter reaches the outside world through a `infra/` client.
 
 ```mermaid
 flowchart LR
@@ -116,7 +116,7 @@ flowchart LR
   svc --> port["port"]
   adp["adapter"] -. implements .-> port
   adp -. "injected into (bootstrap)" .-> svc
-  adp --> plat["platform/ client"]
+  adp --> plat["infra/ client"]
   plat --> db["Database · LLM · email"]
 ```
 
@@ -140,7 +140,7 @@ Dependencies point inward: a part imports only from the rings inside it (section
 
 Modules do not import each other. They meet in two ways.
 
-**Through the data layer.** The data layer is shared: no module owns a table exclusively. Each table is defined once, in `platform/`, as a table model with columns only. Each module gets the repos it needs, shaped by its own ports, and each repo translates the table model into the module's own vocabulary, so two modules may read the same table, each in its own words. What one module writes, another reads through its own repos. They share consequences, not code. The table models and the generic repository plumbing live once in `platform/`, and the migrations that create the tables live in `bootstrap/migrations/`.
+**Through the data layer.** The data layer is shared: no module owns a table exclusively. Each table is defined once, in `infra/`, as a table model with columns only. Each module gets the repos it needs, shaped by its own ports, and each repo translates the table model into the module's own vocabulary, so two modules may read the same table, each in its own words. What one module writes, another reads through its own repos. They share consequences, not code. The table models and the generic repository plumbing live once in `infra/`, and the migrations that create the tables live in `bootstrap/migrations/`.
 
 > [!WARNING]
 > Because the data layer is shared, two modules that map the same table can break each other's invariants. This is an accepted risk for now, on the judgment that it will be uncommon. If it becomes common, the options are one writing module per table with read-only access elsewhere, or a schema per module.
@@ -263,7 +263,7 @@ from app.modules.documents.application.logic.staleness import is_stale
 
 ### 8.7 adapters/
 
-Code that implements this module's ports against a real system, using `platform/` clients for the technology: repositories, which translate between the module's types and the table models defined in `platform/`. The schema itself is created by `bootstrap/migrations/` (section 9.4 shows one), and no module owns a table exclusively. An adapter can also wrap another module's controller behind a port (section 6).
+Code that implements this module's ports against a real system, using `infra/` clients for the technology: repositories, which translate between the module's types and the table models defined in `infra/`. The schema itself is created by `bootstrap/migrations/` (section 9.4 shows one), and no module owns a table exclusively. An adapter can also wrap another module's controller behind a port (section 6).
 
 {{example:modules/documents/adapters/db_document_repo.py}}
 
@@ -296,15 +296,15 @@ Primitives with no business meaning: typed-id helpers, the base error hierarchy,
 
 {{litmus:kernel-logic}}
 
-### 9.2 platform/
+### 9.2 infra/
 
-Clients and engines for technology used by several modules and owned by none: the LLM client, embeddings, email, crypto, blob storage, the SQL engine, sessions and table models, and the system clock. Module adapters use most of them, while `bootstrap/` passes `SystemClock` straight to services as the kernel's `Clock`. Platform implements no module's port and imports no module.
+Clients and engines for technology used by several modules and owned by none: the LLM client, embeddings, email, crypto, blob storage, the SQL engine, sessions and table models, and the system clock. Module adapters use most of them, while `bootstrap/` passes `SystemClock` straight to services as the kernel's `Clock`. Infra implements no module's port and imports no module.
 
-{{example:platform/email/smtp_client.py, platform/clock.py, platform/sql/tables/documents.py}}
+{{example:infra/email/smtp_client.py, infra/clock.py, infra/sql/tables/documents.py}}
 
 The email client speaks plain strings and knows no module. A module adapter that implements a notification port wraps it and translates the module's types into those strings. A table model is the same kind of thing: it names a table and its columns and knows no module's types, so every module's repo can use it and translate it into its own entities (section 8.7).
 
-{{litmus:platform}}
+{{litmus:infra}}
 
 ### 9.3 cli/
 
@@ -326,7 +326,7 @@ Builds each module's adapters, hands them to its services, and hands the service
 
 {{example:bootstrap/wiring.py, bootstrap/app.py, bootstrap/main.py}}
 
-The schema is created by the migrations, one file per change, applied in order. A migration builds its tables from the table models in `platform/`, which SQLModel turns into DDL:
+The schema is created by the migrations, one file per change, applied in order. A migration builds its tables from the table models in `infra/`, which SQLModel turns into DDL:
 
 {{example:bootstrap/migrations/0001_create_documents.py}}
 
@@ -340,7 +340,7 @@ The schema is created by the migrations, one file per change, applied in order. 
 A scheduled job or an incoming event calls a controller exactly as a command does, and needs nothing else from the architecture:
 
 - **A job** is an entry point wired by `bootstrap/`, in `bootstrap/jobs/<job>.py`. It builds the app as `main` does, builds the command, calls the controller and exits. The work is a function that takes the controller, so it can be handed a fake one.
-- **A request from another system**, such as a webhook, is still a request to the entry point's folder, so it lives in `cli/`. `cli/` cannot import `platform/`, so a check that needs a technology client, such as verifying a signature, is a port of the module that an adapter fills from `platform/` (section 8.7). A failed check is a `Result` variant like any other.
+- **A request from another system**, such as a webhook, is still a request to the entry point's folder, so it lives in `cli/`. `cli/` cannot import `infra/`, so a check that needs a technology client, such as verifying a signature, is a port of the module that an adapter fills from `infra/` (section 8.7). A failed check is a `Result` variant like any other.
 - **A message from a queue** is handled like a job.
 
 > [!TIP]
