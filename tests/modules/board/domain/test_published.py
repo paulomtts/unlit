@@ -12,12 +12,15 @@ from unlit.modules.board.domain.published import (
     Document,
     DocumentDetail,
     EntityTag,
+    ImportedProject,
+    ImportReport,
     Issue,
     IssueDetail,
     Owner,
     ProjectRecord,
     ProjectSnapshot,
     Reference,
+    Removed,
     Rendered,
     StoredRef,
     TagCount,
@@ -134,3 +137,20 @@ def test_the_export_records_are_frozen_and_equal_by_value():
         snapshot.tags = ()
     assert snapshot == ProjectSnapshot(ProjectRecord("p", "n", "/r", "s"), (), (), (), (), (EntityTag("d", "t"),),
                                        (StoredRef("a", "b", "explicit"),))
+
+
+def test_the_import_report_records_name_their_fields_in_the_reports_key_order():
+    assert ([field.name for field in fields(Removed)], [field.name for field in fields(ImportedProject)],
+            [field.name for field in fields(ImportReport)]) == (
+        ["cards", "issues", "documents", "comments"],
+        ["project", "registered", "imported", "cards", "issues", "documents", "comments", "removed"],
+        ["imported", "cards", "issues", "documents", "comments", "projects", "not_found_edges"])
+
+
+def test_the_import_report_records_are_frozen_and_equal_by_value():
+    line = ImportedProject(ProjectRecord("p", "n", "/r", "s"), True, 1, 1, 0, 0, 0, Removed(0, 0, 0, 0))
+    report = ImportReport(1, 1, 0, 0, 0, (line,), 0)
+    with pytest.raises(FrozenInstanceError):
+        report.not_found_edges = 1
+    assert report == ImportReport(1, 1, 0, 0, 0, (ImportedProject(ProjectRecord("p", "n", "/r", "s"), True, 1, 1, 0, 0, 0,
+                                                                  Removed(0, 0, 0, 0)),), 0)

@@ -224,3 +224,44 @@ class ProjectSnapshot:
     comments: tuple[Comment, ...]
     tags: tuple[EntityTag, ...]
     refs: tuple[StoredRef, ...]
+
+
+@dataclass(frozen=True)
+class Removed:
+    """What an import removed from a project whose contents it replaced: how many cards, issues, documents and
+    comments; all zero when it replaced nothing."""
+
+    cards: int
+    issues: int
+    documents: int
+    comments: int
+
+
+@dataclass(frozen=True)
+class ImportedProject:
+    """One project's line of an import's report: the project as the registry stores it after the import, whether the
+    import registered it, how many entities it imported (`cards + issues + documents`), how many of each kind and how
+    many comments, and what it removed."""
+
+    project: ProjectRecord
+    registered: bool
+    imported: int
+    cards: int
+    issues: int
+    documents: int
+    comments: int
+    removed: Removed
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    """What an import answers: the sums over its projects, each project's line, and how many blocker ids and `explicit`
+    reference targets of the snapshot name no entity of any project once it is written, each occurrence counted."""
+
+    imported: int
+    cards: int
+    issues: int
+    documents: int
+    comments: int
+    projects: tuple[ImportedProject, ...]
+    not_found_edges: int

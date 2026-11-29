@@ -1,4 +1,4 @@
-from unlit.modules.board.domain.published import Owner
+from unlit.modules.board.domain.published import Owner, ProjectRecord
 
 
 class NoCurrentProject(Exception):
@@ -206,3 +206,45 @@ class SelfReference(Exception):
     def __init__(self, entity_id: str) -> None:
         super().__init__(entity_id)
         self.entity_id = entity_id
+
+
+class SnapshotUnreadable(Exception):
+    def __init__(self, path: str, reason: str) -> None:
+        super().__init__(path, reason)
+        self.path = path
+        self.reason = reason
+
+
+class SnapshotMalformed(Exception):
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+class SnapshotInconsistent(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class EntityTaken(Exception):
+    def __init__(self, entity_id: str, owner: Owner) -> None:
+        super().__init__(entity_id, owner)
+        self.entity_id = entity_id
+        self.owner = owner
+
+
+class CommentTaken(Exception):
+    def __init__(self, comment_id: str, owner: Owner | None) -> None:
+        super().__init__(comment_id, owner)
+        self.comment_id = comment_id
+        self.owner = owner
+
+
+class ProjectNotEmpty(Exception):
+    def __init__(self, project: ProjectRecord, cards: int, issues: int, documents: int) -> None:
+        super().__init__(project, cards, issues, documents)
+        self.project = project
+        self.cards = cards
+        self.issues = issues
+        self.documents = documents
