@@ -1,5 +1,5 @@
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.published import Comment
-from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, entity_id, author, body, created_at"
 _IN_PROJECT = (

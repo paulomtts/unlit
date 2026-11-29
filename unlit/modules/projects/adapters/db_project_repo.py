@@ -1,9 +1,9 @@
 import sqlite3
 from collections.abc import Sequence
 
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.projects.domain.errors import ProjectNotFound, ProjectRootTaken
 from unlit.modules.projects.domain.published import Project
-from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, name, root_path, created_at"
 

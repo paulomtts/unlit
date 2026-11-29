@@ -1,8 +1,8 @@
 from collections.abc import Mapping, Sequence
 
+from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, Owner
-from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, description, status, parent_id, created_at, updated_at"
 _WRITABLE = ("title", "description", "status", "parent_id", "updated_at")

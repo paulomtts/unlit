@@ -3,20 +3,20 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.sql.client import Migration, SqliteClient
+from unlit.infra.sql.tables.blocked_by import BLOCKED_BY
+from unlit.infra.sql.tables.cards import CARDS
+from unlit.infra.sql.tables.comments import COMMENTS
+from unlit.infra.sql.tables.documents import DOCUMENTS
+from unlit.infra.sql.tables.entities import ENTITIES
+from unlit.infra.sql.tables.issues import ISSUES
+from unlit.infra.sql.tables.projects import PROJECTS
+from unlit.infra.sql.tables.refs import REFS
+from unlit.infra.sql.tables.tags import TAGS
 from unlit.modules.board.adapters.db_board_loader import DbBoardLoader
 from unlit.modules.board.domain.errors import SnapshotInconsistent
 from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry, PlacedEntry
 from unlit.modules.board.domain.published import Card, Comment, Document, EntityTag, Issue, ProjectRecord, StoredRef
-from unlit.platform.sql.client import Migration, SqliteClient
-from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
-from unlit.platform.sql.tables.cards import CARDS
-from unlit.platform.sql.tables.comments import COMMENTS
-from unlit.platform.sql.tables.documents import DOCUMENTS
-from unlit.platform.sql.tables.entities import ENTITIES
-from unlit.platform.sql.tables.issues import ISSUES
-from unlit.platform.sql.tables.projects import PROJECTS
-from unlit.platform.sql.tables.refs import REFS
-from unlit.platform.sql.tables.tags import TAGS
 
 OLD = "2026-01-02T03:04:05.000006+00:00"
 LATER = "2026-02-03T04:05:06.000007+00:00"

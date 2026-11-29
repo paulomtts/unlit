@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
+from unlit.infra.files import LocalFiles
 from unlit.modules.board.domain.errors import SnapshotUnreadable
-from unlit.platform.files import LocalFiles
 
 
 class LocalSnapshotFile:

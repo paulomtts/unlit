@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
+from unlit.infra.files import LocalFiles
 from unlit.modules.board.adapters.local_snapshot_file import LocalSnapshotFile
 from unlit.modules.board.domain.errors import SnapshotUnreadable
-from unlit.platform.files import LocalFiles
 
 
 def _read(path: Path) -> object:

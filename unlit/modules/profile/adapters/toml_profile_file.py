@@ -2,8 +2,8 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
+from unlit.infra.files import LocalFiles
 from unlit.modules.profile.domain.errors import ProfileExists, ProfileUnreadable, ProfileUnwritable
-from unlit.platform.files import LocalFiles
 
 
 class TomlProfileFile:

@@ -1,10 +1,10 @@
 import sqlite3
 from pathlib import Path
 
+from unlit.infra.files import LocalFiles
+from unlit.infra.sql.client import Migration, SqliteClient
+from unlit.infra.sql.tables.projects import PROJECTS
 from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
-from unlit.platform.files import LocalFiles
-from unlit.platform.sql.client import Migration, SqliteClient
-from unlit.platform.sql.tables.projects import PROJECTS
 
 
 def _folder(folder: Path) -> LocalDataFolder:
