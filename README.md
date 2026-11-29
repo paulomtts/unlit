@@ -53,7 +53,7 @@ unlit doc update <doc-id>                         # run after every edit of a re
 unlit comment add <card-or-issue-id> "Decided: see [[notes]]"  # [[notes]] links the document by its file stem
 unlit tag list                                    # every tag in the project, with counts
 unlit export > board.json                         # a JSON snapshot of the current project
-unlit import board.json                           # restore it (it asks before replacing a board that has cards)
+unlit import board.json                           # restore it (it asks before replacing a board that is not empty)
 ```
 
 Ids are full uuids, copied from the answers; there is no prefix matching. `unlit <command> --help` lists a command's
@@ -187,7 +187,7 @@ card-tree list, and `export --pretty` output.
 
 ```bash
 brd export --all > board.json     # with brd, on the machine that has the board
-unlit import board.json           # add --yes to replace projects that already have cards
+unlit import board.json           # add --yes to replace projects that are not empty
 ```
 
 - With several projects, each lands at its recorded root when that directory exists. Do not run `unlit init` in those
