@@ -130,3 +130,36 @@ class CommentInOtherProject(Exception):
         super().__init__(comment_id, owner)
         self.comment_id = comment_id
         self.owner = owner
+
+
+class PathOutsideProject(Exception):
+    def __init__(self, path: str, root: str) -> None:
+        super().__init__(path, root)
+        self.path = path
+        self.root = root
+
+
+class NotMarkdown(Exception):
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self.path = path
+
+
+class SourceNotFound(Exception):
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self.path = path
+
+
+class DuplicatePath(Exception):
+    def __init__(self, source_path: str, document_id: str) -> None:
+        super().__init__(source_path, document_id)
+        self.source_path = source_path
+        self.document_id = document_id
+
+
+class DuplicateStem(Exception):
+    def __init__(self, stem: str, source_path: str) -> None:
+        super().__init__(stem, source_path)
+        self.stem = stem
+        self.source_path = source_path

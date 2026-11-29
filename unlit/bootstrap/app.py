@@ -8,16 +8,21 @@ from unlit.bootstrap.settings import Settings
 from unlit.cli import root
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import comments as comments_commands
+from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
+from unlit.modules.board.adapters.db_document_repo import DbDocumentRepo
 from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
+from unlit.modules.board.adapters.local_document_backups import LocalDocumentBackups as BoardDocumentBackups
+from unlit.modules.board.adapters.local_source_files import LocalSourceFiles
 from unlit.modules.board.adapters.projects_current_project import ProjectsCurrentProject
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
+from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
@@ -55,7 +60,9 @@ def build_app(settings: Settings) -> App:
     comments = DbCommentRepo(store)
     issues = IssueService(DbIssueRepo(store), cards, current, SystemClock(), RandomIds(), comments)
     notes = CommentService(comments, cards, current, SystemClock(), RandomIds(), settings.author)
-    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments), issues, notes)
+    documents = DocumentService(DbDocumentRepo(store), LocalSourceFiles(files), BoardDocumentBackups(files, settings.data_dir / "docs"),
+                                current, SystemClock(), RandomIds())
+    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments), issues, notes, documents)
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")
@@ -63,5 +70,6 @@ def build_app(settings: Settings) -> App:
     board_commands.register(cli)
     cli.add_typer(issues_commands.app, name="issue")
     cli.add_typer(comments_commands.app, name="comment")
+    cli.add_typer(documents_commands.app, name="doc")
     return App(cli=cli, version=importlib.metadata.version("unlit"), profile=profile, projects=projects, board=board,
                settings=settings)

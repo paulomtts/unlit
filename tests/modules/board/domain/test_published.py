@@ -1,6 +1,18 @@
 from dataclasses import fields
 
-from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, CardTree, Comment, Issue, IssueDetail, Owner
+from unlit.modules.board.domain.published import (
+    BlockedCard,
+    Blocker,
+    Card,
+    CardDetail,
+    CardTree,
+    Comment,
+    Document,
+    DocumentDetail,
+    Issue,
+    IssueDetail,
+    Owner,
+)
 
 
 def test_a_card_opens_its_detail_with_its_fields_in_this_order():
@@ -46,3 +58,12 @@ def test_a_detail_built_without_comments_has_none():
     issue = Issue("i", "t", None, "open", None, "s", "s")
     owner = Owner("p", "n")
     assert (CardDetail(card, (), owner, "todo", ()).comments, IssueDetail(issue, owner, ()).comments) == ((), ())
+
+
+def test_a_document_opens_its_summary_with_its_fields_in_this_order():
+    names = [field.name for field in fields(Document)]
+    assert names == ["id", "title", "source_path", "stem", "content_hash", "created_at", "updated_at"]
+
+
+def test_a_document_detail_is_the_document_its_state_its_content_and_its_owner():
+    assert [field.name for field in fields(DocumentDetail)] == ["document", "state", "content", "owner"]

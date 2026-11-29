@@ -1,5 +1,6 @@
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
+from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.contract import (
     Absent,
@@ -7,13 +8,17 @@ from unlit.modules.board.contract import (
     AddCardResult,
     AddComment,
     AddCommentResult,
+    AddDocument,
+    AddDocumentResult,
     Added,
     Alien,
+    Ambiguous,
     Anonymous,
     Blank,
     BlockCard,
     BlockCardResult,
     Blocked,
+    Catalogued,
     Closed,
     CloseIssue,
     CloseIssueResult,
@@ -27,6 +32,7 @@ from unlit.modules.board.contract import (
     Derived,
     Elsewhere,
     Erased,
+    Escaped,
     Filed,
     Foreign,
     Grown,
@@ -36,6 +42,8 @@ from unlit.modules.board.contract import (
     ListCardsResult,
     ListComments,
     ListCommentsResult,
+    ListDocuments,
+    ListDocumentsResult,
     Listed,
     ListIssues,
     ListIssuesResult,
@@ -51,6 +59,7 @@ from unlit.modules.board.contract import (
     Outside,
     Overseas,
     Parental,
+    Plain,
     Ready,
     Reopened,
     ReopenIssue,
@@ -61,7 +70,10 @@ from unlit.modules.board.contract import (
     Shown,
     ShowTree,
     ShowTreeResult,
+    Sourceless,
+    Taken,
     Thread,
+    Tracked,
     UnblockCard,
     UnblockCardResult,
     Unblocked,
@@ -83,6 +95,8 @@ from unlit.modules.board.domain.errors import (
     CardNotFound,
     CommentInOtherProject,
     CommentNotFound,
+    DuplicatePath,
+    DuplicateStem,
     EmptyComment,
     EntityInOtherProject,
     EntityNotFound,
@@ -91,7 +105,10 @@ from unlit.modules.board.domain.errors import (
     NoAuthor,
     NoCurrentProject,
     NotCommentable,
+    NotMarkdown,
     ParentCycle,
+    PathOutsideProject,
+    SourceNotFound,
     StatusIsDerived,
     UnfitBlocker,
     UnknownBlocker,
@@ -102,10 +119,11 @@ from unlit.modules.board.domain.errors import (
 
 
 class BoardController:
-    def __init__(self, service: CardService, issues: IssueService, comments: CommentService) -> None:
+    def __init__(self, service: CardService, issues: IssueService, comments: CommentService, documents: DocumentService) -> None:
         self._service = service
         self._issues = issues
         self._comments = comments
+        self._documents = documents
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -314,3 +332,29 @@ class BoardController:
         except CommentInOtherProject as error:
             return Overseas(error.comment_id, error.owner)
         return Erased(comment)
+
+    def add_document(self, cmd: AddDocument) -> AddDocumentResult:
+        try:
+            detail = self._documents.add(cmd.cwd, cmd.path, cmd.title)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except PathOutsideProject as error:
+            return Escaped(error.path, error.root)
+        except NotMarkdown as error:
+            return Plain(error.path)
+        except SourceNotFound as error:
+            return Sourceless(error.path)
+        except DuplicatePath as error:
+            return Taken(error.source_path, error.document_id)
+        except DuplicateStem as error:
+            return Ambiguous(error.stem, error.source_path)
+        return Tracked(detail)
+
+    def list_documents(self, cmd: ListDocuments) -> ListDocumentsResult:
+        try:
+            details = self._documents.list_documents(cmd.cwd, cmd.missing)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except PathOutsideProject as error:
+            return Escaped(error.path, error.root)
+        return Catalogued(details)

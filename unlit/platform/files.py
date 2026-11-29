@@ -1,4 +1,6 @@
+import os
 import shutil
+import tempfile
 from pathlib import Path
 
 
@@ -32,3 +34,31 @@ class LocalFiles:
             shutil.rmtree(path)
         except FileNotFoundError:
             pass
+
+    def read_bytes(self, path: Path) -> bytes | None:
+        """The bytes of the regular file at `path`, symlinks followed; `None` when there is none or it is no regular
+        file."""
+        if not path.is_file():
+            return None
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+
+    def write_atomic(self, path: Path, data: bytes) -> None:
+        """Replace the file at `path` with `data` in one step, its folder created when missing: the bytes go to a new
+        `.tmp` file in that folder, which then replaces `path`; on any failure the `.tmp` file is removed and the error
+        raised."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+        try:
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(data)
+            os.replace(temporary, path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+
+    def real_path(self, path: Path) -> Path:
+        """`path` made absolute, its symlinks followed and its `..` collapsed; a tail that does not exist is kept."""
+        return path.resolve()

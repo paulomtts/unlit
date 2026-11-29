@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, IssueDetail, Owner
+from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner
 
 
 @dataclass(frozen=True)
@@ -200,6 +200,44 @@ class Overseas:
     owner: Owner
 
 
+@dataclass(frozen=True)
+class Tracked:
+    detail: DocumentDetail
+
+
+@dataclass(frozen=True)
+class Catalogued:
+    details: tuple[DocumentDetail, ...]
+
+
+@dataclass(frozen=True)
+class Escaped:
+    path: str
+    root: str
+
+
+@dataclass(frozen=True)
+class Plain:
+    path: str
+
+
+@dataclass(frozen=True)
+class Sourceless:
+    path: str
+
+
+@dataclass(frozen=True)
+class Taken:
+    source_path: str
+    document_id: str
+
+
+@dataclass(frozen=True)
+class Ambiguous:
+    stem: str
+    source_path: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -217,3 +255,5 @@ ReopenIssueResult = Reopened | Outside | Absent | Elsewhere
 AddCommentResult = Commented | Outside | Anonymous | Nowhere | Alien | Mute | Blank
 ListCommentsResult = Thread | Outside | Nowhere | Alien
 DeleteCommentResult = Erased | Outside | Unheard | Overseas
+AddDocumentResult = Tracked | Outside | Escaped | Plain | Sourceless | Taken | Ambiguous
+ListDocumentsResult = Catalogued | Outside | Escaped

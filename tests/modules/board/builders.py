@@ -1,8 +1,21 @@
+import hashlib
 from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, Comment, Issue, IssueDetail, Owner
+from unlit.modules.board.domain.published import (
+    BlockedCard,
+    Blocker,
+    Card,
+    CardDetail,
+    Comment,
+    Document,
+    DocumentDetail,
+    Issue,
+    IssueDetail,
+    Owner,
+)
 
 NOW = datetime(2026, 11, 28, 20, 10, 15, 123456, tzinfo=UTC)
 AN_ID = UUID("7c9e6679-7425-40de-944b-e07fc1f90ae7")
@@ -28,6 +41,12 @@ DA_ID = "dadadada-dada-4ada-8ada-dadadadadada"
 M1_ID = "e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7"
 M2_ID = "e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8"
 MA_ID = "eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea"
+D2_ID = "d2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2"
+D3_ID = "d3d3d3d3-d3d3-4d3d-8d3d-d3d3d3d3d3d3"
+ROOT = Path("/r/home")
+AWAY_ROOT = Path("/r/away")
+NOTES = b"# Notes\n"
+NOTES_HASH = hashlib.sha256(NOTES).hexdigest()
 GONE = Blocker(id=GHOST, kind=None, project=None, title=None, status="not-found", released=False)
 I1_OPEN = (AWAY.id, I1_ID, "issue", "An issue", "open")
 I1_CLOSED = (AWAY.id, I1_ID, "issue", "An issue", "closed")
@@ -85,3 +104,14 @@ def an_issue_detail(issue: Issue, owner: Owner = HOME, blocks: tuple[BlockedCard
 
 def a_comment(id: str = M1_ID, entity_id: str = C1_ID, author: str = "bob", body: str = "b", created_at: str = OLD) -> Comment:
     return Comment(id=id, entity_id=entity_id, author=author, body=body, created_at=created_at)
+
+
+def a_doc(id: str = D1_ID, source_path: str = "docs/notes.md", title: str | None = None, content_hash: str = NOTES_HASH,
+          created_at: str = OLD, updated_at: str | None = None) -> Document:
+    stem = PurePosixPath(source_path).stem
+    return Document(id=id, title=stem if title is None else title, source_path=source_path, stem=stem, content_hash=content_hash,
+                    created_at=created_at, updated_at=created_at if updated_at is None else updated_at)
+
+
+def a_doc_detail(document: Document, state: str = "ok", content: str | None = "# Notes\n", owner: Owner = HOME) -> DocumentDetail:
+    return DocumentDetail(document=document, state=state, content=content, owner=owner)

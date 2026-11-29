@@ -2,11 +2,21 @@ from pathlib import Path
 from typing import Protocol
 
 from unlit.modules.board.domain.published import Owner
-from unlit.modules.projects.contract import FindCurrentProject, FindCurrentProjectResult, Found, NothingAbove
+from unlit.modules.projects.contract import (
+    FindCurrentProject,
+    FindCurrentProjectResult,
+    Found,
+    ListProjects,
+    ListProjectsResult,
+    NothingAbove,
+)
+from unlit.modules.projects.contract import Listed as ListedProjects
 
 
 class _Projects(Protocol):
     def find_current(self, cmd: FindCurrentProject) -> FindCurrentProjectResult: ...
+
+    def list_projects(self, cmd: ListProjects) -> ListProjectsResult: ...
 
 
 class ProjectsCurrentProject:
@@ -19,3 +29,11 @@ class ProjectsCurrentProject:
                 return Owner(id=project.id, name=project.name)
             case NothingAbove():
                 return None
+
+    def root(self, project_id: str) -> Path:
+        match self._projects.list_projects(ListProjects()):
+            case ListedProjects(projects):
+                for project in projects:
+                    if project.id == project_id:
+                        return Path(project.root_path)
+        raise LookupError(project_id)

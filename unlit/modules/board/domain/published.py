@@ -106,3 +106,31 @@ class IssueDetail:
     owner: Owner
     blocks: tuple[BlockedCard, ...]
     comments: tuple[Comment, ...] = ()
+
+
+@dataclass(frozen=True)
+class Document:
+    """A document: a Markdown file inside its project's root. Its fields, in this order, open the document summary the
+    commands show, `stem` and `content_hash` aside. `source_path` is the file's path relative to the root, in POSIX
+    form; `stem` its name without the suffix; `content_hash` the lowercase hex SHA-256 of its bytes; `created_at` and
+    `updated_at` are ISO timestamps."""
+
+    id: str
+    title: str
+    source_path: str
+    stem: str
+    content_hash: str
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class DocumentDetail:
+    """What the document commands answer: the document as stored once synced, its state (`ok`, `updated`, `missing` or
+    `lost`), its text (the source's, the backup's when the source is gone, `None` when both are), and the project that
+    owns it."""
+
+    document: Document
+    state: str
+    content: str | None
+    owner: Owner

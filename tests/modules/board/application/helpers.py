@@ -1,22 +1,40 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from uuid import UUID
 
 from tests.fakes.fake_card_repo import FakeCardRepo
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_comment_repo import FakeCommentRepo
 from tests.fakes.fake_current_project import FakeCurrentProject
+from tests.fakes.fake_document_backups import FakeDocumentBackups
+from tests.fakes.fake_document_repo import FakeDocumentRepo
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_issue_repo import FakeIssueRepo
-from tests.modules.board.builders import AN_ID, AWAY, HOME, NOW
+from tests.fakes.fake_source_files import FakeSourceFiles
+from tests.modules.board.builders import AN_ID, AWAY, AWAY_ROOT, HOME, NOW, ROOT
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
+from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
-from unlit.modules.board.domain.published import Card, Comment, Issue, Owner
+from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner
+
+ROOTS = {HOME.id: ROOT, AWAY.id: AWAY_ROOT}
 
 
-def controller(
+@dataclass(frozen=True)
+class Wired:
+    """A controller over fakes, with the fakes a test reads after the call."""
+
+    board: BoardController
+    documents: FakeDocumentRepo
+    sources: FakeSourceFiles
+    backups: FakeDocumentBackups
+
+
+def wired(
     owners: Iterable[Owner] = (HOME, AWAY),
     cards: Iterable[tuple[str, Card]] = (),
     current: Owner | None = HOME,
@@ -27,10 +45,23 @@ def controller(
     issues: Iterable[tuple[str, Issue]] = (),
     comments: Iterable[Comment] = (),
     author: str | None = "alice",
-) -> BoardController:
+    documents: Iterable[tuple[str, Document]] = (),
+    sources: Mapping[Path, bytes] = {},
+    links: Mapping[Path, Path] = {},
+    backups: Mapping[str, bytes] = {},
+    roots: Mapping[str, Path] = ROOTS,
+) -> Wired:
     repo = FakeCardRepo(owners, cards, edges, others)
-    project, clock, source = FakeCurrentProject(current), FakeClock(now), FakeIdSource(*ids)
+    project, clock, source = FakeCurrentProject(current, roots), FakeClock(now), FakeIdSource(*ids)
     notes = FakeCommentRepo(comments)
+    papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
     issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source, notes)
     comment_service = CommentService(notes, repo, project, clock, source, author)
-    return BoardController(CardService(repo, project, clock, source, issue_service, notes), issue_service, comment_service)
+    document_service = DocumentService(papers, files, kept, project, clock, source)
+    card_service = CardService(repo, project, clock, source, issue_service, notes)
+    return Wired(BoardController(card_service, issue_service, comment_service, document_service), papers, files, kept)
+
+
+def controller(**given) -> BoardController:
+    """The controller of `wired(**given)`, for a test that reads only the `Result`."""
+    return wired(**given).board

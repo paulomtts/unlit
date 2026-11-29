@@ -1,0 +1,111 @@
+"""Use case: list the current project's documents, each synced with its source first."""
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from tests.modules.board.application.helpers import controller, wired
+from tests.modules.board.builders import (
+    AWAY,
+    D1_ID,
+    D2_ID,
+    D3_ID,
+    DA_ID,
+    HOME,
+    LATER,
+    NOTES,
+    NOW,
+    ROOT,
+    a_doc,
+    a_doc_detail,
+)
+from unlit.modules.board.contract import Catalogued, Escaped, ListDocuments, Outside
+
+STAMP = NOW.isoformat()
+CHANGED = b"# New\n"
+CHANGED_HASH = hashlib.sha256(CHANGED).hexdigest()
+OLD_BYTES = b"# Old\n"
+NOTES_PATH = ROOT / "docs" / "notes.md"
+NOTES_AT = {NOTES_PATH: NOTES}
+KEPT = {D1_ID: NOTES}
+D1_HOME = ((HOME.id, a_doc()),)
+A = a_doc(D1_ID, "docs/a.md")
+B = a_doc(D2_ID, "docs/b.md")
+LATE_A = a_doc(D1_ID, "docs/a.md", created_at=LATER)
+BOTH_AT = {ROOT / "docs" / "a.md": NOTES, ROOT / "docs" / "b.md": NOTES}
+BOTH_KEPT = {D1_ID: NOTES, D2_ID: NOTES}
+TWO = a_doc(D2_ID, "docs/two.md")
+THREE = a_doc(D3_ID, "docs/three.md")
+TRIO = ((HOME.id, a_doc()), (HOME.id, TWO), (HOME.id, THREE))
+REVISED = a_doc(content_hash=CHANGED_HASH, updated_at=STAMP)
+ESCAPING = ((HOME.id, a_doc(source_path="../outside.md")),)
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param({"documents": ((HOME.id, B), (HOME.id, A)), "sources": BOTH_AT, "backups": BOTH_KEPT}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(A), a_doc_detail(B))), id="same created_at: by source_path (brd test_cli_docs.py:33)"),
+    pytest.param({"documents": ((HOME.id, LATE_A), (HOME.id, B)), "sources": BOTH_AT, "backups": BOTH_KEPT}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(B), a_doc_detail(LATE_A))), id="by created_at first"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT, "backups": KEPT}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(a_doc()),)), id="ok, updated_at unchanged (brd test_documents.py:86)"),
+    pytest.param({"documents": D1_HOME, "sources": {NOTES_PATH: CHANGED}, "backups": KEPT}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(REVISED, "updated", "# New\n"),)),
+                 id="updated on change, the new hash and time (brd test_documents.py:91)"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(a_doc(), "updated"),)),
+                 id="updated when only the backup is gone, updated_at unchanged (brd test_documents.py:104)"),
+    pytest.param({"documents": D1_HOME, "backups": {D1_ID: OLD_BYTES}}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(a_doc(), "missing", "# Old\n"),)), id="missing: the backup's text (brd test_documents.py:96)"),
+    pytest.param({"documents": D1_HOME}, ListDocuments(ROOT, False), Catalogued((a_doc_detail(a_doc(), "lost", None),)),
+                 id="lost: no content (brd test_documents.py:99)"),
+    pytest.param({"documents": TRIO, "sources": NOTES_AT, "backups": {D1_ID: NOTES, D2_ID: OLD_BYTES}}, ListDocuments(ROOT, True),
+                 Catalogued((a_doc_detail(THREE, "lost", None), a_doc_detail(TWO, "missing", "# Old\n"))),
+                 id="missing only keeps the missing and the lost (brd test_cli_docs.py:40)"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT, "backups": KEPT}, ListDocuments(ROOT, True), Catalogued(()),
+                 id="missing only, none gone"),
+    pytest.param({}, ListDocuments(ROOT, False), Catalogued(()), id="no documents"),
+    pytest.param({"documents": ((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))), "sources": {NOTES_PATH: CHANGED},
+                  "backups": {D1_ID: NOTES, DA_ID: NOTES}}, ListDocuments(ROOT, False),
+                 Catalogued((a_doc_detail(REVISED, "updated", "# New\n"),)), id="only this project's (brd test_project_scope.py:660)"),
+    pytest.param({"current": None}, ListDocuments(Path("/elsewhere"), False), Outside("/elsewhere"), id="outside every project"),
+    pytest.param({"documents": ESCAPING, "sources": {Path("/r/outside.md"): CHANGED}, "backups": KEPT}, ListDocuments(ROOT, False),
+                 Escaped("../outside.md", "/r/home"), id="a stored path escaping the root (brd test_documents.py:236)"),
+    pytest.param({"documents": ((HOME.id, a_doc(source_path="docs/../../outside.md")),)}, ListDocuments(ROOT, False),
+                 Escaped("docs/../../outside.md", "/r/home"), id="a stored path climbing out through docs"),
+])
+def test_list_documents(given, when, then):
+    assert controller(**given).list_documents(when) == then
+
+
+@pytest.mark.parametrize("given, documents, backups", [
+    pytest.param({"documents": D1_HOME, "sources": {NOTES_PATH: CHANGED}, "backups": KEPT}, (REVISED,), {D1_ID: CHANGED},
+                 id="a changed source rewrites the backup and stores its hash (brd test_documents.py:91)"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, (a_doc(),), KEPT, id="a backup gone is written again, the row kept"),
+    pytest.param({"documents": D1_HOME, "backups": {D1_ID: OLD_BYTES}}, (a_doc(),), {D1_ID: OLD_BYTES}, id="missing writes nothing"),
+    pytest.param({"documents": D1_HOME}, (a_doc(),), {}, id="lost writes nothing"),
+    pytest.param({"documents": ESCAPING, "sources": {Path("/r/outside.md"): CHANGED}, "backups": KEPT},
+                 (a_doc(source_path="../outside.md"),), KEPT, id="an escaping path leaves its backup (brd test_documents.py:236)"),
+])
+def test_a_sync_writes_only_what_its_state_calls_for(given, documents, backups):
+    wiring = wired(**given)
+    wiring.board.list_documents(ListDocuments(ROOT, False))
+    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == (documents, backups)
+
+
+def test_another_projects_document_and_backup_are_untouched():
+    wiring = wired(documents=((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))), sources={NOTES_PATH: CHANGED}, backups={DA_ID: NOTES})
+    wiring.board.list_documents(ListDocuments(ROOT, False))
+    assert (wiring.documents.in_project(AWAY.id), wiring.backups.stored) == ((a_doc(DA_ID),), {D1_ID: CHANGED, DA_ID: NOTES})
+
+
+def test_a_refusal_stops_the_sync_and_what_was_synced_before_it_stays():
+    wiring = wired(documents=((HOME.id, a_doc()), (HOME.id, a_doc(D2_ID, "../outside.md", created_at=LATER))),
+                   sources={NOTES_PATH: CHANGED}, backups=KEPT)
+    assert (wiring.board.list_documents(ListDocuments(ROOT, False)), wiring.backups.stored) == (
+        Escaped("../outside.md", "/r/home"), {D1_ID: CHANGED})
+
+
+def test_a_second_list_after_an_update_reads_ok():
+    wiring = wired(documents=D1_HOME, sources={NOTES_PATH: CHANGED}, backups=KEPT)
+    wiring.board.list_documents(ListDocuments(ROOT, False))
+    assert wiring.board.list_documents(ListDocuments(ROOT, False)) == Catalogued((a_doc_detail(REVISED, "ok", "# New\n"),))

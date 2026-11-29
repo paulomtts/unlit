@@ -1,0 +1,109 @@
+"""Use case: register a Markdown file inside the current project's root as a document, with a backup of its bytes."""
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from tests.modules.board.application.helpers import controller, wired
+from tests.modules.board.builders import AN_ID, AWAY, D1_ID, DA_ID, HOME, NOTES, NOTES_HASH, NOW, ROOT, a_doc, a_doc_detail
+from unlit.modules.board.contract import (
+    AddDocument,
+    Ambiguous,
+    Catalogued,
+    Document,
+    Escaped,
+    ListDocuments,
+    Outside,
+    Plain,
+    Sourceless,
+    Taken,
+    Tracked,
+)
+
+NEW = str(AN_ID)
+STAMP = NOW.isoformat()
+ELSEWHERE = Path("/elsewhere/outside.md")
+BINARY = b"ok \xff\xfe"
+BINARY_HASH = hashlib.sha256(BINARY).hexdigest()
+A_AT = {ROOT / "docs" / "a.md": NOTES}
+NOTES_AT = {ROOT / "docs" / "notes.md": NOTES}
+D1_HOME = ((HOME.id, a_doc()),)
+
+
+def _new(source_path: str, title: str | None = None, content_hash: str = NOTES_HASH) -> Document:
+    return a_doc(NEW, source_path, title, content_hash, STAMP)
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param({"sources": {ROOT / "docs" / "parser-notes.md": NOTES}}, AddDocument(ROOT, Path("docs/parser-notes.md"), None),
+                 Tracked(a_doc_detail(_new("docs/parser-notes.md"))), id="registers and backs up (brd test_documents.py:31)"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT / "src", Path("../docs/a.md"), None), Tracked(a_doc_detail(_new("docs/a.md"))),
+                 id="from a subdirectory (brd test_cli_docs.py:11)"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, ROOT / "docs" / "a.md", None), Tracked(a_doc_detail(_new("docs/a.md"))),
+                 id="an absolute path inside"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), "Alpha"), Tracked(a_doc_detail(_new("docs/a.md", "Alpha"))),
+                 id="a title given (brd test_documents.py:40)"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), ""), Tracked(a_doc_detail(_new("docs/a.md"))),
+                 id="an empty title falls back to the stem"),
+    pytest.param({"sources": {ROOT / "docs" / "README.MD": NOTES}}, AddDocument(ROOT, Path("docs/README.MD"), None),
+                 Tracked(a_doc_detail(_new("docs/README.MD"))), id="an upper-case suffix, stem README"),
+    pytest.param({"sources": {ROOT / "docs" / "real.md": NOTES}, "links": {ROOT / "docs" / "link.md": ROOT / "docs" / "real.md"}},
+                 AddDocument(ROOT, Path("docs/link.md"), None), Tracked(a_doc_detail(_new("docs/real.md"))),
+                 id="a symlink inside to a file inside registers the target"),
+    pytest.param({"sources": {ROOT / "docs" / "bin.md": BINARY}}, AddDocument(ROOT, Path("docs/bin.md"), None),
+                 Tracked(a_doc_detail(_new("docs/bin.md", content_hash=BINARY_HASH), content="ok ��")),
+                 id="non-utf-8 bytes, the hash of the raw bytes (brd test_documents.py:120)"),
+    pytest.param({"documents": ((HOME.id, a_doc(source_path="docs/ä.md")),), "sources": {ROOT / "docs" / "Ä.md": NOTES}},
+                 AddDocument(ROOT, Path("docs/Ä.md"), None), Tracked(a_doc_detail(_new("docs/Ä.md"))),
+                 id="a stem differing only by non-ascii case is another name"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),), "sources": NOTES_AT}, AddDocument(ROOT, Path("docs/notes.md"), None),
+                 Tracked(a_doc_detail(_new("docs/notes.md"))),
+                 id="another project's path and stem do not count (brd test_project_scope.py:672)"),
+    pytest.param({"current": None}, AddDocument(Path("/elsewhere"), Path("a.md"), None), Outside("/elsewhere"),
+                 id="outside every project"),
+    pytest.param({"sources": {ELSEWHERE: NOTES}}, AddDocument(ROOT, ELSEWHERE, None), Escaped("/elsewhere/outside.md", "/r/home"),
+                 id="outside the root (brd test_documents.py:46)"),
+    pytest.param({"sources": {Path("/r/outside.md"): NOTES}}, AddDocument(ROOT, Path("docs/../../outside.md"), None),
+                 Escaped("docs/../../outside.md", "/r/home"), id="dot-dot out of the root, named as typed"),
+    pytest.param({"sources": {Path("/r/x.md"): NOTES}}, AddDocument(ROOT / "src", Path("../../x.md"), None),
+                 Escaped("../../x.md", "/r/home"), id="dot-dot out from a subdirectory"),
+    pytest.param({"sources": {ELSEWHERE: NOTES}, "links": {ROOT / "docs" / "link.md": ELSEWHERE}},
+                 AddDocument(ROOT, Path("docs/link.md"), None), Escaped("docs/link.md", "/r/home"),
+                 id="a symlink inside to a file outside (brd test_documents.py:55)"),
+    pytest.param({"sources": {ROOT / "notes.txt": NOTES}}, AddDocument(ROOT, Path("notes.txt"), None), Plain("notes.txt"),
+                 id="not markdown (brd test_cli_docs.py:27)"),
+    pytest.param({"sources": {ROOT / "README": NOTES}}, AddDocument(ROOT, Path("README"), None), Plain("README"), id="no suffix"),
+    pytest.param({}, AddDocument(ROOT, Path("ghost.md"), None), Sourceless("ghost.md"), id="an absent file"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, AddDocument(ROOT, Path("docs/notes.md"), None),
+                 Taken("docs/notes.md", D1_ID), id="same path, checked before the stem (brd test_documents.py:70)"),
+    pytest.param({"documents": D1_HOME, "sources": {ROOT / "other" / "Notes.md": NOTES}}, AddDocument(ROOT, Path("other/Notes.md"), None),
+                 Ambiguous("Notes", "docs/notes.md"), id="same stem in another ascii case"),
+    pytest.param({"documents": D1_HOME, "sources": {ROOT / "docs" / "notes.txt": NOTES}}, AddDocument(ROOT, Path("docs/notes.txt"), None),
+                 Plain("docs/notes.txt"), id="the path rules before uniqueness"),
+    pytest.param({"documents": D1_HOME}, AddDocument(ROOT, Path("other/notes.md"), None), Sourceless("other/notes.md"),
+                 id="an absent file before uniqueness"),
+])
+def test_add_document(given, when, then):
+    assert controller(**given).add_document(when) == then
+
+
+def test_an_added_document_is_backed_up_and_listed():
+    wiring = wired(sources=A_AT)
+    wiring.board.add_document(AddDocument(ROOT, Path("docs/a.md"), None))
+    assert (wiring.backups.stored, wiring.board.list_documents(ListDocuments(ROOT, False))) == (
+        {NEW: NOTES}, Catalogued((a_doc_detail(_new("docs/a.md")),)))
+
+
+@pytest.mark.parametrize("given, when, kept", [
+    pytest.param({"sources": {ELSEWHERE: NOTES}}, AddDocument(ROOT, ELSEWHERE, None), (), id="outside the root"),
+    pytest.param({"sources": {ROOT / "notes.txt": NOTES}}, AddDocument(ROOT, Path("notes.txt"), None), (), id="not markdown"),
+    pytest.param({}, AddDocument(ROOT, Path("ghost.md"), None), (), id="an absent file"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, AddDocument(ROOT, Path("docs/notes.md"), None), (a_doc(),),
+                 id="same path"),
+    pytest.param({"documents": D1_HOME, "sources": {ROOT / "other" / "Notes.md": NOTES}}, AddDocument(ROOT, Path("other/Notes.md"), None),
+                 (a_doc(),), id="same stem"),
+])
+def test_a_refused_add_stores_no_document_and_no_backup(given, when, kept):
+    wiring = wired(**given)
+    wiring.board.add_document(when)
+    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == (kept, {})

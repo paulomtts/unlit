@@ -4,19 +4,33 @@ import pytest
 
 from unlit.modules.board.adapters.projects_current_project import ProjectsCurrentProject
 from unlit.modules.board.domain.published import Owner
-from unlit.modules.projects.contract import FindCurrentProject, FindCurrentProjectResult, Found, NothingAbove, Project
+from unlit.modules.projects.contract import (
+    FindCurrentProject,
+    FindCurrentProjectResult,
+    Found,
+    Listed,
+    ListProjects,
+    ListProjectsResult,
+    NothingAbove,
+    Project,
+)
 
 HOME = Project(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home", root_path="/r/home", created_at="2026-01-02T03:04:05+00:00")
+AWAY = Project(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away", root_path="/r/away/../away", created_at="2026-01-02T03:04:05+00:00")
 
 
 class _Answering:
-    def __init__(self, result: FindCurrentProjectResult) -> None:
+    def __init__(self, result: FindCurrentProjectResult, listed: tuple[Project, ...] = ()) -> None:
         self.result = result
+        self.listed = listed
         self.asked: list[FindCurrentProject] = []
 
     def find_current(self, cmd: FindCurrentProject) -> FindCurrentProjectResult:
         self.asked.append(cmd)
         return self.result
+
+    def list_projects(self, cmd: ListProjects) -> ListProjectsResult:
+        return Listed(self.listed)
 
 
 @pytest.mark.parametrize("result, owner", [
@@ -31,3 +45,16 @@ def test_projects_is_asked_about_the_folder_given():
     projects = _Answering(Found(HOME))
     ProjectsCurrentProject(projects).at(Path("/r/home/sub"))
     assert projects.asked == [FindCurrentProject(Path("/r/home/sub"))]
+
+
+@pytest.mark.parametrize("project_id, root", [
+    pytest.param(HOME.id, Path("/r/home"), id="the stored root of that project"),
+    pytest.param(AWAY.id, Path("/r/away/../away"), id="as stored, not made real"),
+])
+def test_the_root_is_the_stored_root_of_that_registered_project(project_id, root):
+    assert ProjectsCurrentProject(_Answering(NothingAbove("/x"), (HOME, AWAY))).root(project_id) == root
+
+
+def test_the_root_of_an_id_no_registered_project_has_raises_lookup_error():
+    with pytest.raises(LookupError):
+        ProjectsCurrentProject(_Answering(NothingAbove("/x"), (HOME,))).root(AWAY.id)

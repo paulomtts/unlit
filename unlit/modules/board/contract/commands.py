@@ -122,3 +122,16 @@ class ListComments:
 class DeleteComment:
     cwd: Path
     comment_id: str
+
+
+@dataclass(frozen=True)
+class AddDocument:
+    cwd: Path
+    path: Path
+    title: str | None
+
+
+@dataclass(frozen=True)
+class ListDocuments:
+    cwd: Path
+    missing: bool

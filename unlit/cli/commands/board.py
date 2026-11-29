@@ -19,6 +19,7 @@ from unlit.modules.board.contract import (
     DeleteCard,
     Deleted,
     Derived,
+    DocumentDetail,
     Elsewhere,
     Foreign,
     Grown,
@@ -259,6 +260,17 @@ def elsewhere(issue_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
 def foreign_message(what: str, item_id: str, owner: Owner) -> str:
     """`brd`'s refusal of an id another project owns: `what` names its kind."""
     return f"no {what} with id {item_id} in this project; it belongs to project {owner.name} ({owner.id})"
+
+
+def escaped(path: str, root: str, *, pretty: bool = False) -> NoReturn:
+    refuse("PathOutsideProjectError", f"{path} is outside the project root {root}", pretty=pretty)
+
+
+def document_summary(detail: DocumentDetail) -> dict[str, object]:
+    """A document as `doc add`, `doc list` and `show` answer it, keys in `brd`'s order; it has no tags yet."""
+    document = detail.document
+    return {"id": document.id, "kind": "document", "title": document.title, "source_path": document.source_path,
+            "source_state": detail.state, "tags": [], "created_at": document.created_at, "updated_at": document.updated_at}
 
 
 def _unknown(blocker_id: str, *, pretty: bool = False) -> NoReturn:
