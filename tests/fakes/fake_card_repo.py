@@ -20,8 +20,12 @@ class FakeCardRepo:
         for project_id, card in cards:
             self.add(project_id, card)
 
-    def add(self, project_id: str, card: Card) -> None:
+    def add(self, project_id: str, card: Card, blocked_by: Sequence[str] = ()) -> None:
+        edges = [(card.id, blocker_id) for blocker_id in blocked_by]
+        if len(set(edges)) < len(edges):
+            raise ValueError(f"a blocker is given twice for card {card.id}")
         self._cards[card.id] = (project_id, card)
+        self._edges.extend(edges)
 
     def get(self, card_id: str) -> Card | None:
         stored = self._cards.get(card_id)
@@ -62,6 +66,14 @@ class FakeCardRepo:
                                parent_id=card.parent_id, blocked_by=self._blockers_of(card.id))
                  for project_id, card in self._cards.values()}
         return {**others, **cards}
+
+    def block(self, card_id: str, blocker_id: str) -> None:
+        if (card_id, blocker_id) in self._edges:
+            raise ValueError(f"card {card_id} is already blocked by {blocker_id}")
+        self._edges.append((card_id, blocker_id))
+
+    def unblock(self, card_id: str, blocker_id: str) -> None:
+        self._edges = [edge for edge in self._edges if edge != (card_id, blocker_id)]
 
     def _blockers_of(self, card_id: str) -> tuple[str, ...]:
         return tuple(sorted(blocker_id for blocked_id, blocker_id in self._edges if blocked_id == card_id))

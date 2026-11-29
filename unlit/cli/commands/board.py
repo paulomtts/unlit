@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
@@ -7,6 +8,8 @@ from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
     AddCard,
     Added,
+    BlockCard,
+    Blocked,
     Blocker,
     CardDetail,
     Cyclic,
@@ -17,11 +20,17 @@ from unlit.modules.board.contract import (
     Invalid,
     ListCards,
     Listed,
+    Looped,
     Missing,
     Outside,
+    Owner,
     Parental,
     ShowCard,
     Shown,
+    UnblockCard,
+    Unblocked,
+    Unfit,
+    Unknown,
     UpdateCard,
     Updated,
 )
@@ -29,6 +38,7 @@ from unlit.modules.board.contract import (
 _Title = typer.Option(..., "--title", help="Card title.")
 _Description = typer.Option(None, "--description", help="Card description.")
 _Parent = typer.Option(None, "--parent", help="Parent card id.")
+_BlockedBy = typer.Option([], "--blocked-by", help="Id of a card this one is blocked by (repeatable).")
 _EntityId = typer.Argument(..., help="Id of the card, issue, or document to show.")
 _StatusFilter = typer.Option(None, "--status", help="Filter by stored status.")
 _ParentFilter = typer.Option(None, "--parent", help="Only cards whose parent is this card id.")
@@ -42,23 +52,33 @@ _NewParent = typer.Option(None, "--parent", help="New parent card id.")
 _ClearParent = typer.Option(False, "--clear-parent", help="Detach the card from its parent.")
 _DeletedId = typer.Argument(..., metavar="ENTITY_ID", help="Id of the card, issue, or document to delete.")
 _Cascade = typer.Option(False, "--cascade", help="Also delete all descendant cards (cards only).")
+_BlockedId = typer.Argument(..., metavar="CARD_ID", help="Id of the card to block.")
+_By = typer.Option(..., "--by", help="Id of the card or issue blocking it; it may belong to another project.")
+_UnblockedId = typer.Argument(..., metavar="CARD_ID", help="Id of the card to unblock.")
+_UnblockBy = typer.Option(..., "--by", help="Id of the blocker to remove.")
 
 
-def add(ctx: typer.Context, title: str = _Title, description: str | None = _Description, parent: str | None = _Parent) -> None:
+def add(
+    ctx: typer.Context,
+    title: str = _Title,
+    description: str | None = _Description,
+    parent: str | None = _Parent,
+    blocked_by: list[str] = _BlockedBy,
+) -> None:
     """Create a card."""
-    match board_controller(ctx).add(AddCard(Path.cwd().resolve(), title, description, parent)):
+    match board_controller(ctx).add(AddCard(Path.cwd().resolve(), title, description, parent, tuple(blocked_by))):
         case Added(detail):
             render(_detail(detail), pretty=False)
         case Outside(start):
-            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+            _outside(start)
         case Missing(card_id):
-            refuse("CardNotFoundError", f"no card with id {card_id}", pretty=False)
+            _missing(card_id)
         case Foreign(card_id, owner):
-            refuse(
-                "CardNotFoundError",
-                f"no card with id {card_id} in this project; it belongs to project {owner.name} ({owner.id})",
-                pretty=False,
-            )
+            _foreign(card_id, owner)
+        case Unknown(blocker_id):
+            _unknown(blocker_id)
+        case Unfit(kind):
+            _unfit(kind)
 
 
 def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
@@ -68,7 +88,7 @@ def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
             owner = {"id": detail.owner.id, "name": detail.owner.name}
             render({**_detail(detail), "project": owner}, pretty=False)
         case Outside(start):
-            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+            _outside(start)
         case Missing(card_id):
             refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=False)
 
@@ -79,7 +99,7 @@ def list_cards(ctx: typer.Context, status: str | None = _StatusFilter, parent: s
         case Listed(details):
             render([_detail(detail) for detail in details], pretty=False)
         case Outside(start):
-            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+            _outside(start)
 
 
 def update(
@@ -97,15 +117,11 @@ def update(
         case Updated(detail):
             render(_detail(detail), pretty=False)
         case Outside(start):
-            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+            _outside(start)
         case Missing(missing_id):
-            refuse("CardNotFoundError", f"no card with id {missing_id}", pretty=False)
+            _missing(missing_id)
         case Foreign(foreign_id, owner):
-            refuse(
-                "CardNotFoundError",
-                f"no card with id {foreign_id} in this project; it belongs to project {owner.name} ({owner.id})",
-                pretty=False,
-            )
+            _foreign(foreign_id, owner)
         case Derived():
             refuse("InvalidStatusError", "status cannot be set to 'blocked' directly; it is derived", pretty=False)
         case Invalid(invalid):
@@ -124,17 +140,69 @@ def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cas
         case Deleted(card_ids):
             render({"deleted": list(card_ids)}, pretty=False)
         case Outside(start):
-            refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+            _outside(start)
         case Missing(missing_id):
             refuse("CardNotFoundError", f"no card, issue, or document with id {missing_id}", pretty=False)
         case Foreign(foreign_id, owner):
-            refuse(
-                "CardNotFoundError",
-                f"no card with id {foreign_id} in this project; it belongs to project {owner.name} ({owner.id})",
-                pretty=False,
-            )
+            _foreign(foreign_id, owner)
         case Parental(parent_id):
             refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=False)
+
+
+def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By) -> None:
+    """Mark a card as blocked by another card or an open issue."""
+    match board_controller(ctx).block(BlockCard(Path.cwd().resolve(), card_id, by)):
+        case Blocked(detail):
+            render(_detail(detail), pretty=False)
+        case Outside(start):
+            _outside(start)
+        case Missing(missing_id):
+            _missing(missing_id)
+        case Foreign(foreign_id, owner):
+            _foreign(foreign_id, owner)
+        case Unknown(blocker_id):
+            _unknown(blocker_id)
+        case Unfit(kind):
+            _unfit(kind)
+        case Looped(blocked_id, blocker_id):
+            refuse("CycleError", f"blocking {blocked_id} on {blocker_id} would create a cycle", pretty=False)
+
+
+def unblock(ctx: typer.Context, card_id: str = _UnblockedId, by: str = _UnblockBy) -> None:
+    """Remove a blocked-by relationship."""
+    match board_controller(ctx).unblock(UnblockCard(Path.cwd().resolve(), card_id, by)):
+        case Unblocked(detail):
+            render(_detail(detail), pretty=False)
+        case Outside(start):
+            _outside(start)
+        case Missing(missing_id):
+            _missing(missing_id)
+        case Foreign(foreign_id, owner):
+            _foreign(foreign_id, owner)
+
+
+def _outside(start: str) -> NoReturn:
+    refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+
+
+def _missing(card_id: str) -> NoReturn:
+    refuse("CardNotFoundError", f"no card with id {card_id}", pretty=False)
+
+
+def _foreign(card_id: str, owner: Owner) -> NoReturn:
+    refuse(
+        "CardNotFoundError",
+        f"no card with id {card_id} in this project; it belongs to project {owner.name} ({owner.id})",
+        pretty=False,
+    )
+
+
+def _unknown(blocker_id: str) -> NoReturn:
+    refuse("CardNotFoundError", f"no card or issue with id {blocker_id}", pretty=False)
+
+
+def _unfit(kind: str) -> NoReturn:
+    refuse("InvalidBlockerError", f"a {kind} can't block a card; only cards and issues can", pretty=False)
 
 
 def _detail(detail: CardDetail) -> dict[str, object]:
@@ -164,9 +232,11 @@ def _blocker(blocker: Blocker) -> dict[str, object]:
 
 
 def register(cli: typer.Typer) -> None:
-    """Add `add`, `show`, `list`, `update` and `delete` to `cli` as top-level commands."""
+    """Add `add`, `show`, `list`, `update`, `delete`, `block` and `unblock` to `cli` as top-level commands."""
     cli.command()(add)
     cli.command()(show)
     cli.command(name="list")(list_cards)
     cli.command()(update)
     cli.command()(delete)
+    cli.command()(block)
+    cli.command()(unblock)

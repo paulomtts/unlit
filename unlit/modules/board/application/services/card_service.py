@@ -1,8 +1,9 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
 from unlit.kernel.time import Clock
+from unlit.modules.board.application.logic.block_cycle import closes_a_block_cycle
 from unlit.modules.board.application.logic.blocker_entries import blocker_entries
 from unlit.modules.board.application.logic.deletion_order import deletion_order
 from unlit.modules.board.application.logic.derived_status import resolve_status
@@ -10,15 +11,20 @@ from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.domain.errors import (
+    BlockCycle,
     CardHasChildren,
     CardInOtherProject,
     CardNotFound,
     NoCurrentProject,
     ParentCycle,
+    UnfitBlocker,
+    UnknownBlocker,
 )
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, CardDetail, Owner
 from unlit.modules.board.domain.status import StoredStatus
+
+_BLOCKER_KINDS = ("card", "issue")
 
 
 class CardService:
@@ -28,10 +34,14 @@ class CardService:
         self._clock = clock
         self._ids = ids
 
-    def add(self, cwd: Path, title: str, description: str | None, parent_id: str | None) -> CardDetail:
+    def add(self, cwd: Path, title: str, description: str | None, parent_id: str | None,
+            blocked_by: Sequence[str]) -> CardDetail:
         project = self._project(cwd)
         if parent_id is not None:
             self._check_in_project(project, parent_id)
+        graph = self._repo.graph()
+        for blocker_id in blocked_by:
+            _check_blocker(blocker_id, graph)
         now = self._clock.now().isoformat()
         card = Card(
             id=str(self._ids.new()),
@@ -42,7 +52,7 @@ class CardService:
             created_at=now,
             updated_at=now,
         )
-        self._repo.add(project.id, card)
+        self._repo.add(project.id, card, blocked_by)
         return self._detail(card, project, self._repo.graph())
 
     def show(self, cwd: Path, card_id: str) -> CardDetail:
@@ -90,6 +100,22 @@ class CardService:
         self._repo.delete(order)
         return order
 
+    def block(self, cwd: Path, card_id: str, blocker_id: str) -> CardDetail:
+        project = self._project(cwd)
+        self._check_in_project(project, card_id)
+        graph = self._repo.graph()
+        _check_blocker(blocker_id, graph)
+        if closes_a_block_cycle(card_id, blocker_id, graph):
+            raise BlockCycle(card_id, blocker_id)
+        self._repo.block(card_id, blocker_id)
+        return self._stored_detail(card_id, project)
+
+    def unblock(self, cwd: Path, card_id: str, blocker_id: str) -> CardDetail:
+        project = self._project(cwd)
+        self._check_in_project(project, card_id)
+        self._repo.unblock(card_id, blocker_id)
+        return self._stored_detail(card_id, project)
+
     def _project(self, cwd: Path) -> Owner:
         project = self._current.at(cwd)
         if project is None:
@@ -112,3 +138,11 @@ class CardService:
     def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node]) -> CardDetail:
         return CardDetail(card=card, children=self._repo.children(card.id), owner=owner, status=resolve_status(card.id, graph),
                           blockers=blocker_entries(card.id, graph))
+
+
+def _check_blocker(blocker_id: str, graph: Mapping[str, Node]) -> None:
+    node = graph.get(blocker_id)
+    if node is None:
+        raise UnknownBlocker(blocker_id)
+    if node.kind not in _BLOCKER_KINDS:
+        raise UnfitBlocker(blocker_id, node.kind)

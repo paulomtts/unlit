@@ -24,6 +24,16 @@ class Updated:
 
 
 @dataclass(frozen=True)
+class Blocked:
+    detail: CardDetail
+
+
+@dataclass(frozen=True)
+class Unblocked:
+    detail: CardDetail
+
+
+@dataclass(frozen=True)
 class Outside:
     start: str
 
@@ -65,8 +75,26 @@ class Parental:
     card_id: str
 
 
-AddCardResult = Added | Outside | Missing | Foreign
+@dataclass(frozen=True)
+class Unknown:
+    blocker_id: str
+
+
+@dataclass(frozen=True)
+class Unfit:
+    kind: str
+
+
+@dataclass(frozen=True)
+class Looped:
+    card_id: str
+    blocker_id: str
+
+
+AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Outside | Missing
 ListCardsResult = Listed | Outside
 UpdateCardResult = Updated | Outside | Missing | Foreign | Derived | Invalid | Cyclic
 DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental
+BlockCardResult = Blocked | Outside | Missing | Foreign | Unknown | Unfit | Looped
+UnblockCardResult = Unblocked | Outside | Missing | Foreign

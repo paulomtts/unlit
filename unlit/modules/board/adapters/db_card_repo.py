@@ -20,7 +20,7 @@ class DbCardRepo:
     def __init__(self, client: SqliteClient) -> None:
         self._client = client
 
-    def add(self, project_id: str, card: Card) -> None:
+    def add(self, project_id: str, card: Card, blocked_by: Sequence[str] = ()) -> None:
         with self._client.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -28,6 +28,9 @@ class DbCardRepo:
                 connection.execute(
                     f"INSERT INTO cards ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (card.id, card.title, card.description, card.status, card.parent_id, card.created_at, card.updated_at),
+                )
+                connection.executemany(
+                    "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", [(card.id, blocker_id) for blocker_id in blocked_by]
                 )
                 connection.commit()
             except BaseException:
@@ -111,6 +114,25 @@ class DbCardRepo:
         for edge in edges:
             blocked_by.setdefault(edge["card_id"], []).append(edge["blocks_on_id"])
         return {row["id"]: _node(row, tuple(blocked_by.get(row["id"], ()))) for row in rows}
+
+    def block(self, card_id: str, blocker_id: str) -> None:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute("INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", (card_id, blocker_id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
+    def unblock(self, card_id: str, blocker_id: str) -> None:
+        with self._client.connect() as connection:
+            try:
+                connection.execute("DELETE FROM blocked_by WHERE card_id = ? AND blocks_on_id = ?", (card_id, blocker_id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
 
 
 def _card(row) -> Card:

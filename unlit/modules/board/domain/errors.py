@@ -42,3 +42,23 @@ class CardHasChildren(Exception):
     def __init__(self, card_id: str) -> None:
         super().__init__(card_id)
         self.card_id = card_id
+
+
+class UnknownBlocker(Exception):
+    def __init__(self, blocker_id: str) -> None:
+        super().__init__(blocker_id)
+        self.blocker_id = blocker_id
+
+
+class UnfitBlocker(Exception):
+    def __init__(self, blocker_id: str, kind: str) -> None:
+        super().__init__(blocker_id, kind)
+        self.blocker_id = blocker_id
+        self.kind = kind
+
+
+class BlockCycle(Exception):
+    def __init__(self, card_id: str, blocker_id: str) -> None:
+        super().__init__(card_id, blocker_id)
+        self.card_id = card_id
+        self.blocker_id = blocker_id

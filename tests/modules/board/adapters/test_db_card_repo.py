@@ -388,3 +388,63 @@ def test_blocked_by_reads_back_ascending_whatever_the_insertion_order_and_keeps_
 
 def test_graph_of_an_empty_store_holds_only_the_seeded_issue(repo: DbCardRepo):
     assert list(repo.graph()) == [ISSUE_ID]
+
+
+def test_add_stores_an_edge_to_each_blocker_and_graph_reads_them_ascending(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, TWO)
+    repo.add(HOME.id, THREE, (TWO.id, ONE.id))
+    assert (_edges(path)[0], repo.graph()[THREE.id].blocked_by) == ([(THREE.id, ONE.id), (THREE.id, TWO.id)], (ONE.id, TWO.id))
+
+
+def test_add_with_a_blocker_given_twice_raises_and_stores_neither_the_card_nor_an_edge(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.add(HOME.id, TWO, (ONE.id, ONE.id))
+    assert (repo.get(TWO.id), _plain(path, "SELECT id FROM entities WHERE id = ?", TWO.id), _edges(path)[0]) == (None, [], [])
+
+
+def test_add_without_blockers_stores_no_edge(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    assert (repo.get(ONE.id), _edges(path)[0]) == (ONE, [])
+
+
+def test_block_stores_the_edge_for_a_plain_connection_and_leaves_the_card_as_it_was(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, TWO)
+    repo.block(ONE.id, TWO.id)
+    assert (_edges(path)[0], repo.get(ONE.id)) == ([(ONE.id, TWO.id)], ONE)
+
+
+def test_a_repeated_block_raises_and_keeps_one_edge(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, TWO)
+    repo.block(ONE.id, TWO.id)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.block(ONE.id, TWO.id)
+    assert _edges(path)[0] == [(ONE.id, TWO.id)]
+
+
+def test_a_failed_block_leaves_no_lock_behind(repo: DbCardRepo, path: Path):
+    for card in (ONE, TWO, THREE):
+        repo.add(HOME.id, card)
+    repo.block(ONE.id, TWO.id)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.block(ONE.id, TWO.id)
+    repo.block(ONE.id, THREE.id)
+    assert _edges(path)[0] == [(ONE.id, TWO.id), (ONE.id, THREE.id)]
+
+
+def test_unblock_removes_only_that_edge(repo: DbCardRepo, path: Path):
+    for card in (ONE, TWO, THREE):
+        repo.add(HOME.id, card)
+    _blocked(path, (ONE.id, TWO.id), (ONE.id, THREE.id), (TWO.id, THREE.id))
+    repo.unblock(ONE.id, TWO.id)
+    assert _edges(path)[0] == [(ONE.id, THREE.id), (TWO.id, THREE.id)]
+
+
+def test_unblock_of_an_edge_not_stored_changes_nothing(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    _blocked(path, (ONE.id, TWO.id))
+    repo.unblock(ONE.id, UNKNOWN)
+    assert _edges(path)[0] == [(ONE.id, TWO.id)]

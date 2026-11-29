@@ -10,6 +10,8 @@ from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
     AddCard,
     Added,
+    BlockCard,
+    Blocked,
     Blocker,
     Card,
     CardDetail,
@@ -21,12 +23,17 @@ from unlit.modules.board.contract import (
     Invalid,
     ListCards,
     Listed,
+    Looped,
     Missing,
     Outside,
     Owner,
     Parental,
     ShowCard,
     Shown,
+    UnblockCard,
+    Unblocked,
+    Unfit,
+    Unknown,
     UpdateCard,
     Updated,
 )
@@ -44,6 +51,7 @@ DETAIL = {"id": C.id, "kind": "card", "title": "My card", "description": None, "
 NOT_ABOVE = "no registered project at or above /r/x; run `unlit init` there"
 INVALID = "invalid card status {}; use one of todo, in_progress, done, merged, canceled, archived"
 FOREIGN = f"no card with id f1 in this project; it belongs to project away ({AWAY.id})"
+UNFIT = "a document can't block a card; only cards and issues can"
 OWNED = Blocker("b1", "card", AWAY, "Blocker", "todo", False)
 GONE = Blocker("g1", None, None, None, "not-found", False)
 HELD = CardDetail(C, (), AWAY, "blocked", (OWNED, GONE))
@@ -87,6 +95,8 @@ def test_a_non_ascii_title_is_escaped_in_json(client):
                  id="show, its project last"),
     pytest.param(["list"], {"list_cards": lambda cmd: Listed((HELD,))}, [BLOCKED], id="list"),
     pytest.param(["update", C.id], {"update": lambda cmd: Updated(HELD)}, BLOCKED, id="update"),
+    pytest.param(["block", C.id, "--by", "b1"], {"block": lambda cmd: Blocked(HELD)}, BLOCKED, id="block"),
+    pytest.param(["unblock", C.id, "--by", "b1"], {"unblock": lambda cmd: Unblocked(HELD)}, BLOCKED, id="unblock"),
 ])
 def test_a_detail_shows_its_derived_status_and_its_blockers_in_order(client, args, answers, data):
     assert client(board=_board(**answers))(args).output == json.dumps({"ok": True, "data": data}) + "\n"
@@ -96,26 +106,32 @@ def test_a_detail_shows_its_derived_status_and_its_blockers_in_order(client, arg
     pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
     pytest.param(Missing("nope"), _error("CardNotFoundError", "no card with id nope"), id="an unknown parent is the error envelope"),
     pytest.param(Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN), id="a parent of another project names its owner"),
+    pytest.param(Unknown("nope"), _error("CardNotFoundError", "no card or issue with id nope"), id="an unknown blocker"),
+    pytest.param(Unfit("document"), _error("InvalidBlockerError", UNFIT), id="a document cannot block"),
 ])
 def test_add(client, result, shown):
     assert client(board=_board(add=lambda cmd: result))(["add", "--title", "T"]).output == shown
 
 
 def _sent(cmd: AddCard) -> Added:
-    return Added(_d(Card(str(cmd.cwd), cmd.title, repr(cmd.description), type(cmd).__name__, repr(cmd.parent_id), "t", "t")))
+    card = Card(str(cmd.cwd), cmd.title, repr(cmd.description), type(cmd).__name__, repr(cmd.parent_id), repr(cmd.blocked_by), "t")
+    return Added(_d(card))
 
 
-@pytest.mark.parametrize("args, title, description, parent_id", [
-    pytest.param(["add", "--title", "T"], "T", None, None, id="a title alone is sent with no description and no parent"),
-    pytest.param(["add", "--title", "T", "--description", "D", "--parent", "P"], "T", "D", "P", id="a description and a parent are sent"),
-    pytest.param(["add", "--title", "T", "--parent", ""], "T", None, "", id="an empty parent is sent as given"),
+@pytest.mark.parametrize("args, title, description, parent_id, blocked_by", [
+    pytest.param(["add", "--title", "T"], "T", None, None, (), id="a title alone is sent with no description, parent or blocker"),
+    pytest.param(["add", "--title", "T", "--description", "D", "--parent", "P"], "T", "D", "P", (),
+                 id="a description and a parent are sent"),
+    pytest.param(["add", "--title", "T", "--parent", ""], "T", None, "", (), id="an empty parent is sent as given"),
+    pytest.param(["add", "--title", "T", "--blocked-by", "b", "--blocked-by", "a"], "T", None, None, ("b", "a"),
+                 id="blockers are sent in the order given"),
 ])
 def test_add_sends_the_resolved_working_directory_and_what_was_given(client, tmp_path: Path, monkeypatch, args, title,
-                                                                      description, parent_id):
+                                                                      description, parent_id, blocked_by):
     monkeypatch.chdir(tmp_path)
     data = json.loads(client(board=_board(add=_sent))(args).output)["data"]
-    sent = (data["id"], data["title"], data["description"], data["status"], data["parent_id"])
-    assert sent == (str(tmp_path.resolve()), title, repr(description), "AddCard", repr(parent_id))
+    sent = (data["id"], data["title"], data["description"], data["status"], data["parent_id"], data["created_at"])
+    assert sent == (str(tmp_path.resolve()), title, repr(description), "AddCard", repr(parent_id), repr(blocked_by))
 
 
 def test_add_without_a_title_does_not_ask_the_controller(client):
@@ -127,9 +143,9 @@ def test_add_without_a_title_does_not_ask_the_controller(client):
 
 def test_add_help_explains_its_options(client):
     shown = _plain(client()(["add", "--help"]).output)
-    texts = ("Create a card.", "Card title.", "Card description.", "Parent card id.")
-    assert ([flag in shown for flag in ("--title", "--description", "--parent")], [text in shown for text in texts]) == (
-        [True, True, True], [True, True, True, True])
+    texts = ("Create a card.", "Card title.", "Card description.", "Parent card id.", "Id of a card this one is blocked by (repeatable).")
+    flags = ("--title", "--description", "--parent", "--blocked-by")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 4, [True] * 5)
 
 
 def test_a_shown_card_is_its_detail_then_its_owner(client):
@@ -309,3 +325,66 @@ def test_delete_help_explains_its_argument_and_option(client):
              "Id of the card, issue, or document to delete.", "Also delete all descendant cards (cards only).")
     assert ([flag in shown for flag in ("ENTITY_ID", "--cascade")], [text in shown for text in texts]) == (
         [True, True], [True, True, True])
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(Missing("x"), _error("CardNotFoundError", "no card with id x"), id="an unknown card"),
+    pytest.param(Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN), id="a card of another project names its owner"),
+    pytest.param(Unknown("nope"), _error("CardNotFoundError", "no card or issue with id nope"), id="an unknown blocker"),
+    pytest.param(Unfit("document"), _error("InvalidBlockerError", UNFIT), id="a document cannot block"),
+    pytest.param(Looped("a", "b"), _error("CycleError", "blocking a on b would create a cycle"), id="a cycle"),
+])
+def test_block(client, result, shown):
+    assert client(board=_board(block=lambda cmd: result))(["block", "X", "--by", "Y"]).output == shown
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(Missing("x"), _error("CardNotFoundError", "no card with id x"), id="an unknown card"),
+    pytest.param(Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN), id="a card of another project names its owner"),
+])
+def test_unblock(client, result, shown):
+    assert client(board=_board(unblock=lambda cmd: result))(["unblock", "X", "--by", "Y"]).output == shown
+
+
+def _blocked(cmd: BlockCard) -> Blocked:
+    return Blocked(_d(Card(str(cmd.cwd), cmd.card_id, cmd.blocker_id, type(cmd).__name__, None, "t", "t")))
+
+
+def _unblocked(cmd: UnblockCard) -> Unblocked:
+    return Unblocked(_d(Card(str(cmd.cwd), cmd.card_id, cmd.blocker_id, type(cmd).__name__, None, "t", "t")))
+
+
+@pytest.mark.parametrize("args, answers, sent", [
+    pytest.param(["block", "X", "--by", "Y"], {"block": _blocked}, "BlockCard", id="block"),
+    pytest.param(["unblock", "X", "--by", "Y"], {"unblock": _unblocked}, "UnblockCard", id="unblock"),
+])
+def test_block_and_unblock_send_the_resolved_working_directory_the_card_and_the_blocker(client, tmp_path: Path, monkeypatch, args,
+                                                                                        answers, sent):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(**answers))(args).output)["data"]
+    assert (data["id"], data["title"], data["description"], data["status"]) == (str(tmp_path.resolve()), "X", "Y", sent)
+
+
+@pytest.mark.parametrize("args, named", [
+    pytest.param(["block", "X"], "--by", id="block without --by"),
+    pytest.param(["block", "--by", "Y"], "CARD_ID", id="block without a card"),
+    pytest.param(["unblock", "X"], "--by", id="unblock without --by"),
+    pytest.param(["unblock", "--by", "Y"], "CARD_ID", id="unblock without a card"),
+])
+def test_block_and_unblock_without_an_argument_do_not_ask_the_controller(client, args, named):
+    board = _board()
+    result = client(board=board)(args)
+    assert (named in _plain(result.output), board.block.called, board.unblock.called) == (True, False, False)
+
+
+@pytest.mark.parametrize("command, texts", [
+    pytest.param("block", ("Mark a card as blocked by another card or an open issue.", "Id of the card to block.",
+                           "Id of the card or issue blocking it; it may belong to another project."), id="block"),
+    pytest.param("unblock", ("Remove a blocked-by relationship.", "Id of the card to unblock.", "Id of the blocker to remove."),
+                 id="unblock"),
+])
+def test_block_and_unblock_help_explain_their_argument_and_option(client, command, texts):
+    shown = _plain(client()([command, "--help"]).output)
+    assert ([flag in shown for flag in ("CARD_ID", "--by")], [text in shown for text in texts]) == ([True, True], [True] * 3)

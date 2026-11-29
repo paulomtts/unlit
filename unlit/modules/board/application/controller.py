@@ -3,6 +3,9 @@ from unlit.modules.board.contract import (
     AddCard,
     AddCardResult,
     Added,
+    BlockCard,
+    BlockCardResult,
+    Blocked,
     Cyclic,
     DeleteCard,
     DeleteCardResult,
@@ -13,23 +16,32 @@ from unlit.modules.board.contract import (
     ListCards,
     ListCardsResult,
     Listed,
+    Looped,
     Missing,
     Outside,
     Parental,
     ShowCard,
     ShowCardResult,
     Shown,
+    UnblockCard,
+    UnblockCardResult,
+    Unblocked,
+    Unfit,
+    Unknown,
     UpdateCard,
     UpdateCardResult,
     Updated,
 )
 from unlit.modules.board.domain.errors import (
+    BlockCycle,
     CardHasChildren,
     CardInOtherProject,
     CardNotFound,
     NoCurrentProject,
     ParentCycle,
     StatusIsDerived,
+    UnfitBlocker,
+    UnknownBlocker,
     UnknownStatus,
 )
 
@@ -40,13 +52,17 @@ class BoardController:
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
-            detail = self._service.add(cmd.cwd, cmd.title, cmd.description, cmd.parent_id)
+            detail = self._service.add(cmd.cwd, cmd.title, cmd.description, cmd.parent_id, cmd.blocked_by)
         except NoCurrentProject as error:
             return Outside(error.start)
         except CardNotFound as error:
             return Missing(error.card_id)
         except CardInOtherProject as error:
             return Foreign(error.card_id, error.owner)
+        except UnknownBlocker as error:
+            return Unknown(error.blocker_id)
+        except UnfitBlocker as error:
+            return Unfit(error.kind)
         return Added(detail)
 
     def show(self, cmd: ShowCard) -> ShowCardResult:
@@ -95,3 +111,31 @@ class BoardController:
         except CardHasChildren as error:
             return Parental(error.card_id)
         return Deleted(card_ids)
+
+    def block(self, cmd: BlockCard) -> BlockCardResult:
+        try:
+            detail = self._service.block(cmd.cwd, cmd.card_id, cmd.blocker_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        except UnknownBlocker as error:
+            return Unknown(error.blocker_id)
+        except UnfitBlocker as error:
+            return Unfit(error.kind)
+        except BlockCycle as error:
+            return Looped(error.card_id, error.blocker_id)
+        return Blocked(detail)
+
+    def unblock(self, cmd: UnblockCard) -> UnblockCardResult:
+        try:
+            detail = self._service.unblock(cmd.cwd, cmd.card_id, cmd.blocker_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        return Unblocked(detail)

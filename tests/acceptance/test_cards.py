@@ -558,3 +558,126 @@ def test_a_child_of_a_blocked_parent_reads_blocked_and_update_answers_the_derive
     assert (child["status"], child["blockers"]) == ("blocked", [])
     answers = [_data(client(["update", parent, "--status", status]))["status"] for status in ("todo", "done")]
     assert (answers, _data(client(["show", child["id"]]))["status"]) == (["blocked", "done"], "todo")
+
+
+def test_add_blocked_by_a_card_answers_it_blocked_with_the_full_entry(client, home):
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    card = _data(client(["add", "--title", "A", "--blocked-by", blocker]))
+    entry = {"id": blocker, "kind": "card", "project": {"id": home["id"], "name": "home"}, "title": "B", "status": "todo",
+             "released": False}
+    assert (list(card), card["status"], card["blocked_by"], card["blockers"]) == (KEYS, "blocked", [blocker], [entry])
+
+
+def test_add_blocked_by_an_unknown_id_is_refused_and_stores_nothing(client, settings, home):
+    assert _error(client(["add", "--title", "A", "--blocked-by", "nope"])) == {
+        "type": "CardNotFoundError", "message": "no card or issue with id nope"}
+    assert _cards(settings) == []
+
+
+def test_block_then_unblock_round_trips_and_never_stamps_the_card(client, home):
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    card = _data(client(["add", "--title", "A"]))
+    blocked = _data(client(["block", card["id"], "--by", blocker]))
+    assert (list(blocked), blocked["status"], blocked["blocked_by"]) == (KEYS, "blocked", [blocker])
+    assert _data(client(["show", card["id"]]))["status"] == "blocked"
+    unblocked = _data(client(["unblock", card["id"], "--by", blocker]))
+    shown = _data(client(["show", card["id"]]))
+    assert (unblocked["status"], shown["status"], shown["blocked_by"]) == ("todo", "todo", [])
+    assert [answer["updated_at"] for answer in (blocked, unblocked, shown)] == [card["updated_at"]] * 3
+
+
+def test_block_refuses_a_cycle_and_a_card_blocking_itself(client, home):
+    first = _data(client(["add", "--title", "A"]))["id"]
+    second = _data(client(["add", "--title", "B"]))["id"]
+    _data(client(["block", first, "--by", second]))
+    errors = (_error(client(["block", second, "--by", first])), _error(client(["block", first, "--by", first])))
+    assert errors == ({"type": "CycleError", "message": f"blocking {second} on {first} would create a cycle"},
+                      {"type": "CycleError", "message": f"blocking {first} on {first} would create a cycle"})
+    assert _data(client(["show", second]))["blocked_by"] == []
+
+
+def test_blockers_added_by_block_are_ascending_in_every_answer(client, home):
+    card, *others = [_data(client(["add", "--title", title]))["id"] for title in ("X", "A", "B")]
+    blocks = [_data(client(["block", card, "--by", other])) for other in sorted(others, reverse=True)]
+    answers = [blocks[-1], _data(client(["show", card])), _data(client(["list"]))[0], _data(client(["update", card, "--title", "Y"]))]
+    assert [(answer["blocked_by"], [entry["id"] for entry in answer["blockers"]]) for answer in answers] == [
+        (sorted(others), sorted(others))] * 4
+
+
+def test_blockers_may_be_of_another_project_and_a_foreign_card_is_refused(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    entry = {"id": far, "kind": "card", "project": {"id": away["id"], "name": "away"}, "title": "Far", "status": "todo",
+             "released": False}
+    assert _data(client(["block", mine, "--by", far]))["blockers"] == [entry]
+    assert _data(client(["add", "--title", "t", "--blocked-by", far]))["blockers"] == [entry]
+    foreign = {"type": "CardNotFoundError",
+               "message": f"no card with id {far} in this project; it belongs to project away ({away['id']})"}
+    assert (_error(client(["block", far, "--by", mine])), _error(client(["unblock", far, "--by", mine]))) == (foreign, foreign)
+    assert _data(client(["show", far]))["blocked_by"] == []
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["update", far, "--status", "done"]))
+    monkeypatch.chdir(tmp_path / "home")
+    shown = _data(client(["show", mine]))
+    assert (shown["status"], shown["blockers"]) == ("todo", [{**entry, "status": "done", "released": True}])
+
+
+def test_block_accepts_an_issue_and_refuses_a_document(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    monkeypatch.chdir(tmp_path / "home")
+    issue = _issue_by_sql(settings, away["id"], "open")
+    document = _document_by_sql(settings, away["id"])
+    blocked = _data(client(["block", mine, "--by", issue]))
+    entries = [(entry["kind"], entry["status"], entry["released"]) for entry in blocked["blockers"]]
+    assert (blocked["status"], entries) == ("blocked", [("issue", "open", False)])
+    _sql(settings, "UPDATE issues SET status = 'closed' WHERE id = ?", issue)
+    assert _data(client(["show", mine]))["status"] == "todo"
+    assert _error(client(["block", mine, "--by", document])) == {
+        "type": "InvalidBlockerError", "message": "a document can't block a card; only cards and issues can"}
+
+
+def test_unblock_removes_an_edge_to_an_id_never_stored(client, settings, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    _block_by_sql(settings, mine, NEVER)
+    unblocked = _data(client(["unblock", mine, "--by", NEVER]))
+    assert (unblocked["status"], unblocked["blocked_by"]) == ("todo", [])
+
+
+def test_a_repeated_block_is_the_stores_refusal_and_keeps_one_edge(client, settings, home):
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    card = _data(client(["add", "--title", "A"]))["id"]
+    _data(client(["block", card, "--by", blocker]))
+    result = client(["block", card, "--by", blocker])
+    assert (result.exit_code, isinstance(result.exception, sqlite3.IntegrityError), '"ok"' in result.stdout) == (1, True, False)
+    assert _sql(settings, "SELECT card_id, blocks_on_id FROM blocked_by") == [(card, blocker)]
+
+
+def test_add_with_a_blocker_given_twice_is_the_stores_refusal_and_stores_nothing(client, settings, home):
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    result = client(["add", "--title", "t", "--blocked-by", blocker, "--blocked-by", blocker])
+    assert (result.exit_code, isinstance(result.exception, sqlite3.IntegrityError), '"ok"' in result.stdout) == (1, True, False)
+    assert (_cards(settings), _sql(settings, "SELECT card_id, blocks_on_id FROM blocked_by")) == ([(blocker, "B")], [])
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["block", "x", "--by", "y"], id="block (brd test_cli.py:395)"),
+    pytest.param(["unblock", "x", "--by", "y"], id="unblock (brd test_cli.py:395)"),
+])
+def test_block_and_unblock_outside_every_project_are_refused(client, tmp_path: Path, monkeypatch, home, args):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(args)) == {"type": "ProjectNotFoundError", "message": message}
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["block", "x"], id="block without --by"),
+    pytest.param(["unblock"], id="unblock without arguments"),
+])
+def test_block_and_unblock_without_their_arguments_are_usage_errors(client, home, args):
+    result = client(args)
+    assert (result.exit_code, result.stdout) == (2, "")

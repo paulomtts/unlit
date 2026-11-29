@@ -6,9 +6,10 @@ from unlit.modules.board.domain.published import Card, Owner
 
 
 class CardRepo(Protocol):
-    def add(self, project_id: str, card: Card) -> None:
-        """Store `card` as an entity of the project whose id is `project_id`, in one atomic step: both its rows, or
-        neither."""
+    def add(self, project_id: str, card: Card, blocked_by: Sequence[str] = ()) -> None:
+        """Store `card` as an entity of the project whose id is `project_id`, with an edge from it to each id of
+        `blocked_by`, in order, all in one atomic step: both its rows and every edge, or nothing, a refused edge (an id
+        given twice) raising."""
         ...
 
     def get(self, card_id: str) -> Card | None:
@@ -50,4 +51,13 @@ class CardRepo(Protocol):
     def graph(self) -> Mapping[str, Node]:
         """Every entity of every project, by id, as a `Node`: its kind, title, owner and status; a card's `parent_id` and
         the ids it is blocked by, ascending, an id that is no entity kept among them. Reads only."""
+        ...
+
+    def block(self, card_id: str, blocker_id: str) -> None:
+        """Store the edge saying the card `card_id` is blocked by `blocker_id`. A pair already stored is refused:
+        nothing is stored and it raises."""
+        ...
+
+    def unblock(self, card_id: str, blocker_id: str) -> None:
+        """Delete the edge saying the card `card_id` is blocked by `blocker_id` when it is stored; nothing otherwise."""
         ...

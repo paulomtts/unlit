@@ -8,6 +8,7 @@ class AddCard:
     title: str
     description: str | None
     parent_id: str | None
+    blocked_by: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -39,3 +40,17 @@ class DeleteCard:
     cwd: Path
     card_id: str
     cascade: bool
+
+
+@dataclass(frozen=True)
+class BlockCard:
+    cwd: Path
+    card_id: str
+    blocker_id: str
+
+
+@dataclass(frozen=True)
+class UnblockCard:
+    cwd: Path
+    card_id: str
+    blocker_id: str
