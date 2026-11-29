@@ -11,18 +11,29 @@ from unlit.modules.board.contract import (
     Card,
     CardTree,
     Comment,
+    Corrupt,
     Document,
     DocumentDetail,
     EntityTag,
     Escaped,
     ExportBoard,
     Exported,
+    ImportBoard,
+    Imported,
+    ImportedProject,
+    ImportReport,
+    Inconsistent,
     Issue,
+    Occupied,
     Outside,
+    Owned,
     Owner,
     ProjectRecord,
     ProjectSnapshot,
+    Removed,
+    Repeated,
     StoredRef,
+    Unreadable,
 )
 
 HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
@@ -157,4 +168,94 @@ def test_export_help_explains_the_command_and_its_options(client):
              "Only the current project unless --all.", "--all",
              "Export every registered project, not just the current one; works from any directory.", "--pretty", "--human",
              "Human-readable output.")
+    assert [text in shown for text in texts] == [True] * len(texts)
+
+
+AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
+CAFE = ProjectRecord(id=HOME.id, name="café", root_path="/r/café", created_at=STAMP)
+REPORT = ImportReport(4, 2, 1, 1, 1, (ImportedProject(RECORD, False, 4, 2, 1, 1, 1, Removed(0, 0, 0, 0)),), 3)
+REGISTERED = ImportReport(1, 1, 0, 0, 0, (ImportedProject(CAFE, True, 1, 1, 0, 0, 0, Removed(0, 0, 0, 0)),), 0)
+REPORT_LINE = ('{"ok": true, "data": {"imported": 4, "cards": 2, "issues": 1, "documents": 1, "comments": 1, "projects": [{"project": '
+               '{"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "name": "home", "root_path": "/r/home", "created_at": '
+               '"2026-01-02T03:04:05.000006+00:00"}, "registered": false, "imported": 4, "cards": 2, "issues": 1, "documents": 1, '
+               '"comments": 1, "removed": {"cards": 0, "issues": 0, "documents": 0, "comments": 0}}], "not_found_edges": 3}}\n')
+NOT_EMPTY = (f"target project already has entities: home ({HOME.id}) has 2 cards, 1 issues and 0 documents; "
+             "pass --yes to replace their contents")
+MISSING = "[Errno 2] No such file or directory: 's.json'"
+IMPORT_REFUSALS = [
+    pytest.param(Unreadable("s.json", MISSING), "ImportReadError", f"could not read a JSON snapshot from s.json: {MISSING}",
+                 id="an unreadable file, named as typed (brd test_cli.py:724)"),
+    pytest.param(Corrupt("snapshot contains duplicate ids"), "ImportFormatError", "snapshot contains duplicate ids",
+                 id="a corrupt snapshot shows its detail (brd test_snapshot.py:148)"),
+    pytest.param(Inconsistent("FOREIGN KEY constraint failed"), "ImportFormatError",
+                 "snapshot is internally inconsistent: FOREIGN KEY constraint failed",
+                 id="an inconsistent snapshot (brd test_snapshot.py:158)"),
+    pytest.param(Owned(CARD_ID, AWAY), "EntityAlreadyExistsError", f"entity {CARD_ID} already exists in project away ({AWAY.id})",
+                 id="an entity id another project owns (brd test_snapshot.py:610)"),
+    pytest.param(Repeated(COMMENT_ID, AWAY), "EntityAlreadyExistsError",
+                 f"comment {COMMENT_ID} already exists in project away ({AWAY.id})", id="a comment id stored in another project"),
+    pytest.param(Repeated(COMMENT_ID, None), "EntityAlreadyExistsError", f"comment {COMMENT_ID} already exists",
+                 id="a comment id stored on an entity no project owns"),
+    pytest.param(Occupied(RECORD, 2, 1, 0), "ProjectNotEmptyError", NOT_EMPTY,
+                 id="a current project that is not empty (brd test_snapshot.py:116)"),
+]
+
+
+def test_an_import_is_one_line_of_the_envelope_with_every_key_in_brds_order(client):
+    assert client(board=_board(load=lambda cmd: Imported(REPORT)))(["import", "s.json"]).output == REPORT_LINE
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("report, shown", [
+    pytest.param(REPORT, "home (/r/home): +2 cards, +1 issues, +1 documents, +1 comments\nnot-found edge targets: 3\n",
+                 id="into the current project"),
+    pytest.param(REGISTERED, "café (/r/café): +1 cards, +0 issues, +0 documents, +0 comments [registered]\nnot-found edge targets: 0\n",
+                 id="registered, a non-ASCII name printed as it is (brd test_snapshot.py:634)"),
+])
+def test_a_pretty_import_is_brds_two_lines(client, flag, report, shown):
+    assert client(board=_board(load=lambda cmd: Imported(report)))(["import", "s.json", flag]).output == shown
+
+
+@pytest.mark.parametrize("result, type, message", IMPORT_REFUSALS)
+def test_a_refused_import(client, result, type, message):
+    assert client(board=_board(load=lambda cmd: result))(["import", "s.json"]).output == _error(type, message)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, type, message", IMPORT_REFUSALS)
+def test_a_pretty_refused_import_is_one_error_line(client, flag, result, type, message):
+    assert client(board=_board(load=lambda cmd: result))(["import", "s.json", flag]).output == f"Error ({type}): {message}\n"
+
+
+def test_import_sends_the_resolved_working_directory_and_the_file_as_typed(client, tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    board = _board(load=Mock(return_value=Imported(REPORT)))
+    client(board=board)(["import", "s.json"])
+    assert board.load.call_args.args == (ImportBoard(tmp_path.resolve(), Path("s.json")),)
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["import"], id="no file"),
+    pytest.param(["import", "a", "b"], id="a second positional argument"),
+    pytest.param(["import", "a", "--bogus"], id="an unknown option"),
+])
+def test_an_import_usage_error_does_not_ask_the_controller(client, args):
+    board = _board()
+    result = client(board=board)(args)
+    assert (result.exit_code, '"ok"' in result.output, board.load.called) == (2, False, False)
+
+
+def test_an_existing_file_without_read_permission_is_a_usage_error(client, tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "s.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "s.json").chmod(0)
+    board = _board()
+    result = client(board=board)(["import", "s.json"])
+    assert (result.exit_code, '"ok"' in result.output, board.load.called) == (2, False, False)
+
+
+def test_import_help_explains_the_command_and_its_argument(client):
+    shown = _plain(client()(["import", "--help"]).output)
+    texts = ("Restore a snapshot. A one-project snapshot lands in the current project, registering the current directory if it is "
+             "not in one.", "Path to a `brd export` file.", "--pretty", "--human", "Human-readable output.")
     assert [text in shown for text in texts] == [True] * len(texts)
