@@ -681,3 +681,116 @@ def test_block_and_unblock_outside_every_project_are_refused(client, tmp_path: P
 def test_block_and_unblock_without_their_arguments_are_usage_errors(client, home, args):
     result = client(args)
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+
+
+NODE_KEYS = ["id", "title", "description", "status", "blocked_by", "blockers", "created_at", "updated_at", "children"]
+
+
+def test_tree_of_a_new_project_is_an_empty_list(client, home):
+    assert _data(client(["tree"])) == []
+
+
+def test_tree_answers_a_root_card_as_a_node(client, home):
+    card = _data(client(["add", "--title", "Root card"]))
+    [node] = _data(client(["tree"]))
+    assert (list(node), node["title"], node["status"], node["children"], str(UUID(node["id"], version=4))) == (
+        NODE_KEYS, "Root card", "todo", [], card["id"])
+    assert [node[key] for key in ("description", "blocked_by", "blockers", "created_at", "updated_at")] == [
+        None, [], [], card["created_at"], card["updated_at"]]
+
+
+def test_tree_rooted_at_a_parent_holds_its_child_and_rooted_at_the_child_holds_it_alone(client, home):
+    parent = _data(client(["add", "--title", "Parent"]))["id"]
+    child = _data(client(["add", "--title", "Child", "--parent", parent]))["id"]
+    [rooted] = _data(client(["tree", parent]))
+    assert (rooted["id"], [(item["id"], item["title"], item["children"]) for item in rooted["children"]]) == (
+        parent, [(child, "Child", [])])
+    assert [(item["id"], item["children"]) for item in _data(client(["tree", child]))] == [(child, [])]
+
+
+def test_tree_lists_the_roots_in_creation_order_and_a_nested_card_under_its_parent(client, home):
+    roots = [_data(client(["add", "--title", title]))["id"] for title in ("R1", "R2", "R3")]
+    nested = _data(client(["add", "--title", "N", "--parent", roots[1]]))["id"]
+    tree = _data(client(["tree"]))
+    assert [(node["id"], [child["id"] for child in node["children"]]) for node in tree] == [
+        (roots[0], []), (roots[1], [nested]), (roots[2], [])]
+
+
+def test_tree_of_an_unknown_card_is_refused(client, home):
+    assert _error(client(["tree", "nope"])) == {"type": "CardNotFoundError", "message": "no card with id nope"}
+
+
+def test_tree_nodes_carry_their_blockers_a_not_found_one_included(client, settings, home):
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    blocked = _data(client(["add", "--title", "A", "--parent", parent, "--blocked-by", blocker]))["id"]
+    entry = {"id": blocker, "kind": "card", "project": {"id": home["id"], "name": "home"}, "title": "B", "status": "todo",
+             "released": False}
+    [child] = _data(client(["tree", parent]))[0]["children"]
+    assert (child["id"], child["status"], child["blocked_by"], child["blockers"]) == (blocked, "blocked", [blocker], [entry])
+    _block_by_sql(settings, blocked, NEVER)
+    [child] = _data(client(["tree", parent]))[0]["children"]
+    entries = sorted([entry, NOT_FOUND], key=lambda item: item["id"])
+    assert (child["status"], child["blocked_by"], child["blockers"]) == ("blocked", sorted([blocker, NEVER]), entries)
+
+
+def test_a_done_blocker_releases_the_subtask_in_the_tree(client, home):
+    story = _data(client(["add", "--title", "Story"]))["id"]
+    blocker = _data(client(["add", "--title", "Blocker"]))["id"]
+    subtask = _data(client(["add", "--title", "Subtask", "--parent", story, "--blocked-by", blocker]))["id"]
+    before = [(child["id"], child["status"]) for child in _data(client(["tree", story]))[0]["children"]]
+    _data(client(["update", blocker, "--status", "done"]))
+    after = [(child["id"], child["status"]) for child in _data(client(["tree", story]))[0]["children"]]
+    assert (before, after) == ([(subtask, "blocked")], [(subtask, "todo")])
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:141)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:142)"),
+])
+def test_tree_never_leaks_another_projects_cards(client, tmp_path: Path, monkeypatch, home, where):
+    mine = _data(client(["add", "--title", "Home card"]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    result = client(["tree"])
+    assert [node["id"] for node in _data(result)] == [mine]
+    assert (far in result.stdout, "AWAY-MARKER" in result.stdout) == (False, False)
+
+
+def test_tree_of_a_card_of_another_project_is_refused_with_its_owner(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    result = client(["tree", far])
+    message = f"no card with id {far} in this project; it belongs to project away ({away['id']})"
+    assert (_error(result), "AWAY-MARKER" in result.stdout) == ({"type": "CardNotFoundError", "message": message}, False)
+
+
+def test_tree_shows_a_blocker_of_another_project_with_its_project(client, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _data(client(["block", mine, "--by", far]))
+    [node] = _data(client(["tree"]))
+    entry = {"id": far, "kind": "card", "project": {"id": away["id"], "name": "away"}, "title": "Far", "status": "todo",
+             "released": False}
+    assert (node["id"], node["status"], node["blockers"]) == (mine, "blocked", [entry])
+
+
+def test_tree_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _error(client(["tree"])) == {"type": "ProjectNotFoundError", "message": message}
+
+
+def test_tree_with_two_card_ids_is_a_usage_error(client, home):
+    result = client(["tree", "a", "b"])
+    assert (result.exit_code, result.stdout) == (2, "")

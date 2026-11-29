@@ -12,11 +12,13 @@ from unlit.modules.board.contract import (
     Blocked,
     Blocker,
     CardDetail,
+    CardTree,
     Cyclic,
     DeleteCard,
     Deleted,
     Derived,
     Foreign,
+    Grown,
     Invalid,
     ListCards,
     Listed,
@@ -27,6 +29,7 @@ from unlit.modules.board.contract import (
     Parental,
     ShowCard,
     Shown,
+    ShowTree,
     UnblockCard,
     Unblocked,
     Unfit,
@@ -56,6 +59,7 @@ _BlockedId = typer.Argument(..., metavar="CARD_ID", help="Id of the card to bloc
 _By = typer.Option(..., "--by", help="Id of the card or issue blocking it; it may belong to another project.")
 _UnblockedId = typer.Argument(..., metavar="CARD_ID", help="Id of the card to unblock.")
 _UnblockBy = typer.Option(..., "--by", help="Id of the blocker to remove.")
+_TreeRoot = typer.Argument(None, help="Root the tree at this card id (default: whole board).")
 
 
 def add(
@@ -181,6 +185,19 @@ def unblock(ctx: typer.Context, card_id: str = _UnblockedId, by: str = _UnblockB
             _foreign(foreign_id, owner)
 
 
+def tree(ctx: typer.Context, card_id: str | None = _TreeRoot) -> None:
+    """Print the hierarchy and dependency tree."""
+    match board_controller(ctx).tree(ShowTree(Path.cwd().resolve(), card_id)):
+        case Grown(trees):
+            render([_tree(grown) for grown in trees], pretty=False)
+        case Outside(start):
+            _outside(start)
+        case Missing(missing_id):
+            _missing(missing_id)
+        case Foreign(foreign_id, owner):
+            _foreign(foreign_id, owner)
+
+
 def _outside(start: str) -> NoReturn:
     refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
 
@@ -225,6 +242,21 @@ def _detail(detail: CardDetail) -> dict[str, object]:
     }
 
 
+def _tree(tree: CardTree) -> dict[str, object]:
+    card = tree.card
+    return {
+        "id": card.id,
+        "title": card.title,
+        "description": card.description,
+        "status": tree.status,
+        "blocked_by": [blocker.id for blocker in tree.blockers],
+        "blockers": [_blocker(blocker) for blocker in tree.blockers],
+        "created_at": card.created_at,
+        "updated_at": card.updated_at,
+        "children": [_tree(child) for child in tree.children],
+    }
+
+
 def _blocker(blocker: Blocker) -> dict[str, object]:
     project = None if blocker.project is None else {"id": blocker.project.id, "name": blocker.project.name}
     return {"id": blocker.id, "kind": blocker.kind, "project": project, "title": blocker.title, "status": blocker.status,
@@ -232,7 +264,7 @@ def _blocker(blocker: Blocker) -> dict[str, object]:
 
 
 def register(cli: typer.Typer) -> None:
-    """Add `add`, `show`, `list`, `update`, `delete`, `block` and `unblock` to `cli` as top-level commands."""
+    """Add `add`, `show`, `list`, `update`, `delete`, `block`, `unblock` and `tree` to `cli` as top-level commands."""
     cli.command()(add)
     cli.command()(show)
     cli.command(name="list")(list_cards)
@@ -240,3 +272,4 @@ def register(cli: typer.Typer) -> None:
     cli.command()(delete)
     cli.command()(block)
     cli.command()(unblock)
+    cli.command()(tree)

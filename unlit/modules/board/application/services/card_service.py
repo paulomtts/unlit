@@ -5,6 +5,7 @@ from unlit.kernel.identifiers import IdSource
 from unlit.kernel.time import Clock
 from unlit.modules.board.application.logic.block_cycle import closes_a_block_cycle
 from unlit.modules.board.application.logic.blocker_entries import blocker_entries
+from unlit.modules.board.application.logic.card_trees import card_trees
 from unlit.modules.board.application.logic.deletion_order import deletion_order
 from unlit.modules.board.application.logic.derived_status import resolve_status
 from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
@@ -21,7 +22,7 @@ from unlit.modules.board.domain.errors import (
     UnknownBlocker,
 )
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Card, CardDetail, Owner
+from unlit.modules.board.domain.published import Card, CardDetail, CardTree, Owner
 from unlit.modules.board.domain.status import StoredStatus
 
 _BLOCKER_KINDS = ("card", "issue")
@@ -115,6 +116,12 @@ class CardService:
         self._check_in_project(project, card_id)
         self._repo.unblock(card_id, blocker_id)
         return self._stored_detail(card_id, project)
+
+    def tree(self, cwd: Path, card_id: str | None) -> tuple[CardTree, ...]:
+        project = self._project(cwd)
+        if card_id is not None:
+            self._check_in_project(project, card_id)
+        return card_trees(card_id, self._repo.in_project(project.id, None, None), self._repo.graph())
 
     def _project(self, cwd: Path) -> Owner:
         project = self._current.at(cwd)

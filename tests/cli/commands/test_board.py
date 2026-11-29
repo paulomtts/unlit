@@ -15,11 +15,13 @@ from unlit.modules.board.contract import (
     Blocker,
     Card,
     CardDetail,
+    CardTree,
     Cyclic,
     DeleteCard,
     Deleted,
     Derived,
     Foreign,
+    Grown,
     Invalid,
     ListCards,
     Listed,
@@ -30,6 +32,7 @@ from unlit.modules.board.contract import (
     Parental,
     ShowCard,
     Shown,
+    ShowTree,
     UnblockCard,
     Unblocked,
     Unfit,
@@ -388,3 +391,75 @@ def test_block_and_unblock_without_an_argument_do_not_ask_the_controller(client,
 def test_block_and_unblock_help_explain_their_argument_and_option(client, command, texts):
     shown = _plain(client()([command, "--help"]).output)
     assert ([flag in shown for flag in ("CARD_ID", "--by")], [text in shown for text in texts]) == ([True, True], [True] * 3)
+
+
+
+
+NODE_KEYS = ["id", "title", "description", "status", "blocked_by", "blockers", "created_at", "updated_at", "children"]
+LEAF = {"id": C2.id, "title": "Second", "description": "d", "status": "blocked", "blocked_by": ["b1", "g1"], "blockers": ENTRIES,
+        "created_at": C2.created_at, "updated_at": C2.updated_at, "children": []}
+ROOT = {"id": C.id, "title": "My card", "description": None, "status": "todo", "blocked_by": [], "blockers": [],
+        "created_at": C.created_at, "updated_at": C.updated_at, "children": [LEAF]}
+GROWN = Grown((CardTree(C, "todo", (), (CardTree(C2, "blocked", (OWNED, GONE), ()),)),))
+DEPTH = 200
+
+
+def _chain(depth: int) -> CardTree:
+    tree = CardTree(Card(f"n{depth - 1}", "t", None, "todo", None, "t", "t"), "todo", (), ())
+    for level in reversed(range(depth - 1)):
+        tree = CardTree(Card(f"n{level}", "t", None, "todo", None, "t", "t"), "todo", (), (tree,))
+    return tree
+
+
+def _depth(node: dict) -> int:
+    return 1 + max((_depth(child) for child in node["children"]), default=0)
+
+
+def test_a_tree_is_one_line_of_nested_nodes_with_their_derived_status_and_blockers_in_order(client):
+    shown = client(board=_board(tree=lambda cmd: GROWN))(["tree"]).output
+    document = json.loads(shown)
+    root = document["data"][0]
+    assert (shown.count("\n"), list(root), list(root["children"][0]), document) == (
+        1, NODE_KEYS, NODE_KEYS, {"ok": True, "data": [ROOT]})
+
+
+@pytest.mark.parametrize("args, result, shown", [
+    pytest.param(["tree"], Grown(()), json.dumps({"ok": True, "data": []}) + "\n", id="an empty tree is an empty data list"),
+    pytest.param(["tree"], Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project is the error envelope"),
+    pytest.param(["tree", "x"], Missing("x"), _error("CardNotFoundError", "no card with id x"), id="an unknown card"),
+    pytest.param(["tree", "f1"], Foreign("f1", AWAY), _error("CardNotFoundError", FOREIGN), id="a card of another project names its owner"),
+])
+def test_tree(client, args, result, shown):
+    assert client(board=_board(tree=lambda cmd: result))(args).output == shown
+
+
+def test_a_tree_200_levels_deep_is_shown_in_full(client):
+    shown = client(board=_board(tree=lambda cmd: Grown((_chain(DEPTH),))))(["tree"]).output
+    assert _depth(json.loads(shown)["data"][0]) == DEPTH
+
+
+def _sent_tree(cmd: ShowTree) -> Grown:
+    return Grown((CardTree(Card(str(cmd.cwd), repr(cmd.card_id), None, "todo", None, "t", "t"), type(cmd).__name__, (), ()),))
+
+
+@pytest.mark.parametrize("args, card_id", [
+    pytest.param(["tree"], None, id="no card id is sent as none"),
+    pytest.param(["tree", "X"], "X", id="a card id is sent as given"),
+])
+def test_tree_sends_the_resolved_working_directory_and_the_card_id(client, tmp_path: Path, monkeypatch, args, card_id):
+    monkeypatch.chdir(tmp_path)
+    data = json.loads(client(board=_board(tree=_sent_tree))(args).output)["data"][0]
+    assert (data["id"], data["title"], data["status"]) == (str(tmp_path.resolve()), repr(card_id), "ShowTree")
+
+
+def test_tree_with_two_card_ids_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["tree", "X", "Y"])
+    assert "Got unexpected extra argument" in _plain(result.output)
+    board.tree.assert_not_called()
+
+
+def test_tree_help_explains_its_argument(client):
+    shown = _plain(client()(["tree", "--help"]).output)
+    texts = ("Print the hierarchy and dependency tree.", "[card_id]", "Root the tree at this card id (default: whole board).")
+    assert [text in shown for text in texts] == [True] * 3

@@ -48,3 +48,16 @@ class CardDetail:
     owner: Owner
     status: str
     blockers: tuple[Blocker, ...]
+
+
+
+
+@dataclass(frozen=True)
+class CardTree:
+    """One node of the board's tree: the card as stored, its derived status, its blockers ascending by id, and the trees
+    of its children oldest first."""
+
+    card: Card
+    status: str
+    blockers: tuple[Blocker, ...]
+    children: tuple["CardTree", ...]

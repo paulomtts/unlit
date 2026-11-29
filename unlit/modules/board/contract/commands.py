@@ -54,3 +54,11 @@ class UnblockCard:
     cwd: Path
     card_id: str
     blocker_id: str
+
+
+
+
+@dataclass(frozen=True)
+class ShowTree:
+    cwd: Path
+    card_id: str | None

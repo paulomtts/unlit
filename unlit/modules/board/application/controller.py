@@ -12,6 +12,7 @@ from unlit.modules.board.contract import (
     Deleted,
     Derived,
     Foreign,
+    Grown,
     Invalid,
     ListCards,
     ListCardsResult,
@@ -23,6 +24,8 @@ from unlit.modules.board.contract import (
     ShowCard,
     ShowCardResult,
     Shown,
+    ShowTree,
+    ShowTreeResult,
     UnblockCard,
     UnblockCardResult,
     Unblocked,
@@ -139,3 +142,14 @@ class BoardController:
         except CardInOtherProject as error:
             return Foreign(error.card_id, error.owner)
         return Unblocked(detail)
+
+    def tree(self, cmd: ShowTree) -> ShowTreeResult:
+        try:
+            trees = self._service.tree(cmd.cwd, cmd.card_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CardNotFound as error:
+            return Missing(error.card_id)
+        except CardInOtherProject as error:
+            return Foreign(error.card_id, error.owner)
+        return Grown(trees)

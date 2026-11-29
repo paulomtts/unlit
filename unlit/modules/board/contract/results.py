@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, Owner
+from unlit.modules.board.domain.published import CardDetail, CardTree, Owner
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,11 @@ class Blocked:
 @dataclass(frozen=True)
 class Unblocked:
     detail: CardDetail
+
+
+@dataclass(frozen=True)
+class Grown:
+    trees: tuple[CardTree, ...]
 
 
 @dataclass(frozen=True)
@@ -98,3 +103,4 @@ UpdateCardResult = Updated | Outside | Missing | Foreign | Derived | Invalid | C
 DeleteCardResult = Deleted | Outside | Missing | Foreign | Parental
 BlockCardResult = Blocked | Outside | Missing | Foreign | Unknown | Unfit | Looped
 UnblockCardResult = Unblocked | Outside | Missing | Foreign
+ShowTreeResult = Grown | Outside | Missing | Foreign
