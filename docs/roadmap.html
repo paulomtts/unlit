@@ -10,12 +10,12 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 25,
+  "draft": 26,
   "updated": "2026-11-29",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-11-29",
-    "note": "Phase 01 is built on the local branch `phase-01-scaffold`; only item 1.1 is open, waiting for the GitHub repository, a push and a first CI run. Phase 02 runs under `am` as milestone M02: 5 of 7 stories and 20 of 27 subtasks done, now on export and import. Phase 03 is designed as a draft and waits for decision Q6. Nothing is pushed or merged.",
+    "note": "Phase 01 is built on the local branch `phase-01-scaffold`; only item 1.1 is open, waiting for the GitHub repository, a push and a first CI run. Phase 02 runs under `am` as milestone M02: 6 of 7 stories and 24 of 27 subtasks done, now on the last story (parity with `brd` and the agent-facing text). Phase 03 is designed as a draft and waits for decision Q6. Nothing is pushed or merged.",
     "resume": "Owner merges `phase-01-scaffold` into `main`, creates the private repository and pushes, and answers Q6. The phase 02 run continues meanwhile."
   },
   "stand": {
@@ -41,9 +41,9 @@
     {"id": "02", "name": "Port the board", "depends": ["01"], "critical": false, "sub": "brd",
      "done_when": "Every `brd` command gives the same output from `unlit`, and an existing `brd` database imports without loss.",
      "items": [
-       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "in_progress", "source": "milestone M02 on the board, run by `am` from the branch `phase-01-scaffold`: stories 1 to 5 of 7 done (foundations, the project registry, cards, issues and comments, documents, tags and references), 20 of 27 subtasks, now on export and import. Running. Interrupted three times and resumed with nothing lost: low memory on 11-28 and on 11-29, a model usage limit on 11-29", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
-       {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "in_progress", "source": "built along with 2.1: all board commands up to documents, tags, references and links exist; export, import and the parity sweep are still to come"},
-       {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "in_progress", "source": "story 6 of milestone M02 (export and import) started on 11-29"}
+       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "in_progress", "source": "milestone M02 on the board, run by `am` from the branch `phase-01-scaffold`: stories 1 to 6 of 7 done (foundations, the project registry, cards, issues and comments, documents, tags and references, export and import), 24 of 27 subtasks, now on the parity story. Running. Interrupted four times and resumed with nothing lost: low memory on 11-28 and on 11-29, a model usage limit on 11-29, a planner that ran past its 30-minute limit on 11-29", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
+       {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "in_progress", "source": "built along with 2.1: every board command exists, including export and import; the parity sweep against `brd` is still to come"},
+       {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "done", "source": "story 6 of milestone M02, finished on 11-29 on a local branch. Checked by hand: a copy of the real `brd` database (6 projects, 5150 cards, 59 issues, 3535 comments, 2 documents) was exported, imported into a temporary store and exported again; the two snapshots are identical. 3181 tests pass. The import took about 3.5 minutes"}
      ]},
     {"id": "03", "name": "Port the run engine", "depends": ["01"], "critical": true, "sub": "am",
      "done_when": "The `e2e_fake` scenarios of `am` pass against `unlit`, with the board reached through the interface and its fake.",
