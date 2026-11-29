@@ -113,5 +113,6 @@ def a_doc(id: str = D1_ID, source_path: str = "docs/notes.md", title: str | None
                     created_at=created_at, updated_at=created_at if updated_at is None else updated_at)
 
 
-def a_doc_detail(document: Document, state: str = "ok", content: str | None = "# Notes\n", owner: Owner = HOME) -> DocumentDetail:
-    return DocumentDetail(document=document, state=state, content=content, owner=owner)
+def a_doc_detail(document: Document, state: str = "ok", content: str | None = "# Notes\n", owner: Owner = HOME,
+                 tags: tuple[str, ...] = ()) -> DocumentDetail:
+    return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=tags)

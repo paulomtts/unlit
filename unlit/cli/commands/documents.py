@@ -4,7 +4,7 @@ from typing import NoReturn
 
 import typer
 
-from unlit.cli.commands.board import abroad, document_summary, escaped, outside
+from unlit.cli.commands.board import abroad, document_summary, escaped, malformed, outside
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
@@ -17,6 +17,7 @@ from unlit.modules.board.contract import (
     DocumentDetail,
     Escaped,
     ListDocuments,
+    Malformed,
     Outside,
     Plain,
     Restored,
@@ -33,7 +34,9 @@ app = typer.Typer(help="Register and track markdown documents.", no_args_is_help
 
 _Path = typer.Argument(..., metavar="PATH", help="Path to a .md file inside the project.")
 _Title = typer.Option(None, "--title", help="Title (default: filename stem).")
+_Tag = typer.Option([], "--tag", help="Tag (repeatable).")
 _Missing = typer.Option(False, "--missing", help="Only documents whose source file is gone.")
+_WantedTag = typer.Option([], "--tag", help="Only documents with this tag (repeatable: all must match).")
 _DocId = typer.Argument(..., metavar="DOC_ID", help="Document id.")
 _NewPath = typer.Option(None, "--path", help="Record a move/rename to this path.")
 _NewTitle = typer.Option(None, "--title", help="New title.")
@@ -42,9 +45,9 @@ _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output
 
 
 @app.command(name="add")
-def add(ctx: typer.Context, path: Path = _Path, title: str | None = _Title, pretty: bool = _Pretty) -> None:
+def add(ctx: typer.Context, path: Path = _Path, title: str | None = _Title, tags: list[str] = _Tag, pretty: bool = _Pretty) -> None:
     """Register a markdown file as a document; unlit keeps a backup of it."""
-    match board_controller(ctx).add_document(AddDocument(Path.cwd().resolve(), path, title)):
+    match board_controller(ctx).add_document(AddDocument(Path.cwd().resolve(), path, title, tuple(tags))):
         case Tracked(detail):
             render(document_summary(detail), pretty=pretty)
         case Outside(start):
@@ -53,18 +56,22 @@ def add(ctx: typer.Context, path: Path = _Path, title: str | None = _Title, pret
             escaped(shown, root, pretty=pretty)
         case Plain() | Sourceless() | Taken() | Ambiguous() as refused:
             _misplaced(refused, pretty=pretty)
+        case Malformed(tag):
+            malformed(tag, pretty=pretty)
 
 
 @app.command(name="list")
-def list_documents(ctx: typer.Context, missing: bool = _Missing, pretty: bool = _Pretty) -> None:
+def list_documents(ctx: typer.Context, tags: list[str] = _WantedTag, missing: bool = _Missing, pretty: bool = _Pretty) -> None:
     """List documents, syncing each backup first."""
-    match board_controller(ctx).list_documents(ListDocuments(Path.cwd().resolve(), missing)):
+    match board_controller(ctx).list_documents(ListDocuments(Path.cwd().resolve(), missing, tuple(tags))):
         case Catalogued(details):
             render(_lines(details) if pretty else [document_summary(detail) for detail in details], pretty=pretty)
         case Outside(start):
             outside(start, pretty=pretty)
         case Escaped(shown, root):
             escaped(shown, root, pretty=pretty)
+        case Malformed(tag):
+            malformed(tag, pretty=pretty)
 
 
 @app.command(name="update")
@@ -125,5 +132,9 @@ def _misplaced(refused: Plain | Sourceless | Taken | Ambiguous, *, pretty: bool)
 
 
 def _lines(details: Sequence[DocumentDetail]) -> str:
-    return "\n".join(f"{detail.document.id}  [{detail.state}]  {detail.document.title}  ({detail.document.source_path})"
-                     for detail in details)
+    return "\n".join(_line(detail) for detail in details)
+
+
+def _line(detail: DocumentDetail) -> str:
+    line = f"{detail.document.id}  [{detail.state}]  {detail.document.title}  ({detail.document.source_path})"
+    return (line + "  " + " ".join(f"#{tag}" for tag in detail.tags)) if detail.tags else line

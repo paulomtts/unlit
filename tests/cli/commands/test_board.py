@@ -911,6 +911,7 @@ DOC_DATA = {"id": DOC.id, "kind": "document", "title": "notes", "source_path": "
 DOC_HEAD = f"notes  [ok]  ({DOC.id})\npath: docs/notes.md"
 ESCAPED = "../outside.md is outside the project root /r/home"
 ABROAD = f"no document with id d9 in this project; it belongs to project away ({AWAY.id})"
+TAGGED_PAPER = replace(PAPER, tags=("design", "wip"))
 
 
 def test_a_shown_document_is_its_summary_its_content_and_its_owner(client):
@@ -933,6 +934,10 @@ def test_a_shown_lost_document_has_null_content(client):
     pytest.param(Displayed(replace(PAPER, state="lost", content=None)), f"notes  [lost]  ({DOC.id})\npath: docs/notes.md",
                  id="no content, two lines"),
     pytest.param(Displayed(replace(PAPER, content="")), DOC_HEAD, id="empty content, two lines"),
+    pytest.param(Displayed(TAGGED_PAPER), f"{DOC_HEAD}\ntags: #design #wip\n\n# Notes\n\nSee [[x]].\n",
+                 id="a tags line right after the path (brd test_pretty.py:34)"),
+    pytest.param(Displayed(replace(TAGGED_PAPER, state="lost", content=None)),
+                 f"notes  [lost]  ({DOC.id})\npath: docs/notes.md\ntags: #design #wip", id="tags and no content, three lines"),
 ])
 def test_pretty_show_of_a_document_is_brds_document_text(client, flag, result, shown):
     assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
@@ -952,3 +957,8 @@ def test_show_refused_by_an_escaping_document_names_its_path_and_the_root(client
 ])
 def test_delete_of_another_projects_document_names_its_owner(client, args, shown):
     assert client(board=_board(delete=lambda cmd: Abroad("d9", AWAY)))(args).output == shown
+
+
+def test_a_shown_document_answers_its_tags_in_place(client):
+    data = json.loads(client(board=_board(show=lambda cmd: Displayed(TAGGED_PAPER)))(["show", DOC.id]).output)["data"]
+    assert (list(data), data["tags"]) == (DOC_KEYS, ["design", "wip"])

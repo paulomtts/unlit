@@ -295,10 +295,11 @@ def escaped(path: str, root: str, *, pretty: bool = False) -> NoReturn:
 
 
 def document_summary(detail: DocumentDetail) -> dict[str, object]:
-    """A document as `doc add`, `doc list` and `show` answer it, keys in `brd`'s order; it has no tags yet."""
+    """A document as `doc add`, `doc list` and `show` answer it, keys in `brd`'s order, its tags ascending."""
     document = detail.document
     return {"id": document.id, "kind": "document", "title": document.title, "source_path": document.source_path,
-            "source_state": detail.state, "tags": [], "created_at": document.created_at, "updated_at": document.updated_at}
+            "source_state": detail.state, "tags": list(detail.tags), "created_at": document.created_at,
+            "updated_at": document.updated_at}
 
 
 def _document_detail(detail: DocumentDetail) -> dict[str, object]:
@@ -308,6 +309,8 @@ def _document_detail(detail: DocumentDetail) -> dict[str, object]:
 
 def _document_text(detail: DocumentDetail) -> str:
     parts = [f"{detail.document.title}  [{detail.state}]  ({detail.document.id})", f"path: {detail.document.source_path}"]
+    if detail.tags:
+        parts.append("tags: " + " ".join(f"#{tag}" for tag in detail.tags))
     if detail.content:
         parts += ["", detail.content]
     return "\n".join(parts)

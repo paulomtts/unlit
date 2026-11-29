@@ -19,7 +19,7 @@ from tests.modules.board.builders import (
     a_doc,
     a_doc_detail,
 )
-from unlit.modules.board.contract import Catalogued, Escaped, ListDocuments, Outside
+from unlit.modules.board.contract import Catalogued, Escaped, ListDocuments, Malformed, Outside
 
 STAMP = NOW.isoformat()
 CHANGED = b"# New\n"
@@ -39,6 +39,8 @@ THREE = a_doc(D3_ID, "docs/three.md")
 TRIO = ((HOME.id, a_doc()), (HOME.id, TWO), (HOME.id, THREE))
 REVISED = a_doc(content_hash=CHANGED_HASH, updated_at=STAMP)
 ESCAPING = ((HOME.id, a_doc(source_path="../outside.md")),)
+AB = {"documents": ((HOME.id, A), (HOME.id, B)), "sources": BOTH_AT, "backups": BOTH_KEPT,
+      "tags": ((D1_ID, "x"), (D1_ID, "y"), (D2_ID, "x"))}
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -72,6 +74,26 @@ ESCAPING = ((HOME.id, a_doc(source_path="../outside.md")),)
                  Escaped("../outside.md", "/r/home"), id="a stored path escaping the root (brd test_documents.py:236)"),
     pytest.param({"documents": ((HOME.id, a_doc(source_path="docs/../../outside.md")),)}, ListDocuments(ROOT, False),
                  Escaped("docs/../../outside.md", "/r/home"), id="a stored path climbing out through docs"),
+    pytest.param(AB, ListDocuments(ROOT, False, ("x", "y")), Catalogued((a_doc_detail(A, tags=("x", "y")),)),
+                 id="every wanted tag must be held (brd test_cli_docs.py:36)"),
+    pytest.param(AB, ListDocuments(ROOT, False, ("X",)), Catalogued((a_doc_detail(A, tags=("x", "y")), a_doc_detail(B, tags=("x",)))),
+                 id="a wanted tag is normalised"),
+    pytest.param(AB, ListDocuments(ROOT, False), Catalogued((a_doc_detail(A, tags=("x", "y")), a_doc_detail(B, tags=("x",)))),
+                 id="no tag wanted keeps all, each with its tags"),
+    pytest.param(AB, ListDocuments(ROOT, False, ("z",)), Catalogued(()), id="a tag nobody holds"),
+    pytest.param({"documents": TRIO, "sources": NOTES_AT, "backups": {D1_ID: NOTES, D2_ID: OLD_BYTES},
+                  "tags": ((D1_ID, "x"), (D2_ID, "x"))},
+                 ListDocuments(ROOT, True, ("x",)), Catalogued((a_doc_detail(TWO, "missing", "# Old\n", tags=("x",)),)),
+                 id="missing and a tag, both filters"),
+    pytest.param({"documents": ((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))), "sources": NOTES_AT, "backups": {D1_ID: NOTES, DA_ID: NOTES},
+                  "tags": ((DA_ID, "t"),)}, ListDocuments(ROOT, False, ("t",)), Catalogued(()),
+                 id="another project's tagged document is never listed (brd test_cli_leak_guard.py:182)"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT, "backups": KEPT}, ListDocuments(ROOT, False, ("bad tag",)),
+                 Malformed("bad tag"), id="an invalid tag (brd test_cli_docs.py:44)"),
+    pytest.param({"documents": ESCAPING, "sources": {Path("/r/outside.md"): CHANGED}, "backups": KEPT},
+                 ListDocuments(ROOT, False, ("bad tag",)), Malformed("bad tag"), id="the tags before the sync"),
+    pytest.param({"current": None}, ListDocuments(Path("/elsewhere"), False, ("bad tag",)), Outside("/elsewhere"),
+                 id="the current project before the tags"),
 ])
 def test_list_documents(given, when, then):
     assert controller(**given).list_documents(when) == then
@@ -109,3 +131,9 @@ def test_a_second_list_after_an_update_reads_ok():
     wiring = wired(documents=D1_HOME, sources={NOTES_PATH: CHANGED}, backups=KEPT)
     wiring.board.list_documents(ListDocuments(ROOT, False))
     assert wiring.board.list_documents(ListDocuments(ROOT, False)) == Catalogued((a_doc_detail(REVISED, "ok", "# New\n"),))
+
+
+def test_an_invalid_tag_filter_syncs_nothing():
+    wiring = wired(documents=D1_HOME, sources={NOTES_PATH: CHANGED}, backups=KEPT)
+    wiring.board.list_documents(ListDocuments(ROOT, False, ("bad tag",)))
+    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == ((a_doc(),), KEPT)

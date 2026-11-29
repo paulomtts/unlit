@@ -127,13 +127,14 @@ class Document:
 @dataclass(frozen=True)
 class DocumentDetail:
     """What the document commands answer: the document as stored once synced, its state (`ok`, `updated`, `missing` or
-    `lost`), its text (the source's, the backup's when the source is gone, `None` when both are), and the project that
-    owns it."""
+    `lost`), its text (the source's, the backup's when the source is gone, `None` when both are), the project that
+    owns it, and its tags, ascending."""
 
     document: Document
     state: str
     content: str | None
     owner: Owner
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

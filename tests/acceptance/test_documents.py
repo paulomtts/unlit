@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -11,6 +12,7 @@ from unlit.bootstrap.settings import Settings
 
 SUMMARY_KEYS = ["id", "kind", "title", "source_path", "source_state", "tags", "created_at", "updated_at"]
 DETAIL_KEYS = [*SUMMARY_KEYS, "content", "refs", "referenced_by", "project"]
+INVALID = {"type": "InvalidTagError", "message": "invalid tag 'bad tag': use lowercase letters, digits, '-', '_' and '/'"}
 
 
 def _data(result) -> object:
@@ -197,6 +199,8 @@ def test_doc_list_names_nothing_of_the_other_project(client, root, monkeypatch, 
     pytest.param(["doc", "list"], id="list"),
     pytest.param(["doc", "update", "x"], id="update"),
     pytest.param(["doc", "restore", "x"], id="restore"),
+    pytest.param(["doc", "add", "x.md", "--tag", "bad tag"], id="add with a bad tag, the project first"),
+    pytest.param(["doc", "list", "--tag", "bad tag"], id="list with a bad tag, the project first"),
 ])
 def test_a_doc_command_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home, args):
     outside = tmp_path / "elsewhere"
@@ -217,8 +221,8 @@ def test_pretty_doc_text_is_brds(client, root, home):
         "\n", True, True, f"{doc}  [ok]  a  (docs/a.md)\n", "Error (NotMarkdownError): notes.txt is not a .md file\n")
 
 
-def test_doc_add_without_a_path_or_with_a_tag_is_a_usage_error(client, home):
-    assert [client(args).exit_code for args in (["doc", "add"], ["doc", "add", "a.md", "--tag", "t"])] == [2, 2]
+def test_doc_add_without_a_path_is_a_usage_error(client, home):
+    assert client(["doc", "add"]).exit_code == 2
 
 
 def test_bare_doc_shows_the_group_help(client):
@@ -440,3 +444,70 @@ def test_pretty_doc_restore_is_the_summary_text_and_a_refusal_is_one_error_line(
     refused = _refused(client(["doc", "restore", doc, "--pretty"]))
     assert (restored.startswith("{'id': '"), "'source_state': 'ok'" in restored, restored.count("\n"), refused) == (
         True, True, 1, "Error (RestoreConflictError): docs/a.md exists and differs from unlit's backup; pass --force to overwrite it\n")
+
+
+def test_doc_add_with_tags_stores_them_normalised_sorted_and_once(client, root, home):
+    _write(root / "docs" / "a.md", "x")
+    added = _data(client(["doc", "add", "docs/a.md", "--title", "Alpha", "--tag", "design", "--tag", "#WIP", "--tag", "Design"]))
+    assert (added["title"], added["tags"], _data(client(["tag", "list", added["id"]]))["tags"]) == (
+        "Alpha", ["design", "wip"], ["design", "wip"])
+
+
+def test_doc_add_with_an_invalid_tag_stores_nothing(client, settings, root, home):
+    _write(root / "docs" / "a.md", "x")
+    refused = _error(client(["doc", "add", "docs/a.md", "--tag", "ok", "--tag", "bad tag"]))
+    assert (refused, _data(client(["doc", "list"])), _backups(settings), _sql(settings, "SELECT entity_id, tag FROM tags")) == (
+        INVALID, [], [], [])
+
+
+def test_doc_list_with_tags_keeps_the_documents_holding_every_one(client, root, home):
+    _write(root / "docs" / "a.md", "x")
+    _write(root / "docs" / "b.md", "y")
+    a = _data(client(["doc", "add", "docs/a.md", "--tag", "x", "--tag", "y"]))["id"]
+    b = _data(client(["doc", "add", "docs/b.md", "--tag", "x"]))["id"]
+    only = [item["id"] for item in _data(client(["doc", "list", "--tag", "x", "--tag", "y"]))]
+    both = [item["id"] for item in _data(client(["doc", "list", "--tag", "X"]))]
+    assert (only, both, _error(client(["doc", "list", "--tag", "bad tag"]))) == ([a], [a, b], INVALID)
+
+
+def test_doc_list_with_an_invalid_tag_syncs_nothing(client, settings, root, home):
+    source = _write(root / "docs" / "a.md", "x")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    source.write_text("y", encoding="utf-8")
+    refused = _error(client(["doc", "list", "--tag", "bad tag"]))
+    stored = _sql(settings, "SELECT content_hash FROM documents WHERE id = ?", doc)
+    assert (refused, _backup(settings, doc).read_bytes(), stored) == (INVALID, b"x", [(hashlib.sha256(b"x").hexdigest(),)])
+
+
+def test_show_answers_a_documents_tags_and_delete_removes_them(client, root, home):
+    _write(root / "docs" / "a.md", "hello")
+    doc = _data(client(["doc", "add", "docs/a.md", "--tag", "x"]))["id"]
+    shown = _data(client(["show", doc]))
+    assert (shown["content"], shown["tags"], shown["source_state"]) == ("hello", ["x"], "ok")
+    assert (_data(client(["delete", doc])), _data(client(["tag", "list"]))) == ({"deleted": [doc]}, [])
+
+
+def test_doc_update_and_restore_answer_the_stored_tags(client, root, home):
+    source = _write(root / "docs" / "a.md", "x")
+    doc = _data(client(["doc", "add", "docs/a.md", "--tag", "x"]))["id"]
+    updated = _data(client(["doc", "update", doc]))
+    source.unlink()
+    restored = _data(client(["doc", "restore", doc]))
+    assert (updated["tags"], restored["tags"]) == (["x"], ["x"])
+
+
+def test_another_projects_document_shows_its_tags_and_never_lists_here(client, tmp_path: Path, monkeypatch, home, away):
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["tag", "add", away["doc"], "t"]))
+    monkeypatch.chdir(tmp_path / "home")
+    assert (_data(client(["show", away["doc"]]))["tags"], _data(client(["doc", "list", "--tag", "t"])), _data(client(["tag", "list"]))) == (
+        ["t"], [], [])
+
+
+def test_pretty_text_shows_a_documents_tags(client, root, home):
+    _write(root / "docs" / "notes.md", "# Notes\n")
+    doc = _data(client(["doc", "add", "docs/notes.md", "--tag", "design"]))["id"]
+    lines = _shown(client(["show", doc, "--human"])).split("\n")
+    listed = _shown(client(["doc", "list", "--human"]))
+    assert (lines[:3], listed) == (
+        [f"notes  [ok]  ({doc})", "path: docs/notes.md", "tags: #design"], f"{doc}  [ok]  notes  (docs/notes.md)  #design\n")

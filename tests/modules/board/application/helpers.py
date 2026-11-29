@@ -62,7 +62,7 @@ def wired(
     labels = FakeTagRepo(repo, tags)
     issue_service = IssueService(FakeIssueRepo(repo, issues), repo, project, clock, source, notes)
     comment_service = CommentService(notes, repo, project, clock, source, author)
-    document_service = DocumentService(papers, files, kept, project, clock, source, repo)
+    document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels)
     card_service = CardService(repo, project, clock, source, issue_service, notes, document_service)
     tag_service = TagService(labels, repo, project)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service)

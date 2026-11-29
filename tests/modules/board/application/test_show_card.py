@@ -137,6 +137,11 @@ REVISED = a_doc(content_hash=CHANGED_HASH, updated_at=STAMP)
                  Viewed(an_issue_detail(I1_HOME, comments=(ON_I1,))), id="an issue's comments"),
     pytest.param({"issues": ((AWAY.id, IA),), "comments": (ON_IA,)}, ShowCard(HERE, IA_ID),
                  Viewed(an_issue_detail(IA, AWAY, comments=(ON_IA,))), id="another project's issue shows its comments"),
+    pytest.param({"documents": D1_HOME, "sources": {NOTES_PATH: NOTES}, "backups": {D1_ID: NOTES}, "tags": ((D1_ID, "x"),)},
+                 ShowCard(HERE, D1_ID), Displayed(a_doc_detail(a_doc(), tags=("x",))), id="a document with its tags"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),), "sources": {AWAY_ROOT / "docs" / "notes.md": NOTES}, "backups": {DA_ID: NOTES},
+                  "tags": ((DA_ID, "t"),)}, ShowCard(HERE, DA_ID), Displayed(a_doc_detail(a_doc(DA_ID), owner=AWAY, tags=("t",))),
+                 id="another project's document shows its tags, show is global (brd test_project_scope.py:916)"),
 ])
 def test_show_card(given, when, then):
     assert controller(**given).show(when) == then

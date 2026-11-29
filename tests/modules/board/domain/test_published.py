@@ -67,7 +67,7 @@ def test_a_document_opens_its_summary_with_its_fields_in_this_order():
 
 
 def test_a_document_detail_is_the_document_its_state_its_content_and_its_owner():
-    assert [field.name for field in fields(DocumentDetail)] == ["document", "state", "content", "owner"]
+    assert [field.name for field in fields(DocumentDetail)] == ["document", "state", "content", "owner", "tags"]
 
 def test_a_tag_count_is_a_tag_and_how_many_hold_it():
     assert [field.name for field in fields(TagCount)] == ["tag", "count"]

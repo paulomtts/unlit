@@ -13,6 +13,7 @@ from unlit.modules.board.contract import (
     Document,
     Escaped,
     ListDocuments,
+    Malformed,
     Outside,
     Plain,
     Sourceless,
@@ -82,6 +83,21 @@ def _new(source_path: str, title: str | None = None, content_hash: str = NOTES_H
                  Plain("docs/notes.txt"), id="the path rules before uniqueness"),
     pytest.param({"documents": D1_HOME}, AddDocument(ROOT, Path("other/notes.md"), None), Sourceless("other/notes.md"),
                  id="an absent file before uniqueness"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), None, ("design", "#WIP")),
+                 Tracked(a_doc_detail(_new("docs/a.md"), tags=("design", "wip"))),
+                 id="tags normalised and sorted (brd test_documents.py:40, test_cli_docs.py:21)"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), None, ("x", "X", "#x")),
+                 Tracked(a_doc_detail(_new("docs/a.md"), tags=("x",))), id="one tag in three spellings is stored once"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), None, ("bad tag",)), Malformed("bad tag"),
+                 id="an invalid tag, the raw value kept (brd test_documents.py:78)"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), None, ("good", "bad tag")), Malformed("bad tag"),
+                 id="the first refused tag after a valid one"),
+    pytest.param({"sources": {ROOT / "notes.txt": NOTES}}, AddDocument(ROOT, Path("notes.txt"), None, ("bad tag",)),
+                 Plain("notes.txt"), id="the path rules before the tags"),
+    pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, AddDocument(ROOT, Path("docs/notes.md"), None, ("bad tag",)),
+                 Taken("docs/notes.md", D1_ID), id="uniqueness before the tags"),
+    pytest.param({"current": None}, AddDocument(Path("/elsewhere"), Path("a.md"), None, ("bad tag",)), Outside("/elsewhere"),
+                 id="the current project before the tags"),
 ])
 def test_add_document(given, when, then):
     assert controller(**given).add_document(when) == then
@@ -102,8 +118,16 @@ def test_an_added_document_is_backed_up_and_listed():
                  id="same path"),
     pytest.param({"documents": D1_HOME, "sources": {ROOT / "other" / "Notes.md": NOTES}}, AddDocument(ROOT, Path("other/Notes.md"), None),
                  (a_doc(),), id="same stem"),
+    pytest.param({"sources": A_AT}, AddDocument(ROOT, Path("docs/a.md"), None, ("good", "bad tag")), (),
+                 id="an invalid tag (brd test_documents.py:78)"),
 ])
 def test_a_refused_add_stores_no_document_and_no_backup(given, when, kept):
     wiring = wired(**given)
     wiring.board.add_document(when)
-    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == (kept, {})
+    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored, wiring.tags.stored) == (kept, {}, set())
+
+
+def test_an_added_documents_tags_are_stored_for_it():
+    wiring = wired(sources=A_AT)
+    wiring.board.add_document(AddDocument(ROOT, Path("docs/a.md"), None, ("design", "#WIP")))
+    assert wiring.tags.stored == {(NEW, "design"), (NEW, "wip")}

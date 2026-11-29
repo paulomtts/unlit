@@ -55,6 +55,9 @@ def _escaping(source_path: str, backups=KEPT) -> dict:
                  id="escape through docs, even with force"),
     pytest.param(LINKED_OUT, FORCE, Escaped("docs/a.md", "/r/home"), id="a symlink at the source to a file outside, even with force"),
     pytest.param(_escaping("../outside.md", backups={}), FORCE, Unbacked(D1_ID), id="no backup before containment"),
+    pytest.param({"documents": HOME_D1, "backups": KEPT, "tags": ((D1_ID, "x"),)}, RESTORE,
+                 Restored(a_doc_detail(D1, "ok", "v1", tags=("x",))),
+                 id="the stored tags in the answer"),
 ])
 def test_restore_document(given, when, then):
     assert controller(**given).restore_document(when) == then

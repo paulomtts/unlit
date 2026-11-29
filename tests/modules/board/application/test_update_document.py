@@ -121,6 +121,8 @@ LINKED_OUT = {**_given(), "sources": {OUT: X}, "links": {ROOT / "docs" / "link.m
                  id="--path to a taken stem (brd test_documents.py:163)"),
     pytest.param(ESCAPING_GIVEN, UpdateDocument(ROOT, D1_ID, None, None), Escaped("../outside.md", "/r/home"),
                  id="a stored path escaping the root (brd test_documents.py:234)"),
+    pytest.param({**_given("docs/old.md"), "tags": ((D1_ID, "x"),)}, UpdateDocument(ROOT, D1_ID, None, None),
+                 Amended(a_doc_detail(D1, "ok", "x", tags=("x",))), id="the stored tags in the answer"),
 ])
 def test_update_document(given, when, then):
     assert controller(**given).update_document(when) == then

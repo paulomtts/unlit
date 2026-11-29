@@ -63,9 +63,9 @@ def build_app(settings: Settings) -> App:
     comments = DbCommentRepo(store)
     issues = IssueService(DbIssueRepo(store), cards, current, SystemClock(), RandomIds(), comments)
     notes = CommentService(comments, cards, current, SystemClock(), RandomIds(), settings.author)
-    documents = DocumentService(DbDocumentRepo(store), LocalSourceFiles(files), BoardDocumentBackups(files, settings.data_dir / "docs"),
-                                current, SystemClock(), RandomIds(), cards)
     labels = DbTagRepo(store)
+    documents = DocumentService(DbDocumentRepo(store), LocalSourceFiles(files), BoardDocumentBackups(files, settings.data_dir / "docs"),
+                                current, SystemClock(), RandomIds(), cards, labels)
     board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments, documents), issues, notes,
                             documents, TagService(labels, cards, current))
     cli = Typer()

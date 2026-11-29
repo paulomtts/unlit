@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.document_backups import DocumentBackups
 from unlit.modules.board.application.ports.document_repo import DocumentRepo
 from unlit.modules.board.application.ports.source_files import SourceFiles
+from unlit.modules.board.application.ports.tag_repo import TagRepo
 from unlit.modules.board.domain.errors import (
     CardNotFound,
     ContentLost,
@@ -24,13 +26,14 @@ from unlit.modules.board.domain.errors import (
     SourceNotFound,
 )
 from unlit.modules.board.domain.published import Document, DocumentDetail, Owner
+from unlit.modules.board.domain.tag import Tag
 
 _GONE = ("missing", "lost")
 
 
 class DocumentService:
     def __init__(self, documents: DocumentRepo, sources: SourceFiles, backups: DocumentBackups, current: CurrentProject,
-                 clock: Clock, ids: IdSource, cards: CardRepo) -> None:
+                 clock: Clock, ids: IdSource, cards: CardRepo, tags: TagRepo) -> None:
         self._documents = documents
         self._sources = sources
         self._backups = backups
@@ -38,20 +41,27 @@ class DocumentService:
         self._clock = clock
         self._ids = ids
         self._cards = cards
+        self._tags = tags
 
-    def add(self, cwd: Path, path: Path, title: str | None) -> DocumentDetail:
+    def add(self, cwd: Path, path: Path, title: str | None, tags: Sequence[str] = ()) -> DocumentDetail:
         project = self._project(cwd)
         source_path, stem, data = self._placed(project, self._root(project), cwd, path, None)
+        wanted = tuple(Tag(tag).value for tag in tags)
         now = self._clock.now().isoformat()
         document = Document(id=str(self._ids.new()), title=title or stem, source_path=source_path, stem=stem,
                             content_hash=content_hash(data), created_at=now, updated_at=now)
         self._backups.write(document.id, data)
         self._documents.add(project.id, document)
-        return DocumentDetail(document=document, state="ok", content=decoded(data), owner=project)
+        if wanted:
+            self._tags.add(document.id, wanted)
+        return DocumentDetail(document=document, state="ok", content=decoded(data), owner=project, tags=self._tags.on(document.id))
 
-    def list_documents(self, cwd: Path, missing: bool) -> tuple[DocumentDetail, ...]:
-        synced = self.sync_all(self._project(cwd))
-        return tuple(detail for detail in synced if detail.state in _GONE) if missing else synced
+    def list_documents(self, cwd: Path, missing: bool, tags: Sequence[str] = ()) -> tuple[DocumentDetail, ...]:
+        project = self._project(cwd)
+        wanted = {Tag(tag).value for tag in tags}
+        synced = self.sync_all(project)
+        kept = tuple(detail for detail in synced if detail.state in _GONE) if missing else synced
+        return tuple(detail for detail in kept if wanted <= set(detail.tags))
 
     def sync_all(self, owner: Owner) -> tuple[DocumentDetail, ...]:
         root = self._root(owner)
@@ -83,7 +93,7 @@ class DocumentService:
         data = self._sources.read(root, source)
         if restore_step(document.source_path, None if data is None else content_hash(data), document.content_hash, force):
             self._sources.write(root, source, backup)
-        return DocumentDetail(document=document, state="ok", content=decoded(backup), owner=project)
+        return DocumentDetail(document=document, state="ok", content=decoded(backup), owner=project, tags=self._tags.on(document.id))
 
     def delete(self, cwd: Path, document_id: str) -> tuple[str, ...]:
         project = self._project(cwd)
@@ -137,4 +147,5 @@ class DocumentService:
             document = replace(document, content_hash=new_hash, updated_at=self._clock.now().isoformat())
             self._documents.revise(document.id, document.content_hash, document.updated_at)
         text = backup if data is None else data
-        return DocumentDetail(document=document, state=state, content=None if text is None else decoded(text), owner=owner)
+        content = None if text is None else decoded(text)
+        return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=self._tags.on(document.id))

@@ -17,6 +17,7 @@ from unlit.modules.board.contract import (
     DocumentDetail,
     Escaped,
     ListDocuments,
+    Malformed,
     Outside,
     Owner,
     Plain,
@@ -45,6 +46,10 @@ SUMMARY = {"id": DOC.id, "kind": "document", "title": "notes", "source_path": "d
            "created_at": STAMP, "updated_at": STAMP}
 GONE_SUMMARY = {"id": OTHER.id, "kind": "document", "title": "Alpha", "source_path": "docs/a.md", "source_state": "missing", "tags": [],
                 "created_at": STAMP, "updated_at": LATE}
+TAGGED = DocumentDetail(DOC, "ok", "# Notes\n", HOME, ("design", "wip"))
+TAGGED_SUMMARY = {**SUMMARY, "tags": ["design", "wip"]}
+INVALID = "invalid tag 'bad tag': use lowercase letters, digits, '-', '_' and '/'"
+MALFORMED = pytest.param(Malformed("bad tag"), "InvalidTagError", INVALID, id="an invalid tag by repr (brd tags.py:13)")
 NOT_ABOVE = "no registered project at or above /r/x; run `unlit init` there"
 STEM = "a document named {} is already registered (docs/notes.md); rename one of the files so [[{}]] stays unambiguous"
 FLAGS = ["--pretty", "--human"]
@@ -80,6 +85,7 @@ LIST_REFUSALS = [
     pytest.param(Outside("/r/x"), "ProjectNotFoundError", NOT_ABOVE, id="outside every project"),
     pytest.param(Escaped("../outside.md", "/r/home"), "PathOutsideProjectError", "../outside.md is outside the project root /r/home",
                  id="a stored path escaping the root (brd documents.py:172)"),
+    MALFORMED,
 ]
 FOUND_REFUSALS = [
     pytest.param(Untracked("nope"), "DocumentNotFoundError", "no document with id nope", id="no such document (brd documents.py:86)"),
@@ -107,7 +113,7 @@ def test_an_added_document_is_one_line_of_its_summary_in_order(client):
     assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": SUMMARY})
 
 
-@pytest.mark.parametrize("result, type, message", ADD_REFUSALS)
+@pytest.mark.parametrize("result, type, message", [*ADD_REFUSALS, MALFORMED])
 def test_add(client, result, type, message):
     assert client(board=_board(add_document=lambda cmd: result))(["doc", "add", "x.md"]).output == _error(type, message)
 
@@ -118,7 +124,7 @@ def test_pretty_add_is_the_python_text_of_the_summary(client, flag):
 
 
 @pytest.mark.parametrize("flag", FLAGS)
-@pytest.mark.parametrize("result, type, message", ADD_REFUSALS)
+@pytest.mark.parametrize("result, type, message", [*ADD_REFUSALS, MALFORMED])
 def test_a_pretty_refused_add_is_one_error_line(client, flag, result, type, message):
     shown = client(board=_board(add_document=lambda cmd: result))(["doc", "add", "x.md", flag]).output
     assert shown == f"Error ({type}): {message}\n"
@@ -143,6 +149,9 @@ def test_list(client, result, type, message):
     pytest.param(Catalogued((OK, GONE)), f"{DOC.id}  [ok]  notes  (docs/notes.md)\n{OTHER.id}  [missing]  Alpha  (docs/a.md)",
                  id="one line per document (brd test_pretty.py:36, no tag)"),
     pytest.param(Catalogued(()), "", id="no documents, one empty line"),
+    pytest.param(Catalogued((TAGGED, GONE)),
+                 f"{DOC.id}  [ok]  notes  (docs/notes.md)  #design #wip\n{OTHER.id}  [missing]  Alpha  (docs/a.md)",
+                 id="a tagged document's line ends with its tags (brd test_pretty.py:41)"),
 ])
 def test_pretty_list_is_brds_document_lines(client, flag, result, shown):
     assert client(board=_board(list_documents=lambda cmd: result))(["doc", "list", flag]).output == shown + "\n"
@@ -161,6 +170,10 @@ def test_a_pretty_refused_list_is_one_error_line(client, flag, result, type, mes
     pytest.param(["/abs/x.md"], lambda cwd: AddDocument(cwd, Path("/abs/x.md"), None), id="an absolute path as typed"),
     pytest.param(["../docs/a.md"], lambda cwd: AddDocument(cwd, Path("../docs/a.md"), None), id="dot-dot kept, not resolved"),
     pytest.param(["--human", "docs/a.md"], lambda cwd: AddDocument(cwd, Path("docs/a.md"), None), id="the flag sends the same command"),
+    pytest.param(["x.md", "--tag", "a", "--tag", "b"], lambda cwd: AddDocument(cwd, Path("x.md"), None, ("a", "b")),
+                 id="tags in the order given"),
+    pytest.param(["x.md", "--tag", "#A", "--title", "T"], lambda cwd: AddDocument(cwd, Path("x.md"), "T", ("#A",)),
+                 id="a tag sent as typed, not normalised"),
 ])
 def test_add_sends_the_resolved_working_directory_and_the_path_as_typed(client, tmp_path: Path, monkeypatch, args, sent):
     monkeypatch.chdir(tmp_path)
@@ -169,21 +182,21 @@ def test_add_sends_the_resolved_working_directory_and_the_path_as_typed(client, 
     assert board.add_document.call_args.args == (sent(tmp_path.resolve()),)
 
 
-@pytest.mark.parametrize("args, missing", [
-    pytest.param([], False, id="every document by default"),
-    pytest.param(["--missing"], True, id="only the gone ones"),
+@pytest.mark.parametrize("args, missing, tags", [
+    pytest.param([], False, (), id="every document by default"),
+    pytest.param(["--missing"], True, (), id="only the gone ones"),
+    pytest.param(["--tag", "x"], False, ("x",), id="a tag (brd test_cli_docs.py:36)"),
+    pytest.param(["--tag", "x", "--tag", "Y", "--missing"], True, ("x", "Y"), id="tags as typed, with missing"),
 ])
-def test_list_sends_the_resolved_working_directory_and_missing(client, tmp_path: Path, monkeypatch, args, missing):
+def test_list_sends_the_resolved_working_directory_missing_and_the_tags(client, tmp_path: Path, monkeypatch, args, missing, tags):
     monkeypatch.chdir(tmp_path)
     board = _board(list_documents=Mock(return_value=Catalogued(())))
     client(board=board)(["doc", "list", *args])
-    assert board.list_documents.call_args.args == (ListDocuments(tmp_path.resolve(), missing),)
+    assert board.list_documents.call_args.args == (ListDocuments(tmp_path.resolve(), missing, tags),)
 
 
 @pytest.mark.parametrize("args, text", [
     pytest.param(["doc", "add"], "Missing argument", id="add without a path"),
-    pytest.param(["doc", "add", "x.md", "--tag", "t"], "No such option", id="add with a tag, out of scope"),
-    pytest.param(["doc", "list", "--tag", "t"], "No such option", id="list with a tag, out of scope"),
 ])
 def test_a_usage_error_does_not_ask_the_controller(client, args, text):
     board = _board()
@@ -204,15 +217,16 @@ def test_the_doc_group_help_names_itself_and_its_commands_in_order(client):
 def test_add_help_explains_its_argument_and_options(client):
     shown = _plain(client()(["doc", "add", "--help"]).output)
     texts = ("Register a markdown file as a document; unlit keeps a backup of it.", "Path to a .md file inside the project.",
-             "Title (default: filename stem).", "Human-readable output.")
-    flags = ("PATH", "--title", "--pretty", "--human")
-    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 4, [True] * 4)
+             "Title (default: filename stem).", "Tag (repeatable).", "Human-readable output.")
+    flags = ("PATH", "--title", "--tag", "--pretty", "--human")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)
 
 
 def test_list_help_explains_its_options(client):
     shown = _plain(client()(["doc", "list", "--help"]).output)
-    texts = ("List documents, syncing each backup first.", "Only documents whose source file is gone.", "--missing", "--human")
-    assert [text in shown for text in texts] == [True] * 4
+    texts = ("List documents, syncing each backup first.", "Only documents with this tag (repeatable: all must match).",
+             "Only documents whose source file is gone.", "--tag", "--missing", "--human")
+    assert [text in shown for text in texts] == [True] * 6
 
 
 def test_an_updated_document_is_one_line_of_its_summary_in_order(client):
@@ -319,3 +333,24 @@ def test_restore_help_explains_its_argument_and_options(client):
              "Human-readable output.")
     flags = ("DOC_ID", "--force", "--pretty", "--human")
     assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 4, [True] * 4)
+
+
+@pytest.mark.parametrize("args, answers", [
+    pytest.param(["doc", "add", "x.md"], {"add_document": lambda cmd: Tracked(TAGGED)}, id="add (brd test_cli_docs.py:21)"),
+    pytest.param(["doc", "update", "D"], {"update_document": lambda cmd: Amended(TAGGED)}, id="update"),
+    pytest.param(["doc", "restore", "D"], {"restore_document": lambda cmd: Restored(TAGGED)}, id="restore"),
+])
+def test_a_documents_summary_answers_its_tags_in_place(client, args, answers):
+    document = json.loads(client(board=_board(**answers))(args).output)
+    assert (list(document["data"]), document["data"]) == (KEYS, TAGGED_SUMMARY)
+
+
+def test_listed_documents_answer_their_tags(client):
+    shown = client(board=_board(list_documents=lambda cmd: Catalogued((TAGGED, GONE))))(["doc", "list"]).output
+    assert json.loads(shown) == {"ok": True, "data": [TAGGED_SUMMARY, GONE_SUMMARY]}
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_pretty_add_shows_the_tags_in_the_summary_text(client, flag):
+    shown = client(board=_board(add_document=lambda cmd: Tracked(TAGGED)))(["doc", "add", "x.md", flag]).output
+    assert shown == str(TAGGED_SUMMARY) + "\n"

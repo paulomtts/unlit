@@ -374,7 +374,7 @@ class BoardController:
 
     def add_document(self, cmd: AddDocument) -> AddDocumentResult:
         try:
-            detail = self._documents.add(cmd.cwd, cmd.path, cmd.title)
+            detail = self._documents.add(cmd.cwd, cmd.path, cmd.title, cmd.tags)
         except NoCurrentProject as error:
             return Outside(error.start)
         except PathOutsideProject as error:
@@ -387,15 +387,19 @@ class BoardController:
             return Taken(error.source_path, error.document_id)
         except DuplicateStem as error:
             return Ambiguous(error.stem, error.source_path)
+        except InvalidTag as error:
+            return Malformed(error.tag)
         return Tracked(detail)
 
     def list_documents(self, cmd: ListDocuments) -> ListDocumentsResult:
         try:
-            details = self._documents.list_documents(cmd.cwd, cmd.missing)
+            details = self._documents.list_documents(cmd.cwd, cmd.missing, cmd.tags)
         except NoCurrentProject as error:
             return Outside(error.start)
         except PathOutsideProject as error:
             return Escaped(error.path, error.root)
+        except InvalidTag as error:
+            return Malformed(error.tag)
         return Catalogued(details)
 
     def update_document(self, cmd: UpdateDocument) -> UpdateDocumentResult:

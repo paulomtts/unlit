@@ -129,12 +129,14 @@ class AddDocument:
     cwd: Path
     path: Path
     title: str | None
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class ListDocuments:
     cwd: Path
     missing: bool
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
