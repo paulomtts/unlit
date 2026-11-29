@@ -17,3 +17,7 @@ class SourceFiles(Protocol):
         """Write `data` in place to the file at `path` joined to `base`, its missing parent folders created and a symlink
         there followed, so an existing file keeps its mode; any failure raises."""
         ...
+
+    def folder(self, path: str) -> bool:
+        """Whether a folder exists at `path`, symlinks followed: `False` for a file or nothing. Reads only."""
+        ...

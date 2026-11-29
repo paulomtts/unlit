@@ -8,6 +8,7 @@ from unlit.modules.board.domain.published import (
     ImportReport,
     IssueDetail,
     Owner,
+    ProjectRecord,
     ProjectSnapshot,
     Reference,
     Replacement,
@@ -380,6 +381,17 @@ class Occupied:
     replacements: tuple[Replacement, ...]
 
 
+@dataclass(frozen=True)
+class Held:
+    recorded: ProjectRecord
+    holder: ProjectRecord
+
+
+@dataclass(frozen=True)
+class Rootless:
+    projects: tuple[ProjectRecord, ...]
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -407,4 +419,4 @@ ListTagsResult = Labels | Tally | Outside | Nowhere | Alien
 AddRefResult = Referenced | Outside | Nowhere | Alien | Reflexive
 RemoveRefResult = Unreferenced | Outside | Nowhere | Alien
 ExportBoardResult = Exported | Outside | Escaped
-ImportBoardResult = Imported | Unreadable | Corrupt | Inconsistent | Owned | Repeated | Occupied
+ImportBoardResult = Imported | Unreadable | Corrupt | Inconsistent | Owned | Repeated | Occupied | Held | Rootless

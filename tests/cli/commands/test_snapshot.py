@@ -20,6 +20,7 @@ from unlit.modules.board.contract import (
     Escaped,
     ExportBoard,
     Exported,
+    Held,
     ImportBoard,
     Imported,
     ImportedProject,
@@ -35,6 +36,7 @@ from unlit.modules.board.contract import (
     Removed,
     Repeated,
     Replacement,
+    Rootless,
     StoredRef,
     Unreadable,
 )
@@ -197,6 +199,12 @@ NOT_EMPTY = (f"target project already has entities: home ({HOME.id}) has 2 cards
              "pass --yes to replace their contents")
 NOT_EMPTY_TWO = (f"target project already has entities: home ({HOME.id}) has 2 cards, 1 issues and 0 documents; away ({AWAY.id}) "
                  "has 0 cards, 0 issues and 1 documents; pass --yes to replace their contents")
+SOURCE_ID = "5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e"
+SQUATTING = ProjectRecord(id=SOURCE_ID, name="source", root_path="/r/home", created_at=STAMP)
+GONE_SOURCE = ProjectRecord(id=SOURCE_ID, name="source", root_path="/gone/source", created_at=STAMP)
+GONE_OTHER = ProjectRecord(id="5f5f5f5f-5f5f-45f5-85f5-5f5f5f5f5f5f", name="other", root_path="relative/dir", created_at=STAMP)
+HELD_ROOT = (f"/r/home is already the root of project home ({HOME.id}), not of the snapshot's source ({SOURCE_ID}); "
+             "import that entry alone from its directory")
 MISSING = "[Errno 2] No such file or directory: 's.json'"
 IMPORT_REFUSALS = [
     pytest.param(Unreadable("s.json", MISSING), "ImportReadError", f"could not read a JSON snapshot from s.json: {MISSING}",
@@ -214,6 +222,14 @@ IMPORT_REFUSALS = [
                  id="a comment id stored on an entity no project owns"),
     pytest.param(Occupied((ONE,)), "ProjectNotEmptyError", NOT_EMPTY, id="a current project that is not empty (brd test_snapshot.py:116)"),
     pytest.param(Occupied((ONE, TWO)), "ProjectNotEmptyError", NOT_EMPTY_TWO, id="two projects that are not empty, joined in file order"),
+    pytest.param(Held(SQUATTING, RECORD), "ProjectAlreadyExistsError", HELD_ROOT,
+                 id="a recorded root another project holds (brd test_snapshot.py:793)"),
+    pytest.param(Rootless((GONE_SOURCE,)), "ProjectRootNotFoundError",
+                 "no directory at the recorded root of source (/gone/source); create those directories, or import each entry alone from "
+                 "its directory", id="one recorded root with no folder (brd test_snapshot.py:743)"),
+    pytest.param(Rootless((GONE_SOURCE, GONE_OTHER)), "ProjectRootNotFoundError",
+                 "no directory at the recorded root of source (/gone/source), other (relative/dir); create those directories, or import "
+                 "each entry alone from its directory", id="two, joined in file order"),
 ]
 
 
@@ -280,8 +296,11 @@ def test_an_existing_file_without_read_permission_is_a_usage_error(client, tmp_p
 def test_import_help_explains_the_command_and_its_argument(client):
     shown = _plain(client()(["import", "--help"]).output)
     texts = ("Restore a snapshot. A one-project snapshot lands in the current project, registering the current directory if it is "
-             "not in one.", "Path to a `brd export` file (or an older `brd tree` snapshot).", "--pretty", "--human",
-             "Human-readable output.", "--yes", "Replace target projects that already have entities without asking.")
+             "not in one. A multi-project snapshot places each entry in the registered project with its id, else registers it at its "
+             "recorded root; it works from any directory. A target project that already has entities is replaced after a y/N "
+             "confirmation; --yes skips it, and without a terminal and without --yes import refuses, writing nothing.",
+             "Path to a `brd export` file (or an older `brd tree` snapshot).", "--yes",
+             "Replace target projects that already have entities without asking.", "--pretty", "--human", "Human-readable output.")
     assert [text in shown for text in texts] == [True] * len(texts)
 
 

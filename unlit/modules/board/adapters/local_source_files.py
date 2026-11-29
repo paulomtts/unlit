@@ -15,3 +15,6 @@ class LocalSourceFiles:
 
     def write(self, base: Path, path: Path, data: bytes) -> None:
         self._files.write_bytes(base / path, data)
+
+    def folder(self, path: str) -> bool:
+        return self._files.is_folder(Path(path))

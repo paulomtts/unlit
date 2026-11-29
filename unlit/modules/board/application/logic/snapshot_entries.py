@@ -17,8 +17,8 @@ def snapshot_entries(raw: object) -> tuple[Mapping[str, object], ...]:
     has; any other `brd_export` is `SnapshotMalformed`. Otherwise the value's `data`, when it is an object with that key,
     else the value itself, is a tree: one entry whose `cards` are that list, `SnapshotMalformed` when it is no list. A
     format 2 snapshot is `SnapshotMalformed` when `projects` is no list, when an entry, in order, is no object holding
-    the seven keys or its `project` no object of four string fields, when there is no entry, and when there are two or
-    more."""
+    the seven keys or its `project` no object of four string fields, when there is no entry, and when two entries record one id,
+    then (all ids compared first) one root_path, the first repeat in file order named."""
     value = raw["data"] if isinstance(raw, dict) and isinstance(raw.get("data"), dict) else raw
     if isinstance(value, dict) and "brd_export" in value:
         version = value["brd_export"]
@@ -41,9 +41,18 @@ def _projects(value: Mapping[str, object]) -> tuple[Mapping[str, object], ...]:
         _check_entry(item)
     if not projects:
         raise SnapshotMalformed("snapshot has no project entries")
-    if len(projects) > 1:
-        raise SnapshotMalformed(f"snapshot has {len(projects)} project entries; only a one-project snapshot can be imported")
+    for key in ("id", "root_path"):
+        _require_distinct(projects, key)
     return tuple(projects)
+
+
+def _require_distinct(projects: list[Mapping[str, Mapping[str, str]]], key: str) -> None:
+    seen: set[str] = set()
+    for item in projects:
+        recorded = item["project"][key]
+        if recorded in seen:
+            raise SnapshotMalformed(f"snapshot has two project entries with {key} {recorded}")
+        seen.add(recorded)
 
 
 def _check_entry(item: object) -> None:

@@ -13,6 +13,8 @@ from unlit.bootstrap.settings import Settings
 OLD = "2026-01-02T03:04:05.000006+00:00"
 SOURCE_ID = "5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e"
 OTHER_ID = "5f5f5f5f-5f5f-45f5-85f5-5f5f5f5f5f5f"
+THIRD_ID = "5d5d5d5d-5d5d-45d5-85d5-5d5d5d5d5d5d"
+FOURTH_ID = "5c5c5c5c-5c5c-45c5-85c5-5c5c5c5c5c5c"
 C1 = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1"
 C2 = "c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2"
 I1 = "91919191-9191-4919-8919-919191919191"
@@ -124,9 +126,14 @@ def _comment(comment_id: str = M1, entity_id: str = C1) -> dict:
     return {"id": comment_id, "entity_id": entity_id, "author": "claude", "body": "a note", "created_at": OLD}
 
 
-def _entry(project_id: str = SOURCE_ID, cards=(), issues=(), documents=(), comments=(), tags=(), refs=()) -> dict:
-    return {"project": {"id": project_id, "name": "source", "root_path": "/elsewhere/source", "created_at": OLD}, "cards": list(cards),
+def _entry(project_id: str = SOURCE_ID, cards=(), issues=(), documents=(), comments=(), tags=(), refs=(), *, name: str = "source",
+           root_path: str = "/elsewhere/source") -> dict:
+    return {"project": {"id": project_id, "name": name, "root_path": root_path, "created_at": OLD}, "cards": list(cards),
             "issues": list(issues), "documents": list(documents), "comments": list(comments), "tags": list(tags), "refs": list(refs)}
+
+
+def _by_project(snapshot: dict) -> dict:
+    return {entry["project"]["id"]: entry for entry in snapshot["projects"]}
 
 
 def _v2(*entries: dict) -> dict:
@@ -211,8 +218,10 @@ def test_a_current_project_holding_only_a_document_is_not_empty(client, root: Pa
     pytest.param('{"hello": 1}', "ImportFormatError", UNKNOWN, id="an unknown format (brd test_snapshot.py:148)"),
     pytest.param('{"brd_export": 99}', "ImportFormatError", "unsupported brd_export version 99",
                  id="an unknown version (brd test_snapshot.py:152)"),
-    pytest.param(json.dumps(_v2(_entry(), _entry(OTHER_ID))), "ImportFormatError",
-                 "snapshot has 2 project entries; only a one-project snapshot can be imported", id="two entries, refused in this slice"),
+    pytest.param(json.dumps(_v2(_entry(root_path="/x/a"), _entry(root_path="/x/b"))), "ImportFormatError",
+                 f"snapshot has two project entries with id {SOURCE_ID}", id="two entries with one project id (brd snapshot.py:225)"),
+    pytest.param(json.dumps(_v2(_entry(root_path="/x/a"), _entry(OTHER_ID, root_path="/x/a"))), "ImportFormatError",
+                 "snapshot has two project entries with root_path /x/a", id="two entries with one root (brd snapshot.py:235)"),
     pytest.param('{"brd_export": 2, "projects": []}', "ImportFormatError", "snapshot has no project entries",
                  id="no entries (brd test_snapshot.py:317)"),
     pytest.param("not json", "ImportReadError", "could not read a JSON snapshot from s.json: Expecting value: line 1 column 1 (char 0)",
@@ -586,3 +595,126 @@ def test_a_tree_envelope_into_its_own_project_needs_yes(client, tmp_path: Path, 
     refused = _error(client(["import", str(snapshot)]))
     report = _agreed(client(["import", str(snapshot), "--yes"]))
     assert (refused["type"], report["projects"][0]["removed"]["cards"], report["not_found_edges"]) == ("ProjectNotEmptyError", 2, 0)
+
+
+def test_an_export_of_every_project_registers_each_at_its_recorded_root_in_a_fresh_store(client, tmp_path: Path, monkeypatch,
+                                                                                         root: Path, home):
+    mine = _card(client, "Home's")
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _card(client, "Away's")
+    snapshot = _save(tmp_path / "all.json", _data(client(["export", "--all"])))
+    other = _store(tmp_path, "other-data")
+    (tmp_path / "fresh").mkdir()
+    monkeypatch.chdir(tmp_path / "fresh")
+    report = _data(other(["import", str(snapshot)]))
+    monkeypatch.chdir(root)
+    home_cards = [card["id"] for card in _data(other(["list"]))]
+    monkeypatch.chdir(tmp_path / "away")
+    away_cards = [card["id"] for card in _data(other(["list"]))]
+    assert ([(line["project"], line["registered"]) for line in report["projects"]], _data(other(["projects"])), home_cards, away_cards) == (
+        [(home, True), (away, True)], [home, away], [mine], [theirs])
+
+
+def test_every_recorded_root_with_no_folder_is_named_and_nothing_is_registered(client, settings, tmp_path: Path, outside: Path):
+    (tmp_path / "a-file").write_text("x", encoding="utf-8")
+    (outside / "relative" / "dir").mkdir(parents=True)
+    _save(outside / "s.json", _v2(_entry(SOURCE_ID, name="a", root_path=str(tmp_path / "gone-a")),
+                                  _entry(OTHER_ID, name="b", root_path=str(tmp_path / "gone-b")),
+                                  _entry(THIRD_ID, name="c", root_path=str(tmp_path / "a-file")),
+                                  _entry(FOURTH_ID, name="d", root_path="relative/dir")))
+    message = (f"no directory at the recorded root of a ({tmp_path / 'gone-a'}), b ({tmp_path / 'gone-b'}), c ({tmp_path / 'a-file'}), "
+               "d (relative/dir); create those directories, or import each entry alone from its directory")
+    assert (_error(client(["import", "s.json", "--yes"])), _data(client(["projects"])), _backups(settings)) == (
+        {"type": "ProjectRootNotFoundError", "message": message}, [], [])
+
+
+def test_the_same_snapshot_imports_once_its_folders_exist(client, tmp_path: Path, outside: Path):
+    _save(outside / "s.json", _v2(_entry(SOURCE_ID, name="a", root_path=str(tmp_path / "gone-a")),
+                                  _entry(OTHER_ID, name="b", root_path=str(tmp_path / "gone-b"))))
+    refused = _error(client(["import", "s.json"]))["type"]
+    (tmp_path / "gone-a").mkdir()
+    (tmp_path / "gone-b").mkdir()
+    report = _data(client(["import", "s.json"]))
+    assert (refused, [line["project"]["root_path"] for line in report["projects"]]) == (
+        "ProjectRootNotFoundError", [str(tmp_path / "gone-a"), str(tmp_path / "gone-b")])
+
+
+def test_a_multi_project_snapshot_goes_by_record_whatever_the_working_directory(client, tmp_path: Path, root: Path, home):
+    (tmp_path / "new").mkdir()
+    _save(root / "s.json", _v2(_entry(home["id"], cards=[_node(C1)], root_path="/elsewhere/home"),
+                               _entry(SOURCE_ID, cards=[_node(C2)], root_path=str(tmp_path / "new"))))
+    report = _data(client(["import", "s.json"]))
+    recorded = {"id": SOURCE_ID, "name": "source", "root_path": str(tmp_path / "new"), "created_at": OLD}
+    assert ([(line["project"], line["registered"]) for line in report["projects"]], [card["id"] for card in _data(client(["list"]))]) == (
+        [(home, False), (recorded, True)], [C1])
+
+
+def test_a_recorded_root_another_project_holds_is_refused(client, tmp_path: Path, monkeypatch):
+    squatter = _project(client, tmp_path / "taken", monkeypatch)
+    folder = tmp_path / "fresh"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    _save(folder / "s.json", _v2(_entry(SOURCE_ID, root_path=squatter["root_path"]), _entry(OTHER_ID, root_path=str(tmp_path / "missing"))))
+    message = (f"{squatter['root_path']} is already the root of project {squatter['name']} ({squatter['id']}), not of the snapshot's "
+               f"source ({SOURCE_ID}); import that entry alone from its directory")
+    assert (_error(client(["import", "s.json", "--yes"])), _data(client(["projects"]))) == (
+        {"type": "ProjectAlreadyExistsError", "message": message}, [squatter])
+
+
+def test_a_multi_project_snapshot_into_a_non_empty_project_needs_yes(client, tmp_path: Path, root: Path, home, board):
+    (tmp_path / "new").mkdir()
+    _save(root / "s.json", _v2(_entry(home["id"]), _entry(SOURCE_ID, root_path=str(tmp_path / "new"))))
+    assert (_error(client(["import", "s.json"])), _data(client(["projects"]))) == (
+        {"type": "ProjectNotEmptyError", "message": _not_empty(home, 2, 1, 1)}, [home])
+
+
+def test_edges_between_entries_connect_whatever_their_order(client, tmp_path: Path, monkeypatch, outside: Path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    blocked = _entry(SOURCE_ID, cards=[_node(C1, blocked_by=[C2])], refs=[{"src_id": C1, "dst_id": C2, "origin": "explicit"}],
+                     root_path=str(tmp_path / "a"))
+    _save(outside / "s.json", _v2(_entry(OTHER_ID, cards=[_node(C2)], root_path=str(tmp_path / "b")), blocked))
+    report = _data(client(["import", "s.json"]))
+    monkeypatch.chdir(tmp_path / "a")
+    shown = _data(client(["show", C1]))
+    assert (report["not_found_edges"], [(blocker["id"], blocker["status"]) for blocker in shown["blockers"]],
+            [(ref["id"], ref["origin"]) for ref in shown["refs"]]) == (0, [(C2, "todo")], [(C2, "explicit")])
+
+
+def test_a_card_id_in_two_entries_is_refused(client, tmp_path: Path, outside: Path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _save(outside / "s.json", _v2(_entry(SOURCE_ID, cards=[_node(C1)], root_path=str(tmp_path / "a")),
+                                  _entry(OTHER_ID, cards=[_node(C1)], root_path=str(tmp_path / "b"))))
+    assert (_error(client(["import", "s.json"])), _data(client(["projects"]))) == (
+        {"type": "ImportFormatError", "message": "snapshot contains duplicate ids"}, [])
+
+
+def test_with_yes_ids_may_move_between_two_replaced_projects(client, tmp_path: Path, monkeypatch, root: Path, home):
+    mine = _card(client, "Home's")
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _card(client, "Away's")
+    _save(root / "s.json", _v2(_entry(home["id"], cards=[_node(theirs)], root_path=home["root_path"]),
+                               _entry(away["id"], cards=[_node(mine)], root_path=away["root_path"])))
+    _agreed(client(["import", str(root / "s.json"), "--yes"]))
+    away_cards = [card["id"] for card in _data(client(["list"]))]
+    monkeypatch.chdir(root)
+    assert ([card["id"] for card in _data(client(["list"]))], away_cards) == ([theirs], [mine])
+
+
+def test_the_two_machine_round_trip(client, tmp_path: Path, monkeypatch, root: Path, home, board):
+    _project(client, tmp_path / "away", monkeypatch)
+    _card(client, "Away's")
+    exported = _data(client(["export", "--all"]))
+    snapshot = _save(tmp_path / "all.json", exported)
+    other = _store(tmp_path, "other-data")
+    monkeypatch.chdir(tmp_path)
+    first = other(["import", str(snapshot), "--yes"])
+    first_export = _data(other(["export", "--all"]))
+    again = _agreed(other(["import", str(snapshot), "--yes"]))
+    zero = {"cards": 0, "issues": 0, "documents": 0, "comments": 0}
+    assert (first.exit_code, first.stderr, [(line["registered"], line["removed"]) for line in json.loads(first.stdout)["data"]["projects"]],
+            _by_project(first_export)) == (0, "", [(True, zero), (True, zero)], _by_project(exported))
+    assert ([line["removed"] for line in again["projects"]], _by_project(_data(other(["export", "--all"])))) == (
+        [{"cards": 2, "issues": 1, "documents": 1, "comments": 1}, {"cards": 1, "issues": 0, "documents": 0, "comments": 0}],
+        _by_project(exported))

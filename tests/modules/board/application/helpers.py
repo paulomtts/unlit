@@ -70,11 +70,12 @@ def wired(
     registered: Sequence[ProjectRecord] = (HOME_RECORD, AWAY_RECORD),
     files: Mapping[Path, object] = {},
     refusal: str | None = None,
+    folders: Iterable[str] = (),
 ) -> Wired:
     repo = FakeCardRepo(owners, cards, edges, others)
     project, clock, source = FakeCurrentProject(current, roots, registered), FakeClock(now), FakeIdSource(*ids)
     notes, filed = FakeCommentRepo(repo, comments), FakeIssueRepo(repo, issues)
-    papers, sourced, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
+    papers, sourced, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links, folders), FakeDocumentBackups(backups)
     labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, filed, notes, refs)
     linker = LinkService(repo, filed, notes, papers, kept, references)
     issue_service = IssueService(filed, repo, project, clock, source, notes, references, linker)
@@ -84,7 +85,7 @@ def wired(
     tag_service = TagService(labels, repo, project)
     snapshots = SnapshotService(project, repo, filed, notes, labels, references, document_service)
     loader = FakeBoardLoader(repo, filed, papers, notes, labels, references, project, refusal)
-    imports = ImportService(FakeSnapshotFile(files), project, repo, filed, papers, notes, kept, loader, source, clock, linker)
+    imports = ImportService(FakeSnapshotFile(files), project, repo, filed, papers, notes, kept, loader, source, clock, sourced, linker)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,
                             RefService(references, repo, project), snapshots, imports)
     return Wired(board=board, documents=papers, sources=sourced, backups=kept, tags=labels, refs=references, cards=repo, issues=filed,

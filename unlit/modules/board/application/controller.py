@@ -53,6 +53,7 @@ from unlit.modules.board.contract import (
     Filed,
     Foreign,
     Grown,
+    Held,
     ImportBoard,
     ImportBoardResult,
     Imported,
@@ -102,6 +103,7 @@ from unlit.modules.board.contract import (
     RestoreDocument,
     RestoreDocumentResult,
     Revised,
+    Rootless,
     ShowCard,
     ShowCardResult,
     Shown,
@@ -164,6 +166,8 @@ from unlit.modules.board.domain.errors import (
     PathOutsideProject,
     ProjectNotEmpty,
     RestoreConflict,
+    RootHeld,
+    RootsMissing,
     SelfReference,
     SnapshotInconsistent,
     SnapshotMalformed,
@@ -564,4 +568,8 @@ class BoardController:
             return Repeated(error.comment_id, error.owner)
         except ProjectNotEmpty as error:
             return Occupied(error.replacements)
+        except RootHeld as error:
+            return Held(error.recorded, error.holder)
+        except RootsMissing as error:
+            return Rootless(error.projects)
         return Imported(report)

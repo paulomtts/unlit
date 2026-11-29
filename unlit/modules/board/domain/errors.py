@@ -1,4 +1,4 @@
-from unlit.modules.board.domain.published import Owner, Replacement
+from unlit.modules.board.domain.published import Owner, ProjectRecord, Replacement
 
 
 class NoCurrentProject(Exception):
@@ -245,3 +245,16 @@ class ProjectNotEmpty(Exception):
     def __init__(self, replacements: tuple[Replacement, ...]) -> None:
         super().__init__(replacements)
         self.replacements = replacements
+
+
+class RootHeld(Exception):
+    def __init__(self, recorded: ProjectRecord, holder: ProjectRecord) -> None:
+        super().__init__(recorded, holder)
+        self.recorded = recorded
+        self.holder = holder
+
+
+class RootsMissing(Exception):
+    def __init__(self, projects: tuple[ProjectRecord, ...]) -> None:
+        super().__init__(projects)
+        self.projects = projects

@@ -13,6 +13,7 @@ def tree(tmp_path: Path) -> Path:
     (tmp_path / "docs" / "real.md").write_bytes(b"# Real\n")
     (tmp_path / "docs" / "link.md").symlink_to(tmp_path / "docs" / "real.md")
     (tmp_path / "dir.md").mkdir()
+    (tmp_path / "linked").symlink_to(tmp_path / "docs")
     return tmp_path
 
 
@@ -69,3 +70,13 @@ def test_write_through_a_symlink_writes_its_target_and_keeps_the_link(tree: Path
 def test_write_onto_a_folder_or_under_a_file_raises(tree: Path, path, error):
     with pytest.raises(error):
         _sources().write(tree, path, b"v1")
+
+
+@pytest.mark.parametrize("path, then", [
+    pytest.param("docs", True, id="a folder"),
+    pytest.param("linked", True, id="a symlink to a folder is followed"),
+    pytest.param("docs/real.md", False, id="a file"),
+    pytest.param("ghost", False, id="nothing"),
+])
+def test_folder_says_whether_a_folder_is_at_the_path(tree: Path, path, then):
+    assert _sources().folder(str(tree / path)) == then

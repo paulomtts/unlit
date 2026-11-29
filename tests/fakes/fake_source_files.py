@@ -1,11 +1,15 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 
 class FakeSourceFiles:
-    def __init__(self, files: Mapping[Path, bytes] = {}, links: Mapping[Path, Path] = {}) -> None:
+    def __init__(self, files: Mapping[Path, bytes] = {}, links: Mapping[Path, Path] = {}, folders: Iterable[str] = ()) -> None:
         self.files = dict(files)
         self._links = dict(links)
+        self._folders = set(folders)
+
+    def folder(self, path: str) -> bool:
+        return path in self._folders
 
     def real(self, base: Path, path: Path) -> Path:
         return self._followed(base / path)

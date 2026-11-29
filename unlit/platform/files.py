@@ -51,6 +51,10 @@ class LocalFiles:
         except FileNotFoundError:
             return None
 
+    def is_folder(self, path: Path) -> bool:
+        """Whether a folder exists at `path`, symlinks followed."""
+        return path.is_dir()
+
     def write_atomic(self, path: Path, data: bytes) -> None:
         """Replace the file at `path` with `data` in one step, its folder created when missing: the bytes go to a new
         `.tmp` file in that folder, which then replaces `path`; on any failure the `.tmp` file is removed and the error

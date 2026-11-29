@@ -17,6 +17,7 @@ from unlit.modules.board.contract import (
     Escaped,
     ExportBoard,
     Exported,
+    Held,
     ImportBoard,
     Imported,
     ImportedProject,
@@ -28,6 +29,7 @@ from unlit.modules.board.contract import (
     ProjectSnapshot,
     Repeated,
     Replacement,
+    Rootless,
     Unreadable,
 )
 
@@ -84,7 +86,9 @@ def _document(detail: DocumentDetail) -> dict[str, object]:
 
 def import_snapshot(ctx: typer.Context, file: Path = _File, yes: bool = _Yes, pretty: bool = _Pretty) -> None:
     """Restore a snapshot. A one-project snapshot lands in the current project, registering the current directory if it is
-    not in one."""
+    not in one. A multi-project snapshot places each entry in the registered project with its id, else registers it at its
+    recorded root; it works from any directory. A target project that already has entities is replaced after a y/N
+    confirmation; --yes skips it, and without a terminal and without --yes import refuses, writing nothing."""
     board = board_controller(ctx)
     command = ImportBoard(Path.cwd().resolve(), file)
     result = board.load(command)
@@ -107,6 +111,13 @@ def import_snapshot(ctx: typer.Context, file: Path = _File, yes: bool = _Yes, pr
             refuse("EntityAlreadyExistsError", f"comment {comment_id} already exists in project {owner.name} ({owner.id})", pretty=pretty)
         case Occupied(replacements):
             _not_empty(replacements, pretty=pretty)
+        case Held(recorded, holder):
+            refuse("ProjectAlreadyExistsError", f"{recorded.root_path} is already the root of project {holder.name} ({holder.id}), not of "
+                   f"the snapshot's {recorded.name} ({recorded.id}); import that entry alone from its directory", pretty=pretty)
+        case Rootless(projects):
+            named = ", ".join(f"{project.name} ({project.root_path})" for project in projects)
+            refuse("ProjectRootNotFoundError", f"no directory at the recorded root of {named}; create those directories, or import each "
+                   "entry alone from its directory", pretty=pretty)
 
 
 def _stdin_is_tty() -> bool:

@@ -9,6 +9,7 @@ from tests.modules.board.builders import (
     AN_ID,
     AWAY,
     AWAY_RECORD,
+    AWAY_ROOT,
     C1_ID,
     C2_ID,
     C3_ID,
@@ -36,6 +37,7 @@ from unlit.modules.board.contract import (
     Card,
     Comment,
     Corrupt,
+    Held,
     ImportBoard,
     Imported,
     ImportedProject,
@@ -49,6 +51,7 @@ from unlit.modules.board.contract import (
     Removed,
     Repeated,
     Replacement,
+    Rootless,
     Unreadable,
 )
 
@@ -56,6 +59,11 @@ FILE = Path("s.json")
 FRESH = Path("/r/fresh")
 SOURCE_ID = "5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e"
 SOURCE = {"id": SOURCE_ID, "name": "source", "root_path": "/elsewhere/source", "created_at": LATER}
+OTHER_ID = "5f5f5f5f-5f5f-45f5-85f5-5f5f5f5f5f5f"
+OTHER = {"id": OTHER_ID, "name": "other", "root_path": "/elsewhere/other", "created_at": OLD}
+SOURCE_RECORD = ProjectRecord(SOURCE_ID, "source", "/elsewhere/source", LATER)
+OTHER_RECORD = ProjectRecord(OTHER_ID, "other", "/elsewhere/other", OLD)
+BOTH = ImportBoard(ROOT, FILE, (HOME.id, AWAY.id))
 ZERO = Removed(0, 0, 0, 0)
 UNKNOWN = "expected a `brd export` object or a `brd tree` snapshot list"
 
@@ -84,8 +92,8 @@ def _entry(project: dict = SOURCE, cards=(), issues=(), documents=(), comments=(
             "comments": list(comments), "tags": list(tags), "refs": list(refs)}
 
 
-def _v2(entry: dict) -> dict:
-    return {"brd_export": 2, "projects": [entry]}
+def _v2(*entries: dict) -> dict:
+    return {"brd_export": 2, "projects": list(entries)}
 
 
 def _given(entry: dict, **more) -> dict:
@@ -104,6 +112,17 @@ def _load(entry: dict, when: ImportBoard = ImportBoard(ROOT, FILE), **given):
     return board, board.board.load(when)
 
 
+def _load_all(entries, when: ImportBoard = ImportBoard(ROOT, FILE), **given):
+    board = wired(files={FILE: _v2(*entries)}, **given)
+    return board, board.board.load(when)
+
+
+def _line(project: ProjectRecord, registered: bool, cards: int = 0, removed: Removed = ZERO) -> ImportedProject:
+    return ImportedProject(project, registered, cards, cards, 0, 0, 0, removed)
+
+
+BLOCKED = _entry(cards=[_node(C1_ID, blocked_by=[C2_ID])], refs=[{"src_id": C1_ID, "dst_id": C2_ID}])
+BLOCKER = _entry(project=OTHER, cards=[_node(C2_ID)])
 FULL = _entry(cards=[_node(C1_ID, [_node(C2_ID)])], issues=[_issue()], documents=[_document()], comments=[_comment()])
 HELD = ((HOME.id, a_card(C3_ID)),)
 AGREED = ImportBoard(ROOT, FILE, (HOME.id,))
@@ -153,6 +172,11 @@ FULL_ADDED = Removed(2, 1, 1, 1)
                  Owned(C2_ID, AWAY), id="an id another project owns is answered before a non-empty target"),
     pytest.param(_given(_entry(cards=[{"id": C1_ID}]), cards=HELD), ImportBoard(ROOT, FILE),
                  Corrupt("malformed snapshot: KeyError: 'title'"), id="a malformed snapshot is answered before a non-empty target"),
+    pytest.param({"files": {FILE: _v2(_entry(project={**SOURCE, "root_path": str(AWAY_ROOT)}), _entry(project=OTHER))}},
+                 ImportBoard(ROOT, FILE), Held(ProjectRecord(SOURCE_ID, "source", "/r/away", LATER), AWAY_RECORD),
+                 id="a recorded root another project holds (brd test_snapshot.py:793)"),
+    pytest.param({"files": {FILE: _v2(_entry(), _entry(project=OTHER))}}, ImportBoard(ROOT, FILE), Rootless((SOURCE_RECORD, OTHER_RECORD)),
+                 id="recorded roots with no folder (brd test_snapshot.py:743)"),
 ])
 def test_import_board(given, when, then):
     assert controller(**given).load(when) == then
@@ -292,3 +316,43 @@ def test_another_projects_blocker_and_reference_into_a_replaced_project_survive_
                           refs=((C2_ID, C3_ID, "explicit"),))
     assert (result.report.not_found_edges, board.cards.get(C3_ID), board.cards.graph()[C2_ID].blocked_by,
             (C2_ID, C3_ID, "explicit") in board.refs.stored) == (0, None, (C3_ID,), True)
+
+
+def test_entries_are_placed_by_record_the_working_directory_ignored():
+    by_id = _entry(project={**SOURCE, "id": HOME.id, "name": "renamed", "root_path": "/x"})
+    board, result = _load_all([by_id, _entry(cards=[_node(C1_ID)])], current=AWAY, folders={"/elsewhere/source"})
+    assert (result, board.current.registered(), board.cards.owner(C1_ID)) == (
+        Imported(ImportReport(1, 1, 0, 0, 0, (_line(HOME_RECORD, False), _line(SOURCE_RECORD, True, 1)), 0)),
+        (HOME_RECORD, AWAY_RECORD, SOURCE_RECORD), Owner(SOURCE_ID, "source"))
+
+
+def test_ids_may_move_between_two_agreed_replacements():
+    entries = [_entry(project={**SOURCE, "id": HOME.id, "root_path": "/x/a"}, cards=[_node(C2_ID)]),
+               _entry(project={**SOURCE, "id": AWAY.id, "root_path": "/x/b"}, cards=[_node(C1_ID)])]
+    board, result = _load_all(entries, BOTH, cards=((HOME.id, a_card(C1_ID)), (AWAY.id, a_card(C2_ID))))
+    one = Removed(1, 0, 0, 0)
+    assert (result, board.cards.owner(C2_ID), board.cards.owner(C1_ID)) == (
+        Imported(ImportReport(2, 2, 0, 0, 0, (_line(HOME_RECORD, False, 1, one), _line(AWAY_RECORD, False, 1, one)), 0)), HOME, AWAY)
+
+
+def test_agreeing_to_one_of_two_non_empty_targets_replaces_neither():
+    entries = [_entry(project={**SOURCE, "id": HOME.id, "root_path": "/x/a"}),
+               _entry(project={**SOURCE, "id": AWAY.id, "root_path": "/x/b"})]
+    board, result = _load_all(entries, AGREED, cards=((HOME.id, a_card(C1_ID)), (AWAY.id, a_card(C2_ID))))
+    one = Removed(1, 0, 0, 0)
+    assert (result, board.cards.get(C1_ID), board.cards.get(C2_ID)) == (
+        Occupied((Replacement(HOME_RECORD, one, ZERO), Replacement(AWAY_RECORD, one, ZERO))), a_card(C1_ID), a_card(C2_ID))
+
+
+@pytest.mark.parametrize("entries", [pytest.param([BLOCKED, BLOCKER], id="the blocked entry first (brd test_snapshot.py:843)"),
+                                     pytest.param([BLOCKER, BLOCKED], id="the blocked entry last")])
+def test_edges_and_references_across_entries_connect_whatever_their_order(entries):
+    board, result = _load_all(entries, folders={"/elsewhere/source", "/elsewhere/other"})
+    assert (result.report.not_found_edges, board.cards.graph()[C1_ID].blocked_by, (C1_ID, C2_ID, "explicit") in board.refs.stored) == (
+        0, (C2_ID,), True)
+
+
+def test_links_are_rebuilt_across_entries():
+    entries = [_entry(cards=[_node(C1_ID, description=f"see [[{C2_ID}]]")]), _entry(project=OTHER, cards=[_node(C2_ID)])]
+    board, _ = _load_all(entries, folders={"/elsewhere/source", "/elsewhere/other"})
+    assert (C1_ID, C2_ID, "link") in board.refs.stored

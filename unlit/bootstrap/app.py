@@ -81,7 +81,7 @@ def build_app(settings: Settings) -> App:
     service = CardService(cards, current, SystemClock(), RandomIds(), issues, comments, documents, refs, links)
     snapshots = SnapshotService(current, cards, filed, comments, labels, refs, documents)
     imports = ImportService(LocalSnapshotFile(files), current, cards, filed, papers, comments, kept, DbBoardLoader(store), RandomIds(),
-                            SystemClock(), links)
+                            SystemClock(), LocalSourceFiles(files), links)
     board = BoardController(service, issues, notes, documents, TagService(labels, cards, current), RefService(refs, cards, current),
                             snapshots, imports)
     cli = Typer()
