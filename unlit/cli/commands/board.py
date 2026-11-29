@@ -106,13 +106,18 @@ def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
             refuse("CardNotFoundError", f"no card, issue, or document with id {card_id}", pretty=False)
 
 
-def list_cards(ctx: typer.Context, status: str | None = _StatusFilter, parent: str | None = _ParentFilter) -> None:
+def list_cards(
+    ctx: typer.Context,
+    status: str | None = _StatusFilter,
+    parent: str | None = _ParentFilter,
+    pretty: bool = _Pretty,
+) -> None:
     """List cards, optionally filtered."""
     match board_controller(ctx).list_cards(ListCards(Path.cwd().resolve(), status, parent)):
         case Listed(details):
-            render([_detail(detail) for detail in details], pretty=False)
+            render(_lines(details) if pretty else [_detail(detail) for detail in details], pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
 
 
 def update(
@@ -208,17 +213,22 @@ def tree(ctx: typer.Context, card_id: str | None = _TreeRoot, pretty: bool = _Pr
             _foreign(foreign_id, owner, pretty=pretty)
 
 
-def next_cards(ctx: typer.Context, limit: int | None = _Limit, parent: str | None = _ReadyParent) -> None:
+def next_cards(
+    ctx: typer.Context,
+    limit: int | None = _Limit,
+    parent: str | None = _ReadyParent,
+    pretty: bool = _Pretty,
+) -> None:
     """List unblocked todo cards, oldest first."""
     match board_controller(ctx).next_cards(NextCards(Path.cwd().resolve(), limit, parent)):
         case Ready(details):
-            render([_detail(detail) for detail in details], pretty=False)
+            render(_lines(details) if pretty else [_detail(detail) for detail in details], pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(missing_id):
-            _missing(missing_id)
+            _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
-            _foreign(foreign_id, owner)
+            _foreign(foreign_id, owner, pretty=pretty)
 
 
 def _outside(start: str, *, pretty: bool = False) -> NoReturn:
@@ -288,6 +298,10 @@ def _drawn(trees: Sequence[CardTree], prefix: str = "") -> str:
         if tree.children:
             lines.append(_drawn(tree.children, prefix + ("    " if last else "│   ")))
     return "\n".join(lines)
+
+
+def _lines(details: Sequence[CardDetail]) -> str:
+    return "\n".join(f"{detail.card.id}  [{detail.status}]  {detail.card.title}" for detail in details)
 
 
 def _blocker(blocker: Blocker) -> dict[str, object]:

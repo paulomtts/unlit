@@ -579,7 +579,6 @@ def test_next_sends_the_resolved_working_directory_the_limit_and_the_parent(clie
 @pytest.mark.parametrize("args, said", [
     pytest.param(["next", "--limit", "x"], "Invalid value for '--limit'", id="a limit that is no integer"),
     pytest.param(["next", "X"], "Got unexpected extra argument", id="a positional argument"),
-    pytest.param(["next", "--pretty"], "No such option: --pretty", id="no pretty flag until 02.3.7"),
 ])
 def test_next_with_a_usage_error_does_not_ask_the_controller(client, args, said):
     board = _board()
@@ -670,6 +669,14 @@ def test_a_pretty_blocker_entry_shows_its_project_or_none(client):
                  id="unblock of an unknown card"),
     pytest.param(["unblock", "X", "--by", "Y"], "unblock", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
                  id="unblock of a card of another project"),
+    pytest.param(["list"], "list_cards", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="list outside every project"),
+    pytest.param(["next"], "next_cards", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="next outside every project"),
+    pytest.param(["next", "--parent", "x"], "next_cards", Missing("x"), "Error (CardNotFoundError): no card with id x\n",
+                 id="next under an unknown parent"),
+    pytest.param(["next", "--parent", "f1"], "next_cards", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
+                 id="next under a parent of another project"),
 ])
 def test_a_pretty_refusal_is_one_error_line(client, flag, args, method, result, shown):
     assert client(board=_board(**{method: lambda cmd: result}))([*args, flag]).output == shown
@@ -688,6 +695,10 @@ def test_a_pretty_refusal_is_one_error_line(client, flag, args, method, result, 
                  lambda cwd: BlockCard(cwd, "X", "Y"), id="block"),
     pytest.param(["unblock", "X", "--by", "Y", "--pretty"], "unblock", Unblocked(_d(C)),
                  lambda cwd: UnblockCard(cwd, "X", "Y"), id="unblock, the flag last"),
+    pytest.param(["list", "--human", "--status", "todo"], "list_cards", Listed(()),
+                 lambda cwd: ListCards(cwd, "todo", None), id="list"),
+    pytest.param(["next", "--pretty", "--limit", "2", "--parent", "P"], "next_cards", Ready(()),
+                 lambda cwd: NextCards(cwd, 2, "P"), id="next"),
 ])
 def test_the_flag_sends_the_same_command(client, tmp_path: Path, monkeypatch, args, method, answer, sent):
     monkeypatch.chdir(tmp_path)
@@ -696,7 +707,27 @@ def test_the_flag_sends_the_same_command(client, tmp_path: Path, monkeypatch, ar
     assert getattr(board, method).call_args.args == (sent(tmp_path.resolve()),)
 
 
-@pytest.mark.parametrize("command", ["add", "update", "delete", "block", "unblock"])
+@pytest.mark.parametrize("command", ["add", "list", "update", "delete", "block", "unblock", "next"])
 def test_every_card_command_help_explains_its_flag(client, command):
     shown = _plain(client()([command, "--help"]).output)
     assert [text in shown for text in ("--pretty", "--human", "Human-readable output.")] == [True] * 3
+
+
+LINES = f"{C.id}  [todo]  My card\n{C.id}  [blocked]  My card\n"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("args, method, result, shown", [
+    pytest.param(["list"], "list_cards", Listed((_d(C), HELD)), LINES, id="list, one line per card (brd test_output.py:46)"),
+    pytest.param(["next"], "next_cards", Ready((_d(C), HELD)), LINES, id="next, one line per card (brd test_pretty.py:46)"),
+    pytest.param(["list"], "list_cards", Listed(()), "\n", id="no card listed is one empty line"),
+    pytest.param(["next"], "next_cards", Ready(()), "\n", id="no ready card is one empty line"),
+    pytest.param(["list"], "list_cards", Listed((_d(replace(C, title="café → ✓")),)), f"{C.id}  [todo]  café → ✓\n",
+                 id="a non-ascii title is printed as it is"),
+])
+def test_pretty_list_and_next_are_one_line_per_card(client, flag, args, method, result, shown):
+    assert client(board=_board(**{method: lambda cmd: result}))([*args, flag]).output == shown
+
+
+def test_pretty_list_never_shows_a_blocked_by_line(client):
+    assert "blocked by" not in client(board=_board(list_cards=lambda cmd: Listed((HELD,))))(["list", "--pretty"]).output

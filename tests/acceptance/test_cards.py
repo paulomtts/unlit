@@ -1070,3 +1070,64 @@ def test_pretty_add_outside_every_project_is_the_error_line(client, tmp_path: Pa
 def test_the_flag_changes_nothing_written(client, home):
     _python(client(["add", "--title", "T", "--pretty"]))
     assert [item["title"] for item in _data(client(["list"]))] == ["T"]
+
+
+def test_pretty_list_is_one_line_per_card_and_never_a_blocked_by_line(client, settings, home):
+    card = _data(client(["add", "--title", "C"]))["id"]
+    assert _shown(client(["list", "--pretty"])) == f"{card}  [todo]  C\n"
+    _block_by_sql(settings, card, NEVER)
+    assert _shown(client(["list", "--human"])) == f"{card}  [blocked]  C\n"
+
+
+def test_pretty_list_and_next_of_a_new_project_are_one_empty_line(client, home):
+    assert (_shown(client(["list", "--pretty"])), _shown(client(["next", "--human"]))) == ("\n", "\n")
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+def test_pretty_next_is_one_line_per_ready_card_and_not_json(client, home, flag):
+    first = _data(client(["add", "--title", "First"]))["id"]
+    stdout = _shown(client(["next", flag]))
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(stdout)
+    assert stdout == f"{first}  [todo]  First\n"
+
+
+def _two_projects(client, tmp_path: Path, monkeypatch) -> dict:
+    story = _data(client(["add", "--title", "Home story"]))["id"]
+    task = _data(client(["add", "--title", "Home task", "--parent", story]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    far_child = _data(client(["add", "--title", "AWAY-MARKER child", "--parent", far]))["id"]
+    return {"story": story, "task": task, "away": away["id"], "far": far, "far_child": far_child}
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:141)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:178)"),
+])
+def test_pretty_list_and_next_never_leak_another_projects_cards(client, tmp_path: Path, monkeypatch, home, where):
+    ids = _two_projects(client, tmp_path, monkeypatch)
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    runs = (["list"], ["list", "--status", "todo"], ["list", "--parent", ids["story"]], ["next"], ["next", "--parent", ids["story"]])
+    outputs = [_shown(client([*args, "--pretty"])) for args in runs]
+    assert [["Home task" in out, ids["far"] in out, ids["far_child"] in out, "AWAY-MARKER" in out] for out in outputs] == [
+        [True, False, False, False]] * 5
+
+
+def test_pretty_list_and_next_under_a_parent_of_another_project(client, tmp_path: Path, monkeypatch, home):
+    ids = _two_projects(client, tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path / "home")
+    message = f"no card with id {ids['far']} in this project; it belongs to project away ({ids['away']})"
+    listed = _shown(client(["list", "--parent", ids["far"], "--pretty"]))
+    refused = _refused(client(["next", "--parent", ids["far"], "--pretty"]))
+    assert (listed, refused) == ("\n", f"Error (CardNotFoundError): {message}\n")
+
+
+def test_pretty_list_outside_every_project_is_the_error_line(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _refused(client(["list", "--human"])) == f"Error (ProjectNotFoundError): {message}\n"
