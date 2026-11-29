@@ -3,7 +3,7 @@ from pathlib import Path
 
 import typer
 
-from unlit.cli.commands.board import comment_dict, comment_lines, outside
+from unlit.cli.commands.board import comment_dict, comment_lines, foreign_message, outside
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
@@ -19,7 +19,6 @@ from unlit.modules.board.contract import (
     Nowhere,
     Outside,
     Overseas,
-    Owner,
     Thread,
     Unheard,
 )
@@ -54,7 +53,7 @@ def add(
         case Nowhere(missing_id):
             refuse("EntityNotFoundError", f"no entity with id {missing_id}", pretty=pretty)
         case Alien(foreign_id, kind, owner):
-            refuse(_NOT_FOUND[kind], _elsewhere(kind, foreign_id, owner), pretty=pretty)
+            refuse(_NOT_FOUND[kind], foreign_message(kind, foreign_id, owner), pretty=pretty)
         case Mute(kind):
             refuse("NotCommentableError", f"{kind}s can't be commented on", pretty=pretty)
         case Blank():
@@ -72,7 +71,7 @@ def list_comments(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool =
         case Nowhere(missing_id):
             refuse("EntityNotFoundError", f"no entity with id {missing_id}", pretty=pretty)
         case Alien(foreign_id, kind, owner):
-            refuse(_NOT_FOUND[kind], _elsewhere(kind, foreign_id, owner), pretty=pretty)
+            refuse(_NOT_FOUND[kind], foreign_message(kind, foreign_id, owner), pretty=pretty)
 
 
 @app.command(name="delete")
@@ -86,8 +85,4 @@ def delete(ctx: typer.Context, comment_id: str = _CommentId, pretty: bool = _Pre
         case Unheard(missing_id):
             refuse("CommentNotFoundError", f"no comment with id {missing_id}", pretty=pretty)
         case Overseas(foreign_id, owner):
-            refuse("CommentNotFoundError", _elsewhere("comment", foreign_id, owner), pretty=pretty)
-
-
-def _elsewhere(what: str, item_id: str, owner: Owner) -> str:
-    return f"no {what} with id {item_id} in this project; it belongs to project {owner.name} ({owner.id})"
+            refuse("CommentNotFoundError", foreign_message("comment", foreign_id, owner), pretty=pretty)

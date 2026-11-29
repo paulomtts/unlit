@@ -249,19 +249,16 @@ def _missing(card_id: str, *, pretty: bool = False) -> NoReturn:
 
 
 def _foreign(card_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
-    refuse(
-        "CardNotFoundError",
-        f"no card with id {card_id} in this project; it belongs to project {owner.name} ({owner.id})",
-        pretty=pretty,
-    )
+    refuse("CardNotFoundError", foreign_message("card", card_id, owner), pretty=pretty)
 
 
 def elsewhere(issue_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
-    refuse(
-        "IssueNotFoundError",
-        f"no issue with id {issue_id} in this project; it belongs to project {owner.name} ({owner.id})",
-        pretty=pretty,
-    )
+    refuse("IssueNotFoundError", foreign_message("issue", issue_id, owner), pretty=pretty)
+
+
+def foreign_message(what: str, item_id: str, owner: Owner) -> str:
+    """`brd`'s refusal of an id another project owns: `what` names its kind."""
+    return f"no {what} with id {item_id} in this project; it belongs to project {owner.name} ({owner.id})"
 
 
 def _unknown(blocker_id: str, *, pretty: bool = False) -> NoReturn:
