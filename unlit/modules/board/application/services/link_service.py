@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from unlit.modules.board.application.logic.document_content import decoded
 from unlit.modules.board.application.logic.links import entity_target, parse_links, render_links, stem_of
@@ -28,7 +28,17 @@ class LinkService:
         distinct entity they link to, an id naming an entity of any project and a stem a document of the project owning
         the entity, the entity itself and every link resolving to nothing left out; its `explicit` references are
         untouched."""
-        owner, graph = self._cards.owner(entity_id), self._cards.graph()
+        self._relink(entity_id, self._cards.graph())
+
+    def reindex_all(self, entity_ids: Iterable[str]) -> None:
+        """Reindex, in the order given, each entity whose id is in `entity_ids` exactly as `reindex` does, against one
+        load of the store's graph taken when the call starts."""
+        graph = self._cards.graph()
+        for entity_id in entity_ids:
+            self._relink(entity_id, graph)
+
+    def _relink(self, entity_id: str, graph: Mapping[str, Node]) -> None:
+        owner = self._cards.owner(entity_id)
         texts = (self._own_text(entity_id), *(comment.body for comment in self._comments.on(entity_id)))
         targets = {self._resolved(token.target, owner, graph) for text in texts for token in parse_links(text)}
         self._refs.relink(entity_id, tuple(sorted(target for target in targets if target is not None and target != entity_id)))

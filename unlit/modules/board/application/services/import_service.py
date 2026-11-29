@@ -59,9 +59,7 @@ class ImportService:
         for document_id in old:
             if document_id not in written:
                 self._backups.discard(document_id)
-        for entry in entries:
-            for entity_id in entry.entity_ids():
-                self._links.reindex(entity_id)
+        self._links.reindex_all(entity_id for entry in entries for entity_id in entry.entity_ids())
         return import_report(placed, found, self._current.registered(), self._cards.graph().keys())
 
     def _placed(self, cwd: Path, entries: Sequence[IncomingEntry]) -> tuple[PlacedEntry, ...]:
