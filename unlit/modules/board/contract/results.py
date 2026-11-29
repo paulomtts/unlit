@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner
+from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner, TagCount
 
 
 @dataclass(frozen=True)
@@ -274,6 +274,39 @@ class Diverged:
     source_path: str
 
 
+@dataclass(frozen=True)
+class Tagged:
+    entity_id: str
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Untagged:
+    entity_id: str
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Labels:
+    entity_id: str
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Tally:
+    counts: tuple[TagCount, ...]
+
+
+@dataclass(frozen=True)
+class Untaggable:
+    kind: str
+
+
+@dataclass(frozen=True)
+class Malformed:
+    tag: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -295,3 +328,6 @@ AddDocumentResult = Tracked | Outside | Escaped | Plain | Sourceless | Taken | A
 ListDocumentsResult = Catalogued | Outside | Escaped
 UpdateDocumentResult = Amended | Outside | Untracked | Abroad | Escaped | Plain | Sourceless | Taken | Ambiguous
 RestoreDocumentResult = Restored | Outside | Untracked | Abroad | Unbacked | Escaped | Diverged
+AddTagsResult = Tagged | Outside | Nowhere | Alien | Untaggable | Malformed
+RemoveTagsResult = Untagged | Outside | Nowhere | Alien | Untaggable | Malformed
+ListTagsResult = Labels | Tally | Outside | Nowhere | Alien

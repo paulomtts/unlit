@@ -150,3 +150,23 @@ class RestoreDocument:
     cwd: Path
     document_id: str
     force: bool
+
+
+@dataclass(frozen=True)
+class AddTags:
+    cwd: Path
+    entity_id: str
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RemoveTags:
+    cwd: Path
+    entity_id: str
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ListTags:
+    cwd: Path
+    entity_id: str | None

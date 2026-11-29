@@ -2,6 +2,7 @@ from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
+from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.board.contract import (
     Abroad,
     Absent,
@@ -12,6 +13,8 @@ from unlit.modules.board.contract import (
     AddDocument,
     AddDocumentResult,
     Added,
+    AddTags,
+    AddTagsResult,
     Alien,
     Ambiguous,
     Amended,
@@ -43,6 +46,7 @@ from unlit.modules.board.contract import (
     Grown,
     Invalid,
     IssueDetail,
+    Labels,
     ListCards,
     ListCardsResult,
     ListComments,
@@ -52,7 +56,10 @@ from unlit.modules.board.contract import (
     Listed,
     ListIssues,
     ListIssuesResult,
+    ListTags,
+    ListTagsResult,
     Looped,
+    Malformed,
     Missing,
     Mute,
     NextCards,
@@ -66,6 +73,8 @@ from unlit.modules.board.contract import (
     Parental,
     Plain,
     Ready,
+    RemoveTags,
+    RemoveTagsResult,
     Reopened,
     ReopenIssue,
     ReopenIssueResult,
@@ -79,7 +88,9 @@ from unlit.modules.board.contract import (
     ShowTree,
     ShowTreeResult,
     Sourceless,
+    Tagged,
     Taken,
+    Tally,
     Thread,
     Tracked,
     Unbacked,
@@ -90,6 +101,8 @@ from unlit.modules.board.contract import (
     Unheard,
     Unknown,
     Unreasoned,
+    Untaggable,
+    Untagged,
     Untracked,
     UpdateCard,
     UpdateCardResult,
@@ -115,12 +128,14 @@ from unlit.modules.board.domain.errors import (
     EmptyComment,
     EntityInOtherProject,
     EntityNotFound,
+    InvalidTag,
     IssueInOtherProject,
     IssueNotFound,
     NoAuthor,
     NoCurrentProject,
     NotCommentable,
     NotMarkdown,
+    NotTaggable,
     ParentCycle,
     PathOutsideProject,
     RestoreConflict,
@@ -135,11 +150,13 @@ from unlit.modules.board.domain.errors import (
 
 
 class BoardController:
-    def __init__(self, service: CardService, issues: IssueService, comments: CommentService, documents: DocumentService) -> None:
+    def __init__(self, service: CardService, issues: IssueService, comments: CommentService, documents: DocumentService,
+                 tags: TagService) -> None:
         self._service = service
         self._issues = issues
         self._comments = comments
         self._documents = documents
+        self._tags = tags
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -418,3 +435,45 @@ class BoardController:
         except RestoreConflict as error:
             return Diverged(error.source_path)
         return Restored(detail)
+
+    def add_tags(self, cmd: AddTags) -> AddTagsResult:
+        try:
+            tags = self._tags.add(cmd.cwd, cmd.entity_id, cmd.tags)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)
+        except NotTaggable as error:
+            return Untaggable(error.kind)
+        except InvalidTag as error:
+            return Malformed(error.tag)
+        return Tagged(cmd.entity_id, tags)
+
+    def remove_tags(self, cmd: RemoveTags) -> RemoveTagsResult:
+        try:
+            tags = self._tags.remove(cmd.cwd, cmd.entity_id, cmd.tags)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)
+        except NotTaggable as error:
+            return Untaggable(error.kind)
+        except InvalidTag as error:
+            return Malformed(error.tag)
+        return Untagged(cmd.entity_id, tags)
+
+    def list_tags(self, cmd: ListTags) -> ListTagsResult:
+        try:
+            if cmd.entity_id is None:
+                return Tally(self._tags.counts(cmd.cwd))
+            return Labels(cmd.entity_id, self._tags.on(cmd.cwd, cmd.entity_id))
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)

@@ -188,3 +188,15 @@ class RestoreConflict(Exception):
     def __init__(self, source_path: str) -> None:
         super().__init__(source_path)
         self.source_path = source_path
+
+
+class NotTaggable(Exception):
+    def __init__(self, kind: str) -> None:
+        super().__init__(kind)
+        self.kind = kind
+
+
+class InvalidTag(Exception):
+    def __init__(self, tag: str) -> None:
+        super().__init__(tag)
+        self.tag = tag

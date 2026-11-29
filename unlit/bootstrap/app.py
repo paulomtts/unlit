@@ -16,6 +16,7 @@ from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
 from unlit.modules.board.adapters.db_document_repo import DbDocumentRepo
 from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
+from unlit.modules.board.adapters.db_tag_repo import DbTagRepo
 from unlit.modules.board.adapters.local_document_backups import LocalDocumentBackups as BoardDocumentBackups
 from unlit.modules.board.adapters.local_source_files import LocalSourceFiles
 from unlit.modules.board.adapters.projects_current_project import ProjectsCurrentProject
@@ -24,6 +25,7 @@ from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
+from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -62,8 +64,9 @@ def build_app(settings: Settings) -> App:
     notes = CommentService(comments, cards, current, SystemClock(), RandomIds(), settings.author)
     documents = DocumentService(DbDocumentRepo(store), LocalSourceFiles(files), BoardDocumentBackups(files, settings.data_dir / "docs"),
                                 current, SystemClock(), RandomIds(), cards)
+    labels = DbTagRepo(store)
     board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments, documents), issues, notes,
-                            documents)
+                            documents, TagService(labels, cards, current))
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")

@@ -134,3 +134,11 @@ class DocumentDetail:
     state: str
     content: str | None
     owner: Owner
+
+
+@dataclass(frozen=True)
+class TagCount:
+    """One entry of the project's tag list: a tag, and how many entities of the project hold it."""
+
+    tag: str
+    count: int
