@@ -68,7 +68,7 @@ def wired(
     linker = LinkService(repo, filed, notes, papers, kept, references)
     issue_service = IssueService(filed, repo, project, clock, source, notes, references, linker)
     comment_service = CommentService(notes, repo, project, clock, source, author, linker)
-    document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels, references)
+    document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels, references, linker)
     card_service = CardService(repo, project, clock, source, issue_service, notes, document_service, references, linker)
     tag_service = TagService(labels, repo, project)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,

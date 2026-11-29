@@ -5,7 +5,26 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller, wired
-from tests.modules.board.builders import AN_ID, AWAY, D1_ID, DA_ID, HOME, NOTES, NOTES_HASH, NOW, ROOT, a_doc, a_doc_detail
+from tests.modules.board.builders import (
+    AN_ID,
+    AWAY,
+    C1_ID,
+    D1_ID,
+    DA_ID,
+    F1_ID,
+    GHOST,
+    HOME,
+    I1_ID,
+    NOTES,
+    NOTES_HASH,
+    NOW,
+    ROOT,
+    a_card,
+    a_comment,
+    a_doc,
+    a_doc_detail,
+    an_issue_value,
+)
 from unlit.modules.board.contract import (
     AddDocument,
     Ambiguous,
@@ -131,3 +150,32 @@ def test_an_added_documents_tags_are_stored_for_it():
     wiring = wired(sources=A_AT)
     wiring.board.add_document(AddDocument(ROOT, Path("docs/a.md"), None, ("design", "#WIP")))
     assert wiring.tags.stored == {(NEW, "design"), (NEW, "wip")}
+
+
+LATER_AT = {ROOT / "docs" / "later.md": NOTES}
+DESIGN_NOTES = {"cards": ((HOME.id, a_card(C1_ID, description="see [[Design Notes]]")),),
+                "sources": {ROOT / "docs" / "design notes.md": NOTES}}
+NAMED_ELSEWHERE = {"cards": ((HOME.id, a_card(C1_ID)),), "issues": ((HOME.id, an_issue_value(I1_ID, body="read [[later]]")),),
+                   "comments": (a_comment(entity_id=C1_ID, body="and [[LATER.md]]"),), "sources": LATER_AT}
+
+
+@pytest.mark.parametrize("given, path, rows", [
+    pytest.param(DESIGN_NOTES, "docs/design notes.md", {(C1_ID, NEW, "link")},
+                 id="a link written before the document resolves once it is added (brd test_documents.py:127)"),
+    pytest.param({"documents": D1_HOME, "backups": {D1_ID: b"see [[Later]]"}, "sources": LATER_AT}, "docs/later.md",
+                 {(D1_ID, NEW, "link")}, id="a document whose backup names the stem is rescanned (brd test_refs.py:131)"),
+    pytest.param(NAMED_ELSEWHERE, "docs/later.md", {(I1_ID, NEW, "link"), (C1_ID, NEW, "link")},
+                 id="an issue body and a comment naming the stem are rescanned"),
+    pytest.param({"cards": ((AWAY.id, a_card(F1_ID, description="[[later]]")),), "sources": LATER_AT}, "docs/later.md", set(),
+                 id="another project's text naming the stem is not rescanned (brd test_project_scope.py:820)"),
+    pytest.param({"cards": ((HOME.id, a_card(C1_ID, description="nothing")),), "refs": ((C1_ID, GHOST, "link"),), "sources": LATER_AT},
+                 "docs/later.md", {(C1_ID, GHOST, "link")}, id="a text not naming the stem is not rescanned, its stale row kept"),
+    pytest.param({"cards": ((HOME.id, a_card(C1_ID)),), "sources": {ROOT / "docs" / "later.md": f"see [[{C1_ID}]]".encode()}},
+                 "docs/later.md", {(NEW, C1_ID, "link")}, id="the added document's own links are its references"),
+    pytest.param({"sources": {ROOT / "docs" / "later.md": b"see [[later]]"}}, "docs/later.md", set(),
+                 id="a link to its own stem is not stored"),
+])
+def test_adding_a_document_reindexes_it_and_the_texts_mentioning_its_stem(given, path, rows):
+    wiring = wired(**given)
+    wiring.board.add_document(AddDocument(ROOT, Path(path), None))
+    assert wiring.refs.stored == rows

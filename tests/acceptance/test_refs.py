@@ -58,6 +58,12 @@ def _entry(entity_id: str, kind: str | None, title: str | None, origin: str = "e
     return {"id": entity_id, "kind": kind, "title": title, "origin": origin}
 
 
+def _doc(client, folder: Path, name: str, text: str, title: str) -> str:
+    (folder / "docs").mkdir(exist_ok=True)
+    (folder / "docs" / name).write_text(text, encoding="utf-8")
+    return _data(client(["doc", "add", f"docs/{name}", "--title", title]))["id"]
+
+
 @pytest.fixture
 def home(client, tmp_path: Path, monkeypatch) -> dict:
     return _project(client, tmp_path / "home", monkeypatch)
@@ -208,3 +214,27 @@ def test_an_issue_body_and_a_comment_link_their_targets(client, home):
     _data(client(["comment", "add", a, f"see [[{b}]]", "--author", "me"]))
     assert (_data(client(["show", issue]))["refs"], _data(client(["show", b]))["referenced_by"]) == (
         [_entry(a, "card", "A", "link")], [_entry(a, "card", "A", "link")])
+
+
+def test_a_document_edited_on_disk_links_without_doc_update_brd_test_cli_docs_py_72(client, tmp_path: Path, home):
+    root = tmp_path / "home"
+    a = _card(client, "A")
+    first = _doc(client, root, "first.md", "# First\n", "First")
+    second = _doc(client, root, "second.md", "# Second\n", "Second")
+    (root / "docs" / "first.md").write_text(f"see [[{a}]]\n", encoding="utf-8")
+    (root / "docs" / "second.md").write_text("after [[first]]\n", encoding="utf-8")
+    incoming = _data(client(["show", first]))["referenced_by"]
+    linking = [entry["id"] for entry in _data(client(["show", a]))["referenced_by"]]
+    assert (incoming, linking) == ([_entry(second, "document", "Second", "link")], [first])
+
+
+def test_a_stem_resolves_in_the_project_owning_the_text_brd_test_project_scope_py_808(client, tmp_path: Path, monkeypatch, home):
+    mine = _doc(client, tmp_path / "home", "notes.md", "# Home\n", "Home notes")
+    _project(client, tmp_path / "away", monkeypatch)
+    theirs = _doc(client, tmp_path / "away", "notes.md", "# Away\n", "Away notes")
+    far = _data(client(["add", "--title", "Far", "--description", "see [[notes]] and [[later]]"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _doc(client, tmp_path / "home", "later.md", "# Later\n", "Later")
+    task = _data(client(["add", "--title", "Task", "--description", "read [[notes]]"]))["id"]
+    assert (_data(client(["show", far]))["refs"], _data(client(["show", task]))["refs"]) == (
+        [_entry(theirs, "document", "Away notes", "link")], [_entry(mine, "document", "Home notes", "link")])

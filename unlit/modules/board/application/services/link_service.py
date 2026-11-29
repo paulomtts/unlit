@@ -33,6 +33,17 @@ class LinkService:
         targets = {self._resolved(token.target, owner, graph) for text in texts for token in parse_links(text)}
         self._refs.relink(entity_id, tuple(sorted(target for target in targets if target is not None and target != entity_id)))
 
+    def reindex_mentions(self, project_id: str, stem: str) -> None:
+        """Reindex, each once and in ascending id order, the entities of the project whose id is `project_id` whose text
+        mentions `stem`: a card's description, an issue's body or a comment's body holding it without regard to ASCII
+        case, or a document's backup holding it once both are lower-cased; any other entity, of that project or another,
+        keeps its references as they are."""
+        needle = stem.lower()
+        documents = (document.id for document in self._documents.in_project(project_id)
+                     if needle in self._document_text(document.id).lower())
+        for entity_id in sorted({*self._refs.mentioning(project_id, stem), *documents}):
+            self.reindex(entity_id)
+
     def _own_text(self, entity_id: str) -> str | None:
         card = self._cards.get(entity_id)
         if card is not None:

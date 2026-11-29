@@ -9,9 +9,11 @@ from tests.modules.board.builders import (
     AWAY,
     AWAY_ROOT,
     C1_ID,
+    C2_ID,
     D1_ID,
     D2_ID,
     DA_ID,
+    GHOST,
     HOME,
     NOW,
     ROOT,
@@ -177,3 +179,26 @@ def test_a_title_is_stored_before_an_escaping_stored_path_fails_the_sync():
     wiring = wired(**ESCAPING_GIVEN)
     assert (wiring.board.update_document(UpdateDocument(ROOT, D1_ID, None, "Better")), wiring.documents.get(D1_ID)) == (
         Escaped("../outside.md", "/r/home"), _d1("../outside.md", "Better", updated_at=STAMP))
+
+
+OLD_AND_NEW = ((HOME.id, a_card(C1_ID, description="[[old]]")), (HOME.id, a_card(C2_ID, description="[[new]]")))
+STALE = ((C1_ID, GHOST, "link"),)
+
+
+@pytest.mark.parametrize("given, when, rows", [
+    pytest.param(_given("docs/new.md", cards=OLD_AND_NEW, refs=((C1_ID, D1_ID, "link"),)),
+                 UpdateDocument(ROOT, D1_ID, Path("docs/new.md"), None), {(C2_ID, D1_ID, "link")},
+                 id="a rename moves which links resolve (brd test_documents.py:153)"),
+    pytest.param(_given("docs/notes.md", documents=((HOME.id, _d1("docs/Notes.md")),),
+                        cards=((HOME.id, a_card(C1_ID, description="notes")),), refs=STALE),
+                 UpdateDocument(ROOT, D1_ID, Path("docs/notes.md"), None), set(STALE),
+                 id="a rename in ascii case only rescans nothing, a stale row kept"),
+    pytest.param(_given("docs/moved/old.md", cards=((HOME.id, a_card(C1_ID, description="old")),), refs=STALE),
+                 UpdateDocument(ROOT, D1_ID, Path("docs/moved/old.md"), None), set(STALE), id="a move keeping the stem rescans nothing"),
+    pytest.param({**_given(), "sources": {OLD_AT: f"see [[{C1_ID}]]".encode()}, "cards": ((HOME.id, a_card(C1_ID)),)},
+                 UpdateDocument(ROOT, D1_ID, None, "T"), {(D1_ID, C1_ID, "link")}, id="a changed source reindexes the document"),
+])
+def test_updating_a_document_reindexes_what_its_change_names(given, when, rows):
+    wiring = wired(**given)
+    wiring.board.update_document(when)
+    assert wiring.refs.stored == rows

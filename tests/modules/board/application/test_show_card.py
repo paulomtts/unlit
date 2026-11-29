@@ -12,6 +12,7 @@ from tests.modules.board.builders import (
     C1_ID,
     C2_ID,
     D1_ID,
+    D2_ID,
     DA_ID,
     F1_ID,
     GHOST,
@@ -178,3 +179,16 @@ def test_showing_a_card_syncs_its_projects_documents_and_no_others():
     shown = wiring.board.show(ShowCard(HERE, C1_ID))
     assert (shown, wiring.backups.stored, wiring.documents.in_project(HOME.id), wiring.documents.in_project(AWAY.id)) == (
         Shown(a_detail(C1)), {D1_ID: CHANGED, DA_ID: NOTES}, (REVISED,), (a_doc(DA_ID),))
+
+
+def test_showing_a_card_sees_a_link_from_a_document_edited_on_disk_brd_test_cli_docs_py_72():
+    board = controller(cards=((HOME.id, C1),), documents=D1_HOME, sources={NOTES_PATH: f"see [[{C1_ID}]]".encode()},
+                       backups={D1_ID: NOTES})
+    assert board.show(ShowCard(HERE, C1_ID)).detail.referenced_by == (Reference(D1_ID, "document", "notes", "link"),)
+
+
+def test_showing_a_document_sees_a_link_from_one_synced_after_it():
+    board = controller(documents=((HOME.id, a_doc(D1_ID, "docs/a.md")), (HOME.id, a_doc(D2_ID, "docs/b.md"))),
+                       sources={ROOT / "docs" / "a.md": NOTES, ROOT / "docs" / "b.md": b"see [[a]]"},
+                       backups={D1_ID: NOTES, D2_ID: NOTES})
+    assert board.show(ShowCard(HERE, D1_ID)).detail.referenced_by == (Reference(D2_ID, "document", "b", "link"),)

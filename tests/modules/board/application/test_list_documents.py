@@ -7,15 +7,18 @@ import pytest
 from tests.modules.board.application.helpers import controller, wired
 from tests.modules.board.builders import (
     AWAY,
+    C1_ID,
     D1_ID,
     D2_ID,
     D3_ID,
     DA_ID,
+    GHOST,
     HOME,
     LATER,
     NOTES,
     NOW,
     ROOT,
+    a_card,
     a_doc,
     a_doc_detail,
 )
@@ -137,3 +140,23 @@ def test_an_invalid_tag_filter_syncs_nothing():
     wiring = wired(documents=D1_HOME, sources={NOTES_PATH: CHANGED}, backups=KEPT)
     wiring.board.list_documents(ListDocuments(ROOT, False, ("bad tag",)))
     assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == ((a_doc(),), KEPT)
+
+
+LINKING = f"see [[{C1_ID}]]".encode()
+STALE = ((D1_ID, GHOST, "link"),)
+
+
+@pytest.mark.parametrize("given, rows", [
+    pytest.param({"sources": {NOTES_PATH: LINKING}, "backups": KEPT}, {(D1_ID, C1_ID, "link")},
+                 id="a source edited to link a card is reindexed (brd test_documents.py:111)"),
+    pytest.param({"sources": {NOTES_PATH: b"ok \xff\xfe " + LINKING}, "backups": KEPT}, {(D1_ID, C1_ID, "link")},
+                 id="a source not in utf-8 is reindexed, read with replacement (brd test_documents.py:119)"),
+    pytest.param({"sources": NOTES_AT, "refs": STALE}, set(STALE),
+                 id="a missing backup rewritten with an unchanged hash reindexes nothing"),
+    pytest.param({"sources": NOTES_AT, "backups": KEPT, "refs": STALE}, set(STALE), id="an unchanged source reindexes nothing"),
+    pytest.param({"backups": KEPT, "refs": STALE}, set(STALE), id="a missing source reindexes nothing"),
+])
+def test_listing_documents_reindexes_each_whose_source_changed(given, rows):
+    wiring = wired(cards=((HOME.id, a_card(C1_ID)),), documents=D1_HOME, **given)
+    wiring.board.list_documents(ListDocuments(ROOT, False))
+    assert wiring.refs.stored == rows

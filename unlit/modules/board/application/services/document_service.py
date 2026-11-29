@@ -17,6 +17,7 @@ from unlit.modules.board.application.ports.document_repo import DocumentRepo
 from unlit.modules.board.application.ports.ref_repo import RefRepo
 from unlit.modules.board.application.ports.source_files import SourceFiles
 from unlit.modules.board.application.ports.tag_repo import TagRepo
+from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.domain.errors import (
     CardNotFound,
     ContentLost,
@@ -34,7 +35,7 @@ _GONE = ("missing", "lost")
 
 class DocumentService:
     def __init__(self, documents: DocumentRepo, sources: SourceFiles, backups: DocumentBackups, current: CurrentProject,
-                 clock: Clock, ids: IdSource, cards: CardRepo, tags: TagRepo, refs: RefRepo) -> None:
+                 clock: Clock, ids: IdSource, cards: CardRepo, tags: TagRepo, refs: RefRepo, links: LinkService) -> None:
         self._documents = documents
         self._sources = sources
         self._backups = backups
@@ -44,6 +45,7 @@ class DocumentService:
         self._cards = cards
         self._tags = tags
         self._refs = refs
+        self._links = links
 
     def add(self, cwd: Path, path: Path, title: str | None, tags: Sequence[str] = ()) -> DocumentDetail:
         project = self._project(cwd)
@@ -56,6 +58,8 @@ class DocumentService:
         self._documents.add(project.id, document)
         if wanted:
             self._tags.add(document.id, wanted)
+        self._links.reindex(document.id)
+        self._links.reindex_mentions(project.id, stem)
         return self._detail(document, "ok", decoded(data), project)
 
     def list_documents(self, cwd: Path, missing: bool, tags: Sequence[str] = ()) -> tuple[DocumentDetail, ...]:
@@ -67,11 +71,13 @@ class DocumentService:
 
     def sync_all(self, owner: Owner) -> tuple[DocumentDetail, ...]:
         root = self._root(owner)
-        return tuple(self._sync(document, owner, root) for document in self._documents.in_project(owner.id))
+        synced = [self._synced(document, root) for document in self._documents.in_project(owner.id)]
+        return tuple(self._detail(document, state, content, owner) for document, state, content in synced)
 
     def update(self, cwd: Path, document_id: str, path: Path | None, title: str | None) -> DocumentDetail:
         project = self._project(cwd)
         document = self._require(project, document_id)
+        old_stem = document.stem
         root = self._root(project)
         if path is not None:
             source_path, stem, _ = self._placed(project, root, cwd, path, document.id)
@@ -81,7 +87,11 @@ class DocumentService:
         if path is not None or title is not None:
             document = replace(document, updated_at=self._clock.now().isoformat())
             self._documents.amend(document)
-        return self._sync(document, project, root)
+        synced, state, content = self._synced(document, root)
+        if synced.stem.lower() != old_stem.lower():
+            self._links.reindex_mentions(project.id, old_stem)
+            self._links.reindex_mentions(project.id, synced.stem)
+        return self._detail(synced, state, content, project)
 
     def restore(self, cwd: Path, document_id: str, force: bool) -> DocumentDetail:
         project = self._project(cwd)
@@ -136,7 +146,7 @@ class DocumentService:
             raise DuplicateStem(stem, namesake.source_path)
         return source_path, stem, data
 
-    def _sync(self, document: Document, owner: Owner, root: Path) -> DocumentDetail:
+    def _synced(self, document: Document, root: Path) -> tuple[Document, str, str | None]:
         source = Path(document.source_path)
         require_inside(document.source_path, self._sources.real(root, source), root)
         data = self._sources.read(root, source)
@@ -148,9 +158,9 @@ class DocumentService:
         if store:
             document = replace(document, content_hash=new_hash, updated_at=self._clock.now().isoformat())
             self._documents.revise(document.id, document.content_hash, document.updated_at)
+            self._links.reindex(document.id)
         text = backup if data is None else data
-        content = None if text is None else decoded(text)
-        return self._detail(document, state, content, owner)
+        return document, state, None if text is None else decoded(text)
 
     def _detail(self, document: Document, state: str, content: str | None, owner: Owner) -> DocumentDetail:
         return DocumentDetail(document=document, state=state, content=content, owner=owner, tags=self._tags.on(document.id),
