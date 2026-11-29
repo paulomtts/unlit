@@ -47,6 +47,17 @@ class DbDocumentRepo:
                 connection.rollback()
                 raise
 
+    def amend(self, document: Document) -> None:
+        with self._client.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute("UPDATE documents SET title = ?, source_path = ?, stem = ?, updated_at = ? WHERE id = ?",
+                                   (document.title, document.source_path, document.stem, document.updated_at, document.id))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
     def get(self, document_id: str) -> Document | None:
         return next(iter(self._documents("id = ?", document_id)), None)
 

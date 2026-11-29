@@ -135,3 +135,11 @@ class AddDocument:
 class ListDocuments:
     cwd: Path
     missing: bool
+
+
+@dataclass(frozen=True)
+class UpdateDocument:
+    cwd: Path
+    document_id: str
+    path: Path | None
+    title: str | None

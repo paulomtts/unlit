@@ -193,3 +193,37 @@ def test_delete_of_what_is_no_document_changes_nothing(repo: DbDocumentRepo, cli
     before = _left(path)
     repo.delete(target)
     assert _left(path) == before
+
+
+def test_amend_stores_title_path_stem_and_updated_at_and_keeps_hash_and_created_at(repo: DbDocumentRepo, client: SqliteClient):
+    repo.add(HOME.id, NOTES)
+    repo.add(HOME.id, A)
+    repo.amend(replace(NOTES, title="Moved", source_path="other/moved.md", stem="moved", content_hash="ignored", created_at=EARLY,
+                       updated_at=LATER))
+    kept = replace(NOTES, title="Moved", source_path="other/moved.md", stem="moved", updated_at=LATER)
+    cards = DbCardRepo(client)
+    assert (repo.get(NOTES.id), repo.in_project(HOME.id), cards.graph()[NOTES.id], cards.owner(NOTES.id)) == (
+        kept, (A, kept), Node(kind="document", title="Moved", owner=HOME, status=None), HOME)
+
+
+@pytest.mark.parametrize("amended", [
+    pytest.param(replace(NOTES, source_path="docs/a.md", stem="other"), id="another document's path"),
+    pytest.param(replace(NOTES, source_path="other/A.md", stem="A"), id="another document's stem under NOCASE"),
+])
+def test_amend_onto_another_documents_path_or_stem_raises_and_keeps_the_row(repo: DbDocumentRepo, amended):
+    repo.add(HOME.id, NOTES)
+    repo.add(HOME.id, A)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.amend(amended)
+    assert repo.get(NOTES.id) == NOTES
+
+
+@pytest.mark.parametrize("amended", [
+    pytest.param(replace(A, source_path="docs/notes.md", stem="notes"), id="another project's path and stem"),
+    pytest.param(replace(A, source_path="docs/A.md", stem="A"), id="its own stem in another case"),
+])
+def test_amend_to_a_path_or_stem_no_other_document_of_its_project_holds_is_stored(repo: DbDocumentRepo, amended):
+    repo.add(AWAY.id, FAR)
+    repo.add(HOME.id, A)
+    repo.amend(amended)
+    assert (repo.get(A.id), repo.get(FAR.id)) == (amended, FAR)

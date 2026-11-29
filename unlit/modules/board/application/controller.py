@@ -14,6 +14,7 @@ from unlit.modules.board.contract import (
     Added,
     Alien,
     Ambiguous,
+    Amended,
     Anonymous,
     Blank,
     BlockCard,
@@ -84,9 +85,12 @@ from unlit.modules.board.contract import (
     Unheard,
     Unknown,
     Unreasoned,
+    Untracked,
     UpdateCard,
     UpdateCardResult,
     Updated,
+    UpdateDocument,
+    UpdateDocumentResult,
     UpdateIssue,
     UpdateIssueResult,
     Viewed,
@@ -99,6 +103,7 @@ from unlit.modules.board.domain.errors import (
     CommentInOtherProject,
     CommentNotFound,
     DocumentInOtherProject,
+    DocumentNotFound,
     DuplicatePath,
     DuplicateStem,
     EmptyComment,
@@ -368,3 +373,24 @@ class BoardController:
         except PathOutsideProject as error:
             return Escaped(error.path, error.root)
         return Catalogued(details)
+
+    def update_document(self, cmd: UpdateDocument) -> UpdateDocumentResult:
+        try:
+            detail = self._documents.update(cmd.cwd, cmd.document_id, cmd.path, cmd.title)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except DocumentNotFound as error:
+            return Untracked(error.document_id)
+        except DocumentInOtherProject as error:
+            return Abroad(error.document_id, error.owner)
+        except PathOutsideProject as error:
+            return Escaped(error.path, error.root)
+        except NotMarkdown as error:
+            return Plain(error.path)
+        except SourceNotFound as error:
+            return Sourceless(error.path)
+        except DuplicatePath as error:
+            return Taken(error.source_path, error.document_id)
+        except DuplicateStem as error:
+            return Ambiguous(error.stem, error.source_path)
+        return Amended(detail)

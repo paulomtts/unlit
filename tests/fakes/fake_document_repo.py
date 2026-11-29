@@ -32,6 +32,14 @@ class FakeDocumentRepo:
         project_id, document = self._documents[document_id]
         self._documents[document_id] = (project_id, replace(document, content_hash=content_hash, updated_at=updated_at))
 
+    def amend(self, document: Document) -> None:
+        project_id, _ = self._documents[document.id]
+        others = [kept for kept in self.in_project(project_id) if kept.id != document.id]
+        if any(kept.source_path == document.source_path or _folded(kept.stem) == _folded(document.stem) for kept in others):
+            raise ValueError(f"document {document.id} repeats a path or a stem of project {project_id}")
+        self._documents[document.id] = (project_id, document)
+        self._cards.hold(project_id, document.id, "document", document.title, None)
+
     def get(self, document_id: str) -> Document | None:
         stored = self._documents.get(document_id)
         return None if stored is None else stored[1]

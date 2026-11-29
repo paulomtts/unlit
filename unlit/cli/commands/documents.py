@@ -1,14 +1,17 @@
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
-from unlit.cli.commands.board import document_summary, escaped, outside
+from unlit.cli.commands.board import abroad, document_summary, escaped, outside
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
+    Abroad,
     AddDocument,
     Ambiguous,
+    Amended,
     Catalogued,
     DocumentDetail,
     Escaped,
@@ -18,6 +21,8 @@ from unlit.modules.board.contract import (
     Sourceless,
     Taken,
     Tracked,
+    Untracked,
+    UpdateDocument,
 )
 
 app = typer.Typer(help="Register and track markdown documents.", no_args_is_help=True)
@@ -25,6 +30,9 @@ app = typer.Typer(help="Register and track markdown documents.", no_args_is_help
 _Path = typer.Argument(..., metavar="PATH", help="Path to a .md file inside the project.")
 _Title = typer.Option(None, "--title", help="Title (default: filename stem).")
 _Missing = typer.Option(False, "--missing", help="Only documents whose source file is gone.")
+_DocId = typer.Argument(..., metavar="DOC_ID", help="Document id.")
+_NewPath = typer.Option(None, "--path", help="Record a move/rename to this path.")
+_NewTitle = typer.Option(None, "--title", help="New title.")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 
 
@@ -38,15 +46,8 @@ def add(ctx: typer.Context, path: Path = _Path, title: str | None = _Title, pret
             outside(start, pretty=pretty)
         case Escaped(shown, root):
             escaped(shown, root, pretty=pretty)
-        case Plain(shown):
-            refuse("NotMarkdownError", f"{shown} is not a .md file", pretty=pretty)
-        case Sourceless(shown):
-            refuse("DocumentSourceNotFoundError", f"{shown} does not exist", pretty=pretty)
-        case Taken(source_path, document_id):
-            refuse("DuplicatePathError", f"{source_path} is already registered as document {document_id}", pretty=pretty)
-        case Ambiguous(stem, source_path):
-            refuse("DuplicateStemError", f"a document named {stem!r} is already registered ({source_path}); "
-                                         f"rename one of the files so [[{stem}]] stays unambiguous", pretty=pretty)
+        case Plain() | Sourceless() | Taken() | Ambiguous() as refused:
+            _misplaced(refused, pretty=pretty)
 
 
 @app.command(name="list")
@@ -59,6 +60,42 @@ def list_documents(ctx: typer.Context, missing: bool = _Missing, pretty: bool = 
             outside(start, pretty=pretty)
         case Escaped(shown, root):
             escaped(shown, root, pretty=pretty)
+
+
+@app.command(name="update")
+def update(ctx: typer.Context, doc_id: str = _DocId, path: Path | None = _NewPath, title: str | None = _NewTitle,
+           pretty: bool = _Pretty) -> None:
+    """Sync unlit's backup after editing a document (run this after every edit)."""
+    match board_controller(ctx).update_document(UpdateDocument(Path.cwd().resolve(), doc_id, path, title)):
+        case Amended(detail):
+            render(document_summary(detail), pretty=pretty)
+        case Outside(start):
+            outside(start, pretty=pretty)
+        case Untracked(document_id):
+            _untracked(document_id, pretty=pretty)
+        case Abroad(document_id, owner):
+            abroad(document_id, owner, pretty=pretty)
+        case Escaped(shown, root):
+            escaped(shown, root, pretty=pretty)
+        case Plain() | Sourceless() | Taken() | Ambiguous() as refused:
+            _misplaced(refused, pretty=pretty)
+
+
+def _untracked(document_id: str, *, pretty: bool) -> NoReturn:
+    refuse("DocumentNotFoundError", f"no document with id {document_id}", pretty=pretty)
+
+
+def _misplaced(refused: Plain | Sourceless | Taken | Ambiguous, *, pretty: bool) -> NoReturn:
+    match refused:
+        case Plain(shown):
+            refuse("NotMarkdownError", f"{shown} is not a .md file", pretty=pretty)
+        case Sourceless(shown):
+            refuse("DocumentSourceNotFoundError", f"{shown} does not exist", pretty=pretty)
+        case Taken(source_path, document_id):
+            refuse("DuplicatePathError", f"{source_path} is already registered as document {document_id}", pretty=pretty)
+        case Ambiguous(stem, source_path):
+            refuse("DuplicateStemError", f"a document named {stem!r} is already registered ({source_path}); "
+                                         f"rename one of the files so [[{stem}]] stays unambiguous", pretty=pretty)
 
 
 def _lines(details: Sequence[DocumentDetail]) -> str:

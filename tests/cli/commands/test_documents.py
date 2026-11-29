@@ -7,8 +7,10 @@ import pytest
 
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
+    Abroad,
     AddDocument,
     Ambiguous,
+    Amended,
     Catalogued,
     Document,
     DocumentDetail,
@@ -20,9 +22,12 @@ from unlit.modules.board.contract import (
     Sourceless,
     Taken,
     Tracked,
+    Untracked,
+    UpdateDocument,
 )
 
 HOME = Owner(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name="home")
+AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
 STAMP = "2026-11-28T20:10:15.123456+00:00"
 LATE = "2026-11-29T08:00:00+00:00"
 DOC = Document(id="d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0", title="notes", source_path="docs/notes.md", stem="notes", content_hash="h",
@@ -72,6 +77,13 @@ LIST_REFUSALS = [
     pytest.param(Escaped("../outside.md", "/r/home"), "PathOutsideProjectError", "../outside.md is outside the project root /r/home",
                  id="a stored path escaping the root (brd documents.py:172)"),
 ]
+FOUND_REFUSALS = [
+    pytest.param(Untracked("nope"), "DocumentNotFoundError", "no document with id nope", id="no such document (brd documents.py:86)"),
+    pytest.param(Abroad(DOC.id, AWAY), "DocumentNotFoundError",
+                 f"no document with id {DOC.id} in this project; it belongs to project away ({AWAY.id})",
+                 id="another project's document (brd documents.py:86)"),
+]
+UPDATE_REFUSALS = [*ADD_REFUSALS, *FOUND_REFUSALS]
 
 
 def test_an_added_document_is_one_line_of_its_summary_in_order(client):
@@ -168,9 +180,10 @@ def test_a_usage_error_does_not_ask_the_controller(client, args, text):
 def test_the_doc_group_help_names_itself_and_its_commands_in_order(client):
     shown = _plain(client()(["doc", "--help"]).output)
     bare = _plain(client()(["doc"]).output)
-    assert ("Register and track markdown documents." in shown, "Register and track markdown documents." in bare,
-            shown.index("Register a markdown file as a document") < shown.index("List documents, syncing each backup first.")) == (
-        True, True, True)
+    order = [shown.index(text) for text in ("Register a markdown file as a document", "List documents, syncing each backup first.",
+                                            "Sync unlit's backup")]
+    group = "Register and track markdown documents."
+    assert (group in shown, group in bare, order == sorted(order)) == (True, True, True)
 
 
 def test_add_help_explains_its_argument_and_options(client):
@@ -185,3 +198,60 @@ def test_list_help_explains_its_options(client):
     shown = _plain(client()(["doc", "list", "--help"]).output)
     texts = ("List documents, syncing each backup first.", "Only documents whose source file is gone.", "--missing", "--human")
     assert [text in shown for text in texts] == [True] * 4
+
+
+def test_an_updated_document_is_one_line_of_its_summary_in_order(client):
+    shown = client(board=_board(update_document=lambda cmd: Amended(OK)))(["doc", "update", DOC.id]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": SUMMARY})
+
+
+@pytest.mark.parametrize("result, type, message", UPDATE_REFUSALS)
+def test_update(client, result, type, message):
+    assert client(board=_board(update_document=lambda cmd: result))(["doc", "update", "D"]).output == _error(type, message)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_pretty_update_is_the_python_text_of_the_summary(client, flag):
+    assert client(board=_board(update_document=lambda cmd: Amended(OK)))(["doc", "update", "D", flag]).output == str(SUMMARY) + "\n"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, type, message", UPDATE_REFUSALS)
+def test_a_pretty_refused_update_is_one_error_line(client, flag, result, type, message):
+    shown = client(board=_board(update_document=lambda cmd: result))(["doc", "update", "D", flag]).output
+    assert shown == f"Error ({type}): {message}\n"
+
+
+@pytest.mark.parametrize("args, sent", [
+    pytest.param(["D"], lambda cwd: UpdateDocument(cwd, "D", None, None), id="the id alone is a sync"),
+    pytest.param(["D", "--path", "docs/b.md"], lambda cwd: UpdateDocument(cwd, "D", Path("docs/b.md"), None), id="a path as typed"),
+    pytest.param(["D", "--path", "../b.md"], lambda cwd: UpdateDocument(cwd, "D", Path("../b.md"), None), id="dot-dot kept, not resolved"),
+    pytest.param(["D", "--title", "Bee"], lambda cwd: UpdateDocument(cwd, "D", None, "Bee"), id="a title"),
+    pytest.param(["D", "--title", ""], lambda cwd: UpdateDocument(cwd, "D", None, ""), id="an empty title is sent as it is"),
+    pytest.param(["D", "--path", "docs/b.md", "--title", "Bee"], lambda cwd: UpdateDocument(cwd, "D", Path("docs/b.md"), "Bee"),
+                 id="a path and a title"),
+])
+def test_update_sends_the_resolved_working_directory_the_id_and_the_options(client, tmp_path: Path, monkeypatch, args, sent):
+    monkeypatch.chdir(tmp_path)
+    board = _board(update_document=Mock(return_value=Amended(OK)))
+    client(board=board)(["doc", "update", *args])
+    assert board.update_document.call_args.args == (sent(tmp_path.resolve()),)
+
+
+@pytest.mark.parametrize("args, text", [
+    pytest.param(["doc", "update"], "Missing argument", id="update without an id"),
+    pytest.param(["doc", "update", "D", "--tag", "t"], "No such option", id="update with a tag, out of scope"),
+])
+def test_a_usage_error_of_update_does_not_ask_the_controller(client, args, text):
+    board = _board()
+    result = client(board=board)(args)
+    assert (result.exit_code, text in _plain(result.output), board.update_document.called) == (2, True, False)
+
+
+def test_update_help_explains_its_argument_and_options(client):
+    shown = _plain(client()(["doc", "update", "--help"]).output)
+    texts = ("Sync unlit's backup after editing a document (run this after every edit).", "Document id.",
+             "Record a move/rename to this path.", "New title.", "Human-readable output.")
+    flags = ("DOC_ID", "--path", "--title", "--pretty", "--human")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)

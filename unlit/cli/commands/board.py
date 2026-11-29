@@ -184,7 +184,7 @@ def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cas
         case Elsewhere(issue_id, owner):
             elsewhere(issue_id, owner, pretty=pretty)
         case Abroad(document_id, owner):
-            refuse("DocumentNotFoundError", foreign_message("document", document_id, owner), pretty=pretty)
+            abroad(document_id, owner, pretty=pretty)
 
 
 def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By, pretty: bool = _Pretty) -> None:
@@ -264,6 +264,10 @@ def _foreign(card_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
 
 def elsewhere(issue_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
     refuse("IssueNotFoundError", foreign_message("issue", issue_id, owner), pretty=pretty)
+
+
+def abroad(document_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
+    refuse("DocumentNotFoundError", foreign_message("document", document_id, owner), pretty=pretty)
 
 
 def foreign_message(what: str, item_id: str, owner: Owner) -> str:

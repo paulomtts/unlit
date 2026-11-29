@@ -249,6 +249,16 @@ class Abroad:
     owner: Owner
 
 
+@dataclass(frozen=True)
+class Amended:
+    detail: DocumentDetail
+
+
+@dataclass(frozen=True)
+class Untracked:
+    document_id: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -268,3 +278,4 @@ ListCommentsResult = Thread | Outside | Nowhere | Alien
 DeleteCommentResult = Erased | Outside | Unheard | Overseas
 AddDocumentResult = Tracked | Outside | Escaped | Plain | Sourceless | Taken | Ambiguous
 ListDocumentsResult = Catalogued | Outside | Escaped
+UpdateDocumentResult = Amended | Outside | Untracked | Abroad | Escaped | Plain | Sourceless | Taken | Ambiguous

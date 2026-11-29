@@ -29,6 +29,12 @@ class DocumentRepo(Protocol):
         """Store `content_hash` and `updated_at` for the document whose id is `document_id`, in one statement."""
         ...
 
+    def amend(self, document: Document) -> None:
+        """Store the `title`, `source_path`, `stem` and `updated_at` of `document` for the document whose id is
+        `document.id`, its other fields kept, in one atomic step; a second document of its project with that
+        `source_path`, or with a `stem` equal without regard to ASCII case, is refused: nothing is stored and it raises."""
+        ...
+
     def get(self, document_id: str) -> Document | None:
         """The document whose id is exactly `document_id`, of any project; `None` when there is none, the id of a card
         or an issue included. Reads only."""

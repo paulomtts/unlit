@@ -13,7 +13,14 @@ from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.document_backups import DocumentBackups
 from unlit.modules.board.application.ports.document_repo import DocumentRepo
 from unlit.modules.board.application.ports.source_files import SourceFiles
-from unlit.modules.board.domain.errors import CardNotFound, DocumentInOtherProject, DuplicatePath, DuplicateStem, SourceNotFound
+from unlit.modules.board.domain.errors import (
+    CardNotFound,
+    DocumentInOtherProject,
+    DocumentNotFound,
+    DuplicatePath,
+    DuplicateStem,
+    SourceNotFound,
+)
 from unlit.modules.board.domain.published import Document, DocumentDetail, Owner
 
 _GONE = ("missing", "lost")
@@ -32,17 +39,7 @@ class DocumentService:
 
     def add(self, cwd: Path, path: Path, title: str | None) -> DocumentDetail:
         project = self._project(cwd)
-        root = self._root(project)
-        source_path, stem = document_path(path, self._sources.real(cwd, path), root)
-        data = self._sources.read(root, Path(source_path))
-        if data is None:
-            raise SourceNotFound(str(path))
-        taken = self._documents.at_path(project.id, source_path)
-        if taken is not None:
-            raise DuplicatePath(source_path, taken.id)
-        namesake = self._documents.named(project.id, stem)
-        if namesake is not None:
-            raise DuplicateStem(stem, namesake.source_path)
+        source_path, stem, data = self._placed(project, self._root(project), cwd, path, None)
         now = self._clock.now().isoformat()
         document = Document(id=str(self._ids.new()), title=title or stem, source_path=source_path, stem=stem,
                             content_hash=content_hash(data), created_at=now, updated_at=now)
@@ -57,6 +54,20 @@ class DocumentService:
     def sync_all(self, owner: Owner) -> tuple[DocumentDetail, ...]:
         root = self._root(owner)
         return tuple(self._sync(document, owner, root) for document in self._documents.in_project(owner.id))
+
+    def update(self, cwd: Path, document_id: str, path: Path | None, title: str | None) -> DocumentDetail:
+        project = self._project(cwd)
+        document = self._require(project, document_id)
+        root = self._root(project)
+        if path is not None:
+            source_path, stem, _ = self._placed(project, root, cwd, path, document.id)
+            document = replace(document, source_path=source_path, stem=stem)
+        if title is not None:
+            document = replace(document, title=title)
+        if path is not None or title is not None:
+            document = replace(document, updated_at=self._clock.now().isoformat())
+            self._documents.amend(document)
+        return self._sync(document, project, root)
 
     def delete(self, cwd: Path, document_id: str) -> tuple[str, ...]:
         project = self._project(cwd)
@@ -74,6 +85,28 @@ class DocumentService:
 
     def _root(self, owner: Owner) -> Path:
         return self._sources.real(self._current.root(owner.id), Path())
+
+    def _require(self, project: Owner, document_id: str) -> Document:
+        document = self._documents.get(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        owner = self._cards.owner(document_id)
+        if owner is not None and owner.id != project.id:
+            raise DocumentInOtherProject(document_id, owner)
+        return document
+
+    def _placed(self, project: Owner, root: Path, cwd: Path, path: Path, own_id: str | None) -> tuple[str, str, bytes]:
+        source_path, stem = document_path(path, self._sources.real(cwd, path), root)
+        data = self._sources.read(root, Path(source_path))
+        if data is None:
+            raise SourceNotFound(str(path))
+        taken = self._documents.at_path(project.id, source_path)
+        if taken is not None and taken.id != own_id:
+            raise DuplicatePath(source_path, taken.id)
+        namesake = self._documents.named(project.id, stem)
+        if namesake is not None and namesake.id != own_id:
+            raise DuplicateStem(stem, namesake.source_path)
+        return source_path, stem, data
 
     def _sync(self, document: Document, owner: Owner, root: Path) -> DocumentDetail:
         source = Path(document.source_path)

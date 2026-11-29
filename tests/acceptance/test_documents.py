@@ -194,6 +194,7 @@ def test_doc_list_names_nothing_of_the_other_project(client, root, monkeypatch, 
 @pytest.mark.parametrize("args", [
     pytest.param(["doc", "add", "x.md"], id="add"),
     pytest.param(["doc", "list"], id="list"),
+    pytest.param(["doc", "update", "x"], id="update"),
 ])
 def test_a_doc_command_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home, args):
     outside = tmp_path / "elsewhere"
@@ -310,3 +311,80 @@ def test_pretty_show_of_a_document_is_brds_text(client, root, home):
     doc = _data(client(["doc", "add", "docs/notes.md"]))["id"]
     lines = _shown(client(["show", doc, "--human"])).split("\n")
     assert lines == [f"notes  [ok]  ({doc})", "path: docs/notes.md", "", "# Notes", "", ""]
+
+
+@pytest.fixture
+def pair(client, root: Path, litter: Path) -> tuple[str, str]:
+    _write(root / "docs" / "a.md", "x")
+    _write(root / "docs" / "b.md", "y")
+    _write(root / "other" / "B.md", "z")
+    return _data(client(["doc", "add", "docs/a.md"]))["id"], _data(client(["doc", "add", "docs/b.md"]))["id"]
+
+
+def test_doc_update_syncs_an_edit_then_records_a_rename_and_a_title(client, settings, root, home):
+    source = _write(root / "docs" / "a.md", "v1")
+    doc = _data(client(["doc", "add", "docs/a.md"]))["id"]
+    source.write_text("v2", encoding="utf-8")
+    synced = _data(client(["doc", "update", doc]))
+    backup = _backup(settings, doc).read_bytes()
+    source.rename(root / "docs" / "b.md")
+    renamed = _data(client(["doc", "update", doc, "--path", "docs/b.md", "--title", "Bee"]))
+    listed = _data(client(["doc", "list"]))[0]
+    shown = _data(client(["show", doc]))
+    assert (list(synced), synced["source_state"], backup, list(renamed)) == (SUMMARY_KEYS, "updated", b"v2", SUMMARY_KEYS)
+    assert [(item["source_path"], item["title"], item["source_state"]) for item in (renamed, listed, shown)] == [
+        ("docs/b.md", "Bee", "ok")] * 3
+
+
+@pytest.mark.parametrize("path, type, message", [
+    pytest.param("../elsewhere/outside.md", "PathOutsideProjectError", "../elsewhere/outside.md is outside the project root {root}",
+                 id="outside the root"),
+    pytest.param("docs/link.md", "PathOutsideProjectError", "docs/link.md is outside the project root {root}",
+                 id="a symlink inside to a file outside"),
+    pytest.param("notes.txt", "NotMarkdownError", "notes.txt is not a .md file", id="not markdown"),
+    pytest.param("ghost.md", "DocumentSourceNotFoundError", "ghost.md does not exist", id="an absent file"),
+    pytest.param("dir.md", "DocumentSourceNotFoundError", "dir.md does not exist", id="a folder named .md is no file"),
+    pytest.param("docs/b.md", "DuplicatePathError", "docs/b.md is already registered as document {second}", id="another document's path"),
+    pytest.param("other/B.md", "DuplicateStemError",
+                 "a document named 'B' is already registered (docs/b.md); rename one of the files so [[B]] stays unambiguous",
+                 id="another document's stem"),
+])
+def test_a_refused_doc_update_changes_no_row(client, settings, root, pair, path, type, message):
+    first, second = pair
+    before = _sql(settings, "SELECT * FROM documents ORDER BY id")
+    error = _error(client(["doc", "update", first, "--path", path, "--title", "New"]))
+    assert (error, _sql(settings, "SELECT * FROM documents ORDER BY id")) == (
+        {"type": type, "message": message.format(root=root.resolve(), second=second)}, before)
+
+
+@pytest.mark.parametrize("verb", ["update"])
+def test_a_doc_command_on_an_unknown_id_or_a_cards_is_refused(client, home, verb):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    assert [_error(client(["doc", verb, target])) for target in ("nope", card)] == [
+        {"type": "DocumentNotFoundError", "message": f"no document with id {target}"} for target in ("nope", card)]
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["doc", "update"], id="update, a sync (brd test_cli.py:1224)"),
+    pytest.param(["doc", "update", "--title", "Mine"], id="update with a title (brd test_project_scope.py:688)"),
+    pytest.param(["doc", "update", "--path", "docs/notes.md"], id="update with a path"),
+])
+def test_a_doc_command_on_another_projects_document_is_refused_and_writes_nothing(client, settings, tmp_path: Path, root, away, args):
+    _write(root / "docs" / "notes.md", "mine")
+    far = _write(tmp_path / "away" / "docs" / "notes.md", "edited")
+    row = _sql(settings, "SELECT * FROM documents WHERE id = ?", away["doc"])
+    owner = away["project"]
+    refused = _error(client([*args, away["doc"]]))
+    assert (refused, _sql(settings, "SELECT * FROM documents WHERE id = ?", away["doc"]), _backup(settings, away["doc"]).read_bytes(),
+            far.read_bytes()) == (
+        {"type": "DocumentNotFoundError",
+         "message": f"no document with id {away['doc']} in this project; it belongs to project away ({owner['id']})"},
+        row, b"far", b"edited")
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["doc", "update"], id="update without an id"),
+    pytest.param(["doc", "update", "x", "--tag", "t"], id="update with a tag"),
+])
+def test_a_doc_command_without_its_id_or_with_an_unknown_option_is_a_usage_error(client, home, args):
+    assert client(args).exit_code == 2
