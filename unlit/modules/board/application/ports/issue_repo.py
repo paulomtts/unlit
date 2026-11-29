@@ -5,10 +5,11 @@ from unlit.modules.board.domain.published import BlockedCard, Issue
 
 
 class IssueRepo(Protocol):
-    def open(self, project_id: str, issue: Issue, blocks: Sequence[str] = ()) -> None:
-        """Store `issue` as an entity of the project whose id is `project_id`, with an edge saying each card of `blocks`
-        is blocked by it, all in one atomic step: the entity, the issue and every edge, or nothing, a refused edge (a
-        card given twice, an id that is no entity) raising."""
+    def open(self, project_id: str, issue: Issue, blocks: Sequence[str] = (), refs: Sequence[str] = ()) -> None:
+        """Store `issue` as an entity of the project whose id is `project_id`, with an `explicit` reference from it to
+        each id of `refs`, of any project or of none, and an edge saying each card of `blocks` is blocked by it, all in
+        one atomic step: the entity, the issue, every reference and every edge, or nothing, a refused row (an id given
+        twice, a blocked id that is no entity) raising."""
         ...
 
     def get(self, issue_id: str) -> Issue | None:

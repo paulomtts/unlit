@@ -12,7 +12,7 @@ class DbIssueRepo:
     def __init__(self, client: SqliteClient) -> None:
         self._client = client
 
-    def open(self, project_id: str, issue: Issue, blocks: Sequence[str] = ()) -> None:
+    def open(self, project_id: str, issue: Issue, blocks: Sequence[str] = (), refs: Sequence[str] = ()) -> None:
         with self._client.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -20,6 +20,9 @@ class DbIssueRepo:
                 connection.execute(
                     f"INSERT INTO issues ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (issue.id, issue.title, issue.body, issue.status, issue.close_reason, issue.created_at, issue.updated_at),
+                )
+                connection.executemany(
+                    "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')", [(issue.id, ref_id) for ref_id in refs]
                 )
                 connection.executemany(
                     "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", [(card_id, issue.id) for card_id in blocks]

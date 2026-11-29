@@ -127,6 +127,18 @@ def test_open_with_an_id_that_is_no_entity_raises_writes_nothing_and_leaves_no_l
     assert (before, _rows(path)[1]) == (([], [], []), [(BARE.id,)])
 
 
+def test_open_with_refs_stores_one_explicit_row_each_of_any_project_or_none(repo: DbIssueRepo, path: Path):
+    repo.open(HOME.id, ISSUE, (), (LOW.id, FAR.id, UNKNOWN))
+    assert _plain(path, "SELECT src_id, dst_id, origin FROM refs ORDER BY dst_id") == [
+        (ISSUE.id, UNKNOWN, "explicit"), (ISSUE.id, LOW.id, "explicit"), (ISSUE.id, FAR.id, "explicit")]
+
+
+def test_open_refused_mid_step_stores_neither_the_issue_nor_its_refs(repo: DbIssueRepo, path: Path):
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        repo.open(HOME.id, ISSUE, (UNKNOWN,), (LOW.id,))
+    assert (_rows(path), _plain(path, "SELECT src_id FROM refs")) == (([], [], []), [])
+
+
 def _issue(id: str, created_at: str, status: str = "open", close_reason: str | None = None) -> Issue:
     return Issue(id=id, title="t", body=None, status=status, close_reason=close_reason, created_at=created_at,
                  updated_at=created_at)

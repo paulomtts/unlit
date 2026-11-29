@@ -12,11 +12,14 @@ class FakeIssueRepo:
         for project_id, issue in issues:
             self.open(project_id, issue)
 
-    def open(self, project_id: str, issue: Issue, blocks: Sequence[str] = ()) -> None:
+    def open(self, project_id: str, issue: Issue, blocks: Sequence[str] = (), refs: Sequence[str] = ()) -> None:
         if len(set(blocks)) < len(blocks):
             raise ValueError(f"a card is given twice for issue {issue.id}")
+        if len(set(refs)) < len(refs):
+            raise ValueError(f"a reference is given twice for issue {issue.id}")
         self._issues[issue.id] = (project_id, issue)
         self._cards.hold(project_id, issue.id, "issue", issue.title, issue.status)
+        self._cards.refs |= {(issue.id, ref_id, "explicit") for ref_id in refs}
         for card_id in blocks:
             self._cards.block(card_id, issue.id)
 

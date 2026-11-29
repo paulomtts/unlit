@@ -20,6 +20,7 @@ from unlit.modules.board.contract import (
     IssueDetail,
     ListIssues,
     Missing,
+    Nowhere,
     Opened,
     OpenIssue,
     Outside,
@@ -105,6 +106,7 @@ def test_a_non_ascii_title_is_escaped_in_json(client):
     pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project"),
     pytest.param(Missing("nope"), _error("CardNotFoundError", "no card with id nope"),
                  id="a blocked id that is no card (brd core.py:160)"),
+    pytest.param(Nowhere("nope"), _error("EntityNotFoundError", "no entity with id nope"), id="a ref that is no entity (brd issues.py:79)"),
 ])
 def test_open(client, result, shown):
     assert client(board=_board(open_issue=lambda cmd: result))(["issue", "open", "--title", "x"]).output == shown
@@ -115,6 +117,7 @@ def test_open(client, result, shown):
     pytest.param(Opened(_d(ISSUE)), str(DETAIL) + "\n", id="the python text of the detail, no renderer in brd"),
     pytest.param(Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n", id="outside every project"),
     pytest.param(Missing("nope"), "Error (CardNotFoundError): no card with id nope\n", id="a blocked id that is no card"),
+    pytest.param(Nowhere("nope"), "Error (EntityNotFoundError): no entity with id nope\n", id="a ref that is no entity"),
 ])
 def test_pretty_open(client, flag, result, shown):
     assert client(board=_board(open_issue=lambda cmd: result))(["issue", "open", "--title", "x", flag]).output == shown
@@ -128,6 +131,10 @@ def test_pretty_open(client, flag, result, shown):
                  id="a repeated id is sent as given, de-duplication is the service's"),
     pytest.param(["--title", "", "--body", ""], lambda cwd: OpenIssue(cwd, "", "", ()), id="empty texts are sent"),
     pytest.param(["--human", "--title", "T"], lambda cwd: OpenIssue(cwd, "T", None, ()), id="the flag sends the same command"),
+    pytest.param(["--title", "T", "--ref", "X", "--blocks", "a", "--ref", "Y"], lambda cwd: OpenIssue(cwd, "T", None, ("a",), ("X", "Y")),
+                 id="refs in the order given, beside the blocked ids"),
+    pytest.param(["--title", "T", "--ref", "X", "--ref", "X"], lambda cwd: OpenIssue(cwd, "T", None, (), ("X", "X")),
+                 id="a repeated ref is sent as given, de-duplication is the service's"),
 ])
 def test_open_sends_the_resolved_working_directory_and_what_was_given(client, tmp_path: Path, monkeypatch, args, sent):
     monkeypatch.chdir(tmp_path)
@@ -138,7 +145,6 @@ def test_open_sends_the_resolved_working_directory_and_what_was_given(client, tm
 
 @pytest.mark.parametrize("args, named", [
     pytest.param(["issue", "open"], "--title", id="without a title"),
-    pytest.param(["issue", "open", "--title", "T", "--ref", "x"], "--ref", id="--ref is no option here"),
 ])
 def test_open_with_a_usage_error_does_not_ask_the_controller(client, args, named):
     board = _board()
@@ -152,12 +158,14 @@ def test_the_issue_group_help_names_itself_and_open(client):
     assert ("Track bugs, questions, and findings." in shown, "open" in shown, "Open an issue." in shown) == (True, True, True)
 
 
-def test_open_help_explains_its_options(client):
+def test_open_help_explains_its_options_ref_between_body_and_blocks(client):
     shown = _plain(client()(["issue", "open", "--help"]).output)
-    texts = ("Open an issue.", "Issue title.", "Issue body; may contain [].",
+    texts = ("Open an issue.", "Issue title.", "Issue body; may contain [].", "Id of a card/issue/document it references (repeatable).",
              "Id of a card it blocks while open (repeatable).", "Human-readable output.")
-    flags = ("--title", "--body", "--blocks", "--pretty", "--human")
-    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)
+    flags = ("--title", "--body", "--ref", "--blocks", "--pretty", "--human")
+    order = [shown.index(flag) for flag in ("--body", "--ref", "--blocks")]
+    assert ([flag in shown for flag in flags], [text in shown for text in texts], order == sorted(order)) == (
+        [True] * 6, [True] * 6, True)
 
 
 CLOSED = replace(ISSUE, id="92929292-9292-4929-8929-929292929292", title="Done one", status="closed", close_reason="wontfix")

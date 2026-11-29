@@ -9,7 +9,7 @@ from unlit.modules.board.application.ports.comment_repo import CommentRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.issue_repo import IssueRepo
 from unlit.modules.board.application.ports.ref_repo import RefRepo
-from unlit.modules.board.domain.errors import CardNotFound, IssueInOtherProject, IssueNotFound
+from unlit.modules.board.domain.errors import CardNotFound, EntityNotFound, IssueInOtherProject, IssueNotFound
 from unlit.modules.board.domain.published import Issue, IssueDetail, Owner
 from unlit.modules.board.domain.status import CloseReason, IssueStatus
 
@@ -25,8 +25,13 @@ class IssueService:
         self._comments = comments
         self._refs = refs
 
-    def open(self, cwd: Path, title: str, body: str | None, blocks: Sequence[str]) -> IssueDetail:
+    def open(self, cwd: Path, title: str, body: str | None, blocks: Sequence[str], refs: Sequence[str] = ()) -> IssueDetail:
         project = self._project(cwd)
+        ref_ids = tuple(dict.fromkeys(refs))
+        graph = self._cards.graph()
+        for ref_id in ref_ids:
+            if ref_id not in graph:
+                raise EntityNotFound(ref_id)
         card_ids = tuple(dict.fromkeys(blocks))
         for card_id in card_ids:
             if self._cards.get(card_id) is None:
@@ -34,7 +39,7 @@ class IssueService:
         now = self._clock.now().isoformat()
         issue = Issue(id=str(self._ids.new()), title=title, body=body, status="open", close_reason=None, created_at=now,
                       updated_at=now)
-        self._issues.open(project.id, issue, card_ids)
+        self._issues.open(project.id, issue, card_ids, ref_ids)
         return self._detail(issue, project)
 
     def list_issues(self, cwd: Path, status: str | None) -> tuple[IssueDetail, ...]:

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import typer
 
-from unlit.cli.commands.board import elsewhere, issue_detail, outside
+from unlit.cli.commands.board import elsewhere, issue_detail, nowhere, outside
 from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
@@ -16,6 +16,7 @@ from unlit.modules.board.contract import (
     IssueDetail,
     ListIssues,
     Missing,
+    Nowhere,
     Opened,
     OpenIssue,
     Outside,
@@ -30,6 +31,7 @@ app = typer.Typer(help="Track bugs, questions, and findings.", no_args_is_help=T
 
 _Title = typer.Option(..., "--title", help="Issue title.")
 _Body = typer.Option(None, "--body", help="Issue body; may contain [[links]].")
+_Ref = typer.Option([], "--ref", help="Id of a card/issue/document it references (repeatable).")
 _Blocks = typer.Option([], "--blocks", help="Id of a card it blocks while open (repeatable).")
 _StatusFilter = typer.Option(None, "--status", help="open or closed.")
 _IssueId = typer.Argument(..., metavar="ISSUE_ID", help="Issue id.")
@@ -44,15 +46,18 @@ def open_issue(
     ctx: typer.Context,
     title: str = _Title,
     body: str | None = _Body,
+    ref: list[str] = _Ref,
     blocks: list[str] = _Blocks,
     pretty: bool = _Pretty,
 ) -> None:
     """Open an issue."""
-    match board_controller(ctx).open_issue(OpenIssue(Path.cwd().resolve(), title, body, tuple(blocks))):
+    match board_controller(ctx).open_issue(OpenIssue(Path.cwd().resolve(), title, body, tuple(blocks), tuple(ref))):
         case Opened(detail):
             render(issue_detail(detail), pretty=pretty)
         case Outside(start):
             outside(start, pretty=pretty)
+        case Nowhere(missing_id):
+            nowhere(missing_id, pretty=pretty)
         case Missing(card_id):
             refuse("CardNotFoundError", f"no card with id {card_id}", pretty=pretty)
 

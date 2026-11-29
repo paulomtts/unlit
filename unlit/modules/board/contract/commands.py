@@ -75,6 +75,7 @@ class OpenIssue:
     title: str
     body: str | None
     blocks: tuple[str, ...]
+    refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

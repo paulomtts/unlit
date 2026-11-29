@@ -603,3 +603,51 @@ def test_pretty_issue_reopen_is_the_python_text_and_show_reads_open(client, home
     data = ast.literal_eval(shown)
     assert (shown.count("\n"), data["status"], data["close_reason"], _shown(client(["show", issue, "--pretty"]))) == (
         1, "open", None, f"Q  [open]  ({issue})\n")
+
+
+def test_issue_open_with_a_ref_and_a_block_on_one_card(client, home):
+    card = _data(client(["add", "--title", "C"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "q", "--ref", card, "--blocks", card]))
+    shown = _data(client(["show", card]))
+    assert (issue["blocks"], [entry["id"] for entry in issue["refs"]], shown["referenced_by"], shown["status"]) == (
+        [card], [card], [{"id": issue["id"], "kind": "issue", "title": "q", "origin": "explicit"}], "blocked")
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["--ref", "nope"], id="an unknown ref (brd test_cli_issues.py:29)"),
+    pytest.param(["--ref", "nope", "--blocks", "nope"], id="refs are checked before blocks"),
+])
+def test_issue_open_with_an_unknown_ref_is_refused_and_writes_nothing(client, settings, home, args):
+    error = _error(client(["issue", "open", "--title", "q", *args]))
+    written = (_data(client(["issue", "list"])), _sql(settings, "SELECT src_id FROM refs"), _sql(settings, "SELECT id FROM issues"))
+    assert (error, *written) == (
+        {"type": "EntityNotFoundError", "message": "no entity with id nope"}, [], [], [])
+
+
+def test_issue_open_with_a_good_and_a_bad_ref_writes_nothing(client, settings, home):
+    card = _data(client(["add", "--title", "C"]))["id"]
+    error = _error(client(["issue", "open", "--title", "q", "--ref", card, "--ref", "nope", "--blocks", card]))
+    assert (error, _sql(settings, "SELECT src_id FROM refs"), _data(client(["show", card]))["status"]) == (
+        {"type": "EntityNotFoundError", "message": "no entity with id nope"}, [], "todo")
+
+
+def test_issue_open_may_reference_another_projects_card(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    issue = _data(client(["issue", "open", "--title", "q", "--ref", far]))["id"]
+    refs = [entry["id"] for entry in _data(client(["show", issue]))["refs"]]
+    assert (refs, [entry["id"] for entry in _data(client(["show", far]))["referenced_by"]]) == ([far], [issue])
+
+
+def test_a_document_referenced_by_an_issue_names_it_in_its_text(client, tmp_path: Path, home):
+    (tmp_path / "home" / "docs").mkdir()
+    (tmp_path / "home" / "docs" / "d.md").write_text("x", encoding="utf-8")
+    doc = _data(client(["doc", "add", "docs/d.md"]))["id"]
+    _data(client(["issue", "open", "--title", "Q", "--ref", doc]))
+    assert _shown(client(["show", doc, "--human"])) == f"d  [ok]  ({doc})\npath: docs/d.md\n\nx\n\nreferenced by: Q (issue)\n"
+
+
+def test_a_pretty_refused_ref_is_one_error_line(client, home):
+    assert _refused(client(["issue", "open", "--title", "Q", "--ref", "nope", "--human"])) == (
+        "Error (EntityNotFoundError): no entity with id nope\n")

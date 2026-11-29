@@ -292,9 +292,11 @@ class BoardController:
 
     def open_issue(self, cmd: OpenIssue) -> OpenIssueResult:
         try:
-            detail = self._issues.open(cmd.cwd, cmd.title, cmd.body, cmd.blocks)
+            detail = self._issues.open(cmd.cwd, cmd.title, cmd.body, cmd.blocks, cmd.refs)
         except NoCurrentProject as error:
             return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
         except CardNotFound as error:
             return Missing(error.card_id)
         return Opened(detail)
