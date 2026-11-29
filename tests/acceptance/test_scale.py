@@ -8,7 +8,7 @@ OLD = "2026-01-02T03:04:05.000006+00:00"
 STORIES = 30
 TASKS = 99
 CARDS = 1 + STORIES * (1 + TASKS)
-BUDGETS = {"import": 15.0, "list": 15.0, "tree": 0.7, "next": 10.0}
+BUDGETS = {"import": 15.0, "list": 1.5, "tree": 0.7, "next": 0.8}
 PROJECT_ID = "5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e"
 
 
