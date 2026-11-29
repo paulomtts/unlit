@@ -76,21 +76,22 @@ def add(
     description: str | None = _Description,
     parent: str | None = _Parent,
     blocked_by: list[str] = _BlockedBy,
+    pretty: bool = _Pretty,
 ) -> None:
     """Create a card."""
     match board_controller(ctx).add(AddCard(Path.cwd().resolve(), title, description, parent, tuple(blocked_by))):
         case Added(detail):
-            render(_detail(detail), pretty=False)
+            render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(card_id):
-            _missing(card_id)
+            _missing(card_id, pretty=pretty)
         case Foreign(card_id, owner):
-            _foreign(card_id, owner)
+            _foreign(card_id, owner, pretty=pretty)
         case Unknown(blocker_id):
-            _unknown(blocker_id)
+            _unknown(blocker_id, pretty=pretty)
         case Unfit(kind):
-            _unfit(kind)
+            _unfit(kind, pretty=pretty)
 
 
 def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
@@ -122,75 +123,76 @@ def update(
     status: str | None = _NewStatus,
     parent: str | None = _NewParent,
     clear_parent: bool = _ClearParent,
+    pretty: bool = _Pretty,
 ) -> None:
     """Edit a card's fields."""
     cmd = UpdateCard(Path.cwd().resolve(), card_id, title, description, status, parent, clear_parent)
     match board_controller(ctx).update(cmd):
         case Updated(detail):
-            render(_detail(detail), pretty=False)
+            render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(missing_id):
-            _missing(missing_id)
+            _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
-            _foreign(foreign_id, owner)
+            _foreign(foreign_id, owner, pretty=pretty)
         case Derived():
-            refuse("InvalidStatusError", "status cannot be set to 'blocked' directly; it is derived", pretty=False)
+            refuse("InvalidStatusError", "status cannot be set to 'blocked' directly; it is derived", pretty=pretty)
         case Invalid(invalid):
             refuse(
                 "InvalidStatusError",
                 f"invalid card status {invalid!r}; use one of todo, in_progress, done, merged, canceled, archived",
-                pretty=False,
+                pretty=pretty,
             )
         case Cyclic(child_id, parent_id):
-            refuse("CycleError", f"setting {child_id}'s parent to {parent_id} would create a cycle", pretty=False)
+            refuse("CycleError", f"setting {child_id}'s parent to {parent_id} would create a cycle", pretty=pretty)
 
 
-def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cascade) -> None:
+def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cascade, pretty: bool = _Pretty) -> None:
     """Delete a card, issue, or document (a document's source file is kept)."""
     match board_controller(ctx).delete(DeleteCard(Path.cwd().resolve(), entity_id, cascade)):
         case Deleted(card_ids):
-            render({"deleted": list(card_ids)}, pretty=False)
+            render({"deleted": list(card_ids)}, pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(missing_id):
-            refuse("CardNotFoundError", f"no card, issue, or document with id {missing_id}", pretty=False)
+            refuse("CardNotFoundError", f"no card, issue, or document with id {missing_id}", pretty=pretty)
         case Foreign(foreign_id, owner):
-            _foreign(foreign_id, owner)
+            _foreign(foreign_id, owner, pretty=pretty)
         case Parental(parent_id):
-            refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=False)
+            refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=pretty)
 
 
-def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By) -> None:
+def block(ctx: typer.Context, card_id: str = _BlockedId, by: str = _By, pretty: bool = _Pretty) -> None:
     """Mark a card as blocked by another card or an open issue."""
     match board_controller(ctx).block(BlockCard(Path.cwd().resolve(), card_id, by)):
         case Blocked(detail):
-            render(_detail(detail), pretty=False)
+            render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(missing_id):
-            _missing(missing_id)
+            _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
-            _foreign(foreign_id, owner)
+            _foreign(foreign_id, owner, pretty=pretty)
         case Unknown(blocker_id):
-            _unknown(blocker_id)
+            _unknown(blocker_id, pretty=pretty)
         case Unfit(kind):
-            _unfit(kind)
+            _unfit(kind, pretty=pretty)
         case Looped(blocked_id, blocker_id):
-            refuse("CycleError", f"blocking {blocked_id} on {blocker_id} would create a cycle", pretty=False)
+            refuse("CycleError", f"blocking {blocked_id} on {blocker_id} would create a cycle", pretty=pretty)
 
 
-def unblock(ctx: typer.Context, card_id: str = _UnblockedId, by: str = _UnblockBy) -> None:
+def unblock(ctx: typer.Context, card_id: str = _UnblockedId, by: str = _UnblockBy, pretty: bool = _Pretty) -> None:
     """Remove a blocked-by relationship."""
     match board_controller(ctx).unblock(UnblockCard(Path.cwd().resolve(), card_id, by)):
         case Unblocked(detail):
-            render(_detail(detail), pretty=False)
+            render(_detail(detail), pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(missing_id):
-            _missing(missing_id)
+            _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
-            _foreign(foreign_id, owner)
+            _foreign(foreign_id, owner, pretty=pretty)
 
 
 def tree(ctx: typer.Context, card_id: str | None = _TreeRoot, pretty: bool = _Pretty) -> None:
@@ -235,12 +237,12 @@ def _foreign(card_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
     )
 
 
-def _unknown(blocker_id: str) -> NoReturn:
-    refuse("CardNotFoundError", f"no card or issue with id {blocker_id}", pretty=False)
+def _unknown(blocker_id: str, *, pretty: bool = False) -> NoReturn:
+    refuse("CardNotFoundError", f"no card or issue with id {blocker_id}", pretty=pretty)
 
 
-def _unfit(kind: str) -> NoReturn:
-    refuse("InvalidBlockerError", f"a {kind} can't block a card; only cards and issues can", pretty=False)
+def _unfit(kind: str, *, pretty: bool = False) -> NoReturn:
+    refuse("InvalidBlockerError", f"a {kind} can't block a card; only cards and issues can", pretty=pretty)
 
 
 def _detail(detail: CardDetail) -> dict[str, object]:

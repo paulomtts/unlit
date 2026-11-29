@@ -1,3 +1,4 @@
+import ast
 import json
 import sqlite3
 from datetime import datetime
@@ -999,3 +1000,73 @@ def test_next_outside_every_project_is_refused(client, tmp_path: Path, monkeypat
 def test_next_with_a_limit_that_is_no_integer_is_a_usage_error(client, home):
     result = client(["next", "--limit", "x"])
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+def _python(result) -> dict:
+    stdout = _shown(result)
+    assert stdout.count("\n") == 1
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(stdout)
+    return ast.literal_eval(stdout)
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+def test_pretty_add_prints_the_detail_as_python_text_not_json(client, home, flag):
+    card = _python(client(["add", "--title", "First", flag]))
+    assert (list(card), {**card, "project": {"id": home["id"], "name": "home"}}) == (KEYS, _data(client(["show", card["id"]])))
+
+
+def test_pretty_add_of_a_title_holding_both_quotes_reads_back_as_given(client, home):
+    title = 'it\'s "quoted"'
+    assert _python(client(["add", "--title", title, "--pretty"]))["title"] == title
+
+
+def test_pretty_update_block_and_unblock_print_the_detail_as_python_text(client, home):
+    card = _data(client(["add", "--title", "A"]))["id"]
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    project = {"id": home["id"], "name": "home"}
+    updated = _python(client(["update", card, "--status", "done", "--human"]))
+    assert {**updated, "project": project} == _data(client(["show", card]))
+    blocked = _python(client(["block", card, "--by", blocker, "--pretty"]))
+    assert ({**blocked, "project": project}, blocked["blocked_by"]) == (_data(client(["show", card])), [blocker])
+    unblocked = _python(client(["unblock", card, "--by", blocker, "--pretty"]))
+    assert ({**unblocked, "project": project}, unblocked["blocked_by"]) == (_data(client(["show", card])), [])
+
+
+def test_pretty_delete_prints_the_deleted_ids_in_order(client, home):
+    card = _data(client(["add", "--title", "A"]))["id"]
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    child = _data(client(["add", "--title", "K", "--parent", parent]))["id"]
+    assert _shown(client(["delete", card, "--pretty"])) == f"{{'deleted': ['{card}']}}\n"
+    assert _shown(client(["delete", parent, "--cascade", "--human"])) == f"{{'deleted': ['{child}', '{parent}']}}\n"
+
+
+def test_pretty_refusals_of_add_update_delete_and_block_are_one_error_line(client, home):
+    card = _data(client(["add", "--title", "A"]))["id"]
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    _data(client(["add", "--title", "K", "--parent", parent]))
+    refusals = [_refused(client(args)) for args in (
+        ["update", card, "--status", "blocked", "--human"],
+        ["delete", parent, "--pretty"],
+        ["block", card, "--by", card, "--pretty"],
+        ["add", "--title", "T", "--parent", "nope", "--pretty"],
+    )]
+    assert refusals == [
+        "Error (InvalidStatusError): status cannot be set to 'blocked' directly; it is derived\n",
+        f"Error (CardHasChildrenError): card {parent} has children; use --cascade to delete them too\n",
+        f"Error (CycleError): blocking {card} on {card} would create a cycle\n",
+        "Error (CardNotFoundError): no card with id nope\n",
+    ]
+
+
+def test_pretty_add_outside_every_project_is_the_error_line(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _refused(client(["add", "--title", "T", "--pretty"])) == f"Error (ProjectNotFoundError): {message}\n"
+
+
+def test_the_flag_changes_nothing_written(client, home):
+    _python(client(["add", "--title", "T", "--pretty"]))
+    assert [item["title"] for item in _data(client(["list"]))] == ["T"]

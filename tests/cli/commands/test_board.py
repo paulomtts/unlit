@@ -593,3 +593,110 @@ def test_next_help_explains_its_options(client):
     texts = ("List unblocked todo cards, oldest first.", "--limit", "Return at most this many cards.", "--parent",
              "Ready direct children of this card id, instead of leaf cards across the whole board.")
     assert [text in shown for text in texts] == [True] * 5
+
+
+FLAGS = ["--pretty", "--human"]
+QUOTED = {**DETAIL, "title": "it's \"quoted\""}
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("args, method, result, shown", [
+    pytest.param(["add", "--title", "t"], "add", Added(_d(C)), str(DETAIL) + "\n", id="add (brd output.py:42)"),
+    pytest.param(["add", "--title", "t"], "add", Added(_d(replace(C, title="it's \"quoted\""))), str(QUOTED) + "\n",
+                 id="add of a title holding both quotes, as repr gives it"),
+    pytest.param(["update", "X"], "update", Updated(_d(C)), str(DETAIL) + "\n", id="update"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Blocked(HELD), str(BLOCKED) + "\n", id="block, with its blockers"),
+    pytest.param(["unblock", "X", "--by", "Y"], "unblock", Unblocked(_d(C)), str(DETAIL) + "\n", id="unblock"),
+    pytest.param(["delete", "X"], "delete", Deleted(("a", "b")), "{'deleted': ['a', 'b']}\n", id="delete, the ids in order"),
+])
+def test_a_pretty_answer_is_the_python_text_of_its_data(client, flag, args, method, result, shown):
+    assert client(board=_board(**{method: lambda cmd: result}))([*args, flag]).output == shown
+
+
+def test_a_pretty_blocker_entry_shows_its_project_or_none(client):
+    shown = client(board=_board(block=lambda cmd: Blocked(HELD)))(["block", "X", "--by", "Y", "--pretty"]).output
+    assert (f"'project': {{'id': '{AWAY.id}', 'name': 'away'}}" in shown, "'project': None" in shown) == (
+        True, True)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("args, method, result, shown", [
+    pytest.param(["add", "--title", "T"], "add", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="add outside every project (brd test_output.py:38)"),
+    pytest.param(["add", "--title", "T"], "add", Missing("nope"), "Error (CardNotFoundError): no card with id nope\n",
+                 id="add of an unknown parent"),
+    pytest.param(["add", "--title", "T"], "add", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
+                 id="add of a parent of another project"),
+    pytest.param(["add", "--title", "T"], "add", Unknown("nope"), "Error (CardNotFoundError): no card or issue with id nope\n",
+                 id="add of an unknown blocker"),
+    pytest.param(["add", "--title", "T"], "add", Unfit("document"), f"Error (InvalidBlockerError): {UNFIT}\n",
+                 id="add blocked by a document"),
+    pytest.param(["update", "X"], "update", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="update outside every project"),
+    pytest.param(["update", "X"], "update", Missing("nope"), "Error (CardNotFoundError): no card with id nope\n",
+                 id="update of an unknown card"),
+    pytest.param(["update", "X"], "update", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
+                 id="update of a card of another project"),
+    pytest.param(["update", "X"], "update", Derived(),
+                 "Error (InvalidStatusError): status cannot be set to 'blocked' directly; it is derived\n", id="update to blocked"),
+    pytest.param(["update", "X"], "update", Invalid("x"), f"Error (InvalidStatusError): {INVALID.format(repr('x'))}\n",
+                 id="update to an unknown status"),
+    pytest.param(["update", "X"], "update", Cyclic("a", "b"), "Error (CycleError): setting a's parent to b would create a cycle\n",
+                 id="update closing a loop"),
+    pytest.param(["delete", "X"], "delete", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="delete outside every project"),
+    pytest.param(["delete", "X"], "delete", Missing("nope"),
+                 "Error (CardNotFoundError): no card, issue, or document with id nope\n", id="delete of an unknown id"),
+    pytest.param(["delete", "X"], "delete", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
+                 id="delete of a card of another project"),
+    pytest.param(["delete", "X"], "delete", Parental("p"),
+                 "Error (CardHasChildrenError): card p has children; use --cascade to delete them too\n",
+                 id="delete of a card with children"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="block outside every project"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Missing("x"), "Error (CardNotFoundError): no card with id x\n",
+                 id="block of an unknown card"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
+                 id="block of a card of another project"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Unknown("nope"),
+                 "Error (CardNotFoundError): no card or issue with id nope\n", id="block by an unknown blocker"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Unfit("document"), f"Error (InvalidBlockerError): {UNFIT}\n",
+                 id="block by a document"),
+    pytest.param(["block", "X", "--by", "Y"], "block", Looped("a", "b"), "Error (CycleError): blocking a on b would create a cycle\n",
+                 id="block closing a loop"),
+    pytest.param(["unblock", "X", "--by", "Y"], "unblock", Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n",
+                 id="unblock outside every project"),
+    pytest.param(["unblock", "X", "--by", "Y"], "unblock", Missing("x"), "Error (CardNotFoundError): no card with id x\n",
+                 id="unblock of an unknown card"),
+    pytest.param(["unblock", "X", "--by", "Y"], "unblock", Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n",
+                 id="unblock of a card of another project"),
+])
+def test_a_pretty_refusal_is_one_error_line(client, flag, args, method, result, shown):
+    assert client(board=_board(**{method: lambda cmd: result}))([*args, flag]).output == shown
+
+
+@pytest.mark.parametrize("args, method, answer, sent", [
+    pytest.param(["update", "X", "--human", "--title", "T"], "update", Updated(_d(C)),
+                 lambda cwd: UpdateCard(cwd, "X", "T", None, None, None, False), id="update, the flag between the id and an option"),
+    pytest.param(["update", "X", "--pretty", "--title", "T", "--clear-parent"], "update", Updated(_d(C)),
+                 lambda cwd: UpdateCard(cwd, "X", "T", None, None, None, True), id="update, the flag between two options"),
+    pytest.param(["add", "--pretty", "--title", "T", "--blocked-by", "b"], "add", Added(_d(C)),
+                 lambda cwd: AddCard(cwd, "T", None, None, ("b",)), id="add, the flag first"),
+    pytest.param(["delete", "--pretty", "X", "--cascade"], "delete", Deleted(("X",)),
+                 lambda cwd: DeleteCard(cwd, "X", True), id="delete, the flag before the id"),
+    pytest.param(["block", "X", "--human", "--by", "Y"], "block", Blocked(_d(C)),
+                 lambda cwd: BlockCard(cwd, "X", "Y"), id="block"),
+    pytest.param(["unblock", "X", "--by", "Y", "--pretty"], "unblock", Unblocked(_d(C)),
+                 lambda cwd: UnblockCard(cwd, "X", "Y"), id="unblock, the flag last"),
+])
+def test_the_flag_sends_the_same_command(client, tmp_path: Path, monkeypatch, args, method, answer, sent):
+    monkeypatch.chdir(tmp_path)
+    board = _board(**{method: Mock(return_value=answer)})
+    client(board=board)(args)
+    assert getattr(board, method).call_args.args == (sent(tmp_path.resolve()),)
+
+
+@pytest.mark.parametrize("command", ["add", "update", "delete", "block", "unblock"])
+def test_every_card_command_help_explains_its_flag(client, command):
+    shown = _plain(client()([command, "--help"]).output)
+    assert [text in shown for text in ("--pretty", "--human", "Human-readable output.")] == [True] * 3
