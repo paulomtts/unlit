@@ -267,6 +267,11 @@ def test_pretty_show_renders_a_stem_by_the_owning_projects_document_brd_test_pro
     far = _data(client(["add", "--title", "Far", "--description", "see [[notes]]"]))["id"]
     monkeypatch.chdir(tmp_path / "home")
     assert _shown(client(["show", far, "--human"])) == f"Far  [todo]  ({far})\n\nsee [[Away notes]]\n\nrefs: Away notes (document)\n"
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["comment", "add", far, "also [[notes]]", "--author", "me"]))
+    monkeypatch.chdir(tmp_path / "home")
+    lines = _shown(client(["show", far, "--human"])).splitlines()
+    assert ("  also [[Away notes]]" in lines, "Home notes" in "\n".join(lines)) == (True, False)
 
 
 def test_pretty_comment_list_renders_links(client, home):
@@ -274,3 +279,24 @@ def test_pretty_comment_list_renders_links(client, home):
     a = _card(client, "A")
     _data(client(["comment", "add", a, f"see [[{b}]] and [[nowhere]]", "--author", "me"]))
     assert _shown(client(["comment", "list", a, "--human"])).splitlines()[1:] == ["  see [[B]] and [[nowhere]] (unresolved)"]
+
+
+def test_a_comment_naming_a_stem_only_another_project_has_stays_unresolved(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    _doc(client, tmp_path / "away", "qnotes.md", "q", "Q notes")
+    monkeypatch.chdir(tmp_path / "home")
+    mine = _card(client, "Mine")
+    _data(client(["comment", "add", mine, "see [[qnotes]]", "--author", "me"]))
+    lines = _shown(client(["comment", "list", mine, "--pretty"])).splitlines()
+    assert (_data(client(["show", mine]))["refs"], lines[1:]) == ([], ["  see [[qnotes]] (unresolved)"])
+
+
+def test_renaming_a_document_links_this_projects_texts_and_not_another_projects(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far", "--description", "[[renamed]]"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    mine = _data(client(["add", "--title", "Mine", "--description", "[[renamed]]"]))["id"]
+    doc = _doc(client, tmp_path / "home", "old.md", "x", "Old")
+    (tmp_path / "home" / "docs" / "old.md").rename(tmp_path / "home" / "docs" / "renamed.md")
+    _data(client(["doc", "update", doc, "--path", "docs/renamed.md"]))
+    assert ([entry["id"] for entry in _data(client(["show", mine]))["refs"]], _data(client(["show", far]))["refs"]) == ([doc], [])

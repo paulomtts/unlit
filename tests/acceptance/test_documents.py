@@ -524,3 +524,12 @@ def test_doc_list_answers_every_document_and_missing_keeps_only_the_gone_one(cli
     (root / "docs" / "b.md").unlink()
     missing = [(item["id"], item["source_state"]) for item in _data(client(["doc", "list", "--missing"]))]
     assert (listed, missing) == ([a, b], [(b, "missing")])
+
+
+def test_showing_another_projects_document_syncs_none_of_this_projects(client, settings, root, away):
+    source = _write(root / "docs" / "mine.md", "old")
+    mine = _data(client(["doc", "add", "docs/mine.md"]))["id"]
+    source.write_text("new", encoding="utf-8")
+    row = _sql(settings, "SELECT * FROM documents WHERE id = ?", mine)
+    _data(client(["show", away["doc"]]))
+    assert (_sql(settings, "SELECT * FROM documents WHERE id = ?", mine), _backup(settings, mine).read_bytes()) == (row, b"old")

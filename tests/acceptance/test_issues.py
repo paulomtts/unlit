@@ -662,3 +662,65 @@ def test_block_by_an_own_issue_holds_the_card_out_of_next_and_unblock_frees_it(c
     ready = _data(client(["next"]))
     unblocked = _data(client(["unblock", card, "--by", issue]))
     assert (blocked["status"], ready, unblocked["status"]) == ("blocked", [], "todo")
+
+
+def _state_of(client, card: str) -> tuple[str, bool]:
+    return _data(client(["show", card]))["status"], card in [item["id"] for item in _data(client(["next"]))]
+
+
+def test_another_projects_issue_holds_a_card_while_open_whatever_the_close_reason(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    issue = _data(client(["issue", "open", "--title", "Far issue"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    _data(client(["block", mine, "--by", issue]))
+    held = _state_of(client, mine)
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["issue", "close", issue, "--reason", "wontfix"]))
+    monkeypatch.chdir(tmp_path / "home")
+    freed = _state_of(client, mine)
+    monkeypatch.chdir(tmp_path / "away")
+    _data(client(["issue", "reopen", issue]))
+    monkeypatch.chdir(tmp_path / "home")
+    assert (held, freed, _state_of(client, mine)) == (("blocked", False), ("todo", True), ("blocked", False))
+
+
+def test_an_issue_blocking_another_projects_card_holds_it_out_of_that_projects_next(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", far]))["id"]
+    monkeypatch.chdir(tmp_path / "away")
+    held = far in [item["id"] for item in _data(client(["next"]))]
+    monkeypatch.chdir(tmp_path / "home")
+    _data(client(["issue", "close", issue]))
+    monkeypatch.chdir(tmp_path / "away")
+    assert (held, far in [item["id"] for item in _data(client(["next"]))]) == (False, True)
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["issue", "update", "--title", "x"], id="issue update"),
+    pytest.param(["issue", "close"], id="issue close"),
+])
+def test_an_issue_command_on_another_projects_card_is_no_issue_without_an_owner(client, settings, tmp_path: Path, monkeypatch, home,
+                                                                                args):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    before = _sql(settings, "SELECT * FROM cards")
+    assert (_error(client([*args[:2], far, *args[2:]])), _sql(settings, "SELECT * FROM cards")) == (
+        {"type": "IssueNotFoundError", "message": f"no issue with id {far}"}, before)
+
+
+def test_issue_update_of_another_projects_body_is_refused_and_links_nothing(client, settings, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    (tmp_path / "away" / "docs").mkdir()
+    (tmp_path / "away" / "docs" / "notes.md").write_text("x", encoding="utf-8")
+    _data(client(["doc", "add", "docs/notes.md"]))
+    issue = _data(client(["issue", "open", "--title", "Far issue"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    before = (_sql(settings, "SELECT * FROM issues"), _sql(settings, "SELECT * FROM refs"))
+    error = _error(client(["issue", "update", issue, "--body", "[[notes]]"]))
+    assert (error, (_sql(settings, "SELECT * FROM issues"), _sql(settings, "SELECT * FROM refs"))) == (
+        {"type": "IssueNotFoundError", "message": f"no issue with id {issue} in this project; it belongs to project away ({away['id']})"},
+        before)

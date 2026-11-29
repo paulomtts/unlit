@@ -1363,3 +1363,76 @@ def test_the_deepest_registered_root_wins_for_add_and_list(client, tmp_path: Pat
     from_sub = [item["id"] for item in _data(client(["list"]))]
     monkeypatch.chdir(root)
     assert (from_sub, [item["id"] for item in _data(client(["list"]))]) == ([sub_card], [root_card])
+
+
+SCOPED_TABLES = ("entities", "cards", "issues", "blocked_by")
+
+
+@pytest.mark.parametrize("args, target", [
+    pytest.param(lambda far: ["update", far["card"], "--status", "done"], "card",
+                 id="update --status (brd test_project_scope.py:224)"),
+    pytest.param(lambda far: ["update", far["child"], "--clear-parent"], "child",
+                 id="update --clear-parent (brd test_project_scope.py:228)"),
+    pytest.param(lambda far: ["block", far["card"], "--by", far["issue"]], "card",
+                 id="block by its own project's issue (brd test_project_scope.py:255)"),
+])
+def test_a_command_on_another_projects_card_names_the_owner_and_writes_nothing(client, settings, tmp_path: Path, monkeypatch, home,
+                                                                               args, target):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    card = _data(client(["add", "--title", "Far"]))["id"]
+    far = {"card": card, "child": _data(client(["add", "--title", "Far child", "--parent", card]))["id"],
+           "issue": _data(client(["issue", "open", "--title", "Far issue"]))["id"]}
+    monkeypatch.chdir(tmp_path / "home")
+    before = [_sql(settings, f"SELECT * FROM {table} ORDER BY 1") for table in SCOPED_TABLES]
+    error = _error(client(args(far)))
+    message = f"no card with id {far[target]} in this project; it belongs to project away ({away['id']})"
+    assert (error, [_sql(settings, f"SELECT * FROM {table} ORDER BY 1") for table in SCOPED_TABLES]) == (
+        {"type": "CardNotFoundError", "message": message}, before)
+
+
+def test_update_of_another_projects_issue_is_no_card_without_an_owner(client, settings, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    issue = _data(client(["issue", "open", "--title", "Far issue"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    before = _sql(settings, "SELECT * FROM issues")
+    assert (_error(client(["update", issue, "--title", "x"])), _sql(settings, "SELECT * FROM issues")) == (
+        {"type": "CardNotFoundError", "message": f"no card with id {issue}"}, before)
+
+
+def test_a_document_of_this_project_cannot_block_either(client, settings, tmp_path: Path, home):
+    (tmp_path / "home" / "docs").mkdir()
+    (tmp_path / "home" / "docs" / "notes.md").write_text("x", encoding="utf-8")
+    doc = _data(client(["doc", "add", "docs/notes.md"]))["id"]
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    assert (_error(client(["block", mine, "--by", doc])), _sql(settings, "SELECT * FROM blocked_by")) == (
+        {"type": "InvalidBlockerError", "message": "a document can't block a card; only cards and issues can"}, [])
+
+
+def test_add_blocked_by_another_projects_document_is_refused_and_stores_nothing(client, settings, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    (tmp_path / "away" / "docs").mkdir()
+    (tmp_path / "away" / "docs" / "notes.md").write_text("x", encoding="utf-8")
+    doc = _data(client(["doc", "add", "docs/notes.md"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    assert (_error(client(["add", "--title", "n", "--blocked-by", doc])), _cards(settings), _sql(settings, "SELECT * FROM blocked_by")) == (
+        {"type": "InvalidBlockerError", "message": "a document can't block a card; only cards and issues can"}, [], [])
+
+
+def test_a_refused_self_block_keeps_the_cards_blockers(client, home):
+    first = _data(client(["add", "--title", "A"]))["id"]
+    second = _data(client(["add", "--title", "B"]))["id"]
+    _data(client(["block", first, "--by", second]))
+    assert (_error(client(["block", first, "--by", first])), _data(client(["show", first]))["blocked_by"]) == (
+        {"type": "CycleError", "message": f"blocking {first} on {first} would create a cycle"}, [second])
+
+
+def test_a_repeated_block_by_another_projects_card_is_the_stores_refusal_and_keeps_one_edge(client, settings, tmp_path: Path,
+                                                                                             monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    _data(client(["block", mine, "--by", far]))
+    result = client(["block", mine, "--by", far])
+    assert (result.exit_code, isinstance(result.exception, sqlite3.IntegrityError), '"ok"' in result.stdout) == (1, True, False)
+    assert _sql(settings, "SELECT card_id, blocks_on_id FROM blocked_by") == [(mine, far)]
