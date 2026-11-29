@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 27,
+  "draft": 28,
   "updated": "2026-11-29",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-11-29",
-    "note": "Phase 01 is built on the local branch `phase-01-scaffold`; only item 1.1 is open, waiting for the GitHub repository, a push and a first CI run. Phase 02 is built: milestone M02 finished under `am` on 11-29, all 7 stories and 27 subtasks, on the local branch `m02/task-02-7-3-docs-the-board-7a63189c`. It matches `brd` on real data but is 5 to 8 times slower. Phase 03 is designed as a draft and waits for decision Q6. Nothing is pushed or merged.",
-    "resume": "Owner merges `phase-01-scaffold` into `main` and then the phase 02 branch, creates the private repository and pushes, answers Q6, and decides whether the board's speed is fixed before phase 03."
+    "note": "Phase 01 is built on the local branch `phase-01-scaffold`; only item 1.1 is open, waiting for the GitHub repository, a push and a first CI run. Phase 02 is built: milestone M02 finished under `am` on 11-29, all 7 stories and 27 subtasks, with a speed fix on top, on the local branch `board-speed`. It matches `brd` on real data in output and in speed. Phase 03 is designed as a draft and waits for decision Q6. Nothing is pushed or merged.",
+    "resume": "Owner merges `phase-01-scaffold` into `main` and then `board-speed` (phase 02 plus its speed fix), creates the private repository and pushes, and answers Q6."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -41,7 +41,7 @@
     {"id": "02", "name": "Port the board", "depends": ["01"], "critical": false, "sub": "brd",
      "done_when": "Every `brd` command gives the same output from `unlit`, and an existing `brd` database imports without loss.",
      "items": [
-       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "done", "source": "milestone M02, run by `am` from the branch `phase-01-scaffold` and finished on 11-29: 7 stories, 27 subtasks, 111 commits on the local branch `m02/task-02-7-3-docs-the-board-7a63189c`. 3272 tests pass, `ruff` and `xarch check --strict` are clean. Interrupted four times and resumed with nothing lost. Not merged. Known gap: on real data it is 5 to 8 times slower than `brd` (`list` 19 s against 4 s; a full import 176 s against 5 s)", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
+       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "done", "source": "milestone M02, run by `am` from the branch `phase-01-scaffold` and finished on 11-29: 7 stories, 27 subtasks, 111 commits on the local branch `m02/task-02-7-3-docs-the-board-7a63189c`. 3272 tests pass, `ruff` and `xarch check --strict` are clean. Interrupted four times and resumed with nothing lost. Not merged. On real data it was first 5 to 8 times slower than `brd`; fixed on 11-29 on the local branch `board-speed`, 5 commits on top (work done once per card is now done once per command, one database connection per thread). Now level with `brd`: `list` 3.3 s against 3.4 s, a full import 6.2 s against 5.8 s. 3294 tests pass, including a new scale test with time budgets", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
        {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "done", "source": "story 7 of milestone M02 mapped all 206 of `brd`'s command tests to tests in unlit. Checked by hand on a copy of the real `brd` data loaded into both tools: 468 read-only commands compared, 396 identical byte for byte including exit codes; the other 72 differ only in the program's name (usage errors and the prompt text)"},
        {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "done", "source": "story 6 of milestone M02, finished on 11-29 on a local branch. Checked by hand: a copy of the real `brd` database (6 projects, 5150 cards, 59 issues, 3535 comments, 2 documents) was exported, imported into a temporary store and exported again; the two snapshots are identical. 3181 tests pass. The import took about 3.5 minutes"}
      ]},
