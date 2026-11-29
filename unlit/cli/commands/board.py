@@ -7,7 +7,8 @@ from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
     AddCard,
     Added,
-    Card,
+    Blocker,
+    CardDetail,
     Cyclic,
     DeleteCard,
     Deleted,
@@ -46,8 +47,8 @@ _Cascade = typer.Option(False, "--cascade", help="Also delete all descendant car
 def add(ctx: typer.Context, title: str = _Title, description: str | None = _Description, parent: str | None = _Parent) -> None:
     """Create a card."""
     match board_controller(ctx).add(AddCard(Path.cwd().resolve(), title, description, parent)):
-        case Added(card):
-            render(_detail(card, ()), pretty=False)
+        case Added(detail):
+            render(_detail(detail), pretty=False)
         case Outside(start):
             refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
         case Missing(card_id):
@@ -65,7 +66,7 @@ def show(ctx: typer.Context, entity_id: str = _EntityId) -> None:
     match board_controller(ctx).show(ShowCard(Path.cwd().resolve(), entity_id)):
         case Shown(detail):
             owner = {"id": detail.owner.id, "name": detail.owner.name}
-            render({**_detail(detail.card, detail.children), "project": owner}, pretty=False)
+            render({**_detail(detail), "project": owner}, pretty=False)
         case Outside(start):
             refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
         case Missing(card_id):
@@ -76,7 +77,7 @@ def list_cards(ctx: typer.Context, status: str | None = _StatusFilter, parent: s
     """List cards, optionally filtered."""
     match board_controller(ctx).list_cards(ListCards(Path.cwd().resolve(), status, parent)):
         case Listed(details):
-            render([_detail(detail.card, detail.children) for detail in details], pretty=False)
+            render([_detail(detail) for detail in details], pretty=False)
         case Outside(start):
             refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
 
@@ -94,7 +95,7 @@ def update(
     cmd = UpdateCard(Path.cwd().resolve(), card_id, title, description, status, parent, clear_parent)
     match board_controller(ctx).update(cmd):
         case Updated(detail):
-            render(_detail(detail.card, detail.children), pretty=False)
+            render(_detail(detail), pretty=False)
         case Outside(start):
             refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
         case Missing(missing_id):
@@ -136,23 +137,30 @@ def delete(ctx: typer.Context, entity_id: str = _DeletedId, cascade: bool = _Cas
             refuse("CardHasChildrenError", f"card {parent_id} has children; use --cascade to delete them too", pretty=False)
 
 
-def _detail(card: Card, children: tuple[str, ...]) -> dict[str, object]:
+def _detail(detail: CardDetail) -> dict[str, object]:
+    card = detail.card
     return {
         "id": card.id,
         "kind": "card",
         "title": card.title,
         "description": card.description,
-        "status": card.status,
+        "status": detail.status,
         "parent_id": card.parent_id,
         "created_at": card.created_at,
         "updated_at": card.updated_at,
-        "blocked_by": [],
-        "blockers": [],
-        "children": list(children),
+        "blocked_by": [blocker.id for blocker in detail.blockers],
+        "blockers": [_blocker(blocker) for blocker in detail.blockers],
+        "children": list(detail.children),
         "comments": [],
         "refs": [],
         "referenced_by": [],
     }
+
+
+def _blocker(blocker: Blocker) -> dict[str, object]:
+    project = None if blocker.project is None else {"id": blocker.project.id, "name": blocker.project.name}
+    return {"id": blocker.id, "kind": blocker.kind, "project": project, "title": blocker.title, "status": blocker.status,
+            "released": blocker.released}
 
 
 def register(cli: typer.Typer) -> None:

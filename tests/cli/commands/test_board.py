@@ -10,6 +10,7 @@ from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
     AddCard,
     Added,
+    Blocker,
     Card,
     CardDetail,
     Cyclic,
@@ -43,6 +44,13 @@ DETAIL = {"id": C.id, "kind": "card", "title": "My card", "description": None, "
 NOT_ABOVE = "no registered project at or above /r/x; run `unlit init` there"
 INVALID = "invalid card status {}; use one of todo, in_progress, done, merged, canceled, archived"
 FOREIGN = f"no card with id f1 in this project; it belongs to project away ({AWAY.id})"
+OWNED = Blocker("b1", "card", AWAY, "Blocker", "todo", False)
+GONE = Blocker("g1", None, None, None, "not-found", False)
+HELD = CardDetail(C, (), AWAY, "blocked", (OWNED, GONE))
+ENTRIES = [{"id": "b1", "kind": "card", "project": {"id": AWAY.id, "name": "away"}, "title": "Blocker", "status": "todo",
+            "released": False},
+           {"id": "g1", "kind": None, "project": None, "title": None, "status": "not-found", "released": False}]
+BLOCKED = {**DETAIL, "status": "blocked", "blocked_by": ["b1", "g1"], "blockers": ENTRIES}
 
 
 def _error(type: str, message: str) -> str:
@@ -57,16 +65,31 @@ def _board(**answers) -> Mock:
     return Mock(spec=BoardController, **answers)
 
 
+def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
+    return CardDetail(card, children, AWAY, card.status, ())
+
+
 def test_an_added_card_is_one_line_of_its_detail_in_order(client):
-    shown = client(board=_board(add=lambda cmd: Added(C)))(["add", "--title", "My card"]).output
+    shown = client(board=_board(add=lambda cmd: Added(_d(C))))(["add", "--title", "My card"]).output
     document = json.loads(shown)
     assert (shown.count("\n"), list(document), list(document["data"]), document) == (
         1, ["ok", "data"], KEYS, {"ok": True, "data": DETAIL})
 
 
 def test_a_non_ascii_title_is_escaped_in_json(client):
-    shown = client(board=_board(add=lambda cmd: Added(replace(C, title="café ✓"))))(["add", "--title", "x"]).output
+    shown = client(board=_board(add=lambda cmd: Added(_d(replace(C, title="café ✓")))))(["add", "--title", "x"]).output
     assert '"title": "caf\\u00e9 \\u2713"' in shown
+
+
+@pytest.mark.parametrize("args, answers, data", [
+    pytest.param(["add", "--title", "t"], {"add": lambda cmd: Added(HELD)}, BLOCKED, id="add"),
+    pytest.param(["show", C.id], {"show": lambda cmd: Shown(HELD)}, {**BLOCKED, "project": {"id": AWAY.id, "name": "away"}},
+                 id="show, its project last"),
+    pytest.param(["list"], {"list_cards": lambda cmd: Listed((HELD,))}, [BLOCKED], id="list"),
+    pytest.param(["update", C.id], {"update": lambda cmd: Updated(HELD)}, BLOCKED, id="update"),
+])
+def test_a_detail_shows_its_derived_status_and_its_blockers_in_order(client, args, answers, data):
+    assert client(board=_board(**answers))(args).output == json.dumps({"ok": True, "data": data}) + "\n"
 
 
 @pytest.mark.parametrize("result, shown", [
@@ -79,7 +102,7 @@ def test_add(client, result, shown):
 
 
 def _sent(cmd: AddCard) -> Added:
-    return Added(Card(str(cmd.cwd), cmd.title, repr(cmd.description), type(cmd).__name__, repr(cmd.parent_id), "t", "t"))
+    return Added(_d(Card(str(cmd.cwd), cmd.title, repr(cmd.description), type(cmd).__name__, repr(cmd.parent_id), "t", "t")))
 
 
 @pytest.mark.parametrize("args, title, description, parent_id", [
@@ -110,7 +133,7 @@ def test_add_help_explains_its_options(client):
 
 
 def test_a_shown_card_is_its_detail_then_its_owner(client):
-    shown = client(board=_board(show=lambda cmd: Shown(CardDetail(C, ("k1", "k2"), AWAY))))(["show", C.id]).output
+    shown = client(board=_board(show=lambda cmd: Shown(_d(C, ("k1", "k2")))))(["show", C.id]).output
     document = json.loads(shown)
     data = {**DETAIL, "children": ["k1", "k2"], "project": {"id": AWAY.id, "name": "away"}}
     assert (shown.count("\n"), list(document["data"]), document) == (1, [*KEYS, "project"], {"ok": True, "data": data})
@@ -126,7 +149,7 @@ def test_show(client, result, shown):
 
 
 def _shown(cmd: ShowCard) -> Shown:
-    return Shown(CardDetail(Card(str(cmd.cwd), cmd.card_id, None, type(cmd).__name__, None, "t", "t"), (), AWAY))
+    return Shown(_d(Card(str(cmd.cwd), cmd.card_id, None, type(cmd).__name__, None, "t", "t")))
 
 
 def test_show_sends_the_resolved_working_directory_and_the_id(client, tmp_path: Path, monkeypatch):
@@ -142,7 +165,7 @@ def test_show_help_explains_its_argument(client):
 
 
 def test_listed_cards_are_one_line_of_their_details_in_order(client):
-    listed = Listed((CardDetail(C, ("k1",), AWAY), CardDetail(C2, (), AWAY)))
+    listed = Listed((_d(C, ("k1",)), _d(C2)))
     shown = client(board=_board(list_cards=lambda cmd: listed))(["list"]).output
     document = json.loads(shown)
     second = {**DETAIL, "id": C2.id, "title": "Second", "description": "d", "status": "done", "parent_id": "p1",
@@ -161,7 +184,7 @@ def test_list(client, result, shown):
 
 def _listed(cmd: ListCards) -> Listed:
     card = Card(str(cmd.cwd), repr(cmd.status), None, type(cmd).__name__, repr(cmd.parent_id), "t", "t")
-    return Listed((CardDetail(card, (), AWAY),))
+    return Listed((_d(card),))
 
 
 @pytest.mark.parametrize("args, status, parent_id", [
@@ -184,7 +207,7 @@ def test_list_help_explains_its_options(client):
 
 
 def test_an_updated_card_is_one_line_of_its_detail_with_no_project(client):
-    shown = client(board=_board(update=lambda cmd: Updated(CardDetail(C, (), AWAY))))(["update", C.id, "--title", "x"]).output
+    shown = client(board=_board(update=lambda cmd: Updated(_d(C))))(["update", C.id, "--title", "x"]).output
     document = json.loads(shown)
     assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": DETAIL})
 
@@ -206,7 +229,7 @@ def test_update(client, result, shown):
 def _updated(cmd: UpdateCard) -> Updated:
     card = Card(str(cmd.cwd), cmd.card_id, repr(cmd.title), type(cmd).__name__, repr(cmd.description), repr(cmd.status),
                 repr((cmd.parent_id, cmd.clear_parent)))
-    return Updated(CardDetail(card, (), AWAY))
+    return Updated(_d(card))
 
 
 @pytest.mark.parametrize("args, title, description, status, parent", [

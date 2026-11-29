@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
+from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, Owner
 
 
@@ -44,4 +45,9 @@ class CardRepo(Protocol):
         """Delete, in the given order, each card whose id is in `card_ids`, with every `blocked_by` and `refs` row
         pointing at it from any project and every row of its own, all in one atomic step: every one of them, or none,
         the refusal raising. An id that is not a card is skipped."""
+        ...
+
+    def graph(self) -> Mapping[str, Node]:
+        """Every entity of every project, by id, as a `Node`: its kind, title, owner and status; a card's `parent_id` and
+        the ids it is blocked by, ascending, an id that is no entity kept among them. Reads only."""
         ...

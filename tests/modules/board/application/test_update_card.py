@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, F1_ID, HOME, K1_ID, K2_ID, NOW, OLD, P1_ID, a_card
+from tests.modules.board.builders import AWAY, C1_ID, F1_ID, GHOST, GONE, HOME, K1_ID, K2_ID, NOW, OLD, P1_ID, a_card, a_detail
 from unlit.modules.board.contract import (
+    Blocker,
     Card,
     CardDetail,
     Cyclic,
@@ -31,6 +32,7 @@ F1 = a_card(id=F1_ID, title="Far")
 LOOP_K1 = a_card(id=K1_ID, title="Loop one", parent_id=K2_ID)
 LOOP_K2 = a_card(id=K2_ID, title="Loop two", parent_id=K1_ID)
 UNDER_C1 = a_card(id=K1_ID, title="Child", parent_id=C1_ID, created_at="2026-01-03T00:00:00+00:00")
+P1_ENTRY = Blocker(P1_ID, "card", HOME, "Parent", "todo", False)
 
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
@@ -43,7 +45,7 @@ def _update(card_id: str, title: str | None = None, description: str | None = No
 
 
 def _stamped(card: Card, **changes: str | None) -> CardDetail:
-    return CardDetail(replace(card, **changes, updated_at=STAMP), (), HOME)
+    return a_detail(replace(card, **changes, updated_at=STAMP), (), HOME)
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -79,11 +81,22 @@ def _stamped(card: Card, **changes: str | None) -> CardDetail:
                  id="clearing a card with no parent still stamps it"),
     pytest.param({"cards": _home(C1)}, _update(C1_ID, "t"), Updated(_stamped(C1)),
                  id="a value equal to the stored one still stamps it"),
-    pytest.param({"cards": _home(C1)}, _update(C1_ID), Updated(CardDetail(C1, (), HOME)),
+    pytest.param({"cards": _home(C1)}, _update(C1_ID), Updated(a_detail(C1, (), HOME)),
                  id="no field given writes nothing (brd test_core.py:421)"),
     pytest.param({"cards": _home(C1, UNDER_C1)}, _update(C1_ID, "x"),
-                 Updated(CardDetail(replace(C1, title="x", updated_at=STAMP), (K1_ID,), HOME)),
+                 Updated(a_detail(replace(C1, title="x", updated_at=STAMP), (K1_ID,), HOME)),
                  id="the answer lists the card's children"),
+    pytest.param({"cards": _home(C1, P1), "edges": ((C1_ID, P1_ID),)}, _update(C1_ID, "New"),
+                 Updated(a_detail(replace(C1, title="New", updated_at=STAMP), status="blocked", blockers=(P1_ENTRY,))),
+                 id="the blockers are kept after a title change (brd test_cli.py:1094)"),
+    pytest.param({"cards": _home(C1), "edges": ((C1_ID, GHOST),)}, _update(C1_ID, status="todo"),
+                 Updated(a_detail(replace(C1, updated_at=STAMP), status="blocked", blockers=(GONE,))),
+                 id="todo written on a held-back card answers blocked"),
+    pytest.param({"cards": _home(C1), "edges": ((C1_ID, GHOST),)}, _update(C1_ID, status="done"),
+                 Updated(a_detail(replace(C1, status="done", updated_at=STAMP), blockers=(GONE,))),
+                 id="done written on a held-back card answers done"),
+    pytest.param({"cards": _home(P1, K1), "edges": ((P1_ID, GHOST),)}, _update(K1_ID, clear=True),
+                 Updated(_stamped(K1, parent_id=None)), id="a child taken from a blocked parent reads todo again"),
     pytest.param({"cards": _home(C1), "current": None}, _update(C1_ID, status="blocked", cwd=Path("/elsewhere")),
                  Outside("/elsewhere"), id="outside every project before any other check (brd test_cli.py:395)"),
     pytest.param({}, _update("nope", "x"), Missing("nope"), id="an unknown card (brd test_core.py:332)"),
@@ -140,5 +153,5 @@ def test_an_update_is_stored_and_keeps_the_creation_time():
     board = controller(cards=_home(C1))
     board.update(_update(C1_ID, "New", status="done"))
     shown = board.show(ShowCard(HERE, C1_ID))
-    assert shown == Shown(CardDetail(replace(C1, title="New", status="done", updated_at=STAMP), (), HOME))
+    assert shown == Shown(a_detail(replace(C1, title="New", status="done", updated_at=STAMP), (), HOME))
     assert isinstance(shown, Shown) and shown.detail.card.created_at == OLD

@@ -18,6 +18,9 @@ def controller(
     current: Owner | None = HOME,
     now: datetime = NOW,
     ids: tuple[UUID, ...] = (AN_ID,),
+    edges: Iterable[tuple[str, str]] = (),
+    others: Iterable[tuple[str, str, str, str, str | None]] = (),
 ) -> BoardController:
-    service = CardService(FakeCardRepo(owners, cards), FakeCurrentProject(current), FakeClock(now), FakeIdSource(*ids))
+    repo = FakeCardRepo(owners, cards, edges, others)
+    service = CardService(repo, FakeCurrentProject(current), FakeClock(now), FakeIdSource(*ids))
     return BoardController(service)

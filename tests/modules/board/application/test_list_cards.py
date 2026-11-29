@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, HOME, K1_ID, K2_ID, LATER, P1_ID, UNKNOWN, a_card
-from unlit.modules.board.contract import Card, CardDetail, ListCards, Listed, Outside
+from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, HOME, K1_ID, K2_ID, LATER, P1_ID, UNKNOWN, a_card, a_detail
+from unlit.modules.board.contract import Blocker, Card, CardDetail, ListCards, Listed, Outside
 
 HERE = Path("/r/home")
 C1 = a_card(id=C1_ID, title="Earlier")
@@ -17,6 +17,8 @@ K1 = a_card(id=K1_ID, title="Older child", parent_id=P1_ID, created_at="2026-03-
 K2 = a_card(id=K2_ID, title="Newer child", parent_id=P1_ID, created_at="2026-04-01T00:00:00+00:00")
 K2_DONE = a_card(id=K2_ID, title="Newer child", status="done", parent_id=P1_ID, created_at="2026-04-01T00:00:00+00:00")
 F1 = a_card(id=F1_ID, title="Far")
+EARLIER = Blocker(C1_ID, "card", HOME, "Earlier", "todo", False)
+EARLIER_DONE = Blocker(C1_ID, "card", HOME, "Earlier", "done", True)
 
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
@@ -24,7 +26,7 @@ def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
 
 
 def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
-    return CardDetail(card, children, HOME)
+    return a_detail(card, children)
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -47,6 +49,15 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
                  id="a parent of another project answers nothing (brd test_project_scope.py:432)"),
     pytest.param({"cards": (*_home(C1), (AWAY.id, F1))}, ListCards(HERE, None, None), Listed((_d(C1),)),
                  id="another project's cards are left out (brd test_project_scope.py:425, test_cli.py:1183)"),
+    pytest.param({"cards": _home(C1, C2), "edges": ((C2_ID, C1_ID),)}, ListCards(HERE, None, None),
+                 Listed((_d(C1), a_detail(C2, status="blocked", blockers=(EARLIER,)))),
+                 id="a blocked card is listed with its derived status and its blockers (brd test_cli.py:1077)"),
+    pytest.param({"cards": _home(C1, C2), "edges": ((C2_ID, C1_ID),)}, ListCards(HERE, "todo", None),
+                 Listed((_d(C1), a_detail(C2, status="blocked", blockers=(EARLIER,)))),
+                 id="the filter reads the stored todo and the answer shows blocked"),
+    pytest.param({"cards": _home(C1_DONE, C2), "edges": ((C2_ID, C1_ID),)}, ListCards(HERE, None, None),
+                 Listed((_d(C1_DONE), a_detail(C2, blockers=(EARLIER_DONE,)))),
+                 id="a done blocker releases the card it blocks (brd test_cli.py:1104)"),
     pytest.param({}, ListCards(HERE, None, None), Listed(()), id="an empty board"),
     pytest.param({"cards": _home(C1), "current": None}, ListCards(Path("/elsewhere"), None, None), Outside("/elsewhere"),
                  id="outside every project (brd test_cli.py:395)"),

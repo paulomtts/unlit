@@ -18,7 +18,7 @@ from unlit.modules.board.contract.results import (
     UpdateCardResult,
     Updated,
 )
-from unlit.modules.board.domain.published import Card, CardDetail, Owner
+from unlit.modules.board.domain.published import Blocker, Card, CardDetail, Owner
 
 __all__ = [
     "AddCard",
@@ -43,6 +43,7 @@ __all__ = [
     "ListCardsResult",
     "UpdateCardResult",
     "DeleteCardResult",
+    "Blocker",
     "Card",
     "CardDetail",
     "Owner",

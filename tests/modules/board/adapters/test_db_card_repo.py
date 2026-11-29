@@ -5,11 +5,13 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
+from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, Owner
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
 from unlit.platform.sql.tables.cards import CARDS
 from unlit.platform.sql.tables.comments import COMMENTS
+from unlit.platform.sql.tables.documents import DOCUMENTS
 from unlit.platform.sql.tables.entities import ENTITIES
 from unlit.platform.sql.tables.issues import ISSUES
 from unlit.platform.sql.tables.projects import PROJECTS
@@ -46,7 +48,8 @@ def path(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def repo(path: Path) -> DbCardRepo:
-    client = SqliteClient(path, (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES, *BLOCKED_BY, *REFS, *COMMENTS, *TAGS)),))
+    client = SqliteClient(path, (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES, *DOCUMENTS, *BLOCKED_BY, *REFS, *COMMENTS,
+                                               *TAGS)),))
     with client.connect() as connection:
         connection.executemany(
             "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, '2026-01-02T03:04:05+00:00')",
@@ -346,3 +349,42 @@ def test_delete_skips_an_unknown_id(repo: DbCardRepo):
     repo.add(HOME.id, ONE)
     repo.delete([UNKNOWN])
     assert repo.get(ONE.id) == ONE
+
+
+CLOSED_ID = "98989898-9898-4989-8989-989898989898"
+DOC_ID = "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0"
+LOW = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a"
+HIGH = "f9f9f9f9-f9f9-4f9f-8f9f-f9f9f9f9f9f9"
+
+
+def test_graph_holds_every_entity_of_every_project_with_its_kind_title_owner_and_status(repo: DbCardRepo, path: Path):
+    repo.add(HOME.id, ONE)
+    repo.add(HOME.id, UNDER_ONE)
+    repo.add(AWAY.id, replace(TWO, title="Far", status="done"))
+    _write(path, "INSERT INTO entities (id, kind, project_id) VALUES (?, ?, ?)",
+           [(CLOSED_ID, "issue", HOME.id), (DOC_ID, "document", AWAY.id)])
+    _write(path, "INSERT INTO issues (id, title, status, created_at, updated_at) VALUES (?, 'shut', 'closed', 't', 't')",
+           [(CLOSED_ID,)])
+    _write(path, "INSERT INTO documents (id, project_id, title, source_path, stem, content_hash, created_at, updated_at) "
+                 "VALUES (?, ?, 'Notes', 'notes.md', 'notes', 'h', 't', 't')", [(DOC_ID, AWAY.id)])
+    assert repo.graph() == {
+        ONE.id: Node(kind="card", title="t", owner=HOME, status="todo"),
+        UNDER_ONE.id: Node(kind="card", title="t", owner=HOME, status="todo", parent_id=ONE.id),
+        TWO.id: Node(kind="card", title="Far", owner=AWAY, status="done"),
+        ISSUE_ID: Node(kind="issue", title="an issue", owner=AWAY, status="open"),
+        CLOSED_ID: Node(kind="issue", title="shut", owner=HOME, status="closed"),
+        DOC_ID: Node(kind="document", title="Notes", owner=AWAY, status=None),
+    }
+
+
+def test_blocked_by_reads_back_ascending_whatever_the_insertion_order_and_keeps_a_dangling_target(repo: DbCardRepo, path: Path):
+    for card in (ONE, TWO, THREE):
+        repo.add(HOME.id, card)
+    _blocked(path, (ONE.id, HIGH), (ONE.id, THREE.id), (ONE.id, LOW), (ONE.id, TWO.id))
+    graph = repo.graph()
+    assert (graph[ONE.id].blocked_by, graph[TWO.id].blocked_by, HIGH in graph, LOW in graph) == (
+        (TWO.id, THREE.id, LOW, HIGH), (), False, False)
+
+
+def test_graph_of_an_empty_store_holds_only_the_seeded_issue(repo: DbCardRepo):
+    assert list(repo.graph()) == [ISSUE_ID]

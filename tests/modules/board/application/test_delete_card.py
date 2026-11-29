@@ -4,10 +4,9 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, G1_ID, HOME, K1_ID, K2_ID, P1_ID, UNKNOWN, a_card
+from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, G1_ID, HOME, K1_ID, K2_ID, P1_ID, UNKNOWN, a_card, a_detail
 from unlit.modules.board.contract import (
     Card,
-    CardDetail,
     DeleteCard,
     Deleted,
     Foreign,
@@ -88,4 +87,10 @@ def test_deleted_cards_are_gone_and_the_others_are_kept():
     assert board.delete(_delete(P1_ID, True)) == Deleted(FAMILY_ORDER)
     gone = [board.show(ShowCard(HERE, card_id)) for card_id in FAMILY_ORDER]
     assert (gone, board.show(ShowCard(HERE, C1_ID))) == ([Missing(card_id) for card_id in FAMILY_ORDER],
-                                                         Shown(CardDetail(C1, (), HOME)))
+                                                         Shown(a_detail(C1)))
+
+
+def test_deleting_a_blocker_frees_the_card_it_blocked():
+    board = controller(cards=_home(C1, C2), edges=((C1_ID, C2_ID),))
+    board.delete(_delete(C2_ID))
+    assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_detail(C1))

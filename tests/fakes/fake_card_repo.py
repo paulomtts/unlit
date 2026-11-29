@@ -1,13 +1,22 @@
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
+from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, Owner
 
 
 class FakeCardRepo:
-    def __init__(self, owners: Iterable[Owner] = (), cards: Iterable[tuple[str, Card]] = ()) -> None:
+    def __init__(
+        self,
+        owners: Iterable[Owner] = (),
+        cards: Iterable[tuple[str, Card]] = (),
+        edges: Iterable[tuple[str, str]] = (),
+        others: Iterable[tuple[str, str, str, str, str | None]] = (),
+    ) -> None:
         self._owners = {owner.id: owner for owner in owners}
         self._cards: dict[str, tuple[str, Card]] = {}
+        self._edges = list(edges)
+        self._others = {entity_id: (project_id, kind, title, status) for project_id, entity_id, kind, title, status in others}
         for project_id, card in cards:
             self.add(project_id, card)
 
@@ -19,8 +28,11 @@ class FakeCardRepo:
         return None if stored is None else stored[1]
 
     def owner(self, entity_id: str) -> Owner | None:
-        stored = self._cards.get(entity_id)
-        return None if stored is None else self._owners.get(stored[0])
+        if entity_id in self._cards:
+            return self._owners.get(self._cards[entity_id][0])
+        if entity_id in self._others:
+            return self._owners.get(self._others[entity_id][0])
+        return None
 
     def children(self, card_id: str) -> tuple[str, ...]:
         stored = sorted((card for _, card in self._cards.values()), key=lambda card: card.created_at)
@@ -40,4 +52,16 @@ class FakeCardRepo:
 
     def delete(self, card_ids: Sequence[str]) -> None:
         for card_id in card_ids:
-            self._cards.pop(card_id, None)
+            if self._cards.pop(card_id, None) is not None:
+                self._edges = [edge for edge in self._edges if card_id not in edge]
+
+    def graph(self) -> Mapping[str, Node]:
+        others = {entity_id: Node(kind=kind, title=title, owner=self._owners[project_id], status=status)
+                  for entity_id, (project_id, kind, title, status) in self._others.items()}
+        cards = {card.id: Node(kind="card", title=card.title, owner=self._owners[project_id], status=card.status,
+                               parent_id=card.parent_id, blocked_by=self._blockers_of(card.id))
+                 for project_id, card in self._cards.values()}
+        return {**others, **cards}
+
+    def _blockers_of(self, card_id: str) -> tuple[str, ...]:
+        return tuple(sorted(blocker_id for blocked_id, blocker_id in self._edges if blocked_id == card_id))

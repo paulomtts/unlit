@@ -40,14 +40,14 @@ class BoardController:
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
-            card = self._service.add(cmd.cwd, cmd.title, cmd.description, cmd.parent_id)
+            detail = self._service.add(cmd.cwd, cmd.title, cmd.description, cmd.parent_id)
         except NoCurrentProject as error:
             return Outside(error.start)
         except CardNotFound as error:
             return Missing(error.card_id)
         except CardInOtherProject as error:
             return Foreign(error.card_id, error.owner)
-        return Added(card)
+        return Added(detail)
 
     def show(self, cmd: ShowCard) -> ShowCardResult:
         try:

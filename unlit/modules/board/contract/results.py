@@ -1,11 +1,11 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import Card, CardDetail, Owner
+from unlit.modules.board.domain.published import CardDetail, Owner
 
 
 @dataclass(frozen=True)
 class Added:
-    card: Card
+    detail: CardDetail
 
 
 @dataclass(frozen=True)

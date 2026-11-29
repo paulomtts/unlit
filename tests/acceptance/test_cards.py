@@ -459,3 +459,102 @@ def test_delete_outside_every_project_is_refused_and_deletes_nothing(client, set
 def test_delete_without_an_id_is_a_usage_error(client, home):
     result = client(["delete"])
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+NEVER = "6a6a6a6a-6a6a-4a6a-8a6a-6a6a6a6a6a6a"
+SEEDED = "2026-01-02T03:04:05+00:00"
+NOT_FOUND = {"id": NEVER, "kind": None, "project": None, "title": None, "status": "not-found", "released": False}
+
+
+def _block_by_sql(settings: Settings, card_id: str, *blocker_ids: str) -> None:
+    for blocker_id in blocker_ids:
+        _sql(settings, "INSERT INTO blocked_by (card_id, blocks_on_id) VALUES (?, ?)", card_id, blocker_id)
+
+
+def _issue_by_sql(settings: Settings, project_id: str, status: str) -> str:
+    issue_id = "91919191-9191-4919-8919-919191919191"
+    _sql(settings, "INSERT INTO entities (id, kind, project_id) VALUES (?, 'issue', ?)", issue_id, project_id)
+    _sql(settings, "INSERT INTO issues (id, title, status, created_at, updated_at) VALUES (?, 'An issue', ?, ?, ?)",
+         issue_id, status, SEEDED, SEEDED)
+    return issue_id
+
+
+def _document_by_sql(settings: Settings, project_id: str) -> str:
+    document_id = "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0"
+    _sql(settings, "INSERT INTO entities (id, kind, project_id) VALUES (?, 'document', ?)", document_id, project_id)
+    _sql(settings, "INSERT INTO documents (id, project_id, title, source_path, stem, content_hash, created_at, updated_at) "
+                   "VALUES (?, ?, 'Notes', 'docs/notes.md', 'notes', 'h', ?, ?)", document_id, project_id, SEEDED, SEEDED)
+    return document_id
+
+
+def test_a_card_blocked_by_an_id_never_stored_reads_blocked_with_the_not_found_entry(client, settings, home):
+    card = _data(client(["add", "--title", "Mine"]))["id"]
+    _block_by_sql(settings, card, NEVER)
+    shown = _data(client(["show", card]))
+    assert (shown["status"], shown["blocked_by"], shown["blockers"]) == ("blocked", [NEVER], [NOT_FOUND])
+    listed = [(item["id"], item["status"], item["blockers"]) for item in _data(client(["list"]))]
+    assert listed == [(card, "blocked", [NOT_FOUND])]
+
+
+def test_list_filters_on_the_stored_status_and_shows_the_derived_one(client, settings, home):
+    card = _data(client(["add", "--title", "Mine"]))["id"]
+    _block_by_sql(settings, card, NEVER)
+    todo = [(item["id"], item["status"]) for item in _data(client(["list", "--status", "todo"]))]
+    assert (todo, _data(client(["list", "--status", "blocked"]))) == ([(card, "blocked")], [])
+
+
+def test_blockers_are_ascending_by_id_whatever_order_they_were_stored_in(client, settings, home):
+    card, *others = [_data(client(["add", "--title", title]))["id"] for title in ("X", "A", "B")]
+    _block_by_sql(settings, card, *sorted(others, reverse=True))
+    answers = [_data(client(["show", card])), _data(client(["list"]))[0], _data(client(["update", card, "--title", "Y"]))]
+    assert [(answer["blocked_by"], [entry["id"] for entry in answer["blockers"]]) for answer in answers] == [
+        (sorted(others), sorted(others))] * 3
+
+
+def test_an_issue_of_another_project_blocks_while_open(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    monkeypatch.chdir(tmp_path / "home")
+    issue = _issue_by_sql(settings, away["id"], "open")
+    _block_by_sql(settings, mine, issue)
+    entry = {"id": issue, "kind": "issue", "project": {"id": away["id"], "name": "away"}, "title": "An issue", "status": "open",
+             "released": False}
+    shown = _data(client(["show", mine]))
+    assert (shown["status"], shown["blockers"]) == ("blocked", [entry])
+    _sql(settings, "UPDATE issues SET status = 'closed' WHERE id = ?", issue)
+    shown = _data(client(["show", mine]))
+    assert (shown["status"], shown["blockers"]) == ("todo", [{**entry, "status": "closed", "released": True}])
+
+
+def test_a_stored_edge_to_a_document_shows_it_and_never_blocks(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    monkeypatch.chdir(tmp_path / "home")
+    document = _document_by_sql(settings, away["id"])
+    _block_by_sql(settings, mine, document)
+    shown = _data(client(["show", mine]))
+    entry = {"id": document, "kind": "document", "project": {"id": away["id"], "name": "away"}, "title": "Notes", "status": None,
+             "released": True}
+    assert (shown["status"], shown["blockers"]) == ("todo", [entry])
+
+
+def test_a_blocker_whose_project_is_forgotten_reads_not_found_and_blocks(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["add", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _block_by_sql(settings, mine, theirs)
+    assert _data(client(["show", mine]))["blockers"][0]["project"] == {"id": away["id"], "name": "away"}
+    _data(client(["forget", "--project", away["id"]]))
+    shown = _data(client(["show", mine]))
+    assert (shown["status"], shown["blocked_by"], shown["blockers"]) == ("blocked", [theirs], [{**NOT_FOUND, "id": theirs}])
+    assert [(item["id"], item["status"]) for item in _data(client(["list"]))] == [(mine, "blocked")]
+
+
+def test_a_child_of_a_blocked_parent_reads_blocked_and_update_answers_the_derived_status(client, settings, home):
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    _block_by_sql(settings, parent, NEVER)
+    child = _data(client(["add", "--title", "K", "--parent", parent]))
+    assert (child["status"], child["blockers"]) == ("blocked", [])
+    answers = [_data(client(["update", parent, "--status", status]))["status"] for status in ("todo", "done")]
+    assert (answers, _data(client(["show", child["id"]]))["status"]) == (["blocked", "done"], "todo")

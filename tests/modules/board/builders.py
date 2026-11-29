@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Card, Owner
+from unlit.modules.board.domain.published import Blocker, Card, CardDetail, Owner
 
 NOW = datetime(2026, 11, 28, 20, 10, 15, 123456, tzinfo=UTC)
 AN_ID = UUID("7c9e6679-7425-40de-944b-e07fc1f90ae7")
@@ -18,6 +18,14 @@ K1_ID = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1"
 K2_ID = "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2"
 G1_ID = "a7a7a7a7-a7a7-4a7a-8a7a-a7a7a7a7a7a7"
 UNKNOWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+I1_ID = "91919191-9191-4919-8919-919191919191"
+I2_ID = "92929292-9292-4929-8929-929292929292"
+D1_ID = "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0"
+GHOST = "6a6a6a6a-6a6a-4a6a-8a6a-6a6a6a6a6a6a"
+GONE = Blocker(id=GHOST, kind=None, project=None, title=None, status="not-found", released=False)
+I1_OPEN = (AWAY.id, I1_ID, "issue", "An issue", "open")
+I1_CLOSED = (AWAY.id, I1_ID, "issue", "An issue", "closed")
+D1_DOC = (AWAY.id, D1_ID, "document", "Notes", None)
 
 
 def a_card(
@@ -30,6 +38,12 @@ def a_card(
 ) -> Card:
     return Card(id=id, title=title, description=description, status=status, parent_id=parent_id, created_at=created_at,
                 updated_at=created_at)
+
+
+def a_detail(card: Card, children: tuple[str, ...] = (), owner: Owner = HOME, status: str | None = None,
+             blockers: tuple[Blocker, ...] = ()) -> CardDetail:
+    return CardDetail(card=card, children=children, owner=owner, status=card.status if status is None else status,
+                      blockers=blockers)
 
 
 def a_node(status: str = "todo", parent_id: str | None = None, blocked_by: tuple[str, ...] = (), owner: Owner = HOME,

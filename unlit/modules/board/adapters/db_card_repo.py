@@ -1,11 +1,19 @@
 from collections.abc import Mapping, Sequence
 
+from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Card, Owner
 from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, description, status, parent_id, created_at, updated_at"
 _WRITABLE = ("title", "description", "status", "parent_id", "updated_at")
 _QUALIFIED = ", ".join(f"cards.{column}" for column in _COLUMNS.split(", "))
+_GRAPH = (
+    "SELECT entities.id, entities.kind, projects.id AS project_id, projects.name AS project_name, "
+    "COALESCE(cards.title, issues.title, documents.title) AS title, COALESCE(cards.status, issues.status) AS status, "
+    "cards.parent_id FROM entities JOIN projects ON projects.id = entities.project_id "
+    "LEFT JOIN cards ON cards.id = entities.id LEFT JOIN issues ON issues.id = entities.id "
+    "LEFT JOIN documents ON documents.id = entities.id"
+)
 
 
 class DbCardRepo:
@@ -95,6 +103,15 @@ class DbCardRepo:
                 connection.rollback()
                 raise
 
+    def graph(self) -> Mapping[str, Node]:
+        with self._client.connect() as connection:
+            rows = connection.execute(_GRAPH).fetchall()
+            edges = connection.execute("SELECT card_id, blocks_on_id FROM blocked_by ORDER BY card_id, blocks_on_id").fetchall()
+        blocked_by: dict[str, list[str]] = {}
+        for edge in edges:
+            blocked_by.setdefault(edge["card_id"], []).append(edge["blocks_on_id"])
+        return {row["id"]: _node(row, tuple(blocked_by.get(row["id"], ()))) for row in rows}
+
 
 def _card(row) -> Card:
     return Card(
@@ -106,3 +123,11 @@ def _card(row) -> Card:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
+
+
+def _node(row, blocked_by: tuple[str, ...]) -> Node:
+    owner = Owner(id=row["project_id"], name=row["project_name"])
+    if row["kind"] != "card":
+        return Node(kind=row["kind"], title=row["title"], owner=owner, status=row["status"])
+    return Node(kind="card", title=row["title"], owner=owner, status=row["status"], parent_id=row["parent_id"],
+                blocked_by=blocked_by)

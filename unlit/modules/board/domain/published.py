@@ -40,8 +40,11 @@ class Blocker:
 
 @dataclass(frozen=True)
 class CardDetail:
-    """What `show` answers: the card, the ids of its children oldest first, and the project that owns it."""
+    """What the card commands answer: the card as stored, the ids of its children oldest first, the project that owns
+    it, its derived status (a stored `todo` reads `blocked` while held back) and its blockers, ascending by id."""
 
     card: Card
     children: tuple[str, ...]
     owner: Owner
+    status: str
+    blockers: tuple[Blocker, ...]
