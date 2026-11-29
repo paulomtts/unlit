@@ -328,3 +328,9 @@ def test_pretty_comment_delete_is_the_python_text_of_the_comment(client, home, c
     comment = _data(client(["comment", "add", card, "hi"]))
     shown = _shown(client(["comment", "delete", comment["id"], "--pretty"]))
     assert (shown.startswith(f"{{'id': '{comment['id']}'"), shown.count("\n")) == (True, 1)
+
+
+def test_a_blank_comment_on_another_projects_issue_names_the_owner_first_and_writes_nothing(client, settings, home, away):
+    message = f"no issue with id {away['issue']} in this project; it belongs to project away ({away['project']['id']})"
+    assert (_error(client(["comment", "add", away["issue"], "   "])), _sql(settings, "SELECT id FROM comments")) == (
+        {"type": "IssueNotFoundError", "message": message}, [("k-foreign",)])

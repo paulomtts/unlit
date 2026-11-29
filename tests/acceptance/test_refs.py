@@ -300,3 +300,13 @@ def test_renaming_a_document_links_this_projects_texts_and_not_another_projects(
     (tmp_path / "home" / "docs" / "old.md").rename(tmp_path / "home" / "docs" / "renamed.md")
     _data(client(["doc", "update", doc, "--path", "docs/renamed.md"]))
     assert ([entry["id"] for entry in _data(client(["show", mine]))["refs"]], _data(client(["show", far]))["refs"]) == ([doc], [])
+
+
+def test_pretty_show_renders_a_stem_in_an_own_text_by_this_projects_document(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    _doc(client, tmp_path / "away", "notes.md", "# Away\n", "Away notes")
+    monkeypatch.chdir(tmp_path / "home")
+    _doc(client, tmp_path / "home", "notes.md", "# Home\n", "Home notes")
+    mine = _data(client(["add", "--title", "Mine", "--description", "see [[notes]]"]))["id"]
+    lines = _shown(client(["show", mine, "--pretty"])).splitlines()
+    assert ("see [[Home notes]]" in lines, "Away notes" in "\n".join(lines)) == (True, False)

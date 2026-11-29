@@ -252,3 +252,15 @@ def test_a_stored_path_escaping_the_root_refuses_the_whole_export(client, settin
 def test_export_help_names_all_and_every_registered_project(client):
     result = client(["export", "--help"])
     assert (result.exit_code, "--all" in _plain(result.stdout), "every registered project" in _plain(result.stdout)) == (0, True, True)
+
+
+def test_an_empty_projects_export_holds_none_of_another_projects_comments_tags_or_refs(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    first, second = _card(client, "First"), _card(client, "Second")
+    _write(tmp_path / "away" / "notes.md", "far")
+    _data(client(["doc", "add", "notes.md", "--tag", "far"]))
+    _data(client(["comment", "add", first, "there", "--author", "claude"]))
+    _data(client(["ref", "add", first, second]))
+    monkeypatch.chdir(tmp_path / "home")
+    [entry] = _data(client(["export"]))["projects"]
+    assert (entry["comments"], entry["tags"], entry["refs"]) == ([], [], [])

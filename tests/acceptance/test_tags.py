@@ -177,3 +177,13 @@ def test_refused_tag_adds_leave_the_tag_list_empty(client, home):
     card = _data(client(["add", "--title", "Work"]))["id"]
     refused = [_error(client(["tag", "add", target, "x"]))["type"] for target in (card, "nope")]
     assert (refused, _data(client(["tag", "list"]))) == (["NotTaggableError", "EntityNotFoundError"], [])
+
+
+def test_tag_add_on_another_projects_card_is_refused_and_writes_nothing(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    refused = _error(client(["tag", "add", far, "x"]))
+    monkeypatch.chdir(tmp_path / "away")
+    message = f"no card with id {far} in this project; it belongs to project away ({away['id']})"
+    assert (refused, _data(client(["tag", "list"]))) == ({"type": "CardNotFoundError", "message": message}, [])
