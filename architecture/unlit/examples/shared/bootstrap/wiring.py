@@ -1,5 +1,5 @@
 from app.kernel.time import Clock
-from app.platform.sql import Session
+from app.infra.sql import Session
 from app.modules.documents.adapters.db_document_repo import DbDocumentRepo
 from app.modules.documents.application.controller import DocumentController
 from app.modules.documents.application.ports.content_review import ContentReview

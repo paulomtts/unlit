@@ -1,9 +1,9 @@
 from app.modules.documents.domain.document import Document
 from app.modules.documents.domain.values import DocumentId
-# the engine and sessions are platform clients
-from app.platform.sql import Session
-# the table model, defined once in platform/
-from app.platform.sql.tables.documents import DocumentRow
+# the engine and sessions are infra clients
+from app.infra.sql import Session
+# the table model, defined once in infra/
+from app.infra.sql.tables.documents import DocumentRow
 
 # satisfies DocumentRepo
 class DbDocumentRepo:
