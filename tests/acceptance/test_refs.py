@@ -1,0 +1,196 @@
+import ast
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from unlit.bootstrap.settings import Settings
+
+NO_ENTITY = {"type": "EntityNotFoundError", "message": "no entity with id nope"}
+
+
+def _data(result) -> object:
+    assert (result.exit_code, result.stderr, result.stdout.count("\n")) == (0, "", 1)
+    document = json.loads(result.stdout)
+    assert (list(document), document["ok"]) == (["ok", "data"], True)
+    return document["data"]
+
+
+def _error(result) -> dict:
+    assert (result.exit_code, result.stderr, result.stdout.count("\n")) == (1, "", 1)
+    document = json.loads(result.stdout)
+    assert (list(document), document["ok"], list(document["error"])) == (["ok", "error"], False, ["type", "message"])
+    return document["error"]
+
+
+def _shown(result) -> str:
+    assert (result.exit_code, result.stderr) == (0, "")
+    return result.stdout
+
+
+def _refused(result) -> str:
+    assert (result.exit_code, result.stderr) == (1, "")
+    return result.stdout
+
+
+def _sql(settings: Settings, sql: str, *parameters: object) -> list[tuple]:
+    connection = sqlite3.connect(settings.data_dir / "unlit.db")
+    try:
+        rows = connection.execute(sql, parameters).fetchall()
+        connection.commit()
+        return rows
+    finally:
+        connection.close()
+
+
+def _project(client, folder: Path, monkeypatch) -> dict:
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    return _data(client(["init"]))
+
+
+def _card(client, title: str) -> str:
+    return _data(client(["add", "--title", title]))["id"]
+
+
+def _entry(entity_id: str, kind: str | None, title: str | None, origin: str = "explicit") -> dict:
+    return {"id": entity_id, "kind": kind, "title": title, "origin": origin}
+
+
+@pytest.fixture
+def home(client, tmp_path: Path, monkeypatch) -> dict:
+    return _project(client, tmp_path / "home", monkeypatch)
+
+
+@pytest.fixture
+def away(client, tmp_path: Path, monkeypatch, home) -> dict:
+    project = _project(client, tmp_path / "away", monkeypatch)
+    card = _card(client, "Far")
+    issue = _data(client(["issue", "open", "--title", "Far issue"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    return {"project": project, "card": card, "issue": issue}
+
+
+def test_ref_add_shows_on_both_ends_and_ref_remove_takes_it_back(client, home):
+    a, b = _card(client, "A"), _card(client, "B")
+    added = _data(client(["ref", "add", a, b]))
+    outgoing, incoming = _data(client(["show", a]))["refs"], _data(client(["show", b]))["referenced_by"]
+    removed = _data(client(["ref", "remove", a, b]))
+    after = (_data(client(["show", a]))["refs"], _data(client(["show", b]))["referenced_by"])
+    assert (added, outgoing, incoming, removed, after) == (
+        {"id": a, "refs": [_entry(b, "card", "B")]}, [_entry(b, "card", "B")], [_entry(a, "card", "A")], {"id": a, "refs": []}, ([], []))
+
+
+def test_a_self_reference_is_refused_and_nothing_is_stored(client, home):
+    a = _card(client, "A")
+    assert (_error(client(["ref", "add", a, a])), _data(client(["show", a]))["refs"]) == (
+        {"type": "SelfReferenceError", "message": f"{a} can't reference itself"}, [])
+
+
+def test_a_repeated_add_or_remove_is_no_error(client, home):
+    a, b = _card(client, "A"), _card(client, "B")
+    adds = [_data(client(["ref", "add", a, b])) for _ in range(2)]
+    removes = [_data(client(["ref", "remove", a, b])) for _ in range(2)]
+    assert (adds, removes) == ([{"id": a, "refs": [_entry(b, "card", "B")]}] * 2, [{"id": a, "refs": []}] * 2)
+
+
+def test_a_document_references_cards_ordered_by_id(client, tmp_path: Path, home):
+    (tmp_path / "home" / "docs").mkdir()
+    (tmp_path / "home" / "docs" / "notes.md").write_text("# Notes\n", encoding="utf-8")
+    doc = _data(client(["doc", "add", "docs/notes.md"]))["id"]
+    a, b = _card(client, "A"), _card(client, "B")
+    _data(client(["ref", "add", doc, b]))
+    answer = _data(client(["ref", "add", doc, a]))
+    expected = sorted([_entry(a, "card", "A"), _entry(b, "card", "B")], key=lambda entry: entry["id"])
+    assert (answer["refs"], _data(client(["show", doc]))["refs"], _data(client(["show", a]))["referenced_by"]) == (
+        expected, expected, [_entry(doc, "document", "notes")])
+
+
+def test_another_projects_source_is_refused_its_targets_accepted(client, home, away):
+    mine, far, far_issue = _card(client, "Mine"), away["card"], away["issue"]
+    foreign = {"type": "CardNotFoundError",
+               "message": f"no card with id {far} in this project; it belongs to project away ({away['project']['id']})"}
+    refused = [_error(client(["ref", *args])) for args in (["add", far, mine], ["remove", far, mine], ["add", far, far],
+                                                          ["add", far, "nope"])]
+    untouched = (_data(client(["show", mine]))["refs"], _data(client(["show", far]))["refs"])
+    added = _data(client(["ref", "add", mine, far_issue]))
+    incoming = [entry["id"] for entry in _data(client(["show", far_issue]))["referenced_by"]]
+    assert (refused, untouched, added, incoming) == (
+        [foreign] * 4, ([], []), {"id": mine, "refs": [_entry(far_issue, "issue", "Far issue")]}, [mine])
+
+
+def test_an_unknown_source_is_no_entity_before_any_other_check(client, home):
+    a = _card(client, "A")
+    refused = [_error(client(["ref", *args])) for args in (["add", "nope", a], ["add", "nope", "nope"], ["remove", "nope", a])]
+    assert (refused, _error(client(["ref", "add", a, "nope"]))) == ([NO_ENTITY] * 3, NO_ENTITY)
+
+
+def test_ref_remove_checks_no_target(client, home):
+    a = _card(client, "A")
+    assert [_data(client(["ref", "remove", a, target])) for target in ("nope", a)] == [{"id": a, "refs": []}] * 2
+
+
+def test_a_forgotten_target_reads_null_until_removed(client, home, away):
+    mine, theirs = _card(client, "Mine"), away["card"]
+    _data(client(["ref", "add", mine, theirs]))
+    _data(client(["forget", "--project", away["project"]["id"]]))
+    shown, text = _data(client(["show", mine]))["refs"], _shown(client(["show", mine, "--human"]))
+    removed, again = _data(client(["ref", "remove", mine, theirs])), _error(client(["ref", "add", mine, theirs]))
+    assert (shown, text, removed, again) == (
+        [_entry(theirs, None, None)], f"Mine  [todo]  ({mine})\n\nrefs: not-found {theirs}\n", {"id": mine, "refs": []},
+        {"type": "EntityNotFoundError", "message": f"no entity with id {theirs}"})
+
+
+def test_deleting_either_end_removes_the_reference(client, home):
+    a, b, c = _card(client, "A"), _card(client, "B"), _card(client, "C")
+    _data(client(["ref", "add", a, b]))
+    _data(client(["ref", "add", c, a]))
+    _data(client(["delete", b]))
+    _data(client(["delete", c]))
+    shown = _data(client(["show", a]))
+    assert (shown["refs"], shown["referenced_by"]) == ([], [])
+
+
+def test_a_link_row_is_kept_by_ref_remove_and_shown_once_in_text(client, settings, home):
+    a, b = _card(client, "A"), _card(client, "B")
+    _data(client(["ref", "add", a, b]))
+    _sql(settings, "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'link')", a, b)
+    both, text = _data(client(["show", a]))["refs"], _shown(client(["show", a, "--human"]))
+    removed = _data(client(["ref", "remove", a, b]))
+    assert (both, text, removed) == (
+        [_entry(b, "card", "B"), _entry(b, "card", "B", "link")], f"A  [todo]  ({a})\n\nrefs: B (card)\n",
+        {"id": a, "refs": [_entry(b, "card", "B", "link")]})
+
+
+def test_pretty_ref_add_its_refusal_and_the_show_texts(client, home):
+    a, b = _card(client, "A"), _card(client, "B")
+    added = ast.literal_eval(_shown(client(["ref", "add", a, b, "--pretty"])))
+    refused = _refused(client(["ref", "add", a, a, "--human"]))
+    texts = (_shown(client(["show", a, "--human"])), _shown(client(["show", b, "--human"])))
+    assert (added, refused, texts) == (
+        {"id": a, "refs": [_entry(b, "card", "B")]}, f"Error (SelfReferenceError): {a} can't reference itself\n",
+        (f"A  [todo]  ({a})\n\nrefs: B (card)\n", f"B  [todo]  ({b})\n\nreferenced by: A (card)\n"))
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["ref", "add"], id="add without ids"),
+    pytest.param(["ref", "add", "A"], id="add without a target"),
+    pytest.param(["ref", "remove", "A"], id="remove without a target"),
+])
+def test_a_missing_id_is_a_usage_error(client, home, args):
+    result = client(args)
+    assert (result.exit_code, result.stdout) == (2, "")
+
+
+def test_ref_alone_shows_the_group_help(client, home):
+    assert "Explicit references between entities." in client(["ref"]).output
+
+
+@pytest.mark.parametrize("verb", ["add", "remove"])
+def test_a_ref_command_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home, verb):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    monkeypatch.chdir(outside)
+    assert _error(client(["ref", verb, "x", "y"])) == {
+        "type": "ProjectNotFoundError", "message": f"no registered project at or above {outside.resolve()}; run `unlit init` there"}

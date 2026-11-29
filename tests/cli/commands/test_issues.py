@@ -24,6 +24,7 @@ from unlit.modules.board.contract import (
     OpenIssue,
     Outside,
     Owner,
+    Reference,
     Reopened,
     ReopenIssue,
     Revised,
@@ -70,6 +71,15 @@ def test_an_issue_detail_carries_its_comments_in_order_in_its_place(client):
     objects = [{"id": NOTE.id, "entity_id": ISSUE.id, "author": "claude", "body": "thoughts", "created_at": STAMP},
                {"id": SECOND.id, "entity_id": ISSUE.id, "author": "me", "body": "hi", "created_at": "2026-11-29T08:00:00+00:00"}]
     assert (list(data), data["comments"]) == (KEYS, objects)
+
+
+def test_an_issue_detail_answers_its_references_in_place(client):
+    result = Opened(IssueDetail(ISSUE, AWAY, (), (), (Reference("c1", "card", "Work", "explicit"),),
+                                (Reference("g1", None, None, "link"),)))
+    data = json.loads(client(board=_board(open_issue=lambda cmd: result))(["issue", "open", "--title", "x"]).output)["data"]
+    assert (list(data), data["refs"], data["referenced_by"]) == (
+        KEYS, [{"id": "c1", "kind": "card", "title": "Work", "origin": "explicit"}],
+        [{"id": "g1", "kind": None, "title": None, "origin": "link"}])
 
 
 def test_an_opened_issue_is_one_line_of_its_detail_in_order_with_no_project(client):

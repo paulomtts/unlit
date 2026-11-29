@@ -37,6 +37,7 @@ from unlit.modules.board.contract import (
     Owner,
     Parental,
     Ready,
+    Reference,
     ShowCard,
     Shown,
     ShowTree,
@@ -304,7 +305,8 @@ def document_summary(detail: DocumentDetail) -> dict[str, object]:
 
 def _document_detail(detail: DocumentDetail) -> dict[str, object]:
     owner = {"id": detail.owner.id, "name": detail.owner.name}
-    return {**document_summary(detail), "content": detail.content, "refs": [], "referenced_by": [], "project": owner}
+    return {**document_summary(detail), "content": detail.content, "refs": [reference_dict(ref) for ref in detail.refs],
+            "referenced_by": [reference_dict(ref) for ref in detail.referenced_by], "project": owner}
 
 
 def _document_text(detail: DocumentDetail) -> str:
@@ -313,6 +315,7 @@ def _document_text(detail: DocumentDetail) -> str:
         parts.append("tags: " + " ".join(f"#{tag}" for tag in detail.tags))
     if detail.content:
         parts += ["", detail.content]
+    parts += _reference_lines(detail.refs, detail.referenced_by)
     return "\n".join(parts)
 
 
@@ -339,13 +342,14 @@ def _detail(detail: CardDetail) -> dict[str, object]:
         "blockers": [_blocker(blocker) for blocker in detail.blockers],
         "children": list(detail.children),
         "comments": [comment_dict(comment) for comment in detail.comments],
-        "refs": [],
-        "referenced_by": [],
+        "refs": [reference_dict(ref) for ref in detail.refs],
+        "referenced_by": [reference_dict(ref) for ref in detail.referenced_by],
     }
 
 
 def issue_detail(detail: IssueDetail) -> dict[str, object]:
-    """The issue detail as every issue command answers it, keys in `brd`'s order; `show` adds `project`."""
+    """The issue detail as every issue command answers it, keys in `brd`'s order, its references both ways; `show`
+    adds `project`."""
     issue = detail.issue
     return {
         "id": issue.id,
@@ -358,9 +362,27 @@ def issue_detail(detail: IssueDetail) -> dict[str, object]:
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
         "comments": [comment_dict(comment) for comment in detail.comments],
-        "refs": [],
-        "referenced_by": [],
+        "refs": [reference_dict(ref) for ref in detail.refs],
+        "referenced_by": [reference_dict(ref) for ref in detail.referenced_by],
     }
+
+
+def reference_dict(reference: Reference) -> dict[str, object]:
+    """A reference as every detail and `ref add`/`ref remove` answer it, keys in `brd`'s order; `kind` and `title` are
+    `None` for an id that is no entity."""
+    return {"id": reference.id, "kind": reference.kind, "title": reference.title, "origin": reference.origin}
+
+
+def _reference_lines(refs: Sequence[Reference], referenced_by: Sequence[Reference]) -> list[str]:
+    lines = [f"{label}: {items}" for label, items in (("refs", _items(refs)), ("referenced by", _items(referenced_by))) if items]
+    return ["", *lines] if lines else []
+
+
+def _items(references: Sequence[Reference]) -> str:
+    first: dict[str, Reference] = {}
+    for reference in references:
+        first.setdefault(reference.id, reference)
+    return ", ".join(f"not-found {item.id}" if item.kind is None else f"{item.title} ({item.kind})" for item in first.values())
 
 
 def comment_dict(comment: Comment) -> dict[str, object]:
@@ -414,6 +436,7 @@ def _described(detail: CardDetail) -> str:
         parts.append("blocked by: " + ", ".join(_entry(blocker, detail.owner) for blocker in detail.blockers))
     if detail.card.description:
         parts += ["", detail.card.description]
+    parts += _reference_lines(detail.refs, detail.referenced_by)
     if detail.comments:
         parts += ["", "── comments ──", *comment_lines(detail.comments)]
     return "\n".join(parts)
@@ -427,6 +450,7 @@ def _issue_text(detail: IssueDetail) -> str:
         parts.append("blocks: " + ", ".join(f"[[{card.title}]]" for card in detail.blocks))
     if issue.body:
         parts += ["", issue.body]
+    parts += _reference_lines(detail.refs, detail.referenced_by)
     if detail.comments:
         parts += ["", "── comments ──", *comment_lines(detail.comments)]
     return "\n".join(parts)

@@ -42,6 +42,7 @@ from unlit.modules.board.contract import (
     Owner,
     Parental,
     Ready,
+    Reference,
     ShowCard,
     Shown,
     ShowTree,
@@ -962,3 +963,72 @@ def test_delete_of_another_projects_document_names_its_owner(client, args, shown
 def test_a_shown_document_answers_its_tags_in_place(client):
     data = json.loads(client(board=_board(show=lambda cmd: Displayed(TAGGED_PAPER)))(["show", DOC.id]).output)["data"]
     assert (list(data), data["tags"]) == (DOC_KEYS, ["design", "wip"])
+
+
+SPIKE = Reference("b1", "card", "Tokenizer spike", "explicit")
+ASKED = Reference("q1", "issue", "Q", "explicit")
+LOST = Reference("g1", None, None, "link")
+SPIKE_ENTRY = {"id": "b1", "kind": "card", "title": "Tokenizer spike", "origin": "explicit"}
+ASKED_ENTRY = {"id": "q1", "kind": "issue", "title": "Q", "origin": "explicit"}
+LOST_ENTRY = {"id": "g1", "kind": None, "title": None, "origin": "link"}
+REFERRED = replace(_d(C), refs=(SPIKE, LOST), referenced_by=(ASKED,))
+
+
+@pytest.mark.parametrize("args, answers, pick", [
+    pytest.param(["add", "--title", "x"], {"add": lambda cmd: Added(REFERRED)}, lambda data: data, id="add"),
+    pytest.param(["show", C.id], {"show": lambda cmd: Shown(REFERRED)}, lambda data: data, id="show"),
+    pytest.param(["list"], {"list_cards": lambda cmd: Listed((REFERRED,))}, lambda data: data[0], id="list"),
+    pytest.param(["update", "X"], {"update": lambda cmd: Updated(REFERRED)}, lambda data: data, id="update"),
+    pytest.param(["block", "X", "--by", "Y"], {"block": lambda cmd: Blocked(REFERRED)}, lambda data: data, id="block"),
+    pytest.param(["unblock", "X", "--by", "Y"], {"unblock": lambda cmd: Unblocked(REFERRED)}, lambda data: data, id="unblock"),
+    pytest.param(["next"], {"next_cards": lambda cmd: Ready((REFERRED,))}, lambda data: data[0], id="next"),
+])
+def test_a_card_detail_answers_its_references_in_place_in_order(client, args, answers, pick):
+    detail = pick(json.loads(client(board=_board(**answers))(args).output)["data"])
+    assert (detail["refs"], detail["referenced_by"], list(detail)[: len(KEYS)], [list(entry) for entry in detail["refs"]]) == (
+        [SPIKE_ENTRY, LOST_ENTRY], [ASKED_ENTRY], KEYS, [["id", "kind", "title", "origin"]] * 2)
+
+
+def test_a_viewed_issue_answers_its_references_in_place(client):
+    viewed = Viewed(IssueDetail(ISSUE, AWAY, (), (), (SPIKE,), (ASKED, LOST)))
+    data = json.loads(client(board=_board(show=lambda cmd: viewed))(["show", ISSUE.id]).output)["data"]
+    assert (list(data), data["refs"], data["referenced_by"]) == ([*ISSUE_KEYS, "project"], [SPIKE_ENTRY], [ASKED_ENTRY, LOST_ENTRY])
+
+
+def test_a_shown_document_answers_its_references_in_place(client):
+    shown = Displayed(replace(PAPER, refs=(LOST,), referenced_by=(SPIKE,)))
+    data = json.loads(client(board=_board(show=lambda cmd: shown))(["show", DOC.id]).output)["data"]
+    assert (list(data), data["refs"], data["referenced_by"]) == (DOC_KEYS, [LOST_ENTRY], [SPIKE_ENTRY])
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_a_pretty_detail_shows_its_references_inside_its_python_text(client, flag):
+    shown = client(board=_board(add=lambda cmd: Added(REFERRED)))(["add", "--title", "t", flag]).output
+    assert shown == str({**DETAIL, "refs": [SPIKE_ENTRY, LOST_ENTRY], "referenced_by": [ASKED_ENTRY]}) + "\n"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Shown(replace(_d(C), refs=(SPIKE,))), f"{HEAD}\n\nrefs: Tokenizer spike (card)",
+                 id="a card's refs after an empty line (brd test_pretty.py:11)"),
+    pytest.param(Shown(replace(_d(C), referenced_by=(ASKED,))), f"{HEAD}\n\nreferenced by: Q (issue)", id="only incoming, no refs line"),
+    pytest.param(Shown(REFERRED), f"{HEAD}\n\nrefs: Tokenizer spike (card), not-found g1\nreferenced by: Q (issue)",
+                 id="refs then referenced by, a null entry not-found, joined by a comma"),
+    pytest.param(Shown(replace(_d(C), refs=(SPIKE, replace(SPIKE, origin="link")))), f"{HEAD}\n\nrefs: Tokenizer spike (card)",
+                 id="an id held twice is shown once (brd pretty.py:24)"),
+    pytest.param(Shown(CardDetail(replace(C, description="Why."), (), HOME, "blocked", (_b("b2", "card", HOME, "Blocker"),), (SECOND,),
+                                  (SPIKE,))),
+                 f"{HELD_HEAD}\nblocked by: [[Blocker]] (card)\n\nWhy.\n\nrefs: Tokenizer spike (card)"
+                 "\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
+                 id="blockers, the description, the references, then the comments (brd pretty.py:87)"),
+    pytest.param(Viewed(IssueDetail(replace(ISSUE, body="Why."), AWAY, (BlockedCard("a1", "Work"),), (), (SPIKE,), (LOST,))),
+                 f"{ISSUE_HEAD}\nblocks: [[Work]]\n\nWhy.\n\nrefs: Tokenizer spike (card)\nreferenced by: not-found g1",
+                 id="an issue's blocks, its body, then its references"),
+    pytest.param(Displayed(replace(TAGGED_PAPER, referenced_by=(ASKED,))),
+                 f"{DOC_HEAD}\ntags: #design #wip\n\n# Notes\n\nSee [[x]].\n\n\nreferenced by: Q (issue)",
+                 id="a document's tags, its content, then its references (brd test_pretty.py:35)"),
+    pytest.param(Displayed(replace(PAPER, state="lost", content=None, refs=(SPIKE,))),
+                 f"notes  [lost]  ({DOC.id})\npath: docs/notes.md\n\nrefs: Tokenizer spike (card)", id="a document with no content"),
+])
+def test_pretty_show_adds_the_reference_lines_before_the_comments(client, flag, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
