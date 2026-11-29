@@ -87,3 +87,33 @@ class UnknownCloseReason(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class NoAuthor(Exception):
+    def __init__(self) -> None:
+        super().__init__()
+
+
+class EntityNotFound(Exception):
+    def __init__(self, entity_id: str) -> None:
+        super().__init__(entity_id)
+        self.entity_id = entity_id
+
+
+class EntityInOtherProject(Exception):
+    def __init__(self, entity_id: str, kind: str, owner: Owner) -> None:
+        super().__init__(entity_id, kind, owner)
+        self.entity_id = entity_id
+        self.kind = kind
+        self.owner = owner
+
+
+class NotCommentable(Exception):
+    def __init__(self, kind: str) -> None:
+        super().__init__(kind)
+        self.kind = kind
+
+
+class EmptyComment(Exception):
+    def __init__(self) -> None:
+        super().__init__()

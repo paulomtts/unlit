@@ -17,6 +17,7 @@ from unlit.modules.board.contract import (
     Card,
     CardDetail,
     CardTree,
+    Comment,
     Cyclic,
     DeleteCard,
     Deleted,
@@ -85,6 +86,27 @@ def _board(**answers) -> Mock:
 
 def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
     return CardDetail(card, children, AWAY, card.status, ())
+
+
+NOTE = Comment(id="e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7", entity_id=C.id, author="claude", body="line one\nline two",
+               created_at="2026-11-28T20:10:15.123456+00:00")
+SECOND = Comment(id="e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8", entity_id=C.id, author="me", body="hi",
+                 created_at="2026-11-29T08:00:00+00:00")
+OBJECTS = [{"id": NOTE.id, "entity_id": C.id, "author": "claude", "body": "line one\nline two", "created_at": NOTE.created_at},
+           {"id": SECOND.id, "entity_id": C.id, "author": "me", "body": "hi", "created_at": SECOND.created_at}]
+
+
+TALKED = CardDetail(C, (), AWAY, "todo", (), (NOTE, SECOND))
+
+
+@pytest.mark.parametrize("args, answers, pick", [
+    pytest.param(["add", "--title", "x"], {"add": lambda cmd: Added(TALKED)}, lambda data: data, id="add"),
+    pytest.param(["show", C.id], {"show": lambda cmd: Shown(TALKED)}, lambda data: data, id="show"),
+    pytest.param(["list"], {"list_cards": lambda cmd: Listed((TALKED,))}, lambda data: data[0], id="list"),
+])
+def test_a_card_detail_carries_its_comments_in_order_in_its_place(client, args, answers, pick):
+    detail = pick(json.loads(client(board=_board(**answers))(args).output)["data"])
+    assert (detail["comments"], list(detail)[: len(KEYS)]) == (OBJECTS, KEYS)
 
 
 def test_an_added_card_is_one_line_of_its_detail_in_order(client):

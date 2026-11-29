@@ -5,6 +5,7 @@ from unlit.kernel.identifiers import IdSource
 from unlit.kernel.time import Clock
 from unlit.modules.board.application.logic.required_project import required_project
 from unlit.modules.board.application.ports.card_repo import CardRepo
+from unlit.modules.board.application.ports.comment_repo import CommentRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.issue_repo import IssueRepo
 from unlit.modules.board.domain.errors import CardNotFound, IssueInOtherProject, IssueNotFound
@@ -13,12 +14,14 @@ from unlit.modules.board.domain.status import CloseReason, IssueStatus
 
 
 class IssueService:
-    def __init__(self, issues: IssueRepo, cards: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource) -> None:
+    def __init__(self, issues: IssueRepo, cards: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource,
+                 comments: CommentRepo) -> None:
         self._issues = issues
         self._cards = cards
         self._current = current
         self._clock = clock
         self._ids = ids
+        self._comments = comments
 
     def open(self, cwd: Path, title: str, body: str | None, blocks: Sequence[str]) -> IssueDetail:
         project = self._project(cwd)
@@ -88,4 +91,4 @@ class IssueService:
         return self._detail(self._owned(project, issue_id), project)
 
     def _detail(self, issue: Issue, owner: Owner) -> IssueDetail:
-        return IssueDetail(issue=issue, owner=owner, blocks=self._issues.blocks(issue.id))
+        return IssueDetail(issue=issue, owner=owner, blocks=self._issues.blocks(issue.id), comments=self._comments.on(issue.id))

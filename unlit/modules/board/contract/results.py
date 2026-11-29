@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, CardTree, IssueDetail, Owner
+from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, IssueDetail, Owner
 
 
 @dataclass(frozen=True)
@@ -147,6 +147,43 @@ class Reopened:
     detail: IssueDetail
 
 
+@dataclass(frozen=True)
+class Commented:
+    comment: Comment
+
+
+@dataclass(frozen=True)
+class Thread:
+    comments: tuple[Comment, ...]
+
+
+@dataclass(frozen=True)
+class Anonymous:
+    pass
+
+
+@dataclass(frozen=True)
+class Nowhere:
+    entity_id: str
+
+
+@dataclass(frozen=True)
+class Alien:
+    entity_id: str
+    kind: str
+    owner: Owner
+
+
+@dataclass(frozen=True)
+class Mute:
+    kind: str
+
+
+@dataclass(frozen=True)
+class Blank:
+    pass
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -161,3 +198,5 @@ ListIssuesResult = Filed | Outside | Invalid
 UpdateIssueResult = Revised | Outside | Absent | Elsewhere
 CloseIssueResult = Closed | Outside | Unreasoned | Absent | Elsewhere
 ReopenIssueResult = Reopened | Outside | Absent | Elsewhere
+AddCommentResult = Commented | Outside | Anonymous | Nowhere | Alien | Mute | Blank
+ListCommentsResult = Thread | Outside | Nowhere | Alien

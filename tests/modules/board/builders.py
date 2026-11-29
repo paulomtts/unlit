@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, Issue, IssueDetail, Owner
+from unlit.modules.board.domain.published import BlockedCard, Blocker, Card, CardDetail, Comment, Issue, IssueDetail, Owner
 
 NOW = datetime(2026, 11, 28, 20, 10, 15, 123456, tzinfo=UTC)
 AN_ID = UUID("7c9e6679-7425-40de-944b-e07fc1f90ae7")
@@ -24,6 +24,10 @@ I2_ID = "92929292-9292-4929-8929-929292929292"
 D1_ID = "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0"
 GHOST = "6a6a6a6a-6a6a-4a6a-8a6a-6a6a6a6a6a6a"
 IA_ID = "9a9a9a9a-9a9a-49a9-89a9-9a9a9a9a9a9a"
+DA_ID = "dadadada-dada-4ada-8ada-dadadadadada"
+M1_ID = "e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7"
+M2_ID = "e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8"
+MA_ID = "eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea"
 GONE = Blocker(id=GHOST, kind=None, project=None, title=None, status="not-found", released=False)
 I1_OPEN = (AWAY.id, I1_ID, "issue", "An issue", "open")
 I1_CLOSED = (AWAY.id, I1_ID, "issue", "An issue", "closed")
@@ -43,9 +47,9 @@ def a_card(
 
 
 def a_detail(card: Card, children: tuple[str, ...] = (), owner: Owner = HOME, status: str | None = None,
-             blockers: tuple[Blocker, ...] = ()) -> CardDetail:
+             blockers: tuple[Blocker, ...] = (), comments: tuple[Comment, ...] = ()) -> CardDetail:
     return CardDetail(card=card, children=children, owner=owner, status=card.status if status is None else status,
-                      blockers=blockers)
+                      blockers=blockers, comments=comments)
 
 
 def a_node(status: str = "todo", parent_id: str | None = None, blocked_by: tuple[str, ...] = (), owner: Owner = HOME,
@@ -74,5 +78,10 @@ def an_issue_value(
                  updated_at=created_at if updated_at is None else updated_at)
 
 
-def an_issue_detail(issue: Issue, owner: Owner = HOME, blocks: tuple[BlockedCard, ...] = ()) -> IssueDetail:
-    return IssueDetail(issue=issue, owner=owner, blocks=blocks)
+def an_issue_detail(issue: Issue, owner: Owner = HOME, blocks: tuple[BlockedCard, ...] = (),
+                    comments: tuple[Comment, ...] = ()) -> IssueDetail:
+    return IssueDetail(issue=issue, owner=owner, blocks=blocks, comments=comments)
+
+
+def a_comment(id: str = M1_ID, entity_id: str = C1_ID, author: str = "bob", body: str = "b", created_at: str = OLD) -> Comment:
+    return Comment(id=id, entity_id=entity_id, author=author, body=body, created_at=created_at)

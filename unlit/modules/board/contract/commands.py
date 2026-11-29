@@ -102,3 +102,17 @@ class CloseIssue:
 class ReopenIssue:
     cwd: Path
     issue_id: str
+
+
+@dataclass(frozen=True)
+class AddComment:
+    cwd: Path
+    entity_id: str
+    body: str
+    author: str | None
+
+
+@dataclass(frozen=True)
+class ListComments:
+    cwd: Path
+    entity_id: str

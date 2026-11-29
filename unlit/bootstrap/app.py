@@ -7,14 +7,17 @@ from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.settings import Settings
 from unlit.cli import root
 from unlit.cli.commands import board as board_commands
+from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
+from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
 from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
 from unlit.modules.board.adapters.projects_current_project import ProjectsCurrentProject
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.application.services.card_service import CardService
+from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
@@ -49,13 +52,16 @@ def build_app(settings: Settings) -> App:
     projects = ProjectsController(ProjectService(DbProjectRepo(store), SystemClock(), RandomIds(), backups, folder))
     cards = DbCardRepo(store)
     current = ProjectsCurrentProject(projects)
-    issues = IssueService(DbIssueRepo(store), cards, current, SystemClock(), RandomIds())
-    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues), issues)
+    comments = DbCommentRepo(store)
+    issues = IssueService(DbIssueRepo(store), cards, current, SystemClock(), RandomIds(), comments)
+    notes = CommentService(comments, cards, current, SystemClock(), RandomIds(), settings.author)
+    board = BoardController(CardService(cards, current, SystemClock(), RandomIds(), issues, comments), issues, notes)
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")
     projects_commands.register(cli)
     board_commands.register(cli)
     cli.add_typer(issues_commands.app, name="issue")
+    cli.add_typer(comments_commands.app, name="comment")
     return App(cli=cli, version=importlib.metadata.version("unlit"), profile=profile, projects=projects, board=board,
                settings=settings)

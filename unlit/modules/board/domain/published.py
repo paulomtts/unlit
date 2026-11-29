@@ -39,15 +39,29 @@ class Blocker:
 
 
 @dataclass(frozen=True)
+class Comment:
+    """A comment on a card or an issue: its fields, in this order, open the comment object the commands show. `body` is
+    the text exactly as given; `created_at` is an ISO timestamp."""
+
+    id: str
+    entity_id: str
+    author: str
+    body: str
+    created_at: str
+
+
+@dataclass(frozen=True)
 class CardDetail:
     """What the card commands answer: the card as stored, the ids of its children oldest first, the project that owns
-    it, its derived status (a stored `todo` reads `blocked` while held back) and its blockers, ascending by id."""
+    it, its derived status (a stored `todo` reads `blocked` while held back), its blockers, ascending by id, and its
+    comments, oldest first."""
 
     card: Card
     children: tuple[str, ...]
     owner: Owner
     status: str
     blockers: tuple[Blocker, ...]
+    comments: tuple[Comment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -85,9 +99,10 @@ class BlockedCard:
 
 @dataclass(frozen=True)
 class IssueDetail:
-    """What the issue commands answer: the issue as stored, the project that owns it, and the cards it blocks,
-    ascending by card id."""
+    """What the issue commands answer: the issue as stored, the project that owns it, the cards it blocks, ascending by
+    card id, and its comments, oldest first."""
 
     issue: Issue
     owner: Owner
     blocks: tuple[BlockedCard, ...]
+    comments: tuple[Comment, ...] = ()

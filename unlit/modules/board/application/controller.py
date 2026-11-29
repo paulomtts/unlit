@@ -1,16 +1,23 @@
 from unlit.modules.board.application.services.card_service import CardService
+from unlit.modules.board.application.services.comment_service import CommentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.contract import (
     Absent,
     AddCard,
     AddCardResult,
+    AddComment,
+    AddCommentResult,
     Added,
+    Alien,
+    Anonymous,
+    Blank,
     BlockCard,
     BlockCardResult,
     Blocked,
     Closed,
     CloseIssue,
     CloseIssueResult,
+    Commented,
     Cyclic,
     DeleteCard,
     DeleteCardResult,
@@ -24,13 +31,17 @@ from unlit.modules.board.contract import (
     IssueDetail,
     ListCards,
     ListCardsResult,
+    ListComments,
+    ListCommentsResult,
     Listed,
     ListIssues,
     ListIssuesResult,
     Looped,
     Missing,
+    Mute,
     NextCards,
     NextCardsResult,
+    Nowhere,
     Opened,
     OpenIssue,
     OpenIssueResult,
@@ -46,6 +57,7 @@ from unlit.modules.board.contract import (
     Shown,
     ShowTree,
     ShowTreeResult,
+    Thread,
     UnblockCard,
     UnblockCardResult,
     Unblocked,
@@ -64,9 +76,14 @@ from unlit.modules.board.domain.errors import (
     CardHasChildren,
     CardInOtherProject,
     CardNotFound,
+    EmptyComment,
+    EntityInOtherProject,
+    EntityNotFound,
     IssueInOtherProject,
     IssueNotFound,
+    NoAuthor,
     NoCurrentProject,
+    NotCommentable,
     ParentCycle,
     StatusIsDerived,
     UnfitBlocker,
@@ -78,9 +95,10 @@ from unlit.modules.board.domain.errors import (
 
 
 class BoardController:
-    def __init__(self, service: CardService, issues: IssueService) -> None:
+    def __init__(self, service: CardService, issues: IssueService, comments: CommentService) -> None:
         self._service = service
         self._issues = issues
+        self._comments = comments
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -250,3 +268,31 @@ class BoardController:
         except IssueInOtherProject as error:
             return Elsewhere(error.issue_id, error.owner)
         return Reopened(detail)
+
+    def add_comment(self, cmd: AddComment) -> AddCommentResult:
+        try:
+            comment = self._comments.add(cmd.cwd, cmd.entity_id, cmd.body, cmd.author)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except NoAuthor:
+            return Anonymous()
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)
+        except NotCommentable as error:
+            return Mute(error.kind)
+        except EmptyComment:
+            return Blank()
+        return Commented(comment)
+
+    def list_comments(self, cmd: ListComments) -> ListCommentsResult:
+        try:
+            comments = self._comments.list_comments(cmd.cwd, cmd.entity_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except EntityNotFound as error:
+            return Nowhere(error.entity_id)
+        except EntityInOtherProject as error:
+            return Alien(error.entity_id, error.kind, error.owner)
+        return Thread(comments)

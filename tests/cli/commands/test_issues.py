@@ -12,6 +12,7 @@ from unlit.modules.board.contract import (
     BlockedCard,
     Closed,
     CloseIssue,
+    Comment,
     Elsewhere,
     Filed,
     Invalid,
@@ -56,6 +57,19 @@ def _board(**answers) -> Mock:
 
 def _d(issue: Issue, *blocks: BlockedCard) -> IssueDetail:
     return IssueDetail(issue, AWAY, blocks)
+
+
+NOTE = Comment(id="e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7", entity_id=ISSUE.id, author="claude", body="thoughts", created_at=STAMP)
+SECOND = Comment(id="e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8", entity_id=ISSUE.id, author="me", body="hi",
+                 created_at="2026-11-29T08:00:00+00:00")
+
+
+def test_an_issue_detail_carries_its_comments_in_order_in_its_place(client):
+    result = Opened(IssueDetail(ISSUE, AWAY, (), (NOTE, SECOND)))
+    data = json.loads(client(board=_board(open_issue=lambda cmd: result))(["issue", "open", "--title", "x"]).output)["data"]
+    objects = [{"id": NOTE.id, "entity_id": ISSUE.id, "author": "claude", "body": "thoughts", "created_at": STAMP},
+               {"id": SECOND.id, "entity_id": ISSUE.id, "author": "me", "body": "hi", "created_at": "2026-11-29T08:00:00+00:00"}]
+    assert (list(data), data["comments"]) == (KEYS, objects)
 
 
 def test_an_opened_issue_is_one_line_of_its_detail_in_order_with_no_project(client):

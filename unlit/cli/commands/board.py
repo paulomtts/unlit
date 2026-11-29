@@ -14,6 +14,7 @@ from unlit.modules.board.contract import (
     Blocker,
     CardDetail,
     CardTree,
+    Comment,
     Cyclic,
     DeleteCard,
     Deleted,
@@ -285,7 +286,7 @@ def _detail(detail: CardDetail) -> dict[str, object]:
         "blocked_by": [blocker.id for blocker in detail.blockers],
         "blockers": [_blocker(blocker) for blocker in detail.blockers],
         "children": list(detail.children),
-        "comments": [],
+        "comments": [comment_dict(comment) for comment in detail.comments],
         "refs": [],
         "referenced_by": [],
     }
@@ -304,10 +305,26 @@ def issue_detail(detail: IssueDetail) -> dict[str, object]:
         "blocks": [card.id for card in detail.blocks],
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
-        "comments": [],
+        "comments": [comment_dict(comment) for comment in detail.comments],
         "refs": [],
         "referenced_by": [],
     }
+
+
+def comment_dict(comment: Comment) -> dict[str, object]:
+    """A comment as every comment command and every detail answers it, keys in `brd`'s order."""
+    return {"id": comment.id, "entity_id": comment.entity_id, "author": comment.author, "body": comment.body,
+            "created_at": comment.created_at}
+
+
+def comment_lines(comments: Sequence[Comment]) -> list[str]:
+    """`brd`'s text of `comments`, in their order: for each, `author · YYYY-MM-DD HH:MM`, then each line of its body
+    after two spaces."""
+    lines: list[str] = []
+    for comment in comments:
+        lines.append(f"{comment.author} · {comment.created_at[:16].replace('T', ' ')}")
+        lines += [f"  {line}" for line in comment.body.splitlines()]
+    return lines
 
 
 def _tree(tree: CardTree) -> dict[str, object]:

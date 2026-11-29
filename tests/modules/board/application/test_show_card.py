@@ -19,7 +19,12 @@ from tests.modules.board.builders import (
     IA_ID,
     K1_ID,
     K2_ID,
+    LATER,
+    M1_ID,
+    M2_ID,
+    MA_ID,
     a_card,
+    a_comment,
     a_detail,
     an_issue_detail,
     an_issue_value,
@@ -35,6 +40,11 @@ FAMILY = ((HOME.id, C1), (HOME.id, K2), (HOME.id, K1))
 ISSUES = ((AWAY.id, I1_ID, "issue", "Open one", "open"), (HOME.id, I2_ID, "issue", "Closed one", "closed"))
 I1_HOME = an_issue_value(id=I1_ID, title="Mine", body="b")
 IA = an_issue_value(id=IA_ID, title="Theirs")
+EARLY = a_comment(id=M1_ID, body="early")
+LATE = a_comment(id=M2_ID, body="late", created_at=LATER)
+ON_F1 = a_comment(id=MA_ID, entity_id=F1_ID, body="there")
+ON_I1 = a_comment(id=M1_ID, entity_id=I1_ID, body="q")
+ON_IA = a_comment(id=MA_ID, entity_id=IA_ID, body="far q")
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -77,6 +87,14 @@ IA = an_issue_value(id=IA_ID, title="Theirs")
                  id="an id is matched exactly, never by prefix"),
     pytest.param({"cards": ((HOME.id, C1),), "current": None}, ShowCard(Path("/elsewhere"), C1_ID), Outside("/elsewhere"),
                  id="outside every project even a known card is refused (brd test_cli.py:395)"),
+    pytest.param({"cards": ((HOME.id, C1),), "comments": (LATE, EARLY)}, ShowCard(HERE, C1_ID),
+                 Shown(a_detail(C1, comments=(EARLY, LATE))), id="a card's comments, oldest first"),
+    pytest.param({"cards": ((AWAY.id, F1),), "comments": (ON_F1,)}, ShowCard(HERE, F1_ID), Shown(a_detail(F1, (), AWAY, comments=(ON_F1,))),
+                 id="another project's card shows its comments (brd test_project_scope.py:937)"),
+    pytest.param({"issues": ((HOME.id, I1_HOME),), "comments": (ON_I1,)}, ShowCard(HERE, I1_ID),
+                 Viewed(an_issue_detail(I1_HOME, comments=(ON_I1,))), id="an issue's comments"),
+    pytest.param({"issues": ((AWAY.id, IA),), "comments": (ON_IA,)}, ShowCard(HERE, IA_ID),
+                 Viewed(an_issue_detail(IA, AWAY, comments=(ON_IA,))), id="another project's issue shows its comments"),
 ])
 def test_show_card(given, when, then):
     assert controller(**given).show(when) == then

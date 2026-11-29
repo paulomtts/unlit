@@ -39,6 +39,22 @@ def test_without_a_data_folder_the_settings_fail_on_home(env):
     assert raised.value.args[0] == "HOME"
 
 
+@pytest.mark.parametrize("env, author", [
+    pytest.param({}, None, id="no author variable at all"),
+    pytest.param({"UNLIT_AUTHOR": "u"}, "u", id="UNLIT_AUTHOR"),
+    pytest.param({"UNLIT_AUTHOR": "u", "BRD_AUTHOR": "b"}, "u", id="UNLIT_AUTHOR before BRD_AUTHOR"),
+    pytest.param({"BRD_AUTHOR": "b", "USER": "x"}, "b", id="BRD_AUTHOR before the login name (brd test_cli_social.py:23)"),
+    pytest.param({"UNLIT_AUTHOR": "", "BRD_AUTHOR": "b"}, "b", id="an empty UNLIT_AUTHOR counts as unset"),
+    pytest.param({"LOGNAME": "l", "USER": "x"}, "l", id="LOGNAME before USER, getpass's order"),
+    pytest.param({"USER": "x"}, "x", id="USER"),
+    pytest.param({"LNAME": "n"}, "n", id="LNAME"),
+    pytest.param({"USERNAME": "w"}, "w", id="USERNAME"),
+    pytest.param({"LOGNAME": "", "USER": "x"}, "x", id="an empty LOGNAME counts as unset"),
+])
+def test_the_default_comment_author(env, author):
+    assert Settings.from_env({"XDG_DATA_HOME": "x", **env}).author == author
+
+
 def test_building_the_settings_and_the_app_creates_nothing(tmp_path: Path):
     build_app(Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "xdg")}))
     assert not (tmp_path / "xdg").exists()

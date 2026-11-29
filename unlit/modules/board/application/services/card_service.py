@@ -12,6 +12,7 @@ from unlit.modules.board.application.logic.parent_cycle import closes_a_cycle
 from unlit.modules.board.application.logic.ready_cards import ready_cards
 from unlit.modules.board.application.logic.required_project import required_project
 from unlit.modules.board.application.ports.card_repo import CardRepo
+from unlit.modules.board.application.ports.comment_repo import CommentRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.domain.errors import (
@@ -31,12 +32,14 @@ _BLOCKER_KINDS = ("card", "issue")
 
 
 class CardService:
-    def __init__(self, repo: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource, issues: IssueService) -> None:
+    def __init__(self, repo: CardRepo, current: CurrentProject, clock: Clock, ids: IdSource, issues: IssueService,
+                 comments: CommentRepo) -> None:
         self._repo = repo
         self._current = current
         self._clock = clock
         self._ids = ids
         self._issues = issues
+        self._comments = comments
 
     def add(self, cwd: Path, title: str, description: str | None, parent_id: str | None,
             blocked_by: Sequence[str]) -> CardDetail:
@@ -155,7 +158,7 @@ class CardService:
 
     def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node]) -> CardDetail:
         return CardDetail(card=card, children=self._repo.children(card.id), owner=owner, status=resolve_status(card.id, graph),
-                          blockers=blocker_entries(card.id, graph))
+                          blockers=blocker_entries(card.id, graph), comments=self._comments.on(card.id))
 
 
 def _check_blocker(blocker_id: str, graph: Mapping[str, Node]) -> None:
