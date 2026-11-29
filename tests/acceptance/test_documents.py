@@ -118,7 +118,8 @@ def test_doc_add_from_a_subdirectory_registers_the_path_from_the_root(client, ro
     _write(root / "docs" / "a.md", "x")
     (root / "src").mkdir()
     monkeypatch.chdir(root / "src")
-    assert _data(client(["doc", "add", "../docs/a.md"]))["source_path"] == "docs/a.md"
+    added = _data(client(["doc", "add", "../docs/a.md"]))
+    assert (added["source_path"], added["source_state"], added["kind"]) == ("docs/a.md", "ok", "document")
 
 
 @pytest.mark.parametrize("path, type, message", [
@@ -512,3 +513,14 @@ def test_pretty_text_shows_a_documents_tags(client, root, home):
     listed = _shown(client(["doc", "list", "--human"]))
     assert (lines[:3], listed) == (
         [f"notes  [ok]  ({doc})", "path: docs/notes.md", "tags: #design"], f"{doc}  [ok]  notes  (docs/notes.md)  #design\n")
+
+
+def test_doc_list_answers_every_document_and_missing_keeps_only_the_gone_one(client, root, home):
+    _write(root / "docs" / "a.md", "")
+    _write(root / "docs" / "b.md", "")
+    a = _data(client(["doc", "add", "docs/a.md", "--tag", "x", "--tag", "y"]))["id"]
+    b = _data(client(["doc", "add", "docs/b.md", "--tag", "x"]))["id"]
+    listed = [item["id"] for item in _data(client(["doc", "list"]))]
+    (root / "docs" / "b.md").unlink()
+    missing = [(item["id"], item["source_state"]) for item in _data(client(["doc", "list", "--missing"]))]
+    assert (listed, missing) == ([a, b], [(b, "missing")])

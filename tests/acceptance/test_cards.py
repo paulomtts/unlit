@@ -1340,3 +1340,26 @@ def test_foreign_blockers_hold_a_card_until_both_are_unblocked(client, tmp_path:
     assert ((sorted(blocked["blocked_by"]), blocked["status"]), (added["blocked_by"], added["status"]), mine in ready, added["id"] in ready,
             (unblocked["blocked_by"], unblocked["status"]), mine in [card["id"] for card in _data(client(["next"]))]) == (
         (sorted([foreign, foreign_issue]), "blocked"), ([foreign], "blocked"), False, False, ([], "todo"), True)
+
+
+def test_list_from_a_deep_subfolder_answers_exactly_the_enclosing_projects_cards(client, tmp_path: Path, monkeypatch, home):
+    card = _data(client(["add", "--title", "Root card"]))["id"]
+    deeper = tmp_path / "home" / "sub" / "deeper"
+    deeper.mkdir(parents=True)
+    monkeypatch.chdir(deeper)
+    assert [item["id"] for item in _data(client(["list"]))] == [card]
+
+
+def test_the_deepest_registered_root_wins_for_add_and_list(client, tmp_path: Path, monkeypatch, home):
+    root = tmp_path / "home"
+    sub = root / "sub"
+    (sub / "x").mkdir(parents=True)
+    root_card = _data(client(["add", "--title", "Root card"]))["id"]
+    monkeypatch.chdir(sub)
+    _data(client(["init"]))
+    monkeypatch.chdir(sub / "x")
+    sub_card = _data(client(["add", "--title", "Sub card"]))["id"]
+    monkeypatch.chdir(sub)
+    from_sub = [item["id"] for item in _data(client(["list"]))]
+    monkeypatch.chdir(root)
+    assert (from_sub, [item["id"] for item in _data(client(["list"]))]) == ([sub_card], [root_card])

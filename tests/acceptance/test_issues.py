@@ -653,3 +653,12 @@ def test_a_document_referenced_by_an_issue_names_it_in_its_text(client, tmp_path
 def test_a_pretty_refused_ref_is_one_error_line(client, home):
     assert _refused(client(["issue", "open", "--title", "Q", "--ref", "nope", "--human"])) == (
         "Error (EntityNotFoundError): no entity with id nope\n")
+
+
+def test_block_by_an_own_issue_holds_the_card_out_of_next_and_unblock_frees_it(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    blocked = _data(client(["block", card, "--by", issue]))
+    ready = _data(client(["next"]))
+    unblocked = _data(client(["unblock", card, "--by", issue]))
+    assert (blocked["status"], ready, unblocked["status"]) == ("blocked", [], "todo")

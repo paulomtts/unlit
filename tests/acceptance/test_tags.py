@@ -171,3 +171,9 @@ def test_a_tag_command_without_its_arguments_is_a_usage_error(client, home, args
 def test_bare_tag_shows_the_group_help(client):
     shown = client(["tag"]).output
     assert ("Tag documents." in shown, "Add tags." in shown, "Remove tags." in shown) == (True, True, True)
+
+
+def test_refused_tag_adds_leave_the_tag_list_empty(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    refused = [_error(client(["tag", "add", target, "x"]))["type"] for target in (card, "nope")]
+    assert (refused, _data(client(["tag", "list"]))) == (["NotTaggableError", "EntityNotFoundError"], [])
