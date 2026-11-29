@@ -463,3 +463,71 @@ def test_tree_help_explains_its_argument(client):
     shown = _plain(client()(["tree", "--help"]).output)
     texts = ("Print the hierarchy and dependency tree.", "[card_id]", "Root the tree at this card id (default: whole board).")
     assert [text in shown for text in texts] == [True] * 3
+
+
+
+
+def _n(card_id: str, title: str, *children: CardTree, status: str = "todo", blockers: tuple[Blocker, ...] = ()) -> CardTree:
+    return CardTree(Card(card_id, title, "never shown", "todo", None, "t", "t"), status, blockers, children)
+
+
+PARENT_AND_CHILD = Grown((_n("p1", "Parent", _n("c1", "Child", status="blocked", blockers=(OWNED, GONE))),))
+TWO_ROOTS = Grown((_n("a", "A", _n("a1", "A1"), _n("a2", "A2", _n("a2x", "A2x", status="blocked"), status="blocked")),
+                   _n("b", "B", status="done")))
+TWO_ROOTS_DRAWN = ("├── A [todo] (a)\n"
+                   "│   ├── A1 [todo] (a1)\n"
+                   "│   └── A2 [blocked] (a2)\n"
+                   "│       └── A2x [blocked] (a2x)\n"
+                   "└── B [done] (b)\n")
+SIBLINGS = Grown((_n("r", "R", _n("x", "X", _n("x1", "X1")), _n("y", "Y", _n("y1", "Y1", _n("y1a", "Y1a"))), _n("z", "Z")),))
+SIBLINGS_DRAWN = ("└── R [todo] (r)\n"
+                  "    ├── X [todo] (x)\n"
+                  "    │   └── X1 [todo] (x1)\n"
+                  "    ├── Y [todo] (y)\n"
+                  "    │   └── Y1 [todo] (y1)\n"
+                  "    │       └── Y1a [todo] (y1a)\n"
+                  "    └── Z [todo] (z)\n")
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(PARENT_AND_CHILD, "└── Parent [todo] (p1)\n    └── Child [blocked] (c1)\n",
+                 id="one root and its child, no blockers drawn (brd test_output.py:76)"),
+    pytest.param(TWO_ROOTS, TWO_ROOTS_DRAWN, id="two roots, the first with a nested child"),
+    pytest.param(SIBLINGS, SIBLINGS_DRAWN, id="three siblings at a nested level, only the last closes"),
+    pytest.param(Grown(()), "\n", id="an empty tree is one empty line"),
+    pytest.param(Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n", id="outside every project"),
+    pytest.param(Missing("x"), "Error (CardNotFoundError): no card with id x\n", id="an unknown card"),
+    pytest.param(Foreign("f1", AWAY), f"Error (CardNotFoundError): {FOREIGN}\n", id="a card of another project names its owner"),
+])
+def test_tree_pretty(client, flag, result, shown):
+    assert client(board=_board(tree=lambda cmd: result))(["tree", flag]).output == shown
+
+
+def test_a_pretty_tree_never_shows_a_blocked_by_line(client):
+    assert "blocked by" not in client(board=_board(tree=lambda cmd: PARENT_AND_CHILD))(["tree", "--pretty"]).output
+
+
+def test_a_pretty_tree_200_levels_deep_is_drawn_in_full(client):
+    lines = client(board=_board(tree=lambda cmd: Grown((_chain(DEPTH),))))(["tree", "--pretty"]).output.splitlines()
+    assert (len(lines), lines[0], lines[-1]) == (DEPTH, "└── t [todo] (n0)", f"{'    ' * (DEPTH - 1)}└── t [todo] (n{DEPTH - 1})")
+
+
+def test_a_non_ascii_title_is_escaped_in_json_and_drawn_as_it_is(client):
+    board = _board(tree=lambda cmd: Grown((_n("n1", "café → ✓"),)))
+    shown = (client(board=board)(["tree"]).output, client(board=board)(["tree", "--human"]).output)
+    assert ('"title": "caf\\u00e9 \\u2192 \\u2713"' in shown[0], shown[1]) == (True, "└── café → ✓ [todo] (n1)\n")
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["tree", "--pretty", "X"], id="the flag before the card id"),
+    pytest.param(["tree", "X", "--human"], id="the other name after the card id"),
+])
+def test_pretty_tree_sends_the_same_command(client, tmp_path: Path, monkeypatch, args):
+    monkeypatch.chdir(tmp_path)
+    assert client(board=_board(tree=_sent_tree))(args).output == f"└── 'X' [ShowTree] ({tmp_path.resolve()})\n"
+
+
+def test_tree_help_explains_its_flag(client):
+    shown = _plain(client()(["tree", "--help"]).output)
+    assert [text in shown for text in ("--pretty", "--human", "Human-readable output.")] == [True] * 3

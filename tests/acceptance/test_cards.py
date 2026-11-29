@@ -794,3 +794,82 @@ def test_tree_outside_every_project_is_refused(client, tmp_path: Path, monkeypat
 def test_tree_with_two_card_ids_is_a_usage_error(client, home):
     result = client(["tree", "a", "b"])
     assert (result.exit_code, result.stdout) == (2, "")
+
+
+
+
+def _shown(result) -> str:
+    assert (result.exit_code, result.stderr) == (0, "")
+    return result.stdout
+
+
+def _refused(result) -> str:
+    assert (result.exit_code, result.stderr) == (1, "")
+    return result.stdout
+
+
+def test_pretty_tree_of_a_new_project_is_one_empty_line(client, home):
+    assert _shown(client(["tree", "--pretty"])) == "\n"
+
+
+@pytest.mark.parametrize("flag", ["--pretty", "--human"])
+def test_pretty_tree_draws_brds_text_and_not_json(client, home, flag):
+    parent = _data(client(["add", "--title", "Parent"]))["id"]
+    child = _data(client(["add", "--title", "Child", "--parent", parent]))["id"]
+    assert _shown(client(["tree", flag])) == f"└── Parent [todo] ({parent})\n    └── Child [todo] ({child})\n"
+
+
+def test_pretty_tree_of_an_unknown_card_is_the_error_line(client, home):
+    assert _refused(client(["tree", "nope", "--pretty"])) == "Error (CardNotFoundError): no card with id nope\n"
+
+
+def test_pretty_tree_shows_blocked_and_no_blocked_by_line(client, settings, home):
+    parent = _data(client(["add", "--title", "P"]))["id"]
+    blocker = _data(client(["add", "--title", "B"]))["id"]
+    blocked = _data(client(["add", "--title", "A", "--parent", parent, "--blocked-by", blocker]))["id"]
+    _block_by_sql(settings, blocked, NEVER)
+    drawn = f"├── P [todo] ({parent})\n│   └── A [blocked] ({blocked})\n└── B [todo] ({blocker})\n"
+    assert _shown(client(["tree", "--pretty"])) == drawn
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param(".", id="from the project's root (brd test_cli_leak_guard.py:141)"),
+    pytest.param("sub/deeper", id="from a subfolder (brd test_cli_leak_guard.py:142)"),
+])
+def test_pretty_tree_never_leaks_another_projects_cards(client, tmp_path: Path, monkeypatch, home, where):
+    mine = _data(client(["add", "--title", "Home card"]))["id"]
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    folder = tmp_path / "home" / where
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    assert _shown(client(["tree", "--pretty"])) == f"└── Home card [todo] ({mine})\n"
+    assert far not in _shown(client(["tree", "--human"]))
+
+
+def test_pretty_tree_of_a_card_of_another_project_is_the_error_line(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "AWAY-MARKER"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    message = f"no card with id {far} in this project; it belongs to project away ({away['id']})"
+    assert _refused(client(["tree", far, "--pretty"])) == f"Error (CardNotFoundError): {message}\n"
+
+
+def test_pretty_tree_outside_every_project_is_the_error_line(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    assert _refused(client(["tree", "--pretty"])) == f"Error (ProjectNotFoundError): {message}\n"
+
+
+def test_tree_of_a_card_blocked_by_a_forgotten_projects_card_reads_blocked(client, settings, tmp_path: Path, monkeypatch, home):
+    mine = _data(client(["add", "--title", "Mine"]))["id"]
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["add", "--title", "Theirs"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    _block_by_sql(settings, mine, theirs)
+    _data(client(["forget", "--project", away["id"]]))
+    [node] = _data(client(["tree", mine]))
+    assert (node["status"], node["blocked_by"], node["blockers"]) == ("blocked", [theirs], [{**NOT_FOUND, "id": theirs}])
+    assert _shown(client(["tree", mine, "--pretty"])) == f"└── Mine [blocked] ({mine})\n"

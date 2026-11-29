@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -60,6 +61,7 @@ _By = typer.Option(..., "--by", help="Id of the card or issue blocking it; it ma
 _UnblockedId = typer.Argument(..., metavar="CARD_ID", help="Id of the card to unblock.")
 _UnblockBy = typer.Option(..., "--by", help="Id of the blocker to remove.")
 _TreeRoot = typer.Argument(None, help="Root the tree at this card id (default: whole board).")
+_Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 
 
 def add(
@@ -185,32 +187,32 @@ def unblock(ctx: typer.Context, card_id: str = _UnblockedId, by: str = _UnblockB
             _foreign(foreign_id, owner)
 
 
-def tree(ctx: typer.Context, card_id: str | None = _TreeRoot) -> None:
+def tree(ctx: typer.Context, card_id: str | None = _TreeRoot, pretty: bool = _Pretty) -> None:
     """Print the hierarchy and dependency tree."""
     match board_controller(ctx).tree(ShowTree(Path.cwd().resolve(), card_id)):
         case Grown(trees):
-            render([_tree(grown) for grown in trees], pretty=False)
+            render(_drawn(trees) if pretty else [_tree(grown) for grown in trees], pretty=pretty)
         case Outside(start):
-            _outside(start)
+            _outside(start, pretty=pretty)
         case Missing(missing_id):
-            _missing(missing_id)
+            _missing(missing_id, pretty=pretty)
         case Foreign(foreign_id, owner):
-            _foreign(foreign_id, owner)
+            _foreign(foreign_id, owner, pretty=pretty)
 
 
-def _outside(start: str) -> NoReturn:
-    refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=False)
+def _outside(start: str, *, pretty: bool = False) -> NoReturn:
+    refuse("ProjectNotFoundError", f"no registered project at or above {start}; run `unlit init` there", pretty=pretty)
 
 
-def _missing(card_id: str) -> NoReturn:
-    refuse("CardNotFoundError", f"no card with id {card_id}", pretty=False)
+def _missing(card_id: str, *, pretty: bool = False) -> NoReturn:
+    refuse("CardNotFoundError", f"no card with id {card_id}", pretty=pretty)
 
 
-def _foreign(card_id: str, owner: Owner) -> NoReturn:
+def _foreign(card_id: str, owner: Owner, *, pretty: bool = False) -> NoReturn:
     refuse(
         "CardNotFoundError",
         f"no card with id {card_id} in this project; it belongs to project {owner.name} ({owner.id})",
-        pretty=False,
+        pretty=pretty,
     )
 
 
@@ -255,6 +257,16 @@ def _tree(tree: CardTree) -> dict[str, object]:
         "updated_at": card.updated_at,
         "children": [_tree(child) for child in tree.children],
     }
+
+
+def _drawn(trees: Sequence[CardTree], prefix: str = "") -> str:
+    lines: list[str] = []
+    for index, tree in enumerate(trees):
+        last = index == len(trees) - 1
+        lines.append(f"{prefix}{'└── ' if last else '├── '}{tree.card.title} [{tree.status}] ({tree.card.id})")
+        if tree.children:
+            lines.append(_drawn(tree.children, prefix + ("    " if last else "│   ")))
+    return "\n".join(lines)
 
 
 def _blocker(blocker: Blocker) -> dict[str, object]:
