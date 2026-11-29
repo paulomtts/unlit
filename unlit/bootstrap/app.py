@@ -85,7 +85,7 @@ def build_app(settings: Settings) -> App:
                             SystemClock(), LocalSourceFiles(files), links)
     board = BoardController(service, issues, notes, documents, TagService(labels, cards, current), RefService(refs, cards, current),
                             snapshots, imports)
-    cli = Typer()
+    cli = Typer(name="unlit")
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
     prompt_commands.register(cli)
