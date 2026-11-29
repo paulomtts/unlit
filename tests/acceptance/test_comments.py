@@ -263,3 +263,68 @@ def test_a_pretty_refused_comment_is_one_error_line(client, home, card):
 
 def test_comment_add_without_arguments_is_a_usage_error(client, home):
     assert client(["comment", "add"]).exit_code == 2
+
+
+def test_comment_delete_answers_the_comment_and_it_is_gone(client, home, card):
+    before = _data(client(["show", card]))
+    comment = _data(client(["comment", "add", card, "first"]))
+    deleted = _data(client(["comment", "delete", comment["id"]]))
+    after = _data(client(["show", card]))
+    assert (deleted, _data(client(["comment", "list", card])), after["comments"], after["updated_at"]) == (
+        comment, [], [], before["updated_at"])
+
+
+def test_comment_delete_of_an_unknown_id_is_refused(client, home):
+    assert _error(client(["comment", "delete", "nope"])) == {"type": "CommentNotFoundError", "message": "no comment with id nope"}
+
+
+def test_comment_delete_of_another_projects_comment_is_refused_and_deletes_nothing(client, settings, home, away):
+    message = f"no comment with id k-foreign in this project; it belongs to project away ({away['project']['id']})"
+    assert (_error(client(["comment", "delete", "k-foreign"])), _sql(settings, "SELECT id FROM comments")) == (
+        {"type": "CommentNotFoundError", "message": message}, [("k-foreign",)])
+
+
+@pytest.mark.parametrize("deleted, left, gone", [
+    pytest.param(["delete", "{child}"], ["card", "issue"], ["child"], id="a card (brd test_comments.py:58)"),
+    pytest.param(["delete", "{card}", "--cascade"], ["issue"], ["card", "child"], id="its parent with --cascade"),
+    pytest.param(["delete", "{issue}"], ["card", "child"], ["issue"], id="the issue"),
+])
+def test_a_deleted_entity_takes_its_comments(client, settings, home, deleted, left, gone):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    child = _data(client(["add", "--title", "Child", "--parent", card]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    ids = {name: _data(client(["comment", "add", target, name]))["id"] for name, target in (("card", card), ("child", child),
+                                                                                             ("issue", issue))}
+    _data(client([arg.format(card=card, child=child, issue=issue) for arg in deleted]))
+    refused = [_error(client(["comment", "delete", ids[name]]))["type"] for name in gone]
+    assert (sorted(body for (body,) in _sql(settings, "SELECT body FROM comments")), refused) == (
+        left, ["CommentNotFoundError"] * len(gone))
+
+
+def test_comment_delete_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    monkeypatch.chdir(outside)
+    assert _error(client(["comment", "delete", "X"]))["type"] == "ProjectNotFoundError"
+
+
+def test_pretty_show_of_a_card_ends_with_its_comments(client, home, card):
+    _data(client(["comment", "add", card, "hi", "--author", "me"]))
+    lines = _shown(client(["show", card, "--human"])).split("\n")
+    marker = lines.index("── comments ──")
+    assert (lines[marker - 1], re.fullmatch(r"me · \d{4}-\d\d-\d\d \d\d:\d\d", lines[marker + 1]) is not None, lines[marker + 2:]) == (
+        "", True, ["  hi", ""])
+
+
+def test_pretty_show_of_an_issue_ends_with_its_comments(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q", "--body", "Why."]))["id"]
+    _data(client(["comment", "add", issue, "thoughts", "--author", "claude"]))
+    shown = _shown(client(["show", issue, "--pretty"]))
+    opening = f"Q  [open]  ({issue})\n\nWhy.\n\n── comments ──\nclaude · "
+    assert (shown.startswith(opening), shown.endswith("\n  thoughts\n")) == (True, True)
+
+
+def test_pretty_comment_delete_is_the_python_text_of_the_comment(client, home, card):
+    comment = _data(client(["comment", "add", card, "hi"]))
+    shown = _shown(client(["comment", "delete", comment["id"], "--pretty"]))
+    assert (shown.startswith(f"{{'id': '{comment['id']}'"), shown.count("\n")) == (True, 1)

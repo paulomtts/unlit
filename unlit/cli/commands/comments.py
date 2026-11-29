@@ -12,12 +12,16 @@ from unlit.modules.board.contract import (
     Anonymous,
     Blank,
     Commented,
+    DeleteComment,
+    Erased,
     ListComments,
     Mute,
     Nowhere,
     Outside,
+    Overseas,
     Owner,
     Thread,
+    Unheard,
 )
 
 app = typer.Typer(help="Comment on cards and issues.", no_args_is_help=True)
@@ -26,6 +30,7 @@ _EntityId = typer.Argument(..., metavar="ENTITY_ID", help="Card or issue id.")
 _Body = typer.Argument(..., metavar="BODY", help='Comment text; "-" reads it from stdin.')
 _Author = typer.Option(None, "--author", help="Author name (default: $UNLIT_AUTHOR, then $BRD_AUTHOR, then the OS user).")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
+_CommentId = typer.Argument(..., metavar="COMMENT_ID", help="Comment id.")
 _NOT_FOUND = {"card": "CardNotFoundError", "issue": "IssueNotFoundError", "document": "DocumentNotFoundError"}
 
 
@@ -68,6 +73,20 @@ def list_comments(ctx: typer.Context, entity_id: str = _EntityId, pretty: bool =
             refuse("EntityNotFoundError", f"no entity with id {missing_id}", pretty=pretty)
         case Alien(foreign_id, kind, owner):
             refuse(_NOT_FOUND[kind], _elsewhere(kind, foreign_id, owner), pretty=pretty)
+
+
+@app.command(name="delete")
+def delete(ctx: typer.Context, comment_id: str = _CommentId, pretty: bool = _Pretty) -> None:
+    """Delete a comment."""
+    match board_controller(ctx).delete_comment(DeleteComment(Path.cwd().resolve(), comment_id)):
+        case Erased(comment):
+            render(comment_dict(comment), pretty=pretty)
+        case Outside(start):
+            outside(start, pretty=pretty)
+        case Unheard(missing_id):
+            refuse("CommentNotFoundError", f"no comment with id {missing_id}", pretty=pretty)
+        case Overseas(foreign_id, owner):
+            refuse("CommentNotFoundError", _elsewhere("comment", foreign_id, owner), pretty=pretty)
 
 
 def _elsewhere(what: str, item_id: str, owner: Owner) -> str:

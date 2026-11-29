@@ -117,3 +117,16 @@ class NotCommentable(Exception):
 class EmptyComment(Exception):
     def __init__(self) -> None:
         super().__init__()
+
+
+class CommentNotFound(Exception):
+    def __init__(self, comment_id: str) -> None:
+        super().__init__(comment_id)
+        self.comment_id = comment_id
+
+
+class CommentInOtherProject(Exception):
+    def __init__(self, comment_id: str, owner: Owner) -> None:
+        super().__init__(comment_id, owner)
+        self.comment_id = comment_id
+        self.owner = owner

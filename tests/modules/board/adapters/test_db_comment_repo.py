@@ -126,3 +126,29 @@ def test_deleting_an_issue_deletes_its_comments(repo: DbCommentRepo, issues: DbI
     repo.add(_comment(M1_ID, entity_id=ISSUE.id))
     issues.delete(ISSUE.id)
     assert (repo.on(ISSUE.id), _plain(path, "SELECT id FROM comments")) == ((), [])
+
+
+def test_get_round_trips_every_field_verbatim(repo: DbCommentRepo):
+    comment = _comment(body="  spaced\n\nbody\n")
+    repo.add(comment)
+    assert repo.get(M1_ID) == comment
+
+
+def test_get_of_an_unknown_id_or_a_prefix_or_an_entity_id_is_none(repo: DbCommentRepo):
+    repo.add(_comment())
+    assert (repo.get(UNKNOWN), repo.get(M1_ID[:8]), repo.get(CARD.id)) == (None, None, None)
+
+
+def test_delete_removes_exactly_that_comment(repo: DbCommentRepo):
+    kept = _comment(M2_ID)
+    repo.add(_comment(M1_ID))
+    repo.add(kept)
+    repo.delete(M1_ID)
+    assert (repo.get(M1_ID), repo.on(CARD.id)) == (None, (kept,))
+
+
+def test_delete_of_an_unknown_id_changes_nothing(repo: DbCommentRepo):
+    comment = _comment()
+    repo.add(comment)
+    repo.delete(UNKNOWN)
+    assert repo.on(CARD.id) == (comment,)

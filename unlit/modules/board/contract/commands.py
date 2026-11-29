@@ -116,3 +116,9 @@ class AddComment:
 class ListComments:
     cwd: Path
     entity_id: str
+
+
+@dataclass(frozen=True)
+class DeleteComment:
+    cwd: Path
+    comment_id: str

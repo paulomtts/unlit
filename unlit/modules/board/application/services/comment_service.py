@@ -6,7 +6,15 @@ from unlit.modules.board.application.logic.required_project import required_proj
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.comment_repo import CommentRepo
 from unlit.modules.board.application.ports.current_project import CurrentProject
-from unlit.modules.board.domain.errors import EmptyComment, EntityInOtherProject, EntityNotFound, NoAuthor, NotCommentable
+from unlit.modules.board.domain.errors import (
+    CommentInOtherProject,
+    CommentNotFound,
+    EmptyComment,
+    EntityInOtherProject,
+    EntityNotFound,
+    NoAuthor,
+    NotCommentable,
+)
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Comment, Owner
 
@@ -41,6 +49,17 @@ class CommentService:
     def list_comments(self, cwd: Path, entity_id: str) -> tuple[Comment, ...]:
         self._owned(self._project(cwd), entity_id)
         return self._comments.on(entity_id)
+
+    def delete(self, cwd: Path, comment_id: str) -> Comment:
+        project = self._project(cwd)
+        comment = self._comments.get(comment_id)
+        if comment is None:
+            raise CommentNotFound(comment_id)
+        owner = self._cards.owner(comment.entity_id)
+        if owner is not None and owner.id != project.id:
+            raise CommentInOtherProject(comment_id, owner)
+        self._comments.delete(comment_id)
+        return comment
 
     def _project(self, cwd: Path) -> Owner:
         return required_project(str(cwd), self._current.at(cwd))

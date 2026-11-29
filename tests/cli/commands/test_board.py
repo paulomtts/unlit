@@ -853,6 +853,40 @@ def test_pretty_show_of_an_issue_is_brds_issue_text(client, flag, result, shown)
     assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
 
 
+COMMENT_LINES = "claude · 2026-11-28 20:10\n  line one\n  line two\nme · 2026-11-29 08:00\n  hi"
+
+
+def _talked(*comments: Comment, description: str | None = None, status: str = "todo", blockers: tuple[Blocker, ...] = ()) -> Shown:
+    return Shown(CardDetail(replace(C, description=description), (), HOME, status, blockers, comments))
+
+
+def _discussed(*comments: Comment, body: str | None = None, blocks: tuple[BlockedCard, ...] = ()) -> Viewed:
+    return Viewed(IssueDetail(replace(ISSUE, body=body), AWAY, blocks, comments))
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(_talked(NOTE, SECOND, description="Why."), f"{HEAD}\n\nWhy.\n\n── comments ──\n{COMMENT_LINES}",
+                 id="a card's description, then its comments (brd test_pretty.py:4)"),
+    pytest.param(_talked(SECOND), f"{HEAD}\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
+                 id="a card with no description, the comments after one empty line"),
+    pytest.param(_talked(SECOND, status="blocked", blockers=(_b("b2", "card", HOME, "Blocker"),)),
+                 f"{HELD_HEAD}\nblocked by: [[Blocker]] (card)\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
+                 id="a card's blocker line, then its comments"),
+    pytest.param(_talked(replace(SECOND, body="see [[ghost]]")), f"{HEAD}\n\n── comments ──\nme · 2026-11-29 08:00\n  see [[ghost]]",
+                 id="a comment body printed raw, links not rendered"),
+    pytest.param(_discussed(NOTE, SECOND, body="Why."), f"{ISSUE_HEAD}\n\nWhy.\n\n── comments ──\n{COMMENT_LINES}",
+                 id="an issue's body, then its comments (brd test_pretty.py:10)"),
+    pytest.param(_discussed(SECOND), f"{ISSUE_HEAD}\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
+                 id="an issue with no body, the comments after one empty line"),
+    pytest.param(_discussed(SECOND, blocks=(BlockedCard("a1", "Work"),)),
+                 f"{ISSUE_HEAD}\nblocks: [[Work]]\n\n── comments ──\nme · 2026-11-29 08:00\n  hi",
+                 id="an issue's blocks line, then its comments"),
+])
+def test_pretty_show_ends_with_the_comments_section(client, flag, result, shown):
+    assert client(board=_board(show=lambda cmd: result))(["show", "X", flag]).output == shown + "\n"
+
+
 @pytest.mark.parametrize("args, shown", [
     pytest.param(["delete", "i9"], _error("IssueNotFoundError", ELSEWHERE), id="json"),
     pytest.param(["delete", "i9", "--pretty"], f"Error (IssueNotFoundError): {ELSEWHERE}\n", id="pretty"),

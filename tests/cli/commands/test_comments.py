@@ -14,12 +14,16 @@ from unlit.modules.board.contract import (
     Blank,
     Comment,
     Commented,
+    DeleteComment,
+    Erased,
     ListComments,
     Mute,
     Nowhere,
     Outside,
+    Overseas,
     Owner,
     Thread,
+    Unheard,
 )
 
 AWAY = Owner(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name="away")
@@ -197,3 +201,58 @@ def test_add_help_explains_its_arguments_and_options(client):
 def test_list_help_explains_its_argument(client):
     shown = _plain(client()(["comment", "list", "--help"]).output)
     assert ("List comments, oldest first." in shown, "Card or issue id." in shown, "--human" in shown) == (True, True, True)
+
+
+DELETE_REFUSALS = [
+    pytest.param(Outside("/r/x"), "ProjectNotFoundError", NOT_ABOVE, id="outside every project"),
+    pytest.param(Unheard("nope"), "CommentNotFoundError", "no comment with id nope", id="no comment (brd comments.py:70)"),
+    pytest.param(Overseas("k9", AWAY), "CommentNotFoundError", _foreign("comment", "k9"),
+                 id="a comment of another project (brd test_project_scope.py:920)"),
+]
+
+
+def test_a_deleted_comment_is_one_line_of_the_comment_object_in_order(client):
+    shown = client(board=_board(delete_comment=lambda cmd: Erased(NOTE)))(["comment", "delete", "K"]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": OBJECT})
+
+
+@pytest.mark.parametrize("result, type, message", DELETE_REFUSALS)
+def test_delete(client, result, type, message):
+    assert client(board=_board(delete_comment=lambda cmd: result))(["comment", "delete", "K"]).output == _error(type, message)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_pretty_delete_is_the_python_text_of_the_comment(client, flag):
+    shown = client(board=_board(delete_comment=lambda cmd: Erased(NOTE)))(["comment", "delete", "K", flag]).output
+    assert shown == str(OBJECT) + "\n"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, type, message", DELETE_REFUSALS)
+def test_a_pretty_refused_delete_is_one_error_line(client, flag, result, type, message):
+    shown = client(board=_board(delete_comment=lambda cmd: result))(["comment", "delete", "K", flag]).output
+    assert shown == f"Error ({type}): {message}\n"
+
+
+def test_delete_sends_the_resolved_working_directory_and_the_id(client, tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    board = _board(delete_comment=Mock(return_value=Erased(NOTE)))
+    client(board=board)(["comment", "delete", "K"])
+    assert board.delete_comment.call_args.args == (DeleteComment(tmp_path.resolve(), "K"),)
+
+
+def test_delete_without_an_id_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["comment", "delete"])
+    assert ("Missing argument" in _plain(result.output), board.delete_comment.called) == (True, False)
+
+
+def test_the_comment_group_lists_add_list_and_delete_in_order(client):
+    shown = _plain(client()(["comment", "--help"]).output)
+    assert shown.index("Add a comment.") < shown.index("List comments, oldest first.") < shown.index("Delete a comment.")
+
+
+def test_delete_help_explains_its_argument(client):
+    shown = _plain(client()(["comment", "delete", "--help"]).output)
+    assert ("Delete a comment." in shown, "Comment id." in shown, "COMMENT_ID" in shown, "--pretty" in shown) == (True, True, True, True)

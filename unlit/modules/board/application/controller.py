@@ -21,9 +21,12 @@ from unlit.modules.board.contract import (
     Cyclic,
     DeleteCard,
     DeleteCardResult,
+    DeleteComment,
+    DeleteCommentResult,
     Deleted,
     Derived,
     Elsewhere,
+    Erased,
     Filed,
     Foreign,
     Grown,
@@ -46,6 +49,7 @@ from unlit.modules.board.contract import (
     OpenIssue,
     OpenIssueResult,
     Outside,
+    Overseas,
     Parental,
     Ready,
     Reopened,
@@ -62,6 +66,7 @@ from unlit.modules.board.contract import (
     UnblockCardResult,
     Unblocked,
     Unfit,
+    Unheard,
     Unknown,
     Unreasoned,
     UpdateCard,
@@ -76,6 +81,8 @@ from unlit.modules.board.domain.errors import (
     CardHasChildren,
     CardInOtherProject,
     CardNotFound,
+    CommentInOtherProject,
+    CommentNotFound,
     EmptyComment,
     EntityInOtherProject,
     EntityNotFound,
@@ -296,3 +303,14 @@ class BoardController:
         except EntityInOtherProject as error:
             return Alien(error.entity_id, error.kind, error.owner)
         return Thread(comments)
+
+    def delete_comment(self, cmd: DeleteComment) -> DeleteCommentResult:
+        try:
+            comment = self._comments.delete(cmd.cwd, cmd.comment_id)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except CommentNotFound as error:
+            return Unheard(error.comment_id)
+        except CommentInOtherProject as error:
+            return Overseas(error.comment_id, error.owner)
+        return Erased(comment)

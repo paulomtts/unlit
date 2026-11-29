@@ -184,6 +184,22 @@ class Blank:
     pass
 
 
+@dataclass(frozen=True)
+class Erased:
+    comment: Comment
+
+
+@dataclass(frozen=True)
+class Unheard:
+    comment_id: str
+
+
+@dataclass(frozen=True)
+class Overseas:
+    comment_id: str
+    owner: Owner
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -200,3 +216,4 @@ CloseIssueResult = Closed | Outside | Unreasoned | Absent | Elsewhere
 ReopenIssueResult = Reopened | Outside | Absent | Elsewhere
 AddCommentResult = Commented | Outside | Anonymous | Nowhere | Alien | Mute | Blank
 ListCommentsResult = Thread | Outside | Nowhere | Alien
+DeleteCommentResult = Erased | Outside | Unheard | Overseas

@@ -362,6 +362,8 @@ def _described(detail: CardDetail) -> str:
         parts.append("blocked by: " + ", ".join(_entry(blocker, detail.owner) for blocker in detail.blockers))
     if detail.card.description:
         parts += ["", detail.card.description]
+    if detail.comments:
+        parts += ["", "── comments ──", *comment_lines(detail.comments)]
     return "\n".join(parts)
 
 
@@ -373,6 +375,8 @@ def _issue_text(detail: IssueDetail) -> str:
         parts.append("blocks: " + ", ".join(f"[[{card.title}]]" for card in detail.blocks))
     if issue.body:
         parts += ["", issue.body]
+    if detail.comments:
+        parts += ["", "── comments ──", *comment_lines(detail.comments)]
     return "\n".join(parts)
 
 

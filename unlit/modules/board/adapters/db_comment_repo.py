@@ -27,6 +27,20 @@ class DbCommentRepo:
             ).fetchall()
         return tuple(_comment(row) for row in rows)
 
+    def get(self, comment_id: str) -> Comment | None:
+        with self._client.connect() as connection:
+            row = connection.execute(f"SELECT {_COLUMNS} FROM comments WHERE id = ?", (comment_id,)).fetchone()
+        return None if row is None else _comment(row)
+
+    def delete(self, comment_id: str) -> None:
+        with self._client.connect() as connection:
+            try:
+                connection.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
 
 def _comment(row) -> Comment:
     return Comment(id=row["id"], entity_id=row["entity_id"], author=row["author"], body=row["body"], created_at=row["created_at"])
