@@ -187,3 +187,9 @@ class RemoveRef:
     cwd: Path
     src_id: str
     dst_id: str
+
+
+@dataclass(frozen=True)
+class ExportBoard:
+    cwd: Path
+    everything: bool

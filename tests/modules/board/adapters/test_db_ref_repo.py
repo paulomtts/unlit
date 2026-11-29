@@ -8,7 +8,7 @@ from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
 from unlit.modules.board.adapters.db_document_repo import DbDocumentRepo
 from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
 from unlit.modules.board.adapters.db_ref_repo import DbRefRepo
-from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner, Reference
+from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner, Reference, StoredRef
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
 from unlit.platform.sql.tables.cards import CARDS
@@ -218,3 +218,19 @@ def test_mentioning_reads_underscore_percent_and_backslash_literally(repo: DbRef
 
 def test_mentioning_nothing_is_empty(repo: DbRefRepo):
     assert repo.mentioning(HOME.id, "notes") == ()
+
+
+def test_explicit_from_answers_the_explicit_rows_whose_source_the_project_owns_by_source_then_target(repo: DbRefRepo, path: Path):
+    repo.add(C2.id, C1.id)
+    repo.add(C1.id, IA.id)
+    repo.add(C1.id, GHOST)
+    repo.add(IA.id, C1.id)
+    _link(path, C1.id, C2.id)
+    assert (repo.explicit_from(HOME.id), repo.explicit_from(AWAY.id)) == (
+        (StoredRef(C1.id, GHOST, "explicit"), StoredRef(C1.id, IA.id, "explicit"), StoredRef(C2.id, C1.id, "explicit")),
+        (StoredRef(IA.id, C1.id, "explicit"),))
+
+
+def test_explicit_from_of_a_project_with_only_link_rows_or_none_is_empty(repo: DbRefRepo, path: Path):
+    _link(path, C1.id, C2.id)
+    assert (repo.explicit_from(HOME.id), repo.explicit_from(AWAY.id)) == ((), ())

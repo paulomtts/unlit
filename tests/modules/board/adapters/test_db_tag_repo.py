@@ -5,7 +5,7 @@ import pytest
 
 from unlit.modules.board.adapters.db_document_repo import DbDocumentRepo
 from unlit.modules.board.adapters.db_tag_repo import DbTagRepo
-from unlit.modules.board.domain.published import Document, Owner, TagCount
+from unlit.modules.board.domain.published import Document, EntityTag, Owner, TagCount
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
 from unlit.platform.sql.tables.cards import CARDS
@@ -126,3 +126,16 @@ def test_a_failing_row_of_a_remove_rolls_back_the_rows_before_it(repo: DbTagRepo
     with pytest.raises(sqlite3.ProgrammingError):
         repo.remove(NOTES.id, ("a", object()))
     assert repo.on(NOTES.id) == ("a", "b")
+
+
+def test_in_project_answers_every_tag_row_of_the_projects_entities_by_entity_then_tag(repo: DbTagRepo):
+    repo.add(B.id, ("x",))
+    repo.add(NOTES.id, ("b", "a"))
+    repo.add(FAR.id, ("z",))
+    assert (repo.in_project(HOME.id), repo.in_project(AWAY.id)) == (
+        (EntityTag(NOTES.id, "a"), EntityTag(NOTES.id, "b"), EntityTag(B.id, "x")), (EntityTag(FAR.id, "z"),))
+
+
+def test_in_project_of_a_project_without_tags_or_of_an_unknown_id_is_empty(repo: DbTagRepo):
+    repo.add(FAR.id, ("z",))
+    assert (repo.in_project(HOME.id), repo.in_project(UNKNOWN)) == ((), ())

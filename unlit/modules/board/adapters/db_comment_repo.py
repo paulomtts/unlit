@@ -2,6 +2,11 @@ from unlit.modules.board.domain.published import Comment
 from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, entity_id, author, body, created_at"
+_IN_PROJECT = (
+    "SELECT comments.id AS id, comments.entity_id AS entity_id, comments.author AS author, comments.body AS body, "
+    "comments.created_at AS created_at FROM comments JOIN entities ON entities.id = comments.entity_id "
+    "AND entities.project_id = ? ORDER BY comments.created_at, comments.rowid"
+)
 
 
 class DbCommentRepo:
@@ -25,6 +30,11 @@ class DbCommentRepo:
             rows = connection.execute(
                 f"SELECT {_COLUMNS} FROM comments WHERE entity_id = ? ORDER BY created_at, rowid", (entity_id,)
             ).fetchall()
+        return tuple(_comment(row) for row in rows)
+
+    def in_project(self, project_id: str) -> tuple[Comment, ...]:
+        with self._client.connect() as connection:
+            rows = connection.execute(_IN_PROJECT, (project_id,)).fetchall()
         return tuple(_comment(row) for row in rows)
 
     def get(self, comment_id: str) -> Comment | None:

@@ -4,7 +4,7 @@ from tests.fakes.fake_card_repo import FakeCardRepo
 from tests.fakes.fake_comment_repo import FakeCommentRepo
 from tests.fakes.fake_issue_repo import FakeIssueRepo
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Reference
+from unlit.modules.board.domain.published import Reference, StoredRef
 
 
 class FakeRefRepo:
@@ -49,6 +49,10 @@ class FakeRefRepo:
         ends = sorted((origin, src_id) for src_id, dst_id, origin in self._cards.refs if dst_id == entity_id)
         graph = self._cards.graph()
         return tuple(_reference(graph, other_id, origin) for origin, other_id in ends)
+
+    def explicit_from(self, project_id: str) -> tuple[StoredRef, ...]:
+        return tuple(StoredRef(src_id, dst_id, origin) for src_id, dst_id, origin in sorted(self._cards.refs)
+                     if origin == "explicit" and self._owned_by(src_id, project_id))
 
     def _owned_by(self, entity_id: str, project_id: str) -> bool:
         owner = self._cards.owner(entity_id)

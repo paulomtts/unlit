@@ -31,6 +31,10 @@ ISSUE = Issue(id="91919191-9191-4919-8919-919191919191", title="Q", body=None, s
 M1_ID = "e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7"
 M2_ID = "e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8"
 M3_ID = "e9e9e9e9-e9e9-4e9e-8e9e-e9e9e9e9e9e9"
+M4_ID = "eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea"
+AWAY_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+FAR = Card(id="c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3", title="Far", description=None, status="todo", parent_id=None,
+           created_at=OLD, updated_at=OLD)
 
 
 def _comment(id: str = M1_ID, entity_id: str = CARD.id, body: str = "b", created_at: str = OLD) -> Comment:
@@ -81,6 +85,18 @@ def issues(client: SqliteClient, cards: DbCardRepo) -> DbIssueRepo:
 @pytest.fixture
 def repo(client: SqliteClient, cards: DbCardRepo, issues: DbIssueRepo) -> DbCommentRepo:
     return DbCommentRepo(client)
+
+
+@pytest.fixture
+def far(client: SqliteClient, cards: DbCardRepo) -> Card:
+    with client.connect() as connection:
+        connection.execute(
+            "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, 'away', '/r/away', '2026-01-02T03:04:05+00:00')",
+            (AWAY_ID,),
+        )
+        connection.commit()
+    cards.add(AWAY_ID, FAR)
+    return FAR
 
 
 def test_add_writes_one_row_read_back_verbatim_by_a_plain_connection_and_by_on(repo: DbCommentRepo, path: Path):
@@ -152,3 +168,16 @@ def test_delete_of_an_unknown_id_changes_nothing(repo: DbCommentRepo):
     repo.add(comment)
     repo.delete(UNKNOWN)
     assert repo.on(CARD.id) == (comment,)
+
+
+def test_in_project_answers_the_projects_comments_oldest_first_then_in_the_order_stored(repo: DbCommentRepo, far: Card):
+    late, first, second = _comment(M1_ID, created_at=LATER), _comment(M3_ID), _comment(M2_ID, entity_id=ISSUE.id)
+    away = _comment(M4_ID, entity_id=far.id)
+    for comment in (late, first, away, second):
+        repo.add(comment)
+    assert (repo.in_project(HOME.id), repo.in_project(AWAY_ID)) == ((first, second, late), (away,))
+
+
+def test_in_project_of_a_project_without_comments_or_of_an_unknown_id_is_empty(repo: DbCommentRepo, far: Card):
+    repo.add(_comment())
+    assert (repo.in_project(AWAY_ID), repo.in_project(UNKNOWN)) == ((), ())

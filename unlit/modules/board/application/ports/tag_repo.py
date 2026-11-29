@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from unlit.modules.board.domain.published import TagCount
+from unlit.modules.board.domain.published import EntityTag, TagCount
 
 
 class TagRepo(Protocol):
@@ -24,4 +24,9 @@ class TagRepo(Protocol):
     def counts(self, project_id: str) -> tuple[TagCount, ...]:
         """For each tag held by at least one entity the project whose id is `project_id` owns, how many of its entities
         hold it, ascending by tag; another project's entities never count; `()` when there are none. Reads only."""
+        ...
+
+    def in_project(self, project_id: str) -> tuple[EntityTag, ...]:
+        """Every stored tag of an entity the project whose id is `project_id` owns, ascending by entity id, then by tag;
+        `()` when there are none or the id is unknown. Reads only."""
         ...

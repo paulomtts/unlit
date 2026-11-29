@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from unlit.modules.board.domain.published import Reference
+from unlit.modules.board.domain.published import Reference, StoredRef
 
 
 class RefRepo(Protocol):
@@ -38,4 +38,10 @@ class RefRepo(Protocol):
     def incoming(self, entity_id: str) -> tuple[Reference, ...]:
         """The references made to `entity_id` from any project, every `explicit` one before every `link` one, then
         ascending by the source's id, each describing the source; `()` when there are none. Reads only."""
+        ...
+
+    def explicit_from(self, project_id: str) -> tuple[StoredRef, ...]:
+        """Every `explicit` reference whose source is an entity the project whose id is `project_id` owns, its target
+        kept whichever project owns it or when it is no entity, ascending by source id, then by target id; a `link` one
+        is never among them; `()` when there are none. Reads only."""
         ...

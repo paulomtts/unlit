@@ -3,6 +3,7 @@ from unlit.modules.board.application.services.comment_service import CommentServ
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.application.services.ref_service import RefService
+from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.board.contract import (
     Abroad,
@@ -44,6 +45,9 @@ from unlit.modules.board.contract import (
     Elsewhere,
     Erased,
     Escaped,
+    ExportBoard,
+    ExportBoardResult,
+    Exported,
     Filed,
     Foreign,
     Grown,
@@ -160,13 +164,14 @@ from unlit.modules.board.domain.errors import (
 
 class BoardController:
     def __init__(self, service: CardService, issues: IssueService, comments: CommentService, documents: DocumentService,
-                 tags: TagService, refs: RefService) -> None:
+                 tags: TagService, refs: RefService, snapshots: SnapshotService) -> None:
         self._service = service
         self._issues = issues
         self._comments = comments
         self._documents = documents
         self._tags = tags
         self._refs = refs
+        self._snapshots = snapshots
 
     def add(self, cmd: AddCard) -> AddCardResult:
         try:
@@ -517,3 +522,12 @@ class BoardController:
         except EntityInOtherProject as error:
             return Alien(error.entity_id, error.kind, error.owner)
         return Unreferenced(cmd.src_id, refs)
+
+    def export(self, cmd: ExportBoard) -> ExportBoardResult:
+        try:
+            snapshots = self._snapshots.export(cmd.cwd, cmd.everything)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except PathOutsideProject as error:
+            return Escaped(error.path, error.root)
+        return Exported(snapshots)

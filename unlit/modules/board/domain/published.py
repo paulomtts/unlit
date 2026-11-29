@@ -180,3 +180,47 @@ class TagCount:
 
     tag: str
     count: int
+
+
+@dataclass(frozen=True)
+class ProjectRecord:
+    """A registered project as the registry stores it: its fields, in this order, are the keys `projects` shows;
+    `root_path` as stored, not made real."""
+
+    id: str
+    name: str
+    root_path: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class EntityTag:
+    """One stored tag: the id of the entity holding it, and the tag."""
+
+    entity_id: str
+    tag: str
+
+
+@dataclass(frozen=True)
+class StoredRef:
+    """One stored reference: its source's id, its target's id, of any project or of none, and its origin, `explicit`
+    or `link`."""
+
+    src_id: str
+    dst_id: str
+    origin: str
+
+
+@dataclass(frozen=True)
+class ProjectSnapshot:
+    """One project's entry of an export: the project as registered, the trees of its cards, its issues, its documents
+    as stored once synced, then the comments, the tags and the `explicit` references of the entities it owns, each in
+    the order the export lists them."""
+
+    project: ProjectRecord
+    cards: tuple[CardTree, ...]
+    issues: tuple[Issue, ...]
+    documents: tuple[DocumentDetail, ...]
+    comments: tuple[Comment, ...]
+    tags: tuple[EntityTag, ...]
+    refs: tuple[StoredRef, ...]

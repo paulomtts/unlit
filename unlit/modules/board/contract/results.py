@@ -1,6 +1,16 @@
 from dataclasses import dataclass
 
-from unlit.modules.board.domain.published import CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner, Reference, TagCount
+from unlit.modules.board.domain.published import (
+    CardDetail,
+    CardTree,
+    Comment,
+    DocumentDetail,
+    IssueDetail,
+    Owner,
+    ProjectSnapshot,
+    Reference,
+    TagCount,
+)
 
 
 @dataclass(frozen=True)
@@ -325,6 +335,11 @@ class Reflexive:
     entity_id: str
 
 
+@dataclass(frozen=True)
+class Exported:
+    snapshots: tuple[ProjectSnapshot, ...]
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Displayed | Outside | Missing | Escaped
 ListCardsResult = Listed | Outside
@@ -351,3 +366,4 @@ RemoveTagsResult = Untagged | Outside | Nowhere | Alien | Untaggable | Malformed
 ListTagsResult = Labels | Tally | Outside | Nowhere | Alien
 AddRefResult = Referenced | Outside | Nowhere | Alien | Reflexive
 RemoveRefResult = Unreferenced | Outside | Nowhere | Alien
+ExportBoardResult = Exported | Outside | Escaped

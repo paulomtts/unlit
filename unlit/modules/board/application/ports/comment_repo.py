@@ -22,3 +22,8 @@ class CommentRepo(Protocol):
     def delete(self, comment_id: str) -> None:
         """Delete the comment whose id is `comment_id`, in one statement; nothing when there is none."""
         ...
+
+    def in_project(self, project_id: str) -> tuple[Comment, ...]:
+        """The comments on every entity the project whose id is `project_id` owns, `created_at` ascending, then in the
+        order they were stored; `()` when there are none or the id is unknown. Reads only."""
+        ...

@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from unlit.modules.board.domain.published import Reference
+from unlit.modules.board.domain.published import Reference, StoredRef
 from unlit.platform.sql.client import SqliteClient
 
 _ADD = "INSERT OR IGNORE INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'explicit')"
@@ -23,6 +23,11 @@ _ENDS = (
 )
 _OUTGOING = _ENDS.format(start="src_id", end="dst_id")
 _INCOMING = _ENDS.format(start="dst_id", end="src_id")
+_EXPLICIT_FROM = (
+    "SELECT refs.src_id AS src_id, refs.dst_id AS dst_id, refs.origin AS origin FROM refs "
+    "JOIN entities ON entities.id = refs.src_id AND entities.project_id = ? "
+    "WHERE refs.origin = 'explicit' ORDER BY refs.src_id, refs.dst_id"
+)
 
 
 class DbRefRepo:
@@ -49,6 +54,11 @@ class DbRefRepo:
 
     def incoming(self, entity_id: str) -> tuple[Reference, ...]:
         return self._ends(_INCOMING, entity_id)
+
+    def explicit_from(self, project_id: str) -> tuple[StoredRef, ...]:
+        with self._client.connect() as connection:
+            rows = connection.execute(_EXPLICIT_FROM, (project_id,)).fetchall()
+        return tuple(StoredRef(src_id=row["src_id"], dst_id=row["dst_id"], origin=row["origin"]) for row in rows)
 
     def _ends(self, sql: str, entity_id: str) -> tuple[Reference, ...]:
         with self._client.connect() as connection:

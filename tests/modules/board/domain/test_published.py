@@ -1,4 +1,6 @@
-from dataclasses import fields
+from dataclasses import FrozenInstanceError, fields
+
+import pytest
 
 from unlit.modules.board.domain.published import (
     BlockedCard,
@@ -9,11 +11,15 @@ from unlit.modules.board.domain.published import (
     Comment,
     Document,
     DocumentDetail,
+    EntityTag,
     Issue,
     IssueDetail,
     Owner,
+    ProjectRecord,
+    ProjectSnapshot,
     Reference,
     Rendered,
+    StoredRef,
     TagCount,
 )
 
@@ -102,3 +108,29 @@ def test_a_detail_built_without_rendered_texts_has_none():
     owner = Owner("p", "n")
     details = (CardDetail(card, (), owner, "todo", ()), IssueDetail(issue, owner, ()), DocumentDetail(document, "ok", None, owner))
     assert [detail.rendered for detail in details] == [None] * 3
+
+
+def test_a_project_record_is_the_registry_row_in_this_order():
+    assert [field.name for field in fields(ProjectRecord)] == ["id", "name", "root_path", "created_at"]
+
+
+def test_an_entity_tag_is_an_entity_id_and_a_tag():
+    assert [field.name for field in fields(EntityTag)] == ["entity_id", "tag"]
+
+
+def test_a_stored_ref_is_a_source_a_target_and_an_origin():
+    assert [field.name for field in fields(StoredRef)] == ["src_id", "dst_id", "origin"]
+
+
+def test_a_project_snapshot_is_the_project_then_its_six_lists_in_the_export_order():
+    names = [field.name for field in fields(ProjectSnapshot)]
+    assert names == ["project", "cards", "issues", "documents", "comments", "tags", "refs"]
+
+
+def test_the_export_records_are_frozen_and_equal_by_value():
+    record = ProjectRecord("p", "n", "/r", "s")
+    snapshot = ProjectSnapshot(record, (), (), (), (), (EntityTag("d", "t"),), (StoredRef("a", "b", "explicit"),))
+    with pytest.raises(FrozenInstanceError):
+        snapshot.tags = ()
+    assert snapshot == ProjectSnapshot(ProjectRecord("p", "n", "/r", "s"), (), (), (), (), (EntityTag("d", "t"),),
+                                       (StoredRef("a", "b", "explicit"),))

@@ -2,7 +2,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 
 from tests.fakes.fake_card_repo import FakeCardRepo
-from unlit.modules.board.domain.published import TagCount
+from unlit.modules.board.domain.published import EntityTag, TagCount
 
 
 class FakeTagRepo:
@@ -22,6 +22,9 @@ class FakeTagRepo:
     def counts(self, project_id: str) -> tuple[TagCount, ...]:
         held = Counter(tag for holder_id, tag in self.stored if self._owned_by(holder_id, project_id))
         return tuple(TagCount(tag, count) for tag, count in sorted(held.items()))
+
+    def in_project(self, project_id: str) -> tuple[EntityTag, ...]:
+        return tuple(EntityTag(entity_id, tag) for entity_id, tag in sorted(self.stored) if self._owned_by(entity_id, project_id))
 
     def _owned_by(self, entity_id: str, project_id: str) -> bool:
         owner = self._cards.owner(entity_id)

@@ -30,6 +30,7 @@ from unlit.modules.board.application.services.document_service import DocumentSe
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
+from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
@@ -74,7 +75,9 @@ def build_app(settings: Settings) -> App:
     labels = DbTagRepo(store)
     documents = DocumentService(papers, LocalSourceFiles(files), kept, current, SystemClock(), RandomIds(), cards, labels, refs, links)
     service = CardService(cards, current, SystemClock(), RandomIds(), issues, comments, documents, refs, links)
-    board = BoardController(service, issues, notes, documents, TagService(labels, cards, current), RefService(refs, cards, current))
+    snapshots = SnapshotService(current, cards, filed, comments, labels, refs, documents)
+    board = BoardController(service, issues, notes, documents, TagService(labels, cards, current), RefService(refs, cards, current),
+                            snapshots)
     cli = Typer()
     cli.callback()(root.root)
     cli.add_typer(profile_commands.app, name="profile")

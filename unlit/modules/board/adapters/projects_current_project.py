@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Protocol
 
-from unlit.modules.board.domain.published import Owner
+from unlit.modules.board.domain.published import Owner, ProjectRecord
 from unlit.modules.projects.contract import (
     FindCurrentProject,
     FindCurrentProjectResult,
@@ -37,3 +37,9 @@ class ProjectsCurrentProject:
                     if project.id == project_id:
                         return Path(project.root_path)
         raise LookupError(project_id)
+
+    def registered(self) -> tuple[ProjectRecord, ...]:
+        match self._projects.list_projects(ListProjects()):
+            case ListedProjects(projects):
+                return tuple(ProjectRecord(id=project.id, name=project.name, root_path=project.root_path,
+                                           created_at=project.created_at) for project in projects)

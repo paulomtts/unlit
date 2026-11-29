@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +15,7 @@ from tests.fakes.fake_issue_repo import FakeIssueRepo
 from tests.fakes.fake_ref_repo import FakeRefRepo
 from tests.fakes.fake_source_files import FakeSourceFiles
 from tests.fakes.fake_tag_repo import FakeTagRepo
-from tests.modules.board.builders import AN_ID, AWAY, AWAY_ROOT, HOME, NOW, ROOT
+from tests.modules.board.builders import AN_ID, AWAY, AWAY_RECORD, AWAY_ROOT, HOME, HOME_RECORD, NOW, ROOT
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.application.services.card_service import CardService
 from unlit.modules.board.application.services.comment_service import CommentService
@@ -23,8 +23,9 @@ from unlit.modules.board.application.services.document_service import DocumentSe
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
+from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
-from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner
+from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner, ProjectRecord
 
 ROOTS = {HOME.id: ROOT, AWAY.id: AWAY_ROOT}
 
@@ -59,10 +60,11 @@ def wired(
     roots: Mapping[str, Path] = ROOTS,
     tags: Iterable[tuple[str, str]] = (),
     refs: Iterable[tuple[str, str, str]] = (),
+    registered: Sequence[ProjectRecord] = (HOME_RECORD, AWAY_RECORD),
 ) -> Wired:
     repo = FakeCardRepo(owners, cards, edges, others)
-    project, clock, source = FakeCurrentProject(current, roots), FakeClock(now), FakeIdSource(*ids)
-    notes, filed = FakeCommentRepo(comments), FakeIssueRepo(repo, issues)
+    project, clock, source = FakeCurrentProject(current, roots, registered), FakeClock(now), FakeIdSource(*ids)
+    notes, filed = FakeCommentRepo(repo, comments), FakeIssueRepo(repo, issues)
     papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
     labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, filed, notes, refs)
     linker = LinkService(repo, filed, notes, papers, kept, references)
@@ -71,8 +73,9 @@ def wired(
     document_service = DocumentService(papers, files, kept, project, clock, source, repo, labels, references, linker)
     card_service = CardService(repo, project, clock, source, issue_service, notes, document_service, references, linker)
     tag_service = TagService(labels, repo, project)
+    snapshots = SnapshotService(project, repo, filed, notes, labels, references, document_service)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,
-                            RefService(references, repo, project))
+                            RefService(references, repo, project), snapshots)
     return Wired(board, papers, files, kept, labels, references)
 
 

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.board.adapters.projects_current_project import ProjectsCurrentProject
-from unlit.modules.board.domain.published import Owner
+from unlit.modules.board.domain.published import Owner, ProjectRecord
 from unlit.modules.projects.contract import (
     FindCurrentProject,
     FindCurrentProjectResult,
@@ -58,3 +58,14 @@ def test_the_root_is_the_stored_root_of_that_registered_project(project_id, root
 def test_the_root_of_an_id_no_registered_project_has_raises_lookup_error():
     with pytest.raises(LookupError):
         ProjectsCurrentProject(_Answering(NothingAbove("/x"), (HOME,))).root(AWAY.id)
+
+
+def test_registered_is_every_project_in_the_order_listed_with_its_four_fields_as_stored():
+    assert ProjectsCurrentProject(_Answering(NothingAbove("/x"), (HOME, AWAY))).registered() == (
+        ProjectRecord(id=HOME.id, name="home", root_path="/r/home", created_at="2026-01-02T03:04:05+00:00"),
+        ProjectRecord(id=AWAY.id, name="away", root_path="/r/away/../away", created_at="2026-01-02T03:04:05+00:00"),
+    )
+
+
+def test_registered_with_an_empty_registry_is_empty():
+    assert ProjectsCurrentProject(_Answering(NothingAbove("/x"))).registered() == ()

@@ -16,6 +16,7 @@ from unlit.modules.board.domain.published import (
     Issue,
     IssueDetail,
     Owner,
+    ProjectRecord,
     Reference,
     Rendered,
 )
@@ -48,6 +49,8 @@ D2_ID = "d2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2"
 D3_ID = "d3d3d3d3-d3d3-4d3d-8d3d-d3d3d3d3d3d3"
 ROOT = Path("/r/home")
 AWAY_ROOT = Path("/r/away")
+HOME_RECORD = ProjectRecord(id=HOME.id, name=HOME.name, root_path=str(ROOT), created_at=OLD)
+AWAY_RECORD = ProjectRecord(id=AWAY.id, name=AWAY.name, root_path=str(AWAY_ROOT), created_at=LATER)
 NOTES = b"# Notes\n"
 NOTES_HASH = hashlib.sha256(NOTES).hexdigest()
 GONE = Blocker(id=GHOST, kind=None, project=None, title=None, status="not-found", released=False)
