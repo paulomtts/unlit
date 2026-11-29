@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from unlit.bootstrap.app import build_app
+from unlit.bootstrap.main import main
 from unlit.bootstrap.settings import Settings
 
 KEYS = ["id", "name", "root_path", "created_at"]
@@ -726,7 +727,7 @@ def test_an_empty_brd_file_in_a_subfolder_hides_nothing(client, repo: Path, monk
     assert [item["id"] for item in _data(client(["list"]))] == [card]
 
 
-def test_a_refusal_for_an_unregistered_folder_closes_every_connection_it_opened(client, repo: Path, monkeypatch):
+def _tracked_run(monkeypatch, settings: Settings, argv: list[str]) -> list[sqlite3.Connection]:
     opened: list[sqlite3.Connection] = []
     real_connect = sqlite3.connect
 
@@ -736,16 +737,32 @@ def test_a_refusal_for_an_unregistered_folder_closes_every_connection_it_opened(
         return connection
 
     monkeypatch.setattr(sqlite3, "connect", tracking_connect)
-    error = _error(client(["list"]))
+    monkeypatch.setattr("sys.argv", ["unlit", *argv])
+    monkeypatch.setenv("XDG_DATA_HOME", str(settings.data_dir.parent))
+    with pytest.raises(SystemExit):
+        main()
     monkeypatch.undo()
-    assert (error["type"], len(opened) > 0) == ("ProjectNotFoundError", True)
+    return opened
+
+
+def test_a_refusal_for_an_unregistered_folder_closes_every_connection_it_opened(settings, repo: Path, monkeypatch, capsys):
+    opened = _tracked_run(monkeypatch, settings, ["list"])
+    assert (json.loads(capsys.readouterr().out)["error"]["type"], len(opened) > 0) == ("ProjectNotFoundError", True)
     for connection in opened:
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             connection.execute("SELECT 1")
 
 
-def test_a_command_that_succeeds_closes_every_connection_it_opened(client, repo: Path, monkeypatch):
+def test_a_command_that_succeeds_closes_every_connection_it_opened(client, settings, repo: Path, monkeypatch, capsys):
     _data(client(["init"]))
+    opened = _tracked_run(monkeypatch, settings, ["list"])
+    assert (json.loads(capsys.readouterr().out)["data"], len(opened) > 0) == ([], True)
+    for connection in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
+
+
+def test_a_command_run_in_process_leaves_no_transaction_open_on_its_connection(client, repo: Path, monkeypatch):
     opened: list[sqlite3.Connection] = []
     real_connect = sqlite3.connect
 
@@ -755,12 +772,10 @@ def test_a_command_that_succeeds_closes_every_connection_it_opened(client, repo:
         return connection
 
     monkeypatch.setattr(sqlite3, "connect", tracking_connect)
-    listed = _data(client(["list"]))
+    _data(client(["init"]))
+    _data(client(["add", "--title", "A card"]))
     monkeypatch.undo()
-    assert (listed, len(opened) > 0) == ([], True)
-    for connection in opened:
-        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
-            connection.execute("SELECT 1")
+    assert (len(opened) > 0, [connection.in_transaction for connection in opened]) == (True, [False] * len(opened))
 
 
 @pytest.mark.parametrize("reference", [

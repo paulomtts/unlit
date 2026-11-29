@@ -59,6 +59,7 @@ class App:
     projects: ProjectsController
     board: BoardController
     settings: Settings
+    store: SqliteClient
 
 
 def build_app(settings: Settings) -> App:
@@ -98,4 +99,4 @@ def build_app(settings: Settings) -> App:
     cli.add_typer(tags_commands.app, name="tag")
     cli.add_typer(refs_commands.app, name="ref")
     return App(cli=cli, version=importlib.metadata.version("unlit"), profile=profile, projects=projects, board=board,
-               settings=settings)
+               settings=settings, store=store)

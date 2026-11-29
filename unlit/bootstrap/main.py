@@ -6,4 +6,7 @@ from unlit.bootstrap.settings import Settings
 
 def main() -> None:
     app = build_app(Settings.from_env(os.environ))
-    app.cli(obj=app)
+    try:
+        app.cli(obj=app)
+    finally:
+        app.store.close()

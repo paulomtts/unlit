@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -18,23 +19,42 @@ class Migration:
 
 
 class SqliteClient:
-    """Connections to one SQLite file, each brought up to the newest migration before it is handed out."""
+    """One connection per thread to one SQLite file, brought up to the newest migration when the thread first asks.
+
+    A thread's connection is reused by every later `connect()` on that thread until `close()` or the end of the process.
+    """
 
     def __init__(self, path: Path, migrations: Sequence[Migration]) -> None:
         self._path = path
         self._migrations = tuple(migrations)
+        self._local = threading.local()
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        """A fresh connection: WAL, foreign keys on, rows read by column name, the pending migrations applied.
+        """The calling thread's connection: WAL, foreign keys on, rows read by column name, the pending migrations applied.
 
-        The folder of the file and the file itself are created when missing. The connection is closed on exit,
-        whatever happened.
+        The folder of the file and the file itself are created when missing. The connection stays open on exit, and a
+        transaction still open when the outermost block exits is rolled back, whatever happened. Blocks nested on one
+        thread share the connection, and only the outermost one ends its transaction. A connection must not leave the
+        thread that obtained it.
         """
-        connection = self._open()
+        connection = getattr(self._local, "connection", None)
+        if connection is None:
+            connection = self._local.connection = self._open()
+        depth = getattr(self._local, "depth", 0)
+        self._local.depth = depth + 1
         try:
             yield connection
         finally:
+            self._local.depth = depth
+            if depth == 0 and connection.in_transaction:
+                connection.rollback()
+
+    def close(self) -> None:
+        """Close the calling thread's connection, if it has one. The next `connect()` on the thread opens a fresh one."""
+        connection = getattr(self._local, "connection", None)
+        self._local.connection = None
+        if connection is not None:
             connection.close()
 
     @contextmanager

@@ -90,3 +90,14 @@ def test_erase_removes_the_folder_and_everything_in_it(tmp_path: Path):
 def test_erase_of_an_absent_folder_does_nothing(tmp_path: Path):
     _folder(tmp_path / "data").erase()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_erase_closes_the_live_connection_and_a_later_connect_opens_a_fresh_store(tmp_path: Path):
+    folder = tmp_path / "data"
+    store = SqliteClient(folder / "unlit.db", (Migration(1, PROJECTS),))
+    with store.connect() as before:
+        before.execute(_project("a", "/r/a"))
+        before.commit()
+    LocalDataFolder(store, LocalFiles(), folder).erase()
+    with store.connect() as after:
+        assert (after is before, after.execute("SELECT COUNT(*) FROM projects").fetchone()[0]) == (False, 0)

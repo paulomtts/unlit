@@ -23,4 +23,5 @@ class LocalDataFolder:
             return None
 
     def erase(self) -> None:
+        self._store.close()
         self._files.delete_tree(self._folder)
