@@ -1,12 +1,13 @@
 from pathlib import Path
 
 from unlit.kernel.identifiers import IdSource
+from unlit.kernel.time import Clock
 from unlit.modules.board.application.logic.distinct_ids import require_distinct_ids
 from unlit.modules.board.application.logic.import_report import import_report
 from unlit.modules.board.application.logic.import_target import import_target
 from unlit.modules.board.application.logic.incoming_entry import incoming_entry
 from unlit.modules.board.application.logic.safe_documents import require_safe_documents
-from unlit.modules.board.application.logic.snapshot_entry import snapshot_entry
+from unlit.modules.board.application.logic.snapshot_entries import snapshot_entries
 from unlit.modules.board.application.ports.board_loader import BoardLoader
 from unlit.modules.board.application.ports.card_repo import CardRepo
 from unlit.modules.board.application.ports.comment_repo import CommentRepo
@@ -23,7 +24,8 @@ from unlit.modules.board.domain.published import ImportReport, ProjectRecord
 
 class ImportService:
     def __init__(self, files: SnapshotFile, current: CurrentProject, cards: CardRepo, issues: IssueRepo, documents: DocumentRepo,
-                 comments: CommentRepo, backups: DocumentBackups, loader: BoardLoader, ids: IdSource, links: LinkService) -> None:
+                 comments: CommentRepo, backups: DocumentBackups, loader: BoardLoader, ids: IdSource, clock: Clock,
+                 links: LinkService) -> None:
         self._files = files
         self._current = current
         self._cards = cards
@@ -33,12 +35,14 @@ class ImportService:
         self._backups = backups
         self._loader = loader
         self._ids = ids
+        self._clock = clock
         self._links = links
 
     def load(self, cwd: Path, file: Path) -> ImportReport:
-        entry = incoming_entry(snapshot_entry(self._files.read(file)))
-        target, registered = import_target(self._current.at(cwd), self._current.registered(), entry.project, str(cwd),
-                                           str(self._ids.new()))
+        entry = incoming_entry(snapshot_entries(self._files.read(file))[0])
+        now = None if entry.project is not None else self._clock.now().isoformat()
+        placed = import_target(self._current.at(cwd), self._current.registered(), entry, cwd, str(self._ids.new()), now)
+        target, registered = placed.target, placed.registered
         require_distinct_ids(entry)
         self._require_unowned(entry, target)
         require_safe_documents(entry.documents)

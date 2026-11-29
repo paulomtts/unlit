@@ -21,6 +21,7 @@ from tests.modules.board.builders import (
     LATER,
     M1_ID,
     M2_ID,
+    NOW,
     OLD,
     ROOT,
     a_card,
@@ -38,6 +39,7 @@ from unlit.modules.board.contract import (
     Issue,
     Occupied,
     Owned,
+    Owner,
     ProjectRecord,
     Removed,
     Repeated,
@@ -200,3 +202,27 @@ def test_links_are_rebuilt_after_the_load_against_the_whole_import():
                    comments=[_comment(M1_ID, C1_ID, f"about [[{I1_ID}]]")])
     board, _ = _load(entry)
     assert {row for row in board.refs.stored if row[2] == "link"} == {(C1_ID, D1_ID, "link"), (C1_ID, I1_ID, "link")}
+
+
+@pytest.mark.parametrize("snapshot", [
+    pytest.param({"brd_export": 1, "cards": [_node(C1_ID)]}, id="format 1 (brd test_snapshot.py:538)"),
+    pytest.param([_node(C1_ID)], id="a bare tree list (brd test_snapshot.py:125)"),
+    pytest.param({"ok": True, "data": [_node(C1_ID)]}, id="a tree envelope (brd test_cli.py:685)"),
+])
+def test_a_snapshot_recording_no_project_registers_the_working_directory_under_its_name(snapshot):
+    board = wired(files={FILE: snapshot}, current=None)
+    result = board.board.load(ImportBoard(FRESH, FILE))
+    record = ProjectRecord(str(AN_ID), "fresh", "/r/fresh", NOW.isoformat())
+    assert (result, board.current.registered(), board.cards.owner(C1_ID)) == (
+        Imported(_report(record, True, 1)), (HOME_RECORD, AWAY_RECORD, record), Owner(str(AN_ID), "fresh"))
+
+
+def test_a_snapshot_recording_no_project_lands_in_the_current_project():
+    board = wired(files={FILE: {"brd_export": 1, "cards": [_node(C1_ID)]}})
+    assert (board.board.load(ImportBoard(ROOT, FILE)), board.cards.owner(C1_ID), board.current.registered()) == (
+        Imported(_report(HOME_RECORD, False, 1)), HOME, (HOME_RECORD, AWAY_RECORD))
+
+
+def test_an_envelope_around_format_2_is_unwrapped():
+    board = wired(files={FILE: {"ok": True, "data": _v2(_entry(cards=[_node(C1_ID)]))}})
+    assert board.board.load(ImportBoard(ROOT, FILE)) == Imported(_report(HOME_RECORD, False, 1))

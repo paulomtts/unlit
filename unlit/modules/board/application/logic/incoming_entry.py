@@ -10,20 +10,22 @@ _RECORD = ("id", "title", "status", "created_at", "updated_at")
 
 
 def incoming_entry(entry: Mapping[str, object]) -> IncomingEntry:
-    """The records of the snapshot entry `entry`, whose keys and `project` are already checked, read in file order:
-    the cards depth first, then the issues, documents, comments, tags and references, each record's keys in a fixed
-    order, unknown keys ignored. A card nests in its parent and a `blocked` one reads `todo`; a document's stem is its
-    path's and its hash that of its content, or the recorded one without content; a reference whose origin is neither
-    absent nor `explicit` is skipped unread. The first list, record, key or value of the wrong JSON type, or key
-    missing, is `SnapshotMalformed` with `brd`'s `KeyError` or `TypeError` text."""
-    project = entry["project"]
-    record = ProjectRecord(id=project["id"], name=project["name"], root_path=project["root_path"], created_at=project["created_at"])
-    cards = tuple(_cards(_listed(entry["cards"], "cards"), None))
-    issues = tuple(_issue(_object(item, "issue")) for item in _listed(entry["issues"], "issues"))
-    documents = tuple(_document(_object(item, "document")) for item in _listed(entry["documents"], "documents"))
-    comments = tuple(_comment(_object(item, "comment")) for item in _listed(entry["comments"], "comments"))
-    tags = tuple(_tag(_object(item, "tag")) for item in _listed(entry["tags"], "tags"))
-    refs = tuple(ref for ref in (_ref(_object(item, "ref")) for item in _listed(entry["refs"], "refs")) if ref is not None)
+    """The records of the snapshot entry `entry`, whose `project`, when it has one, is already checked, read in file
+    order: the project as recorded, `None` when there is no `project` key (format 1, a tree); the cards depth first,
+    then the issues, documents, comments, tags and references, a list the entry lacks read as empty, each record's keys
+    in a fixed order, unknown keys ignored. A card nests in its parent and a `blocked` one reads `todo`; a document's
+    stem is its path's and its hash that of its content, or the recorded one without content; a reference whose origin
+    is neither absent nor `explicit` is skipped unread. The first list, record, key or value of the wrong JSON type, or
+    key missing, is `SnapshotMalformed` with `brd`'s `KeyError` or `TypeError` text."""
+    project = entry.get("project")
+    record = None if project is None else ProjectRecord(id=project["id"], name=project["name"], root_path=project["root_path"],
+                                                        created_at=project["created_at"])
+    cards = tuple(_cards(_listed(entry.get("cards", []), "cards"), None))
+    issues = tuple(_issue(_object(item, "issue")) for item in _listed(entry.get("issues", []), "issues"))
+    documents = tuple(_document(_object(item, "document")) for item in _listed(entry.get("documents", []), "documents"))
+    comments = tuple(_comment(_object(item, "comment")) for item in _listed(entry.get("comments", []), "comments"))
+    tags = tuple(_tag(_object(item, "tag")) for item in _listed(entry.get("tags", []), "tags"))
+    refs = tuple(ref for ref in (_ref(_object(item, "ref")) for item in _listed(entry.get("refs", []), "refs")) if ref is not None)
     return IncomingEntry(project=record, cards=cards, issues=issues, documents=documents, comments=comments, tags=tags, refs=refs)
 
 

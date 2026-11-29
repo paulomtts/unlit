@@ -23,11 +23,11 @@ class IncomingDocument:
 
 @dataclass(frozen=True)
 class IncomingEntry:
-    """One project entry read from a snapshot, every record checked: the project as recorded, its cards each before its
-    children (depth first, in the snapshot's order), its issues, documents, comments and tags, and its `explicit`
-    references, each in the snapshot's order."""
+    """One project entry read from a snapshot, every record checked: the project as recorded, `None` when the snapshot
+    records none (format 1, a tree list), its cards each before its children (depth first, in the snapshot's order),
+    its issues, documents, comments and tags, and its `explicit` references, each in the snapshot's order."""
 
-    project: ProjectRecord
+    project: ProjectRecord | None
     cards: tuple[IncomingCard, ...]
     issues: tuple[Issue, ...]
     documents: tuple[IncomingDocument, ...]
@@ -39,3 +39,13 @@ class IncomingEntry:
         """The ids of its cards, then of its issues, then of its documents, each in its order."""
         return (*(item.card.id for item in self.cards), *(issue.id for issue in self.issues),
                 *(item.document.id for item in self.documents))
+
+
+@dataclass(frozen=True)
+class PlacedEntry:
+    """Where an import puts one entry: the project it lands in, as the registry stores it or is to store it, whether
+    the import registers that project, and the entry."""
+
+    target: ProjectRecord
+    registered: bool
+    entry: IncomingEntry

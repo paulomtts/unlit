@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError, fields
 
 import pytest
 
-from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry
+from unlit.modules.board.domain.incoming import IncomingCard, IncomingDocument, IncomingEntry, PlacedEntry
 from unlit.modules.board.domain.published import Card, Document, Issue, ProjectRecord
 
 OLD = "2026-01-02T03:04:05.000006+00:00"
@@ -38,3 +38,18 @@ def test_the_incoming_records_are_frozen_and_equal_by_value():
     with pytest.raises(FrozenInstanceError):
         entry.cards = ()
     assert entry == IncomingEntry(ProjectRecord(RECORD.id, "source", "/r/source", OLD), (_card(C1),), (), (), (), (), ())
+
+
+def test_an_entry_may_record_no_project():
+    entry = IncomingEntry(None, (_card(C1),), (), (), (), (), ())
+    assert (entry.project, entry.entity_ids()) == (None, (C1,))
+
+
+def test_a_placed_entry_names_its_target_whether_the_import_registers_it_and_its_entry():
+    entry = IncomingEntry(None, (), (), (), (), (), ())
+    placed = PlacedEntry(RECORD, True, entry)
+    with pytest.raises(FrozenInstanceError):
+        placed.registered = False
+    assert ([field.name for field in fields(PlacedEntry)], placed) == (
+        ["target", "registered", "entry"], PlacedEntry(ProjectRecord(RECORD.id, "source", "/r/source", OLD), True,
+                                                       IncomingEntry(None, (), (), (), (), (), ())))

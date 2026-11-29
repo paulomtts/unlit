@@ -1,6 +1,7 @@
 import json
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -198,11 +199,6 @@ def test_a_current_project_holding_only_a_document_is_not_empty(client, root: Pa
     pytest.param('{"hello": 1}', "ImportFormatError", UNKNOWN, id="an unknown format (brd test_snapshot.py:148)"),
     pytest.param('{"brd_export": 99}', "ImportFormatError", "unsupported brd_export version 99",
                  id="an unknown version (brd test_snapshot.py:152)"),
-    pytest.param('{"brd_export": 1, "cards": []}', "ImportFormatError", "unsupported brd_export version 1",
-                 id="format 1, refused in this slice"),
-    pytest.param("[]", "ImportFormatError", UNKNOWN, id="a tree list, refused in this slice"),
-    pytest.param(json.dumps({"ok": True, "data": _v2(_entry())}), "ImportFormatError", UNKNOWN,
-                 id="a full envelope, refused in this slice"),
     pytest.param(json.dumps(_v2(_entry(), _entry(OTHER_ID))), "ImportFormatError",
                  "snapshot has 2 project entries; only a one-project snapshot can be imported", id="two entries, refused in this slice"),
     pytest.param('{"brd_export": 2, "projects": []}', "ImportFormatError", "snapshot has no project entries",
@@ -258,6 +254,8 @@ def test_a_file_that_is_not_utf8_is_a_read_error(client, outside: Path):
     pytest.param(_v2({**_entry(), "project": {"id": SOURCE_ID, "name": "source", "created_at": OLD}}),
                  id="a project without root_path (brd test_snapshot.py:269)"),
     pytest.param(_v2(_entry(cards=[_node(C1, title=5)])), id="a title of the wrong type"),
+    pytest.param({"brd_export": 1, "cards": 5}, id="format 1 cards that is no list (brd test_snapshot.py:230)"),
+    pytest.param({"brd_export": 1, "cards": [{"id": C1}]}, id="a format 1 card without title (brd test_snapshot.py:230)"),
 ])
 def test_a_malformed_snapshot_is_a_format_error_saying_so(client, outside: Path, snapshot):
     _save(outside / "s.json", snapshot)
@@ -366,3 +364,76 @@ def test_a_backup_that_cannot_be_written_stops_the_import_before_anything_is_sto
     _save(outside / "s.json", _v2(_entry(documents=[_document()])))
     result = client(["import", "s.json"])
     assert (isinstance(result.exception, OSError), _data(client(["projects"]))) == (True, [])
+
+
+def test_the_whole_envelope_export_prints_is_imported(client, tmp_path: Path, monkeypatch, board):
+    snapshot = _write(tmp_path / "s.json", client(["export"]).stdout)
+    other = _store(tmp_path, "other-data")
+    _project(other, tmp_path / "fresh", monkeypatch)
+    assert _data(other(["import", str(snapshot)]))["cards"] == 2
+
+
+def test_trees_envelope_with_a_blocker_imports_into_a_fresh_store(client, tmp_path: Path, monkeypatch, home):
+    blocker = _card(client, "Blocker")
+    _card(client, "Blocked", "--blocked-by", blocker)
+    snapshot = _write(tmp_path / "tree.json", client(["tree"]).stdout)
+    other = _store(tmp_path, "other-data")
+    _project(other, tmp_path / "fresh", monkeypatch)
+    report = _data(other(["import", str(snapshot)]))
+    assert (report["imported"], report["cards"], report["not_found_edges"]) == (2, 2, 0)
+
+
+@pytest.mark.parametrize("snapshot", [
+    pytest.param({"brd_export": 1, "cards": [_node(C1)]}, id="format 1 (brd test_snapshot.py:538)"),
+    pytest.param([_node(C1)], id="a bare tree list (brd test_snapshot.py:125)"),
+])
+def test_a_snapshot_recording_no_project_registers_the_folder_under_its_own_name(client, outside: Path, snapshot):
+    _save(outside / "s.json", snapshot)
+    line = _data(client(["import", "s.json"]))["projects"][0]
+    project = line["project"]
+    assert (project["name"], project["root_path"], bool(UUID.fullmatch(project["id"])),
+            datetime.fromisoformat(project["created_at"]).isoformat() == project["created_at"], line["registered"],
+            _data(client(["projects"])), [card["id"] for card in _data(client(["list"]))]) == (
+        "fresh", str(outside.resolve()), True, True, True, [project], [C1])
+
+
+def test_a_tree_id_another_project_owns_is_refused_naming_its_owner(client, tmp_path: Path, monkeypatch, home):
+    card = _card(client, "A")
+    snapshot = _write(tmp_path / "tree.json", client(["tree"]).stdout)
+    _project(client, tmp_path / "second", monkeypatch)
+    assert (_error(client(["import", str(snapshot)])), _data(client(["list"]))) == (
+        {"type": "EntityAlreadyExistsError", "message": f"entity {card} already exists in project {home['name']} ({home['id']})"}, [])
+
+
+@pytest.mark.parametrize("snapshot, counted", [
+    pytest.param({"brd_export": 1, "cards": [_node(C1, blocked_by=[GHOST])],
+                  "refs": [{"src_id": C1, "dst_id": GHOST2, "origin": "explicit"}]}, 2, id="format 1 (brd test_snapshot.py:573)"),
+    pytest.param([_node(C1, blocked_by=[GHOST])], 1, id="a tree list (brd test_snapshot.py:573)"),
+])
+def test_unknown_targets_of_a_snapshot_recording_no_project_are_kept_and_counted(client, outside: Path, snapshot, counted):
+    _save(outside / "s.json", snapshot)
+    report = _data(client(["import", "s.json"]))
+    shown = _data(client(["show", C1]))
+    assert (report["not_found_edges"], shown["status"], [(blocker["id"], blocker["status"]) for blocker in shown["blockers"]]) == (
+        counted, "blocked", [(GHOST, "not-found")])
+
+
+def test_a_tree_blocker_already_on_the_board_is_found(client, tmp_path: Path, monkeypatch, home):
+    issue = _data(client(["issue", "open", "--title", "Bug"]))["id"]
+    folder = tmp_path / "fresh"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    _save(folder / "s.json", [_node(C1, blocked_by=[issue])])
+    assert _data(client(["import", "s.json"]))["not_found_edges"] == 0
+
+
+def test_format_1_document_paths_are_unique_per_project_only(client, settings, tmp_path: Path, monkeypatch, root: Path, home):
+    _write(root / "docs" / "notes.md", "# Notes\n")
+    _data(client(["doc", "add", "docs/notes.md"]))
+    _project(client, tmp_path / "third", monkeypatch)
+    _save(tmp_path / "third" / "twice.json", {"brd_export": 1, "documents": [_document(D1), _document(D2)]})
+    _save(tmp_path / "third" / "once.json", {"brd_export": 1, "documents": [_document(D2)]})
+    refused = _error(client(["import", "twice.json"]))
+    _data(client(["import", "once.json"]))
+    assert (refused["message"], _sql(settings, "SELECT id FROM documents WHERE id = ?", D2)) == (
+        "snapshot has two documents with path docs/notes.md", [(D2,)])

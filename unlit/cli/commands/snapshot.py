@@ -28,7 +28,7 @@ from unlit.modules.board.contract import (
 
 _All = typer.Option(False, "--all", help="Export every registered project, not just the current one; works from any directory.")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
-_File = typer.Argument(..., help="Path to a `brd export` file.")
+_File = typer.Argument(..., help="Path to a `brd export` file (or an older `brd tree` snapshot).")
 
 
 def export(ctx: typer.Context, everything: bool = _All, pretty: bool = _Pretty) -> None:

@@ -52,9 +52,9 @@ def _card(card_id: str = C1, parent_id: str | None = None, status: str = "todo",
     return IncomingCard(Card(card_id, "t", None, status, parent_id, OLD, LATER), blocked_by)
 
 
-def _empty(**more) -> IncomingEntry:
+def _empty(project: ProjectRecord | None = RECORD, **more) -> IncomingEntry:
     lists = {"cards": (), "issues": (), "documents": (), "comments": (), "tags": (), "refs": (), **more}
-    return IncomingEntry(project=RECORD, **lists)
+    return IncomingEntry(project=project, **lists)
 
 
 @pytest.mark.parametrize("entry, detail", [
@@ -103,6 +103,12 @@ def _empty(**more) -> IncomingEntry:
     pytest.param(_entry(refs=[{"src_id": C1}]), "malformed snapshot: KeyError: 'dst_id'", id="a ref without origin is explicit"),
     pytest.param(_entry(refs=[5]), "malformed snapshot: TypeError: ref must be an object, got int", id="a ref that is not an object"),
     pytest.param(_entry(refs="x"), "malformed snapshot: TypeError: refs must be a list, got str", id="refs not a list"),
+    pytest.param({"cards": 5}, "malformed snapshot: TypeError: cards must be a list, got int",
+                 id="a format 1 cards that is no list (brd test_snapshot.py:230)"),
+    pytest.param({"cards": [_without(_node(), "title")]}, "malformed snapshot: KeyError: 'title'",
+                 id="a format 1 card without title (brd test_snapshot.py:230)"),
+    pytest.param({"comments": [_without(_comment(), "body")]}, "malformed snapshot: KeyError: 'body'",
+                 id="a format 1 record is checked as a format 2 one"),
 ])
 def test_incoming_entry_refuses(entry, detail):
     with pytest.raises(SnapshotMalformed) as raised:
@@ -141,6 +147,14 @@ def test_incoming_entry_refuses(entry, detail):
                               {"origin": 5}]),
                  _empty(refs=(StoredRef(C1, I1, "explicit"), StoredRef(C1, GHOST, "explicit"))),
                  id="explicit and origin-less refs kept, any other origin skipped unchecked"),
+    pytest.param({}, _empty(None), id="an entry with no project and no body key: no project, six empty lists"),
+    pytest.param({"cards": [_node(C1, blockers=[{"id": GHOST}], parent_id="x", project={"id": "p"},
+                                  children=[_node(C2, status="blocked", parent_id="y")])]},
+                 _empty(None, cards=(_card(C1), _card(C2, C1, "todo"))),
+                 id="a tree node's blockers, parent_id and project are ignored: the parent is its nesting, blocked reads todo"),
+    pytest.param({"issues": [_issue()], "tags": [{"entity_id": I1, "tag": "x"}]},
+                 _empty(None, issues=(Issue(I1, "Bug", None, "open", None, OLD, LATER),), tags=(EntityTag(I1, "x"),)),
+                 id="format 1 body keys present are read, the absent ones are empty"),
 ])
 def test_incoming_entry(entry, expected):
     assert incoming_entry(entry) == expected

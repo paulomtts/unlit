@@ -84,7 +84,7 @@ def wired(
     tag_service = TagService(labels, repo, project)
     snapshots = SnapshotService(project, repo, filed, notes, labels, references, document_service)
     loader = FakeBoardLoader(repo, filed, papers, notes, labels, references, project, refusal)
-    imports = ImportService(FakeSnapshotFile(files), project, repo, filed, papers, notes, kept, loader, source, linker)
+    imports = ImportService(FakeSnapshotFile(files), project, repo, filed, papers, notes, kept, loader, source, clock, linker)
     board = BoardController(card_service, issue_service, comment_service, document_service, tag_service,
                             RefService(references, repo, project), snapshots, imports)
     return Wired(board=board, documents=papers, sources=sourced, backups=kept, tags=labels, refs=references, cards=repo, issues=filed,

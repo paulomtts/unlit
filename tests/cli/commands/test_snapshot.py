@@ -257,5 +257,6 @@ def test_an_existing_file_without_read_permission_is_a_usage_error(client, tmp_p
 def test_import_help_explains_the_command_and_its_argument(client):
     shown = _plain(client()(["import", "--help"]).output)
     texts = ("Restore a snapshot. A one-project snapshot lands in the current project, registering the current directory if it is "
-             "not in one.", "Path to a `brd export` file.", "--pretty", "--human", "Human-readable output.")
+             "not in one.", "Path to a `brd export` file (or an older `brd tree` snapshot).", "--pretty", "--human",
+             "Human-readable output.")
     assert [text in shown for text in texts] == [True] * len(texts)
