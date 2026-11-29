@@ -1,13 +1,18 @@
 from collections.abc import Iterable, Mapping, Sequence
 
 from tests.fakes.fake_card_repo import FakeCardRepo
+from tests.fakes.fake_comment_repo import FakeCommentRepo
+from tests.fakes.fake_issue_repo import FakeIssueRepo
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import Reference
 
 
 class FakeRefRepo:
-    def __init__(self, cards: FakeCardRepo, refs: Iterable[tuple[str, str, str]] = ()) -> None:
+    def __init__(self, cards: FakeCardRepo, issues: FakeIssueRepo, comments: FakeCommentRepo,
+                 refs: Iterable[tuple[str, str, str]] = ()) -> None:
         self._cards = cards
+        self._issues = issues
+        self._comments = comments
         cards.refs |= set(refs)
 
     @property
@@ -27,6 +32,14 @@ class FakeRefRepo:
         kept = {row for row in self._cards.refs if row[0] != src_id or row[2] != "link"}
         self._cards.refs = kept | {(src_id, dst_id, "link") for dst_id in dst_ids}
 
+    def mentioning(self, project_id: str, stem: str) -> tuple[str, ...]:
+        needle = _folded(stem)
+        cards = {card.id for card in self._cards.in_project(project_id, None, None) if needle in _folded(card.description or "")}
+        issues = {issue.id for issue in self._issues.in_project(project_id, None) if needle in _folded(issue.body or "")}
+        parents = {comment.entity_id for comment in self._comments.stored
+                   if needle in _folded(comment.body) and self._owned_by(comment.entity_id, project_id)}
+        return tuple(sorted(cards | issues | parents))
+
     def outgoing(self, entity_id: str) -> tuple[Reference, ...]:
         ends = sorted((origin, dst_id) for src_id, dst_id, origin in self._cards.refs if src_id == entity_id)
         graph = self._cards.graph()
@@ -37,7 +50,15 @@ class FakeRefRepo:
         graph = self._cards.graph()
         return tuple(_reference(graph, other_id, origin) for origin, other_id in ends)
 
+    def _owned_by(self, entity_id: str, project_id: str) -> bool:
+        owner = self._cards.owner(entity_id)
+        return owner is not None and owner.id == project_id
+
 
 def _reference(graph: Mapping[str, Node], entity_id: str, origin: str) -> Reference:
     node = graph.get(entity_id)
     return Reference(entity_id, None, None, origin) if node is None else Reference(entity_id, node.kind, node.title, origin)
+
+
+def _folded(text: str) -> str:
+    return "".join(chr(ord(letter) + 32) if "A" <= letter <= "Z" else letter for letter in text)

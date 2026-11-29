@@ -64,7 +64,7 @@ def wired(
     project, clock, source = FakeCurrentProject(current, roots), FakeClock(now), FakeIdSource(*ids)
     notes, filed = FakeCommentRepo(comments), FakeIssueRepo(repo, issues)
     papers, files, kept = FakeDocumentRepo(repo, documents), FakeSourceFiles(sources, links), FakeDocumentBackups(backups)
-    labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, refs)
+    labels, references = FakeTagRepo(repo, tags), FakeRefRepo(repo, filed, notes, refs)
     linker = LinkService(repo, filed, notes, papers, kept, references)
     issue_service = IssueService(filed, repo, project, clock, source, notes, references, linker)
     comment_service = CommentService(notes, repo, project, clock, source, author, linker)

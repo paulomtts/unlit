@@ -7,6 +7,14 @@ _ADD = "INSERT OR IGNORE INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'expli
 _REMOVE = "DELETE FROM refs WHERE src_id = ? AND dst_id = ? AND origin = 'explicit'"
 _UNLINK = "DELETE FROM refs WHERE src_id = ? AND origin = 'link'"
 _LINK = "INSERT INTO refs (src_id, dst_id, origin) VALUES (?, ?, 'link')"
+_MENTIONING = (
+    "SELECT cards.id AS id FROM cards JOIN entities ON entities.id = cards.id "
+    "WHERE entities.project_id = ? AND cards.description LIKE ? ESCAPE '\\' "
+    "UNION SELECT issues.id FROM issues JOIN entities ON entities.id = issues.id "
+    "WHERE entities.project_id = ? AND issues.body LIKE ? ESCAPE '\\' "
+    "UNION SELECT comments.entity_id FROM comments JOIN entities ON entities.id = comments.entity_id "
+    "WHERE entities.project_id = ? AND comments.body LIKE ? ESCAPE '\\' ORDER BY id"
+)
 _ENDS = (
     "SELECT refs.{end} AS id, entities.kind AS kind, COALESCE(cards.title, issues.title, documents.title) AS title, "
     "refs.origin AS origin FROM refs LEFT JOIN entities ON entities.id = refs.{end} "
@@ -29,6 +37,12 @@ class DbRefRepo:
 
     def relink(self, src_id: str, dst_ids: Sequence[str]) -> None:
         self._write((_UNLINK, [(src_id,)]), (_LINK, [(src_id, dst_id) for dst_id in dst_ids]))
+
+    def mentioning(self, project_id: str, stem: str) -> tuple[str, ...]:
+        pattern = "%" + stem.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        with self._client.connect() as connection:
+            rows = connection.execute(_MENTIONING, (project_id, pattern) * 3).fetchall()
+        return tuple(row["id"] for row in rows)
 
     def outgoing(self, entity_id: str) -> tuple[Reference, ...]:
         return self._ends(_OUTGOING, entity_id)

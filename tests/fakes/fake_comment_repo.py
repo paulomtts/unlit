@@ -7,6 +7,11 @@ class FakeCommentRepo:
     def __init__(self, comments: Iterable[Comment] = ()) -> None:
         self._comments: list[Comment] = list(comments)
 
+    @property
+    def stored(self) -> tuple[Comment, ...]:
+        """Every comment held, in the order stored."""
+        return tuple(self._comments)
+
     def add(self, comment: Comment) -> None:
         self._comments.append(comment)
 

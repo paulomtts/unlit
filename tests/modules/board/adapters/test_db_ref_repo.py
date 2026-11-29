@@ -4,10 +4,11 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
+from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
 from unlit.modules.board.adapters.db_document_repo import DbDocumentRepo
 from unlit.modules.board.adapters.db_issue_repo import DbIssueRepo
 from unlit.modules.board.adapters.db_ref_repo import DbRefRepo
-from unlit.modules.board.domain.published import Card, Document, Issue, Owner, Reference
+from unlit.modules.board.domain.published import Card, Comment, Document, Issue, Owner, Reference
 from unlit.platform.sql.client import Migration, SqliteClient
 from unlit.platform.sql.tables.blocked_by import BLOCKED_BY
 from unlit.platform.sql.tables.cards import CARDS
@@ -32,6 +33,18 @@ IA = Issue(id="9a9a9a9a-9a9a-49a9-89a9-9a9a9a9a9a9a", title="Far issue", body=No
 DA = Document(id="dadadada-dada-4ada-8ada-dadadadadada", title="Far notes", source_path="docs/far.md", stem="far", content_hash="h",
               created_at=STAMP, updated_at=STAMP)
 TO_C2 = Reference(C2.id, "card", "Second", "explicit")
+K1_ID = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1"
+K2_ID = "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2"
+KA_ID = "fafafafa-fafa-4faf-8faf-fafafafafafa"
+I1_ID = "91919191-9191-4919-8919-919191919191"
+
+
+def _described(card_id: str, description: str) -> Card:
+    return Card(id=card_id, title="t", description=description, status="todo", parent_id=None, created_at=STAMP, updated_at=STAMP)
+
+
+def _said(comment_id: str, entity_id: str, body: str) -> Comment:
+    return Comment(id=comment_id, entity_id=entity_id, author="me", body=body, created_at=STAMP)
 
 
 def _plain(path: Path, sql: str, *parameters: object) -> list[tuple]:
@@ -176,3 +189,32 @@ def test_relink_from_an_id_that_is_no_entity_raises_and_stores_nothing(repo: DbR
     with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
         repo.relink(GHOST, (C1.id,))
     assert _rows(path) == []
+
+
+def test_mentioning_finds_each_card_issue_and_commented_entity_of_its_project_once(repo: DbRefRepo, client: SqliteClient):
+    cards, comments = DbCardRepo(client), DbCommentRepo(client)
+    cards.add(HOME.id, _described(K1_ID, "see [[Notes]]"))
+    cards.add(AWAY.id, _described(KA_ID, "see [[notes]]"))
+    DbIssueRepo(client).open(HOME.id, Issue(id=I1_ID, title="q", body="read notes", status="open", close_reason=None,
+                                            created_at=STAMP, updated_at=STAMP))
+    comments.add(_said("e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7", C2.id, "about NOTES"))
+    comments.add(_said("e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8", K1_ID, "notes again"))
+    comments.add(_said("eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea", IA.id, "far notes"))
+    assert repo.mentioning(HOME.id, "notes") == (I1_ID, C2.id, K1_ID)
+
+
+def test_mentioning_folds_ascii_letters_only(repo: DbRefRepo, client: SqliteClient):
+    DbCardRepo(client).add(HOME.id, _described(K1_ID, "über Äpfel"))
+    assert [repo.mentioning(HOME.id, stem) for stem in ("äpfel", "ÜBER", "Äpfel", "PFEL")] == [(), (), (K1_ID,), (K1_ID,)]
+
+
+def test_mentioning_reads_underscore_percent_and_backslash_literally(repo: DbRefRepo, client: SqliteClient):
+    cards = DbCardRepo(client)
+    cards.add(HOME.id, _described(K1_ID, "axb"))
+    cards.add(HOME.id, _described(K2_ID, "a_b, 100% and c\\d"))
+    stems = ("a_b", "x%", "100%", "c\\d", "c\\")
+    assert [repo.mentioning(HOME.id, stem) for stem in stems] == [(K2_ID,), (), (K2_ID,), (K2_ID,), (K2_ID,)]
+
+
+def test_mentioning_nothing_is_empty(repo: DbRefRepo):
+    assert repo.mentioning(HOME.id, "notes") == ()

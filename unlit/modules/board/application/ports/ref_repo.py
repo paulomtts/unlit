@@ -22,6 +22,13 @@ class RefRepo(Protocol):
         twice, a `src_id` that is no entity while an id is to be stored) stores nothing, keeps the old rows and raises."""
         ...
 
+    def mentioning(self, project_id: str, stem: str) -> tuple[str, ...]:
+        """The ids of the entities of the project whose id is `project_id` whose text holds `stem` without regard to
+        ASCII case (`Notes` is `notes`, `Ä` is not `ä`), `_`, `%` and `\\` read as themselves: each card whose
+        description, each issue whose body and each entity with a comment whose body holds it; ascending, each once;
+        `()` when there are none. Reads only."""
+        ...
+
     def outgoing(self, entity_id: str) -> tuple[Reference, ...]:
         """The references the entity whose id is `entity_id` makes, every `explicit` one before every `link` one, then
         ascending by the target's id, each describing the target whichever project owns it, with `None` kind and title
