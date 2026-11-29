@@ -5,7 +5,7 @@ from unlit.platform.sql.client import SqliteClient
 
 _COLUMNS = "id, title, body, status, close_reason, created_at, updated_at"
 _QUALIFIED = ", ".join(f"issues.{column}" for column in _COLUMNS.split(", "))
-_WRITABLE = ("title", "body", "updated_at")
+_WRITABLE = ("title", "body", "status", "close_reason", "updated_at")
 
 
 class DbIssueRepo:

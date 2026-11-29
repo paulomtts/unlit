@@ -23,7 +23,8 @@ class IssueRepo(Protocol):
 
     def update(self, issue_id: str, changes: Mapping[str, str | None]) -> None:
         """Write exactly the columns `changes` names, with its values, to the issue whose id is `issue_id`, in one
-        statement; its keys are among `title`, `body` and `updated_at`. A refused write changes nothing and raises."""
+        statement; its keys are among `title`, `body`, `status`, `close_reason` and `updated_at`, a `None` value writing
+        no value. A refused write changes nothing and raises."""
         ...
 
     def blocks(self, issue_id: str) -> tuple[BlockedCard, ...]:

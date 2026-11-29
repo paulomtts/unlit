@@ -8,6 +8,8 @@ from unlit.cli.dependencies import board_controller
 from unlit.cli.terminal import refuse, render
 from unlit.modules.board.contract import (
     Absent,
+    Closed,
+    CloseIssue,
     Elsewhere,
     Filed,
     Invalid,
@@ -18,6 +20,7 @@ from unlit.modules.board.contract import (
     OpenIssue,
     Outside,
     Revised,
+    Unreasoned,
     UpdateIssue,
 )
 
@@ -30,6 +33,7 @@ _StatusFilter = typer.Option(None, "--status", help="open or closed.")
 _IssueId = typer.Argument(..., metavar="ISSUE_ID", help="Issue id.")
 _NewTitle = typer.Option(None, "--title", help="New title.")
 _NewBody = typer.Option(None, "--body", help="New body.")
+_Reason = typer.Option("resolved", "--reason", help="resolved, wontfix, or duplicate.")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 
 
@@ -81,6 +85,23 @@ def update_issue(
             render(issue_detail(detail), pretty=pretty)
         case Outside(start):
             outside(start, pretty=pretty)
+        case Absent(absent_id):
+            refuse("IssueNotFoundError", f"no issue with id {absent_id}", pretty=pretty)
+        case Elsewhere(foreign_id, owner):
+            elsewhere(foreign_id, owner, pretty=pretty)
+
+
+@app.command(name="close")
+def close_issue(ctx: typer.Context, issue_id: str = _IssueId, reason: str = _Reason, pretty: bool = _Pretty) -> None:
+    """Close an issue (unblocks any cards it blocks)."""
+    match board_controller(ctx).close_issue(CloseIssue(Path.cwd().resolve(), issue_id, reason)):
+        case Closed(detail):
+            render(issue_detail(detail), pretty=pretty)
+        case Outside(start):
+            outside(start, pretty=pretty)
+        case Unreasoned(unreasoned):
+            refuse("InvalidCloseReasonError", f"invalid close reason {unreasoned!r}; use one of resolved, wontfix, duplicate",
+                   pretty=pretty)
         case Absent(absent_id):
             refuse("IssueNotFoundError", f"no issue with id {absent_id}", pretty=pretty)
         case Elsewhere(foreign_id, owner):

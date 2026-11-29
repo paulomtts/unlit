@@ -193,6 +193,9 @@ def test_get_answers_none_for_what_is_not_an_issue(repo: DbIssueRepo, path: Path
     pytest.param({"body": ""}, replace(ISSUE, body=""), id="an empty body"),
     pytest.param({"body": None, "updated_at": "2026-12-01T00:00:00+00:00"},
                  replace(ISSUE, body=None, updated_at="2026-12-01T00:00:00+00:00"), id="a body cleared and a stamp"),
+    pytest.param({"status": "closed", "close_reason": "wontfix", "updated_at": "2026-12-01T00:00:00+00:00"},
+                 replace(ISSUE, status="closed", close_reason="wontfix", updated_at="2026-12-01T00:00:00+00:00"),
+                 id="closed with a reason and a stamp"),
 ])
 def test_update_writes_exactly_the_given_columns(repo: DbIssueRepo, changes, then):
     repo.open(HOME.id, ISSUE)
@@ -202,7 +205,7 @@ def test_update_writes_exactly_the_given_columns(repo: DbIssueRepo, changes, the
 
 
 @pytest.mark.parametrize("changes", [
-    pytest.param({"status": "closed"}, id="the status is not written here"),
+    pytest.param({"created_at": "t"}, id="a column it does not write, alone"),
     pytest.param({"title": "x", "created_at": "t"}, id="a column it does not write, beside one it does"),
 ])
 def test_a_refused_update_changes_nothing(repo: DbIssueRepo, changes):
@@ -210,6 +213,30 @@ def test_a_refused_update_changes_nothing(repo: DbIssueRepo, changes):
     with pytest.raises(ValueError, match="not a writable issue column"):
         repo.update(ISSUE.id, changes)
     assert repo.get(ISSUE.id) == ISSUE
+
+
+def test_update_reopens_a_closed_issue_and_clears_its_reason_to_null(repo: DbIssueRepo, path: Path):
+    repo.open(HOME.id, SHUT)
+    repo.update(SHUT.id, {"status": "open", "close_reason": None, "updated_at": STAMP})
+    assert (repo.get(SHUT.id), _plain(path, "SELECT status, close_reason FROM issues WHERE id = ?", SHUT.id)) == (
+        replace(SHUT, status="open", close_reason=None, updated_at=STAMP), [("open", None)])
+
+
+@pytest.mark.parametrize("changes", [
+    pytest.param({"close_reason": "meh"}, id="a reason the table refuses"),
+    pytest.param({"status": "blocked"}, id="a status the table refuses"),
+])
+def test_an_update_the_table_refuses_raises_and_changes_nothing(repo: DbIssueRepo, changes):
+    repo.open(HOME.id, ISSUE)
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        repo.update(ISSUE.id, changes)
+    assert repo.get(ISSUE.id) == ISSUE
+
+
+def test_the_card_graph_sees_a_closed_issue(repo: DbIssueRepo, cards: DbCardRepo):
+    repo.open(HOME.id, ISSUE, (LOW.id,))
+    repo.update(ISSUE.id, {"status": "closed", "close_reason": "resolved", "updated_at": STAMP})
+    assert cards.graph()[ISSUE.id] == Node(kind="issue", title="Grammar ambiguity", owner=HOME, status="closed")
 
 
 def _write(path: Path, sql: str, rows: list[tuple]) -> None:

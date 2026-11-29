@@ -399,3 +399,134 @@ def test_show_of_a_home_issue_never_leaks_another_projects_issues(client, tmp_pa
     monkeypatch.chdir(folder)
     outputs = [_shown(client(["show", ids["mine"], *flag])) for flag in ([], ["--pretty"])]
     assert [("AWAY-MARKER" in out, ids["theirs"] in out, "HOME-MARKER" in out) for out in outputs] == [(False, False, True)] * 2
+
+
+CLOSE_MEH = "invalid close reason 'meh'; use one of resolved, wontfix, duplicate"
+
+
+def test_issue_close_answers_the_issue_closed_with_its_reason(client, settings, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))
+    closed = _data(client(["issue", "close", issue["id"], "--reason", "wontfix"]))
+    stored = _sql(settings, "SELECT status, close_reason FROM issues WHERE id = ?", issue["id"])
+    assert (list(closed), closed["status"], closed["close_reason"], closed["created_at"], closed["updated_at"] >= closed["created_at"],
+            stored) == (ISSUE_KEYS, "closed", "wontfix", issue["created_at"], True, [("closed", "wontfix")])
+
+
+def test_issue_close_without_a_reason_closes_it_resolved(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    assert _data(client(["issue", "close", issue]))["close_reason"] == "resolved"
+
+
+def test_issue_close_from_a_subfolder_closes_the_projects_issue(client, tmp_path: Path, monkeypatch, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    deep = tmp_path / "home" / "sub" / "deeper"
+    deep.mkdir(parents=True)
+    monkeypatch.chdir(deep)
+    assert _data(client(["issue", "close", issue]))["status"] == "closed"
+
+
+def test_issue_list_after_a_close_filters_by_status(client, home):
+    first = _data(client(["issue", "open", "--title", "a"]))["id"]
+    second = _data(client(["issue", "open", "--title", "b"]))["id"]
+    _data(client(["issue", "close", second]))
+    filters = ([], ["--status", "open"], ["--status", "closed"])
+    lists = [[item["id"] for item in _data(client(["issue", "list", *args]))] for args in filters]
+    assert (lists, _data(client(["issue", "list", "--status", "closed"]))[0]["close_reason"]) == (
+        [[first, second], [first], [second]], "resolved")
+
+
+@pytest.mark.parametrize("reason", [
+    pytest.param("resolved", id="resolved (brd test_cli_issues.py:22)"),
+    pytest.param("wontfix", id="wontfix (brd test_issues.py:66)"),
+    pytest.param("duplicate", id="duplicate"),
+])
+def test_issue_close_releases_the_card_it_blocks(client, home, reason):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", card]))["id"]
+    before = _data(client(["show", card]))["status"]
+    _data(client(["issue", "close", issue, "--reason", reason]))
+    shown = _data(client(["show", card]))
+    entry = shown["blockers"][0]
+    assert (before, shown["status"], shown["blocked_by"], entry["status"], entry["released"],
+            [item["id"] for item in _data(client(["next"]))]) == ("blocked", "todo", [issue], "closed", True, [card])
+
+
+def test_issue_close_releases_the_card_in_the_tree(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", card]))["id"]
+    _data(client(["issue", "close", issue]))
+    assert _data(client(["tree"]))[0]["status"] == "todo"
+
+
+def test_issue_close_releases_another_projects_card(client, tmp_path: Path, monkeypatch, home):
+    _project(client, tmp_path / "away", monkeypatch)
+    far = _data(client(["add", "--title", "Far"]))["id"]
+    monkeypatch.chdir(tmp_path / "home")
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", far]))["id"]
+    _data(client(["issue", "close", issue]))
+    assert _data(client(["show", far]))["status"] == "todo"
+
+
+def test_issue_close_of_another_projects_issue_is_refused_and_writes_nothing(client, tmp_path: Path, monkeypatch, home):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _data(client(["issue", "open", "--title", "Theirs"]))
+    monkeypatch.chdir(tmp_path / "home")
+    message = f"no issue with id {theirs['id']} in this project; it belongs to project away ({away['id']})"
+    error = _error(client(["issue", "close", theirs["id"]]))
+    shown = _data(client(["show", theirs["id"]]))
+    assert (error, shown["status"], shown["close_reason"], shown["updated_at"]) == (
+        {"type": "IssueNotFoundError", "message": message}, "open", None, theirs["updated_at"])
+
+
+def test_issue_close_of_an_unknown_id_or_a_card_is_refused(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    assert (_error(client(["issue", "close", "nope"])), _error(client(["issue", "close", card]))) == (
+        {"type": "IssueNotFoundError", "message": "no issue with id nope"},
+        {"type": "IssueNotFoundError", "message": f"no issue with id {card}"})
+
+
+def test_issue_close_with_a_bad_reason_is_refused_and_leaves_it_open(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    errors = [_error(client(["issue", "close", target, "--reason", "meh"])) for target in (issue, "nope")]
+    assert (errors, _data(client(["show", issue]))["status"]) == ([{"type": "InvalidCloseReasonError", "message": CLOSE_MEH}] * 2, "open")
+
+
+def test_issue_close_with_an_empty_reason_is_refused(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    assert _error(client(["issue", "close", issue, "--reason", ""])) == {
+        "type": "InvalidCloseReasonError", "message": "invalid close reason ''; use one of resolved, wontfix, duplicate"}
+
+
+def test_issue_close_outside_every_project_is_refused(client, tmp_path: Path, monkeypatch, home):
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    message = f"no registered project at or above {folder.resolve()}; run `unlit init` there"
+    errors = [_error(client(["issue", "close", "X", *args])) for args in ([], ["--reason", "meh"])]
+    assert errors == [{"type": "ProjectNotFoundError", "message": message}] * 2
+
+
+def test_issue_close_without_an_id_is_a_usage_error(client, home):
+    result = client(["issue", "close"])
+    assert (result.exit_code, result.stdout) == (2, "")
+
+
+def test_pretty_issue_close_is_the_python_text_of_its_detail(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    shown = _shown(client(["issue", "close", issue, "--reason", "wontfix", "--pretty"]))
+    data = ast.literal_eval(shown)
+    assert (shown.count("\n"), list(data), data["status"], data["close_reason"]) == (1, ISSUE_KEYS, "closed", "wontfix")
+
+
+def test_pretty_show_after_a_close_names_the_reason_and_the_released_blocker(client, home):
+    card = _data(client(["add", "--title", "Work"]))["id"]
+    issue = _data(client(["issue", "open", "--title", "Q", "--blocks", card]))["id"]
+    _data(client(["issue", "close", issue, "--reason", "wontfix"]))
+    first = _shown(client(["show", issue, "--human"])).splitlines()[0]
+    assert (first, "blocked by: [[Q]] (issue, closed)" in _shown(client(["show", card, "--pretty"]))) == (
+        f"Q  [closed: wontfix]  ({issue})", True)
+
+
+def test_a_pretty_refused_close_is_one_error_line(client, home):
+    issue = _data(client(["issue", "open", "--title", "Q"]))["id"]
+    assert _refused(client(["issue", "close", issue, "--reason", "meh", "--pretty"])) == f"Error (InvalidCloseReasonError): {CLOSE_MEH}\n"

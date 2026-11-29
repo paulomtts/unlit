@@ -10,6 +10,8 @@ from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
     Absent,
     BlockedCard,
+    Closed,
+    CloseIssue,
     Elsewhere,
     Filed,
     Invalid,
@@ -22,6 +24,7 @@ from unlit.modules.board.contract import (
     Outside,
     Owner,
     Revised,
+    Unreasoned,
     UpdateIssue,
 )
 
@@ -253,3 +256,71 @@ def test_update_help_explains_its_argument_and_options(client):
     texts = ("Edit an issue's title or body.", "Issue id.", "New title.", "New body.", "Human-readable output.")
     flags = ("ISSUE_ID", "--title", "--body", "--pretty", "--human")
     assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 5, [True] * 5)
+
+
+WONTFIXED = replace(ISSUE, status="closed", close_reason="wontfix")
+SHUT_DETAIL = {**DETAIL, "status": "closed", "close_reason": "wontfix"}
+UNREASONED = "invalid close reason 'meh'; use one of resolved, wontfix, duplicate"
+
+
+def test_a_closed_issue_is_one_line_of_its_detail_in_order_with_no_project(client):
+    shown = client(board=_board(close_issue=lambda cmd: Closed(_d(WONTFIXED))))(["issue", "close", "X"]).output
+    document = json.loads(shown)
+    assert (shown.count("\n"), list(document["data"]), document) == (1, KEYS, {"ok": True, "data": SHUT_DETAIL})
+
+
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Outside("/r/x"), _error("ProjectNotFoundError", NOT_ABOVE), id="outside every project"),
+    pytest.param(Unreasoned("meh"), _error("InvalidCloseReasonError", UNREASONED), id="a bad reason (brd errors.py:105)"),
+    pytest.param(Unreasoned(""), _error("InvalidCloseReasonError", "invalid close reason ''; use one of resolved, wontfix, duplicate"),
+                 id="an empty reason is quoted"),
+    pytest.param(Absent("nope"), _error("IssueNotFoundError", "no issue with id nope"), id="no such issue"),
+    pytest.param(Elsewhere("i9", AWAY), _error("IssueNotFoundError", ELSEWHERE), id="another project's issue names its owner"),
+])
+def test_close(client, result, shown):
+    assert client(board=_board(close_issue=lambda cmd: result))(["issue", "close", "X"]).output == shown
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("result, shown", [
+    pytest.param(Closed(_d(WONTFIXED)), str(SHUT_DETAIL) + "\n", id="the python text of the detail"),
+    pytest.param(Outside("/r/x"), f"Error (ProjectNotFoundError): {NOT_ABOVE}\n", id="outside every project"),
+    pytest.param(Unreasoned("meh"), f"Error (InvalidCloseReasonError): {UNREASONED}\n", id="a bad reason"),
+    pytest.param(Absent("nope"), "Error (IssueNotFoundError): no issue with id nope\n", id="no such issue"),
+    pytest.param(Elsewhere("i9", AWAY), f"Error (IssueNotFoundError): {ELSEWHERE}\n", id="another project's issue"),
+])
+def test_pretty_close(client, flag, result, shown):
+    assert client(board=_board(close_issue=lambda cmd: result))(["issue", "close", "X", flag]).output == shown
+
+
+@pytest.mark.parametrize("args, sent", [
+    pytest.param(["X"], lambda cwd: CloseIssue(cwd, "X", "resolved"), id="the default reason is resolved"),
+    pytest.param(["X", "--reason", "wontfix"], lambda cwd: CloseIssue(cwd, "X", "wontfix"), id="a reason"),
+    pytest.param(["X", "--reason", "meh"], lambda cwd: CloseIssue(cwd, "X", "meh"), id="a bad reason is sent as is"),
+    pytest.param(["--reason", "duplicate", "X", "--pretty"], lambda cwd: CloseIssue(cwd, "X", "duplicate"),
+                 id="options around the id, the flag sends the same command"),
+])
+def test_close_sends_the_resolved_working_directory_and_the_reason(client, tmp_path: Path, monkeypatch, args, sent):
+    monkeypatch.chdir(tmp_path)
+    board = _board(close_issue=Mock(return_value=Closed(_d(WONTFIXED))))
+    client(board=board)(["issue", "close", *args])
+    assert board.close_issue.call_args.args == (sent(tmp_path.resolve()),)
+
+
+def test_close_without_an_id_does_not_ask_the_controller(client):
+    board = _board()
+    result = client(board=board)(["issue", "close"])
+    assert "ISSUE_ID" in _plain(result.output)
+    board.close_issue.assert_not_called()
+
+
+def test_the_issue_group_help_names_close_after_update(client):
+    shown = _plain(client()(["issue", "--help"]).output)
+    assert (shown.index("update ") < shown.index("close "), "Close an issue (unblocks any cards it blocks)." in shown) == (True, True)
+
+
+def test_close_help_explains_its_argument_and_options(client):
+    shown = _plain(client()(["issue", "close", "--help"]).output)
+    texts = ("Close an issue (unblocks any cards it blocks).", "Issue id.", "resolved, wontfix, or duplicate.", "Human-readable output.")
+    flags = ("ISSUE_ID", "--reason", "--pretty", "--human")
+    assert ([flag in shown for flag in flags], [text in shown for text in texts]) == ([True] * 4, [True] * 4)

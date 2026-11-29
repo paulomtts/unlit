@@ -132,6 +132,16 @@ class Viewed:
     detail: IssueDetail
 
 
+@dataclass(frozen=True)
+class Closed:
+    detail: IssueDetail
+
+
+@dataclass(frozen=True)
+class Unreasoned:
+    reason: str
+
+
 AddCardResult = Added | Outside | Missing | Foreign | Unknown | Unfit
 ShowCardResult = Shown | Viewed | Outside | Missing
 ListCardsResult = Listed | Outside
@@ -144,3 +154,4 @@ NextCardsResult = Ready | Outside | Missing | Foreign
 OpenIssueResult = Opened | Outside | Missing
 ListIssuesResult = Filed | Outside | Invalid
 UpdateIssueResult = Revised | Outside | Absent | Elsewhere
+CloseIssueResult = Closed | Outside | Unreasoned | Absent | Elsewhere

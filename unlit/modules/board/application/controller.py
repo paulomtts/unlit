@@ -8,6 +8,9 @@ from unlit.modules.board.contract import (
     BlockCard,
     BlockCardResult,
     Blocked,
+    Closed,
+    CloseIssue,
+    CloseIssueResult,
     Cyclic,
     DeleteCard,
     DeleteCardResult,
@@ -45,6 +48,7 @@ from unlit.modules.board.contract import (
     Unblocked,
     Unfit,
     Unknown,
+    Unreasoned,
     UpdateCard,
     UpdateCardResult,
     Updated,
@@ -64,6 +68,7 @@ from unlit.modules.board.domain.errors import (
     StatusIsDerived,
     UnfitBlocker,
     UnknownBlocker,
+    UnknownCloseReason,
     UnknownIssueStatus,
     UnknownStatus,
 )
@@ -218,3 +223,16 @@ class BoardController:
         except IssueInOtherProject as error:
             return Elsewhere(error.issue_id, error.owner)
         return Revised(detail)
+
+    def close_issue(self, cmd: CloseIssue) -> CloseIssueResult:
+        try:
+            detail = self._issues.close(cmd.cwd, cmd.issue_id, cmd.reason)
+        except NoCurrentProject as error:
+            return Outside(error.start)
+        except UnknownCloseReason as error:
+            return Unreasoned(error.reason)
+        except IssueNotFound as error:
+            return Absent(error.issue_id)
+        except IssueInOtherProject as error:
+            return Elsewhere(error.issue_id, error.owner)
+        return Closed(detail)

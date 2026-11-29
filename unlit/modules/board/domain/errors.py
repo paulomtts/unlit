@@ -81,3 +81,9 @@ class IssueInOtherProject(Exception):
         super().__init__(issue_id, owner)
         self.issue_id = issue_id
         self.owner = owner
+
+
+class UnknownCloseReason(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason

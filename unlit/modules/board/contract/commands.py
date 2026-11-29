@@ -89,3 +89,10 @@ class UpdateIssue:
     issue_id: str
     title: str | None
     body: str | None
+
+
+@dataclass(frozen=True)
+class CloseIssue:
+    cwd: Path
+    issue_id: str
+    reason: str

@@ -9,7 +9,7 @@ from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.issue_repo import IssueRepo
 from unlit.modules.board.domain.errors import CardNotFound, IssueInOtherProject, IssueNotFound
 from unlit.modules.board.domain.published import Issue, IssueDetail, Owner
-from unlit.modules.board.domain.status import IssueStatus
+from unlit.modules.board.domain.status import CloseReason, IssueStatus
 
 
 class IssueService:
@@ -46,6 +46,11 @@ class IssueService:
             self._issues.update(issue_id, {**changes, "updated_at": self._clock.now().isoformat()})
         return self._detail(self._owned(project, issue_id), project)
 
+    def close(self, cwd: Path, issue_id: str, reason: str) -> IssueDetail:
+        project = self._project(cwd)
+        CloseReason(reason)
+        return self._set(project, issue_id, "closed", reason)
+
     def show(self, cwd: Path, issue_id: str) -> IssueDetail:
         self._project(cwd)
         issue = self._issues.get(issue_id)
@@ -73,6 +78,11 @@ class IssueService:
         if owner.id != project.id:
             raise IssueInOtherProject(issue_id, owner)
         return issue
+
+    def _set(self, project: Owner, issue_id: str, status: str, close_reason: str | None) -> IssueDetail:
+        self._owned(project, issue_id)
+        self._issues.update(issue_id, {"status": status, "close_reason": close_reason, "updated_at": self._clock.now().isoformat()})
+        return self._detail(self._owned(project, issue_id), project)
 
     def _detail(self, issue: Issue, owner: Owner) -> IssueDetail:
         return IssueDetail(issue=issue, owner=owner, blocks=self._issues.blocks(issue.id))

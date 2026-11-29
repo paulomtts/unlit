@@ -1,7 +1,7 @@
 import pytest
 
-from unlit.modules.board.domain.errors import StatusIsDerived, UnknownIssueStatus, UnknownStatus
-from unlit.modules.board.domain.status import ISSUE_STATUSES, STORED_STATUSES, IssueStatus, StoredStatus
+from unlit.modules.board.domain.errors import StatusIsDerived, UnknownCloseReason, UnknownIssueStatus, UnknownStatus
+from unlit.modules.board.domain.status import CLOSE_REASONS, ISSUE_STATUSES, STORED_STATUSES, CloseReason, IssueStatus, StoredStatus
 
 
 def test_the_stored_statuses_are_brds_six_in_its_order():
@@ -50,3 +50,26 @@ def test_any_other_issue_status_is_unknown_and_names_itself(value):
     with pytest.raises(UnknownIssueStatus) as raised:
         IssueStatus(value)
     assert raised.value.status == value
+
+
+def test_the_close_reasons_are_brds_three_in_its_order():
+    assert CLOSE_REASONS == ("resolved", "wontfix", "duplicate")
+
+
+@pytest.mark.parametrize("value", CLOSE_REASONS)
+def test_each_close_reason_builds_a_value_holding_it(value):
+    assert CloseReason(value).value == value
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param("", id="an empty reason"),
+    pytest.param("meh", id="an unknown reason (brd test_issues.py:32)"),
+    pytest.param("Resolved", id="case matters"),
+    pytest.param(" resolved", id="a leading space"),
+    pytest.param("open", id="an issue's status"),
+    pytest.param("closed", id="the closed status"),
+])
+def test_any_other_close_reason_is_unknown_and_names_itself(value):
+    with pytest.raises(UnknownCloseReason) as raised:
+        CloseReason(value)
+    assert raised.value.reason == value
