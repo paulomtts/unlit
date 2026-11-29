@@ -1,6 +1,7 @@
 import json
+import sys
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, astuple
 from pathlib import Path
 from typing import NoReturn
 
@@ -18,6 +19,7 @@ from unlit.modules.board.contract import (
     Exported,
     ImportBoard,
     Imported,
+    ImportedProject,
     ImportReport,
     Inconsistent,
     Occupied,
@@ -32,6 +34,7 @@ from unlit.modules.board.contract import (
 _All = typer.Option(False, "--all", help="Export every registered project, not just the current one; works from any directory.")
 _Pretty = typer.Option(False, "--pretty", "--human", help="Human-readable output.")
 _File = typer.Argument(..., help="Path to a `brd export` file (or an older `brd tree` snapshot).")
+_Yes = typer.Option(False, "--yes", help="Replace target projects that already have entities without asking.")
 
 
 def export(ctx: typer.Context, everything: bool = _All, pretty: bool = _Pretty) -> None:
@@ -79,10 +82,15 @@ def _document(detail: DocumentDetail) -> dict[str, object]:
             "content_hash": document.content_hash, "created_at": document.created_at, "updated_at": document.updated_at}
 
 
-def import_snapshot(ctx: typer.Context, file: Path = _File, pretty: bool = _Pretty) -> None:
+def import_snapshot(ctx: typer.Context, file: Path = _File, yes: bool = _Yes, pretty: bool = _Pretty) -> None:
     """Restore a snapshot. A one-project snapshot lands in the current project, registering the current directory if it is
     not in one."""
-    match board_controller(ctx).load(ImportBoard(Path.cwd().resolve(), file)):
+    board = board_controller(ctx)
+    command = ImportBoard(Path.cwd().resolve(), file)
+    result = board.load(command)
+    if isinstance(result, Occupied):
+        result = board.load(ImportBoard(command.cwd, file, _agreed(result.replacements, yes, pretty=pretty)))
+    match result:
         case Imported(report):
             render(_import_text(report) if pretty else asdict(report), pretty=pretty)
         case Unreadable(path, reason):
@@ -101,10 +109,44 @@ def import_snapshot(ctx: typer.Context, file: Path = _File, pretty: bool = _Pret
             _not_empty(replacements, pretty=pretty)
 
 
+def _stdin_is_tty() -> bool:
+    return sys.stdin.isatty()
+
+
+def _agreed(replacements: Sequence[Replacement], yes: bool, *, pretty: bool) -> tuple[str, ...]:
+    if not yes and not _stdin_is_tty():
+        _not_empty(replacements, pretty=pretty)
+    for item in replacements:
+        typer.echo(_replacing(item), err=True)
+    if not yes and not _confirmed(len(replacements)):
+        refuse("Aborted", "Import cancelled; nothing was written.", pretty=pretty)
+    return tuple(item.project.id for item in replacements)
+
+
+def _confirmed(count: int) -> bool:
+    try:
+        return typer.confirm(f"Replace {count} project(s)? This cannot be undone.", default=False, err=True)
+    except typer.Abort:
+        return False
+
+
+def _replacing(replacement: Replacement) -> str:
+    project, removed, added = replacement.project, replacement.removed, replacement.added
+    return (f"unlit: replacing {project.name} ({project.root_path}): -{removed.cards} cards, -{removed.issues} issues, "
+            f"-{removed.documents} documents, -{removed.comments} comments / +{added.cards} cards, +{added.issues} issues, "
+            f"+{added.documents} documents, +{added.comments} comments")
+
+
 def _import_text(report: ImportReport) -> str:
     lines = [f"{line.project.name} ({line.project.root_path}): +{line.cards} cards, +{line.issues} issues, +{line.documents} "
-             f"documents, +{line.comments} comments{' [registered]' if line.registered else ''}" for line in report.projects]
+             f"documents, +{line.comments} comments{_tag(line)}" for line in report.projects]
     return "\n".join([*lines, f"not-found edge targets: {report.not_found_edges}"])
+
+
+def _tag(line: ImportedProject) -> str:
+    if line.registered:
+        return " [registered]"
+    return " [replaced]" if any(astuple(line.removed)) else ""
 
 
 def register(cli: typer.Typer) -> None:

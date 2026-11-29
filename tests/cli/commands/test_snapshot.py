@@ -1,10 +1,12 @@
 import json
 import re
+from dataclasses import asdict
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
+from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.board.contract import (
     Blocker,
@@ -177,6 +179,14 @@ CAFE = ProjectRecord(id=HOME.id, name="café", root_path="/r/café", created_at=
 AWAY_RECORD = ProjectRecord(id=AWAY.id, name="away", root_path="/r/away", created_at=STAMP)
 ONE = Replacement(RECORD, Removed(2, 1, 0, 3), Removed(1, 0, 1, 0))
 TWO = Replacement(AWAY_RECORD, Removed(0, 0, 1, 0), Removed(0, 2, 0, 0))
+ONE_LINE = ("unlit: replacing home (/r/home): -2 cards, -1 issues, -0 documents, -3 comments / +1 cards, +0 issues, +1 documents, "
+            "+0 comments")
+TWO_LINE = ("unlit: replacing away (/r/away): -0 cards, -0 issues, -1 documents, -0 comments / +0 cards, +2 issues, +0 documents, "
+            "+0 comments")
+REPLACED = ImportReport(2, 1, 0, 1, 0, (ImportedProject(RECORD, False, 2, 1, 0, 1, 0, Removed(2, 1, 0, 3)),), 0)
+REPLACED_TEXT = "home (/r/home): +1 cards, +0 issues, +1 documents, +0 comments [replaced]\nnot-found edge targets: 0\n"
+REPLACED_ENVELOPE = json.loads(json.dumps({"ok": True, "data": asdict(REPLACED)}))
+CANCELLED = _error("Aborted", "Import cancelled; nothing was written.")
 REPORT = ImportReport(4, 2, 1, 1, 1, (ImportedProject(RECORD, False, 4, 2, 1, 1, 1, Removed(0, 0, 0, 0)),), 3)
 REGISTERED = ImportReport(1, 1, 0, 0, 0, (ImportedProject(CAFE, True, 1, 1, 0, 0, 0, Removed(0, 0, 0, 0)),), 0)
 REPORT_LINE = ('{"ok": true, "data": {"imported": 4, "cards": 2, "issues": 1, "documents": 1, "comments": 1, "projects": [{"project": '
@@ -217,6 +227,13 @@ def test_an_import_is_one_line_of_the_envelope_with_every_key_in_brds_order(clie
                  id="into the current project"),
     pytest.param(REGISTERED, "café (/r/café): +1 cards, +0 issues, +0 documents, +0 comments [registered]\nnot-found edge targets: 0\n",
                  id="registered, a non-ASCII name printed as it is (brd test_snapshot.py:634)"),
+    pytest.param(REPLACED, REPLACED_TEXT, id="a replaced project ends [replaced] (brd cli/snapshot.py:51)"),
+    pytest.param(ImportReport(0, 0, 0, 0, 0, (ImportedProject(CAFE, True, 0, 0, 0, 0, 0, Removed(1, 0, 0, 0)),), 0),
+                 "café (/r/café): +0 cards, +0 issues, +0 documents, +0 comments [registered]\nnot-found edge targets: 0\n",
+                 id="[registered] wins over a non-zero removed (brd cli/snapshot.py:49)"),
+    pytest.param(ImportReport(0, 0, 0, 0, 0, (ImportedProject(RECORD, False, 0, 0, 0, 0, 0, Removed(0, 0, 0, 1)),), 0),
+                 "home (/r/home): +0 cards, +0 issues, +0 documents, +0 comments [replaced]\nnot-found edge targets: 0\n",
+                 id="comments alone removed reads replaced"),
 ])
 def test_a_pretty_import_is_brds_two_lines(client, flag, report, shown):
     assert client(board=_board(load=lambda cmd: Imported(report)))(["import", "s.json", flag]).output == shown
@@ -264,5 +281,79 @@ def test_import_help_explains_the_command_and_its_argument(client):
     shown = _plain(client()(["import", "--help"]).output)
     texts = ("Restore a snapshot. A one-project snapshot lands in the current project, registering the current directory if it is "
              "not in one.", "Path to a `brd export` file (or an older `brd tree` snapshot).", "--pretty", "--human",
-             "Human-readable output.")
+             "Human-readable output.", "--yes", "Replace target projects that already have entities without asking.")
     assert [text in shown for text in texts] == [True] * len(texts)
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    monkeypatch.setattr(snapshot_commands, "_stdin_is_tty", lambda: True)
+
+
+def _from_envelope(stdout: str) -> str:
+    return stdout[stdout.index("{"):]
+
+
+@pytest.mark.parametrize("replacements, message", [
+    pytest.param((ONE,), NOT_EMPTY, id="one replacement (brd test_snapshot.py:923)"),
+    pytest.param((ONE, TWO), NOT_EMPTY_TWO, id="two replacements, joined in file order"),
+])
+def test_without_a_terminal_or_yes_replacements_are_refused_and_nothing_is_asked_or_sent_again(client, replacements, message):
+    board = _board(load=Mock(return_value=Occupied(replacements)))
+    result = client(board=board)(["import", "s.json"])
+    assert (result.stdout, result.stderr, board.load.call_count) == (_error("ProjectNotEmptyError", message), "", 1)
+
+
+def test_with_yes_each_replacement_is_a_stderr_line_and_the_import_is_sent_again_agreeing(client, tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    board = _board(load=Mock(side_effect=[Occupied((ONE, TWO)), Imported(REPLACED)]))
+    result = client(board=board)(["import", "s.json", "--yes"])
+    cwd = tmp_path.resolve()
+    assert (json.loads(result.stdout), result.stderr, board.load.call_args_list) == (
+        REPLACED_ENVELOPE, f"{ONE_LINE}\n{TWO_LINE}\n",
+        [call(ImportBoard(cwd, Path("s.json"))), call(ImportBoard(cwd, Path("s.json"), (HOME.id, AWAY.id)))])
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_with_yes_and_pretty_the_replacing_line_stays_on_stderr(client, flag):
+    board = _board(load=Mock(side_effect=[Occupied((ONE,)), Imported(REPLACED)]))
+    result = client(board=board)(["import", "s.json", "--yes", flag])
+    assert (result.stdout, result.stderr) == (REPLACED_TEXT, f"{ONE_LINE}\n")
+
+
+@pytest.mark.parametrize("answer", [pytest.param("y\n", id="y"), pytest.param("yes\n", id="yes"), pytest.param("Y\n", id="Y")])
+def test_at_a_terminal_a_yes_sends_the_import_again_agreeing(client, terminal, answer):
+    board = _board(load=Mock(side_effect=[Occupied((ONE,)), Imported(REPLACED)]))
+    result = client(board=board)(["import", "s.json"], input=answer)
+    assert (json.loads(_from_envelope(result.stdout)), board.load.call_args_list[1].args[0].replace, result.stderr) == (
+        REPLACED_ENVELOPE, (HOME.id,), f"{ONE_LINE}\nReplace 1 project(s)? This cannot be undone. [y/N]:")
+
+
+@pytest.mark.parametrize("answer", [pytest.param("n\n", id="n"), pytest.param("no\n", id="no"), pytest.param("\n", id="an empty line"),
+                                    pytest.param("", id="end of input (brd cli/snapshot.py:90)")])
+def test_at_a_terminal_anything_but_yes_cancels_and_sends_nothing_more(client, terminal, answer):
+    board = _board(load=Mock(side_effect=[Occupied((ONE,)), Imported(REPLACED)]))
+    result = client(board=board)(["import", "s.json"], input=answer)
+    assert (_from_envelope(result.stdout), board.load.call_count) == (CANCELLED, 1)
+
+
+def test_at_a_terminal_an_answer_that_is_neither_is_asked_again(client, terminal):
+    board = _board(load=Mock(side_effect=[Occupied((ONE, TWO)), Imported(REPLACED)]))
+    result = client(board=board)(["import", "s.json"], input="maybe\ny\n")
+    assert ("Error: invalid input" in result.stderr, result.stderr.count("Replace 2 project(s)? This cannot be undone. [y/N]"),
+            board.load.call_count) == (True, 2, 2)
+
+
+def test_a_second_answer_of_replacements_is_refused_without_asking_again(client, terminal):
+    board = _board(load=Mock(side_effect=[Occupied((ONE,)), Occupied((ONE, TWO))]))
+    result = client(board=board)(["import", "s.json"], input="y\n")
+    assert (_from_envelope(result.stdout), result.stderr.count("[y/N]"), board.load.call_count) == (
+        _error("ProjectNotEmptyError", NOT_EMPTY_TWO), 1, 2)
+
+
+def test_with_yes_a_second_answer_of_replacements_is_refused_too(client):
+    board = _board(load=Mock(side_effect=[Occupied((ONE,)), Occupied((TWO,))]))
+    result = client(board=board)(["import", "s.json", "--yes"])
+    message = (f"target project already has entities: away ({AWAY.id}) has 0 cards, 0 issues and 1 documents; "
+               "pass --yes to replace their contents")
+    assert (result.stdout, result.stderr, board.load.call_count) == (_error("ProjectNotEmptyError", message), f"{ONE_LINE}\n", 2)

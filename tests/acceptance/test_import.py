@@ -39,6 +39,18 @@ def _error(result) -> dict:
     return document["error"]
 
 
+def _agreed(result) -> dict:
+    assert (result.exit_code, result.stdout.count("\n"), result.stderr.startswith("unlit: replacing ")) == (0, 1, True)
+    document = json.loads(result.stdout)
+    assert document["ok"] is True
+    return document["data"]
+
+
+def _backup_bytes(settings: Settings) -> dict[str, bytes]:
+    folder = settings.data_dir / "docs"
+    return {path.name: path.read_bytes() for path in folder.iterdir()} if folder.is_dir() else {}
+
+
 def _sql(settings: Settings, sql: str, *parameters: object) -> list[tuple]:
     connection = sqlite3.connect(settings.data_dir / "unlit.db")
     try:
@@ -437,3 +449,140 @@ def test_format_1_document_paths_are_unique_per_project_only(client, settings, t
     _data(client(["import", "once.json"]))
     assert (refused["message"], _sql(settings, "SELECT id FROM documents WHERE id = ?", D2)) == (
         "snapshot has two documents with path docs/notes.md", [(D2,)])
+
+
+def test_with_yes_a_changed_project_is_replaced_by_its_export_saying_so_on_stderr(client, tmp_path: Path, home, board):
+    exported = _data(client(["export"]))
+    snapshot = _save(tmp_path / "s.json", exported)
+    _card(client, "Added later")
+    _data(client(["update", board["card"], "--title", "Renamed"]))
+    result = client(["import", str(snapshot), "--yes"])
+    line = (f"unlit: replacing {home['name']} ({home['root_path']}): -3 cards, -1 issues, -1 documents, -1 comments / +2 cards, "
+            "+1 issues, +1 documents, +1 comments\n")
+    assert (result.exit_code, result.stderr, json.loads(result.stdout)["data"]["projects"][0]["removed"]) == (
+        0, line, {"cards": 3, "issues": 1, "documents": 1, "comments": 1})
+    assert _data(client(["export"])) == exported
+
+
+def test_with_yes_and_pretty_the_line_ends_replaced_and_stderr_stays_apart(client, tmp_path: Path, home, board):
+    snapshot = _save(tmp_path / "s.json", _data(client(["export"])))
+    result = client(["import", str(snapshot), "--yes", "--pretty"])
+    assert (result.exit_code, result.stdout, result.stderr.startswith("unlit: replacing ")) == (
+        0, f"{home['name']} ({home['root_path']}): +2 cards, +1 issues, +1 documents, +1 comments [replaced]\nnot-found edge targets: 0\n",
+        True)
+
+
+@pytest.mark.parametrize("entry, message", [
+    pytest.param(_entry(cards=[_node(C1), _node(C1)]), "snapshot contains duplicate ids", id="repeated ids (brd test_snapshot.py:1007)"),
+    pytest.param(_entry(documents=[_document(), _document(D2)]), "snapshot has two documents with path docs/notes.md",
+                 id="a repeated path (brd test_snapshot.py:1089)"),
+    pytest.param(_entry(documents=[_document(), _document(D2, "other/NOTES.md")]), "snapshot has two documents with stem NOTES",
+                 id="a repeated stem (brd test_snapshot.py:1089)"),
+])
+def test_with_yes_a_snapshot_failing_validation_is_refused_before_any_replacing_line(client, settings, root: Path, home, board, entry,
+                                                                                     message):
+    _save(root / "s.json", _v2(entry))
+    before = (_backup_bytes(settings), _data(client(["list"])))
+    assert (_error(client(["import", "s.json", "--yes"])), _backup_bytes(settings), _data(client(["list"]))) == (
+        {"type": "ImportFormatError", "message": message}, *before)
+
+
+def test_an_empty_current_project_is_filled_without_a_replacing_line(client, root: Path, home):
+    _save(root / "s.json", [_node(C1)])
+    line = _data(client(["import", "s.json", "--yes"]))["projects"][0]
+    assert (line["registered"], line["removed"]) == (False, {"cards": 0, "issues": 0, "documents": 0, "comments": 0})
+
+
+def test_an_empty_current_project_filled_reads_with_no_tag_in_human_form(client, root: Path, home):
+    _save(root / "s.json", [_node(C1)])
+    result = client(["import", "s.json", "--human"])
+    assert (result.exit_code, result.stderr, result.stdout) == (
+        0, "", f"{home['name']} ({home['root_path']}): +1 cards, +0 issues, +0 documents, +0 comments\nnot-found edge targets: 0\n")
+
+
+def test_with_yes_what_a_project_not_replaced_owns_is_still_refused(client, tmp_path: Path, monkeypatch, root: Path, home, board):
+    away = _project(client, tmp_path / "away", monkeypatch)
+    theirs = _card(client, "Away's")
+    note = _data(client(["comment", "add", theirs, "hi", "--author", "x"]))["id"]
+    monkeypatch.chdir(root)
+    _save(root / "card.json", _v2(_entry(cards=[_node(theirs)])))
+    _save(root / "note.json", _v2(_entry(cards=[_node(C1)], comments=[_comment(note, C1)])))
+    assert (_error(client(["import", "card.json", "--yes"])), _error(client(["import", "note.json", "--yes"])),
+            len(_data(client(["list"])))) == (
+        {"type": "EntityAlreadyExistsError", "message": f"entity {theirs} already exists in project {away['name']} ({away['id']})"},
+        {"type": "EntityAlreadyExistsError", "message": f"comment {note} already exists in project {away['name']} ({away['id']})"}, 2)
+
+
+def test_after_a_replacement_the_backup_of_a_document_the_snapshot_lacks_is_removed(client, settings, root: Path, home, board):
+    _save(root / "s.json", _v2(_entry(cards=[_node(C1)])))
+    before = len(_backup_bytes(settings))
+    _agreed(client(["import", "s.json", "--yes"]))
+    assert (before, _backup_bytes(settings)) == (1, {})
+
+
+def test_a_replacement_bringing_a_document_back_without_content_drops_its_backup(client, settings, tmp_path: Path, home, board):
+    exported = _data(client(["export"]))
+    exported["projects"][0]["documents"][0]["content"] = None
+    _save(tmp_path / "s.json", exported)
+    _agreed(client(["import", str(tmp_path / "s.json"), "--yes"]))
+    assert (_backup_bytes(settings), _sql(settings, "SELECT id FROM documents")) == ({}, [(board["doc"],)])
+
+
+@pytest.mark.parametrize("entry, message, lines", [
+    pytest.param(_entry(cards=[_node(C1)], documents=[_document(D2, "docs/new.md")], comments=[_comment(M1, "does-not-exist")]),
+                 "snapshot is internally inconsistent: FOREIGN KEY constraint failed", 1,
+                 id="a store refusal after the replacing line (brd test_snapshot.py:1140)"),
+    pytest.param(_entry(issues=[{key: value for key, value in _issue().items() if key != "title"}]),
+                 "malformed snapshot: KeyError: 'title'", 0, id="a malformed snapshot, refused before it (brd test_snapshot.py:1166)"),
+])
+def test_a_failed_replacement_leaves_the_board_and_its_backups_as_they_were(client, settings, root: Path, home, board, entry, message,
+                                                                            lines):
+    _save(root / "s.json", _v2(entry))
+    before = (_backup_bytes(settings), _data(client(["list"])), _data(client(["issue", "list"])), _data(client(["projects"])))
+    result = client(["import", "s.json", "--yes"])
+    after = (_backup_bytes(settings), _data(client(["list"])), _data(client(["issue", "list"])), _data(client(["projects"])))
+    assert (result.exit_code, json.loads(result.stdout)["error"], result.stderr.count("unlit: replacing "), result.stderr.count("\n"),
+            after) == (1, {"type": "ImportFormatError", "message": message}, lines, lines, before)
+
+
+def test_another_projects_blocker_into_a_replaced_project_survives_and_reconnects(client, tmp_path: Path, monkeypatch, root: Path, home):
+    done = _card(client, "Done")
+    _data(client(["update", done, "--status", "done"]))
+    original = _save(tmp_path / "original.json", _data(client(["export"])))
+    _project(client, tmp_path / "away", monkeypatch)
+    blocked = _card(client, "Blocked", "--blocked-by", done)
+    monkeypatch.chdir(root)
+    _save(root / "other.json", _v2(_entry(cards=[_node(C1)])))
+    _agreed(client(["import", "other.json", "--yes"]))
+    gone = [(blocker["id"], blocker["status"]) for blocker in _data(client(["show", blocked]))["blockers"]]
+    _agreed(client(["import", str(original), "--yes"]))
+    back = [(blocker["id"], blocker["status"]) for blocker in _data(client(["show", blocked]))["blockers"]]
+    assert (gone, back) == ([(done, "not-found")], [(done, "done")])
+
+
+def test_a_replaced_project_keeps_its_registry_row_whatever_the_snapshot_records(client, root: Path, home, board):
+    _save(root / "s.json", _v2(_entry(cards=[_node(C1)])))
+    report = _agreed(client(["import", "s.json", "--yes"]))
+    assert (report["projects"][0]["project"], _data(client(["projects"]))) == (home, [home])
+
+
+def test_a_replacement_never_touches_source_files(client, root: Path, home, board):
+    before = (root / "docs" / "notes.md").read_bytes()
+    _save(root / "s.json", _v2(_entry(documents=[_document(D2, "docs/absent.md", "# Absent\n")])))
+    _agreed(client(["import", "s.json", "--yes"]))
+    assert ((root / "docs" / "notes.md").read_bytes(), (root / "docs" / "absent.md").exists()) == (before, False)
+
+
+def test_a_replaced_projects_paths_and_stems_are_free_for_the_snapshot(client, settings, root: Path, home, board):
+    _save(root / "s.json", _v2(_entry(documents=[_document(D2, "docs/notes.md")])))
+    _agreed(client(["import", "s.json", "--yes"]))
+    assert _sql(settings, "SELECT id, source_path, stem FROM documents") == [(D2, "docs/notes.md", "notes")]
+
+
+def test_a_tree_envelope_into_its_own_project_needs_yes(client, tmp_path: Path, home):
+    blocker = _card(client, "Blocker")
+    _card(client, "Blocked", "--blocked-by", blocker)
+    snapshot = _write(tmp_path / "tree.json", client(["tree"]).stdout)
+    refused = _error(client(["import", str(snapshot)]))
+    report = _agreed(client(["import", str(snapshot), "--yes"]))
+    assert (refused["type"], report["projects"][0]["removed"]["cards"], report["not_found_edges"]) == ("ProjectNotEmptyError", 2, 0)
