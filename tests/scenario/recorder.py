@@ -431,6 +431,17 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {"one_card_run": one_card
 `scenario` and `am`."""
 
 
+def passes_differ(first: str, second: str) -> str | None:
+    """`None` when the texts of two passes are equal; else `the two passes differ:` and at most `DIFF_LINES` lines of their diff.
+
+    The diff is unified, its sides labelled `pass 1` and `pass 2`.
+    """
+    if first == second:
+        return None
+    diff = difflib.unified_diff(first.splitlines(), second.splitlines(), "pass 1", "pass 2", lineterm="")
+    return "the two passes differ:\n" + "\n".join(list(diff)[:DIFF_LINES])
+
+
 def _masked_pass(name: str, pin: Pin, environ: Mapping[str, str]) -> dict:
     with tempfile.TemporaryDirectory(prefix=f"unlit-{name}-") as folder:
         body = SCENARIOS[name](build_sandbox(Path(folder) / "sandbox"), pin)
@@ -454,9 +465,9 @@ def record(name: str, pin: Pin, environ: Mapping[str, str]) -> Path:
     """
     first = recording.dump(_masked_pass(name, pin, environ))
     second = recording.dump(_masked_pass(name, pin, environ))
-    if first != second:
-        diff = difflib.unified_diff(first.splitlines(), second.splitlines(), "pass 1", "pass 2", lineterm="")
-        raise RecordingError("the two passes differ:\n" + "\n".join(list(diff)[:DIFF_LINES]))
+    differ = passes_differ(first, second)
+    if differ is not None:
+        raise RecordingError(differ)
     recording.RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     path = recording.RECORDINGS_DIR / f"{name}.json"
     path.write_text(first, encoding="utf-8")

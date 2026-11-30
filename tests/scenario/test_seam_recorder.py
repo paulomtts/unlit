@@ -1,10 +1,29 @@
 """The seam recorder without `am`: a fake driver script stands in for the launcher driver; the launcher cases and their checks."""
 
 import copy
+import json
+import os
+import sys
+import tempfile
+import time
 
 import pytest
 
-from tests.scenario.seam_recorder import CALLS, LAUNCHER_CASES, RUN_CALLS, STEP_CALLS, launcher_failures
+from tests.scenario import seam_recorder, seam_recording
+from tests.scenario.recorder import DIFF_LINES, Pin, RecordingError, passes_differ
+from tests.scenario.recording import dump, load
+from tests.scenario.seam_recorder import (
+    CALLS,
+    LAUNCHER_CASES,
+    RUN_CALLS,
+    STEP_CALLS,
+    Seam,
+    driver_command,
+    launcher_failures,
+    main,
+    run_driver,
+    seam_environment,
+)
 
 TIMED_OUT = {
     "direct_timeout_keeps_the_partial_log",
@@ -209,3 +228,269 @@ def test_launcher_failures_names_each_failure(change, start):
 
     assert len(failures) == 1, failures
     assert failures[0].startswith(start), failures
+
+
+FAKE_PIN_COMMIT = "74cc2a0" + "0" * 33
+"""A commit a faked pin claims; no real checkout is at it."""
+
+
+def _script(tmp_path, *lines):
+    """A fake driver: a Python file in `tmp_path` holding `lines`, run as `[sys.executable, <file>]`."""
+    path = tmp_path / "fake_driver.py"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return [sys.executable, str(path)]
+
+
+def _request(tmp_path, ids=("x",)):
+    path = tmp_path / "request.json"
+    cases = [{"id": case_id, "call": "c", "given": {}} for case_id in ids]
+    path.write_text(json.dumps({"work": str(tmp_path / "work"), "cases": cases}), encoding="utf-8")
+    return path
+
+
+ANSWERING_DRIVER = [
+    "import json, sys",
+    "from pathlib import Path",
+    "request = json.loads(Path(sys.argv[1]).read_text())",
+    "calls = Path(sys.argv[0]).with_name('calls.jsonl')",
+    "with calls.open('a') as log:",
+    "    log.write(json.dumps({'work': request['work'], 'keys': sorted(request['cases'][0])}) + '\\n')",
+    "n = len(calls.read_text().splitlines())",
+    "returned = {'duration': 0.01, 'stdout_path': request['work'] + '/x/stdout.log', 'n': n if DRIFTS else 1}",
+    "observed = OBSERVED",
+    "cases = [dict(c, returned=returned, raised=None, observed=observed) for c in request['cases']]",
+    "sys.stdout.write(json.dumps({'cases': cases}))",
+]
+"""A fake driver that answers each requested case and notes, per run, its work folder and the keys of the first case it got.
+
+`DRIFTS` and `OBSERVED` are defined by the lines placed before these."""
+
+
+def _calls(tmp_path):
+    path = tmp_path / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+@pytest.fixture
+def faked_seam(tmp_path, monkeypatch):
+    """`main` sees a valid pin and one seam `launcher` whose driver is `fake_driver.py` in `tmp_path` and whose checks pass.
+
+    It writes under `tmp_path / "rec" / "seams"` and makes its temporary folders under `tmp_path / "tmp"`.
+    """
+    pin = Pin(tmp_path, FAKE_PIN_COMMIT)
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(seam_recorder, "pin_checkout", lambda environ: pin)
+    monkeypatch.setattr(seam_recording, "SEAMS_DIR", tmp_path / "rec" / "seams")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+    monkeypatch.setattr(seam_recorder, "driver_command", lambda pin, driver: [sys.executable, str(driver)])
+    seam = Seam(
+        tmp_path / "fake_driver.py", [{"id": "x", "call": "c", "given": {"argv": ["<python>"]}, "expect": "returned"}], lambda value: []
+    )
+    monkeypatch.setattr(seam_recorder, "SEAMS", {"launcher": seam})
+    return pin
+
+
+def _driver(tmp_path, drifts=False, observed="{}"):
+    _script(tmp_path, f"DRIFTS = {drifts}", f"OBSERVED = {observed}", *ANSWERING_DRIVER)
+
+
+def test_seam_environment_keeps_data_in_the_folder(tmp_path):
+    environ = {"VIRTUAL_ENV": "/venv", "AM_DATA_DIR": "/am", "XDG_CACHE_HOME": "/cache", "UV_CACHE_DIR": "/uv", "PATH": "/bin"}
+
+    env = seam_environment(environ, tmp_path)
+
+    assert "VIRTUAL_ENV" not in env
+    assert [name for name in env if name.startswith("AM_")] == []
+    assert (env["UV_FROZEN"], env["UV_PYTHON_DOWNLOADS"]) == ("1", "never")
+    assert (env["XDG_DATA_HOME"], env["XDG_CONFIG_HOME"], env["XDG_STATE_HOME"]) == (
+        str(tmp_path / "data"),
+        str(tmp_path / "config"),
+        str(tmp_path / "state"),
+    )
+    assert [(tmp_path / name).is_dir() for name in ("data", "config", "state")] == [True, True, True]
+    assert (env["XDG_CACHE_HOME"], env["UV_CACHE_DIR"], env["PATH"]) == ("/cache", "/uv", "/bin")
+
+
+def test_driver_command_runs_python_in_the_pin(tmp_path, monkeypatch):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    uv = tools / "uv"
+    uv.write_text("#!/bin/sh\n", encoding="utf-8")
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
+
+    command = driver_command(Pin(tmp_path / "pin", FAKE_PIN_COMMIT), tmp_path / "driver.py")
+
+    assert command == [str(uv), "run", "--project", str(tmp_path / "pin"), "python", str(tmp_path / "driver.py")]
+    uv.unlink()
+    with pytest.raises(RecordingError, match="the uv command must be on PATH"):
+        driver_command(Pin(tmp_path / "pin", FAKE_PIN_COMMIT), tmp_path / "driver.py")
+
+
+def test_run_driver_returns_the_cases(tmp_path):
+    command = _script(
+        tmp_path,
+        "import json, sys",
+        "request = json.load(open(sys.argv[1]))",
+        "sys.stdout.write(json.dumps({'cases': [{'id': c['id'], 'returned': 1} for c in request['cases']]}))",
+    )
+
+    cases = run_driver(command, _request(tmp_path, ("a", "b")), tmp_path, dict(os.environ))
+
+    assert cases == [{"id": "a", "returned": 1}, {"id": "b", "returned": 1}]
+
+
+def test_run_driver_gives_the_driver_no_stdin_and_its_own_session(tmp_path):
+    command = _script(
+        tmp_path,
+        "import json, os, sys",
+        "answer = {'id': 'x', 'stdin_empty': sys.stdin.read() == '', 'own_session': os.getsid(0) == os.getpid()}",
+        "sys.stdout.write(json.dumps({'cases': [answer]}))",
+    )
+
+    cases = run_driver(command, _request(tmp_path), tmp_path, dict(os.environ))
+
+    assert (cases[0]["stdin_empty"], cases[0]["own_session"]) == (True, True)
+
+
+@pytest.mark.parametrize(
+    "lines, timeout, words",
+    [
+        pytest.param(
+            ["import sys", "sys.stderr.write('driver broke\\n')", "sys.exit(1)"],
+            30,
+            ["the launcher driver exited 1", "driver broke"],
+            id="a driver that exits 1 is named with its stderr",
+        ),
+        pytest.param(["import sys", "sys.stdout.write('not json')"], 30, ["printed no cases: not json"], id="junk on stdout is named"),
+        pytest.param(
+            ["import sys", 'sys.stdout.write(\'{"cases": [{"id": "other"}]}\')'],
+            30,
+            ["answered for ['other'], asked for ['x']"],
+            id="answers for other ids are named",
+        ),
+        pytest.param(["import time", "time.sleep(30)"], 1, ["did not finish within 1 seconds"], id="a driver past its timeout is named"),
+        pytest.param(
+            [
+                "import subprocess, sys, time",
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])",
+                "time.sleep(30)",
+            ],
+            1,
+            ["did not finish within 1 seconds"],
+            id="a driver whose child holds its output is killed with its whole group",
+        ),
+    ],
+)
+def test_run_driver_failures_are_named(tmp_path, lines, timeout, words):
+    command = _script(tmp_path, *lines)
+    started = time.monotonic()
+
+    with pytest.raises(RecordingError) as caught:
+        run_driver(command, _request(tmp_path), tmp_path, dict(os.environ), timeout=timeout)
+
+    assert [word for word in words if word not in str(caught.value)] == []
+    assert time.monotonic() - started < 10
+
+
+def test_main_writes_a_seam_recording_twice_masked(tmp_path, faked_seam, capsys):
+    _driver(tmp_path)
+
+    code = main([], {})
+
+    path = tmp_path / "rec" / "seams" / "launcher.json"
+    text = path.read_text(encoding="utf-8")
+    calls = _calls(tmp_path)
+    assert code == 0, capsys.readouterr().err
+    assert capsys.readouterr().out == f"recorded launcher -> {path}\n"
+    assert text == dump(load(path))
+    assert "<duration>" in text
+    assert "<tmp>/work/x/stdout.log" in text
+    assert "/tmp/" not in text
+    assert load(path)["am"] == {"commit": FAKE_PIN_COMMIT}
+    assert load(path)["cases"][0]["given"] == {"argv": ["<python>"]}
+    assert len(calls) == 2
+    assert calls[0]["work"] != calls[1]["work"]
+    assert [call["keys"] for call in calls] == [["call", "given", "id"], ["call", "given", "id"]]
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_main_fails_when_the_two_passes_differ(tmp_path, faked_seam, capsys):
+    _driver(tmp_path, drifts=True)
+    old = tmp_path / "rec" / "seams" / "launcher.json"
+    old.parent.mkdir(parents=True)
+    old.write_text("old\n", encoding="utf-8")
+
+    code = main([], {})
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "launcher: the two passes differ" in err
+    assert "pass 1" in err
+    assert "pass 2" in err
+    assert old.read_text(encoding="utf-8") == "old\n"
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_main_fails_a_seam_whose_cases_fail_their_checks(tmp_path, faked_seam, monkeypatch, capsys):
+    _driver(tmp_path)
+    seam = seam_recorder.SEAMS["launcher"]
+    monkeypatch.setattr(seam_recorder, "SEAMS", {"launcher": Seam(seam.driver, seam.cases, lambda value: ["x: broken"])})
+
+    code = main([], {})
+
+    assert code == 1
+    assert "launcher: x: broken" in capsys.readouterr().err
+    assert len(_calls(tmp_path)) == 1
+    assert not (tmp_path / "rec").exists()
+
+
+def test_main_fails_a_seam_whose_masking_would_merge_keys(tmp_path, faked_seam, capsys):
+    _driver(tmp_path, observed="{'2026-11-30T11:58:05.5Z': 1, '2026-11-30T11:58:05.500000Z': 2}")
+
+    code = main([], {})
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert err.startswith("launcher: masking")
+    assert not (tmp_path / "rec").exists()
+
+
+def test_main_fails_when_the_pin_moves(tmp_path, faked_seam, monkeypatch, capsys):
+    _driver(tmp_path)
+    pins = iter([Pin(tmp_path, FAKE_PIN_COMMIT), Pin(tmp_path, "74cc2a0" + "1" * 33)])
+    monkeypatch.setattr(seam_recorder, "pin_checkout", lambda environ: next(pins))
+
+    code = main([], {})
+
+    assert code == 1
+    assert "launcher: the pin moved from" in capsys.readouterr().err
+    assert not (tmp_path / "rec").exists()
+
+
+def test_main_refuses_an_unknown_seam(capsys):
+    code = main(["nope"], {"UNLIT_PIN_AM": "/nowhere"})
+
+    assert code == 2
+    assert "unknown seam: nope; known: launcher" in capsys.readouterr().err
+
+
+def test_main_without_the_pin_names_the_variable(capsys):
+    code = main([], {})
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "UNLIT_PIN_AM" in err
+    assert "python -m tests.scenario.seam_recorder" in err
+
+
+def test_passes_differ():
+    first = "".join(f"line {n}\n" for n in range(50))
+    second = "".join(f"other {n}\n" for n in range(50))
+
+    differ = passes_differ(first, second)
+
+    assert passes_differ(first, first) is None
+    assert differ.startswith("the two passes differ:\n")
+    assert "pass 1" in differ
+    assert len(differ.splitlines()) - 1 <= DIFF_LINES

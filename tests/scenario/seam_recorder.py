@@ -7,7 +7,31 @@ written for it. Started by the seam record command, never by `pytest`:
     UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.seam_recorder [SEAM ...]
 """
 
+import json
 import math
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from tests.scenario import seam_recording
+from tests.scenario.masking import MaskError, mask
+from tests.scenario.recorder import (
+    AM_VARIABLE_PREFIX,
+    PIN_VARIABLE,
+    RECORD_COMMAND,
+    UV_SETTINGS,
+    Pin,
+    RecordingError,
+    passes_differ,
+    pin_checkout,
+)
+from tests.scenario.recording import PIN_COMMIT, dump
 
 PYTHON_TOKEN = "<python>"
 """Stands for the pin's interpreter: the driver expands it in what it is given and writes it in place of the interpreter."""
@@ -332,3 +356,164 @@ def launcher_failures(value: dict) -> list[str]:
     for case, answer in zip(LAUNCHER_CASES, answers, strict=True):
         failures += _case_failures(case, answer)
     return failures
+
+
+SEAM_COMMAND = f"{PIN_VARIABLE}=<a clean checkout of am at {PIN_COMMIT}> uv run python -m tests.scenario.seam_recorder [SEAM ...]"
+"""The one command that records seams."""
+
+DRIVER_TIMEOUT = 300
+"""Seconds one driver run may take before recording fails."""
+
+XDG_FOLDERS = (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"))
+"""The data folders a driver run is given, each a subfolder of the pass's temporary folder."""
+
+STDERR_LINES = 20
+"""The most lines of a failed driver's stderr a failure shows."""
+
+STDOUT_CHARACTERS = 200
+"""The most characters of a driver's unreadable stdout a failure shows."""
+
+
+@dataclass(frozen=True)
+class Seam:
+    """One seam of `am`: the driver that calls it, the cases it is given, and the checks their answers must pass."""
+
+    driver: Path
+    cases: list[dict]
+    failures: Callable[[dict], list[str]]
+
+
+SEAMS: dict[str, Seam] = {
+    "launcher": Seam(Path(__file__).with_name("seams") / "launcher_driver.py", LAUNCHER_CASES, launcher_failures),
+}
+"""Every seam, by name, in the order the seam record command records them."""
+
+
+def seam_environment(environ: Mapping[str, str], folder: Path) -> dict[str, str]:
+    """`environ` without `VIRTUAL_ENV` and every `AM_` variable, with `UV_SETTINGS` set and the XDG data folders inside `folder`.
+
+    `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` name `folder/data`, `folder/config` and `folder/state`, which
+    are created. `XDG_CACHE_HOME` and `UV_CACHE_DIR` pass through as they are.
+    """
+    env = {name: value for name, value in environ.items() if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX)}
+    env.update(UV_SETTINGS)
+    for name, subfolder in XDG_FOLDERS:
+        path = folder / subfolder
+        path.mkdir(parents=True, exist_ok=True)
+        env[name] = str(path)
+    return env
+
+
+def driver_command(pin: Pin, driver: Path) -> list[str]:
+    """`uv run --project <pin> python <driver>`, with `uv` found on `PATH`; no `uv` there raises `RecordingError`."""
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RecordingError("the uv command must be on PATH to record against am")
+    return [uv, "run", "--project", str(pin.folder), "python", str(driver)]
+
+
+def run_driver(command: Sequence[str], request: Path, cwd: Path, env: Mapping[str, str], timeout: float = DRIVER_TIMEOUT) -> list[dict]:
+    """Run `command` with the `request` file's path in `cwd` with `env`, in a session of its own, and return the cases it printed.
+
+    Its stdin is empty. Past `timeout` seconds its whole process group is killed. A timeout, a non-zero exit, stdout
+    that is not one object with a `cases` list, or answers for other ids than the request's raise `RecordingError`.
+    """
+    process = subprocess.Popen(
+        [*command, str(request)],
+        cwd=cwd,
+        env=dict(env),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+        raise RecordingError(f"the launcher driver did not finish within {timeout} seconds") from error
+    if process.returncode != 0:
+        tail = "\n".join(stderr.splitlines()[-STDERR_LINES:])
+        raise RecordingError(f"the launcher driver exited {process.returncode}: {tail}")
+    try:
+        printed = json.loads(stdout)
+    except json.JSONDecodeError:
+        printed = None
+    cases = printed.get("cases") if isinstance(printed, dict) else None
+    if not isinstance(cases, list) or not all(isinstance(case, dict) for case in cases):
+        raise RecordingError(f"the launcher driver printed no cases: {stdout[:STDOUT_CHARACTERS]}")
+    asked = [case["id"] for case in json.loads(request.read_text(encoding="utf-8"))["cases"]]
+    answered = [case.get("id") for case in cases]
+    if answered != asked:
+        raise RecordingError(f"the launcher driver answered for {answered}, asked for {asked}")
+    return cases
+
+
+def _masked_pass(name: str, pin: Pin, environ: Mapping[str, str]) -> dict:
+    seam = SEAMS[name]
+    with tempfile.TemporaryDirectory(prefix=f"unlit-seam-{name}-") as folder:
+        root = Path(folder)
+        request = root / "request.json"
+        sent = [{key: case[key] for key in ("id", "call", "given")} for case in seam.cases]
+        request.write_text(json.dumps({"work": str(root / "work"), "cases": sent}), encoding="utf-8")
+        cases = run_driver(driver_command(pin, seam.driver), request, root, seam_environment(environ, root))
+        failures = seam.failures({"cases": cases})
+        if failures:
+            raise RecordingError(failures[0])
+        masked = mask({"cases": cases}, root)
+    after = pin_checkout(environ)
+    if after != pin:
+        raise RecordingError(f"the pin moved from {pin.commit} to {after.commit} while {name} ran")
+    value = {**masked, "format": seam_recording.SEAM_FORMAT, "seam": name, "am": {"commit": pin.commit}}
+    found = seam_recording.problems(value, name)
+    if found:
+        raise RecordingError("the recording is malformed: " + "; ".join(found))
+    return value
+
+
+def record_seam(name: str, pin: Pin, environ: Mapping[str, str]) -> Path:
+    """Run the seam `name`'s driver twice, each time in a fresh temporary folder, mask both, and write the seam recording.
+
+    Returns the written path. After each pass the pin is checked again. Both temporary folders are removed whether the
+    passes succeeded or not. A failing check, a moved pin, a malformed value, or two masked passes whose texts differ
+    raise `RecordingError` or `MaskError` and write nothing; a failing first pass stops before the second.
+    """
+    first = dump(_masked_pass(name, pin, environ))
+    second = dump(_masked_pass(name, pin, environ))
+    differ = passes_differ(first, second)
+    if differ is not None:
+        raise RecordingError(differ)
+    seam_recording.SEAMS_DIR.mkdir(parents=True, exist_ok=True)
+    path = seam_recording.SEAMS_DIR / f"{name}.json"
+    path.write_text(first, encoding="utf-8")
+    return path
+
+
+def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
+    """Record the seams named in `argv` (every one when empty); return 0, 1 when one failed, 2 for an unknown name."""
+    names = list(argv) or list(SEAMS)
+    for name in names:
+        if name not in SEAMS:
+            sys.stderr.write(f"unknown seam: {name}; known: {', '.join(SEAMS)}\n")
+            return 2
+    try:
+        pin = pin_checkout(environ)
+    except RecordingError as error:
+        sys.stderr.write(f"{str(error).replace(RECORD_COMMAND, SEAM_COMMAND)}\n")
+        return 1
+    failed = False
+    for name in names:
+        try:
+            path = record_seam(name, pin, environ)
+        except (RecordingError, MaskError) as error:
+            sys.stderr.write(f"{name}: {error}\n")
+            failed = True
+        else:
+            sys.stdout.write(f"recorded {name} -> {path}\n")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:], os.environ))
