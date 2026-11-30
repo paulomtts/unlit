@@ -221,8 +221,10 @@ def test_a_developers_armed_switch_does_not_reach_the_stand_in(tmp_path, monkeyp
 
 def test_a_base_with_a_space_in_its_path_still_runs_the_stand_in_by_name(tmp_path):
     sandbox = build_sandbox(tmp_path / "with a space")
-    result_path = tmp_path / "runs" / "r1" / "card" / "validate_spec.1" / "result.json"
-    prompt_path = _validate_spec_brief(tmp_path, result_path)
+    briefs = sandbox.base / "brief folder"
+    briefs.mkdir()
+    result_path = sandbox.base / "run folder" / "r1" / "card" / "validate_spec.1" / "result.json"
+    prompt_path = _validate_spec_brief(briefs, result_path)
     sentence = f"Read {prompt_path} and follow the instructions in it exactly. It is your complete brief for this task."
 
     completed = subprocess.run(
