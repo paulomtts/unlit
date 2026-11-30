@@ -6,6 +6,7 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `sandbox.py`: a sandbox, a git repository that is a `brd` board, with private data folders and the stand-in first on
   `PATH`.
 - `recording.py`: the recording format (`dump`, `load`, `problems`).
+- `masking.py`: the masks applied to every recording before it is saved (`MASKS`, `mask`), and `as_unlit`.
 - `recorder.py`: runs each scenario against the pinned `am` and writes its recording.
 - `recordings/`: one recording per scenario, committed.
 
@@ -58,6 +59,33 @@ line.
 
 Recordings hold raw values for now: ids, timestamps, `/tmp` paths, pids and host names stay as `am` printed them,
 until masking lands. After milestone 0 a recording changes only by a pull request that says why.
+
+## Masking
+
+Before a recording is saved, every value that differs between two passes of one scenario is replaced by a
+placeholder. The masks, in the order `mask` applies them:
+
+| Mask | Matches | Placeholder |
+|---|---|---|
+| `temp-root` | the sandbox's temporary folder, as given and resolved, anywhere in a string | `<tmp>` |
+| `run-id` | `am`'s run id, `\d{8}T\d{6}Z-[0-9a-f]{8}`, as a whole token | `<run:N>` |
+| `uuid` | a lowercase canonical uuid, as a whole token | `<uuid:N>` |
+| `uuid-short` | the first 8 hex of a uuid found in the same recording, as a whole token | `<uuid8:N>` |
+| `time` | an ISO date and time, with `T` or a space, an optional fraction and an optional `Z` or `±hh:mm`, as a whole token | `<time:N:FORM>` |
+| `sha` | 40 lowercase hex, as a whole token | `<sha:N>` |
+| `hex32` | 32 lowercase hex, as a whole token (lease tokens, store ids) | `<hex32:N>` |
+| `pid` | the integer value of a field named `pid` | `<pid:N>` |
+| `host` | the string value of a field named `host` | `<host>` |
+| `duration` | the number value of a field named `duration` (`null` stays) | `<duration>` |
+
+A whole token is neither preceded nor followed by an ASCII letter or digit. `N` counts from 1 per mask and per
+recording, in order of first appearance (object keys before their values); a short uuid takes its uuid's `N`. A
+time's `N` is the rank of its instant, earliest first, a time without a zone read as UTC; `FORM` is `iso-z`,
+`iso-offset`, `iso-naive`, `space-z`, `space-offset` or `space-naive`. One raw value gets one placeholder
+everywhere: as a value, inside a longer string, or as a key. Masking that would merge two keys of one object fails.
+
+A value that varies and no mask covers gets a new, narrow, named mask, by a pull request that says why; an existing
+mask is never widened for it.
 
 ## NOT_RECORDED.md
 

@@ -1,0 +1,189 @@
+"""Masking: the values that differ between two passes of one scenario, replaced by stable placeholders.
+
+`mask` is applied to every recording before it is saved, so two passes of one scenario give the same text.
+"""
+
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+
+class MaskError(ValueError):
+    """Masking would make two keys of one object equal."""
+
+
+@dataclass(frozen=True)
+class Mask:
+    """One named mask: the placeholder it writes and what it matches."""
+
+    name: str
+    placeholder: str
+    description: str
+
+
+MASKS = (
+    Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
+    Mask("run-id", "<run:N>", "am's run id, 8 digits T 6 digits Z - 8 hex, as a whole token"),
+    Mask("uuid", "<uuid:N>", "a lowercase canonical uuid, as a whole token"),
+    Mask("uuid-short", "<uuid8:N>", "the first 8 hex of a uuid found in the same recording, as a whole token"),
+    Mask("time", "<time:N:FORM>", "an ISO date and time, with T or a space, optional fraction and zone, as a whole token"),
+    Mask("sha", "<sha:N>", "40 lowercase hex, as a whole token"),
+    Mask("hex32", "<hex32:N>", "32 lowercase hex, as a whole token"),
+    Mask("pid", "<pid:N>", "the integer value of a field named pid"),
+    Mask("host", "<host>", "the string value of a field named host"),
+    Mask("duration", "<duration>", "the number value of a field named duration"),
+)
+"""Every mask, in the order `mask` applies them."""
+
+
+def _token(pattern: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9])")
+
+
+RUN_ID = _token(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
+UUID = _token(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+TIME = _token(r"\d{4}-\d{2}-\d{2}([T ])\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?")
+SHA = _token(r"[0-9a-f]{40}")
+HEX32 = _token(r"[0-9a-f]{32}")
+
+
+def _walk_strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _walk_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _walk_strings(item)
+
+
+def _walk_pids(value: object) -> Iterator[int]:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "pid" and type(item) is int:
+                yield item
+            yield from _walk_pids(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _walk_pids(item)
+
+
+def _numbered(pattern: re.Pattern[str], texts: list[str], label: str) -> Callable[[str], str]:
+    numbers: dict[str, int] = {}
+    for text in texts:
+        for found in pattern.finditer(text):
+            numbers.setdefault(found.group(0), len(numbers) + 1)
+    return lambda text: pattern.sub(lambda found: f"<{label}:{numbers[found.group(0)]}>", text)
+
+
+def _form(separator: str, zone: str | None) -> str:
+    kind = "naive" if zone is None else "z" if zone == "Z" else "offset"
+    return f"{'iso' if separator == 'T' else 'space'}-{kind}"
+
+
+def _instant(text: str) -> datetime:
+    moment = datetime.fromisoformat(text)
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def _times(texts: list[str]) -> Callable[[str], str]:
+    instants = sorted({_instant(found.group(0)) for text in texts for found in TIME.finditer(text)})
+    ranks = {instant: rank for rank, instant in enumerate(instants, start=1)}
+
+    def placeholder(found: re.Match[str]) -> str:
+        return f"<time:{ranks[_instant(found.group(0))]}:{_form(found.group(1), found.group(2))}>"
+
+    return lambda text: TIME.sub(placeholder, text)
+
+
+def _temp_root(temp_root: Path) -> Callable[[str], str]:
+    spellings = sorted({str(temp_root), str(temp_root.resolve())}, key=len, reverse=True)
+
+    def replace(text: str) -> str:
+        for spelling in spellings:
+            text = text.replace(spelling, "<tmp>")
+        return text
+
+    return replace
+
+
+def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
+    texts = list(_walk_strings(body))
+    stages: list[Callable[[str], str]] = []
+
+    def learn(stage: Callable[[str], str]) -> None:
+        nonlocal texts
+        stages.append(stage)
+        texts = [stage(text) for text in texts]
+
+    learn(_temp_root(temp_root))
+    learn(_numbered(RUN_ID, texts, "run"))
+    uuids: dict[str, int] = {}
+    for text in texts:
+        for found in UUID.finditer(text):
+            uuids.setdefault(found.group(0), len(uuids) + 1)
+    learn(lambda text: UUID.sub(lambda found: f"<uuid:{uuids[found.group(0)]}>", text))
+    shorts: dict[str, int] = {}
+    for full, number in uuids.items():
+        shorts.setdefault(full[:8], number)
+    if shorts:
+        short = _token("|".join(sorted(shorts)))
+        learn(lambda text: short.sub(lambda found: f"<uuid8:{shorts[found.group(0)]}>", text))
+    learn(_times(texts))
+    learn(_numbered(SHA, texts, "sha"))
+    learn(_numbered(HEX32, texts, "hex32"))
+    return stages
+
+
+def _field(key: str, value: object, pids: dict[int, int]) -> tuple[bool, object]:
+    if key == "pid" and type(value) is int:
+        return True, f"<pid:{pids[value]}>"
+    if key == "host" and isinstance(value, str):
+        return True, "<host>"
+    if key == "duration" and type(value) in (int, float):
+        return True, "<duration>"
+    return False, value
+
+
+def _rebuild(value: object, text: Callable[[str], str], pids: dict[int, int], path: str) -> object:
+    if isinstance(value, str):
+        return text(value)
+    if isinstance(value, list):
+        return [_rebuild(item, text, pids, f"{path}[{index}]") for index, item in enumerate(value)]
+    if not isinstance(value, dict):
+        return value
+    rebuilt: dict[str, object] = {}
+    raw_keys: dict[str, str] = {}
+    for key, item in value.items():
+        masked = text(key)
+        if masked in raw_keys:
+            raise MaskError(f"masking {path or 'the body'} would merge its keys {raw_keys[masked]!r} and {key!r} into {masked!r}")
+        raw_keys[masked] = key
+        replaced, item = _field(key, item, pids)
+        here = f"{path}.{key}" if path else key
+        rebuilt[masked] = item if replaced else _rebuild(item, text, pids, here)
+    return rebuilt
+
+
+def mask(body: dict, temp_root: Path) -> dict:
+    """`body` with every value of `MASKS` replaced by its placeholder; `body` itself is not changed.
+
+    One raw value gets one placeholder wherever it appears: as a value, inside a longer string, or as an object key.
+    Masking that would make two keys of one object equal raises `MaskError` naming the object and both raw keys.
+    """
+    stages = _stages(body, temp_root)
+    pids: dict[int, int] = {}
+    for pid in _walk_pids(body):
+        pids.setdefault(pid, len(pids) + 1)
+
+    def text(value: str) -> str:
+        for stage in stages:
+            value = stage(value)
+        return value
+
+    return _rebuild(body, text, pids, "")
+
