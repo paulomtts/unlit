@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 35,
+  "draft": 36,
   "updated": "2026-11-30",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-11-30",
     "note": "Phases 01 and 02 are done and on `main` in the private GitHub repository; CI passes, and six clean-ups after phase 02 are on `main` too. Phase 03 is designed and the owner approved `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md` on 11-30: the run engine is brought over largely as it is, re-housed in four modules (`runs`, `workflow`, `harness`, `runstore`), in six milestones each landed by the owner. Milestone 0 writes no engine code: it records what `am` does, and every later milestone is checked against those recordings.",
-    "resume": "The phase 03 design is approved (pull request 9) and the profile change for the engine's test tiers and library fences is on `main` (pull request 10). Next: put milestone 0 (pin `am`) on the board and start its run."
+    "resume": "Milestone 0 of phase 03 (pin `am`) is running under `am` since 11-30, item 3.0: 10 of 13 cards done, on local branches only. When it finishes: record everything twice from the pinned `am`, read the test map and the list of what was not recorded, then open the pull request for the owner. Waiting on the owner: pull requests 11 (this roadmap) and 12 (removes the board's scale test)."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -48,6 +48,7 @@
     {"id": "03", "name": "Port the run engine", "depends": ["01"], "critical": true, "sub": "am",
      "done_when": "The `e2e_fake` scenarios of `am` pass against `unlit`, with the board reached through the interface and its fake.",
      "items": [
+       {"id": "3.0", "title": "Pin `am`: record what the engine does, before any engine code", "size": "L", "state": "in_progress", "source": "milestone 0 of the phase 03 design, run by `am` from `main` since 11-30 (prefix `m030`): `am`'s end-to-end tests are re-expressed as command-level scenarios, each recorded twice against a clean checkout of `am` at commit 74cc2a0 and kept only if both passes agree. At 19:20 on 11-30: 10 of 13 cards done. Done: the recorder (3 cards), the launcher and step recordings (2), and five of the seven scenario families (card and story runs, milestone runs and resume, board runs and comments, integrate, pause/cancel/detach/signals/timeouts). In progress: several processes at once. Left: command contracts, then the test map and CI job. Two cards were done by hand after their planner hit the 30-minute limit. The board's scale test was removed on the way (pull request 12): its time budgets failed under machine load", "decision": "Q6", "link": "`docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`"},
        {"id": "3.1", "depends": ["3.7"], "title": "Workflow model and engine", "size": "L", "state": "not_started", "decision": "Q6"},
        {"id": "3.2", "title": "Harness launcher and isolation", "size": "M", "state": "not_started", "decision": "Q6"},
        {"id": "3.3", "title": "Worktrees, verify and integrate steps", "size": "L", "state": "not_started", "source": "final verification moving inside the engine is deferred to its own item after phase 03 (owner, 2026-11-30): it would change what a milestone run records while the engine is being checked against `am`", "decision": "Q6"},
