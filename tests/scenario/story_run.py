@@ -18,10 +18,12 @@ from tests.scenario.drive import (
     answered_ok,
     board_changes,
     board_state,
+    control_handled,
     data_of,
     fake_log,
     git_changes,
     git_state,
+    lease_released,
     ok_data,
     printed,
     refused_as,
@@ -339,19 +341,6 @@ def story_two_in_sequence(sandbox: Sandbox, pin: Pin) -> dict:
     return _checked(body, story_two_in_sequence_failures)
 
 
-def _handled_pause(sandbox: Sandbox, pin: Pin, run_id: str) -> bool | None:
-    status = run_am(sandbox, pin, "status", run_id, "--repo-dir", str(sandbox.root))
-    requests = (data_of(status).get("control") or {}).get("requests") or []
-    commands = [request.get("command") for request in requests]
-    return True if commands == ["pause"] and requests[0].get("handled_at") is not None else None
-
-
-def _lease_released(sandbox: Sandbox, pin: Pin, run_id: str) -> bool | None:
-    listing = run_am(sandbox, pin, "runs", "--repo-dir", str(sandbox.root))
-    rows = [row for row in data_of(listing).get("runs") or [] if row.get("id") == run_id]
-    return True if rows and rows[0].get("lease") is None else None
-
-
 def story_detached_pause_resume(sandbox: Sandbox, pin: Pin) -> dict:
     """Run story A detached with a1's implement held, pause it, let it park, and resume it in the foreground; return
     the recording body."""
@@ -370,12 +359,12 @@ def story_detached_pause_resume(sandbox: Sandbox, pin: Pin) -> dict:
         held_listing = run_am(sandbox, pin, "runs", "--repo-dir", root)
         held_status = run_am(sandbox, pin, "status", run_id, "--repo-dir", root)
         pause = run_am(sandbox, pin, "pause", run_id, "--repo-dir", root)
-        wait_until(lambda: _handled_pause(sandbox, pin, run_id), "the detached run to apply the pause")
+        wait_until(lambda: control_handled(sandbox, pin, run_id, "pause"), "the detached run to apply the pause")
         handled = run_am(sandbox, pin, "status", run_id, "--repo-dir", root)
         (hold / f"{short_id(cards['a1'])}{RELEASE_SUFFIX}").write_text("", encoding="utf-8")
         report_path = run_dir(sandbox, run_id) / REPORT_NAME
         wait_until(lambda: True if report_path.exists() else None, "the paused run's report.json")
-        wait_until(lambda: _lease_released(sandbox, pin, run_id), "the detached run to release its lease")
+        wait_until(lambda: lease_released(sandbox, pin, run_id), "the detached run to release its lease")
     except BaseException:
         if isinstance(pid, int):
             stop_group(pid)

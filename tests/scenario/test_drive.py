@@ -17,6 +17,7 @@ from tests.scenario.drive import (
     board_changes,
     board_state,
     command_entry,
+    control_handled,
     events_of,
     fake_log,
     final_status_of,
@@ -25,6 +26,7 @@ from tests.scenario.drive import (
     git_state,
     kill_am,
     launches_by_card,
+    lease_released,
     milestone_args,
     ok_data,
     phase_log_arguments,
@@ -495,3 +497,124 @@ def test_milestone_args_refuse_a_verify_that_is_not_a_list_of_commands(tmp_path,
         milestone_args(sandbox, "m-id", verify=verify)
 
     assert str(raised.value) == message
+
+
+def _answering(data, argv):
+    return f"assert sys.argv[5:7] == {argv!r}, sys.argv\nprint(json.dumps({{'ok': True, 'data': {data!r}}}))"
+
+
+@pytest.mark.parametrize(
+    "target, argv",
+    [
+        pytest.param(None, ["watch", "--all", "--follow", "--since-seq", "0"], id="every run by default"),
+        pytest.param(("R",), ["watch", "R", "--follow", "--since-seq", "0"], id="one run when given its id"),
+    ],
+)
+def test_a_follower_follows_its_target(tmp_path, target, argv):
+    sandbox = _with_uv(tmp_path, 'print(json.dumps({"argv": sys.argv[5:]}), flush=True)\ntime.sleep(60)')
+    options = {} if target is None else {"target": target}
+
+    with Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "--since-seq", "0", **options) as follower:
+        line = follower.next_line()
+
+    assert follower.argv == argv
+    assert line == {"argv": argv}
+
+
+def _interruptible(on_int, after=()):
+    printed = "".join(f"print({line!r}, flush=True)\n" for line in [json.dumps(HELLO), *after])
+    return f"import signal\ndef on_int(*_):\n{on_int}signal.signal(signal.SIGINT, on_int)\n{printed}time.sleep(60)"
+
+
+def test_interrupt_ends_the_child_as_ctrl_c_does_and_keeps_every_line(tmp_path):
+    on_int = "    print(json.dumps({'gseq': 9}), flush=True)\n    sys.exit(0)\n"
+    sandbox = _with_uv(tmp_path, _interruptible(on_int, after=[json.dumps({"gseq": 1})]))
+    follower = Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT))
+    hello = follower.next_line()
+
+    ended = follower.interrupt()
+    follower.stop()
+
+    assert hello == HELLO
+    assert ended == {"exit_code": 0, "stderr": ""}
+    assert follower.lines == [HELLO, {"gseq": 1}, {"gseq": 9}]
+    assert follower.exited
+
+
+def test_interrupt_fails_on_a_line_that_is_not_json(tmp_path):
+    sandbox = _with_uv(tmp_path, _interruptible("    print('not json', flush=True)\n    sys.exit(0)\n"))
+    follower = Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT))
+    follower.next_line()
+
+    with pytest.raises(RecordingError, match="not a JSON object"):
+        follower.interrupt()
+
+    assert follower.exited
+
+
+def test_interrupt_kills_a_child_that_ignores_sigint(tmp_path):
+    script = f"import signal\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\nprint({json.dumps(HELLO)!r}, flush=True)\ntime.sleep(60)"
+    sandbox = _with_uv(tmp_path, script)
+    follower = Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT))
+    follower.next_line()
+
+    with pytest.raises(RecordingError, match="did not exit within 0.5 seconds of SIGINT"):
+        follower.interrupt(timeout=0.5)
+
+    assert follower.exited
+
+
+def test_interrupt_of_a_child_that_already_ended_returns_its_exit_and_lines(tmp_path):
+    sandbox = _with_uv(tmp_path, _printing([json.dumps(HELLO), json.dumps({"gseq": 1})], then="sys.exit(0)"))
+    follower = Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT))
+    follower.next_line()
+    wait_until(lambda: True if follower.exited else None, "the child to end", timeout=10)
+
+    ended = follower.interrupt()
+    follower.stop()
+
+    assert ended == {"exit_code": 0, "stderr": ""}
+    assert follower.lines == [HELLO, {"gseq": 1}]
+
+
+HANDLED_AT = "2026-11-30T12:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "requests, command, expected",
+    [
+        pytest.param([{"command": "pause", "handled_at": HANDLED_AT}], "pause", True, id="one handled pause is handled"),
+        pytest.param([{"command": "cancel", "handled_at": HANDLED_AT}], "cancel", True, id="one handled cancel is handled"),
+        pytest.param([], "pause", None, id="no request is not handled"),
+        pytest.param([{"command": "pause", "handled_at": None}], "pause", None, id="an unhandled pause is not handled"),
+        pytest.param(
+            [{"command": "pause", "handled_at": HANDLED_AT}, {"command": "cancel", "handled_at": HANDLED_AT}],
+            "pause",
+            None,
+            id="two requests are not handled",
+        ),
+        pytest.param([{"command": "cancel", "handled_at": HANDLED_AT}], "pause", None, id="another command is not handled"),
+    ],
+)
+def test_control_handled_reads_the_status_control_requests(tmp_path, requests, command, expected):
+    sandbox = _with_uv(tmp_path, _answering({"control": {"requests": requests}}, ["status", "R"]))
+
+    assert control_handled(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "R", command) is expected
+
+
+LIVE = {"pid": 4242, "live": True}
+
+
+@pytest.mark.parametrize(
+    "rows, expected",
+    [
+        pytest.param([{"id": "R", "lease": None}], True, id="the run listed with no lease is released"),
+        pytest.param([{"id": "S", "lease": None}], None, id="a run not listed is not released"),
+        pytest.param([{"id": "R", "lease": LIVE}], None, id="a live lease is not released"),
+        pytest.param([{"id": "S", "lease": LIVE}, {"id": "R", "lease": None}], True, id="the run's own row decides"),
+    ],
+)
+def test_lease_released_reads_the_run_s_row_in_am_runs(tmp_path, rows, expected):
+    sandbox = _with_uv(tmp_path, _answering({"runs": rows}, ["runs", "--repo-dir"]))
+
+    assert lease_released(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "R") is expected

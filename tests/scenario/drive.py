@@ -179,13 +179,21 @@ def kill_am(process: subprocess.Popen, args: Sequence[str]) -> dict:
 
 
 class Follower:
-    """`am watch --all --follow <args>` running in the background, read one JSON line at a time.
+    """`am watch <target> --follow <args>` running in the background, read one JSON line at a time.
 
-    A context manager: leaving it stops the child. Every line read is kept in `lines`, in order.
+    `target` is `("--all",)` to follow every run, or `(run_id,)` to follow one. A context manager: leaving it stops
+    the child. Every line read is kept in `lines`, in order.
     """
 
-    def __init__(self, sandbox: Sandbox, pin: Pin, *args: str, line_timeout: float = LINE_TIMEOUT) -> None:
-        self.argv = ["watch", "--all", "--follow", *args]
+    def __init__(
+        self,
+        sandbox: Sandbox,
+        pin: Pin,
+        *args: str,
+        target: Sequence[str] = ("--all",),
+        line_timeout: float = LINE_TIMEOUT,
+    ) -> None:
+        self.argv = ["watch", *target, "--follow", *args]
         self.lines: list[dict] = []
         self._line_timeout = line_timeout
         self._process = start_am(sandbox, pin, *self.argv)
@@ -212,6 +220,16 @@ class Follower:
         self.stop()
         return RecordingError(f"am {' '.join(self.argv)} {why}; read so far: {self.lines}")
 
+    def _keep(self, line: str) -> dict:
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            parsed = None
+        if not isinstance(parsed, dict):
+            raise self._fail(f"printed a line that is not a JSON object: {line!r}")
+        self.lines.append(parsed)
+        return parsed
+
     def next_line(self) -> dict:
         """The next stdout line as a JSON object; end of output, another value or no line in time raise
         `RecordingError` and stop the child."""
@@ -221,14 +239,7 @@ class Follower:
             raise self._fail(f"printed no line within {self._line_timeout} seconds") from None
         if line is None:
             raise self._fail("ended its output")
-        try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
-            parsed = None
-        if not isinstance(parsed, dict):
-            raise self._fail(f"printed a line that is not a JSON object: {line!r}")
-        self.lines.append(parsed)
-        return parsed
+        return self._keep(line)
 
     def until_gseq(self, last: int) -> list[dict]:
         """The lines up to and including the one whose `gseq` is `last`; a line past it raises `RecordingError`."""
@@ -240,8 +251,37 @@ class Follower:
             read.append(line)
         return read
 
+    def interrupt(self, timeout: float = STOP_TIMEOUT) -> dict:
+        """End the child as Ctrl-C does and return `{"exit_code", "stderr"}`.
+
+        `SIGINT` goes to the child's process group (`uv` and `am`); a child already gone is fine. Every line still
+        printed is read into `lines`, then the child is reaped. A line that is not a JSON object raises
+        `RecordingError`; a child still running `timeout` seconds after the signal has its group killed and raises
+        `RecordingError` naming `SIGINT`.
+        """
+        try:
+            os.killpg(self._process.pid, signal.SIGINT)
+        except ProcessLookupError:
+            pass
+        try:
+            self._process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            stop_group(self._process.pid)
+            self._process.wait()
+            self.stop()
+            raise RecordingError(f"am {' '.join(self.argv)} did not exit within {timeout} seconds of SIGINT") from None
+        self._reader.join(timeout=STOP_TIMEOUT)
+        while not self._queue.empty():
+            line = self._queue.get_nowait()
+            if line is not None:
+                self._keep(line)
+        stderr = self._process.stderr.read()
+        self.stop()
+        return {"exit_code": self._process.returncode, "stderr": stderr}
+
     def stop(self) -> None:
-        """Stop the child: `SIGTERM` to its process group, `SIGKILL` after `STOP_TIMEOUT`; reap it and join the reader."""
+        """Stop the child: `SIGTERM` to its process group, `SIGKILL` after `STOP_TIMEOUT`; reap it and join the reader.
+        A child that has already ended gets no signal; only what is still open is closed."""
         if self._process.poll() is None:
             try:
                 os.killpg(self._process.pid, signal.SIGTERM)
@@ -463,6 +503,23 @@ def data_of(entry: dict) -> dict:
     """The `data` object of a command entry's envelope, or `{}` when it has none."""
     data = (entry["envelope"] or {}).get("data")
     return data if isinstance(data, dict) else {}
+
+
+def control_handled(sandbox: Sandbox, pin: Pin, run_id: str, command: str) -> bool | None:
+    """True once `am status <run_id>`'s control requests are exactly one `command`, its `handled_at` set; None before.
+    A probe for `wait_until`: never recorded."""
+    status = run_am(sandbox, pin, "status", run_id, "--repo-dir", str(sandbox.root))
+    requests = (data_of(status).get("control") or {}).get("requests") or []
+    commands = [request.get("command") for request in requests]
+    return True if commands == [command] and requests[0].get("handled_at") is not None else None
+
+
+def lease_released(sandbox: Sandbox, pin: Pin, run_id: str) -> bool | None:
+    """True once `am runs` lists `run_id` with no lease; None while it holds one or is not listed. A probe for
+    `wait_until`: never recorded."""
+    listing = run_am(sandbox, pin, "runs", "--repo-dir", str(sandbox.root))
+    rows = [row for row in data_of(listing).get("runs") or [] if row.get("id") == run_id]
+    return True if rows and rows[0].get("lease") is None else None
 
 
 def phase_log_arguments(status_data: dict, subtask: str) -> list[list[str]]:
