@@ -55,8 +55,21 @@ AM_TESTS = {
         "test_a_pygents_run_killed_in_plan_resumes_without_redispatching_explore_or_spec",
         "test_a_pygents_relaunch_continues_the_parked_card_from_its_checkpoint",
     ],
+    "tests/e2e/test_milestone_resume.py": [
+        "test_a_killed_milestone_resumes_where_it_stopped",
+        "test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing",
+        "test_no_kill_switch_is_left_armed_for_later_tests",
+    ],
 }
 """The test functions of the `am` files cards 03.0.2.1 and 03.0.2.2 re-express, by file, in each file's order."""
+
+UNRECORDED = {
+    "test_the_run_went_through_the_pygents_walk": "wiring_pygents_walk",
+    "test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing": "resume_stale_checkpoint",
+    "test_no_kill_switch_is_left_armed_for_later_tests": None,
+}
+"""Each `am` test the map leaves `not recorded`, in map order, with the `NOT_RECORDED.md` entry its row cites; None
+for a hygiene test of `am`'s own process, which has no scenario and so no entry."""
 
 MAP_ROW = re.compile(r"^\| `(?P<test>test_\w+)(?:\[[^\]]+\])?` \| (?P<scenario>`\w+`|not recorded) \| (?P<proof>.+) \|$")
 """One row of a test map table: the `am` test, its scenario or `not recorded`, and what proves it."""
@@ -314,6 +327,9 @@ def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
     rows = [row for rows in _map_sections().values() for row in rows if row["scenario"] == "not recorded"]
     listed = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
 
-    assert [row["test"] for row in rows] == ["test_the_run_went_through_the_pygents_walk"]
-    assert all(f"`{name}`" in row["proof"] for row in rows for name in listed)
+    assert [row["test"] for row in rows] == list(UNRECORDED)
+    for row in rows:
+        cited = [name for name in listed if f"`{name}`" in row["proof"]]
+        assert cited == [name for name in [UNRECORDED[row["test"]]] if name is not None], row["test"]
+    assert sorted(listed) == sorted(name for name in UNRECORDED.values() if name is not None)
     assert [name for name in listed if name in SCENARIOS] == []
