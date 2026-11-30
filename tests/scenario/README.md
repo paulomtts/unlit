@@ -18,7 +18,7 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `recorder.py`: runs each scenario against the pinned `am` and writes its recording; `SCENARIOS` and `CHECKS` register
   every scenario and its check.
 - `production_wiring.py`, `story_run.py`, `feed_contract.py`, `milestone_run.py`, `milestone_resume.py`,
-  `parallel_milestone.py`, `board_run.py`, `board_comments.py`: the scenario families (see Families).
+  `parallel_milestone.py`, `board_run.py`, `board_comments.py`, `integrate.py`: the scenario families (see Families).
   `milestone_run.py` also holds what the milestone and board families share; `board_comments.py` also holds the `brd`
   shim (see The brd shim).
 - `recordings/`: one recording per scenario, committed.
@@ -166,6 +166,7 @@ when it passes against `am`; `test_recordings.py` runs every check again on the 
 | `parallel_milestone.py`: `am`'s parallel board, A (a1, a2) and B (b1, b2) independent, C (c1) blocked by A | `parallel_two_lanes`, `parallel_one_lane`, `parallel_relaunch_after_escalation` | `launches`, `rendezvous` (how many implement markers were left), `done_first` (the subtasks done after the escalation), `properties` |
 | `board_run.py`: `am run --board` over milestones of one story and one subtask each, as `am`'s `_milestone` builds them | `board_two_independent`, `board_blocked_pair`, `board_escalated_blocks_dependent`, `board_one_slot`, `board_claim_refused`, `board_two_blockers_refused`, `board_stacks_on_blocker`, `board_three_chain`, `board_relaunch_stacks` | `launches` (one `launches_by_card` per run), `run_dirs` (the run folders, in the payload's run order), `properties` (one set per run, the cross-run ones on the last), `rendezvous`, `b1_before` (b1's board status before the board ran), `b_worktree` (whether b1's worktree is left and holds A's commit), `between` (what the claim case read around the refused board, or what the relaunch case read between its two boards), `holder_is_the_lease` |
 | `board_comments.py`: `am`'s milestone board (as `story_run.py`) behind the `brd` shim | `board_down_comments` | `launches`, `between` (the board after the run with comments down), `after_second` (the board after the first relaunch) |
+| `integrate.py`: `am`'s two-story board, A (a1) and B (b1) independent, with files seeded on `main` and the implement-edits marker | `integrate_clean`, `integrate_conflict_resolved`, `integrate_red_suite` | `launches`, `properties`, `files` (the clean case's files on `m3-integrate`), `shared` (`shared.txt` in the integration worktree and on the branch), `worktree_status` (the integration worktree's), `merge_in_progress`, `base_suite` (`check.py` on the seeded `main`), `suites` (`check.py` in a1's, b1's and the integration worktree), `remotes`, `remote_refs` |
 
 `wiring_usage_limit_waited` waits out a real reset (the next minute plus `am`'s 60 s margin), so each of its passes
 takes one to two and a half minutes.
@@ -175,6 +176,9 @@ also wait for the orphaned stand-in to finish before they resume.
 
 A board case takes well under a minute per pass, though it runs several milestones, each a whole run; the comments case
 runs the milestone board three times.
+
+The red integrate case verifies with `python3 -B check.py`, not `am`'s own `shlex.join([sys.executable, ...])`: an
+interpreter path is a machine path, and it would reach the argv, the run's config and the escalation detail.
 
 ## Order between processes
 
@@ -210,6 +214,13 @@ from the raw `am status` and `am events` reads before masking, and each is `true
 run, and the case-specific `implement_overlap`, `phase_lines_interleave` and `no_journal_file` (`parallel_two_lanes`).
 `parallel_one_lane` runs one lane at a time and is recorded plainly, keeping `a_before_b` (story A ends before story B
 starts) as its property.
+
+The three integrate cases are in the lane form too: their two lanes, A and B, run at once under the default four
+slots, and no case passes `--max-concurrent`, since that would change what is recorded. The merge order, A then B, is
+fixed by `am` and is not touched by the lane form: it is kept in `integrated.merged` and in the graph-ordered log of
+`m3-integrate`. In `integrate_conflict_resolved`, `stories_after_blockers` is given the synthetic `integrate` story as
+blocked by A and B, so the property keeps that the resolver's story starts only after both lanes end; the lane form
+alone, which places its events after A's and B's, would not show it.
 
 Holds pin a point between processes that `am` does not fix. In `milestone_parked_continues` the holds are `am`'s own:
 a1's review waits until b1 is in `plan`, and b1's plan waits until a1 is escalated. In
@@ -261,7 +272,8 @@ unrecorded because it cannot pass by command or only `am`'s private tables could
 the rows of the files it knows
 (`AM_TESTS`), that every recording but `one_card_run` is named in the map, and that every `not recorded` row cites
 exactly its own `NOT_RECORDED.md` entry (`UNRECORDED`), or none for a hygiene test of `am`'s own process.
-Card 03.0.2.3 added `test_run_board.py` and `test_board_comments.py`. `UNRECORDED` is keyed by file and test, since
+Card 03.0.2.3 added `test_run_board.py` and `test_board_comments.py`.
+Card 03.0.2.4 added `test_integrate.py`. `UNRECORDED` is keyed by file and test, since
 `test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
 
 ## The brd shim

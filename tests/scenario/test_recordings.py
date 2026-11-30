@@ -87,8 +87,13 @@ AM_TESTS = {
         "test_board_down_run_ends_done_with_warnings_and_next_life_flushes",
         "test_no_brd_shim_is_left_armed_for_later_tests",
     ],
+    "tests/e2e/test_integrate.py": [
+        "test_stories_that_touch_different_files_integrate_with_no_resolver",
+        "test_a_same_line_conflict_is_resolved_verified_and_left_on_the_integration_branch",
+        "test_a_clean_merge_that_breaks_the_suite_escalates_at_integrate",
+    ],
 }
-"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.3 re-express, by file, in each file's order."""
+"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.4 re-express, by file, in each file's order."""
 
 UNRECORDED = {
     ("tests/e2e/test_production_wiring.py", "test_the_run_went_through_the_pygents_walk"): "wiring_pygents_walk",
@@ -378,6 +383,9 @@ LANE_RECORDINGS = (
     "board_two_independent",
     "board_escalated_blocks_dependent",
     "board_one_slot",
+    "integrate_clean",
+    "integrate_conflict_resolved",
+    "integrate_red_suite",
 )
 """The recordings made in the lane form or the board form: their lanes or runs ran at once."""
 

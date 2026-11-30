@@ -11,18 +11,39 @@ import json
 import shlex
 import shutil
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tests.scenario.drive import AM_TIMEOUT, RecordingError, answered_ok, data_of, printed
+from tests.scenario.drive import (
+    AM_TIMEOUT,
+    Pin,
+    RecordingError,
+    answered_ok,
+    board_state,
+    data_of,
+    git_state,
+    launches_by_card,
+    milestone_args,
+    printed,
+    run_am,
+)
 from tests.scenario.fake_claude import IMPLEMENT_EDITS_MARKER
+from tests.scenario.lanes import lane_form
 from tests.scenario.milestone_run import (
+    TWO_STORY_ORDER,
     TWO_STORY_SLUGS,
+    MilestoneCase,
+    build_two_story_board,
+    checked,
     contained,
     lane_order_failures,
     main_unmoved,
     planned_branch,
     properties_failures,
+    recorded_runs,
+    run_id_of,
+    run_properties,
+    sides,
     worktree_of,
 )
 from tests.scenario.sandbox import Sandbox, git
@@ -375,3 +396,137 @@ def integrate_red_suite_failures(value: dict) -> list[str]:
     failures += base_untouched(value)
     failures += properties_failures(value)
     return failures
+
+
+def _integration_tree(sandbox: Sandbox, run: dict) -> Path:
+    tree = worktree_of(git_state(sandbox), INTEGRATION_BRANCH)
+    if tree is None:
+        raise RecordingError(f"no worktree is on {INTEGRATION_BRANCH} after am {' '.join(run['argv'])}: {printed(run)}")
+    return Path(tree)
+
+
+def _subtask_tree(sandbox: Sandbox, cards: Mapping[str, str], name: str) -> Path:
+    branch = planned_branch(cards, TWO_STORY_SLUGS, name)
+    tree = worktree_of(git_state(sandbox), branch)
+    if tree is None:
+        raise RecordingError(f"no worktree is on {name}'s branch {branch} after the run")
+    return Path(tree)
+
+
+def _body(
+    sandbox: Sandbox,
+    pin: Pin,
+    cards: dict[str, str],
+    before: tuple[list, dict],
+    run: dict,
+    blockers: Mapping[str, Sequence[str]],
+    facts: dict,
+) -> dict:
+    env, root = sandbox.env, sandbox.root
+    run_id = run_id_of(run)
+    board, git_section = sides(before, sandbox)
+    runs = recorded_runs(sandbox, pin, [run_id])
+    body = {
+        "cards": cards,
+        "commands": [run],
+        "streams": [],
+        "runs": runs,
+        "listing": run_am(sandbox, pin, "runs", "--repo-dir", str(root)),
+        "board": board,
+        "git": git_section,
+        "observed": {
+            "launches": [launches_by_card(sandbox, run_id, cards)],
+            "properties": run_properties(runs, blockers),
+            "remotes": git(env, root, "remote").splitlines(),
+            "remote_refs": git(env, root, "for-each-ref", "refs/remotes").splitlines(),
+            **facts,
+        },
+    }
+    return lane_form(body, [cards[name] for name in TWO_STORY_ORDER])
+
+
+def integrate_clean(sandbox: Sandbox, pin: Pin) -> dict:
+    """Run the two-story milestone with A writing `a.txt` and B writing `b.txt`; return the body in the lane form."""
+    cards = build_two_story_board(sandbox)
+    write_edits(sandbox, cards, CLEAN_EDITS)
+    before = board_state(sandbox), git_state(sandbox)
+    run = run_am(sandbox, pin, *milestone_args(sandbox, cards["milestone"]))
+    tree = _integration_tree(sandbox, run)
+    facts = {
+        "files": {path: git(sandbox.env, sandbox.root, "show", f"{INTEGRATION_BRANCH}:{path}") for path in CLEAN_FILES},
+        "merge_in_progress": merge_in_progress(sandbox.env, tree),
+    }
+    return checked(_body(sandbox, pin, cards, before, run, {}, facts), integrate_clean_failures)
+
+
+def integrate_conflict_resolved(sandbox: Sandbox, pin: Pin) -> dict:
+    """Seed `shared.txt` on `main`, run the two-story milestone with A and B rewriting its one line differently, and
+    return the body in the lane form."""
+    cards = build_two_story_board(sandbox)
+    seed(sandbox, {SHARED: BASE_LINE})
+    write_edits(sandbox, cards, CONFLICT_EDITS)
+    before = board_state(sandbox), git_state(sandbox)
+    run = run_am(sandbox, pin, *milestone_args(sandbox, cards["milestone"]))
+    tree = _integration_tree(sandbox, run)
+    facts = {
+        "shared": {
+            "worktree": (tree / SHARED).read_text(encoding="utf-8"),
+            "branch": git(sandbox.env, sandbox.root, "show", f"{INTEGRATION_BRANCH}:{SHARED}"),
+        },
+        "worktree_status": git(sandbox.env, tree, "status", "--porcelain"),
+        "merge_in_progress": merge_in_progress(sandbox.env, tree),
+    }
+    blockers = {INTEGRATE_STORY: [cards["A"], cards["B"]]}
+    return checked(_body(sandbox, pin, cards, before, run, blockers, facts), integrate_conflict_resolved_failures)
+
+
+def integrate_red_suite(sandbox: Sandbox, pin: Pin) -> dict:
+    """Seed a green suite on `main`, run the two-story milestone verified by `CHECK_COMMAND` with A renaming `add` and
+    B adding a test of the old name, probe the suite in each worktree, and return the body in the lane form."""
+    cards = build_two_story_board(sandbox)
+    seed(sandbox, RED_SEED)
+    base_suite = suite(sandbox.env, sandbox.root)
+    if base_suite["exit_code"] != 0:
+        raise RecordingError(f"the seeded base is red: {base_suite}, expected {CHECK_COMMAND} to pass on main")
+    write_edits(sandbox, cards, RED_EDITS)
+    before = board_state(sandbox), git_state(sandbox)
+    run = run_am(sandbox, pin, *milestone_args(sandbox, cards["milestone"], verify=(CHECK_COMMAND,)))
+    tree = _integration_tree(sandbox, run)
+    suites = {name: suite(sandbox.env, _subtask_tree(sandbox, cards, name)) for name in STORY_SUBTASKS.values()}
+    suites["integrate"] = suite(sandbox.env, tree)
+    facts = {"base_suite": base_suite, "suites": suites, "merge_in_progress": merge_in_progress(sandbox.env, tree)}
+    return checked(_body(sandbox, pin, cards, before, run, {}, facts), integrate_red_suite_failures)
+
+
+CASES = (
+    MilestoneCase(
+        "integrate_clean",
+        runs="am run --milestone on the two-story board, A writing a.txt and B writing b.txt",
+        leaves="done; A then B merged into m3-integrate, nothing resolved, no resolve launch, no Integrate story; main unmoved; lane form",
+        scenario=integrate_clean,
+        check=integrate_clean_failures,
+    ),
+    MilestoneCase(
+        "integrate_conflict_resolved",
+        runs="shared.txt seeded on main; am run --milestone with A and B rewriting its one line differently",
+        leaves="done; B resolved once in the integration worktree, both lines kept, no markers; the Integrate story done with resolve "
+        "and verify; lane form",
+        scenario=integrate_conflict_resolved,
+        check=integrate_conflict_resolved_failures,
+    ),
+    MilestoneCase(
+        "integrate_red_suite",
+        runs="a green check.py seeded on main; am run --milestone --verify 'python3 -B check.py', A renaming add, B testing add",
+        leaves="escalated at integrate, no story, no files; each subtask green alone, the merge red naming test_calc_extra.py; no "
+        "resolve; lane form",
+        scenario=integrate_red_suite,
+        check=integrate_red_suite_failures,
+    ),
+)
+"""The family's cases, in the order they are recorded."""
+
+SCENARIOS = {case.name: case.scenario for case in CASES}
+"""Each case's scenario, by name."""
+
+CHECKS = {case.name: case.check for case in CASES}
+"""Each case's check, by name: every way a whole recording departs from what the run must leave behind."""

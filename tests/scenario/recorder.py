@@ -19,6 +19,7 @@ from tests.scenario import (
     board_comments,
     board_run,
     feed_contract,
+    integrate,
     milestone_resume,
     milestone_run,
     parallel_milestone,
@@ -209,6 +210,7 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     **parallel_milestone.SCENARIOS,
     **board_run.SCENARIOS,
     **board_comments.SCENARIOS,
+    **integrate.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -223,6 +225,7 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     **parallel_milestone.CHECKS,
     **board_run.CHECKS,
     **board_comments.CHECKS,
+    **integrate.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 

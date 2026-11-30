@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.scenario import recorder
 from tests.scenario.drive import RecordingError
 from tests.scenario.fake_claude import IMPLEMENT_EDITS_MARKER
 from tests.scenario.integrate import (
@@ -16,9 +17,12 @@ from tests.scenario.integrate import (
     BASE_LINE,
     BOTH_LINES,
     CALC_SOURCE,
+    CASES,
     CHECK_SOURCE,
+    CHECKS,
     EXTRA_TEST_SOURCE,
     RENAMED_CALC_SOURCE,
+    SCENARIOS,
     SEED_SUBJECT,
     TEST_CALC_SOURCE,
     integrate_clean_failures,
@@ -455,3 +459,14 @@ def test_merge_in_progress_reads_a_linked_worktree_s_own_merge(tmp_path):
 
     assert merge_in_progress(env, tree) is True
     assert merge_in_progress(env, root) is False
+
+
+def test_the_cases_are_registered_in_order_with_their_checks():
+    names = [case.name for case in CASES]
+
+    assert names == ["integrate_clean", "integrate_conflict_resolved", "integrate_red_suite"]
+    assert list(SCENARIOS) == names
+    assert list(CHECKS) == names
+    assert [CHECKS[name] for name in names] == [FAILURES[name] for name in names]
+    assert [name for name in names if recorder.SCENARIOS.get(name) is not SCENARIOS[name]] == []
+    assert [name for name in names if recorder.CHECKS.get(name) is not CHECKS[name]] == []

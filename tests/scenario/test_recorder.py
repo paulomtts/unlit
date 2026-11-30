@@ -9,6 +9,7 @@ from tests.scenario import (
     board_comments,
     board_run,
     feed_contract,
+    integrate,
     milestone_resume,
     milestone_run,
     parallel_milestone,
@@ -162,6 +163,7 @@ def test_every_scenario_is_registered_in_order_with_its_check():
         parallel_milestone.CASES,
         board_run.CASES,
         board_comments.CASES,
+        integrate.CASES,
     ]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]
