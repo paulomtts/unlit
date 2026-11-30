@@ -72,14 +72,19 @@ AM_TESTS = {
 """The test functions of the `am` files cards 03.0.2.1 and 03.0.2.2 re-express, by file, in each file's order."""
 
 UNRECORDED = {
-    "test_the_run_went_through_the_pygents_walk": "wiring_pygents_walk",
-    "test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing": "resume_stale_checkpoint",
-    "test_no_kill_switch_is_left_armed_for_later_tests": None,
-    "test_the_lanes_await_drive_subtask_async_on_the_runs_loop": "parallel_lanes_await_async",
-    "test_no_rendezvous_is_left_armed_for_later_tests": None,
+    ("tests/e2e/test_production_wiring.py", "test_the_run_went_through_the_pygents_walk"): "wiring_pygents_walk",
+    (
+        "tests/e2e/test_milestone_resume.py",
+        "test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing",
+    ): "resume_stale_checkpoint",
+    ("tests/e2e/test_milestone_resume.py", "test_no_kill_switch_is_left_armed_for_later_tests"): None,
+    ("tests/e2e/test_parallel_milestone.py", "test_the_lanes_await_drive_subtask_async_on_the_runs_loop"): "parallel_lanes_await_async",
+    ("tests/e2e/test_parallel_milestone.py", "test_no_rendezvous_is_left_armed_for_later_tests"): None,
+    ("tests/e2e/test_run_board.py", "test_this_module_runs_in_the_default_suite_unmarked"): None,
+    ("tests/e2e/test_run_board.py", "test_no_rendezvous_is_left_armed_for_later_tests"): None,
 }
-"""Each `am` test the map leaves `not recorded`, in map order, with the `NOT_RECORDED.md` entry its row cites; None
-for a hygiene test of `am`'s own process, which has no scenario and so no entry."""
+"""Each `am` test the map leaves `not recorded`, by `(file, test)`, in map order, with the `NOT_RECORDED.md` entry its row
+cites; None for a hygiene test of `am`'s own process, which has no scenario and so no entry."""
 
 MAP_ROW = re.compile(r"^\| `(?P<test>test_\w+)(?:\[[^\]]+\])?` \| (?P<scenario>`\w+`|not recorded) \| (?P<proof>.+) \|$")
 """One row of a test map table: the `am` test, its scenario or `not recorded`, and what proves it."""
@@ -334,13 +339,13 @@ def test_every_scenario_the_map_names_is_recorded_and_every_recording_is_mapped(
 
 
 def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
-    rows = [row for rows in _map_sections().values() for row in rows if row["scenario"] == "not recorded"]
+    rows = [(section, row) for section, found in _map_sections().items() for row in found if row["scenario"] == "not recorded"]
     listed = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
 
-    assert [row["test"] for row in rows] == list(UNRECORDED)
-    for row in rows:
+    assert [(section, row["test"]) for section, row in rows] == list(UNRECORDED)
+    for section, row in rows:
         cited = [name for name in listed if f"`{name}`" in row["proof"]]
-        assert cited == [name for name in [UNRECORDED[row["test"]]] if name is not None], row["test"]
+        assert cited == [name for name in [UNRECORDED[(section, row["test"])]] if name is not None], row["test"]
     assert sorted(listed) == sorted(name for name in UNRECORDED.values() if name is not None)
     assert [name for name in listed if name in SCENARIOS] == []
 
