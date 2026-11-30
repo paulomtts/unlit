@@ -1979,6 +1979,19 @@ def test_an_unreleased_targeted_hold_times_out_naming_the_pair(tmp_path, monkeyp
     assert str(caught.value) == f"hold at {HOLD_SHORT}:plan timed out after 0.2s: {release} was never written"
 
 
+def test_a_targeted_hold_turns_the_untargeted_one_off(tmp_path, monkeypatch):
+    """With `FAKE_CLAUDE_HOLD_AT` naming another pair, an implement launch, the untargeted hold's default phase, passes
+    straight through and writes no `<short>.held`."""
+    folder = _arm_targeted(monkeypatch, tmp_path, f"{OTHER_SHORT}:plan")
+    folder.mkdir()
+    monkeypatch.setattr(fake_claude, "RENDEZVOUS_TIMEOUT", 0.2)
+    monkeypatch.setattr(fake_claude, "HOLD_AT_TIMEOUT", 0.2)
+
+    fake_claude.hold("implement", _hold_result_path(tmp_path))
+
+    assert list(folder.iterdir()) == []
+
+
 def test_the_untargeted_hold_is_unchanged(tmp_path, monkeypatch):
     """With `FAKE_CLAUDE_HOLD_AT` empty the old hold runs, under its old names `<short>.held` and `<short>.release`."""
     folder = _arm_hold(monkeypatch, tmp_path)
