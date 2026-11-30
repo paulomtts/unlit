@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from tests.scenario.recorder import SCENARIOS, one_card_run_failures
+from tests.scenario.recorder import CHECKS, SCENARIOS, one_card_run_failures
 from tests.scenario.recording import RECORDINGS_DIR, dump, load, problems
 
 RECORDINGS = sorted(RECORDINGS_DIR.glob("*.json"))
@@ -13,6 +13,48 @@ RECORDINGS = sorted(RECORDINGS_DIR.glob("*.json"))
 
 NOT_RECORDED = RECORDINGS_DIR.parent / "NOT_RECORDED.md"
 """The list of scenarios that cannot be recorded, with the reason for each; absent when there is none."""
+
+TEST_MAP = RECORDINGS_DIR.parent / "TEST_MAP.md"
+"""Each `am` test against the scenario that proves it, or `not recorded` with the reason."""
+
+AM_TESTS = {
+    "tests/e2e/test_production_wiring.py": [
+        "test_run_card_drives_every_phase_under_a_fake_claude_and_the_board_says_done",
+        "test_every_agent_ran_in_the_subtask_worktree",
+        "test_the_worktree_is_clean_after_the_run",
+        "test_the_brief_carries_the_result_path_and_the_schema",
+        "test_the_spec_and_plan_documents_exist_where_the_phases_declared_them",
+        "test_the_implement_commit_carries_a_plan_hash_trailer_review_agrees_with",
+        "test_the_engine_authored_the_docs_commit_before_the_coder_ran",
+        "test_the_run_went_through_the_pygents_walk",
+        "test_a_critic_that_blocks_once_loops_back_and_the_run_finishes_done",
+        "test_a_critic_that_blocks_twice_escalates_validation_at_the_critic",
+        "test_both_critics_blocking_once_each_both_loop",
+        "test_with_no_critic_block_no_brief_carries_a_feedback_section",
+        "test_a_repo_that_ignores_the_documents_finishes_done_without_committing_them",
+        "test_a_usage_limit_far_away_escalates_naming_the_reset_time",
+        "test_a_usage_limit_hit_is_waited_out_and_the_same_phase_dispatches_again",
+    ],
+    "tests/e2e/test_story_run.py": [
+        "test_a_story_with_an_open_blocker_is_refused_before_anything_is_written",
+        "test_a_story_run_walks_only_its_story_and_the_next_story_roots_on_its_tip",
+        "test_a_detached_story_run_reports_its_run_id_pauses_and_resumes_to_its_story",
+    ],
+    "tests/e2e/test_feed_contract.py": [
+        "test_snapshot_then_follow_from_as_of_seq_has_no_gap_and_no_repeat",
+        "test_cursor_above_head_resets_to_head",
+        "test_cursor_at_head_is_not_a_reset",
+        "test_replaced_database_has_a_new_store_id",
+        "test_replaced_smaller_database_resets_and_has_a_new_store_id",
+        "test_from_now_starts_at_head",
+        "test_from_now_refusals",
+        "test_since_seq_resumes_without_repeat",
+    ],
+}
+"""The test functions of the `am` files card 03.0.2.1 re-expresses, by file, in each file's order."""
+
+MAP_ROW = re.compile(r"^\| `(?P<test>test_\w+)(?:\[[^\]]+\])?` \| (?P<scenario>`\w+`|not recorded) \| (?P<proof>.+) \|$")
+"""One row of a test map table: the `am` test, its scenario or `not recorded`, and what proves it."""
 
 RAW_VALUES = [
     ("a uuid", re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")),
@@ -231,3 +273,42 @@ def test_each_pass_check_of_one_card_run_names_its_failure(change, start):
 
     assert len(failures) == 1, failures
     assert failures[0].startswith(start), failures
+
+
+@pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in RECORDINGS])
+def test_each_recording_passes_its_check(path):
+    assert CHECKS[path.stem](load(path)) == []
+
+
+def _map_sections():
+    sections, current = {}, None
+    for line in TEST_MAP.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            current = sections.setdefault(line[3:].strip(), [])
+        elif current is not None and MAP_ROW.match(line):
+            current.append(MAP_ROW.match(line).groupdict())
+    return sections
+
+
+def test_the_map_has_a_row_for_every_am_test_in_its_order():
+    sections = _map_sections()
+
+    for file, tests in AM_TESTS.items():
+        assert list(dict.fromkeys(row["test"] for row in sections[file])) == tests, file
+
+
+def test_every_scenario_the_map_names_is_recorded_and_every_recording_is_mapped():
+    named = {row["scenario"].strip("`") for rows in _map_sections().values() for row in rows if row["scenario"] != "not recorded"}
+    recorded = {path.stem for path in RECORDINGS}
+
+    assert sorted(named - recorded) == []
+    assert sorted(recorded - named - {"one_card_run"}) == []
+
+
+def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
+    rows = [row for rows in _map_sections().values() for row in rows if row["scenario"] == "not recorded"]
+    listed = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+
+    assert [row["test"] for row in rows] == ["test_the_run_went_through_the_pygents_walk"]
+    assert all(f"`{name}`" in row["proof"] for row in rows for name in listed)
+    assert [name for name in listed if name in SCENARIOS] == []
