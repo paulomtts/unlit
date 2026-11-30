@@ -7,6 +7,7 @@ import tempfile
 import pytest
 
 from tests.scenario import recorder, recording
+from tests.scenario.masking import mask
 from tests.scenario.recorder import (
     SCENARIOS,
     Pin,
@@ -35,12 +36,12 @@ def _ok(argv):
     return {"argv": argv, "exit_code": 0, "envelope": {"ok": True, "data": {}}, "stdout": None, "stderr": ""}
 
 
-def _body():
-    """A well-formed recording body: everything but `format`, `scenario` and `am`."""
+def _body(subject="base"):
+    """A well-formed recording body: everything but `format`, `scenario` and `am`; `subject` is its one commit's."""
     sha = "a" * 40
     git_state_value = {
         "branches": {"main": sha},
-        "log": {"main": [{"sha": sha, "parents": [], "subject": "base", "body": ""}]},
+        "log": {"main": [{"sha": sha, "parents": [], "subject": subject, "body": ""}]},
         "contains": {"main": []},
         "worktrees": [{"path": "/tmp/x", "head": sha, "branch": "main"}],
         "status": "",
@@ -370,9 +371,13 @@ def test_main_writes_a_passing_scenario_canonically(tmp_path, faked_pin, monkeyp
     code = main(["passes"], {})
 
     path = tmp_path / "rec" / "passes.json"
-    expected = {**_body(), "format": 1, "scenario": "passes", "am": {"commit": FAKE_PIN_COMMIT}}
+    expected = {**mask(_body(), tmp_path / "elsewhere"), "format": 1, "scenario": "passes", "am": {"commit": FAKE_PIN_COMMIT}}
+    text = path.read_text(encoding="utf-8")
     assert code == 0
-    assert path.read_text(encoding="utf-8") == recording.dump(expected)
+    assert text == recording.dump(expected)
+    assert "<sha:1>" in text
+    assert "a" * 40 not in text
+    assert recording.load(path)["am"] == {"commit": FAKE_PIN_COMMIT}
     assert f"recorded passes -> {path}" in capsys.readouterr().out
     assert [path.name for path in tmp_path.iterdir() if path.name.startswith("unlit-")] == []
 
@@ -409,3 +414,104 @@ def test_ok_data_returns_the_data_of_an_ok_entry_and_refuses_any_other():
         ok_data(refused)
     with pytest.raises(RecordingError, match="am runs did not answer ok: exit 0, stdout 'text'"):
         ok_data(command_entry(("runs",), 0, "text", ""))
+
+
+def test_main_runs_each_scenario_twice_in_fresh_sandboxes(tmp_path, faked_pin, monkeypatch):
+    roots = []
+
+    def passes(sandbox, pin):
+        roots.append(sandbox.root)
+        return _body()
+
+    monkeypatch.setattr(recorder, "SCENARIOS", {"passes": passes})
+
+    code = main([], {})
+
+    assert code == 0
+    assert len(roots) == 2
+    assert roots[0] != roots[1]
+    assert [root.exists() for root in roots] == [False, False]
+    assert [path.name for path in (tmp_path / "rec").iterdir()] == ["passes.json"]
+
+
+def test_the_sandbox_folder_is_masked_in_the_written_recording(tmp_path, faked_pin, monkeypatch):
+    def in_the_sandbox(sandbox, pin):
+        body = _body()
+        after = dict(body["git"]["after"])
+        after["worktrees"] = [{"path": str(sandbox.root), "head": "a" * 40, "branch": "main"}]
+        body["git"] = {**body["git"], "after": after}
+        return body
+
+    monkeypatch.setattr(recorder, "SCENARIOS", {"paths": in_the_sandbox})
+
+    code = main([], {})
+
+    text = (tmp_path / "rec" / "paths.json").read_text(encoding="utf-8")
+    assert code == 0
+    assert '"path": "<tmp>/sandbox/project"' in text
+    assert "unlit-paths-" not in text
+
+
+def test_main_fails_when_the_two_passes_differ(tmp_path, faked_pin, monkeypatch, capsys):
+    subjects = iter(["first subject", "second subject"])
+    monkeypatch.setattr(recorder, "SCENARIOS", {"drifts": lambda sandbox, pin: _body(next(subjects))})
+    (tmp_path / "rec").mkdir()
+    old = tmp_path / "rec" / "drifts.json"
+    old.write_text("old\n", encoding="utf-8")
+
+    code = main([], {})
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "drifts: the two passes differ" in err
+    assert "pass 1" in err
+    assert "pass 2" in err
+    assert "first subject" in err
+    assert "second subject" in err
+    assert old.read_text(encoding="utf-8") == "old\n"
+    assert [path.name for path in tmp_path.iterdir() if path.name.startswith("unlit-")] == []
+
+
+def test_a_failing_first_pass_stops_before_the_second(tmp_path, faked_pin, monkeypatch, capsys):
+    calls = []
+
+    def fails(sandbox, pin):
+        calls.append(sandbox.root)
+        raise RecordingError("boom")
+
+    monkeypatch.setattr(recorder, "SCENARIOS", {"fails": fails})
+
+    code = main([], {})
+
+    assert code == 1
+    assert len(calls) == 1
+    assert "fails: boom" in capsys.readouterr().err
+
+
+def test_the_saved_recording_keeps_the_name_am(tmp_path, faked_pin, monkeypatch):
+    def commented(sandbox, pin):
+        card = {"id": "c1", "title": "Subtask", "status": "done", "parent_id": None, "blocked_by": [], "comments": []}
+        note = {"author": "am", "body": "am-key: x"}
+        return {**_body(), "board": {"before": [card], "after": [{**card, "comments": [note]}], "changes": []}}
+
+    monkeypatch.setattr(recorder, "SCENARIOS", {"commented": commented})
+
+    code = main([], {})
+
+    text = (tmp_path / "rec" / "commented.json").read_text(encoding="utf-8")
+    assert code == 0
+    assert '"author": "am"' in text
+    assert "am-key: x" in text
+    assert "unlit-key" not in text
+
+
+def test_a_masking_collision_fails_the_scenario(tmp_path, faked_pin, monkeypatch, capsys):
+    cards = {"2026-11-30T11:58:05.5Z": "c1", "2026-11-30T11:58:05.500000Z": "c2"}
+    monkeypatch.setattr(recorder, "SCENARIOS", {"collides": lambda sandbox, pin: {**_body(), "cards": cards}})
+
+    code = main([], {})
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert err.startswith("collides: masking cards would merge its keys")
+    assert not (tmp_path / "rec" / "collides.json").exists()

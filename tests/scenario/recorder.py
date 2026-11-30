@@ -1,12 +1,14 @@
 """Recording scenarios against the pinned `am`, run as a command inside a sandbox.
 
-`am` is only ever run as `uv run --project <UNLIT_PIN_AM> am ...`, with the sandbox's private data folders. A scenario
-is recorded only when it passes its checks; otherwise nothing is written for it. Started by the record command, never
-by `pytest`:
+`am` is only ever run as `uv run --project <UNLIT_PIN_AM> am ...`, with the sandbox's private data folders. Each
+scenario runs twice, in two fresh sandboxes, and each pass is masked; the recording is written only when both passes
+pass their checks and their masked texts are identical, and otherwise nothing is written for it. Started by the record
+command, never by `pytest`:
 
     UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.recorder [SCENARIO ...]
 """
 
+import difflib
 import json
 import os
 import shutil
@@ -19,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.scenario import recording
+from tests.scenario.masking import MaskError, mask
 from tests.scenario.recording import PIN_COMMIT
 from tests.scenario.sandbox import Sandbox, SandboxError, add_card, brd, build_sandbox, git
 
@@ -30,6 +33,9 @@ RECORD_COMMAND = f"{PIN_VARIABLE}=<a clean checkout of am at {PIN_COMMIT}> uv ru
 
 AM_TIMEOUT = 600
 """Seconds one `am` command may take before recording fails."""
+
+DIFF_LINES = 20
+"""The most lines of the diff between two passes that differ a failure shows."""
 
 VERIFY = "git rev-parse --verify HEAD"
 """The verification command a recorded run is given: real and green in a sandbox repository."""
@@ -425,24 +431,35 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {"one_card_run": one_card
 `scenario` and `am`."""
 
 
-def record(name: str, pin: Pin, environ: Mapping[str, str]) -> Path:
-    """Run the scenario `name` in a fresh sandbox, check the pin again, and write its recording; return the file's path.
-
-    The sandbox's temporary folder is removed whether the scenario passed or not. A failure raises `RecordingError` or
-    `SandboxError` and writes nothing.
-    """
+def _masked_pass(name: str, pin: Pin, environ: Mapping[str, str]) -> dict:
     with tempfile.TemporaryDirectory(prefix=f"unlit-{name}-") as folder:
         body = SCENARIOS[name](build_sandbox(Path(folder) / "sandbox"), pin)
+        masked = mask(body, Path(folder))
     after = pin_checkout(environ)
     if after != pin:
         raise RecordingError(f"the pin moved from {pin.commit} to {after.commit} while {name} ran")
-    value = {**body, "format": recording.FORMAT, "scenario": name, "am": {"commit": pin.commit}}
+    value = {**masked, "format": recording.FORMAT, "scenario": name, "am": {"commit": pin.commit}}
     found = recording.problems(value, name)
     if found:
         raise RecordingError("the recording is malformed: " + "; ".join(found))
+    return value
+
+
+def record(name: str, pin: Pin, environ: Mapping[str, str]) -> Path:
+    """Run the scenario `name` twice, each time in a fresh sandbox, mask both, and write the recording; return its path.
+
+    After each pass the pin is checked again. Both temporary folders are removed whether the passes succeeded or not.
+    A pass that fails, a malformed value, or two masked passes whose texts differ raise `RecordingError`, `SandboxError`
+    or `MaskError`, and write nothing; a failing first pass stops before the second.
+    """
+    first = recording.dump(_masked_pass(name, pin, environ))
+    second = recording.dump(_masked_pass(name, pin, environ))
+    if first != second:
+        diff = difflib.unified_diff(first.splitlines(), second.splitlines(), "pass 1", "pass 2", lineterm="")
+        raise RecordingError("the two passes differ:\n" + "\n".join(list(diff)[:DIFF_LINES]))
     recording.RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     path = recording.RECORDINGS_DIR / f"{name}.json"
-    path.write_text(recording.dump(value), encoding="utf-8")
+    path.write_text(first, encoding="utf-8")
     return path
 
 
@@ -462,7 +479,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     for name in names:
         try:
             path = record(name, pin, environ)
-        except (RecordingError, SandboxError) as error:
+        except (RecordingError, SandboxError, MaskError) as error:
             sys.stderr.write(f"{name}: {error}\n")
             failed = True
         else:
