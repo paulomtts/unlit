@@ -115,6 +115,8 @@ placeholder. The masks, in the order `mask` applies them:
 | `sha` | 40 lowercase hex, as a whole token | `<sha:N>` |
 | `hex32` | 32 lowercase hex, as a whole token (lease tokens, store ids) | `<hex32:N>` |
 | `timeout-seconds` | a decimal number with a fraction (`\d+\.\d+`) standing exactly between `timed out after ` and ` seconds`: the time a timed-out command had left | `<seconds>` |
+| `stale-stamp` | the UTC stamp (`\d{8}T\d{6}Z`) of a preserved stale branch's ref, standing right after `/<8 lowercase hex>-` and followed by no letter, digit or `-` (`docs_commit` names the ref `refs/am/stale/<branch>/<tip[:8]>-<stamp>`) | `<stamp>` |
+| `docs-scratch` | the 8-character random suffix (`[A-Za-z0-9_]{8}`) of the scratch folder `docs_commit`'s backfill makes with `tempfile`, standing right after `/agent-manager-docs-commit-` and followed by no letter, digit or `_` | `<scratch>` |
 | `pid` | the integer value of a field named `pid` | `<pid:N>` |
 | `host` | the string value of a field named `host` | `<host>` |
 | `duration` | the number value of a field named `duration` (`null` stays) | `<duration>` |

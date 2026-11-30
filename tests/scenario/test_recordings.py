@@ -28,7 +28,8 @@ FIELD_PLACEHOLDERS = {"pid": re.compile(r"<pid:\d+>"), "host": re.compile(r"<hos
 """The only string each masked field may hold; null is kept too."""
 
 MASK_PLACEHOLDERS = ["<tmp>", "<run:1>", "<uuid:3>", "<uuid8:3>", "<time:1:", "<sha:1>", "<hex32:1>", "<pid:1>", "<host>", "<duration>"]
-"""One placeholder of each mask `one_card_run` meets, all of which its masked recording holds; it meets no `timeout-seconds`."""
+"""One placeholder of each mask `one_card_run` meets, all of which its masked recording holds; it meets no `timeout-seconds`,
+no `stale-stamp` and no `docs-scratch`."""
 
 
 def _texts(value, path):
