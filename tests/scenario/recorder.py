@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from tests.scenario import (
+    board_comments,
     board_run,
     feed_contract,
     milestone_resume,
@@ -207,6 +208,7 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     **milestone_resume.SCENARIOS,
     **parallel_milestone.SCENARIOS,
     **board_run.SCENARIOS,
+    **board_comments.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -220,6 +222,7 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     **milestone_resume.CHECKS,
     **parallel_milestone.CHECKS,
     **board_run.CHECKS,
+    **board_comments.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 

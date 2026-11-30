@@ -82,6 +82,11 @@ AM_TESTS = {
         "test_a_relaunch_stacks_a_new_milestone_on_a_done_blockers_integrate_branch",
         "test_no_rendezvous_is_left_armed_for_later_tests",
     ],
+    "tests/e2e/test_board_comments.py": [
+        "test_the_brd_shim_fails_only_comment_calls_while_down",
+        "test_board_down_run_ends_done_with_warnings_and_next_life_flushes",
+        "test_no_brd_shim_is_left_armed_for_later_tests",
+    ],
 }
 """The test functions of the `am` files cards 03.0.2.1 to 03.0.2.3 re-express, by file, in each file's order."""
 
@@ -96,6 +101,7 @@ UNRECORDED = {
     ("tests/e2e/test_parallel_milestone.py", "test_no_rendezvous_is_left_armed_for_later_tests"): None,
     ("tests/e2e/test_run_board.py", "test_this_module_runs_in_the_default_suite_unmarked"): None,
     ("tests/e2e/test_run_board.py", "test_no_rendezvous_is_left_armed_for_later_tests"): None,
+    ("tests/e2e/test_board_comments.py", "test_no_brd_shim_is_left_armed_for_later_tests"): None,
 }
 """Each `am` test the map leaves `not recorded`, by `(file, test)`, in map order, with the `NOT_RECORDED.md` entry its row
 cites; None for a hygiene test of `am`'s own process, which has no scenario and so no entry."""

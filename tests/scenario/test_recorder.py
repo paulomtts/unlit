@@ -6,6 +6,7 @@ import tempfile
 import pytest
 
 from tests.scenario import (
+    board_comments,
     board_run,
     feed_contract,
     milestone_resume,
@@ -160,6 +161,7 @@ def test_every_scenario_is_registered_in_order_with_its_check():
         milestone_resume.CASES,
         parallel_milestone.CASES,
         board_run.CASES,
+        board_comments.CASES,
     ]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]
