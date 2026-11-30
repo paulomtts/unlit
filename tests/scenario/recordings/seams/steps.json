@@ -13914,6 +13914,1935 @@
           }
         }
       ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-write-rows-a32af745.md"
+            },
+            "call": "matches_card"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-a32af745.md"
+            },
+            "call": "matches_card"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_plan_matches_when_the_short_id_is_its_final_segment",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": true
+        },
+        {
+          "returned": true
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-deadbeefa32af745.md"
+            },
+            "call": "matches_card"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-rows-a32af746.md"
+            },
+            "call": "matches_card"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-rows-a32af745-old.md"
+            },
+            "call": "matches_card"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.one_cards_plan_never_answers_for_another",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-rows-a32af745.txt"
+            },
+            "call": "matches_card"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-rows-a32af745"
+            },
+            "call": "matches_card"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": "task-rows-a32af745tmp"
+            },
+            "call": "matches_card"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.only_md_files_match",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": null
+            },
+            "call": "matches_card"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filename": ""
+            },
+            "call": "matches_card"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_missing_or_non_string_filename_matches_nothing",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "filenames": [
+                "2026-01-task-rows-a32af745.md",
+                "2026-08-task-rows-a32af745.md",
+                "task-other-deadbeef.md"
+              ]
+            },
+            "call": "pick_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_newest_matching_plan_wins",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "2026-08-task-rows-a32af745.md"
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "filenames": [
+                "task-other-deadbeef.md"
+              ]
+            },
+            "call": "pick_plan"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filenames": []
+            },
+            "call": "pick_plan"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "filenames": null
+            },
+            "call": "pick_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.pick_plan_is_none_when_nothing_matches",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": null
+        },
+        {
+          "returned": null
+        },
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "args": {
+              "card": {
+                "$join": [
+                  "a32af745",
+                  "-0322-4a49-9dd9-44630af9632d"
+                ]
+              },
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": {
+                "$join": [
+                  "a32af745",
+                  "03224a499dd944630af9632d"
+                ]
+              },
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": {
+                "$join": [
+                  "A32AF745",
+                  "-0322-4A49-9DD9-44630AF9632D"
+                ]
+              },
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_full_uuid_resolves_through_dag_short_id",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        },
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        },
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "A32AF745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "42",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "zzzzzzzz",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "not-a-uuid",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": null,
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": 42,
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "a32af745\n",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": {
+                "title": "no id here"
+              },
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.an_uppercase_or_malformed_card_id_raises_rather_than_matching_nothing",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: 'A32AF745'",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: '42'",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: 'zzzzzzzz'",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: ''",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: 'not-a-uuid'",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: None",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: None",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: 'a32af745\\n'",
+            "type": "ValueError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {},
+            "message": "not a card id: None",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745"
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.neither_plans_dir_nor_repo_dir_is_a_caller_bug_not_a_first_run",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.find_validated_plan needs plans_dir or repo_dir, got neither",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "card": "a32af745",
+              "repo_dir": "<case>"
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_missing_plans_directory_is_a_normal_answer_not_a_failure",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": false,
+            "path": "",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-deadbeef.md",
+              "text": "# plan"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_listable_directory_with_no_matching_plan_finds_nothing",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": false,
+            "path": "",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "# plan\n<!-- task-pipeline: validated -->\nsteps"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-deadbeef.md",
+              "text": "# plan\nno marker"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "deadbeef",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.validated_only_when_the_marker_is_literally_present",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        },
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-deadbeef.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "explains that <!-- task-pipeline: validated --> means signed off"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_plan_that_merely_discusses_the_marker_still_counts",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "<!-- task-pipeline: Validated -->\n<!--task-pipeline: validated-->\n<!-- task_pipeline: validated -->\n"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_near_miss_marker_is_not_validated",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/2026-01-task-rows-a32af745.md",
+              "text": "# old\n<!-- task-pipeline: validated -->"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/.claude/plans/2026-08-task-rows-a32af745.md",
+              "text": "# re-planned, not yet signed off"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_newest_plan_on_disk_decides",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/2026-08-task-rows-a32af745.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "# plan\n<!-- task-pipeline: validated -->"
+            }
+          },
+          {
+            "args": {
+              "card": {
+                "$join": [
+                  "a32af745",
+                  "-0322-4a49-9dd9-44630af9632d"
+                ]
+              },
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": {
+                "id": {
+                  "$join": [
+                    "a32af745",
+                    "-0322-4a49-9dd9-44630af9632d"
+                  ]
+                }
+              },
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_card_may_arrive_as_a_uuid_or_a_mapping",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        },
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "<!-- task-pipeline: validated -->\n"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "repo_dir": {
+                "$path": "<case>"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_repo_dir_default_finds_the_plans_under_dot_claude",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "# plan"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan",
+            "runner": {
+              "answers": [
+                {
+                  "raise": {
+                    "errno": 13,
+                    "message": "EACCES: permission denied",
+                    "type": "PermissionError"
+                  },
+                  "when_suffix": "a32af745.md"
+                }
+              ],
+              "inner": "read_file"
+            }
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.an_unreadable_plan_is_found_but_not_validated_and_says_why",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "error": "could not read <case>/.claude/plans/task-rows-a32af745.md: [Errno 13] EACCES: permission denied",
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "mkdir": "<case>/.claude/plans"
+          },
+          {
+            "write_bytes": {
+              "hex": "fffe00706c616e",
+              "path": "<case>/.claude/plans/task-rows-a32af745.md"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_plan_that_is_not_valid_utf8_is_unreadable_not_a_crash",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "error": "could not read <case>/.claude/plans/task-rows-a32af745.md: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "mkdir": "<case>/.claude/plans"
+          },
+          {
+            "mkdir": "<case>/.claude/plans/task-rows-a32af745.md"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_directory_named_like_a_plan_is_unreadable_not_a_crash",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "error": "could not read <case>/.claude/plans/task-rows-a32af745.md: [Errno 21] Is a directory: '<case>/.claude/plans/task-rows-a32af745.md'",
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/plans",
+              "text": "this is a file"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_plans_dir_that_is_a_file_reports_no_plan",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": false,
+            "path": "",
+            "validated": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "<!-- task-pipeline: validated -->"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_successful_read_carries_no_error_key",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "# plan\n<!-- task-pipeline: validated -->"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-deadbeef.md",
+              "text": "# plan\nno marker"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "deadbeef",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "card": "cafed00d",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          },
+          {
+            "args": {
+              "result": {
+                "$returned": 0
+              }
+            },
+            "call": "has_validated_plan"
+          },
+          {
+            "args": {
+              "result": {
+                "$returned": 1
+              }
+            },
+            "call": "has_validated_plan"
+          },
+          {
+            "args": {
+              "result": {
+                "$returned": 2
+              }
+            },
+            "call": "has_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_gate_wants_both_found_and_validated",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": true
+          }
+        },
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-deadbeef.md",
+            "validated": false
+          }
+        },
+        {
+          "returned": {
+            "found": false,
+            "path": "",
+            "validated": false
+          }
+        },
+        {
+          "returned": true
+        },
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/task-rows-a32af745.md",
+              "text": "<!-- task-pipeline: validated -->"
+            }
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan",
+            "runner": {
+              "answers": [
+                {
+                  "raise": {
+                    "errno": 13,
+                    "message": "EACCES: permission denied",
+                    "type": "PermissionError"
+                  },
+                  "when_suffix": "a32af745.md"
+                }
+              ],
+              "inner": "read_file"
+            }
+          },
+          {
+            "args": {
+              "result": {
+                "$returned": 0
+              }
+            },
+            "call": "has_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_gate_is_closed_for_an_unreadable_plan",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "error": "could not read <case>/.claude/plans/task-rows-a32af745.md: [Errno 13] EACCES: permission denied",
+            "found": true,
+            "path": "<case>/.claude/plans/task-rows-a32af745.md",
+            "validated": false
+          }
+        },
+        {
+          "returned": false
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "result": null
+            },
+            "call": "has_validated_plan"
+          },
+          {
+            "args": {
+              "result": {}
+            },
+            "call": "has_validated_plan"
+          },
+          {
+            "args": {
+              "result": "found"
+            },
+            "call": "has_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.the_gate_is_closed_for_anything_that_is_not_a_result_dict",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        },
+        {
+          "returned": false
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n\nstep one\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.marking_an_unmarked_plan_appends_the_marker_as_its_own_last_line",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n\nstep one\n<!-- task-pipeline: validated -->\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>",
+                "hash-object",
+                "<case>/task-rows-a32af745.md"
+              ],
+              "name": "before"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>",
+                "hash-object",
+                "<case>/task-rows-a32af745.md"
+              ],
+              "name": "after"
+            }
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.marking_a_plan_twice_leaves_the_bytes_identical",
+      "observed": {
+        "captured": {
+          "after": "<sha:16>",
+          "before": "<sha:16>"
+        },
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n<!-- task-pipeline: validated -->\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        },
+        {
+          "returned": {
+            "appended": false,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\nlast line with no newline"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.a_plan_with_no_trailing_newline_gains_one_before_the_marker",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\nlast line with no newline\n<!-- task-pipeline: validated -->\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/.claude/plans/2026-09-task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/.claude/plans/2026-09-task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          },
+          {
+            "args": {
+              "card": "a32af745",
+              "plans_dir": {
+                "$path": "<case>/.claude/plans"
+              }
+            },
+            "call": "find_validated_plan"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_marked_plan_reads_back_as_validated_through_find_validated_plan",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/.claude/plans/2026-09-task-rows-a32af745.md"
+          }
+        },
+        {
+          "returned": {
+            "found": true,
+            "path": "<case>/.claude/plans/2026-09-task-rows-a32af745.md",
+            "validated": true
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/worktree/docs/superpowers/plans/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# decoy\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": "docs/superpowers/plans/task-rows-a32af745.md",
+              "worktree": {
+                "$path": "<case>/worktree"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/worktree/docs/superpowers/plans/task-rows-a32af745.md",
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.a_relative_plan_path_is_rooted_at_the_worktree",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# decoy\n",
+          "<case>/worktree/docs/superpowers/plans/task-rows-a32af745.md": "# plan\n<!-- task-pipeline: validated -->\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/worktree/docs/superpowers/plans/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": "docs/superpowers/plans/x.md",
+              "worktree": null
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.a_relative_plan_path_without_a_worktree_is_a_caller_bug_none",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.mark_validated got the relative plan_path 'docs/superpowers/plans/x.md' and no worktree to root it at (worktree=None)",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": "docs/superpowers/plans/x.md",
+              "worktree": ""
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.a_relative_plan_path_without_a_worktree_is_a_caller_bug_empty",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.mark_validated got the relative plan_path 'docs/superpowers/plans/x.md' and no worktree to root it at (worktree='')",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": "docs/superpowers/plans/x.md",
+              "worktree": "   "
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.a_relative_plan_path_without_a_worktree_is_a_caller_bug_blank",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.mark_validated got the relative plan_path 'docs/superpowers/plans/x.md' and no worktree to root it at (worktree='   ')",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/nothing-here-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_missing_plan_file_is_not_swallowed",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "[Errno 2] No such file or directory: '<case>/nothing-here-a32af745.md'",
+            "type": "FileNotFoundError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n\nValidate appends `<!-- task-pipeline: validated -->` here.\n\nstep one\n"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.a_plan_whose_prose_mentions_the_marker_is_left_untouched",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n\nValidate appends `<!-- task-pipeline: validated -->` here.\n\nstep one\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": false,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": ""
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.an_empty_plan_becomes_exactly_the_marker_line",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "<!-- task-pipeline: validated -->\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write_bytes": {
+              "hex": "23 20 70 6c 61 6e 0a ff fe 20 6e 6f 74 20 75 74 66 2d 38 0a",
+              "path": "<case>/task-rows-a32af745.md"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>",
+                "hash-object",
+                "<case>/task-rows-a32af745.md"
+              ],
+              "name": "before"
+            }
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              }
+            },
+            "call": "mark_validated"
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>",
+                "hash-object",
+                "<case>/task-rows-a32af745.md"
+              ],
+              "name": "after"
+            }
+          }
+        ],
+        "observe": {}
+      },
+      "id": "plan_check.a_plan_that_is_not_utf8_fails_loudly_and_is_left_untouched",
+      "observed": {
+        "captured": {
+          "after": "<sha:17>",
+          "before": "<sha:17>"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "'utf-8' codec can't decode byte 0xff in position 7: invalid start byte",
+            "type": "UnicodeDecodeError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "write": {
+              "path": "<case>/task-rows-a32af745.md",
+              "text": "# plan\n"
+            }
+          },
+          {
+            "mkdir": "<case>/elsewhere"
+          },
+          {
+            "args": {
+              "plan_path": {
+                "$path": "<case>/task-rows-a32af745.md"
+              },
+              "worktree": {
+                "$path": "<case>/elsewhere"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/task-rows-a32af745.md"
+          ]
+        }
+      },
+      "id": "plan_check.an_absolute_plan_path_ignores_the_worktree",
+      "observed": {
+        "files": {
+          "<case>/task-rows-a32af745.md": "# plan\n<!-- task-pipeline: validated -->\n"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "appended": true,
+            "path": "<case>/task-rows-a32af745.md"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "plan_path": null,
+              "worktree": {
+                "$path": "<case>"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "dirs": [
+            "<case>"
+          ]
+        }
+      },
+      "id": "plan_check.an_empty_plan_path_is_a_caller_bug_none",
+      "observed": {
+        "dirs": {
+          "<case>": []
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.mark_validated needs a plan_path, got None",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "plan_path": "",
+              "worktree": {
+                "$path": "<case>"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "dirs": [
+            "<case>"
+          ]
+        }
+      },
+      "id": "plan_check.an_empty_plan_path_is_a_caller_bug_empty",
+      "observed": {
+        "dirs": {
+          "<case>": []
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.mark_validated needs a plan_path, got ''",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "plan_check",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "plan_path": "   ",
+              "worktree": {
+                "$path": "<case>"
+              }
+            },
+            "call": "mark_validated"
+          }
+        ],
+        "observe": {
+          "dirs": [
+            "<case>"
+          ]
+        }
+      },
+      "id": "plan_check.an_empty_plan_path_is_a_caller_bug_blank",
+      "observed": {
+        "dirs": {
+          "<case>": []
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {},
+            "message": "plan_check.mark_validated needs a plan_path, got '   '",
+            "type": "ValueError"
+          }
+        }
+      ]
     }
   ],
   "format": 1,
