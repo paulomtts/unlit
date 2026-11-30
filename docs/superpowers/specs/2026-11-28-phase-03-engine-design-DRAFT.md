@@ -1,5 +1,7 @@
 # Phase 03: Port the run engine — decided: rewrite; design to be redone
 
+**Superseded on 2026-11-30 by `2026-11-30-phase-03-engine-design.md`.** Kept as the record of what was weighed.
+
 ## Decisions (2026-11-29)
 
 The maintainer answered Q6 and four questions that follow from it. This section overrides the
