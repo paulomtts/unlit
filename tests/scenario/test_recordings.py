@@ -68,8 +68,22 @@ AM_TESTS = {
         "test_the_lanes_await_drive_subtask_async_on_the_runs_loop",
         "test_no_rendezvous_is_left_armed_for_later_tests",
     ],
+    "tests/e2e/test_run_board.py": [
+        "test_this_module_runs_in_the_default_suite_unmarked",
+        "test_two_independent_milestones_both_finish",
+        "test_a_blocked_by_pair_runs_in_order",
+        "test_an_escalated_milestone_blocks_its_dependent_and_not_its_sibling",
+        "test_one_shared_slot_runs_two_independent_milestones_one_after_the_other",
+        "test_two_shared_slots_let_two_milestones_meet_inside_implement",
+        "test_a_claim_on_a_later_milestone_refuses_the_whole_board_up_front",
+        "test_a_two_open_blocker_milestone_refuses_the_whole_board_up_front",
+        "test_a_blocked_milestone_stacks_on_its_blockers_integrate_branch",
+        "test_a_three_milestone_chain_stacks_each_link_on_the_one_before",
+        "test_a_relaunch_stacks_a_new_milestone_on_a_done_blockers_integrate_branch",
+        "test_no_rendezvous_is_left_armed_for_later_tests",
+    ],
 }
-"""The test functions of the `am` files cards 03.0.2.1 and 03.0.2.2 re-express, by file, in each file's order."""
+"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.3 re-express, by file, in each file's order."""
 
 UNRECORDED = {
     ("tests/e2e/test_production_wiring.py", "test_the_run_went_through_the_pygents_walk"): "wiring_pygents_walk",
@@ -350,8 +364,16 @@ def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
     assert [name for name in listed if name in SCENARIOS] == []
 
 
-LANE_RECORDINGS = ("milestone_parked_continues", "resume_killed_milestone", "parallel_two_lanes", "parallel_relaunch_after_escalation")
-"""The recordings made in the lane form: their lanes run at once."""
+LANE_RECORDINGS = (
+    "milestone_parked_continues",
+    "resume_killed_milestone",
+    "parallel_two_lanes",
+    "parallel_relaunch_after_escalation",
+    "board_two_independent",
+    "board_escalated_blocks_dependent",
+    "board_one_slot",
+)
+"""The recordings made in the lane form or the board form: their lanes or runs ran at once."""
 
 
 @pytest.mark.parametrize("name", LANE_RECORDINGS)

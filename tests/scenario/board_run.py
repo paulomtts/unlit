@@ -7,29 +7,38 @@ level are recorded in the board form (`lanes.board_form`), the others plainly. `
 prefix, the stem of its card, since no command chooses one per milestone as `am`'s test does.
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from tests.scenario.drive import (
     VERIFY,
+    Holds,
     Pin,
     answered_ok,
     board_state,
     data_of,
+    finish_am,
     git_state,
     launches_by_card,
     ok_data,
     printed,
     refused_as,
     run_am,
+    start_am,
+    stop_group,
+    wait_until,
 )
-from tests.scenario.lanes import LANE_PROPERTIES, story_before
+from tests.scenario.lanes import LANE_PROPERTIES, board_form, phases_meet, spans_disjoint, story_before
 from tests.scenario.milestone_run import (
     MilestoneCase,
     board_statuses,
     checked,
     contained,
+    lane_order_failures,
+    listed_run,
     main_unmoved,
+    mark_review_fail,
     recorded_runs,
     run_properties,
     short_of,
@@ -37,6 +46,7 @@ from tests.scenario.milestone_run import (
     worktree_of,
     write_union_attribute,
 )
+from tests.scenario.parallel_milestone import arrived, rendezvous_switches
 from tests.scenario.sandbox import Sandbox, add_card, brd, git
 from tests.scenario.story_run import branch_of
 
@@ -62,6 +72,24 @@ SUBTASK_SLUGS = {
     "Y": "y1-the-only-subtask-of",
 }
 """The slug of each milestone's subtask's title, by the milestone's label, by the rule `MILESTONE_SLUGS` cites."""
+
+HOLD_PREFIX = "hold"
+"""The branch prefix of the card run whose live claim on b1 refuses the board in `board_claim_refused`."""
+
+JOURNAL_SKIPPED = frozenset({"lease_acquired", "lease_released"})
+"""The kinds `am events` holds and `am`'s journal lines (`eventlines.run_lines`) do not, with every `control_*` kind."""
+
+CONTROL_PREFIX = "control_"
+"""The start of every control kind of `am events`."""
+
+SYNTHETIC_STORIES = frozenset({"integrate", "bases"})
+"""The fixed story ids any milestone's journal may record (pin `integration.py` l. 41, `bases.py` l. 46)."""
+
+CLAIM_HOLDER_FORM = re.compile(r"\(pid (?:\d+|<pid>) on [^,()\s]+, heartbeat (?:\d+(?:\.\d+)?|<age>)s ago\)")
+"""The holder a `ClaimedError` message names, raw or masked by `claim-holder`."""
+
+CLAIM_PID = re.compile(r"\(pid (\d+) on [^,()\s]+, heartbeat ")
+"""The raw pid a `ClaimedError` message names."""
 
 
 def milestone_title(label: str) -> str:
@@ -220,6 +248,64 @@ def story_before_runs(
     return story_before(
         statuses.get(runs[earlier], {}), cards[story_name(earlier)], statuses.get(runs[later], {}), cards[story_name(later)]
     )
+
+
+def journal_lines(value: dict, run_id: str | None) -> list[dict]:
+    """Run `run_id`'s recorded `am events` lines without the lease and control kinds: `am`'s journal lines."""
+    run = next((found for found in value["runs"] if found["run"] == run_id), None)
+    events = [] if run is None else data_of(run["reads"]["events"]).get("events") or []
+    return [
+        line
+        for line in events
+        if line.get("event") not in JOURNAL_SKIPPED and not str(line.get("event")).startswith(CONTROL_PREFIX)
+    ]
+
+
+def real_stories(lines: list[dict]) -> set[str]:
+    """The stories journal `lines` name, without the synthetic `integrate` and `bases`."""
+    return {line["story"] for line in lines if line.get("story") is not None} - SYNTHETIC_STORIES
+
+
+def journal_problem(lines: list[dict], run_id: str, milestone: str, story: str) -> str | None:
+    """What is wrong with one milestone run's journal `lines` (board l. 241-260), or None: none at all, a first line
+    that is not a `run_upsert` naming `milestone`, a line of another run, a `run_upsert` naming another milestone, a
+    `story_upsert` naming a milestone, or no line of its own `story`."""
+    if not lines:
+        return "no lines"
+    head = lines[0]
+    if head.get("event") != "run_upsert" or (head.get("payload") or {}).get("milestone_id") != milestone:
+        return f"first line {head.get('event')} {head.get('payload')}, expected a run_upsert naming its milestone"
+    if {line.get("run_id") for line in lines} != {run_id}:
+        return f"lines of runs {sorted(map(str, {line.get('run_id') for line in lines}))}, expected only {run_id}"
+    if any(line.get("event") == "run_upsert" and (line.get("payload") or {}).get("milestone_id") != milestone for line in lines):
+        return "a run_upsert naming another milestone"
+    if any(line.get("event") == "story_upsert" and "milestone_id" in (line.get("payload") or {}) for line in lines):
+        return "a story_upsert naming a milestone"
+    if story not in real_stories(lines):
+        return f"stories {sorted(real_stories(lines))}, expected its own story among them"
+    return None
+
+
+def holder_is_the_lease(refused: dict, rows: list[dict], run_id: str) -> bool:
+    """Whether the raw pid a `ClaimedError` message names is the `pid` of run `run_id`'s lease in the raw `am runs`
+    `rows`; false when the message names no holder or the run has no lease."""
+    found = CLAIM_PID.search(error_message(refused))
+    lease = next((row.get("lease") for row in rows if row.get("id") == run_id), None)
+    return found is not None and isinstance(lease, dict) and lease.get("pid") == int(found.group(1))
+
+
+def claim_view(sandbox: Sandbox, pin: Pin, cards: Mapping[str, str]) -> tuple[dict, list[dict]]:
+    """What a refused board must leave as it found it: the run ids `am runs` lists, the run folders, the sorted branch
+    names and each card's board status; and the raw `am runs` rows. A probe: the rows are never recorded, since the
+    live holder's heartbeat moves between two reads."""
+    rows = data_of(run_am(sandbox, pin, "runs", "--repo-dir", str(sandbox.root))).get("runs") or []
+    view = {
+        "runs": [row.get("id") for row in rows],
+        "run_dirs": run_dir_names(sandbox),
+        "branches": sorted(git_state(sandbox)["branches"]),
+        "board": board_statuses(board_state(sandbox), cards),
+    }
+    return view, rows
 
 
 def board_ok_failures(entry: dict, where: str = "run") -> list[str]:
@@ -461,6 +547,118 @@ def board_relaunch_stacks_failures(value: dict) -> list[str]:
     return failures
 
 
+def board_two_independent_failures(value: dict) -> list[str]:
+    """Every check of `board_two_independent` the recording fails; empty when it passed."""
+    cards = value["cards"]
+    (run,) = value["commands"]
+    entries, runs = entries_of(run), runs_by_label(run, cards, ("X", "Y"))
+    failures = lane_order_failures(value)
+    failures += board_ok_failures(run)
+    failures += levels_failures(run, cards, [["X", "Y"]])
+    if set(entries) != {cards["X"], cards["Y"]}:
+        failures.append(f"entries: {sorted(map(str, entries))}, expected X and Y")
+    for label in ("X", "Y"):
+        entry = entries.get(cards[label]) or {}
+        shown = (entry.get("status"), entry.get("done"), (entry.get("integrated") or {}).get("branch"))
+        if shown != ("done", True, integrate_of(cards, label)):
+            failures.append(f"{label}: entry {entry}, expected done into {integrate_of(cards, label)!r}")
+    if None in runs.values() or runs["X"] == runs["Y"]:
+        failures.append(f"run ids: {runs}, expected two different runs")
+    else:
+        milestones = {row.get("id"): row.get("milestone_id") for row in listing_rows(value)}
+        stories = {}
+        for label in ("X", "Y"):
+            if milestones.get(runs[label]) != cards[label]:
+                failures.append(f"listing: run {runs[label]} is of milestone {milestones.get(runs[label])!r}, expected {label}'s")
+            lines = journal_lines(value, runs[label])
+            problem = journal_problem(lines, runs[label], cards[label], cards[story_name(label)])
+            if problem:
+                failures.append(f"journal {label}: {problem}")
+            stories[label] = real_stories(lines)
+        if stories["X"] & stories["Y"]:
+            failures.append(f"stories: {sorted(stories['X'] & stories['Y'])} in both runs, expected none")
+    statuses = board_statuses(value["board"]["after"], cards)
+    if (statuses["x1"], statuses["y1"]) != ("done", "done"):
+        failures.append(f"board: x1 {statuses['x1']!r}, y1 {statuses['y1']!r}, expected both done")
+    if value["observed"].get("rendezvous") != 2:
+        failures.append(f"rendezvous: {value['observed'].get('rendezvous')} markers, expected 2")
+    failures += branch_failures(value, ("X", "Y"))
+    failures += main_unmoved(value)
+    failures += board_properties_failures(value, ("implements_meet",))
+    return failures
+
+
+def board_escalated_blocks_dependent_failures(value: dict) -> list[str]:
+    """Every check of `board_escalated_blocks_dependent` the recording fails; empty when it passed."""
+    cards = value["cards"]
+    (run,) = value["commands"]
+    data, entries, runs = data_of(run), entries_of(run), runs_by_label(run, cards, ("A", "C"))
+    failures = lane_order_failures(value)
+    if run["exit_code"] != 1 or (run["envelope"] or {}).get("ok") is not True or data.get("ok") is not False:
+        failures.append(f"run: {printed(run)}, expected exit 1 with data.ok false")
+    failures += levels_failures(run, cards, [["A", "C"], ["B"]])
+    a = entries.get(cards["A"]) or {}
+    shown = (a.get("status"), a.get("escalated"), a.get("story"), a.get("subtask"), a.get("failed_phase"))
+    if shown != ("escalated", True, cards[story_name("A")], cards["a1"], "review"):
+        failures.append(f"A: entry {a}, expected escalated at a1's review in A's story")
+    failures += done_failures(run, cards, ("C",))
+    expected_b = {"milestone_id": cards["B"], "status": "blocked", "blocked_by": [cards["A"]]}
+    if entries.get(cards["B"]) != expected_b:
+        failures.append(f"B: entry {entries.get(cards['B'])}, expected {expected_b}")
+    listed = [(row.get("id"), row.get("milestone_id")) for row in listing_rows(value)]
+    if len(listed) != 2 or {run_id for run_id, _ in listed} != {runs["A"], runs["C"]} or any(m == cards["B"] for _, m in listed):
+        failures.append(f"listing: {listed}, expected exactly A's and C's runs, none of B")
+    if value["observed"].get("run_dirs") != [runs["A"], runs["C"]]:
+        failures.append(f"run dirs: {value['observed'].get('run_dirs')}, expected exactly A's and C's runs")
+    after, b_branch = value["git"]["after"], task_branch_of(cards, "B")
+    if b_branch in after["branches"] or worktree_of(after, b_branch) is not None:
+        failures.append(f"git: {b_branch} or its worktree exists, expected B never dispatched")
+    b1_after = board_statuses(value["board"]["after"], cards)["b1"]
+    if b1_after != value["observed"].get("b1_before"):
+        failures.append(f"b1: status {b1_after!r}, expected unchanged {value['observed'].get('b1_before')!r}")
+    failures += branch_failures(value, ("A", "C"))
+    failures += board_properties_failures(value)
+    return failures
+
+
+def board_one_slot_failures(value: dict) -> list[str]:
+    """Every check of `board_one_slot` the recording fails; empty when it passed."""
+    cards = value["cards"]
+    (run,) = value["commands"]
+    failures = lane_order_failures(value)
+    failures += board_ok_failures(run)
+    failures += done_failures(run, cards, ("X", "Y"))
+    failures += branch_failures(value, ("X", "Y"))
+    failures += board_properties_failures(value, ("spans_disjoint",))
+    return failures
+
+
+def board_claim_refused_failures(value: dict) -> list[str]:
+    """Every check of `board_claim_refused` the recording fails; empty when it passed."""
+    cards = value["cards"]
+    refused, finished = value["commands"]
+    card_run = data_of(finished).get("run_id")
+    message = error_message(refused)
+    between = value["observed"]["between"]
+    failures = []
+    if not refused_as(refused, "ClaimedError"):
+        failures.append(f"refusal: {printed(refused)}, expected exit 3 and ClaimedError")
+    if not message.startswith(f"card {cards['b1']} is being driven by run {card_run}"):
+        failures.append(f"message: {message!r}, expected b1 driven by the card run {card_run}")
+    if CLAIM_HOLDER_FORM.search(message) is None:
+        failures.append(f"holder form: {message!r}, expected (pid ... on ..., heartbeat ...s ago)")
+    if value["observed"].get("holder_is_the_lease") is not True:
+        failures.append("holder: the pid the message names is not the card run's lease pid")
+    if between["after"] != between["before"]:
+        failures.append(f"between: {between['after']} after the refused board, expected {between['before']}")
+    if between["before"]["runs"] != [card_run]:
+        failures.append(f"before: runs {between['before']['runs']}, expected only the card run")
+    if not answered_ok(finished) or data_of(finished).get("status") != "done":
+        failures.append(f"card run: {printed(finished)}, expected exit 0, done")
+    failures += board_properties_failures(value)
+    return failures
+
+
 def board_blocked_pair(sandbox: Sandbox, pin: Pin) -> dict:
     """Run A and B blocked by A on two slots; return the body."""
     cards = build_milestones(sandbox, (("A", ()), ("B", ("A",))))
@@ -546,13 +744,122 @@ def board_relaunch_stacks(sandbox: Sandbox, pin: Pin) -> dict:
     return checked(body, board_relaunch_stacks_failures)
 
 
+def board_two_independent(sandbox: Sandbox, pin: Pin) -> dict:
+    """Run X and Y on two slots with an implement rendezvous of 2; return the body in the board form."""
+    cards = build_milestones(sandbox, (("X", ()), ("Y", ())))
+    before = board_state(sandbox), git_state(sandbox)
+    run = run_am(sandbox, pin, *board_args(sandbox, 2), switches=rendezvous_switches(sandbox, 2))
+    runs, order = runs_by_label(run, cards, ("X", "Y")), board_run_order([run])
+    body = board_body(
+        sandbox, pin, cards, [run], before, order,
+        cross=lambda statuses: {
+            "implements_meet": phases_meet(statuses.get(runs["X"], {}), cards["x1"], statuses.get(runs["Y"], {}), cards["y1"], "implement")
+        },
+        observed={"rendezvous": arrived(sandbox)},
+    )
+    return checked(board_form(body, order), board_two_independent_failures)
+
+
+def board_escalated_blocks_dependent(sandbox: Sandbox, pin: Pin) -> dict:
+    """Run A, C and B blocked by A on two slots with A's review failing; return the body in the board form."""
+    cards = build_milestones(sandbox, (("A", ()), ("C", ()), ("B", ("A",))))
+    marker = mark_review_fail(sandbox, task_branch_of(cards, "A"))
+    b1_before = board_statuses(board_state(sandbox), cards)["b1"]
+    before = board_state(sandbox), git_state(sandbox)
+    run = run_am(sandbox, pin, *board_args(sandbox, 2))
+    marker.unlink()
+    order = board_run_order([run])
+    body = board_body(sandbox, pin, cards, [run], before, order, observed={"b1_before": b1_before})
+    return checked(board_form(body, order), board_escalated_blocks_dependent_failures)
+
+
+def board_one_slot(sandbox: Sandbox, pin: Pin) -> dict:
+    """Run X and Y on one shared slot; return the body in the board form."""
+    cards = build_milestones(sandbox, (("X", ()), ("Y", ())))
+    before = board_state(sandbox), git_state(sandbox)
+    run = run_am(sandbox, pin, *board_args(sandbox, 1))
+    runs, order = runs_by_label(run, cards, ("X", "Y")), board_run_order([run])
+    body = board_body(
+        sandbox, pin, cards, [run], before, order,
+        cross=lambda statuses: {
+            "spans_disjoint": spans_disjoint(
+                statuses.get(runs["X"], {}), cards[story_name("X")], statuses.get(runs["Y"], {}), cards[story_name("Y")]
+            )
+        },
+    )
+    return checked(board_form(body, order), board_one_slot_failures)
+
+
+def board_claim_refused(sandbox: Sandbox, pin: Pin) -> dict:
+    """Hold `am run --card b1` in explore, read what is there, run the board on one slot (refused by the live claim),
+    read again, then release and finish the card run; return the body."""
+    cards = build_milestones(sandbox, (("A", ()), ("B", ("A",))))
+    root = str(sandbox.root)
+    holds = Holds(sandbox, [(cards["b1"], "explore")])
+    card_args = (
+        "run", "--card", cards["b1"], "--repo-dir", root, "--base-branch", "main", "--branch-prefix", HOLD_PREFIX,
+        "--verify", VERIFY,
+    )
+    before = board_state(sandbox), git_state(sandbox)
+    process = start_am(sandbox, pin, *card_args, switches=holds.switches)
+    try:
+        holds.wait_held(cards["b1"], "explore")
+        card_run = wait_until(lambda: listed_run(sandbox, pin), "the card run to be listed")
+        seen_before, rows = claim_view(sandbox, pin, cards)
+        refused = run_am(sandbox, pin, *board_args(sandbox, 1))
+        seen_after, _ = claim_view(sandbox, pin, cards)
+        holds.release_all()
+        finished = finish_am(process, card_args)
+    finally:
+        if process.poll() is None:
+            stop_group(process.pid)
+            process.communicate()
+        holds.release_all()
+    body = board_body(
+        sandbox, pin, cards, [refused, finished], before, [card_run],
+        observed={
+            "between": {"before": seen_before, "after": seen_after},
+            "holder_is_the_lease": holder_is_the_lease(refused, rows, card_run),
+        },
+    )
+    return checked(body, board_claim_refused_failures)
+
+
 CASES = (
+    MilestoneCase(
+        "board_two_independent",
+        runs="am run --board --max-concurrent 2 over X and Y with an implement rendezvous of 2",
+        leaves="done; one level [X, Y]; two runs, each journal its own milestone's; implements meet; board form",
+        scenario=board_two_independent,
+        check=board_two_independent_failures,
+    ),
     MilestoneCase(
         "board_blocked_pair",
         runs="am run --board --max-concurrent 2 over A and B blocked by A",
         leaves="done; levels [A], [B]; entries A then B; A's story ends before B's starts",
         scenario=board_blocked_pair,
         check=board_blocked_pair_failures,
+    ),
+    MilestoneCase(
+        "board_escalated_blocks_dependent",
+        runs="am run --board --max-concurrent 2 over A, C and B blocked by A, with A's review failing",
+        leaves="exit 1; A escalated at review, C done, B blocked by A and never dispatched; board form",
+        scenario=board_escalated_blocks_dependent,
+        check=board_escalated_blocks_dependent_failures,
+    ),
+    MilestoneCase(
+        "board_one_slot",
+        runs="am run --board --max-concurrent 1 over X and Y",
+        leaves="done; the two stories' spans do not overlap; board form",
+        scenario=board_one_slot,
+        check=board_one_slot_failures,
+    ),
+    MilestoneCase(
+        "board_claim_refused",
+        runs="am run --card b1 held in explore; am run --board --max-concurrent 1; the card run released",
+        leaves="exit 3 ClaimedError naming the card run, the holder its lease; nothing changed around it; the card run done",
+        scenario=board_claim_refused,
+        check=board_claim_refused_failures,
     ),
     MilestoneCase(
         "board_two_blockers_refused",

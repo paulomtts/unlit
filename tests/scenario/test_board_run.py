@@ -10,9 +10,11 @@ from tests.scenario import recorder
 from tests.scenario.board_run import (
     CASES,
     CHECKS,
+    HOLD_PREFIX,
     LABELS,
     MILESTONE_SLUGS,
     SUBTASK_SLUGS,
+    holder_is_the_lease,
     integrate_of,
     milestone_title,
     prefix_of,
@@ -87,6 +89,14 @@ def _data(value, index):
 
 def _listing_data(value):
     return value["listing"]["envelope"]["data"]
+
+
+def _events(value, index):
+    return value["runs"][index]["reads"]["events"]["envelope"]["data"]["events"]
+
+
+def _set_board(value, name, status):
+    next(card for card in value["board"]["after"] if card["id"] == value["cards"][name]).update(status=status)
 
 
 def _run(cards, label, run_id, base="main"):
@@ -305,8 +315,116 @@ def _relaunch():
     }
 
 
+def _two_independent():
+    cards = _cards(("X", "Y"))
+    runs = {"X": _run_id(cards, "X", 1), "Y": _run_id(cards, "Y", 1)}
+    entries = [_done(cards, "X", runs["X"]), _done(cards, "Y", runs["Y"])]
+    return {
+        "cards": cards,
+        "commands": [_board_run(cards, entries, [["X", "Y"]])],
+        "runs": [_run(cards, "X", runs["X"]), _run(cards, "Y", runs["Y"])],
+        "listing": _listing(cards, [("X", runs["X"]), ("Y", runs["Y"])]),
+        "board": {"before": _board(cards, dict.fromkeys(cards, "todo")), "after": _board(cards)},
+        "git": _git(cards, ("X", "Y")),
+        "observed": {
+            "order": "lanes",
+            "launches": [{}, {}],
+            "run_dirs": [runs["X"], runs["Y"]],
+            "rendezvous": 2,
+            "properties": _properties(2, ("implements_meet",)),
+        },
+    }
+
+
+def _escalated():
+    cards = _cards(("A", "C", "B"))
+    runs = {"A": _run_id(cards, "A", 1), "C": _run_id(cards, "C", 1)}
+    escalated = {
+        "milestone_id": cards["A"],
+        "status": "escalated",
+        "run_id": runs["A"],
+        "escalated": True,
+        "story": cards["A.story"],
+        "subtask": cards["a1"],
+        "failed_phase": "review",
+    }
+    blocked = {"milestone_id": cards["B"], "status": "blocked", "blocked_by": [cards["A"]]}
+    after = {"A": "in_progress", "A.story": "in_progress", "a1": "in_progress", "B": "todo", "B.story": "todo", "b1": "todo"}
+    return {
+        "cards": cards,
+        "commands": [_board_run(cards, [escalated, _done(cards, "C", runs["C"]), blocked], [["A", "C"], ["B"]], exit_code=1)],
+        "runs": [_run(cards, "A", runs["A"]), _run(cards, "C", runs["C"])],
+        "listing": _listing(cards, [("A", runs["A"]), ("C", runs["C"])]),
+        "board": {"before": _board(cards, dict.fromkeys(cards, "todo")), "after": _board(cards, after)},
+        "git": _git(cards, ("A", "C")),
+        "observed": {
+            "order": "lanes",
+            "launches": [{}, {}],
+            "run_dirs": [runs["A"], runs["C"]],
+            "b1_before": "todo",
+            "properties": _properties(2),
+        },
+    }
+
+
+def _one_slot():
+    cards = _cards(("X", "Y"))
+    runs = {"X": _run_id(cards, "X", 1), "Y": _run_id(cards, "Y", 9)}
+    entries = [_done(cards, "X", runs["X"]), _done(cards, "Y", runs["Y"])]
+    return {
+        "cards": cards,
+        "commands": [_board_run(cards, entries, [["X", "Y"]])],
+        "runs": [_run(cards, "X", runs["X"]), _run(cards, "Y", runs["Y"])],
+        "listing": _listing(cards, [("X", runs["X"]), ("Y", runs["Y"])]),
+        "board": {"before": _board(cards, dict.fromkeys(cards, "todo")), "after": _board(cards)},
+        "git": _git(cards, ("X", "Y")),
+        "observed": {
+            "order": "lanes",
+            "launches": [{}, {}],
+            "run_dirs": [runs["X"], runs["Y"]],
+            "properties": _properties(2, ("spans_disjoint",)),
+        },
+    }
+
+
+CARD_RUN_MESSAGE = (
+    "card {card} is being driven by run {run} (pid 4242 on build-01.example.net, heartbeat 2s ago); wait for it, or `am pause {run}`"
+)
+"""A `ClaimedError` message as `am` words it (pin `cli.py` l. 935-946)."""
+
+
+def _claim():
+    cards = _cards(("A", "B"))
+    card_run = f"20261130T120001Z-{cards['b1'][:8]}"
+    view = {
+        "runs": [card_run],
+        "run_dirs": [card_run],
+        "branches": sorted(["main", f"{HOLD_PREFIX}/task-b1-the-only-subtask-of-{cards['b1'][:8]}"]),
+        "board": dict.fromkeys(cards, "todo"),
+    }
+    return {
+        "cards": cards,
+        "commands": [
+            _refused(BOARD_ARGV, "ClaimedError", CARD_RUN_MESSAGE.format(card=cards["b1"], run=card_run)),
+            _ok(["run", "--card", cards["b1"]], {"run_id": card_run, "status": "done"}),
+        ],
+        "runs": [{"run": card_run}],
+        "observed": {
+            "launches": [{}],
+            "run_dirs": [card_run],
+            "properties": _properties(1),
+            "between": {"before": view, "after": {**view, "runs": list(view["runs"])}},
+            "holder_is_the_lease": True,
+        },
+    }
+
+
 PASSING = {
+    "board_two_independent": _two_independent,
     "board_blocked_pair": _blocked_pair,
+    "board_escalated_blocks_dependent": _escalated,
+    "board_one_slot": _one_slot,
+    "board_claim_refused": _claim,
     "board_two_blockers_refused": _two_blockers,
     "board_stacks_on_blocker": _stacks,
     "board_three_chain": _three_chain,
@@ -522,6 +640,208 @@ def test_each_case_check_passes_a_passing_value(name, masked):
             "properties[0]",
             id="a property false fails",
         ),
+        pytest.param("board_two_independent", lambda v: v["observed"].pop("order"), "order:", id="a body not in the board form fails"),
+        pytest.param("board_two_independent", lambda v: v["commands"][0].update(exit_code=1), "run:", id="a board that exits 1 fails"),
+        pytest.param("board_two_independent", lambda v: _data(v, 0).update(board=False), "run:", id="a payload not a board's fails"),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _data(v, 0).update(
+                levels=[{"level": 0, "milestones": [v["cards"]["X"]]}, {"level": 1, "milestones": [v["cards"]["Y"]]}]
+            ),
+            "levels:",
+            id="X and Y on two levels fail",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _data(v, 0)["milestones"].append({"milestone_id": "z", "status": "done"}),
+            "entries:",
+            id="an entry more fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _data(v, 0)["milestones"][0]["integrated"].update(branch=integrate_of(v["cards"], "Y")),
+            "X:",
+            id="X integrated into Y's branch fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _data(v, 0)["milestones"][1].update(run_id=v["runs"][0]["run"]),
+            "run ids:",
+            id="one run for both milestones fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _listing_data(v)["runs"][0].update(milestone_id=v["cards"]["Y"]),
+            "listing:",
+            id="a run listed under the other milestone fails",
+        ),
+        pytest.param("board_two_independent", lambda v: _events(v, 0).pop(1), "journal X:", id="a journal not headed by run_upsert fails"),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _events(v, 0)[2].update(run_id=v["runs"][1]["run"]),
+            "journal X:",
+            id="a journal line of the other run fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _events(v, 0).append({"event": "run_upsert", "run_id": v["runs"][0]["run"], "story": None,
+                                            "payload": {"milestone_id": v["cards"]["Y"]}}),
+            "journal X:",
+            id="a run_upsert naming the other milestone fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _events(v, 0)[2]["payload"].update(milestone_id=v["cards"]["X"]),
+            "journal X:",
+            id="a story_upsert naming a milestone fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _events(v, 0)[2].update(story="integrate"),
+            "journal X:",
+            id="a journal without its own story fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: _events(v, 1).append({"event": "phase_upsert", "run_id": v["runs"][1]["run"], "story": v["cards"]["X.story"],
+                                            "payload": {}}),
+            "stories:",
+            id="a story in both journals fails",
+        ),
+        pytest.param("board_two_independent", lambda v: _set_board(v, "x1", "todo"), "board:", id="x1 not done fails"),
+        pytest.param(
+            "board_two_independent", lambda v: v["observed"].update(rendezvous=1), "rendezvous:", id="implements that never met fail"
+        ),
+        pytest.param("board_two_independent", lambda v: _renamed(v, "Y"), "branch:", id="y1 on a branch not planned fails"),
+        pytest.param(
+            "board_two_independent",
+            lambda v: v["git"]["changes"]["moved"].update(main=["a", "b"]),
+            "git: main moved",
+            id="a moved main fails",
+        ),
+        pytest.param(
+            "board_two_independent",
+            lambda v: v["observed"]["properties"][1].update(implements_meet=False),
+            "properties[1]",
+            id="implement intervals that never meet fail",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: v["observed"].pop("order"),
+            "order:",
+            id="an escalation not in the board form fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent", lambda v: v["commands"][0].update(exit_code=0), "run:", id="an escalation exiting 0 fails"
+        ),
+        pytest.param("board_escalated_blocks_dependent", lambda v: _data(v, 0).update(ok=True), "run:", id="data.ok true fails"),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: _data(v, 0)["levels"][0]["milestones"].reverse(),
+            "levels:",
+            id="C before A fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: _data(v, 0)["milestones"][0].update(failed_phase="plan"),
+            "A:",
+            id="A escalated in another phase fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: _data(v, 0)["milestones"][1].update(status="escalated"),
+            "C:",
+            id="the sibling escalated fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent", lambda v: _data(v, 0)["milestones"][2].update(run_id="r"), "B:", id="B dispatched fails"
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: _listing_data(v)["runs"].append({"id": _run_id(v["cards"], "B", 5), "milestone_id": v["cards"]["B"]}),
+            "listing:",
+            id="a run of B listed fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: v["observed"]["run_dirs"].append(_run_id(v["cards"], "B", 5)),
+            "run dirs:",
+            id="a run folder of B fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: v["git"]["after"]["branches"].update({task_branch_of(v["cards"], "B"): _sha(30)}),
+            "git:",
+            id="a branch of b1 fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent", lambda v: _set_board(v, "b1", "in_progress"), "b1:", id="b1's status moved fails"
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent", lambda v: _renamed(v, "A"), "branch:", id="a1 on a branch the marker did not name fails"
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: v["observed"]["properties"][0].update(phases_in_order=False),
+            "properties[0]",
+            id="an escalated run's property false fails",
+        ),
+        pytest.param("board_one_slot", lambda v: v["observed"].pop("order"), "order:", id="one slot not in the board form fails"),
+        pytest.param("board_one_slot", lambda v: v["commands"][0].update(exit_code=1), "run:", id="one slot exiting 1 fails"),
+        pytest.param("board_one_slot", lambda v: _data(v, 0)["milestones"][1].update(status="escalated"), "Y:", id="Y not done fails"),
+        pytest.param("board_one_slot", lambda v: _renamed(v, "Y"), "branch:", id="y1 on a branch not planned fails on one slot"),
+        pytest.param(
+            "board_one_slot",
+            lambda v: v["observed"]["properties"][1].update(spans_disjoint=False),
+            "properties[1]",
+            id="spans that overlap under one slot fail",
+        ),
+        pytest.param(
+            "board_claim_refused",
+            lambda v: v["commands"][0]["envelope"]["error"].update(type="MilestoneBlockersError"),
+            "refusal:",
+            id="another refusal of a claimed board fails",
+        ),
+        pytest.param(
+            "board_claim_refused",
+            lambda v: v["commands"][0]["envelope"]["error"].update(
+                message=CARD_RUN_MESSAGE.format(card=v["cards"]["b1"], run="20261130T120009Z-0fffffff")
+            ),
+            "message:",
+            id="a message naming another run fails",
+        ),
+        pytest.param(
+            "board_claim_refused",
+            lambda v: v["commands"][0]["envelope"]["error"].update(
+                message=f"card {v['cards']['b1']} is being driven by run {v['runs'][0]['run']}; wait for it"
+            ),
+            "holder form:",
+            id="a message without the holder fails",
+        ),
+        pytest.param(
+            "board_claim_refused", lambda v: v["observed"].update(holder_is_the_lease=False), "holder:", id="a holder not the lease fails"
+        ),
+        pytest.param(
+            "board_claim_refused",
+            lambda v: v["observed"]["between"]["after"]["runs"].append("r"),
+            "between:",
+            id="a run left by the refused board fails",
+        ),
+        pytest.param(
+            "board_claim_refused",
+            lambda v: [v["observed"]["between"][side]["runs"].append("r") for side in ("before", "after")],
+            "before:",
+            id="another run before the board fails",
+        ),
+        pytest.param(
+            "board_claim_refused", lambda v: _data(v, 1).update(status="escalated"), "card run:", id="a card run not done fails"
+        ),
+        pytest.param(
+            "board_claim_refused",
+            lambda v: v["observed"]["properties"][0].update(events_strictly_increasing=False),
+            "properties[0]",
+            id="the card run's property false fails",
+        ),
     ],
 )
 def test_each_case_check_names_each_failure(name, change, start):
@@ -532,6 +852,25 @@ def test_each_case_check_names_each_failure(name, change, start):
 
     assert len(failures) == 1, failures
     assert failures[0].startswith(start), failures
+
+
+HOLDER_RUN = "20261130T120001Z-0bdddddd"
+HOLDER_MESSAGE = f"card c is being driven by run {HOLDER_RUN} (pid 4242 on build-01.example.net, heartbeat 2s ago); wait for it"
+
+
+@pytest.mark.parametrize(
+    "message, rows, holds",
+    [
+        pytest.param(HOLDER_MESSAGE, [{"id": HOLDER_RUN, "lease": {"pid": 4242}}], True, id="the pid of the run's lease is the holder"),
+        pytest.param(HOLDER_MESSAGE, [{"id": HOLDER_RUN, "lease": {"pid": 1}}], False, id="another pid is not the holder"),
+        pytest.param(HOLDER_MESSAGE, [{"id": HOLDER_RUN, "lease": None}], False, id="a run with no lease is not the holder"),
+        pytest.param(HOLDER_MESSAGE, [{"id": "other", "lease": {"pid": 4242}}], False, id="another run's lease is not the holder"),
+        pytest.param("card c is claimed", [{"id": HOLDER_RUN, "lease": {"pid": 4242}}], False, id="a message without a holder names none"),
+    ],
+)
+def test_holder_is_the_lease(message, rows, holds):
+    assert holder_is_the_lease(_refused(BOARD_ARGV, "ClaimedError", message), rows, HOLDER_RUN) is holds
+
 
 
 def test_the_slugs_name_the_branches():
