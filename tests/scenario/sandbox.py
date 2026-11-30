@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 STAND_IN_SOURCE = Path(__file__).with_name("fake_claude.py")
 """The stand-in's source, copied as the sandbox's `claude`."""
@@ -85,7 +86,11 @@ def git(env: Mapping[str, str], cwd: Path, *args: str) -> str:
     return completed.stdout
 
 
-def _brd(sandbox: Sandbox, *args: str) -> dict:
+def brd(sandbox: Sandbox, *args: str) -> Any:
+    """Run `brd <args>` in the sandbox's repository with its environment and return the `data` of its ok envelope.
+
+    A non-zero exit, or output that is not an ok envelope, raises `SandboxError` naming the command and `brd`'s message.
+    """
     completed = _run(sandbox.env, sandbox.root, "brd", args)
     try:
         envelope = json.loads(completed.stdout)
@@ -105,9 +110,9 @@ def add_card(sandbox: Sandbox, title: str, parent: str | None = None, blocked_by
     args = ["add", "--title", title]
     if parent is not None:
         args += ["--parent", parent]
-    card = _brd(sandbox, *args)["id"]
+    card = brd(sandbox, *args)["id"]
     for blocker in blocked_by:
-        _brd(sandbox, "block", card, "--by", blocker)
+        brd(sandbox, "block", card, "--by", blocker)
     return card
 
 
@@ -157,7 +162,7 @@ def build_sandbox(base: Path, *, search_path: str | None = None, board_name: str
         stand_in=stand_in,
         env=MappingProxyType(env),
     )
-    _brd(sandbox, "init", "--name", board_name)
+    brd(sandbox, "init", "--name", board_name)
     git(env, root, "add", "-A")
     git(env, root, "commit", "--allow-empty", "-m", "brd init")
     return sandbox

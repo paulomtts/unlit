@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.scenario import fake_claude
-from tests.scenario.sandbox import SandboxError, add_card, build_sandbox, git
+from tests.scenario.sandbox import SandboxError, add_card, brd, build_sandbox, git
 
 CRITIC_SCHEMA = {
     "properties": {
@@ -244,3 +244,12 @@ def test_the_tests_here_see_only_their_isolated_global_git_config():
         "user.name=scenario tests",
     ]
     assert sorted(name for name in os.environ if name.startswith("GIT_")) == ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"]
+
+
+def test_brd_returns_the_data_of_an_ok_envelope_and_raises_on_a_refusal(sandbox):
+    assert isinstance(brd(sandbox, "list"), list)
+
+    with pytest.raises(SandboxError) as caught:
+        brd(sandbox, "show", str(uuid.uuid4()))
+
+    assert "brd show" in str(caught.value)
