@@ -33,6 +33,11 @@ class Mask:
 
 MASKS = (
     Mask("heartbeat", "<heartbeat>", "the string value of a field named heartbeat_at, before times are ranked"),
+    Mask(
+        "claim-holder",
+        "(pid <pid> on <host>, heartbeat <age>s ago)",
+        "the holder's pid, host and heartbeat age a ClaimedError message names, inside any string value",
+    ),
     Mask("lane-time", "<lane-time:FORM>", "in a body whose observed.order is lanes only, an ISO time the time mask would match, unranked"),
     Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
     Mask("run-id", "<run:N>", "am's run id, 8 digits T 6 digits Z - 8 hex, as a whole token"),
@@ -64,6 +69,11 @@ HEX32 = _token(r"[0-9a-f]{32}")
 LIMIT_RESET_DAY = _token(r"resets [A-Z][a-z]{2} \d{1,2}")
 LIMIT_RESET_CLOCK = _token(r"resets \d{1,2}:\d{2}[ap]m \(UTC\)")
 LIMIT_AWAY = _token(r"that is \d+\.\dh away")
+CLAIM_HOLDER = re.compile(r"\(pid \d+ on [^,()\s]+, heartbeat \d+(?:\.\d+)?s ago\)")
+"""The holder `am` names in a `ClaimedError` message (pin `cli.py` l. 935-946)."""
+
+CLAIM_HOLDER_PLACEHOLDER = "(pid <pid> on <host>, heartbeat <age>s ago)"
+"""What `CLAIM_HOLDER` is replaced by."""
 
 
 def _walk_strings(value: object) -> Iterator[str]:
@@ -207,7 +217,7 @@ def mask(body: dict, temp_root: Path) -> dict:
     One raw value gets one placeholder wherever it appears: as a value, inside a longer string, or as an object key.
     Masking that would make two keys of one object equal raises `MaskError` naming the object and both raw keys.
     """
-    body = _without_heartbeats(body)
+    body = _without_claim_holders(_without_heartbeats(body))
     stages = _stages(body, temp_root)
     pids: dict[int, int] = {}
     for pid in _walk_pids(body):
@@ -230,6 +240,16 @@ def _without_heartbeats(value: object) -> object:
         key: "<heartbeat>" if key == "heartbeat_at" and isinstance(item, str) else _without_heartbeats(item)
         for key, item in value.items()
     }
+
+
+def _without_claim_holders(value: object) -> object:
+    if isinstance(value, str):
+        return CLAIM_HOLDER.sub(CLAIM_HOLDER_PLACEHOLDER, value)
+    if isinstance(value, list):
+        return [_without_claim_holders(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _without_claim_holders(item) for key, item in value.items()}
+    return value
 
 
 CONTROL_KEYS = frozenset({"lease", "requests", "claims"})

@@ -94,6 +94,11 @@ def _one_card_body(seed, root, subject="base", status="done"):
             id="heartbeat: a lease heartbeat becomes <heartbeat>",
         ),
         pytest.param(
+            {"message": "card x is being driven by run y (pid 3178 on desktop, heartbeat 4s ago); wait for it"},
+            {"message": "card x is being driven by run y (pid <pid> on <host>, heartbeat <age>s ago); wait for it"},
+            id="claim-holder: a claim holder's pid, host and heartbeat age become placeholders",
+        ),
+        pytest.param(
             {"line": "You've hit your weekly limit · resets Dec 3, 8pm (UTC)"},
             {"line": "You've hit your weekly limit · resets <day>, 8pm (UTC)"},
             id="limit-reset-day: the day a weekly limit resets on becomes <day>",
@@ -334,6 +339,7 @@ def test_the_readme_lists_every_mask():
 
     assert [m.name for m in MASKS] == [
         "heartbeat",
+        "claim-holder",
         "lane-time",
         "temp-root",
         "run-id",
@@ -373,3 +379,22 @@ def test_a_heartbeat_in_a_lane_recording_is_still_a_heartbeat():
     body = {"lease": lease, "observed": {"order": "lanes"}}
 
     assert mask(body, ROOT)["lease"] == {"heartbeat_at": "<heartbeat>", "acquired_at": "<lane-time:iso-offset>"}
+
+
+def test_claim_holder_masks_only_the_holder():
+    run_id = "20261130T115805Z-bb1aa3cb"
+    message = (
+        f"card {UUID_T} is being driven by run {run_id} (pid 41234 on build-01.example.net, heartbeat 3.5s ago);"
+        f" wait for it, or `am pause {run_id}`"
+    )
+    live = "run is still running in pid 41234 on build-01 (heartbeat 3s ago)"
+
+    masked = mask({"message": message, "live": live}, ROOT)
+
+    assert masked == {
+        "message": (
+            "card <uuid:1> is being driven by run <run:1> (pid <pid> on <host>, heartbeat <age>s ago);"
+            " wait for it, or `am pause <run:1>`"
+        ),
+        "live": live,
+    }
