@@ -3,13 +3,16 @@
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import pytest
 
-from tests.scenario import seam_recorder, seam_recording
+from tests.scenario import seam_recorder, seam_recording, steps_cases
+from tests.scenario.masking import mask
 from tests.scenario.recorder import DIFF_LINES, Pin, RecordingError, passes_differ
 from tests.scenario.recording import dump, load
 from tests.scenario.seam_recorder import (
@@ -26,6 +29,17 @@ from tests.scenario.seam_recorder import (
     main,
     run_driver,
     seam_environment,
+)
+from tests.scenario.steps_cases import (
+    ACTION_KINDS,
+    CHECK_OPS,
+    STEP_FUNCTIONS,
+    STEP_GROUPS,
+    STEPS_CASES,
+    action_kind,
+    calls_of,
+    passes,
+    steps_failures,
 )
 
 TIMED_OUT = {
@@ -580,3 +594,268 @@ def test_passes_differ():
     assert differ.startswith("the two passes differ:\n")
     assert "pass 1" in differ
     assert len(differ.splitlines()) - 1 <= DIFF_LINES
+
+
+def test_steps_cases_are_well_formed():
+    ids = [case["id"] for case in STEPS_CASES]
+
+    assert len(ids) == len(set(ids))
+    for case in STEPS_CASES:
+        group, _, name = case["id"].partition(".")
+        assert group in STEP_GROUPS and group == case["call"] and name, case["id"]
+        assert set(case) == {"id", "call", "given", "expect", "checks"}, case["id"]
+        assert set(case["given"]) <= {"do", "observe"} and isinstance(case["given"]["do"], list), case["id"]
+        assert [action for action in case["given"]["do"] if action_kind(action) is None] == [], case["id"]
+        calls = calls_of(case["given"]["do"])
+        assert [action["call"] for action in calls if action["call"] not in STEP_FUNCTIONS[group]] == [], case["id"]
+        assert len(case["expect"]) == len(calls), case["id"]
+        assert [e for e in case["expect"] if e != "returned" and not re.fullmatch(r"raised:[A-Za-z]+", e)] == [], case["id"]
+        assert [check for check in case["checks"] if check["op"] not in CHECK_OPS] == [], case["id"]
+        assert [check for check in case["checks"] if check["path"][:1] not in (["returned"], ["observed"])] == [], case["id"]
+    assert sorted(ACTION_KINDS) == sorted(
+        ["repo", "bare", "git", "capture", "commit", "write", "write_bytes", "mkdir", "remove", "symlink", "chmod", "env"]
+        + ["path_prepend", "board", "card", "brd", "snapshot", "call", "threads", "holding"]
+    )
+
+
+def _toy_case(name, expect, checks):
+    return {"id": f"worktree.{name}", "call": "worktree", "given": {"do": []}, "expect": expect, "checks": checks}
+
+
+TOY_CASES = [
+    _toy_case("toy_returned", ["returned"], [{"path": ["returned", 0, "returned", "created"], "op": "equals", "value": True}]),
+    _toy_case(
+        "toy_raised", ["raised:GitError"], [{"path": ["returned", 0, "raised", "message"], "op": "contains", "value": "<case>/repo"}]
+    ),
+    _toy_case(
+        "toy_two_calls",
+        ["returned", "returned"],
+        [
+            {"path": ["observed", "trees", "<case>/wt", "sha"], "op": "same_as", "other": ["observed", "captured", "prior"]},
+            {"path": ["returned", 1, "returned", "created"], "op": "equals", "value": False},
+        ],
+    ),
+]
+"""Three hand-built cases standing in for `STEPS_CASES`: a call that returned, one that raised, and two calls."""
+
+
+TOY_SHA = "0123456789abcdef0123456789abcdef01234567"
+"""A commit the toy answers name; masked, it becomes `<sha:1>`."""
+
+TOY_ROOT = Path("/tmp/unlit-seam-steps-x")
+"""The pass folder the toy answers claim; masked, it becomes `<tmp>`."""
+
+
+def _toy_answer(name, returned, observed=None):
+    answer = {"id": f"worktree.{name}", "call": "worktree", "given": {"do": []}, "returned": returned, "raised": None}
+    return {**answer, "observed": observed or {}}
+
+
+def _toy_answers():
+    """A raw driver answer passing every toy case."""
+    error = {"type": "GitError", "message": f"fatal: {TOY_ROOT}/data is not <case>/repo", "attributes": {"exit_code": 128}}
+    observed = {"trees": {"<case>/wt": {"sha": TOY_SHA}}, "captured": {"prior": TOY_SHA}}
+    return {
+        "cases": [
+            _toy_answer("toy_returned", [{"returned": {"created": True}}]),
+            _toy_answer("toy_raised", [{"raised": error}]),
+            _toy_answer("toy_two_calls", [{"returned": {"created": True}}, {"returned": {"created": False}}], observed),
+        ]
+    }
+
+
+@pytest.fixture
+def toy_cases(monkeypatch):
+    monkeypatch.setattr(steps_cases, "STEPS_CASES", TOY_CASES)
+
+
+def test_steps_failures_accepts_the_expected_answers(toy_cases):
+    raw = _toy_answers()
+
+    assert steps_failures(raw) == []
+    assert steps_failures(mask(raw, TOY_ROOT)) == []
+
+
+def _toy(case_id):
+    return lambda value: next(case for case in value["cases"] if case["id"] == case_id)
+
+
+def _setup_failed(value):
+    _toy("worktree.toy_returned")(value).update(returned=None, raised={"type": "SetupError", "message": "1: git init failed"})
+
+
+def _returned_for_raised(value):
+    _toy("worktree.toy_raised")(value)["returned"] = [{"returned": "ok"}]
+
+
+def _wrong_error(value):
+    _toy("worktree.toy_raised")(value)["returned"][0]["raised"]["type"] = "ValueError"
+
+
+def _raised_for_returned(value):
+    _toy("worktree.toy_returned")(value)["returned"] = [{"raised": {"type": "GitError", "message": "boom", "attributes": {}}}]
+
+
+def _too_few(value):
+    _toy("worktree.toy_two_calls")(value)["returned"].pop()
+
+
+def _failing_check(value):
+    _toy("worktree.toy_two_calls")(value)["observed"]["captured"]["prior"] = "another sha"
+
+
+def _swap(value):
+    value["cases"][0], value["cases"][1] = value["cases"][1], value["cases"][0]
+
+
+def _drop(value):
+    value["cases"].pop()
+
+
+@pytest.mark.parametrize(
+    "change, start",
+    [
+        pytest.param(
+            _swap, "worktree.toy_raised: answered at position 0, where worktree.toy_returned was asked", id="ids out of order"
+        ),
+        pytest.param(_drop, "worktree.toy_two_calls: not answered", id="a missing case"),
+        pytest.param(_setup_failed, "worktree.toy_returned: setup failed: SetupError: 1: git init failed", id="a setup failure"),
+        pytest.param(
+            _returned_for_raised,
+            "worktree.toy_raised: call 0: expected raised:GitError, got returned 'ok'",
+            id="returned where raised was expected",
+        ),
+        pytest.param(
+            _raised_for_returned,
+            "worktree.toy_returned: call 0: expected returned, got raised GitError: boom",
+            id="raised where returned was expected",
+        ),
+        pytest.param(
+            _wrong_error, "worktree.toy_raised: call 0: expected raised:GitError, got raised ValueError", id="the wrong error type"
+        ),
+        pytest.param(_too_few, "worktree.toy_two_calls: 1 calls answered, expected 2", id="too few entries"),
+        pytest.param(
+            _failing_check,
+            f"worktree.toy_two_calls: check 0 (same_as at observed.trees.<case>/wt.sha): got '{TOY_SHA}'",
+            id="a failing check",
+        ),
+    ],
+)
+def test_steps_failures_names_each_failure(toy_cases, change, start):
+    value = _toy_answers()
+    change(value)
+
+    failures = steps_failures(value)
+
+    assert len(failures) >= 1, failures
+    assert failures[0].startswith(start), failures
+    assert all(line.startswith(start.split(": ", 1)[0] + ": ") for line in failures), failures
+
+
+ANSWER = {
+    "returned": [{"returned": {"created": True, "argv": ["-C", "<case>/repo", "worktree", "add", "-f"], "name": "m1/task-9"}}],
+    "observed": {
+        "captured": {"prior": "<sha:1>", "other": "<sha:2>"},
+        "trees": {"<case>/wt": {"sha": "<sha:1>", "status": ""}},
+        "all_git_calls": [["worktree", "add", "x"], ["rev-parse", "HEAD"], ["worktree", "add", "y"]],
+        "refs": [{"name": "refs/am/stale/task-1/0123abcd-<stamp>", "sha": "<sha:1>", "named_by_sha": True}],
+        "detail": "merge in progress; dirty tree; markers left",
+        "keys": {"detail": "x"},
+    },
+}
+"""A hand-built answer every op of `CHECK_OPS` is tried on."""
+
+CREATED = ["returned", 0, "returned", "created"]
+NAME = ["returned", 0, "returned", "name"]
+ARGV = ["returned", 0, "returned", "argv"]
+SHA = ["observed", "trees", "<case>/wt", "sha"]
+PRIOR = ["observed", "captured", "prior"]
+OTHER = ["observed", "captured", "other"]
+GIT_CALLS = ["observed", "all_git_calls"]
+REFS = ["observed", "refs"]
+DETAIL = ["observed", "detail"]
+
+
+def _op(path, op, **fields):
+    return {"path": path, "op": op, **fields}
+
+
+@pytest.mark.parametrize(
+    "check, passing",
+    [
+        pytest.param(_op(CREATED, "equals", value=True), True, id="equals passes"),
+        pytest.param(_op(CREATED, "equals", value=1), False, id="equals tells true from 1"),
+        pytest.param(_op(NAME, "differs", value="main"), True, id="differs passes"),
+        pytest.param(_op(NAME, "differs", value="m1/task-9"), False, id="differs fails"),
+        pytest.param(_op(SHA, "same_as", other=PRIOR), True, id="same_as passes"),
+        pytest.param(_op(SHA, "same_as", other=OTHER), False, id="same_as fails"),
+        pytest.param(_op(SHA, "same_as", other=["observed", "captured", "gone"]), False, id="same_as fails on a missing other"),
+        pytest.param(_op(PRIOR, "differs_from", other=OTHER), True, id="differs_from passes"),
+        pytest.param(_op(PRIOR, "differs_from", other=SHA), False, id="differs_from fails"),
+        pytest.param(_op(ARGV, "contains", value="add"), True, id="contains passes on a list"),
+        pytest.param(_op(NAME, "contains", value="task"), True, id="contains passes on a string"),
+        pytest.param(_op(ARGV, "contains", value="--force"), False, id="contains fails"),
+        pytest.param(_op(ARGV, "lacks", value="--force"), True, id="lacks passes"),
+        pytest.param(_op(NAME, "lacks", value="task"), False, id="lacks fails"),
+        pytest.param(_op(NAME, "starts_with", value="m1/"), True, id="starts_with passes on a string"),
+        pytest.param(_op(ARGV, "starts_with", value=["-C", "<case>/repo"]), True, id="starts_with passes on a list"),
+        pytest.param(_op(ARGV, "starts_with", value=["worktree"]), False, id="starts_with fails"),
+        pytest.param(_op(ARGV, "ends_with", value=["add", "-f"]), True, id="ends_with passes on a list"),
+        pytest.param(_op(NAME, "ends_with", value="-8"), False, id="ends_with fails"),
+        pytest.param(_op(NAME, "matches", value=r"m1/task-\d"), True, id="matches passes"),
+        pytest.param(_op(NAME, "matches", value=r"m1/task-"), False, id="matches is a full match"),
+        pytest.param(_op(GIT_CALLS, "length", value=3), True, id="length passes"),
+        pytest.param(_op(GIT_CALLS, "length", value=2), False, id="length fails"),
+        pytest.param(_op(["observed", "keys"], "keys", value=["detail"]), True, id="keys passes"),
+        pytest.param(_op(["observed", "trees", "<case>/wt"], "keys", value=["sha"]), False, id="keys fails"),
+        pytest.param(_op(GIT_CALLS, "count_containing", value=["worktree", "add"], count=2), True, id="count_containing passes"),
+        pytest.param(_op(GIT_CALLS, "count_containing", value=["worktree", "add"], count=1), False, id="count_containing fails"),
+        pytest.param(_op(GIT_CALLS, "each_lacks", value=["-f", "--force"]), True, id="each_lacks passes"),
+        pytest.param(_op(GIT_CALLS, "each_lacks", value=["HEAD"]), False, id="each_lacks fails"),
+        pytest.param(_op(REFS, "has_item", where={"named_by_sha": True}, where_same={"sha": PRIOR}), True, id="has_item passes"),
+        pytest.param(_op(REFS, "has_item", where_same={"sha": OTHER}), False, id="has_item fails"),
+        pytest.param(_op(DETAIL, "in_order", value=["merge", "dirty", "markers"]), True, id="in_order passes"),
+        pytest.param(_op(DETAIL, "in_order", value=["dirty", "merge"]), False, id="in_order fails"),
+        pytest.param(_op(["observed", "trees", "<case>/wt", "merge_head"], "absent"), True, id="absent passes"),
+        pytest.param(_op(["observed", "trees", "<case>/wt", "status"], "absent"), False, id="absent fails on an empty string"),
+        pytest.param(_op(["observed", "gone"], "equals", value=None), False, id="a missing path fails every op but absent"),
+    ],
+)
+def test_each_check_op_passes_and_fails(check, passing):
+    assert passes(check, ANSWER) is passing
+
+
+def test_every_check_op_is_tried():
+    tried = {param.values[0]["op"] for param in test_each_check_op_passes_and_fails.pytestmark[0].args[1]}
+
+    assert sorted(tried) == sorted(CHECK_OPS)
+
+
+@pytest.mark.parametrize(
+    "action, kind",
+    [
+        pytest.param({"call": "ensure", "args": {}, "env": {"PATH": "x"}}, "call", id="a call with an env option is a call"),
+        pytest.param({"env": {"PATH": "x"}}, "env", id="a lone env is an env action"),
+        pytest.param(
+            {"git": ["<case>", "rev-parse", "HEAD"], "capture": "head", "raw": True}, "git", id="a git with a capture option is a git"
+        ),
+        pytest.param({"capture": {"name": "head", "git": ["<case>", "rev-parse", "HEAD"]}}, "capture", id="a lone capture is a capture"),
+        pytest.param({"threads": [[]], "order": "sorted"}, "threads", id="threads with an order"),
+        pytest.param({"repo": "<case>/repo", "raw": True}, None, id="an option its kind does not take is no action"),
+        pytest.param({"nope": 1}, None, id="an unknown kind is no action"),
+        pytest.param(["repo"], None, id="a list is no action"),
+    ],
+)
+def test_action_kind_reads_options_that_share_a_kind_name(action, kind):
+    assert action_kind(action) == kind
+
+
+def test_calls_of_counts_calls_inside_threads_and_holding():
+    do = [
+        {"repo": "<case>/repo"},
+        {"call": "ensure", "args": {}},
+        {"threads": [[{"call": "ensure", "args": {"n": 1}}], [{"call": "ensure", "args": {"n": 2}}]]},
+        {"holding": {"lock": "git", "path": "<case>/repo", "do": [{"call": "ensure", "args": {"n": 3}}]}},
+    ]
+
+    assert [action["args"].get("n") for action in calls_of(do)] == [None, 1, 2, 3]
