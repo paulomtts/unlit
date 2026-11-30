@@ -492,6 +492,12 @@ def test_each_case_check_passes_a_passing_value(name, masked):
             id="a branch made fails",
         ),
         pytest.param(
+            "board_two_blockers_refused",
+            lambda v: v["commands"][0]["envelope"]["error"].update(message="milestone m is blocked: chain them"),
+            "message:",
+            id="a message naming another milestone fails",
+        ),
+        pytest.param(
             "board_two_blockers_refused", lambda v: v["board"]["after"][0].update(status="done"), "board:", id="a status moved fails"
         ),
         pytest.param("board_stacks_on_blocker", lambda v: v["commands"][0].update(exit_code=1), "run:", id="a stack that exits 1 fails"),
@@ -528,6 +534,25 @@ def test_each_case_check_passes_a_passing_value(name, masked):
             lambda v: _contains(v, "B").remove(task_branch_of(v["cards"], "A")),
             "git:",
             id="a1 not in b1 fails",
+        ),
+        pytest.param(
+            "board_stacks_on_blocker",
+            lambda v: _contains(v, "B").remove(integrate_of(v["cards"], "A")),
+            "git:",
+            id="A's integrate branch not in b1 fails under a stack",
+        ),
+        pytest.param(
+            "board_stacks_on_blocker",
+            lambda v: _contains(v, integrate_of(v["cards"], "B")).remove(integrate_of(v["cards"], "A")),
+            "git:",
+            id="A's integrate branch not in B's fails under a stack",
+        ),
+        pytest.param("board_stacks_on_blocker", lambda v: _contains(v, "B").remove("main"), "git:", id="main not in b1 fails"),
+        pytest.param(
+            "board_stacks_on_blocker",
+            lambda v: _contains(v, "main").append(integrate_of(v["cards"], "A")),
+            "git:",
+            id="A's integrate branch in main fails",
         ),
         pytest.param(
             "board_stacks_on_blocker",
@@ -582,6 +607,40 @@ def test_each_case_check_passes_a_passing_value(name, masked):
             "git:",
             id="c1 in b1 fails",
         ),
+        pytest.param(
+            "board_three_chain", lambda v: _contains(v, "C").remove(task_branch_of(v["cards"], "A")), "git:", id="a1 not in c1 fails"
+        ),
+        pytest.param(
+            "board_three_chain", lambda v: _contains(v, "C").remove(task_branch_of(v["cards"], "B")), "git:", id="b1 not in c1 fails"
+        ),
+        pytest.param(
+            "board_three_chain",
+            lambda v: _contains(v, "C").remove(integrate_of(v["cards"], "A")),
+            "git:",
+            id="A's integrate branch not in c1 fails",
+        ),
+        pytest.param(
+            "board_three_chain",
+            lambda v: _contains(v, "C").remove(integrate_of(v["cards"], "B")),
+            "git:",
+            id="B's integrate branch not in c1 fails",
+        ),
+        pytest.param(
+            "board_three_chain",
+            lambda v: _contains(v, integrate_of(v["cards"], "B")).remove(integrate_of(v["cards"], "A")),
+            "git:",
+            id="A's integrate branch not in B's fails in a chain",
+        ),
+        pytest.param("board_three_chain", lambda v: _contains(v, "C").remove("main"), "git:", id="main not in c1 fails"),
+        pytest.param(
+            "board_three_chain", lambda v: _contains(v, "A").append(task_branch_of(v["cards"], "B")), "git:", id="b1 in a1 fails"
+        ),
+        pytest.param(
+            "board_three_chain",
+            lambda v: v["git"]["changes"]["moved"].update(main=["a", "b"]),
+            "git: main moved",
+            id="a chain that moved main fails",
+        ),
         pytest.param("board_three_chain", lambda v: _renamed(v, "C"), "branch:", id="c1 on a branch not planned fails"),
         pytest.param(
             "board_three_chain",
@@ -633,6 +692,33 @@ def test_each_case_check_passes_a_passing_value(name, masked):
             lambda v: v["observed"]["between"].update(integrate_tip=_sha(99)),
             "tips:",
             id="A's integrate branch rewritten fails",
+        ),
+        pytest.param(
+            "board_relaunch_stacks",
+            lambda v: _contains(v, "B").remove(task_branch_of(v["cards"], "A")),
+            "git:",
+            id="a1 not in b1 fails after a relaunch",
+        ),
+        pytest.param(
+            "board_relaunch_stacks",
+            lambda v: _contains(v, integrate_of(v["cards"], "B")).remove(integrate_of(v["cards"], "A")),
+            "git:",
+            id="A's integrate branch not in B's fails after a relaunch",
+        ),
+        pytest.param(
+            "board_relaunch_stacks",
+            lambda v: v["observed"]["between"].update(a1_tip=_sha(99)),
+            "tips:",
+            id="a1's branch rewritten fails",
+        ),
+        pytest.param(
+            "board_relaunch_stacks", lambda v: _renamed(v, "B"), "branch:", id="b1 on a branch not planned fails after a relaunch"
+        ),
+        pytest.param(
+            "board_relaunch_stacks",
+            lambda v: v["git"]["changes"]["moved"].update(main=["a", "b"]),
+            "git: main moved",
+            id="a relaunch that moved main fails",
         ),
         pytest.param(
             "board_relaunch_stacks",
@@ -773,6 +859,14 @@ def test_each_case_check_passes_a_passing_value(name, masked):
             lambda v: v["git"]["after"]["branches"].update({task_branch_of(v["cards"], "B"): _sha(30)}),
             "git:",
             id="a branch of b1 fails",
+        ),
+        pytest.param(
+            "board_escalated_blocks_dependent",
+            lambda v: v["git"]["after"]["worktrees"].append(
+                {"path": f"{ROOT}/b1", "head": _sha(30), "branch": task_branch_of(v["cards"], "B")}
+            ),
+            "git:",
+            id="a worktree on b1's branch fails",
         ),
         pytest.param(
             "board_escalated_blocks_dependent", lambda v: _set_board(v, "b1", "in_progress"), "b1:", id="b1's status moved fails"
