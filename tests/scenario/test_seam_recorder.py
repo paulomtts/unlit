@@ -144,6 +144,14 @@ def _missing_raise(value):
     _case(value, "direct_missing_cwd_is_refused").update(returned={"argv": ["x"]}, raised=None)
 
 
+def _drop_last(value):
+    value["cases"].pop()
+
+
+def _answer_extra(value):
+    value["cases"].append(dict(value["cases"][0], id="extra"))
+
+
 def _wrong_step(value):
     _case(value, "probe_other_error_propagates_uncached")["returned"][0] = {"returned": None}
 
@@ -212,6 +220,12 @@ def _wrong_step(value):
             _swap_first_two,
             f"{LAUNCHER_CASES[1]['id']}: answered at position 0",
             id="answers out of order",
+        ),
+        pytest.param(_drop_last, f"{LAUNCHER_CASES[-1]['id']}: not answered", id="the last case not answered"),
+        pytest.param(
+            _answer_extra,
+            f"extra: answered at position {len(LAUNCHER_CASES)}, where no case was asked",
+            id="an answer for a case not asked",
         ),
         pytest.param(
             _set("direct_raising_on_spawn_kills_the_child", "raised", {"type": "RuntimeError", "message": "other"}),
