@@ -2,17 +2,23 @@
 
 What `am` does on a whole run, recorded so `unlit` can be held to it.
 
-- `fake_claude.py`: the scripted stand-in for `claude`, carried from `am`.
+- `fake_claude.py`: the scripted stand-in for `claude`, carried from `am`; its targeted hold (`FAKE_CLAUDE_HOLD_AT`)
+  holds one named card in one named phase, or two cards in two phases.
 - `sandbox.py`: a sandbox, a git repository that is a `brd` board, with private data folders and the stand-in first on
   `PATH`.
 - `recording.py`: the recording format (`dump`, `load`, `problems`, `format_of`).
 - `masking.py`: the masks applied to every recording before it is saved (`MASKS`, `mask`), and `as_unlit`.
 - `drive.py`: what every scenario uses to drive `am` as a command and read what a run left behind: `run_am`, `start_am`
-  and `finish_am`, `Follower` for `am watch --follow`, `wait_until`, the board and git readers, `run_section`,
-  `fake_log` and `worktree_facts`.
+  and `finish_am`, `kill_am` (a `SIGKILL` of `am`'s process group), `Follower` for `am watch --follow`, `wait_until`,
+  `Holds` (the targeted holds of one scenario), the board and git readers, `run_section`, `fake_log`,
+  `launches_by_card`, `milestone_args` and `worktree_facts`.
+- `lanes.py`: the lane form of a recording whose lanes ran at once (`lane_form`), and the orders `am` fixes, kept as
+  named properties (`order_properties`).
 - `recorder.py`: runs each scenario against the pinned `am` and writes its recording; `SCENARIOS` and `CHECKS` register
   every scenario and its check.
-- `production_wiring.py`, `story_run.py`, `feed_contract.py`: the scenario families (see Families).
+- `production_wiring.py`, `story_run.py`, `feed_contract.py`, `milestone_run.py`, `milestone_resume.py`,
+  `parallel_milestone.py`: the scenario families (see Families). `milestone_run.py` also holds what the three
+  milestone families share.
 - `recordings/`: one recording per scenario, committed.
 - `TEST_MAP.md`: each re-expressed `am` test against the scenario that proves it (see The test map).
 - `NOT_RECORDED.md`: the scenarios that cannot be recorded, with the reason.
@@ -149,32 +155,77 @@ when it passes against `am`; `test_recordings.py` runs every check again on the 
 | `production_wiring.py`: one `am run --card` of the subtask `Subtask` | `wiring_card_run`, `wiring_critic_spec_once`, `wiring_critic_plan_once`, `wiring_critic_spec_twice`, `wiring_critic_both_once`, `wiring_ignored_documents`, `wiring_usage_limit_far`, `wiring_usage_limit_waited` | `launches` (the stand-in's log), `worktree` (its path, status, files, commits over `main`, run files left in it), `documents` (the spec and plan paths from their results, whether each is on disk, the plan's hash), `budget` (the critic file after the run), `limit` (the usage-limit file after the run and the reset it named) |
 | `story_run.py`: `am`'s milestone board, A (a1, a2), B blocked by A (b1), C blocked by B (c1) | `story_blocked_refused`, `story_two_in_sequence`, `story_detached_pause_resume` | `runs_dir` (the run folders left), `between` (board statuses and branch tips between the two runs), `launches`, `report` (a detached run's `report.json`) |
 | `feed_contract.py`: writes are `am run --card` on fresh subtasks that escalate at a usage limit at once | `feed_snapshot_race`, `feed_cursor_above_head`, `feed_cursor_at_head`, `feed_replaced_larger`, `feed_replaced_smaller`, `feed_from_now`, `feed_refusals`, `feed_since_seq_resume` | `properties` (the race case only) |
+| `milestone_run.py`: `am`'s milestone board (as `story_run.py`) and its two-story board, A (a1) and B (b1) | `milestone_review_fail_relaunch`, `milestone_card_killed_in_plan`, `milestone_parked_continues` | `launches` (one `launches_by_card` per run), `between` (what a stop or a kill left: branches, b1's worktree status, c1's board status, or the launches), `properties` (the lane case) |
+| `milestone_resume.py`: `am`'s merged-base board, A (a1) and B (b1) independent, C (c1) blocked by both, D (d1, d2, d3) | `resume_killed_milestone` | `launches`, `between` (the base's tip and merge count, the branches and the launches after the kill), `worktrees` (c1's and d3's status after the resume), `remotes`, `properties` |
+| `parallel_milestone.py`: `am`'s parallel board, A (a1, a2) and B (b1, b2) independent, C (c1) blocked by A | `parallel_two_lanes`, `parallel_one_lane`, `parallel_relaunch_after_escalation` | `launches`, `rendezvous` (how many implement markers were left), `done_first` (the subtasks done after the escalation), `properties` |
 
 `wiring_usage_limit_waited` waits out a real reset (the next minute plus `am`'s 60 s margin), so each of its passes
 takes one to two and a half minutes.
 
+The milestone families' cases take one to a few minutes per pass: each runs a whole milestone, and the two killed runs
+also wait for the orphaned stand-in to finish before they resume.
+
 ## Order between processes
 
-Every case but one waits for each step before the next: a command's exit, a file the stand-in writes (a held phase's
-marker), a status read that `wait_until` polls, or a line a follower prints. No case sleeps to order anything.
+Most cases wait for each step before the next: a command's exit, a file the stand-in writes (a held phase's marker),
+a status read that `wait_until` polls, or a line a follower prints. No case sleeps to order anything. Two kinds of case
+do not run one step at a time.
 
-`feed_snapshot_race` is the one that races, as `am`'s own test does: it takes a snapshot (`am runs --all-projects`)
-and starts a follower from its `as_of_seq` while a write runs in the background. Where that snapshot lands, which runs
-it lists and what its follower reads depend on timing, not on `am`. So the recording keeps neither that snapshot nor
-that follower's lines: `commands` holds the two writes, the snapshot taken after the write and the final one-shot
+`feed_snapshot_race` races, as `am`'s own test does: it takes a snapshot (`am runs --all-projects`) and starts a
+follower from its `as_of_seq` while a write runs in the background. Where that snapshot lands, which runs it lists and
+what its follower reads depend on timing, not on `am`. So the recording keeps neither that snapshot nor that
+follower's lines: `commands` holds the two writes, the snapshot taken after the write and the final one-shot
 `am watch --all`; `streams` holds the follower started after the write; `runs` holds both writes' runs. The contract
 is kept instead as `observed.properties`, for each snapshot, every one of `feed_contract.RACE_PROPERTIES` computed from
 the raw reads: `cursor_within_bounds`, `listing_matches_cursor`, `hello_agrees`, `feed_is_the_rest`, `partition` and
-`since_seq_agrees`, each `true` in a passing recording. A replay that breaks the contract shows a `false`; a timing
-difference shows nothing. A difference the two-pass check still finds there is reported, never masked.
+`since_seq_agrees`, each `true` in a passing recording.
+
+The lane-form cases (`milestone_parked_continues`, `resume_killed_milestone`, `parallel_two_lanes`,
+`parallel_relaunch_after_escalation`) run two or three stories at once. Within one lane `am` fixes the order: its
+subtasks run one after the other, each through its phases in order. Between lanes it does not. Such a recording is
+written in the lane form (`lanes.lane_form`), marked `observed.order: "lanes"`:
+
+- each run's events, and the events of its `am events` read, are sorted by lane: the run's own events (`story` null)
+  first, then each story in census order. Each lane keeps its own order; `seq` is renumbered 1..n, and `gseq` takes
+  the run's raw `gseq`s in order;
+- each git log is in graph order: depth first from the branch's tip, a first parent before a second;
+- the linked worktrees follow the main one, sorted by branch, then path;
+- nothing is dropped.
+
+Their times are masked by `lane-time`, unranked, since ranks would shift with the interleaving. Every order between
+lanes that `am` does promise is kept as a named property in `observed.properties`, one set per run. Each is computed
+from the raw `am status` and `am events` reads before masking, and each is `true` in a passing recording:
+`events_strictly_increasing`, `phases_in_order`, `subtasks_in_order` and `stories_after_blockers` for every lane-form
+run, and the case-specific `implement_overlap`, `phase_lines_interleave` and `no_journal_file` (`parallel_two_lanes`).
+`parallel_one_lane` runs one lane at a time and is recorded plainly, keeping `a_before_b` (story A ends before story B
+starts) as its property.
+
+Holds pin a point between processes that `am` does not fix. In `milestone_parked_continues` the holds are `am`'s own:
+a1's review waits until b1 is in `plan`, and b1's plan waits until a1 is escalated. In
+`parallel_relaunch_after_escalation`, `am`'s test reads where lane B parks out of the report; the case pins it
+instead: a1's review waits until b1 is done and b2 is inside `explore`, and b2's explore waits until a1 is escalated.
+`milestone_card_killed_in_plan` and `resume_killed_milestone` hold the stand-in inside a phase, `SIGKILL` `am`, release
+the orphan and wait for its log line, then resume. Both start their first `am run` with `--isolation none`: under
+`bwrap` (`--die-with-parent`), the held stand-in would die with `am` and never finish. `am resume` keeps the recorded
+launcher.
+
+One order comes from the board itself: `brd` reports `blocked_by` sorted by card id, and ids are random, so
+`build_merged_base_board` draws B's id again until it sorts after A's. Every pass then merges C's base from A then B.
+
+A real difference still fails. A property turns `false`, a lane's own order changes, or a count, a status or an
+envelope differs. A difference the two-pass check still finds is reported, never masked.
 
 ## The test map
 
 `TEST_MAP.md` has one section per `am` test file and one row per test function (one per case for a table test): the
 `am` test, the scenario that proves it or `not recorded`, and what in the recording proves it or why not. A test left
 unrecorded because it cannot pass by command or only `am`'s private tables could answer it also has its entry in
-`NOT_RECORDED.md`. A later card appends its files as new sections in the same shape; `test_recordings.py` checks the
-rows of the files it knows and that every recording but `one_card_run` is named in the map.
+`NOT_RECORDED.md`. A later card appends its files as new sections in the same shape. Card 03.0.2.2 added
+`test_milestone_run.py`, `test_milestone_resume.py` and `test_parallel_milestone.py`; a row whose proof ends
+`Not recorded: ...` names the part of `am`'s test that only `am`'s private tables answer. `test_recordings.py` checks
+the rows of the files it knows
+(`AM_TESTS`), that every recording but `one_card_run` is named in the map, and that every `not recorded` row cites
+exactly its own `NOT_RECORDED.md` entry (`UNRECORDED`), or none for a hygiene test of `am`'s own process.
 
 ## NOT_RECORDED.md
 
