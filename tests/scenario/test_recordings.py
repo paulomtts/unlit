@@ -50,8 +50,13 @@ AM_TESTS = {
         "test_from_now_refusals",
         "test_since_seq_resumes_without_repeat",
     ],
+    "tests/e2e/test_milestone_run.py": [
+        "test_a_review_failure_stops_the_milestone_and_a_relaunch_finishes_it",
+        "test_a_pygents_run_killed_in_plan_resumes_without_redispatching_explore_or_spec",
+        "test_a_pygents_relaunch_continues_the_parked_card_from_its_checkpoint",
+    ],
 }
-"""The test functions of the `am` files card 03.0.2.1 re-expresses, by file, in each file's order."""
+"""The test functions of the `am` files cards 03.0.2.1 and 03.0.2.2 re-express, by file, in each file's order."""
 
 MAP_ROW = re.compile(r"^\| `(?P<test>test_\w+)(?:\[[^\]]+\])?` \| (?P<scenario>`\w+`|not recorded) \| (?P<proof>.+) \|$")
 """One row of a test map table: the `am` test, its scenario or `not recorded`, and what proves it."""
