@@ -1,5 +1,5 @@
-"""The lane form of a recording whose lanes ran at once, the board form of one whose runs ran at once, and the orders
-`am` does fix, kept as named properties.
+"""The lane form of a recording whose lanes ran at once, the board form of one whose runs ran at once, the watch form of
+an `am watch --all` read of such runs, and the orders `am` does fix, kept as named properties.
 
 A lane is one story of a milestone run; the run's own events (`story` null: leases, `run_upsert`) form lane 0. Within
 a lane `am` fixes the order; between lanes it does not. `lane_form` rewrites a whole format-2 body, before masking, so
@@ -169,6 +169,62 @@ def board_form(body: dict, run_order: Sequence[str]) -> dict:
         if isinstance(state, dict):
             _form_git_state(state)
     observed["order"] = LANE_ORDER
+    return formed
+
+
+WATCH_ALL = "--all"
+"""The argument that makes `am watch` read every run of the store."""
+
+WATCH_LINE_KEYS = ("story", "seq", "gseq")
+"""What an event line of `am watch` must hold for `watch_form` to place it."""
+
+
+def _answered(entry: object) -> dict | None:
+    data = _ok_data(entry)
+    return data if isinstance(entry, dict) and entry.get("exit_code") == 0 and isinstance(data, dict) else None
+
+
+def _watch_lines(lines: list[dict], run_order: Sequence[str], story_order: Sequence[str], where: str) -> list[dict]:
+    others = [line for line in lines if "run_id" not in line]
+    events = [line for line in lines if "run_id" in line]
+    for line in events:
+        if any(key not in line for key in WATCH_LINE_KEYS):
+            raise ValueError(f"{where}: the line {line!r} has no story, seq or gseq")
+    grouped: dict = {}
+    for line in events:
+        grouped.setdefault(line["run_id"], []).append(line)
+    formed: list[dict] = []
+    for run_id in sorted(grouped, key=_rank(run_order)):
+        formed += _renumbered(lane_events(grouped[run_id], story_order), len(formed))
+    return others + formed
+
+
+def watch_form(body: dict, run_order: Sequence[str], story_order: Sequence[str]) -> dict:
+    """A copy of `body` whose `am watch --all` output no longer depends on the order between its runs, marked
+    `observed.order == LANE_ORDER`.
+
+    In each stream whose `argv` holds `--all`, and in the `data.events` of each `am watch --all` command that answered
+    ok, the lines without a `run_id` come first, in their order; the event lines follow, grouped by `run_id` in
+    `run_order` (a run not in it after, in first-appearance order), each run's lines as `lane_events` sorts them, and
+    `gseq` renumbered over the runs as `board_form` renumbers them: run k's i-th line gets `offset_k + i`. The
+    `data.runs` rows of each `am runs` that answered ok are stably sorted by position in `run_order`, others last.
+    Nothing is dropped. An event line without `story`, `seq` or `gseq` raises `ValueError` naming where it is and the
+    line.
+    """
+    formed = copy.deepcopy(body)
+    for index, stream in enumerate(formed.get("streams") or []):
+        if WATCH_ALL in stream["argv"]:
+            stream["lines"] = _watch_lines(stream["lines"], run_order, story_order, f"streams[{index}]")
+    rank = _rank(run_order)
+    for index, entry in enumerate(formed.get("commands") or []):
+        data = _answered(entry)
+        if data is None:
+            continue
+        if entry["argv"] == ["watch", WATCH_ALL] and isinstance(data.get("events"), list):
+            data["events"] = _watch_lines(data["events"], run_order, story_order, f"commands[{index}]")
+        elif entry["argv"][:1] == ["runs"] and isinstance(data.get("runs"), list):
+            data["runs"] = sorted(data["runs"], key=lambda row: rank(row.get("id") if isinstance(row, dict) else None))
+    formed.setdefault("observed", {})["order"] = LANE_ORDER
     return formed
 
 

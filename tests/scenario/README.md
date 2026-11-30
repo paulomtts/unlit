@@ -9,9 +9,10 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `recording.py`: the recording format (`dump`, `load`, `problems`, `format_of`).
 - `masking.py`: the masks applied to every recording before it is saved (`MASKS`, `mask`), and `as_unlit`.
 - `drive.py`: what every scenario uses to drive `am` as a command and read what a run left behind: `run_am`, `start_am`
-  and `finish_am`, `kill_am` (a `SIGKILL` of `am`'s process group), `Follower` for `am watch --follow`, `wait_until`,
-  `Holds` (the targeted holds of one scenario), the board and git readers, `run_section`, `fake_log`,
-  `launches_by_card`, `milestone_args` and `worktree_facts`.
+  and `finish_am`, `kill_am` (a `SIGKILL` of `am`'s process group), `Follower` for `am watch --follow` (of every run,
+  or of one with `target`; `interrupt` ends it as Ctrl-C does), `wait_until` and the waits it polls
+  (`control_handled`, `lease_released`), `Holds` (the targeted holds of one scenario), the board and git readers,
+  `run_section`, `fake_log`, `launches_by_card`, `milestone_args` and `worktree_facts`.
 - `lanes.py`: the lane form of a recording whose lanes ran at once (`lane_form`), the board form of one whose runs ran
   at once (`board_form`), and the orders `am` fixes, kept as named properties (`order_properties` within a run;
   `story_before`, `spans_disjoint` and `phases_meet` between two runs).
@@ -103,6 +104,7 @@ placeholder. The masks, in the order `mask` applies them:
 | `claim-holder` | inside any string value, the holder a `ClaimedError` message names, `(pid <digits> on <host>, heartbeat <number>s ago)`: `<host>` has no `,`, `(`, `)` or whitespace, `<number>` an optional fraction | `(pid <pid> on <host>, heartbeat <age>s ago)` |
 | `lane-time` | in a body whose `observed.order` is `"lanes"` only, every ISO time `time` would match, unranked | `<lane-time:FORM>` |
 | `temp-root` | the sandbox's temporary folder, as given and resolved, anywhere in a string | `<tmp>` |
+| `board-file` | a detached board's file stem, `\d{8}T\d{6}Z-[0-9a-f]{64}` (the stamp, then the sha256 of the resolved root), as a whole token | `<board:N>` |
 | `run-id` | `am`'s run id, `\d{8}T\d{6}Z-[0-9a-f]{8}`, as a whole token | `<run:N>` |
 | `uuid` | a lowercase canonical uuid, as a whole token | `<uuid:N>` |
 | `uuid-short` | the first 8 hex of a uuid found in the same recording, as a whole token | `<uuid8:N>` |
@@ -115,6 +117,7 @@ placeholder. The masks, in the order `mask` applies them:
 | `limit-reset-day` | the day in a usage-limit line, `resets <Mon> <d>`, as a whole token | `resets <day>` |
 | `limit-reset-clock` | the clock time in a usage-limit line, `resets <h>:<mm><am\|pm> (UTC)`, as a whole token | `resets <clock> (UTC)` |
 | `limit-away` | the distance to a usage-limit reset, `that is <N>.<N>h away`, as a whole token | `that is <hours>h away` |
+| `harness-killed` | the seconds a killed harness's detail names, `killed after <N>.<N>s`, as a whole token | `killed after <seconds>s` |
 | `control-claims` | the `claims` list of an object whose keys are exactly `lease`, `requests` and `claims` (`am status`'s control block) | the same items, sorted once masked |
 
 A whole token is neither preceded nor followed by an ASCII letter or digit. `N` counts from 1 per mask and per
@@ -124,7 +127,8 @@ time's `N` is the rank of its instant, earliest first, a time without a zone rea
 everywhere: as a value, inside a longer string, or as a key. Masking that would merge two keys of one object fails.
 
 A value that varies and no mask covers gets a new, narrow, named mask, by a pull request that says why; an existing
-mask is never widened for it. Why `heartbeat`, `claim-holder`, `lane-time` and the last five exist:
+mask is never widened for it. Why `heartbeat`, `claim-holder`, `lane-time`, `board-file`, the usage-limit masks,
+`harness-killed` and `control-claims` exist:
 
 - `heartbeat`: a live lease's heartbeat moves every 5 seconds, so where it lands among the run's times depends on
   timing; masked first, it takes no time rank and shifts no other.
@@ -135,9 +139,14 @@ mask is never widened for it. Why `heartbeat`, `claim-holder`, `lane-time` and t
   interleave differently on each pass, so every rank after the first cross-lane step would shift. The orders that are
   real are kept as the lane form's properties, computed from the raw times before masking (see Order between
   processes).
+- `board-file`: a detached board names its log and report after a stem of its own, the clock stamp then the sha256 of
+  the sandbox's resolved root; both differ on every pass, and `run-id` needs exactly 8 hex, so it does not match. One
+  stem keeps one placeholder, so a check still sees the log and the report share it.
 - `limit-reset-day`, `limit-reset-clock`: a usage-limit line names a reset relative to the moment it is recorded (three
   days on; the next minute).
 - `limit-away`: `am` says how far the reset is, to a tenth of an hour, from its own clock.
+- `harness-killed`: a harness killed at its timeout is described with the seconds it ran, to a tenth (`killed after
+  60.1s`), measured by `am`'s own clock. Whole seconds and the rest of the detail are kept.
 - `control-claims`: `am status` lists a live lease's claims ordered by their raw keys (`ORDER BY key`), which hold
   card ids; once the ids are masked that order is random. Only this block is sorted: a `lease_acquired` event lists
   its claims in census order, which is kept.

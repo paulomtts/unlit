@@ -342,6 +342,7 @@ def test_the_readme_lists_every_mask():
         "claim-holder",
         "lane-time",
         "temp-root",
+        "board-file",
         "run-id",
         "uuid",
         "uuid-short",
@@ -354,6 +355,7 @@ def test_the_readme_lists_every_mask():
         "limit-reset-day",
         "limit-reset-clock",
         "limit-away",
+        "harness-killed",
         "control-claims",
     ]
     assert [m.name for m in MASKS if f"`{m.name}`" not in text] == []
@@ -398,3 +400,54 @@ def test_claim_holder_masks_only_the_holder():
         ),
         "live": live,
     }
+
+
+STAMP = "20261130T120000Z"
+DIGEST_ONE = hashlib.sha256(b"/tmp/one").hexdigest()
+DIGEST_TWO = hashlib.sha256(b"/tmp/two").hexdigest()
+BOARDS = f"{ROOT}/sandbox/data/agent-manager/boards"
+
+
+def test_board_file_masks_a_detached_board_s_stem_and_numbers_each():
+    first, second = f"{STAMP}-{DIGEST_ONE}", f"20261130T120001Z-{DIGEST_TWO}"
+    body = {"log": f"{BOARDS}/{first}.log", "report": f"{BOARDS}/{first}.report.json", "other": f"{BOARDS}/{second}.log"}
+
+    assert mask(body, ROOT) == {
+        "log": "<tmp>/sandbox/data/agent-manager/boards/<board:1>.log",
+        "report": "<tmp>/sandbox/data/agent-manager/boards/<board:1>.report.json",
+        "other": "<tmp>/sandbox/data/agent-manager/boards/<board:2>.log",
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(f"{STAMP}-{DIGEST_ONE[:63]}", id="63 hex"),
+        pytest.param(f"{STAMP}-{DIGEST_ONE}a", id="65 hex"),
+        pytest.param(f"x{STAMP}-{DIGEST_ONE}", id="a stem glued to a letter"),
+    ],
+)
+def test_board_file_leaves_what_is_not_a_whole_stem(text):
+    assert mask({"text": text}, ROOT) == {"text": text}
+
+
+def test_board_file_and_run_id_mask_one_string_apart():
+    text = f"board {STAMP}-{DIGEST_ONE} ran 20261130T120000Z-0aaaaaaa"
+
+    assert mask({"text": text}, ROOT) == {"text": "board <board:1> ran <run:1>"}
+
+
+@pytest.mark.parametrize(
+    "detail, expected",
+    [
+        pytest.param(
+            "the harness timed out and was killed after 60.1s",
+            "the harness timed out and was killed after <seconds>s",
+            id="seconds to a tenth are masked",
+        ),
+        pytest.param("killed after 60s", "killed after 60s", id="whole seconds are kept"),
+        pytest.param("killed after s", "killed after s", id="no seconds are kept"),
+    ],
+)
+def test_harness_killed_masks_only_the_measured_seconds(detail, expected):
+    assert mask({"detail": detail}, ROOT) == {"detail": expected}

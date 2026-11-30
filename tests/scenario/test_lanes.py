@@ -1,5 +1,8 @@
 """The lane form and the order properties on hand-built values: no `am`, no sandbox."""
 
+import copy
+import re
+
 import pytest
 
 from tests.scenario.lanes import (
@@ -13,6 +16,7 @@ from tests.scenario.lanes import (
     spans_disjoint,
     story_before,
     story_span,
+    watch_form,
 )
 from tests.scenario.recording import problems
 
@@ -396,3 +400,155 @@ NOTHING = {"stories": []}
 )
 def test_cross_run_properties(function, arguments, holds):
     assert function(*arguments) is holds
+
+
+WATCH_HELLO = {"event": "watch", "schema": 2, "head": 0}
+
+WATCH_ONE = [
+    (RUN_X, None, "run_upsert"),
+    (RUN_Y, None, "run_upsert"),
+    (RUN_X, A, "phase_upsert"),
+    (RUN_X, B, "phase_upsert"),
+    (RUN_Y, C, "phase_upsert"),
+    (RUN_X, A, "attempt_upsert"),
+    (RUN_Y, None, "run_upsert"),
+    (RUN_X, None, "run_upsert"),
+]
+"""Two runs' lines, interleaved one way, X's lanes A and B one way."""
+
+WATCH_TWO = [
+    (RUN_Y, None, "run_upsert"),
+    (RUN_X, None, "run_upsert"),
+    (RUN_Y, C, "phase_upsert"),
+    (RUN_X, B, "phase_upsert"),
+    (RUN_X, A, "phase_upsert"),
+    (RUN_Y, None, "run_upsert"),
+    (RUN_X, A, "attempt_upsert"),
+    (RUN_X, None, "run_upsert"),
+]
+"""The same lines, the runs and X's lanes interleaved the other way."""
+
+
+def _watch_lines(spec):
+    seqs = {}
+    lines = []
+    for gseq, (run_id, story, kind) in enumerate(spec, start=1):
+        seqs[run_id] = seqs.get(run_id, 0) + 1
+        lines.append(
+            {
+                "run_id": run_id,
+                "seq": seqs[run_id],
+                "gseq": gseq,
+                "event": kind,
+                "story": story,
+                "card": None,
+                "phase": None,
+                "attempt": None,
+                "payload": {"kind": kind},
+                "ts": "2026-11-30T12:00:00+00:00",
+            }
+        )
+    return lines
+
+
+def _watch_body(spec, listing=(RUN_Z, RUN_Y, RUN_X)):
+    lines = _watch_lines(spec)
+    return {
+        "commands": [
+            _entry(["runs", "--repo-dir", "/w/project"], {"runs": [{"id": run_id} for run_id in listing]}),
+            _entry(["watch", "--all"], {"events": copy.deepcopy(lines), "head": 8}),
+        ],
+        "streams": [{"argv": ["watch", "--all", "--follow"], "lines": [dict(WATCH_HELLO), *lines]}],
+        "observed": {},
+    }
+
+
+def _shape(lines):
+    return [(line["run_id"], line["story"], line["event"]) for line in lines]
+
+
+def test_watch_form_groups_each_run_in_run_order_and_renumbers_gseq():
+    one = watch_form(_watch_body(WATCH_ONE), [RUN_X, RUN_Y], [A, B, C])
+    two = watch_form(_watch_body(WATCH_TWO), [RUN_X, RUN_Y], [A, B, C])
+
+    stream = one["streams"][0]["lines"]
+    assert stream[0] == WATCH_HELLO
+    assert _shape(stream[1:]) == [
+        (RUN_X, None, "run_upsert"),
+        (RUN_X, None, "run_upsert"),
+        (RUN_X, A, "phase_upsert"),
+        (RUN_X, A, "attempt_upsert"),
+        (RUN_X, B, "phase_upsert"),
+        (RUN_Y, None, "run_upsert"),
+        (RUN_Y, None, "run_upsert"),
+        (RUN_Y, C, "phase_upsert"),
+    ]
+    assert [line["gseq"] for line in stream[1:]] == list(range(1, 9))
+    assert [line["seq"] for line in stream[1:]] == [1, 2, 3, 4, 5, 1, 2, 3]
+    assert one["streams"] == two["streams"]
+    assert one["commands"] == two["commands"]
+    assert one["observed"]["order"] == "lanes"
+
+
+def test_watch_form_keeps_the_stream_equal_to_the_read_it_was_equal_to():
+    formed = watch_form(_watch_body(WATCH_TWO), [RUN_X, RUN_Y], [A, B, C])
+
+    assert formed["commands"][1]["envelope"]["data"]["events"] == formed["streams"][0]["lines"][1:]
+
+
+def test_watch_form_puts_a_run_outside_the_order_last():
+    formed = watch_form(_watch_body(WATCH_ONE), [RUN_Y], [A, B, C])
+
+    assert [run_id for run_id, _, _ in _shape(formed["streams"][0]["lines"][1:])] == [RUN_Y] * 3 + [RUN_X] * 5
+
+
+def test_watch_form_sorts_the_runs_listing_by_run_order():
+    formed = watch_form(_watch_body(WATCH_ONE), [RUN_X, RUN_Y], [A, B, C])
+
+    assert [row["id"] for row in formed["commands"][0]["envelope"]["data"]["runs"]] == [RUN_X, RUN_Y, RUN_Z]
+
+
+def test_watch_form_leaves_a_one_run_stream_and_a_refused_read_alone():
+    body = _watch_body(WATCH_ONE)
+    body["streams"][0]["argv"] = ["watch", RUN_X, "--follow"]
+    body["commands"][1] = {
+        "argv": ["watch", "--all"],
+        "exit_code": 3,
+        "envelope": {"ok": False, "error": {"type": "E", "message": "m"}},
+        "stdout": None,
+        "stderr": "",
+    }
+
+    formed = watch_form(body, [RUN_X, RUN_Y], [A, B, C])
+
+    assert formed["streams"] == body["streams"]
+    assert formed["commands"][1] == body["commands"][1]
+
+
+def test_watch_form_drops_nothing():
+    body = _watch_body(WATCH_ONE)
+
+    formed = watch_form(body, [RUN_Y, RUN_X], [A, B, C])
+
+    def kept(lines):
+        return sorted(repr({key: value for key, value in line.items() if key not in ("seq", "gseq")}) for line in lines)
+
+    assert kept(formed["streams"][0]["lines"]) == kept(body["streams"][0]["lines"])
+    assert kept(formed["commands"][1]["envelope"]["data"]["events"]) == kept(body["commands"][1]["envelope"]["data"]["events"])
+    assert "order" not in body["observed"]
+
+
+@pytest.mark.parametrize(
+    "where, broken",
+    [
+        pytest.param("streams[0]", lambda body: body["streams"][0]["lines"][3].pop("gseq"), id="a stream line without gseq"),
+        pytest.param("commands[1]", lambda body: body["commands"][1]["envelope"]["data"]["events"][2].pop("story"),
+                     id="a read line without story"),
+    ],
+)
+def test_watch_form_refuses_an_event_line_it_cannot_place(where, broken):
+    body = _watch_body(WATCH_ONE)
+    broken(body)
+
+    with pytest.raises(ValueError, match=re.escape(where)):
+        watch_form(body, [RUN_X, RUN_Y], [A, B, C])

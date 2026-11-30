@@ -40,6 +40,7 @@ MASKS = (
     ),
     Mask("lane-time", "<lane-time:FORM>", "in a body whose observed.order is lanes only, an ISO time the time mask would match, unranked"),
     Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
+    Mask("board-file", "<board:N>", "a detached board's file stem, 8 digits T 6 digits Z - 64 hex, as a whole token"),
     Mask("run-id", "<run:N>", "am's run id, 8 digits T 6 digits Z - 8 hex, as a whole token"),
     Mask("uuid", "<uuid:N>", "a lowercase canonical uuid, as a whole token"),
     Mask("uuid-short", "<uuid8:N>", "the first 8 hex of a uuid found in the same recording, as a whole token"),
@@ -52,6 +53,7 @@ MASKS = (
     Mask("limit-reset-day", "resets <day>", "the day a usage-limit line resets on, resets Mon d, as a whole token"),
     Mask("limit-reset-clock", "resets <clock> (UTC)", "the clock time a usage-limit line resets at, resets h:mmam (UTC), as a whole token"),
     Mask("limit-away", "that is <hours>h away", "how far away a usage-limit reset is, that is N.Nh away, as a whole token"),
+    Mask("harness-killed", "killed after <seconds>s", "the seconds a killed harness's detail names, killed after N.Ns, as a whole token"),
     Mask("control-claims", "(sorted)", "the claims of am status's control block, which am orders by raw key: sorted once masked"),
 )
 """Every mask, in the order `mask` applies them."""
@@ -69,6 +71,13 @@ HEX32 = _token(r"[0-9a-f]{32}")
 LIMIT_RESET_DAY = _token(r"resets [A-Z][a-z]{2} \d{1,2}")
 LIMIT_RESET_CLOCK = _token(r"resets \d{1,2}:\d{2}[ap]m \(UTC\)")
 LIMIT_AWAY = _token(r"that is \d+\.\dh away")
+BOARD_FILE = _token(r"\d{8}T\d{6}Z-[0-9a-f]{64}")
+"""A detached board's file stem (pin `orchestrate.py` l. 3175, `paths.project_digest` l. 49): the stamp, then the
+sha256 of the resolved root."""
+
+HARNESS_KILLED = _token(r"killed after \d+\.\ds")
+"""The measured seconds in a killed harness's detail (pin `dispatch.py` l. 265, `{duration:.1f}`)."""
+
 CLAIM_HOLDER = re.compile(r"\(pid \d+ on [^,()\s]+, heartbeat \d+(?:\.\d+)?s ago\)")
 """The holder `am` names in a `ClaimedError` message (pin `cli.py` l. 935-946)."""
 
@@ -160,6 +169,7 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
         texts = [stage(text) for text in texts]
 
     learn(_temp_root(temp_root))
+    learn(_numbered(BOARD_FILE, texts, "board"))
     learn(_numbered(RUN_ID, texts, "run"))
     uuids: dict[str, int] = {}
     for text in texts:
@@ -178,6 +188,7 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
     learn(lambda text: LIMIT_RESET_DAY.sub("resets <day>", text))
     learn(lambda text: LIMIT_RESET_CLOCK.sub("resets <clock> (UTC)", text))
     learn(lambda text: LIMIT_AWAY.sub("that is <hours>h away", text))
+    learn(lambda text: HARNESS_KILLED.sub("killed after <seconds>s", text))
     return stages
 
 
