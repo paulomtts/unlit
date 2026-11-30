@@ -1,0 +1,151 @@
+import pytest
+
+from unlit.modules.profile.domain.errors import ProfileInvalid
+from unlit.modules.profile.domain.published import Profile
+from unlit.modules.profile.domain.settings import (
+    PHASES,
+    SETTINGS,
+    OneOf,
+    RelativePath,
+    Setting,
+    Text,
+    TextList,
+    Whole,
+)
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param(1, True, id="the low end is held"),
+    pytest.param(0, False, id="under the low end is refused"),
+    pytest.param(2, False, id="over a single-value range is refused"),
+    pytest.param(True, False, id="a boolean is not a number"),
+    pytest.param("1", False, id="text is not a number"),
+    pytest.param(1.0, False, id="a float is not a number"),
+])
+def test_whole_with_equal_ends_holds_exactly_that_value(value, held):
+    assert Whole(1, 1).holds(value) is held
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param(60, True, id="the low end is held"),
+    pytest.param(86400, True, id="the high end is held"),
+    pytest.param(59, False, id="under the low end is refused"),
+    pytest.param(86401, False, id="over the high end is refused"),
+])
+def test_whole_with_both_ends_holds_the_range(value, held):
+    assert Whole(60, 86400).holds(value) is held
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param(1, True, id="the low end is held"),
+    pytest.param(10**9, True, id="there is no high end"),
+    pytest.param(0, False, id="under the low end is refused"),
+])
+def test_whole_without_a_high_end_holds_any_larger_value(value, held):
+    assert Whole(1).holds(value) is held
+
+
+@pytest.mark.parametrize("rule, type_, accepts", [
+    pytest.param(Whole(1, 1), "integer", "exactly 1", id="a single value"),
+    pytest.param(Whole(1), "integer", "1 or more", id="no high end"),
+    pytest.param(Whole(60, 86400), "integer", "an integer from 60 to 86400", id="a range"),
+    pytest.param(Text(), "string", "a non-empty string", id="text"),
+    pytest.param(OneOf(("a", "b")), "string", "one of a, b", id="a choice"),
+    pytest.param(TextList(), "list of strings", "a list of non-empty strings", id="a list"),
+    pytest.param(RelativePath(), "string", "a non-empty relative path", id="a path"),
+])
+def test_a_rule_says_its_type_and_what_it_accepts(rule, type_, accepts):
+    assert (rule.type, rule.accepts) == (type_, accepts)
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param("x", True, id="a word is held"),
+    pytest.param("", False, id="empty is refused"),
+    pytest.param(3, False, id="a number is refused"),
+    pytest.param(None, False, id="nothing is refused"),
+])
+def test_text(value, held):
+    assert Text().holds(value) is held
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param("a", True, id="an option is held"),
+    pytest.param("c", False, id="another word is refused"),
+    pytest.param(["a"], False, id="a list is refused"),
+])
+def test_one_of(value, held):
+    assert OneOf(("a", "b")).holds(value) is held
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param([], True, id="an empty list is held"),
+    pytest.param(["a", "b c"], True, id="commands are held"),
+    pytest.param(["a", ""], False, id="an empty command is refused"),
+    pytest.param(["a", 1], False, id="a number among them is refused"),
+    pytest.param("a", False, id="one command not in a list is refused"),
+    pytest.param(("a",), False, id="a tuple is not a list"),
+])
+def test_text_list(value, held):
+    assert TextList().holds(value) is held
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param("docs/x", True, id="a relative path is held"),
+    pytest.param("/abs", False, id="an absolute path is refused"),
+    pytest.param("", False, id="empty is refused"),
+    pytest.param(3, False, id="a number is refused"),
+])
+def test_relative_path(value, held):
+    assert RelativePath().holds(value) is held
+
+
+def test_the_settings_are_these_nine_in_order():
+    assert [s.name for s in SETTINGS] == [
+        "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
+        "harness.timeouts.<phase>", "docs.specs", "docs.plans",
+    ]
+
+
+@pytest.mark.parametrize("setting", [s for s in SETTINGS if s.default is not None], ids=lambda s: s.name)
+def test_a_default_satisfies_its_own_rule(setting: Setting):
+    assert setting.rule.holds(list(setting.default) if isinstance(setting.default, tuple) else setting.default)
+
+
+def test_the_phases_are_these_eight_in_order():
+    assert PHASES == ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
+
+
+def test_only_the_per_phase_setting_names_phases():
+    assert [s.name for s in SETTINGS if s.per] == ["harness.timeouts.<phase>"]
+
+
+def test_a_setting_without_a_default_says_what_is_shown_instead():
+    shown = {s.name: s.shown_default for s in SETTINGS if s.default is None}
+    assert shown == {
+        "run.base_branch": "the repository's default branch",
+        "harness.timeout": "the engine's default",
+        "harness.timeouts.<phase>": "unset",
+    }
+
+
+def _refused(setting: Setting) -> object:
+    return {Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs"}[type(setting.rule)]
+
+
+def _document(setting: Setting, value: object) -> dict[str, object]:
+    parts = setting.name.split(".")
+    if setting.per:
+        parts = [*parts[:-1], setting.per[0]]
+    document: dict[str, object] = {}
+    inner = document
+    for part in parts[:-1]:
+        inner = inner.setdefault(part, {})
+    inner[parts[-1]] = value
+    return document
+
+
+@pytest.mark.parametrize("setting", SETTINGS, ids=lambda s: s.name)
+def test_a_refusal_says_exactly_what_the_catalogue_accepts(setting: Setting):
+    with pytest.raises(ProfileInvalid) as caught:
+        Profile.from_document(_document(setting, _refused(setting)))
+    assert [p.message for p in caught.value.problems] == ["must be " + setting.accepts]
