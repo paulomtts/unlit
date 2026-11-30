@@ -12,13 +12,15 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
   and `finish_am`, `kill_am` (a `SIGKILL` of `am`'s process group), `Follower` for `am watch --follow`, `wait_until`,
   `Holds` (the targeted holds of one scenario), the board and git readers, `run_section`, `fake_log`,
   `launches_by_card`, `milestone_args` and `worktree_facts`.
-- `lanes.py`: the lane form of a recording whose lanes ran at once (`lane_form`), and the orders `am` fixes, kept as
-  named properties (`order_properties`).
+- `lanes.py`: the lane form of a recording whose lanes ran at once (`lane_form`), the board form of one whose runs ran
+  at once (`board_form`), and the orders `am` fixes, kept as named properties (`order_properties` within a run;
+  `story_before`, `spans_disjoint` and `phases_meet` between two runs).
 - `recorder.py`: runs each scenario against the pinned `am` and writes its recording; `SCENARIOS` and `CHECKS` register
   every scenario and its check.
 - `production_wiring.py`, `story_run.py`, `feed_contract.py`, `milestone_run.py`, `milestone_resume.py`,
-  `parallel_milestone.py`: the scenario families (see Families). `milestone_run.py` also holds what the three
-  milestone families share.
+  `parallel_milestone.py`, `board_run.py`, `board_comments.py`: the scenario families (see Families).
+  `milestone_run.py` also holds what the milestone and board families share; `board_comments.py` also holds the `brd`
+  shim (see The brd shim).
 - `recordings/`: one recording per scenario, committed.
 - `TEST_MAP.md`: each re-expressed `am` test against the scenario that proves it (see The test map).
 - `NOT_RECORDED.md`: the scenarios that cannot be recorded, with the reason.
@@ -162,12 +164,17 @@ when it passes against `am`; `test_recordings.py` runs every check again on the 
 | `milestone_run.py`: `am`'s milestone board (as `story_run.py`) and its two-story board, A (a1) and B (b1) | `milestone_review_fail_relaunch`, `milestone_card_killed_in_plan`, `milestone_parked_continues` | `launches` (one `launches_by_card` per run), `between` (what a stop or a kill left: branches, b1's worktree status, c1's board status, or the launches), `properties` (the lane case) |
 | `milestone_resume.py`: `am`'s merged-base board, A (a1) and B (b1) independent, C (c1) blocked by both, D (d1, d2, d3) | `resume_killed_milestone` | `launches`, `between` (the base's tip and merge count, the branches and the launches after the kill), `worktrees` (c1's and d3's status after the resume), `remotes`, `properties` |
 | `parallel_milestone.py`: `am`'s parallel board, A (a1, a2) and B (b1, b2) independent, C (c1) blocked by A | `parallel_two_lanes`, `parallel_one_lane`, `parallel_relaunch_after_escalation` | `launches`, `rendezvous` (how many implement markers were left), `done_first` (the subtasks done after the escalation), `properties` |
+| `board_run.py`: `am run --board` over milestones of one story and one subtask each, as `am`'s `_milestone` builds them | `board_two_independent`, `board_blocked_pair`, `board_escalated_blocks_dependent`, `board_one_slot`, `board_claim_refused`, `board_two_blockers_refused`, `board_stacks_on_blocker`, `board_three_chain`, `board_relaunch_stacks` | `launches` (one `launches_by_card` per run), `run_dirs` (the run folders, in the payload's run order), `properties` (one set per run, the cross-run ones on the last), `rendezvous`, `b1_before` (b1's board status before the board ran), `b_worktree` (whether b1's worktree is left and holds A's commit), `between` (what the claim case read around the refused board, or what the relaunch case read between its two boards), `holder_is_the_lease` |
+| `board_comments.py`: `am`'s milestone board (as `story_run.py`) behind the `brd` shim | `board_down_comments` | `launches`, `between` (the board after the run with comments down), `after_second` (the board after the first relaunch) |
 
 `wiring_usage_limit_waited` waits out a real reset (the next minute plus `am`'s 60 s margin), so each of its passes
 takes one to two and a half minutes.
 
 The milestone families' cases take one to a few minutes per pass: each runs a whole milestone, and the two killed runs
 also wait for the orphaned stand-in to finish before they resume.
+
+A board case takes well under a minute per pass, though it runs several milestones, each a whole run; the comments case
+runs the milestone board three times.
 
 ## Order between processes
 
@@ -213,6 +220,30 @@ the orphan and wait for its log line, then resume. Both start their first `am ru
 `bwrap` (`--die-with-parent`), the held stand-in would die with `am` and never finish. `am resume` keeps the recorded
 launcher.
 
+`am run --board` runs one milestone run per milestone, all in one store. `board_two_independent`,
+`board_escalated_blocks_dependent` and `board_one_slot` dispatch two milestones in one level, and which one takes a slot
+first is not fixed, even under one slot (`am`'s own one-slot test accepts either order). Such a recording is written in
+the board form (`lanes.board_form`), also marked `observed.order: "lanes"`:
+
+- `runs` is put in the payload's run order (the `run_id` of each dispatched entry of `data.milestones`, then any other
+  run of the case); each run keeps its own events in `am events`' order and its `seq`, and `gseq` is renumbered over
+  the runs in that order, as is each run's `am events` read;
+- the `am runs` listing and `observed.run_dirs` are sorted by that order;
+- git is formed as in the lane form;
+- nothing is dropped. `head` and every `as_of_seq` are read once, after every run, and are kept as they are.
+
+Their times are masked by `lane-time`. Within a run `am` fixes the order (one lane at a time, each milestone having
+one story with one subtask); between runs it keeps only the orders its own tests assert, each kept as a property
+computed from the raw `am status` of both runs: `blocker_before_dependent` (`board_blocked_pair`,
+`board_stacks_on_blocker`), `a_before_b` and `b_before_c` (`board_three_chain`), `spans_disjoint` (`board_one_slot`)
+and `implements_meet` (`board_two_independent`). The other board cases dispatch one milestone at a time and are
+recorded plainly.
+
+The payload's order is fixed: `am` orders a board's levels and milestones by `brd`'s root order, which is the
+milestones' creation order. `build_two_blocker_board` draws B's id again until it sorts after A's, as the merged-base
+board does, so C's `blocked_by` and the refusal naming it are in one order. `board_claim_refused` pins its order with a
+hold: the card run holding b1's claim waits in `explore` while the board is refused and read around.
+
 One order comes from the board itself: `brd` reports `blocked_by` sorted by card id, and ids are random, so
 `build_merged_base_board` draws B's id again until it sorts after A's. Every pass then merges C's base from A then B.
 
@@ -230,6 +261,17 @@ unrecorded because it cannot pass by command or only `am`'s private tables could
 the rows of the files it knows
 (`AM_TESTS`), that every recording but `one_card_run` is named in the map, and that every `not recorded` row cites
 exactly its own `NOT_RECORDED.md` entry (`UNRECORDED`), or none for a hygiene test of `am`'s own process.
+Card 03.0.2.3 added `test_run_board.py` and `test_board_comments.py`. `UNRECORDED` is keyed by file and test, since
+`test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
+
+## The brd shim
+
+`board_comments.BrdShim(sandbox)` writes a `brd` into the sandbox's `bin` folder, first on its `PATH`. While the flag
+file `<sandbox>/brd-down` exists (`down()`), it fails every `brd comment ...` call with exit 1, no stdout and
+`brd shim: the board is down for comments` on stderr, which `am` reads as the board being down; every other call, and
+every call once the flag is gone (`up()`), is handed to the real `brd`, whose absolute path is baked in when the shim is
+written. The switch is a file, not a variable, because only the stand-in's `FAKE_CLAUDE_*` variables reach `am`. The
+recorder's own `brd` reads go through the shim too; they never call `brd comment`, so they are unaffected.
 
 ## NOT_RECORDED.md
 
