@@ -14,12 +14,16 @@ class DbProjectRepo:
 
     def register(self, project: Project) -> Project:
         with self._client.connect() as connection:
-            connection.execute(
-                f"INSERT INTO projects ({_COLUMNS}) VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(root_path) DO UPDATE SET name = excluded.name",
-                (project.id, project.name, project.root_path, project.created_at),
-            )
-            connection.commit()
+            try:
+                connection.execute(
+                    f"INSERT INTO projects ({_COLUMNS}) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(root_path) DO UPDATE SET name = excluded.name",
+                    (project.id, project.name, project.root_path, project.created_at),
+                )
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
             row = connection.execute(f"SELECT {_COLUMNS} FROM projects WHERE root_path = ?", (project.root_path,)).fetchone()
         return _project(row)
 
