@@ -4,5 +4,11 @@
     "reads_as": "contract",
     "hash": "620deb8eefcd3aaa1d82787f3ccdd1a012be7d446b62bc456ae2762b1f393cc5",
     "why": "Plain records of an import in progress, with no rule of their own. They must be in domain/: the port BoardLoader names PlacedEntry in its signature, and eight logic files, a service and an adapter use them; a port may import only domain/ and the kernel."
+  },
+  "unlit/modules/board/domain/published.py": {
+    "part": "domain",
+    "reads_as": "contract",
+    "hash": "954dc93761d91c7435dc3b9bae536425bdc93491c50939b8c94374faa555f110",
+    "why": "Five of its types (CardDetail, IssueDetail, DocumentDetail, Rendered, ProjectSnapshot) are answers a service assembles and would be contract types by the litmus. Moving them was tried on 2026-11-29 and stopped: in contract/, ProjectSnapshot is a twin of domain/incoming.py's IncomingEntry (no-twins), and DocumentDetail and Rendered must stay beside it. Left in domain/ until phase 03 settles what a snapshot entry is. The restated-fact reading is one sentence repeated in three docstrings, not a limit, default or list of names."
   }
 }
