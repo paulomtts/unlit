@@ -5,7 +5,7 @@ import tempfile
 
 import pytest
 
-from tests.scenario import production_wiring, recorder, recording, story_run
+from tests.scenario import feed_contract, production_wiring, recorder, recording, story_run
 from tests.scenario.drive import Pin, RecordingError
 from tests.scenario.masking import mask
 from tests.scenario.recorder import CHECKS, SCENARIOS, main, pin_checkout
@@ -142,7 +142,7 @@ def test_main_refuses_an_unknown_scenario(capsys):
 
 
 def test_every_scenario_is_registered_in_order_with_its_check():
-    families = [production_wiring.CASES, story_run.CASES]
+    families = [production_wiring.CASES, story_run.CASES, feed_contract.CASES]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]
     assert list(CHECKS) == list(SCENARIOS)

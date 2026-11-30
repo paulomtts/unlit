@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from tests.scenario import production_wiring, recording, story_run
+from tests.scenario import feed_contract, production_wiring, recording, story_run
 from tests.scenario.drive import (
     UNKNOWN_ATTEMPT,
     VERIFY,
@@ -193,6 +193,7 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     "one_card_run": one_card_run,
     **production_wiring.SCENARIOS,
     **story_run.SCENARIOS,
+    **feed_contract.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -201,6 +202,7 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     "one_card_run": one_card_run_failures,
     **production_wiring.CHECKS,
     **story_run.CHECKS,
+    **feed_contract.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 
