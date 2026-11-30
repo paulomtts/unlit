@@ -13,6 +13,10 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `seam_recorder.py`: runs each seam's driver against the pinned `am` and writes its seam recording; the launcher's
   cases (`LAUNCHER_CASES`) and their checks (`launcher_failures`).
 - `seams/launcher_driver.py`: the launcher driver, run with the pin's interpreter.
+- `seams/steps_driver.py`: the steps driver, run with the pin's interpreter.
+- `steps_builders.py`: the builders the steps cases are written with (actions, runners, observations, checks).
+- `steps_cases.py`: the steps seam's cases (`STEPS_CASES`, gathered from `steps_cases_<group>.py`, one module per group)
+  and their checks (`CHECK_OPS`, `steps_failures`).
 - `recordings/seams/`: one seam recording per seam, committed.
 - `NOT_RECORDED.md`: what cannot be recorded, with the reason.
 
@@ -72,14 +76,16 @@ milestone 0 a recording changes only by a pull request that says why.
 
 A seam recording holds what one seam of `am` returns for given inputs, recorded once against the pin so the part of
 `unlit` that rebuilds that seam can be held to it before the whole-run recordings reach it. The first seam is the
-launcher: given a command, a timeout and an isolation mode, what comes back.
+launcher: given a command, a timeout and an isolation mode, what comes back. The second is the steps: given a
+repository, a board or a plan folder built in a known state, what a step's public function returns and what the
+repository, board or folder holds afterwards.
 
 ```
 UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.seam_recorder [SEAM ...]
 ```
 
 The pin, the exit codes and an unknown name behave as for the record command above (an unknown name fails with
-`unknown seam: <name>; known: launcher`). Each seam has a driver under `seams/`, the one kind of file that imports
+`unknown seam: <name>; known: launcher, steps`). Each seam has a driver under `seams/`, the one kind of file that imports
 `agent_manager`: it calls only the seam's public functions, takes plain data and prints plain data, and is never
 imported by a test. The recorder runs it as `uv run --project $UNLIT_PIN_AM python seams/<driver> <request.json>`,
 with private data folders, in a session of its own, twice, each time in a fresh temporary folder. Both answers are
@@ -96,9 +102,19 @@ A seam recording is one JSON object in `recordings/seams/<seam>.json`, its text 
 | `cases` | one per case, in the driver's order: `{"id", "call", "given", "returned", "raised", "observed"}`. `given` is the case's input as requested; `raised` is null or `{"type", "message"}`, and `returned` is null when it is not; `observed` is what the driver saw besides the answer (the log, whether a hook ran, whether a process tree is gone) |
 
 In `given` and in what the driver prints, `<python>` stands for the pin's interpreter and `<case>` for the case's own
-folder. The launcher's isolated cases run real `bwrap` and `unshare`, so recording it needs a host where both run; on
-another host those cases fail their checks and nothing is written. The tests read the committed seam recordings
-without `am`.
+folder; in the steps seam, `<card:NAME>` stands for the id of the board card a case made under `NAME`. The launcher's
+isolated cases run real `bwrap` and `unshare`, so recording it needs a host where both run; on another host those
+cases fail their checks and nothing is written. The tests read the committed seam recordings without `am`.
+
+The steps seam's `given` is `{"do": [action, ...], "observe": {...}}`: plain-data actions build a repository, a board
+or a plan folder (`repo`, `git`, `commit`, `write`, `board`, `card`, ...), call actions call a step's public function
+(`call`, `threads`, `holding`), and `observe` names what the driver reads afterwards with plain `git`, the files and
+`brd` (branches, commits, refs, worktrees, files, board statuses). `returned` is one entry per call,
+`{"returned": value}` or `{"raised": {"type", "message", "attributes"}}`; a case whose setup failed has `raised`
+`{"type": "SetupError", ...}` instead. The steps driver needs `git`, `brd` and `uv` on `PATH`. Every driver runs git
+with a private global config (the identity `scenario tests <scenario@example.com>`, no signing), no system config, no
+inherited `GIT_` variable, and the fixed author and committer date `2026-01-01T00:00:00 +0000`, so both passes make
+the same commits.
 
 ## Masking
 
@@ -151,6 +167,7 @@ What fails, and why.
 
 A seam case is listed the same way under `## launcher: <test>`, naming the test of `am`'s
 `tests/harness/test_launcher.py` that the launcher driver cannot reproduce from outside `am`, or the case that could
-not be made to pass.
+not be made to pass. The steps seam's entries are `## steps: <test>` for a test of `am`'s `tests/steps/` that is not
+recorded at all, and `## steps, in part: <test>` for one recorded with a part left out or changed, saying what.
 
 The file exists only when it has an entry.
