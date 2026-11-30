@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario.masking import MASKS, MaskError, mask
+from tests.scenario.masking import MASKS, MaskError, as_unlit, mask
 from tests.scenario.recording import dump
 
 ROOT = Path("/tmp/unlit-one_card_run-0kxql3ca")
@@ -216,6 +216,56 @@ def test_keys_that_would_merge_are_refused():
     assert "contains" in str(caught.value)
     assert "2026-11-30T11:58:05.5Z" in str(caught.value)
     assert "2026-11-30T11:58:05.500000Z" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        pytest.param({"author": "am"}, {"author": "unlit"}, id="the comment author am becomes unlit"),
+        pytest.param("am · done · run <run:1>", "unlit · done · run <run:1>", id="am's comment heading names unlit"),
+        pytest.param("see: am status <run:1>", "see: unlit status <run:1>", id="a command hint names unlit"),
+        pytest.param("am-key: <run:1>/<uuid:1>/done", "unlit-key: <run:1>/<uuid:1>/done", id="the am key becomes the unlit key"),
+        pytest.param("AM_RUN_ID=1", "UNLIT_RUN_ID=1", id="an AM_ variable becomes an UNLIT_ variable"),
+        pytest.param({"AM_CARD_ID": "x"}, {"UNLIT_CARD_ID": "x"}, id="an AM_ variable as a key is renamed"),
+    ],
+)
+def test_as_unlit_renames_the_program(value, expected):
+    assert as_unlit(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("agent-manager", id="agent-manager is kept"),
+        pytest.param("amend", id="amend is kept"),
+        pytest.param("ham", id="ham is kept"),
+        pytest.param("Am", id="a capital Am is kept"),
+        pytest.param("PAM_X", id="PAM_X is kept"),
+        pytest.param("AM_x", id="AM_ before a lowercase letter is kept"),
+        pytest.param([3, 0.5, True, None], id="numbers, booleans and null are kept"),
+    ],
+)
+def test_as_unlit_leaves_other_words_alone(value):
+    assert as_unlit(value) == value
+
+
+def test_as_unlit_keeps_the_pin_metadata():
+    value = {
+        "format": 1,
+        "scenario": "one_card_run",
+        "am": {"commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"},
+        "cards": {},
+        "commands": [],
+        "events": [],
+        "final_status": {},
+        "board": {"after": [{"comments": [{"author": "am", "body": "x"}]}]},
+        "git": {},
+        "reads": {},
+    }
+
+    renamed = as_unlit(value)
+
+    assert renamed == {**value, "board": {"after": [{"comments": [{"author": "unlit", "body": "x"}]}]}}
 
 
 def test_the_readme_lists_every_mask():

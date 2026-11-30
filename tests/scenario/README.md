@@ -87,6 +87,14 @@ everywhere: as a value, inside a longer string, or as a key. Masking that would 
 A value that varies and no mask covers gets a new, narrow, named mask, by a pull request that says why; an existing
 mask is never widened for it.
 
+## `as_unlit`
+
+`masking.as_unlit(value)` turns what `am` prints about itself into what `unlit` will print, in every string and key:
+`am-key:` becomes `unlit-key:`; `AM_` at the start of a word and before an uppercase letter becomes `UNLIT_`; the
+word `am` (not part of a longer word or of a name joined by `_` or `-`) becomes `unlit`. A whole recording keeps its
+top-level `am` key and the pin's commit under it. It is never applied on save, so a recording says `am`; the replay
+applies it when it compares `unlit` with a recording.
+
 ## NOT_RECORDED.md
 
 A scenario that cannot be made to pass against `am`, or whose check only `am`'s private tables could answer, is not

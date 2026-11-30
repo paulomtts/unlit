@@ -1,6 +1,7 @@
-"""Masking: the values that differ between two passes of one scenario, replaced by stable placeholders.
+"""Masking: the values that differ between two passes of one scenario, replaced by stable placeholders; and `as_unlit`.
 
-`mask` is applied to every recording before it is saved, so two passes of one scenario give the same text.
+`mask` is applied to every recording before it is saved, so two passes of one scenario give the same text. `as_unlit`
+renames the program in what `am` prints about itself; it is never applied on save, only by the replay.
 """
 
 import re
@@ -8,6 +9,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+from tests.scenario.recording import TOP_KEYS
 
 
 class MaskError(ValueError):
@@ -187,3 +190,33 @@ def mask(body: dict, temp_root: Path) -> dict:
 
     return _rebuild(body, text, pids, "")
 
+
+KEY_PREFIX = re.compile(r"(?<![A-Za-z0-9_-])am-key:")
+VARIABLE_PREFIX = re.compile(r"(?<![A-Za-z0-9_])AM_(?=[A-Z])")
+PROGRAM = re.compile(r"(?<![A-Za-z0-9_-])am(?![A-Za-z0-9_-])")
+
+
+def _renamed(text: str) -> str:
+    text = KEY_PREFIX.sub("unlit-key:", text)
+    text = VARIABLE_PREFIX.sub("UNLIT_", text)
+    return PROGRAM.sub("unlit", text)
+
+
+def _renamed_value(value: object) -> object:
+    if isinstance(value, str):
+        return _renamed(value)
+    if isinstance(value, list):
+        return [_renamed_value(item) for item in value]
+    if isinstance(value, dict):
+        return {_renamed(key): _renamed_value(item) for key, item in value.items()}
+    return value
+
+
+def as_unlit(value: object) -> object:
+    """`value` with the program renamed in every string and key: `am-key:` to `unlit-key:`, `AM_X` to `UNLIT_X`, the word `am` to `unlit`.
+
+    A whole recording keeps its top-level `am` key and the pin's metadata under it. Never applied on save; the replay uses it.
+    """
+    if isinstance(value, dict) and set(value) == TOP_KEYS:
+        return {key: item if key == "am" else _renamed_value(item) for key, item in value.items()}
+    return _renamed_value(value)
