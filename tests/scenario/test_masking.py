@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario.masking import MASKS, MaskError, as_unlit, mask
+from tests.scenario.masking import CLAIM_HOLDER, MASKS, MaskError, as_unlit, mask
 from tests.scenario.recording import dump
 
 ROOT = Path("/tmp/unlit-one_card_run-0kxql3ca")
@@ -402,7 +402,7 @@ def test_claim_holder_masks_only_the_holder():
         ),
         "live": "run is still running in pid <pid> on <host> (heartbeat <age>s ago)",
     }
-
+    assert CLAIM_HOLDER.search(live) is None
 
 
 STAMP = "20261130T120000Z"
