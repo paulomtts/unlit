@@ -521,16 +521,19 @@ def test_a_follower_follows_its_target(tmp_path, target, argv):
     assert line == {"argv": argv}
 
 
-def _interruptible(on_int, after=()):
+def _interruptible(on_int, after=(), ready=None):
     printed = "".join(f"print({line!r}, flush=True)\n" for line in [json.dumps(HELLO), *after])
-    return f"import signal\ndef on_int(*_):\n{on_int}signal.signal(signal.SIGINT, on_int)\n{printed}time.sleep(60)"
+    announce = "" if ready is None else f"open({str(ready)!r}, 'w').close()\n"
+    return f"import signal\ndef on_int(*_):\n{on_int}signal.signal(signal.SIGINT, on_int)\n{printed}{announce}time.sleep(60)"
 
 
 def test_interrupt_ends_the_child_as_ctrl_c_does_and_keeps_every_line(tmp_path):
-    on_int = "    print(json.dumps({'gseq': 9}), flush=True)\n    sys.exit(0)\n"
-    sandbox = _with_uv(tmp_path, _interruptible(on_int, after=[json.dumps({"gseq": 1})]))
+    on_int = "    os.write(1, b'{\"gseq\": 9}\\n')\n    sys.exit(0)\n"
+    ready = tmp_path / "printed"
+    sandbox = _with_uv(tmp_path, _interruptible(on_int, after=[json.dumps({"gseq": 1})], ready=ready))
     follower = Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT))
     hello = follower.next_line()
+    wait_until(lambda: True if ready.exists() else None, "the child to print every line", timeout=10)
 
     ended = follower.interrupt()
     follower.stop()
@@ -542,9 +545,11 @@ def test_interrupt_ends_the_child_as_ctrl_c_does_and_keeps_every_line(tmp_path):
 
 
 def test_interrupt_fails_on_a_line_that_is_not_json(tmp_path):
-    sandbox = _with_uv(tmp_path, _interruptible("    print('not json', flush=True)\n    sys.exit(0)\n"))
+    ready = tmp_path / "printed"
+    sandbox = _with_uv(tmp_path, _interruptible("    os.write(1, b'not json\\n')\n    sys.exit(0)\n", ready=ready))
     follower = Follower(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT))
     follower.next_line()
+    wait_until(lambda: True if ready.exists() else None, "the child to print every line", timeout=10)
 
     with pytest.raises(RecordingError, match="not a JSON object"):
         follower.interrupt()
