@@ -43895,6 +43895,2668 @@
           }
         }
       ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 2"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Close the seams the wiring test found"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Implement the rollup.set_status step"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "in_progress"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.set_status_really_changes_the_card_on_the_board",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "in_progress",
+          "T": "in_progress"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:M>",
+                "status": "in_progress"
+              }
+            ],
+            "status": "in_progress"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "T",
+              "title": "Implement the rollup.set_status step"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.a_second_identical_call_is_a_harmless_no_op",
+      "observed": {
+        "board": {
+          "T": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "done"
+          }
+        },
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "T",
+              "title": "Implement the rollup.set_status step"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "in_progress"
+            },
+            "call": "set_status"
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.a_later_call_with_a_different_status_overwrites",
+      "observed": {
+        "board": {
+          "T": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "in_progress"
+          }
+        },
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "args": {
+              "card": "deadbeef",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.a_nonexistent_card_raises_board_error",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {
+              "argv": [
+                "brd",
+                "show",
+                "deadbeef"
+              ],
+              "error_type": "CardNotFoundError",
+              "exit_code": 1,
+              "message": "no card, issue, or document with id deadbeef"
+            },
+            "message": "no card, issue, or document with id deadbeef (argv=['brd', 'show', 'deadbeef'], exit_code=1)",
+            "type": "BoardError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "args": {
+              "card": "",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.an_empty_card_id_raises_board_error",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {
+              "argv": [
+                "brd",
+                "show",
+                ""
+              ],
+              "error_type": "CardNotFoundError",
+              "exit_code": 1,
+              "message": "no card, issue, or document with id "
+            },
+            "message": "no card, issue, or document with id  (argv=['brd', 'show', ''], exit_code=1)",
+            "type": "BoardError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 3"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Run a milestone"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Extract the shared driver"
+            }
+          },
+          {
+            "card": {
+              "name": "U",
+              "parent": "S",
+              "title": "Roll status up the ancestors"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "in_progress"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.the_first_subtask_going_in_progress_starts_story_and_milestone",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "in_progress",
+          "T": "in_progress",
+          "U": "todo"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:M>",
+                "status": "in_progress"
+              }
+            ],
+            "status": "in_progress"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 3"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Run a milestone"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Extract the shared driver"
+            }
+          },
+          {
+            "card": {
+              "name": "U",
+              "parent": "S",
+              "title": "Roll status up the ancestors"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:T>",
+              "--status",
+              "done"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:U>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:U>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          },
+          {
+            "args": {
+              "card": "<card:U>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.the_last_subtask_going_done_marks_story_and_milestone_done",
+      "observed": {
+        "board": {
+          "M": "done",
+          "S": "done",
+          "T": "done",
+          "U": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:U>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "done"
+              },
+              {
+                "card": "<card:M>",
+                "status": "done"
+              }
+            ],
+            "status": "done"
+          }
+        },
+        {
+          "returned": {
+            "card": "<card:U>",
+            "rolled_up": [],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 3"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Run a milestone"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Extract the shared driver"
+            }
+          },
+          {
+            "card": {
+              "name": "U",
+              "parent": "S",
+              "title": "Roll status up the ancestors"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:T>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "in_progress"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.a_stale_grandparent_is_repaired_past_a_correct_parent",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "in_progress",
+          "T": "in_progress",
+          "U": "todo"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:M>",
+                "status": "in_progress"
+              }
+            ],
+            "status": "in_progress"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "L",
+              "title": "A card with no parent"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:L>",
+              "repo_dir": "<case>/b",
+              "status": "in_progress"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.a_card_with_no_parent_rolls_nothing_up",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:L>",
+            "rolled_up": [],
+            "status": "in_progress"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "S",
+              "title": "Run a milestone"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Extract the shared driver"
+            }
+          },
+          {
+            "card": {
+              "blocked_by": [
+                "T"
+              ],
+              "name": "U",
+              "parent": "S",
+              "title": "Roll status up the ancestors"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "todo"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.a_blocked_sibling_counts_as_todo_when_rolling_up",
+      "observed": {
+        "board": {
+          "S": "todo",
+          "T": "todo",
+          "U": "blocked"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "todo"
+              }
+            ],
+            "status": "todo"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 3"
+            }
+          },
+          {
+            "card": {
+              "name": "E",
+              "parent": "M",
+              "title": "An earlier story"
+            }
+          },
+          {
+            "card": {
+              "blocked_by": [
+                "E"
+              ],
+              "name": "S",
+              "parent": "M",
+              "title": "A story waiting on the earlier one"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "A subtask of the waiting story"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "todo"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.a_parent_reported_blocked_is_not_rewritten_to_todo",
+      "observed": {
+        "board": {
+          "E": "todo",
+          "M": "todo",
+          "S": "blocked",
+          "T": "blocked"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "blocked"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "L0",
+              "title": "Level 0"
+            }
+          },
+          {
+            "card": {
+              "name": "L1",
+              "parent": "L0",
+              "title": "Level 1"
+            }
+          },
+          {
+            "card": {
+              "name": "L2",
+              "parent": "L1",
+              "title": "Level 2"
+            }
+          },
+          {
+            "card": {
+              "name": "L3",
+              "parent": "L2",
+              "title": "Level 3"
+            }
+          },
+          {
+            "card": {
+              "name": "L4",
+              "parent": "L3",
+              "title": "Level 4"
+            }
+          },
+          {
+            "card": {
+              "name": "L5",
+              "parent": "L4",
+              "title": "Level 5"
+            }
+          },
+          {
+            "card": {
+              "name": "L6",
+              "parent": "L5",
+              "title": "Level 6"
+            }
+          },
+          {
+            "card": {
+              "name": "L7",
+              "parent": "L6",
+              "title": "Level 7"
+            }
+          },
+          {
+            "card": {
+              "name": "L8",
+              "parent": "L7",
+              "title": "Level 8"
+            }
+          },
+          {
+            "card": {
+              "name": "L9",
+              "parent": "L8",
+              "title": "Level 9"
+            }
+          },
+          {
+            "card": {
+              "name": "L10",
+              "parent": "L9",
+              "title": "Level 10"
+            }
+          },
+          {
+            "card": {
+              "name": "L11",
+              "parent": "L10",
+              "title": "Level 11"
+            }
+          },
+          {
+            "card": {
+              "name": "L12",
+              "parent": "L11",
+              "title": "Level 12"
+            }
+          },
+          {
+            "card": {
+              "name": "L13",
+              "parent": "L12",
+              "title": "Level 13"
+            }
+          },
+          {
+            "card": {
+              "name": "L14",
+              "parent": "L13",
+              "title": "Level 14"
+            }
+          },
+          {
+            "card": {
+              "name": "L15",
+              "parent": "L14",
+              "title": "Level 15"
+            }
+          },
+          {
+            "card": {
+              "name": "L16",
+              "parent": "L15",
+              "title": "Level 16"
+            }
+          },
+          {
+            "card": {
+              "name": "L17",
+              "parent": "L16",
+              "title": "Level 17"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:L16>",
+              "repo_dir": "<case>/b",
+              "status": "in_progress"
+            },
+            "call": "set_status"
+          },
+          {
+            "args": {
+              "card": "<card:L17>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.the_walk_is_capped_at_sixteen_ancestors",
+      "observed": {
+        "board": {
+          "L0": "in_progress",
+          "L1": "done",
+          "L10": "done",
+          "L11": "done",
+          "L12": "done",
+          "L13": "done",
+          "L14": "done",
+          "L15": "done",
+          "L16": "done",
+          "L17": "done",
+          "L2": "done",
+          "L3": "done",
+          "L4": "done",
+          "L5": "done",
+          "L6": "done",
+          "L7": "done",
+          "L8": "done",
+          "L9": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:L16>",
+            "rolled_up": [
+              {
+                "card": "<card:L15>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L14>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L13>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L12>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L11>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L10>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L9>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L8>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L7>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L6>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L5>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L4>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L3>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L2>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L1>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:L0>",
+                "status": "in_progress"
+              }
+            ],
+            "status": "in_progress"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {
+              "argv": [
+                "brd",
+                "show",
+                "<card:L1>"
+              ],
+              "error_type": null,
+              "exit_code": null,
+              "message": "exceeded maximum ancestry depth"
+            },
+            "message": "exceeded maximum ancestry depth (argv=['brd', 'show', '<card:L1>'], exit_code=None)",
+            "type": "BoardError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 4"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Serialize the shared resources"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Serialize board writes"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "locks_free": [
+            {
+              "lock": "board",
+              "path": "<case>/b"
+            }
+          ]
+        }
+      },
+      "id": "rollup.the_whole_rollup_walk_runs_under_the_board_lock",
+      "observed": {
+        "locks_free": {
+          "board <case>/b": true
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "done"
+              },
+              {
+                "card": "<card:M>",
+                "status": "done"
+              }
+            ],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 4"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Serialize the shared resources"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Serialize board writes"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.the_card_write_and_whole_walk_are_one_critical_section",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "done"
+              },
+              {
+                "card": "<card:M>",
+                "status": "done"
+              }
+            ],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "args": {
+              "card": "deadbeef",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          },
+          {
+            "card": {
+              "name": "L0",
+              "title": "Level 0"
+            }
+          },
+          {
+            "card": {
+              "name": "L1",
+              "parent": "L0",
+              "title": "Level 1"
+            }
+          },
+          {
+            "card": {
+              "name": "L2",
+              "parent": "L1",
+              "title": "Level 2"
+            }
+          },
+          {
+            "card": {
+              "name": "L3",
+              "parent": "L2",
+              "title": "Level 3"
+            }
+          },
+          {
+            "card": {
+              "name": "L4",
+              "parent": "L3",
+              "title": "Level 4"
+            }
+          },
+          {
+            "card": {
+              "name": "L5",
+              "parent": "L4",
+              "title": "Level 5"
+            }
+          },
+          {
+            "card": {
+              "name": "L6",
+              "parent": "L5",
+              "title": "Level 6"
+            }
+          },
+          {
+            "card": {
+              "name": "L7",
+              "parent": "L6",
+              "title": "Level 7"
+            }
+          },
+          {
+            "card": {
+              "name": "L8",
+              "parent": "L7",
+              "title": "Level 8"
+            }
+          },
+          {
+            "card": {
+              "name": "L9",
+              "parent": "L8",
+              "title": "Level 9"
+            }
+          },
+          {
+            "card": {
+              "name": "L10",
+              "parent": "L9",
+              "title": "Level 10"
+            }
+          },
+          {
+            "card": {
+              "name": "L11",
+              "parent": "L10",
+              "title": "Level 11"
+            }
+          },
+          {
+            "card": {
+              "name": "L12",
+              "parent": "L11",
+              "title": "Level 12"
+            }
+          },
+          {
+            "card": {
+              "name": "L13",
+              "parent": "L12",
+              "title": "Level 13"
+            }
+          },
+          {
+            "card": {
+              "name": "L14",
+              "parent": "L13",
+              "title": "Level 14"
+            }
+          },
+          {
+            "card": {
+              "name": "L15",
+              "parent": "L14",
+              "title": "Level 15"
+            }
+          },
+          {
+            "card": {
+              "name": "L16",
+              "parent": "L15",
+              "title": "Level 16"
+            }
+          },
+          {
+            "card": {
+              "name": "L17",
+              "parent": "L16",
+              "title": "Level 17"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:L17>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "locks_free": [
+            {
+              "lock": "board",
+              "path": "<case>/b"
+            }
+          ]
+        }
+      },
+      "id": "rollup.a_failed_rollup_releases_the_board_lock",
+      "observed": {
+        "locks_free": {
+          "board <case>/b": true
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "attributes": {
+              "argv": [
+                "brd",
+                "show",
+                "deadbeef"
+              ],
+              "error_type": "CardNotFoundError",
+              "exit_code": 1,
+              "message": "no card, issue, or document with id deadbeef"
+            },
+            "message": "no card, issue, or document with id deadbeef (argv=['brd', 'show', 'deadbeef'], exit_code=1)",
+            "type": "BoardError"
+          }
+        },
+        {
+          "raised": {
+            "attributes": {
+              "argv": [
+                "brd",
+                "show",
+                "<card:L1>"
+              ],
+              "error_type": null,
+              "exit_code": null,
+              "message": "exceeded maximum ancestry depth"
+            },
+            "message": "exceeded maximum ancestry depth (argv=['brd', 'show', '<card:L1>'], exit_code=None)",
+            "type": "BoardError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "S",
+              "title": "Serialize the shared resources"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Serialize board writes"
+            }
+          },
+          {
+            "holding": {
+              "do": [
+                {
+                  "args": {
+                    "card": "<card:T>",
+                    "repo_dir": "<case>/b",
+                    "status": "done"
+                  },
+                  "call": "set_status"
+                }
+              ],
+              "lock": "board",
+              "path": "<case>/b",
+              "same_thread": true
+            }
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds",
+      "observed": {
+        "finished": [
+          true
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "done"
+              }
+            ],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "Milestone 10"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "Process-wide locks"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "Put board writes under the lock"
+            }
+          },
+          {
+            "card": {
+              "name": "U",
+              "parent": "S",
+              "title": "A sibling subtask"
+            }
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "locks_free": [
+            {
+              "lock": "board",
+              "path": "<case>/b"
+            }
+          ]
+        }
+      },
+      "id": "rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock",
+      "observed": {
+        "locks_free": {
+          "board <case>/b": true
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "in_progress"
+              },
+              {
+                "card": "<card:M>",
+                "status": "in_progress"
+              }
+            ],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "status": "blocked"
+            },
+            "call": "stored_status"
+          },
+          {
+            "args": {
+              "status": "todo"
+            },
+            "call": "stored_status"
+          },
+          {
+            "args": {
+              "status": "in_progress"
+            },
+            "call": "stored_status"
+          },
+          {
+            "args": {
+              "status": "done"
+            },
+            "call": "stored_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.stored_status_flattens_blocked_to_todo",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "todo"
+        },
+        {
+          "returned": "todo"
+        },
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "done"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": []
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_is_none_without_children",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "todo",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_is_todo_when_every_child_is_todo",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "todo"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "todo",
+                "blocked"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "blocked"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_counts_blocked_children_as_todo",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "todo"
+        },
+        {
+          "returned": "todo"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "done",
+                "done"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_is_done_when_every_child_is_done",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "done"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "done",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "done",
+                "blocked"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "in_progress"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "todo",
+                "in_progress",
+                "done"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_is_in_progress_by_progress_not_least_advanced",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "in_progress"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": {
+                "$iter": [
+                  "done",
+                  "done"
+                ]
+              }
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_accepts_a_generator",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "done"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "merged",
+                "merged"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "merged",
+                "done"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "MERGED",
+                "Done"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "merged",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_counts_merged_children_as_done",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "in_progress"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "canceled",
+                "done"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "canceled",
+                "merged"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "canceled",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "canceled",
+                "done",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "canceled",
+                "in_progress"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_ignores_out_of_play_children_canceled",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "todo"
+        },
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "in_progress"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "archived",
+                "done"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "archived",
+                "merged"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "archived",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "archived",
+                "done",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "archived",
+                "in_progress"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_ignores_out_of_play_children_archived",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "todo"
+        },
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "in_progress"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "CANCELED",
+                "done"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "CANCELED",
+                "merged"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "CANCELED",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "CANCELED",
+                "done",
+                "todo"
+              ]
+            },
+            "call": "rollup_status"
+          },
+          {
+            "args": {
+              "children_statuses": [
+                "CANCELED",
+                "in_progress"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_ignores_out_of_play_children_CANCELED",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "done"
+        },
+        {
+          "returned": "todo"
+        },
+        {
+          "returned": "in_progress"
+        },
+        {
+          "returned": "in_progress"
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "canceled",
+                "canceled"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_writes_nothing_when_every_child_is_out_of_play_canceled",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "args": {
+              "children_statuses": [
+                "archived",
+                "archived"
+              ]
+            },
+            "call": "rollup_status"
+          }
+        ],
+        "observe": {}
+      },
+      "id": "rollup.rollup_status_writes_nothing_when_every_child_is_out_of_play_archived",
+      "observed": {},
+      "raised": null,
+      "returned": [
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "t"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:T>",
+              "--status",
+              "merged"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.set_status_never_overwrites_a_terminal_card_merged",
+      "observed": {
+        "board": {
+          "M": "done",
+          "S": "done",
+          "T": "merged"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "done"
+              },
+              {
+                "card": "<card:M>",
+                "status": "done"
+              }
+            ],
+            "status": "merged"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "t"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:T>",
+              "--status",
+              "canceled"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.set_status_never_overwrites_a_terminal_card_canceled",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "in_progress",
+          "T": "canceled"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "canceled"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "t"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:T>",
+              "--status",
+              "archived"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.set_status_never_overwrites_a_terminal_card_archived",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "in_progress",
+          "T": "archived"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "archived"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "t"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "merged"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.rollup_never_overwrites_a_terminal_parent_merged",
+      "observed": {
+        "board": {
+          "M": "done",
+          "S": "merged",
+          "T": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [
+              {
+                "card": "<card:M>",
+                "status": "done"
+              }
+            ],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "t"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "canceled"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.rollup_never_overwrites_a_terminal_parent_canceled",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "canceled",
+          "T": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "T",
+              "parent": "S",
+              "title": "t"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:M>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "archived"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:T>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.rollup_never_overwrites_a_terminal_parent_archived",
+      "observed": {
+        "board": {
+          "M": "in_progress",
+          "S": "archived",
+          "T": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:T>",
+            "rolled_up": [],
+            "status": "done"
+          }
+        }
+      ]
+    },
+    {
+      "call": "rollup",
+      "given": {
+        "do": [
+          {
+            "board": "<case>/b"
+          },
+          {
+            "card": {
+              "name": "M",
+              "title": "m"
+            }
+          },
+          {
+            "card": {
+              "name": "S",
+              "parent": "M",
+              "title": "s"
+            }
+          },
+          {
+            "card": {
+              "name": "A",
+              "parent": "S",
+              "title": "a"
+            }
+          },
+          {
+            "card": {
+              "name": "B",
+              "parent": "S",
+              "title": "b"
+            }
+          },
+          {
+            "card": {
+              "name": "C",
+              "parent": "S",
+              "title": "c"
+            }
+          },
+          {
+            "card": {
+              "name": "D",
+              "parent": "S",
+              "title": "d"
+            }
+          },
+          {
+            "brd": [
+              "update",
+              "<card:S>",
+              "--status",
+              "in_progress"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:A>",
+              "--status",
+              "merged"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:B>",
+              "--status",
+              "canceled"
+            ]
+          },
+          {
+            "brd": [
+              "update",
+              "<card:D>",
+              "--status",
+              "archived"
+            ]
+          },
+          {
+            "args": {
+              "card": "<card:C>",
+              "repo_dir": "<case>/b",
+              "status": "done"
+            },
+            "call": "set_status"
+          }
+        ],
+        "observe": {
+          "board": true
+        }
+      },
+      "id": "rollup.rollup_skips_canceled_siblings_and_treats_merged_as_done",
+      "observed": {
+        "board": {
+          "A": "merged",
+          "B": "canceled",
+          "C": "done",
+          "D": "archived",
+          "M": "done",
+          "S": "done"
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "card": "<card:C>",
+            "rolled_up": [
+              {
+                "card": "<card:S>",
+                "status": "done"
+              },
+              {
+                "card": "<card:M>",
+                "status": "done"
+              }
+            ],
+            "status": "done"
+          }
+        }
+      ]
     }
   ],
   "format": 1,
