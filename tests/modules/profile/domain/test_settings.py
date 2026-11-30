@@ -119,6 +119,11 @@ def test_only_the_per_phase_setting_names_phases():
     assert [s.name for s in SETTINGS if s.per] == ["harness.timeouts.<phase>"]
 
 
+def test_a_phase_time_limit_is_held_to_the_same_rule_as_the_overall_one():
+    rules = {s.name: s.rule for s in SETTINGS}
+    assert rules["harness.timeouts.<phase>"] is rules["harness.timeout"]
+
+
 def test_a_setting_without_a_default_says_what_is_shown_instead():
     shown = {s.name: s.shown_default for s in SETTINGS if s.default is None}
     assert shown == {

@@ -99,6 +99,9 @@ class Setting:
         return str(self.default)
 
 
+_TIMEOUT = Whole(60, 86400)
+
+
 SETTINGS: tuple[Setting, ...] = (
     Setting("version", Whole(1, 1), "the version of the profile format", default=1),
     Setting("run.base_branch", Text(), "the branch stories are based on and merged into",
@@ -107,8 +110,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("run.isolation", OneOf(("auto", "bwrap", "unshare", "none")), "how a story's commands are isolated",
             default="auto"),
     Setting("verify.commands", TextList(), "the commands that gate a story", default=()),
-    Setting("harness.timeout", Whole(60, 86400), "seconds a harness phase may run", unset="the engine's default"),
-    Setting("harness.timeouts.<phase>", Whole(60, 86400), "seconds one named phase may run, overriding harness.timeout",
+    Setting("harness.timeout", _TIMEOUT, "seconds a harness phase may run", unset="the engine's default"),
+    Setting("harness.timeouts.<phase>", _TIMEOUT, "seconds one named phase may run, overriding harness.timeout",
             per=PHASES),
     Setting("docs.specs", RelativePath(), "the folder holding specs", default="docs/superpowers/specs"),
     Setting("docs.plans", RelativePath(), "the folder holding plans", default="docs/superpowers/plans"),
