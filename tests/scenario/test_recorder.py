@@ -8,6 +8,7 @@ import pytest
 from tests.scenario import (
     board_comments,
     board_run,
+    detached_board_pause_resume,
     detached_pause_resume,
     detached_run,
     feed_contract,
@@ -168,6 +169,7 @@ def test_every_scenario_is_registered_in_order_with_its_check():
         integrate.CASES,
         detached_run.CASES,
         detached_pause_resume.CASES,
+        detached_board_pause_resume.CASES,
     ]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]
