@@ -1,7 +1,8 @@
 """Driving the pinned `am` as a command inside a sandbox, and reading what a run left behind.
 
-Every scenario family uses these. `am` is only ever run as `uv run --project <pin> am ...`, in the sandbox's
-repository, with the sandbox's data folders; the only variables a scenario may add are the stand-in's switches.
+Every scenario family uses these; the milestone families also use Holds (targeted holds of the stand-in), kill_am and
+launches_by_card. `am` is only ever run as `uv run --project <pin> am ...`, in the sandbox's repository, with the
+sandbox's data folders; the only variables a scenario may add are the stand-in's switches.
 """
 
 import json
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.scenario import recording
+from tests.scenario.fake_claude import HOLD_AT_ENV, HOLD_DIR_ENV, HOLD_SUFFIX, RELEASE_SUFFIX, short_id
 from tests.scenario.sandbox import STAND_IN_SWITCH_PREFIX, Sandbox, brd, git
 
 AM_TIMEOUT = 600
@@ -52,6 +54,12 @@ FAKE_LOG_NAME = "fake-claude.log"
 
 STRAY_NAMES = ("result.json", "prompt.txt", "stdout.log")
 """Run files that must never be found inside a worktree."""
+
+MILESTONE_PREFIX = "m3"
+"""The branch prefix every milestone run is given, as `am`'s conftest gives it."""
+
+HOLDS_FOLDER = "holds"
+"""The folder, in the sandbox's base folder, where targeted holds announce themselves and wait."""
 
 
 class RecordingError(RuntimeError):
@@ -161,6 +169,15 @@ def finish_am(process: subprocess.Popen, args: Sequence[str], timeout: float = A
     return command_entry(args, process.returncode, stdout, stderr)
 
 
+def kill_am(process: subprocess.Popen, args: Sequence[str]) -> dict:
+    """`SIGKILL` the process group `start_am` started (`uv` and `am`, never the stand-in `am` starts in a session of
+    its own), reap it, and return its command entry: exit code -9 and what it printed so far, a killed `am` printing no
+    envelope."""
+    stop_group(process.pid)
+    stdout, stderr = process.communicate()
+    return command_entry(args, process.returncode, stdout, stderr)
+
+
 class Follower:
     """`am watch --all --follow <args>` running in the background, read one JSON line at a time.
 
@@ -257,6 +274,52 @@ def wait_until(probe: Callable[[], Any], what: str, timeout: float = WAIT_TIMEOU
         if time.monotonic() >= deadline:
             raise RecordingError(f"timed out waiting for {what}")
         time.sleep(poll)
+
+
+class Holds:
+    """Targeted holds of the stand-in for one scenario: each `(card id, phase)` pair holds that card in that phase.
+
+    `switches` are the stand-in's variables that arm them. A held launch writes `<short>.<phase>.held` holding its pid
+    and waits for `<short>.<phase>.release`, both in `folder`.
+    """
+
+    def __init__(self, sandbox: Sandbox, pairs: Sequence[tuple[str, str]]) -> None:
+        self.folder = sandbox.base / HOLDS_FOLDER
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.pairs = [(card, phase) for card, phase in pairs]
+        self.switches = {
+            HOLD_DIR_ENV: str(self.folder),
+            HOLD_AT_ENV: ",".join(f"{short_id(card)}:{phase}" for card, phase in self.pairs),
+        }
+
+    def _path(self, card: str, phase: str, suffix: str) -> Path:
+        return self.folder / f"{short_id(card)}.{phase}{suffix}"
+
+    def held(self, card: str, phase: str) -> int | None:
+        """The pid of the launch holding `card` in `phase`; None while none does."""
+        path = self._path(card, phase, HOLD_SUFFIX)
+        return int(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+    def wait_held(self, card: str, phase: str, timeout: float = WAIT_TIMEOUT) -> int:
+        """Wait until `card` is held in `phase` and return the holding pid; past `timeout` raise `RecordingError`."""
+        return wait_until(lambda: self.held(card, phase), f"{short_id(card)}:{phase} held", timeout=timeout)
+
+    def release(self, card: str, phase: str) -> None:
+        """Let the launch holding `card` in `phase` go on, or let a later one pass straight through."""
+        self._path(card, phase, RELEASE_SUFFIX).write_text("", encoding="utf-8")
+
+    def release_all(self) -> None:
+        """Release every pair, held or not, so no stand-in waits out its bound."""
+        for card, phase in self.pairs:
+            self.release(card, phase)
+
+
+def milestone_args(sandbox: Sandbox, milestone: str, *options: str) -> tuple[str, ...]:
+    """`am run --milestone` as `am`'s conftest runs it (`run_milestone_cli`), followed by `options`."""
+    return (
+        "run", "--milestone", milestone, "--repo-dir", str(sandbox.root), "--base-branch", "main",
+        "--branch-prefix", MILESTONE_PREFIX, "--verify", VERIFY, *options,
+    )
 
 
 def board_state(sandbox: Sandbox) -> list[dict]:
@@ -481,6 +544,23 @@ def fake_log(sandbox: Sandbox, run_id: str) -> list[dict]:
         return []
     entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     return [{"phase": entry["phase"], "cwd": entry["cwd"], "result_path": entry["result_path"]} for entry in entries]
+
+
+def launches_by_card(sandbox: Sandbox, run_id: str, cards: Mapping[str, str]) -> dict[str, list[dict]]:
+    """The stand-in's log of the run grouped by card, keyed by the card's name in `cards` (by raw id for another card),
+    keys sorted, each a list in log order of `{"phase", "attempt", "cwd"}`; `attempt` is the `n` of `<phase>.<n>`.
+
+    Order within a card is fixed by `am`; order between cards is not, so nothing here keeps it.
+    """
+    names = {card: name for name, card in cards.items()}
+    grouped: dict[str, list[dict]] = {}
+    for entry in fake_log(sandbox, run_id):
+        attempt = Path(entry["result_path"]).parent
+        card = attempt.parent.name
+        grouped.setdefault(names.get(card, card), []).append(
+            {"phase": entry["phase"], "attempt": int(attempt.name.rpartition(".")[2]), "cwd": entry["cwd"]}
+        )
+    return dict(sorted(grouped.items()))
 
 
 def worktree_facts(env: Mapping[str, str], path: Path, base: str = "main") -> dict:

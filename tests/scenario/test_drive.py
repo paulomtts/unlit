@@ -10,6 +10,7 @@ import pytest
 
 from tests.scenario.drive import (
     Follower,
+    Holds,
     Pin,
     RecordingError,
     am_environment,
@@ -22,6 +23,9 @@ from tests.scenario.drive import (
     finish_am,
     git_changes,
     git_state,
+    kill_am,
+    launches_by_card,
+    milestone_args,
     ok_data,
     phase_log_arguments,
     run_am,
@@ -380,3 +384,80 @@ def test_worktree_facts_read_status_files_commits_and_stray_run_files(sandbox):
         {"subject": "implement", "body": "", "files": ["IMPLEMENTATION.md"]},
     ]
     assert facts["stray"] == ["docs/prompt.txt"]
+
+
+CARD_A = "0123abcd-4567-89ef-0123-456789abcdef"
+CARD_B = "89abcdef-0123-4567-89ab-cdef01234567"
+
+
+def test_holds_switches_wait_and_release(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+    holds = Holds(sandbox, [(CARD_A, "plan"), (CARD_B, "implement")])
+
+    pairs = "0123abcd:plan,89abcdef:implement"
+    assert holds.switches == {"FAKE_CLAUDE_HOLD_DIR": str(sandbox.base / "holds"), "FAKE_CLAUDE_HOLD_AT": pairs}
+    assert holds.folder.is_dir()
+    assert holds.held(CARD_A, "plan") is None
+    (holds.folder / "0123abcd.plan.held").write_text("4242\n", encoding="utf-8")
+    assert holds.held(CARD_A, "plan") == 4242
+    assert holds.wait_held(CARD_A, "plan", timeout=0.05) == 4242
+    with pytest.raises(RecordingError, match="timed out waiting for 89abcdef:implement held"):
+        holds.wait_held(CARD_B, "implement", timeout=0.05)
+    holds.release(CARD_A, "plan")
+    assert (holds.folder / "0123abcd.plan.release").is_file()
+    assert not (holds.folder / "89abcdef.implement.release").exists()
+
+
+def test_release_all_releases_pairs_never_held(tmp_path):
+    """A scenario that raised before any hold was reached still releases every pair in its `finally`."""
+    holds = Holds(build_sandbox(tmp_path / "sandbox"), [(CARD_A, "plan"), (CARD_B, "implement")])
+
+    holds.release_all()
+    holds.release_all()
+
+    assert sorted(path.name for path in holds.folder.iterdir()) == ["0123abcd.plan.release", "89abcdef.implement.release"]
+
+
+def test_kill_am_stops_the_group_and_returns_an_entry(tmp_path):
+    sandbox = _with_uv(tmp_path, "time.sleep(60)")
+    process = start_am(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "run", "--card", "x")
+
+    entry = kill_am(process, ["run", "--card", "x"])
+
+    assert entry == {"argv": ["run", "--card", "x"], "exit_code": -9, "envelope": None, "stdout": "", "stderr": ""}
+    assert not _alive(process.pid)
+
+
+def test_launches_by_card_groups_in_log_order(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+    folder = run_dir(sandbox, "r1")
+    folder.mkdir(parents=True)
+    lines = [
+        {"phase": "explore", "cwd": "/w/a", "result_path": f"{folder}/{CARD_A}/explore.1/result.json"},
+        {"phase": "explore", "cwd": "/w/b", "result_path": f"{folder}/{CARD_B}/explore.1/result.json"},
+        {"phase": "plan", "cwd": "/w/a", "result_path": f"{folder}/{CARD_A}/plan.1/result.json"},
+        {"phase": "plan", "cwd": "/w/a", "result_path": f"{folder}/{CARD_A}/plan.2/result.json"},
+    ]
+    (folder / "fake-claude.log").write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+
+    grouped = launches_by_card(sandbox, "r1", {"a1": CARD_A})
+
+    assert list(grouped) == sorted(grouped)
+    assert grouped == {
+        "a1": [
+            {"phase": "explore", "attempt": 1, "cwd": "/w/a"},
+            {"phase": "plan", "attempt": 1, "cwd": "/w/a"},
+            {"phase": "plan", "attempt": 2, "cwd": "/w/a"},
+        ],
+        CARD_B: [{"phase": "explore", "attempt": 1, "cwd": "/w/b"}],
+    }
+    assert launches_by_card(sandbox, "r2", {"a1": CARD_A}) == {}
+
+
+def test_milestone_args_are_the_conftest_s(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    assert milestone_args(sandbox, "m-id", "--max-concurrent", "2") == (
+        "run", "--milestone", "m-id", "--repo-dir", str(sandbox.root), "--base-branch", "main", "--branch-prefix", "m3",
+        "--verify", "git rev-parse --verify HEAD", "--max-concurrent", "2",
+    )
