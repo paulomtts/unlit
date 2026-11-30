@@ -1,0 +1,8 @@
+{
+  "unlit/modules/board/domain/incoming.py": {
+    "part": "domain",
+    "reads_as": "contract",
+    "hash": "620deb8eefcd3aaa1d82787f3ccdd1a012be7d446b62bc456ae2762b1f393cc5",
+    "why": "Plain records of an import in progress, with no rule of their own. They must be in domain/: the port BoardLoader names PlacedEntry in its signature, and eight logic files, a service and an adapter use them; a port may import only domain/ and the kernel."
+  }
+}
