@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 30,
+  "draft": 31,
   "updated": "2026-11-29",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-11-29",
-    "note": "Phase 01 is done: merged into `main`, pushed to the private GitHub repository, and its first CI run passed. Phase 02 is built: milestone M02 finished under `am` on 11-29, all 7 stories and 27 subtasks, with a speed fix on top. It matches `brd` on real data in output and in speed, and was merged into `main` and pushed on 11-29 through pull request 1; CI passed. Phase 03 is designed as a draft and waits for decision Q6. The roadmap edits themselves are still on the local branch `roadmap-status`.",
-    "resume": "Owner answers Q6 so phase 03 can start, and says whether `roadmap-status` goes onto `main`."
+    "note": "Phases 01 and 02 are done and on `main` in the private GitHub repository; CI passes. After phase 02, four clean-ups also landed on `main` on 11-29: the architecture part `platform` renamed `infra`, the wiring file restructured, the board made as fast as `brd`, and each profile setting declared once. Two more wait as open pull requests: 5 (a review question of the profile's own for facts stated twice, and reading a profile document moved to logic) and 6 (a rollback fix in the project registry). Phase 03 is designed as a draft and waits for decision Q6.",
+    "resume": "Owner lands pull requests 5 and 6, answers Q6 so phase 03 can start, and says whether this roadmap branch (`roadmap-status`, pushed but not merged) goes onto `main`. For phase 03's design: an export's and an import's snapshot entry are one shape written as two types (see `.xarch/accepted.json` once pull request 5 lands)."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
