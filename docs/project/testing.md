@@ -10,8 +10,11 @@ How the system is tested: which kind of test each part admits, where a test is p
   - [[#3.1 unit]]
   - [[#3.2 integration]]
   - [[#3.3 rendering]]
-  - [[#3.4 acceptance]]
-  - [[#3.5 guard]]
+  - [[#3.4 git]]
+  - [[#3.5 acceptance]]
+  - [[#3.6 scenario]]
+  - [[#3.7 soak]]
+  - [[#3.8 guard]]
 - [[#4. Examples]]
 - [[#5. Files]]
   - [[#5.1 One file per]]
@@ -34,7 +37,10 @@ How the system is tested: which kind of test each part admits, where a test is p
 | unit | `domain/`, `application/logic/`, `adapters/`, `kernel/`, `kernel/logic/` | an invariant, a value rule, a state transition, a pure rule, an adapter's translation | nothing: no I/O, no clock (checked by `uses.never` for the pure parts), no fakes; an adapter gets a stub of its `infra/` client |
 | integration | `application/controller.py`, with the services behind it | one `Result` variant per path, driven through the controller | real controllers only; their ports are `tests/fakes/`, or `Mock(spec=<Port>)` for fire-only ports |
 | rendering | `cli/` | what the terminal output shows for each `Result`; never a business outcome | a fake controller, injected; the real controller's class only as a type, never called |
+| git | the adapters that drive git | the code that drives git does to a real repository what it should: worktrees, branches, merges, commits | real `git`, only in a repository the test builds in `tmp_path`; nothing else outside the process |
 | acceptance | a command, through `bootstrap/` | a whole command works through the real wiring: arguments in, output and exit code out | the app built by `bootstrap/`; a temporary folder for every path a command reads or writes |
+| scenario | a run, through `bootstrap/` | a whole run works through the real wiring, over real git and the real board, with a scripted stand-in for the agent | the app built by `bootstrap/`; real `git` and the real board in `tmp_path`; a scripted stand-in executable for the agent, started as a child process; nothing outside `tmp_path` |
+| soak | an adapter or the wiring, under repetition | the code holds up under long or repeated use, with no contention and no leak | real threads and child processes, and real files, git and board in `tmp_path`; nothing outside `tmp_path` |
 | guard | the source tree | a rule of the architecture holds | `tests/architecture/` |
 
 `infra/` gets no tier of its own: it wraps outside technology; adapters are tested against a stub of it.
@@ -73,12 +79,27 @@ A test imports only what the part its folder mirrors may import (architecture.md
 > [!TIP]
 > **Litmus test.** Does it prove what the terminal output shows for one `Result`, with a fake controller injected, asserting only what is shown and never an exit code? If yes, it is a rendering test. If it asserts what the use case did, or needs the real controller to mean anything, it is an integration test wearing a screen.
 
-### 3.4 acceptance
+### 3.4 git
+
+> [!TIP]
+> **Litmus test.** Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If it hands the adapter a stub in place of git, it is a unit test. If it runs a command through `bootstrap/`, it is an acceptance test. If an agent runs as well, it is a scenario test.
+
+### 3.5 acceptance
 
 > [!TIP]
 > **Litmus test.** Does it build the app with `bootstrap/`, run one command with its arguments, and assert the parsed output and the exit code? If yes, it is an acceptance test. If it injects a fake controller, it is a rendering test. If it calls a controller directly, it is an integration test.
 
-### 3.5 guard
+### 3.6 scenario
+
+> [!TIP]
+> **Litmus test.** Does it build the app with `bootstrap/`, run cards over a real git repository and the real board with a scripted executable standing in for the agent, and assert what the run left behind (its events, its final statuses, the board, the repository)? If yes, it is a scenario test. If it runs one command with no agent and asserts only the envelope and the exit code, it is an acceptance test. If it repeats or lengthens the work to look for contention or leaks, it is a soak test.
+
+### 3.7 soak
+
+> [!TIP]
+> **Litmus test.** Does it run the same work many times or for a long time, from several threads or processes at once, to look for a race, a lock held too long, or a resource that is not given back? If yes, it is a soak test. If one pass proves what it asserts, it is a git, scenario or acceptance test.
+
+### 3.8 guard
 
 > [!TIP]
 > **Litmus test.** Does it read the source tree and fail on a rule of architecture.md, whatever the app does? If yes, it is a guard. If it runs the app, it is not a guard.
@@ -158,7 +179,10 @@ def test_the_architecture_holds():
 | unit | domain object or rule | the invariants in the module doc; a rule's cases are a table of its inputs and its answer |
 | integration | use case | a Given / When / Then table: a row for every `Result` variant, happy and unhappy |
 | rendering | command or page | a table of the `Result` and what is shown, a row for every variant it shows |
+| git | adapter that drives git | a table of the repository's starting state, the call and what the repository holds afterwards, a row for every success and every failure git reports |
 | acceptance | command group | a table of arguments and the expected envelope and exit code, a row for every success and every failure the command reports |
+| scenario | scenario family | a table of the run's setup (the cards, the stand-in's script) and what it must leave behind, a row for every way a run ends |
+| soak | resource under test | a table of the number of workers and repetitions and the invariant that must hold at the end (no lost write, one winner, nothing left behind) |
 | guard | project, since one test runs every guard | the guards of section 9 |
 
 ### 5.2 Tables
@@ -263,7 +287,10 @@ A test builds the state it needs, so the reader sees all of it: in an integratio
 | unit | built in the test; a rule's inputs are the columns of its table |
 | integration | the `given` column: the state the fakes start with; a builder per aggregate for the common shape, never a shared dataset |
 | rendering | none: the `result` column is what the fake controller returns |
+| git | repositories built by the test in `tmp_path`; never the repository's own files |
 | acceptance | files written into `tmp_path` by the test; never the repository's own files |
+| scenario | repositories, boards and scripts written into `tmp_path` by the test; never the repository's own files |
+| soak | built by the test in `tmp_path`; never shared with another test |
 | guard | none |
 
 > [!NOTE]
@@ -346,7 +373,7 @@ A fake is checked against its port twice. `xarch check` requires it to exist: ev
 
 - `structure`: every folder and file of the layout exists, in the app and in every `modules/<name>/`.
 - `may-import`: every import between parts is one that the `imports.may` of the importing part allows (architecture.md, section 5).
-- `libraries`: a part imports only the outside packages listed for it (`adapters/`: sqlmodel; `infra/`: sqlmodel; `cli/`: typer; `bootstrap/`: sqlmodel, typer); the standard library is always allowed, and tests are not checked.
+- `libraries`: a part imports only the outside packages listed for it (`domain/`: pydantic; `adapters/`: sqlmodel, pygents, grafo; `infra/`: sqlmodel; `cli/`: typer; `bootstrap/`: sqlmodel, typer; `kernel/`: pydantic); the standard library is always allowed, and tests are not checked.
 - `never-use`: a part neither imports nor uses by name what its `uses.never` list names (`domain/`, `application/logic/`, `application/ports/`, `kernel/` and `kernel/logic/`: `datetime.datetime.now`, `datetime.datetime.utcnow`, `datetime.datetime.today`, `datetime.date.today`, `time.time`, `time.time_ns`, `time.monotonic`, `time.perf_counter`, `builtins.open`, `builtins.print`, `builtins.input`, `sys.stdin`, `sys.stdout`, `sys.stderr`, `os.environ`, `os.getenv`, `socket`, `subprocess`, `sqlite3`, `urllib`, `http`, `shutil`, `pathlib.Path.cwd`, `pathlib.Path.absolute`, `os.getcwd`, `os.path.abspath`, `os.path.realpath`, `pathlib.Path.resolve`, `pathlib.Path.home`, `pathlib.Path.expanduser`, `os.path.expanduser`, `os.getcwdb`, `os.chdir`; `application/services/`, `application/controller.py` and `adapters/`: `pathlib.Path.cwd`, `pathlib.Path.absolute`, `pathlib.Path.resolve`, `pathlib.Path.home`, `pathlib.Path.expanduser`, `os.getcwd`, `os.getcwdb`, `os.chdir`, `os.path.abspath`, `os.path.realpath`, `os.path.expanduser`, `.absolute()`, `.resolve()`, `.expanduser()`, `.chdir()`, `os.environ`, `os.getenv`; `contract/`: `datetime.datetime.now`, `datetime.datetime.utcnow`, `datetime.datetime.today`, `datetime.date.today`, `time.time`, `time.time_ns`, `time.monotonic`, `time.perf_counter`, `builtins.open`, `builtins.print`, `builtins.input`, `sys.stdin`, `sys.stdout`, `sys.stderr`, `os.environ`, `os.getenv`, `socket`, `subprocess`, `sqlite3`, `urllib`, `http`, `shutil`, `pathlib.Path.cwd`, `pathlib.Path.absolute`, `os.getcwd`, `os.path.abspath`, `os.path.realpath`, `pathlib.Path.resolve`, `pathlib.Path.home`, `pathlib.Path.expanduser`, `os.path.expanduser`, `os.getcwdb`, `os.chdir`, `typing.Any`; `infra/` and `cli/`: `os.environ`, `os.getenv`), and neither do the unit tests of those parts. It catches what is written in the part's own files, through their imports and aliases, and a method written `.name()` called on anything but the object itself and what it holds; not a name reached through a variable or `getattr`, nor I/O done on the part's behalf elsewhere.
 - `tiers`: a test lives in the folder that mirrors its subject in the app, and imports only that part and what it may import (a test in a folder that mirrors no part, its tier's subject and what that may import); only a test whose tier tests `application/ports/` imports the fakes in `tests/fakes/`; it imports no other test file.
 - `types-only`: a rendering test uses `application/controller.py` only as a type: it may import it and annotate with it, and never calls it.

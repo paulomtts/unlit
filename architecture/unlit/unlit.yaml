@@ -19,6 +19,7 @@ parts:
         holds it to its `uses.never` list: no clock and no I/O by name.
       imports:
         may: [parts.kernel, parts.kernel-logic]
+        libraries: [pydantic]
       uses:
         never: pure
       holds:
@@ -108,7 +109,7 @@ parts:
       imports:
         may: [module.ports, module.domain, parts.kernel, parts.kernel-logic, parts.infra, parts.contract]
         must: [parts.infra, parts.contract]
-        libraries: [sqlmodel]
+        libraries: [sqlmodel, pygents, grafo]
       uses:
         never: ambient
       holds:
@@ -182,6 +183,8 @@ parts:
       module needs it, or it names one module's thing, such as a concrete id like `DocumentId` or an error like
       `DocumentNotFound`, it belongs in the owning module. If it wraps a technology or reads the real time, it belongs
       in `infra/`. `xarch check` holds it to its `uses.never` list: no clock and no I/O by name.
+    imports:
+      libraries: [pydantic]
     uses:
       never: pure
     tests: unit
@@ -272,6 +275,24 @@ tiers:
       example: tests/cli/test_publish.py
       helpers: [tests/cli/conftest.py]
 
+  git:
+    proves: "the code that drives git does to a real repository what it should: worktrees, branches, merges, commits"
+    litmus: >-
+      Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and
+      assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If
+      it hands the adapter a stub in place of git, it is a unit test. If it runs a command through `bootstrap/`, it is
+      an acceptance test. If an agent runs as well, it is a scenario test.
+    folder: git
+    imports: {may: [parts.adapters]}
+    docs:
+      subject: the adapters that drive git
+      may_touch: real `git`, only in a repository the test builds in `tmp_path`; nothing else outside the process
+      one_file_per: adapter that drives git
+      cases_from: >-
+        a table of the repository's starting state, the call and what the repository holds afterwards, a row for every
+        success and every failure git reports
+      data: repositories built by the test in `tmp_path`; never the repository's own files
+
   acceptance:
     proves: "a whole command works through the real wiring: arguments in, output and exit code out"
     litmus: >-
@@ -288,6 +309,45 @@ tiers:
         a table of arguments and the expected envelope and exit code, a row for every success and every failure the
         command reports
       data: files written into `tmp_path` by the test; never the repository's own files
+
+  scenario:
+    proves: a whole run works through the real wiring, over real git and the real board, with a scripted stand-in for the agent
+    litmus: >-
+      Does it build the app with `bootstrap/`, run cards over a real git repository and the real board with a scripted
+      executable standing in for the agent, and assert what the run left behind (its events, its final statuses, the
+      board, the repository)? If yes, it is a scenario test. If it runs one command with no agent and asserts only the
+      envelope and the exit code, it is an acceptance test. If it repeats or lengthens the work to look for
+      contention or leaks, it is a soak test.
+    folder: scenario
+    imports: {may: [parts.bootstrap]}
+    docs:
+      subject: a run, through `bootstrap/`
+      may_touch: >-
+        the app built by `bootstrap/`; real `git` and the real board in `tmp_path`; a scripted stand-in executable for
+        the agent, started as a child process; nothing outside `tmp_path`
+      one_file_per: scenario family
+      cases_from: >-
+        a table of the run's setup (the cards, the stand-in's script) and what it must leave behind, a row for every
+        way a run ends
+      data: repositories, boards and scripts written into `tmp_path` by the test; never the repository's own files
+
+  soak:
+    proves: the code holds up under long or repeated use, with no contention and no leak
+    litmus: >-
+      Does it run the same work many times or for a long time, from several threads or processes at once, to look for
+      a race, a lock held too long, or a resource that is not given back? If yes, it is a soak test. If one pass
+      proves what it asserts, it is a git, scenario or acceptance test.
+    folder: soak
+    imports: {may: [parts.adapters, parts.bootstrap]}
+    docs:
+      subject: an adapter or the wiring, under repetition
+      may_touch: >-
+        real threads and child processes, and real files, git and board in `tmp_path`; nothing outside `tmp_path`
+      one_file_per: resource under test
+      cases_from: >-
+        a table of the number of workers and repetitions and the invariant that must hold at the end (no lost write,
+        one winner, nothing left behind)
+      data: built by the test in `tmp_path`; never shared with another test
 
   guard:
     proves: a rule of the architecture holds
@@ -325,6 +385,47 @@ guards:
   pass-through: {parts: [services, controller, adapters]}
   no-callbacks: {parts: [domain, logic]}
   private-imports: {}
+
+checks:
+  pygents-only-in-workflow:
+    read: import
+    in: {part: adapters, where: [{not below: modules/workflow}]}
+    keep: [not relative]
+    may_not: {package: [pygents]}
+    message: "{file} imports {package} outside the workflow module (line {line})"
+    fix: "move the code that needs {package} into modules/workflow/adapters/, the only place it may be used"
+    examples:
+      flagged:
+        modules/board/adapters/engine.py: "import pygents\n"
+      clean:
+        modules/workflow/adapters/engine.py: "import pygents\n"
+  grafo-only-in-runs:
+    read: import
+    in: {part: adapters, where: [{not below: modules/runs}]}
+    keep: [not relative]
+    may_not: {package: [grafo]}
+    message: "{file} imports {package} outside the runs module (line {line})"
+    fix: "move the code that needs {package} into modules/runs/adapters/, the only place it may be used"
+    examples:
+      flagged:
+        modules/board/adapters/scheduler.py: "import grafo\n"
+      clean:
+        modules/runs/adapters/scheduler.py: "import grafo\n"
+  pydantic-only-in-engine-domains:
+    read: import
+    in:
+      part: domain
+      where: [{not below: modules/runs}, {not below: modules/runstore}, {not below: modules/workflow},
+              {not below: modules/harness}]
+    keep: [not relative]
+    may_not: {package: [pydantic]}
+    message: "{file} imports {package} outside the domain of an engine module (line {line})"
+    fix: "keep {package} to the records of runs, runstore, workflow and harness (their domain/), or kernel/ for a record two of them share"
+    examples:
+      flagged:
+        modules/board/domain/record.py: "import pydantic\n"
+      clean:
+        modules/runstore/domain/record.py: "import pydantic\n"
 
 files:
   tests/architecture/test_rules.py: {from: examples/shared/tests/architecture/test_rules.py, pinned: true}
