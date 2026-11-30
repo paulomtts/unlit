@@ -43,9 +43,15 @@ MASKS = (
         "in pid <pid> on <host> (heartbeat <age>s ago)",
         "the holder's pid, host and heartbeat age a RunIsLiveError message names, inside any string value",
     ),
+    Mask(
+        "dead-lease",
+        "held by pid <pid> on <host>, last heartbeat <age>s ago",
+        "the holder's pid, host and heartbeat age a DeadRunError message names for a dead lease, inside any string value",
+    ),
     Mask("lane-time", "<lane-time:FORM>", "in a body whose observed.order is lanes only, an ISO time the time mask would match, unranked"),
     Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
     Mask("board-file", "<board:N>", "a detached board's file stem, 8 digits T 6 digits Z - 64 hex, as a whole token"),
+    Mask("backup-stamp", "am-<stamp>.db", "the stamp of am's default backup file, am- 8 digits T 6 digits Z .db, as a whole token"),
     Mask("run-id", "<run:N>", "am's run id, 8 digits T 6 digits Z - 8 hex, as a whole token"),
     Mask("uuid", "<uuid:N>", "a lowercase canonical uuid, as a whole token"),
     Mask("uuid-short", "<uuid8:N>", "the first 8 hex of a uuid found in the same recording, as a whole token"),
@@ -95,6 +101,19 @@ RUN_IS_LIVE = re.compile(r"in pid \d+ on [^\s()]+ \(heartbeat \d+(?:\.\d+)?s ago
 
 RUN_IS_LIVE_PLACEHOLDER = "in pid <pid> on <host> (heartbeat <age>s ago)"
 """What `RUN_IS_LIVE` is replaced by."""
+
+DEAD_LEASE = re.compile(r"held by pid \d+ on [^\s,]+, last heartbeat \d+s ago")
+"""The holder `am` names in a `DeadRunError` message for a dead lease (pin `cli.py` l. 4235-4240; the age is whole
+seconds, `_heartbeat_age`)."""
+
+DEAD_LEASE_PLACEHOLDER = "held by pid <pid> on <host>, last heartbeat <age>s ago"
+"""What `DEAD_LEASE` is replaced by."""
+
+BACKUP_STAMP = _token(r"am-\d{8}T\d{6}Z\.db")
+"""The file name of `am backup`'s default target (pin `paths.default_backup_path`): `am-` and a UTC stamp."""
+
+BACKUP_STAMP_PLACEHOLDER = "am-<stamp>.db"
+"""What `BACKUP_STAMP` is replaced by."""
 
 STORE_BUSY_ELAPSED = _token(r"over \d+\.\d s")
 """The measured seconds in a `StoreBusyError` message (pin `store/db.py` l. 291-293, `{elapsed:.1f}`)."""
@@ -188,6 +207,7 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
 
     learn(_temp_root(temp_root))
     learn(_numbered(BOARD_FILE, texts, "board"))
+    learn(lambda text: BACKUP_STAMP.sub(BACKUP_STAMP_PLACEHOLDER, text))
     learn(_numbered(RUN_ID, texts, "run"))
     uuids: dict[str, int] = {}
     for text in texts:
@@ -274,7 +294,8 @@ def _without_heartbeats(value: object) -> object:
 
 def _without_holders(value: object) -> object:
     if isinstance(value, str):
-        return RUN_IS_LIVE.sub(RUN_IS_LIVE_PLACEHOLDER, CLAIM_HOLDER.sub(CLAIM_HOLDER_PLACEHOLDER, value))
+        held = CLAIM_HOLDER.sub(CLAIM_HOLDER_PLACEHOLDER, value)
+        return DEAD_LEASE.sub(DEAD_LEASE_PLACEHOLDER, RUN_IS_LIVE.sub(RUN_IS_LIVE_PLACEHOLDER, held))
     if isinstance(value, list):
         return [_without_holders(item) for item in value]
     if isinstance(value, dict):

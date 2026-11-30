@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario.masking import CLAIM_HOLDER, MASKS, MaskError, as_unlit, mask
+from tests.scenario.masking import BACKUP_STAMP, CLAIM_HOLDER, DEAD_LEASE, MASKS, MaskError, as_unlit, mask
 from tests.scenario.recording import dump
 
 ROOT = Path("/tmp/unlit-one_card_run-0kxql3ca")
@@ -341,9 +341,11 @@ def test_the_readme_lists_every_mask():
         "heartbeat",
         "claim-holder",
         "run-is-live",
+        "dead-lease",
         "lane-time",
         "temp-root",
         "board-file",
+        "backup-stamp",
         "run-id",
         "uuid",
         "uuid-short",
@@ -518,3 +520,54 @@ def test_run_is_live_leaves_other_texts(text):
 )
 def test_store_busy_elapsed_masks_only_the_measured_seconds(message, expected):
     assert mask({"message": message}, ROOT) == {"message": expected}
+
+
+def test_dead_lease_masks_the_holder_a_dead_run_error_names():
+    run_id = "20261130T115805Z-bb1aa3cb"
+    message = (
+        f"run {run_id} is not running: its lease is held by pid 41234 on build-01.example-net, last heartbeat 12s ago;"
+        f" `am resume {run_id}` picks it up, or `am reset {run_id}` closes it"
+    )
+
+    masked = mask({"message": message}, ROOT)
+
+    assert masked == {
+        "message": (
+            "run <run:1> is not running: its lease is held by pid <pid> on <host>, last heartbeat <age>s ago;"
+            " `am resume <run:1>` picks it up, or `am reset <run:1>` closes it"
+        )
+    }
+
+
+def test_each_holder_is_masked_by_its_own_mask_only():
+    claimed = "card x is being driven by run r (pid 41234 on h-1, heartbeat 3.5s ago); wait for it"
+    live = "run r is still running in pid 41234 on h-1 (heartbeat 3s ago); wait for it"
+    dead = "its lease is held by pid 41234 on h-1, last heartbeat 7s ago;"
+
+    masked = mask({"claimed": claimed, "live": live, "dead": dead, "other": "held by pid x on h-1"}, ROOT)
+
+    assert masked == {
+        "claimed": "card x is being driven by run r (pid <pid> on <host>, heartbeat <age>s ago); wait for it",
+        "live": "run r is still running in pid <pid> on <host> (heartbeat <age>s ago); wait for it",
+        "dead": "its lease is held by pid <pid> on <host>, last heartbeat <age>s ago;",
+        "other": "held by pid x on h-1",
+    }
+    assert DEAD_LEASE.search(claimed) is None
+    assert DEAD_LEASE.search(live) is None
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        pytest.param(
+            f"{ROOT}/sandbox/data/agent-manager/backups/am-20261130T111236Z.db",
+            "<tmp>/sandbox/data/agent-manager/backups/am-<stamp>.db",
+            id="the default backup path",
+        ),
+        pytest.param("am-20261130T111236Z-72b33884", "am-<run:1>", id="a run id is the run-id mask's"),
+        pytest.param("xam-20261130T111236Z.db", "xam-20261130T111236Z.db", id="not a whole token"),
+    ],
+)
+def test_backup_stamp_masks_only_the_default_backup_file_s_stamp(raw, expected):
+    assert mask({"path": raw}, ROOT) == {"path": expected}
+    assert (BACKUP_STAMP.search(raw) is not None) == raw.endswith("/am-20261130T111236Z.db")

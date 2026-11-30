@@ -109,9 +109,11 @@ placeholder. The masks, in the order `mask` applies them:
 | `heartbeat` | the string value of a field named `heartbeat_at` (`null` stays), replaced before times are ranked | `<heartbeat>` |
 | `claim-holder` | inside any string value, the holder a `ClaimedError` message names, `(pid <digits> on <host>, heartbeat <number>s ago)`: `<host>` has no `,`, `(`, `)` or whitespace, `<number>` an optional fraction | `(pid <pid> on <host>, heartbeat <age>s ago)` |
 | `run-is-live` | inside any string value, the holder a `RunIsLiveError` message names, `in pid <digits> on <host> (heartbeat <number>s ago)`: `<host>` has no `(`, `)` or whitespace, `<number>` an optional fraction | `in pid <pid> on <host> (heartbeat <age>s ago)` |
+| `dead-lease` | inside any string value, the holder a `DeadRunError` message names for a dead lease, `held by pid <digits> on <host>, last heartbeat <digits>s ago`: `<host>` has no `,` or whitespace. Neither `claim-holder` nor `run-is-live` matches that text, and neither is widened | `held by pid <pid> on <host>, last heartbeat <age>s ago` |
 | `lane-time` | in a body whose `observed.order` is `"lanes"` only, every ISO time `time` would match, unranked | `<lane-time:FORM>` |
 | `temp-root` | the sandbox's temporary folder, as given and resolved, anywhere in a string | `<tmp>` |
 | `board-file` | a detached board's file stem, `\d{8}T\d{6}Z-[0-9a-f]{64}` (the stamp, then the sha256 of the resolved root), as a whole token | `<board:N>` |
+| `backup-stamp` | the file name of `am backup`'s default target, `am-\d{8}T\d{6}Z.db`, as a whole token: the stamp is neither a run id (no `-8hex`) nor an ISO time. `contract_backup` keeps `observed.default_stamp_near`, that the raw stamp lay between the times read just before and just after the command | `am-<stamp>.db` |
 | `run-id` | `am`'s run id, `\d{8}T\d{6}Z-[0-9a-f]{8}`, as a whole token | `<run:N>` |
 | `uuid` | a lowercase canonical uuid, as a whole token | `<uuid:N>` |
 | `uuid-short` | the first 8 hex of a uuid found in the same recording, as a whole token | `<uuid8:N>` |

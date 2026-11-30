@@ -2,7 +2,8 @@
 
 Every scenario family uses these; the milestone families also use Holds (targeted holds of the stand-in), kill_am and
 launches_by_card. `am` is only ever run as `uv run --project <pin> am ...`, in the sandbox's repository, with the
-sandbox's data folders; the only variables a scenario may add are the stand-in's switches.
+sandbox's data folders; the only variables a scenario may add are the stand-in's switches
+and `AM_VERIFY_JSON`; the terminal is pinned (`TERMINAL_PINS`) so help text renders alike everywhere.
 """
 
 import json
@@ -33,6 +34,26 @@ UV_SETTINGS = (("UV_FROZEN", "1"), ("UV_PYTHON_DOWNLOADS", "never"))
 
 AM_VARIABLE_PREFIX = "AM_"
 """Every variable `am` reads starts with this; none reaches the recorded `am`."""
+
+VERIFY_VARIABLE = "AM_VERIFY_JSON"
+"""The one `AM_` variable a scenario may set for `am`: the JSON list of verification commands `--verify-from-env`
+reads."""
+
+TERMINAL_VARIABLES = (
+    "FORCE_COLOR",
+    "PY_COLORS",
+    "CLICOLOR_FORCE",
+    "GITHUB_ACTIONS",
+    "TERMINAL_WIDTH",
+    "LINES",
+    "COLUMNS",
+    "_TYPER_FORCE_DISABLE_TERMINAL",
+    "TERM",
+)
+"""Inherited variables that change how Typer and Rich render help and usage text; none reaches `am` as inherited."""
+
+TERMINAL_PINS = (("COLUMNS", "100"), ("NO_COLOR", "1"), ("TERM", "dumb"), ("PYTHONIOENCODING", "utf-8"))
+"""Set for `am`: help and usage text rendered 100 columns wide, with no colour, the same on every machine."""
 
 UNKNOWN_ATTEMPT = "UnknownAttemptError"
 """The error `am logs` refuses a phase with when it has no attempt."""
@@ -75,18 +96,21 @@ class Pin:
 
 
 def am_environment(sandbox: Sandbox, switches: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The sandbox's environment without `VIRTUAL_ENV` and every `AM_` variable, with `UV_SETTINGS` and `switches` set.
+    """The sandbox's environment without `VIRTUAL_ENV`, every `AM_` variable and every name of `TERMINAL_VARIABLES`,
+    with `UV_SETTINGS`, `TERMINAL_PINS` and `switches` set.
 
-    Every name in `switches` must start with `FAKE_CLAUDE_`; any other raises `RecordingError` naming it.
+    Every name in `switches` must start with `FAKE_CLAUDE_` or be `VERIFY_VARIABLE`; any other raises `RecordingError`
+    naming it.
     """
     env = {
         name: value
         for name, value in sandbox.env.items()
-        if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX)
+        if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX) and name not in TERMINAL_VARIABLES
     }
     env.update(UV_SETTINGS)
+    env.update(TERMINAL_PINS)
     for name, value in (switches or {}).items():
-        if not name.startswith(STAND_IN_SWITCH_PREFIX):
+        if not name.startswith(STAND_IN_SWITCH_PREFIX) and name != VERIFY_VARIABLE:
             raise RecordingError(f"{name} is not a switch of the stand-in; only {STAND_IN_SWITCH_PREFIX}* may be set for am")
         env[name] = value
     return env
@@ -110,19 +134,14 @@ def _am_argv(pin: Pin, env: Mapping[str, str], args: Sequence[str]) -> list[str]
     return [uv, "run", "--project", str(pin.folder), "am", *args]
 
 
-def run_am(
-    sandbox: Sandbox, pin: Pin, *args: str, switches: Mapping[str, str] | None = None, timeout: float = AM_TIMEOUT
-) -> dict:
-    """Run `uv run --project <pin> am <args>` in the sandbox's repository and return its command entry.
-
-    `switches` are the stand-in's variables for this one command (see `am_environment`). The exit code is recorded,
-    not judged. A missing `uv` or a timeout raises `RecordingError`.
-    """
+def _completed(
+    sandbox: Sandbox, pin: Pin, args: Sequence[str], switches: Mapping[str, str] | None, cwd: Path | None, timeout: float
+) -> subprocess.CompletedProcess[str]:
     env = am_environment(sandbox, switches)
     try:
-        completed = subprocess.run(
+        return subprocess.run(
             _am_argv(pin, env, args),
-            cwd=sandbox.root,
+            cwd=sandbox.root if cwd is None else cwd,
             env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -131,7 +150,36 @@ def run_am(
         )
     except subprocess.TimeoutExpired as error:
         raise RecordingError(f"am {' '.join(args)} did not finish within {timeout} seconds") from error
+
+
+def run_am(
+    sandbox: Sandbox,
+    pin: Pin,
+    *args: str,
+    switches: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
+    timeout: float = AM_TIMEOUT,
+) -> dict:
+    """Run `uv run --project <pin> am <args>` in `cwd` (the sandbox's repository when None) and return its command entry.
+
+    `switches` are the variables a scenario adds for this one command (see `am_environment`). The exit code is
+    recorded, not judged. A missing `uv` or a timeout raises `RecordingError`.
+    """
+    completed = _completed(sandbox, pin, args, switches, cwd, timeout)
     return command_entry(args, completed.returncode, completed.stdout, completed.stderr)
+
+
+def run_am_with_stdout(
+    sandbox: Sandbox,
+    pin: Pin,
+    *args: str,
+    switches: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
+    timeout: float = AM_TIMEOUT,
+) -> tuple[dict, str]:
+    """`run_am`'s command entry and the raw stdout it was made from, for a check of how `am` laid the text out."""
+    completed = _completed(sandbox, pin, args, switches, cwd, timeout)
+    return command_entry(args, completed.returncode, completed.stdout, completed.stderr), completed.stdout
 
 
 def start_am(sandbox: Sandbox, pin: Pin, *args: str, switches: Mapping[str, str] | None = None) -> subprocess.Popen:

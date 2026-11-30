@@ -9,6 +9,9 @@ import sys
 import pytest
 
 from tests.scenario.drive import (
+    TERMINAL_PINS,
+    TERMINAL_VARIABLES,
+    VERIFY_VARIABLE,
     Follower,
     Holds,
     Pin,
@@ -31,6 +34,7 @@ from tests.scenario.drive import (
     ok_data,
     phase_log_arguments,
     run_am,
+    run_am_with_stdout,
     run_dir,
     start_am,
     wait_until,
@@ -641,3 +645,55 @@ def test_lease_released_reads_the_run_s_row_in_am_runs(tmp_path, rows, expected)
     sandbox = _with_uv(tmp_path, _answering({"runs": rows}, ["runs", "--repo-dir"]))
 
     assert lease_released(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "R") is expected
+
+
+def test_am_environment_drops_what_changes_the_terminal_and_pins_it(tmp_path, monkeypatch):
+    for name in TERMINAL_VARIABLES:
+        monkeypatch.setenv(name, "inherited")
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    env = am_environment(sandbox)
+
+    pinned = dict(TERMINAL_PINS)
+    assert {name: env[name] for name in pinned} == {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "PYTHONIOENCODING": "utf-8"}
+    assert [name for name in TERMINAL_VARIABLES if name in env and name not in pinned] == []
+
+
+def test_the_verify_variable_and_the_stand_in_s_switches_reach_am(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    env = am_environment(sandbox, {VERIFY_VARIABLE: '["a"]', "FAKE_CLAUDE_HOLD_DIR": "/x"})
+
+    assert (VERIFY_VARIABLE, env["AM_VERIFY_JSON"], env["FAKE_CLAUDE_HOLD_DIR"]) == ("AM_VERIFY_JSON", '["a"]', "/x")
+
+
+@pytest.mark.parametrize("name", ["AM_OTHER", "AM_VERIFY_JSONX", "COLUMNS"])
+def test_any_other_variable_is_still_refused(tmp_path, name):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    with pytest.raises(RecordingError, match=f"{name} is not a switch of the stand-in; only FAKE_CLAUDE_\\* may be set for am"):
+        am_environment(sandbox, {name: "1"})
+
+
+def test_run_am_runs_in_the_given_folder_and_run_am_with_stdout_keeps_the_raw_stdout(tmp_path):
+    script = 'print(json.dumps({"ok": True, "data": {"cwd": os.getcwd()}}, indent=2, sort_keys=True))'
+    sandbox = _with_uv(tmp_path, script)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    pin = Pin(tmp_path / "pin", FAKE_PIN_COMMIT)
+
+    default = run_am(sandbox, pin, "runs")
+    moved = run_am(sandbox, pin, "runs", cwd=elsewhere)
+    entry, stdout = run_am_with_stdout(sandbox, pin, "runs", "--pretty", cwd=elsewhere)
+
+    assert ok_data(default) == {"cwd": str(sandbox.root.resolve())}
+    assert ok_data(moved) == {"cwd": str(elsewhere.resolve())}
+    assert entry["argv"] == ["runs", "--pretty"]
+    assert stdout == json.dumps({"ok": True, "data": {"cwd": str(elsewhere.resolve())}}, indent=2, sort_keys=True) + "\n"
+
+
+def test_run_am_with_stdout_past_its_timeout_is_refused(tmp_path):
+    sandbox = _with_uv(tmp_path, "time.sleep(60)")
+
+    with pytest.raises(RecordingError, match="am runs did not finish within 0.5 seconds"):
+        run_am_with_stdout(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "runs", timeout=0.5)

@@ -180,6 +180,7 @@ RAW_VALUES = [
     ("a 32-hex token", re.compile(r"(?<![A-Za-z0-9])[0-9a-f]{32}(?![A-Za-z0-9])")),
     ("a /tmp/ path", re.compile(r"/tmp/")),
     ("a live run's raw pid", re.compile(r"in pid \d+ on ")),
+    ("a dead lease's raw pid", re.compile(r"held by pid \d+ on ")),
 ]
 """What a masked recording never holds, outside `am.commit`, each with the words a failure names it by."""
 
