@@ -280,10 +280,11 @@ tiers:
     litmus: >-
       Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and
       assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If
-      it hands the adapter a stub in place of git, it is a unit test. If it runs a command through `bootstrap/`, it is
-      an acceptance test. If an agent runs as well, it is a scenario test.
+      it hands the adapter a stub in place of git, it is a unit test. If it asserts a business rule of a domain value
+      rather than what the repository holds, it is a unit test. If it runs a command through `bootstrap/`, it is an
+      acceptance test. If an agent runs as well, it is a scenario test.
     folder: git
-    imports: {may: [parts.adapters]}
+    imports: {may: [parts.adapters, parts.domain]}
     docs:
       subject: the adapters that drive git
       may_touch: real `git`, only in a repository the test builds in `tmp_path`; nothing else outside the process
@@ -291,7 +292,9 @@ tiers:
       cases_from: >-
         a table of the repository's starting state, the call and what the repository holds afterwards, a row for every
         success and every failure git reports
-      data: repositories built by the test in `tmp_path`; never the repository's own files
+      data: >-
+        repositories built by the test in `tmp_path`, and the module's domain values built by the test to hand to the
+        adapter; never the repository's own files
 
   acceptance:
     proves: "a whole command works through the real wiring: arguments in, output and exit code out"

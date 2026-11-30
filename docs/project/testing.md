@@ -82,7 +82,7 @@ A test imports only what the part its folder mirrors may import (architecture.md
 ### 3.4 git
 
 > [!TIP]
-> **Litmus test.** Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If it hands the adapter a stub in place of git, it is a unit test. If it runs a command through `bootstrap/`, it is an acceptance test. If an agent runs as well, it is a scenario test.
+> **Litmus test.** Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If it hands the adapter a stub in place of git, it is a unit test. If it asserts a business rule of a domain value rather than what the repository holds, it is a unit test. If it runs a command through `bootstrap/`, it is an acceptance test. If an agent runs as well, it is a scenario test.
 
 ### 3.5 acceptance
 
@@ -287,7 +287,7 @@ A test builds the state it needs, so the reader sees all of it: in an integratio
 | unit | built in the test; a rule's inputs are the columns of its table |
 | integration | the `given` column: the state the fakes start with; a builder per aggregate for the common shape, never a shared dataset |
 | rendering | none: the `result` column is what the fake controller returns |
-| git | repositories built by the test in `tmp_path`; never the repository's own files |
+| git | repositories built by the test in `tmp_path`, and the module's domain values built by the test to hand to the adapter; never the repository's own files |
 | acceptance | files written into `tmp_path` by the test; never the repository's own files |
 | scenario | repositories, boards and scripts written into `tmp_path` by the test; never the repository's own files |
 | soak | built by the test in `tmp_path`; never shared with another test |
