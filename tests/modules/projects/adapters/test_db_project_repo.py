@@ -1,5 +1,7 @@
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -350,3 +352,27 @@ def test_forget_of_a_project_without_documents_answers_none(tmp_path: Path):
     repo.register(FIRST)
     _seed(path, *_card("c1", FIRST.id))
     assert (repo.forget(FIRST.id), repo.all(), _ids(path, "entities")) == ((), [], [])
+
+
+class _KeepOpenClient:
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        yield self._connection
+
+
+def test_a_refused_register_rolls_its_own_transaction_back_and_leaves_the_rows_alone():
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    for statement in PROJECTS:
+        connection.execute(statement)
+    repo = DbProjectRepo(_KeepOpenClient(connection))
+    repo.register(FIRST)
+    clash = Project(id=FIRST.id, name="clash", root_path="/r/elsewhere", created_at=FIRST.created_at)
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.register(clash)
+    rows = connection.execute("SELECT id, name, root_path, created_at FROM projects").fetchall()
+    assert (connection.in_transaction, [tuple(row) for row in rows]) == (
+        False, [(FIRST.id, FIRST.name, FIRST.root_path, FIRST.created_at)])
