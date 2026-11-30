@@ -19,10 +19,15 @@ from unlit.modules.profile.contract import (
 
 A_KEY = Key("run.isolation", "string", "auto", "auto, bwrap, unshare, none", "how a harness is fenced in")
 
+_DEFAULTS = Profile(
+    version=1, base_branch=None, max_concurrent=4, isolation="auto", verify_commands=(), harness_timeout=None,
+    harness_timeouts=(), specs_dir="docs/superpowers/specs", plans_dir="docs/superpowers/plans",
+)
+
 
 @pytest.mark.parametrize("result, shown", [
-    pytest.param(Checked(Profile.from_document({}), False), '"found": false', id="defaults say no file was found"),
-    pytest.param(Checked(Profile.from_document({}), True), '"max_concurrent": 4', id="a checked profile shows its values"),
+    pytest.param(Checked(_DEFAULTS, False), '"found": false', id="defaults say no file was found"),
+    pytest.param(Checked(_DEFAULTS, True), '"max_concurrent": 4', id="a checked profile shows its values"),
     pytest.param(Invalid((Problem("run.colour", "is not a key of the profile"),)), '"key": "run.colour"',
                  id="an invalid profile shows each bad key"),
     pytest.param(Invalid((Problem("a", "x"), Problem("b", "y"))), '"type": "ProfileInvalid"',
@@ -51,7 +56,7 @@ def test_new(client, result, shown):
 
 
 def test_output_is_one_line_unless_pretty(client):
-    run = client(Mock(check=lambda cmd: Checked(Profile.from_document({}), False)))
+    run = client(Mock(check=lambda cmd: Checked(_DEFAULTS, False)))
     assert run(["profile", "check"]).output.count("\n") == 1 and run(["profile", "check", "--pretty"]).output.count("\n") > 1
 
 

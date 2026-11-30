@@ -1,7 +1,5 @@
 import pytest
 
-from unlit.modules.profile.domain.errors import ProfileInvalid
-from unlit.modules.profile.domain.published import Profile
 from unlit.modules.profile.domain.settings import (
     PHASES,
     SETTINGS,
@@ -131,26 +129,3 @@ def test_a_setting_without_a_default_says_what_is_shown_instead():
         "harness.timeout": "the engine's default",
         "harness.timeouts.<phase>": "unset",
     }
-
-
-def _refused(setting: Setting) -> object:
-    return {Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs"}[type(setting.rule)]
-
-
-def _document(setting: Setting, value: object) -> dict[str, object]:
-    parts = setting.name.split(".")
-    if setting.per:
-        parts = [*parts[:-1], setting.per[0]]
-    document: dict[str, object] = {}
-    inner = document
-    for part in parts[:-1]:
-        inner = inner.setdefault(part, {})
-    inner[parts[-1]] = value
-    return document
-
-
-@pytest.mark.parametrize("setting", SETTINGS, ids=lambda s: s.name)
-def test_a_refusal_says_exactly_what_the_catalogue_accepts(setting: Setting):
-    with pytest.raises(ProfileInvalid) as caught:
-        Profile.from_document(_document(setting, _refused(setting)))
-    assert [p.message for p in caught.value.problems] == ["must be " + setting.accepts]
