@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tests.scenario.recording import TOP_KEYS
+from tests.scenario.recording import FORMATS
 
 
 class MaskError(ValueError):
@@ -27,6 +27,7 @@ class Mask:
 
 
 MASKS = (
+    Mask("heartbeat", "<heartbeat>", "the string value of a field named heartbeat_at, before times are ranked"),
     Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
     Mask("run-id", "<run:N>", "am's run id, 8 digits T 6 digits Z - 8 hex, as a whole token"),
     Mask("uuid", "<uuid:N>", "a lowercase canonical uuid, as a whole token"),
@@ -37,6 +38,10 @@ MASKS = (
     Mask("pid", "<pid:N>", "the integer value of a field named pid"),
     Mask("host", "<host>", "the string value of a field named host"),
     Mask("duration", "<duration>", "the number value of a field named duration"),
+    Mask("limit-reset-day", "resets <day>", "the day a usage-limit line resets on, resets Mon d, as a whole token"),
+    Mask("limit-reset-clock", "resets <clock> (UTC)", "the clock time a usage-limit line resets at, resets h:mmam (UTC), as a whole token"),
+    Mask("limit-away", "that is <hours>h away", "how far away a usage-limit reset is, that is N.Nh away, as a whole token"),
+    Mask("control-claims", "(sorted)", "the claims of am status's control block, which am orders by raw key: sorted once masked"),
 )
 """Every mask, in the order `mask` applies them."""
 
@@ -50,6 +55,9 @@ UUID = _token(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 TIME = _token(r"\d{4}-\d{2}-\d{2}([T ])\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?")
 SHA = _token(r"[0-9a-f]{40}")
 HEX32 = _token(r"[0-9a-f]{32}")
+LIMIT_RESET_DAY = _token(r"resets [A-Z][a-z]{2} \d{1,2}")
+LIMIT_RESET_CLOCK = _token(r"resets \d{1,2}:\d{2}[ap]m \(UTC\)")
+LIMIT_AWAY = _token(r"that is \d+\.\dh away")
 
 
 def _walk_strings(value: object) -> Iterator[str]:
@@ -139,6 +147,9 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
     learn(_times(texts))
     learn(_numbered(SHA, texts, "sha"))
     learn(_numbered(HEX32, texts, "hex32"))
+    learn(lambda text: LIMIT_RESET_DAY.sub("resets <day>", text))
+    learn(lambda text: LIMIT_RESET_CLOCK.sub("resets <clock> (UTC)", text))
+    learn(lambda text: LIMIT_AWAY.sub("that is <hours>h away", text))
     return stages
 
 
@@ -178,6 +189,7 @@ def mask(body: dict, temp_root: Path) -> dict:
     One raw value gets one placeholder wherever it appears: as a value, inside a longer string, or as an object key.
     Masking that would make two keys of one object equal raises `MaskError` naming the object and both raw keys.
     """
+    body = _without_heartbeats(body)
     stages = _stages(body, temp_root)
     pids: dict[int, int] = {}
     for pid in _walk_pids(body):
@@ -188,7 +200,34 @@ def mask(body: dict, temp_root: Path) -> dict:
             value = stage(value)
         return value
 
-    return _rebuild(body, text, pids, "")
+    return _sorted_control_claims(_rebuild(body, text, pids, ""))
+
+
+def _without_heartbeats(value: object) -> object:
+    if isinstance(value, list):
+        return [_without_heartbeats(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: "<heartbeat>" if key == "heartbeat_at" and isinstance(item, str) else _without_heartbeats(item)
+        for key, item in value.items()
+    }
+
+
+CONTROL_KEYS = frozenset({"lease", "requests", "claims"})
+"""The keys of `am status`'s control block, whose `claims` `am` lists in the order of their raw keys."""
+
+
+def _sorted_control_claims(value: object) -> object:
+    if isinstance(value, list):
+        return [_sorted_control_claims(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rebuilt = {key: _sorted_control_claims(item) for key, item in value.items()}
+    claims = rebuilt.get("claims")
+    if set(rebuilt) == CONTROL_KEYS and isinstance(claims, list) and all(isinstance(claim, str) for claim in claims):
+        rebuilt["claims"] = sorted(claims)
+    return rebuilt
 
 
 KEY_PREFIX = re.compile(r"(?<![A-Za-z0-9_-])am-key:")
@@ -217,6 +256,6 @@ def as_unlit(value: object) -> object:
 
     A whole recording keeps its top-level `am` key and the pin's metadata under it. Never applied on save; the replay uses it.
     """
-    if isinstance(value, dict) and set(value) == TOP_KEYS:
+    if isinstance(value, dict) and frozenset(value) in FORMATS.values():
         return {key: item if key == "am" else _renamed_value(item) for key, item in value.items()}
     return _renamed_value(value)

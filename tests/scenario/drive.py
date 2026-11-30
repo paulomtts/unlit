@@ -1,0 +1,502 @@
+"""Driving the pinned `am` as a command inside a sandbox, and reading what a run left behind.
+
+Every scenario family uses these. `am` is only ever run as `uv run --project <pin> am ...`, in the sandbox's
+repository, with the sandbox's data folders; the only variables a scenario may add are the stand-in's switches.
+"""
+
+import json
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from tests.scenario import recording
+from tests.scenario.sandbox import STAND_IN_SWITCH_PREFIX, Sandbox, brd, git
+
+AM_TIMEOUT = 600
+"""Seconds one `am` command may take before recording fails."""
+
+VERIFY = "git rev-parse --verify HEAD"
+"""The verification command a recorded run is given: real and green in a sandbox repository."""
+
+UV_SETTINGS = (("UV_FROZEN", "1"), ("UV_PYTHON_DOWNLOADS", "never"))
+"""Set for `am`: `uv` neither rewrites the pin's lock file nor downloads a Python."""
+
+AM_VARIABLE_PREFIX = "AM_"
+"""Every variable `am` reads starts with this; none reaches the recorded `am`."""
+
+UNKNOWN_ATTEMPT = "UnknownAttemptError"
+"""The error `am logs` refuses a phase with when it has no attempt."""
+
+LINE_TIMEOUT = 60.0
+"""Seconds a follower waits for its next line; it only bounds a broken child."""
+
+STOP_TIMEOUT = 10.0
+"""Seconds a stopped child gets after `SIGTERM` before its process group is killed."""
+
+WAIT_TIMEOUT = 240.0
+"""Seconds `wait_until` waits for its condition; it only bounds a broken run."""
+
+WAIT_POLL = 0.2
+"""Seconds between two probes of `wait_until`: a polling cadence, never an ordering."""
+
+FAKE_LOG_NAME = "fake-claude.log"
+"""The stand-in's launch log in a run's folder, one JSON line per launch."""
+
+STRAY_NAMES = ("result.json", "prompt.txt", "stdout.log")
+"""Run files that must never be found inside a worktree."""
+
+
+class RecordingError(RuntimeError):
+    """A scenario cannot be recorded: the pin is missing or moved, `am` misbehaved, or a pass check failed."""
+
+
+@dataclass(frozen=True)
+class Pin:
+    """The checkout of `am` recordings are made against, and the full sha of its `HEAD`."""
+
+    folder: Path
+    commit: str
+
+
+def am_environment(sandbox: Sandbox, switches: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The sandbox's environment without `VIRTUAL_ENV` and every `AM_` variable, with `UV_SETTINGS` and `switches` set.
+
+    Every name in `switches` must start with `FAKE_CLAUDE_`; any other raises `RecordingError` naming it.
+    """
+    env = {
+        name: value
+        for name, value in sandbox.env.items()
+        if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX)
+    }
+    env.update(UV_SETTINGS)
+    for name, value in (switches or {}).items():
+        if not name.startswith(STAND_IN_SWITCH_PREFIX):
+            raise RecordingError(f"{name} is not a switch of the stand-in; only {STAND_IN_SWITCH_PREFIX}* may be set for am")
+        env[name] = value
+    return env
+
+
+def command_entry(argv: Sequence[str], exit_code: int, stdout: str, stderr: str) -> dict:
+    """One command as a recording holds it: its envelope when stdout is one JSON object, else its raw stdout."""
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError:
+        parsed = None
+    if isinstance(parsed, dict):
+        return {"argv": list(argv), "exit_code": exit_code, "envelope": parsed, "stdout": None, "stderr": stderr}
+    return {"argv": list(argv), "exit_code": exit_code, "envelope": None, "stdout": stdout, "stderr": stderr}
+
+
+def _am_argv(pin: Pin, env: Mapping[str, str], args: Sequence[str]) -> list[str]:
+    uv = shutil.which("uv", path=env.get("PATH", ""))
+    if uv is None:
+        raise RecordingError("the uv command must be on PATH to record against am")
+    return [uv, "run", "--project", str(pin.folder), "am", *args]
+
+
+def run_am(
+    sandbox: Sandbox, pin: Pin, *args: str, switches: Mapping[str, str] | None = None, timeout: float = AM_TIMEOUT
+) -> dict:
+    """Run `uv run --project <pin> am <args>` in the sandbox's repository and return its command entry.
+
+    `switches` are the stand-in's variables for this one command (see `am_environment`). The exit code is recorded,
+    not judged. A missing `uv` or a timeout raises `RecordingError`.
+    """
+    env = am_environment(sandbox, switches)
+    try:
+        completed = subprocess.run(
+            _am_argv(pin, env, args),
+            cwd=sandbox.root,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RecordingError(f"am {' '.join(args)} did not finish within {timeout} seconds") from error
+    return command_entry(args, completed.returncode, completed.stdout, completed.stderr)
+
+
+def start_am(sandbox: Sandbox, pin: Pin, *args: str, switches: Mapping[str, str] | None = None) -> subprocess.Popen:
+    """Start `am <args>` as `run_am` would, in the background and in a session of its own; the caller stops it."""
+    env = am_environment(sandbox, switches)
+    return subprocess.Popen(
+        _am_argv(pin, env, args),
+        cwd=sandbox.root,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+
+
+def stop_group(pid: int) -> None:
+    """Send `SIGKILL` to the process group led by `pid`, a child the recorder started; a group already gone is fine."""
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def finish_am(process: subprocess.Popen, args: Sequence[str], timeout: float = AM_TIMEOUT) -> dict:
+    """Wait for a child `start_am` started and return its command entry; past `timeout` its group is killed and
+    `RecordingError` raised."""
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        stop_group(process.pid)
+        process.communicate()
+        raise RecordingError(f"am {' '.join(args)} did not finish within {timeout} seconds") from error
+    return command_entry(args, process.returncode, stdout, stderr)
+
+
+class Follower:
+    """`am watch --all --follow <args>` running in the background, read one JSON line at a time.
+
+    A context manager: leaving it stops the child. Every line read is kept in `lines`, in order.
+    """
+
+    def __init__(self, sandbox: Sandbox, pin: Pin, *args: str, line_timeout: float = LINE_TIMEOUT) -> None:
+        self.argv = ["watch", "--all", "--follow", *args]
+        self.lines: list[dict] = []
+        self._line_timeout = line_timeout
+        self._process = start_am(sandbox, pin, *self.argv)
+        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
+
+    @property
+    def pid(self) -> int:
+        """The pid of the child, which leads its own process group."""
+        return self._process.pid
+
+    @property
+    def exited(self) -> bool:
+        """Whether the child has ended."""
+        return self._process.poll() is not None
+
+    def _pump(self) -> None:
+        for line in self._process.stdout:
+            self._queue.put(line)
+        self._queue.put(None)
+
+    def _fail(self, why: str) -> RecordingError:
+        self.stop()
+        return RecordingError(f"am {' '.join(self.argv)} {why}; read so far: {self.lines}")
+
+    def next_line(self) -> dict:
+        """The next stdout line as a JSON object; end of output, another value or no line in time raise
+        `RecordingError` and stop the child."""
+        try:
+            line = self._queue.get(timeout=self._line_timeout)
+        except queue.Empty:
+            raise self._fail(f"printed no line within {self._line_timeout} seconds") from None
+        if line is None:
+            raise self._fail("ended its output")
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            parsed = None
+        if not isinstance(parsed, dict):
+            raise self._fail(f"printed a line that is not a JSON object: {line!r}")
+        self.lines.append(parsed)
+        return parsed
+
+    def until_gseq(self, last: int) -> list[dict]:
+        """The lines up to and including the one whose `gseq` is `last`; a line past it raises `RecordingError`."""
+        read: list[dict] = []
+        while not read or read[-1].get("gseq") != last:
+            line = self.next_line()
+            if not isinstance(line.get("gseq"), int) or line["gseq"] > last:
+                raise self._fail(f"printed {line} past gseq {last}")
+            read.append(line)
+        return read
+
+    def stop(self) -> None:
+        """Stop the child: `SIGTERM` to its process group, `SIGKILL` after `STOP_TIMEOUT`; reap it and join the reader."""
+        if self._process.poll() is None:
+            try:
+                os.killpg(self._process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                self._process.wait(timeout=STOP_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                stop_group(self._process.pid)
+                self._process.wait()
+        self._reader.join(timeout=STOP_TIMEOUT)
+        self._process.stdout.close()
+        self._process.stderr.close()
+
+    def __enter__(self) -> "Follower":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.stop()
+
+
+def wait_until(probe: Callable[[], Any], what: str, timeout: float = WAIT_TIMEOUT, poll: float = WAIT_POLL) -> Any:
+    """Call `probe` until it returns something other than `None`, and return that; past `timeout` raise
+    `RecordingError("timed out waiting for <what>")`."""
+    deadline = time.monotonic() + timeout
+    while True:
+        found = probe()
+        if found is not None:
+            return found
+        if time.monotonic() >= deadline:
+            raise RecordingError(f"timed out waiting for {what}")
+        time.sleep(poll)
+
+
+def board_state(sandbox: Sandbox) -> list[dict]:
+    """Every card of the sandbox's board in `brd list`'s order: id, title, status, parent, blockers and comments."""
+    return [
+        {
+            "id": card["id"],
+            "title": card["title"],
+            "status": card["status"],
+            "parent_id": card["parent_id"],
+            "blocked_by": card["blocked_by"],
+            "comments": [{"author": comment["author"], "body": comment["body"]} for comment in card["comments"]],
+        }
+        for card in brd(sandbox, "list")
+    ]
+
+
+def board_changes(before: list[dict], after: list[dict]) -> list[dict]:
+    """Each card of `after` whose status or comments differ from `before`, in `after`'s order; a new card's old status is None."""
+    earlier = {card["id"]: card for card in before}
+    changes = []
+    for card in after:
+        old = earlier.get(card["id"])
+        old_status = None if old is None else old["status"]
+        old_comments = [] if old is None else old["comments"]
+        if old is None or old_status != card["status"] or old_comments != card["comments"]:
+            changes.append(
+                {
+                    "id": card["id"],
+                    "title": card["title"],
+                    "status": [old_status, card["status"]],
+                    "comments_added": card["comments"][len(old_comments) :],
+                }
+            )
+    return changes
+
+
+def _commits(text: str) -> list[dict]:
+    commits = []
+    for record in text.split("\x1e"):
+        record = record.lstrip("\n")
+        if not record:
+            continue
+        sha, parents, subject, body = record.split("\x1f")
+        commits.append({"sha": sha, "parents": parents.split(), "subject": subject, "body": body.rstrip("\n")})
+    return commits
+
+
+def _worktrees(text: str) -> list[dict]:
+    worktrees = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        branch = fields.get("branch")
+        worktrees.append(
+            {
+                "path": fields.get("worktree"),
+                "head": fields.get("HEAD"),
+                "branch": branch.removeprefix("refs/heads/") if branch else None,
+            }
+        )
+    return worktrees
+
+
+def git_state(sandbox: Sandbox) -> dict:
+    """The sandbox repository's local branches and tips, their logs, which branch holds which, its worktrees and status."""
+    env, root = sandbox.env, sandbox.root
+    listed = git(env, root, "for-each-ref", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads").splitlines()
+    branches = dict(sorted(tuple(line.split(" ")) for line in listed))
+    log = {
+        name: _commits(git(env, root, "log", "--format=%H%x1f%P%x1f%s%x1f%b%x1e", f"refs/heads/{name}", "--"))
+        for name in branches
+    }
+    contains = {
+        name: sorted(
+            set(git(env, root, "for-each-ref", f"--merged=refs/heads/{name}", "--format=%(refname:lstrip=2)", "refs/heads").split())
+            - {name}
+        )
+        for name in branches
+    }
+    return {
+        "branches": branches,
+        "log": log,
+        "contains": contains,
+        "worktrees": _worktrees(git(env, root, "worktree", "list", "--porcelain")),
+        "status": git(env, root, "status", "--porcelain"),
+    }
+
+
+def git_changes(before: dict, after: dict) -> dict:
+    """The branches created, deleted and moved between two `git_state`s, each named by its short name, sorted."""
+    old, new = before["branches"], after["branches"]
+    return {
+        "created": sorted(set(new) - set(old)),
+        "deleted": sorted(set(old) - set(new)),
+        "moved": {name: [old[name], new[name]] for name in sorted(set(old) & set(new)) if old[name] != new[name]},
+    }
+
+
+def printed(entry: dict) -> str:
+    """A command entry's exit code, output and stderr on one line, for a failure message."""
+    shown = entry["stdout"] if entry["envelope"] is None else json.dumps(entry["envelope"])
+    return f"exit {entry['exit_code']}, stdout {shown!r}, stderr {entry['stderr']!r}"
+
+
+def answered_ok(entry: dict) -> bool:
+    """Whether a command entry exited 0 with an ok envelope."""
+    envelope = entry["envelope"]
+    return entry["exit_code"] == 0 and isinstance(envelope, dict) and envelope.get("ok") is True
+
+
+def refused_as(entry: dict, error_type: str, exit_code: int = 3) -> bool:
+    """Whether a command entry exited `exit_code` with a failed envelope whose error is `error_type`."""
+    envelope = entry["envelope"]
+    return (
+        entry["exit_code"] == exit_code
+        and isinstance(envelope, dict)
+        and envelope.get("ok") is False
+        and isinstance(envelope.get("error"), dict)
+        and envelope["error"].get("type") == error_type
+    )
+
+
+def ok_data(entry: dict) -> Any:
+    """The `data` of a command entry whose envelope is ok; any other entry raises `RecordingError` naming the command."""
+    envelope = entry["envelope"]
+    if not isinstance(envelope, dict) or envelope.get("ok") is not True:
+        raise RecordingError(f"am {' '.join(entry['argv'])} did not answer ok: {printed(entry)}")
+    return envelope["data"]
+
+
+def data_of(entry: dict) -> dict:
+    """The `data` object of a command entry's envelope, or `{}` when it has none."""
+    data = (entry["envelope"] or {}).get("data")
+    return data if isinstance(data, dict) else {}
+
+
+def phase_log_arguments(status_data: dict, subtask: str) -> list[list[str]]:
+    """The `logs` options for each phase of `subtask` in `status`'s order: one per agent attempt, one per deterministic phase."""
+    arguments: list[list[str]] = []
+    for story in status_data["stories"]:
+        for node in story["subtasks"]:
+            if node["card_id"] != subtask:
+                continue
+            for phase in node["phases"]:
+                if phase["kind"] == "agent":
+                    arguments += [["--phase", phase["name"], "--attempt", str(attempt["n"])] for attempt in phase["attempts"]]
+                else:
+                    arguments.append(["--phase", phase["name"]])
+    return arguments
+
+
+def events_of(events_data: dict) -> list[dict]:
+    """The run's events in order, each cut to `recording.EVENT_KEYS`."""
+    return [{key: event[key] for key in recording.EVENT_KEYS} for event in events_data["events"]]
+
+
+def final_status_of(status_data: dict) -> dict:
+    """The run's status and each story's, subtask's, phase's and attempt's status, in `status`'s order."""
+    return {
+        "run": status_data["run"]["status"],
+        "stories": [
+            {
+                "card_id": story["card_id"],
+                "status": story["status"],
+                "subtasks": [
+                    {
+                        "card_id": node["card_id"],
+                        "status": node["status"],
+                        "phases": [
+                            {
+                                "name": phase["name"],
+                                "kind": phase["kind"],
+                                "status": phase["status"],
+                                "attempts": [
+                                    {"n": attempt["n"], "status": attempt["status"], "exit_code": attempt["exit_code"]}
+                                    for attempt in phase["attempts"]
+                                ],
+                            }
+                            for phase in node["phases"]
+                        ],
+                    }
+                    for node in story["subtasks"]
+                ],
+            }
+            for story in status_data["stories"]
+        ],
+    }
+
+
+def run_section(sandbox: Sandbox, pin: Pin, run_id: str, logs: bool = True) -> dict:
+    """One item of a format-2 recording's `runs`: the run's events and final status from `am status` and `am events`,
+    and, when `logs`, `am logs` for each subtask of the run and each of its phases."""
+    root = str(sandbox.root)
+    status = run_am(sandbox, pin, "status", run_id, "--repo-dir", root)
+    events = run_am(sandbox, pin, "events", run_id)
+    status_data, events_data = ok_data(status), ok_data(events)
+    reads_logs: list[dict] = []
+    if logs:
+        for story in status_data["stories"]:
+            for node in story["subtasks"]:
+                subtask = node["card_id"]
+                reads_logs.append(run_am(sandbox, pin, "logs", run_id, subtask, "--repo-dir", root))
+                for options in phase_log_arguments(status_data, subtask):
+                    reads_logs.append(run_am(sandbox, pin, "logs", run_id, subtask, "--repo-dir", root, *options))
+    return {
+        "run": run_id,
+        "events": events_of(events_data),
+        "final_status": final_status_of(status_data),
+        "reads": {"status": status, "events": events, "logs": reads_logs},
+    }
+
+
+def run_dir(sandbox: Sandbox, run_id: str) -> Path:
+    """The folder `am` keeps a run's files in, under the sandbox's data folder."""
+    return sandbox.data_home / "agent-manager" / "runs" / run_id
+
+
+def fake_log(sandbox: Sandbox, run_id: str) -> list[dict]:
+    """The stand-in's launch log for the run, one `{"phase", "cwd", "result_path"}` per launch; `[]` when it has none."""
+    path = run_dir(sandbox, run_id) / FAKE_LOG_NAME
+    if not path.is_file():
+        return []
+    entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [{"phase": entry["phase"], "cwd": entry["cwd"], "result_path": entry["result_path"]} for entry in entries]
+
+
+def worktree_facts(env: Mapping[str, str], path: Path, base: str = "main") -> dict:
+    """A worktree's `git status --porcelain`, its tracked files sorted, the commits of `base..HEAD` oldest first with
+    the files each touched, and the run files of `STRAY_NAMES` found anywhere in it."""
+    revisions = git(env, path, "rev-list", "--reverse", f"{base}..HEAD").split()
+    commits = []
+    for revision in revisions:
+        subject = git(env, path, "show", "-s", "--format=%s", revision).rstrip("\n")
+        body = git(env, path, "show", "-s", "--format=%b", revision).rstrip("\n")
+        files = sorted(git(env, path, "show", "--name-only", "--format=", revision).split())
+        commits.append({"subject": subject, "body": body, "files": files})
+    stray = sorted(str(found.relative_to(path)) for name in STRAY_NAMES for found in path.rglob(name))
+    return {
+        "status": git(env, path, "status", "--porcelain"),
+        "files": sorted(git(env, path, "ls-files").splitlines()),
+        "commits": commits,
+        "stray": stray,
+    }

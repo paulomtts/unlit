@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from tests.scenario.recording import dump, load, problems
+from tests.scenario.recording import dump, format_of, load, problems
 
 SHA = "74cc2a0" + "0" * 33
 """A well-formed pin commit."""
@@ -70,7 +70,7 @@ def test_a_minimal_recording_has_no_problems():
     [
         pytest.param(lambda r: r.pop("git"), "git", id="a missing top-level key is named"),
         pytest.param(lambda r: r.update(extra=1), "extra", id="an extra top-level key is named"),
-        pytest.param(lambda r: r.update(format=2), "format", id="another format version is named"),
+        pytest.param(lambda r: r.update(format=3), "format", id="an unknown format version is named"),
         pytest.param(lambda r: r.update(scenario="y"), "scenario", id="a scenario that differs from the name is named"),
         pytest.param(lambda r: r["am"].update(commit="74cc2a0"), "am.commit", id="a short am commit is named"),
         pytest.param(lambda r: r.update(commands=[]), "commands", id="an empty command list is named"),
@@ -130,3 +130,82 @@ def test_load_names_the_file_on_invalid_json(tmp_path):
 
     with pytest.raises(ValueError, match="broken.json"):
         load(path)
+
+
+def _recording_2():
+    """One minimal well-formed format-2 recording of the scenario `x`: one run, one stream, one observed fact."""
+    one = _recording()
+    ok = {"ok": True, "data": {}}
+    value = {
+        "format": 2,
+        "scenario": "x",
+        "am": one["am"],
+        "cards": one["cards"],
+        "commands": one["commands"],
+        "streams": [{"argv": ["watch", "--all", "--follow"], "lines": [{"event": "watch"}, _event(1)]}],
+        "runs": [
+            {
+                "run": "r1",
+                "events": one["events"],
+                "final_status": one["final_status"],
+                "reads": {"status": _command(["status", "r1"], 0, ok), "events": _command(["events", "r1"], 0, ok), "logs": []},
+            }
+        ],
+        "listing": _command(["runs"], 0, ok),
+        "board": one["board"],
+        "git": one["git"],
+        "observed": {"launches": []},
+    }
+    return copy.deepcopy(value)
+
+
+def test_a_minimal_format_2_recording_has_no_problems():
+    assert problems(_recording_2(), "x") == []
+
+
+def test_a_format_2_recording_may_hold_no_run_and_no_stream():
+    value = _recording_2()
+    value.update(runs=[], streams=[], observed={})
+
+    assert problems(value, "x") == []
+
+
+@pytest.mark.parametrize(
+    "change, field",
+    [
+        pytest.param(lambda r: r.pop("listing"), "listing", id="a missing listing is named"),
+        pytest.param(lambda r: r.update(reads={}), "reads", id="a format-1 key in format 2 is named"),
+        pytest.param(lambda r: r["runs"][0].pop("reads"), "runs[0]", id="a run without its reads is named"),
+        pytest.param(lambda r: r["runs"][0]["events"][1].update(seq=3), "runs[0].events[1].seq", id="a run's skipping seq is named"),
+        pytest.param(lambda r: r["runs"][0]["final_status"].update(run=1), "runs[0].final_status.run", id="a run status of 1 is named"),
+        pytest.param(lambda r: r["runs"][0]["reads"].update(logs={}), "runs[0].reads.logs", id="logs that are not a list are named"),
+        pytest.param(lambda r: r["streams"][0]["lines"].append("text"), "streams[0].lines[2]", id="a stream line not an object is named"),
+        pytest.param(lambda r: r["streams"][0].update(argv=[]), "streams[0].argv", id="a stream without argv is named"),
+        pytest.param(lambda r: r.update(observed=[]), "observed", id="observed that is not an object is named"),
+        pytest.param(lambda r: r["listing"].update(stderr=None), "listing.stderr", id="a malformed listing is named"),
+    ],
+)
+def test_each_format_2_malformation_is_named(change, field):
+    value = _recording_2()
+    change(value)
+
+    found = problems(value, "x")
+
+    assert [line.partition(":")[0] for line in found] == [field], found
+
+
+def test_a_format_2_body_claiming_format_1_is_checked_as_format_1():
+    value = _recording_2()
+    value["format"] = 1
+
+    found = problems(value, "x")
+
+    assert "events: missing" in found
+    assert "runs: not a key of the format" in found
+
+
+def test_a_body_is_in_format_1_only_with_exactly_its_keys():
+    one, two = _recording(), _recording_2()
+
+    assert format_of({key: item for key, item in one.items() if key not in ("format", "scenario", "am")}) == 1
+    assert format_of({key: item for key, item in two.items() if key not in ("format", "scenario", "am")}) == 2

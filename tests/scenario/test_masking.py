@@ -88,6 +88,31 @@ def _one_card_body(seed, root, subject="base", status="done"):
         pytest.param({"pid": 3178}, {"pid": "<pid:1>"}, id="pid: a process id becomes <pid:1>"),
         pytest.param({"host": "desktop"}, {"host": "<host>"}, id="host: a host name becomes <host>"),
         pytest.param({"duration": 0.0317}, {"duration": "<duration>"}, id="duration: a duration becomes <duration>"),
+        pytest.param(
+            {"heartbeat_at": "2026-11-30T11:58:05.767250+00:00"},
+            {"heartbeat_at": "<heartbeat>"},
+            id="heartbeat: a lease heartbeat becomes <heartbeat>",
+        ),
+        pytest.param(
+            {"line": "You've hit your weekly limit · resets Dec 3, 8pm (UTC)"},
+            {"line": "You've hit your weekly limit · resets <day>, 8pm (UTC)"},
+            id="limit-reset-day: the day a weekly limit resets on becomes <day>",
+        ),
+        pytest.param(
+            {"line": "You've hit your session limit · resets 4:37pm (UTC)"},
+            {"line": "You've hit your session limit · resets <clock> (UTC)"},
+            id="limit-reset-clock: the clock time a session limit resets at becomes <clock>",
+        ),
+        pytest.param(
+            {"detail": "that is 77.2h away, over --max-limit-wait 6h"},
+            {"detail": "that is <hours>h away, over --max-limit-wait 6h"},
+            id="limit-away: the distance to a reset becomes <hours>",
+        ),
+        pytest.param(
+            {"first": UUID_M, "control": {"lease": None, "requests": [], "claims": [f"card:{UUID_T}", f"card:{UUID_M}"]}},
+            {"control": {"lease": None, "requests": [], "claims": ["card:<uuid:1>", "card:<uuid:2>"]}, "first": "<uuid:1>"},
+            id="control-claims: a status control block's claims are sorted once masked",
+        ),
     ],
 )
 def test_each_mask_replaces_its_values(body, expected):
@@ -116,6 +141,9 @@ def test_temp_root_is_masked_in_its_given_and_resolved_spellings(tmp_path):
         pytest.param({"pid": True}, id="a boolean pid is kept"),
         pytest.param({"pid": "3178"}, id="a pid that is a string is kept"),
         pytest.param({"word": "v" + "deadbeef" * 5 + "z"}, id="a hex run inside a longer word is kept"),
+        pytest.param({"heartbeat_at": None}, id="a null heartbeat is kept"),
+        pytest.param({"line": "You've hit your session limit · resets 5pm (UTC)"}, id="a fixed reset hour is kept"),
+        pytest.param({"claims": ["card:b", "card:a"]}, id="claims outside a status control block keep their order"),
     ],
 )
 def test_values_that_do_not_vary_are_kept(body):
@@ -268,8 +296,57 @@ def test_as_unlit_keeps_the_pin_metadata():
     assert renamed == {**value, "board": {"after": [{"comments": [{"author": "unlit", "body": "x"}]}]}}
 
 
+def test_a_heartbeat_takes_no_time_rank():
+    early = {
+        "acquired_at": "2026-11-30T11:58:01+00:00",
+        "heartbeat_at": "2026-11-30T11:58:02+00:00",
+        "finished_at": "2026-11-30T11:58:03+00:00",
+    }
+    late = {**early, "heartbeat_at": "2026-11-30T11:58:09+00:00"}
+
+    assert mask(early, ROOT) == mask(late, ROOT) == {
+        "acquired_at": "<time:1:iso-offset>",
+        "heartbeat_at": "<heartbeat>",
+        "finished_at": "<time:2:iso-offset>",
+    }
+
+
+def test_as_unlit_keeps_the_pin_metadata_of_a_format_2_recording():
+    value = {
+        "format": 2,
+        "scenario": "story_two_in_sequence",
+        "am": {"commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"},
+        "cards": {},
+        "commands": [],
+        "streams": [],
+        "runs": [],
+        "listing": {},
+        "board": {},
+        "git": {},
+        "observed": {"report": {"resume": "am resume r1"}},
+    }
+
+    assert as_unlit(value) == {**value, "observed": {"report": {"resume": "unlit resume r1"}}}
+
+
 def test_the_readme_lists_every_mask():
     text = README.read_text(encoding="utf-8")
 
-    assert [m.name for m in MASKS] == ["temp-root", "run-id", "uuid", "uuid-short", "time", "sha", "hex32", "pid", "host", "duration"]
+    assert [m.name for m in MASKS] == [
+        "heartbeat",
+        "temp-root",
+        "run-id",
+        "uuid",
+        "uuid-short",
+        "time",
+        "sha",
+        "hex32",
+        "pid",
+        "host",
+        "duration",
+        "limit-reset-day",
+        "limit-reset-clock",
+        "limit-away",
+        "control-claims",
+    ]
     assert [m.name for m in MASKS if f"`{m.name}`" not in text] == []
