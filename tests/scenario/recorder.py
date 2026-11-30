@@ -16,13 +16,16 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from tests.scenario import (
+    agent_signals,
     board_comments,
     board_run,
     detached_board_pause_resume,
     detached_pause_resume,
     detached_run,
     feed_contract,
+    harness_timeout,
     integrate,
+    live_control,
     milestone_resume,
     milestone_run,
     parallel_milestone,
@@ -217,6 +220,9 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     **detached_run.SCENARIOS,
     **detached_pause_resume.SCENARIOS,
     **detached_board_pause_resume.SCENARIOS,
+    **live_control.SCENARIOS,
+    **agent_signals.SCENARIOS,
+    **harness_timeout.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -235,6 +241,9 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     **detached_run.CHECKS,
     **detached_pause_resume.CHECKS,
     **detached_board_pause_resume.CHECKS,
+    **live_control.CHECKS,
+    **agent_signals.CHECKS,
+    **harness_timeout.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 

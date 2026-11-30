@@ -1,0 +1,4698 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "board": {
+    "after": [
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · done · run <run:1>\ndone: 2 of 2\nam-key: <run:1>/<uuid:1>/run-end:<hex32:3>"
+          }
+        ],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "in_progress",
+        "title": "Milestone 3: run a milestone under a fake claude"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "done",
+        "title": "Story A: the first level"
+      },
+      {
+        "blocked_by": [
+          "<uuid:2>"
+        ],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story B: blocked by story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:3>"
+        ],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story C: blocked by story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · done · run <run:1>\nbranch: m3/task-a1-first-subtask-of-<uuid8:5>\ncommits: 2\nPlan-Hash: 8dd3cfd8\nspec: docs/superpowers/specs/a1-first-subtask-of-<uuid8:5>.md\nplan: docs/superpowers/plans/a1-first-subtask-of-<uuid8:5>.md\nverified: `test -n am-a6-<hex32:1>`\nreview findings fixed: 0\nam-key: <run:1>/<uuid:5>/done"
+          }
+        ],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "done",
+        "title": "a1: first subtask of story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:5>"
+        ],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · done · run <run:1>\nbranch: m3/task-a2-second-subtask-of-<uuid8:6>\ncommits: 2\nPlan-Hash: 8dd3cfd8\nspec: docs/superpowers/specs/a2-second-subtask-of-<uuid8:6>.md\nplan: docs/superpowers/plans/a2-second-subtask-of-<uuid8:6>.md\nverified: `test -n am-a6-<hex32:1>`\nreview findings fixed: 0\nam-key: <run:1>/<uuid:6>/done"
+          }
+        ],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "done",
+        "title": "a2: second subtask of story A"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:7>",
+        "parent_id": "<uuid:3>",
+        "status": "todo",
+        "title": "b1: only subtask of story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:8>",
+        "parent_id": "<uuid:4>",
+        "status": "blocked",
+        "title": "c1: only subtask of story C"
+      }
+    ],
+    "before": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 3: run a milestone under a fake claude"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story A: the first level"
+      },
+      {
+        "blocked_by": [
+          "<uuid:2>"
+        ],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story B: blocked by story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:3>"
+        ],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story C: blocked by story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "a1: first subtask of story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:5>"
+        ],
+        "comments": [],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "blocked",
+        "title": "a2: second subtask of story A"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:7>",
+        "parent_id": "<uuid:3>",
+        "status": "blocked",
+        "title": "b1: only subtask of story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:8>",
+        "parent_id": "<uuid:4>",
+        "status": "blocked",
+        "title": "c1: only subtask of story C"
+      }
+    ],
+    "changes": [
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · done · run <run:1>\ndone: 2 of 2\nam-key: <run:1>/<uuid:1>/run-end:<hex32:3>"
+          }
+        ],
+        "id": "<uuid:1>",
+        "status": [
+          "todo",
+          "in_progress"
+        ],
+        "title": "Milestone 3: run a milestone under a fake claude"
+      },
+      {
+        "comments_added": [],
+        "id": "<uuid:2>",
+        "status": [
+          "todo",
+          "done"
+        ],
+        "title": "Story A: the first level"
+      },
+      {
+        "comments_added": [],
+        "id": "<uuid:3>",
+        "status": [
+          "blocked",
+          "todo"
+        ],
+        "title": "Story B: blocked by story A"
+      },
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · done · run <run:1>\nbranch: m3/task-a1-first-subtask-of-<uuid8:5>\ncommits: 2\nPlan-Hash: 8dd3cfd8\nspec: docs/superpowers/specs/a1-first-subtask-of-<uuid8:5>.md\nplan: docs/superpowers/plans/a1-first-subtask-of-<uuid8:5>.md\nverified: `test -n am-a6-<hex32:1>`\nreview findings fixed: 0\nam-key: <run:1>/<uuid:5>/done"
+          }
+        ],
+        "id": "<uuid:5>",
+        "status": [
+          "todo",
+          "done"
+        ],
+        "title": "a1: first subtask of story A"
+      },
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · done · run <run:1>\nbranch: m3/task-a2-second-subtask-of-<uuid8:6>\ncommits: 2\nPlan-Hash: 8dd3cfd8\nspec: docs/superpowers/specs/a2-second-subtask-of-<uuid8:6>.md\nplan: docs/superpowers/plans/a2-second-subtask-of-<uuid8:6>.md\nverified: `test -n am-a6-<hex32:1>`\nreview findings fixed: 0\nam-key: <run:1>/<uuid:6>/done"
+          }
+        ],
+        "id": "<uuid:6>",
+        "status": [
+          "blocked",
+          "done"
+        ],
+        "title": "a2: second subtask of story A"
+      },
+      {
+        "comments_added": [],
+        "id": "<uuid:7>",
+        "status": [
+          "blocked",
+          "todo"
+        ],
+        "title": "b1: only subtask of story B"
+      }
+    ]
+  },
+  "cards": {
+    "A": "<uuid:2>",
+    "B": "<uuid:3>",
+    "C": "<uuid:4>",
+    "a1": "<uuid:5>",
+    "a2": "<uuid:6>",
+    "b1": "<uuid:7>",
+    "c1": "<uuid:8>",
+    "milestone": "<uuid:1>"
+  },
+  "commands": [
+    {
+      "argv": [
+        "run",
+        "--story",
+        "<uuid:2>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m3",
+        "--verify",
+        "test -n am-a6-<hex32:1>",
+        "--isolation",
+        "bwrap"
+      ],
+      "envelope": {
+        "data": {
+          "completed": [
+            "<uuid:5>",
+            "<uuid:6>"
+          ],
+          "done": true,
+          "levels": [
+            {
+              "level": 0,
+              "stories": [
+                "<uuid:2>"
+              ]
+            }
+          ],
+          "run_id": "<run:1>",
+          "tips": [
+            {
+              "story": "<uuid:2>",
+              "tip": "m3/task-a2-second-subtask-of-<uuid8:6>"
+            }
+          ],
+          "warnings": []
+        },
+        "ok": true
+      },
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": null
+    }
+  ],
+  "format": 2,
+  "git": {
+    "after": {
+      "branches": {
+        "m3/task-a1-first-subtask-of-<uuid8:5>": "<sha:3>",
+        "m3/task-a2-second-subtask-of-<uuid8:6>": "<sha:4>",
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "m3/task-a1-first-subtask-of-<uuid8:5>": [
+          "main"
+        ],
+        "m3/task-a2-second-subtask-of-<uuid8:6>": [
+          "m3/task-a1-first-subtask-of-<uuid8:5>",
+          "main"
+        ],
+        "main": []
+      },
+      "log": {
+        "m3/task-a1-first-subtask-of-<uuid8:5>": [
+          {
+            "body": "Plan-Hash: 8dd3cfd8",
+            "parents": [
+              "<sha:5>"
+            ],
+            "sha": "<sha:3>",
+            "subject": "feat: implement this card"
+          },
+          {
+            "body": "Plan-Hash: 8dd3cfd8",
+            "parents": [
+              "<sha:1>"
+            ],
+            "sha": "<sha:5>",
+            "subject": "docs: add spec and plan for a1: first subtask of story A"
+          },
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "m3/task-a2-second-subtask-of-<uuid8:6>": [
+          {
+            "body": "Plan-Hash: 8dd3cfd8",
+            "parents": [
+              "<sha:6>"
+            ],
+            "sha": "<sha:4>",
+            "subject": "feat: implement this card"
+          },
+          {
+            "body": "Plan-Hash: 8dd3cfd8",
+            "parents": [
+              "<sha:3>"
+            ],
+            "sha": "<sha:6>",
+            "subject": "docs: add spec and plan for a2: second subtask of story A"
+          },
+          {
+            "body": "Plan-Hash: 8dd3cfd8",
+            "parents": [
+              "<sha:5>"
+            ],
+            "sha": "<sha:3>",
+            "subject": "feat: implement this card"
+          },
+          {
+            "body": "Plan-Hash: 8dd3cfd8",
+            "parents": [
+              "<sha:1>"
+            ],
+            "sha": "<sha:5>",
+            "subject": "docs: add spec and plan for a1: first subtask of story A"
+          },
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "?? .claude/\n",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        },
+        {
+          "branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+          "head": "<sha:3>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>"
+        },
+        {
+          "branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+          "head": "<sha:4>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>"
+        }
+      ]
+    },
+    "before": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "changes": {
+      "created": [
+        "m3/task-a1-first-subtask-of-<uuid8:5>",
+        "m3/task-a2-second-subtask-of-<uuid8:6>"
+      ],
+      "deleted": [],
+      "moved": {}
+    }
+  },
+  "listing": {
+    "argv": [
+      "runs",
+      "--repo-dir",
+      "<tmp>/sandbox/project"
+    ],
+    "envelope": {
+      "data": {
+        "as_of_seq": 98,
+        "runs": [
+          {
+            "base_branch": "main",
+            "branch_prefix": "m3",
+            "card_id": null,
+            "id": "<run:1>",
+            "lease": null,
+            "milestone_id": "<uuid:1>",
+            "progress": {
+              "current": null,
+              "stories": {
+                "done": 1,
+                "total": 1
+              },
+              "subtasks": {
+                "done": 2,
+                "total": 2
+              }
+            },
+            "project": {
+              "id": 1,
+              "repo_dir": "<tmp>/sandbox/project"
+            },
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:1:space-offset>",
+            "status": "done",
+            "story_id": "<uuid:2>",
+            "workflow": "milestone"
+          }
+        ],
+        "store_id": "<hex32:2>"
+      },
+      "ok": true
+    },
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": null
+  },
+  "observed": {
+    "engine": {
+      "has_from_env_flag": true,
+      "no_verify_equals": true,
+      "no_verify_flag": true,
+      "no_verify_tail": true,
+      "no_verify_text": true
+    },
+    "held": {
+      "pid_alive": true
+    },
+    "pkills": [
+      [
+        {
+          "pattern": "test -n am-a6-<hex32:1>",
+          "returncode": 1
+        },
+        {
+          "pattern": "",
+          "returncode": 0
+        }
+      ],
+      [
+        {
+          "pattern": "test -n am-a6-<hex32:1>",
+          "returncode": 1
+        },
+        {
+          "pattern": "",
+          "returncode": 0
+        }
+      ]
+    ],
+    "stand_in": {
+      "alive_while_held": true,
+      "exit": null
+    }
+  },
+  "runs": [
+    {
+      "events": [
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 1,
+          "phase": null,
+          "seq": 1,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 2,
+          "phase": null,
+          "seq": 2,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 3,
+          "phase": null,
+          "seq": 3,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 4,
+          "phase": null,
+          "seq": 4,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 5,
+          "phase": null,
+          "seq": 5,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 6,
+          "phase": null,
+          "seq": 6,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 7,
+          "phase": null,
+          "seq": 7,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 8,
+          "phase": "worktree",
+          "seq": 8,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 9,
+          "phase": "worktree",
+          "seq": 9,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 10,
+          "phase": "explore",
+          "seq": 10,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 11,
+          "phase": "explore",
+          "seq": 11,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 12,
+          "phase": "explore",
+          "seq": 12,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 13,
+          "phase": "explore",
+          "seq": 13,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 14,
+          "phase": "mark_in_progress",
+          "seq": 14,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 15,
+          "phase": "mark_in_progress",
+          "seq": 15,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 16,
+          "phase": "plan_check",
+          "seq": 16,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 17,
+          "phase": "plan_check",
+          "seq": 17,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 18,
+          "phase": "spec",
+          "seq": 18,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 19,
+          "phase": "spec",
+          "seq": 19,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 20,
+          "phase": "spec",
+          "seq": 20,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 21,
+          "phase": "spec",
+          "seq": 21,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 22,
+          "phase": "validate_spec",
+          "seq": 22,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 23,
+          "phase": "validate_spec",
+          "seq": 23,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 24,
+          "phase": "validate_spec",
+          "seq": 24,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 25,
+          "phase": "validate_spec",
+          "seq": 25,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 26,
+          "phase": "plan",
+          "seq": 26,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 27,
+          "phase": "plan",
+          "seq": 27,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 28,
+          "phase": "plan",
+          "seq": 28,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 29,
+          "phase": "plan",
+          "seq": 29,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 30,
+          "phase": "validate_plan",
+          "seq": 30,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 31,
+          "phase": "validate_plan",
+          "seq": 31,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 32,
+          "phase": "validate_plan",
+          "seq": 32,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 33,
+          "phase": "validate_plan",
+          "seq": 33,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 34,
+          "phase": "mark_validated",
+          "seq": 34,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 35,
+          "phase": "mark_validated",
+          "seq": 35,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 36,
+          "phase": "docs_commit",
+          "seq": 36,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 37,
+          "phase": "docs_commit",
+          "seq": 37,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 38,
+          "phase": "implement",
+          "seq": 38,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 39,
+          "phase": "implement",
+          "seq": 39,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 40,
+          "phase": "implement",
+          "seq": 40,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 41,
+          "phase": "implement",
+          "seq": 41,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 42,
+          "phase": "review",
+          "seq": 42,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 43,
+          "phase": "review",
+          "seq": 43,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 44,
+          "phase": "review",
+          "seq": 44,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 45,
+          "phase": "review",
+          "seq": 45,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 46,
+          "phase": "verify",
+          "seq": 46,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 47,
+          "phase": "verify",
+          "seq": 47,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 48,
+          "phase": "mark_done",
+          "seq": 48,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 49,
+          "phase": "mark_done",
+          "seq": 49,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 50,
+          "phase": null,
+          "seq": 50,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 51,
+          "phase": null,
+          "seq": 51,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 52,
+          "phase": null,
+          "seq": 52,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 53,
+          "phase": "worktree",
+          "seq": 53,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 54,
+          "phase": "worktree",
+          "seq": 54,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 55,
+          "phase": "explore",
+          "seq": 55,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 56,
+          "phase": "explore",
+          "seq": 56,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 57,
+          "phase": "explore",
+          "seq": 57,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 58,
+          "phase": "explore",
+          "seq": 58,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 59,
+          "phase": "mark_in_progress",
+          "seq": 59,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 60,
+          "phase": "mark_in_progress",
+          "seq": 60,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 61,
+          "phase": "plan_check",
+          "seq": 61,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 62,
+          "phase": "plan_check",
+          "seq": 62,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 63,
+          "phase": "spec",
+          "seq": 63,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 64,
+          "phase": "spec",
+          "seq": 64,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 65,
+          "phase": "spec",
+          "seq": 65,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 66,
+          "phase": "spec",
+          "seq": 66,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 67,
+          "phase": "validate_spec",
+          "seq": 67,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 68,
+          "phase": "validate_spec",
+          "seq": 68,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 69,
+          "phase": "validate_spec",
+          "seq": 69,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 70,
+          "phase": "validate_spec",
+          "seq": 70,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 71,
+          "phase": "plan",
+          "seq": 71,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 72,
+          "phase": "plan",
+          "seq": 72,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 73,
+          "phase": "plan",
+          "seq": 73,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 74,
+          "phase": "plan",
+          "seq": 74,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 75,
+          "phase": "validate_plan",
+          "seq": 75,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 76,
+          "phase": "validate_plan",
+          "seq": 76,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 77,
+          "phase": "validate_plan",
+          "seq": 77,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 78,
+          "phase": "validate_plan",
+          "seq": 78,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 79,
+          "phase": "mark_validated",
+          "seq": 79,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 80,
+          "phase": "mark_validated",
+          "seq": 80,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 81,
+          "phase": "docs_commit",
+          "seq": 81,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 82,
+          "phase": "docs_commit",
+          "seq": 82,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 83,
+          "phase": "implement",
+          "seq": 83,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 84,
+          "phase": "implement",
+          "seq": 84,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 85,
+          "phase": "implement",
+          "seq": 85,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 86,
+          "phase": "implement",
+          "seq": 86,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 87,
+          "phase": "review",
+          "seq": 87,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 88,
+          "phase": "review",
+          "seq": 88,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 89,
+          "phase": "review",
+          "seq": 89,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 90,
+          "phase": "review",
+          "seq": 90,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 91,
+          "phase": "verify",
+          "seq": 91,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 92,
+          "phase": "verify",
+          "seq": 92,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 93,
+          "phase": "mark_done",
+          "seq": 93,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 94,
+          "phase": "mark_done",
+          "seq": 94,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 95,
+          "phase": null,
+          "seq": 95,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 96,
+          "phase": null,
+          "seq": 96,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 97,
+          "phase": null,
+          "seq": 97,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 98,
+          "phase": null,
+          "seq": 98,
+          "story": null
+        }
+      ],
+      "final_status": {
+        "run": "done",
+        "stories": [
+          {
+            "card_id": "<uuid:2>",
+            "status": "done",
+            "subtasks": [
+              {
+                "card_id": "<uuid:5>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "mark_in_progress",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "plan_check",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "spec",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "validate_spec",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "plan",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "validate_plan",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "mark_validated",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "docs_commit",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "implement",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "review",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "verify",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "mark_done",
+                    "status": "done"
+                  }
+                ],
+                "status": "done"
+              },
+              {
+                "card_id": "<uuid:6>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "mark_in_progress",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "plan_check",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "spec",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "validate_spec",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "plan",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "validate_plan",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "mark_validated",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "docs_commit",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "implement",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 0,
+                        "n": 1,
+                        "status": "ok"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "review",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "verify",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "mark_done",
+                    "status": "done"
+                  }
+                ],
+                "status": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": {
+        "events": {
+          "argv": [
+            "events",
+            "<run:1>"
+          ],
+          "envelope": {
+            "data": {
+              "events": [
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "lease_acquired",
+                  "gseq": 1,
+                  "payload": {
+                    "claims": [
+                      "card:<uuid:1>",
+                      "card:<uuid:2>",
+                      "card:<uuid:5>",
+                      "card:<uuid:6>",
+                      "branch:m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "branch:m3/task-a2-second-subtask-of-<uuid8:6>"
+                    ],
+                    "host": "<host>",
+                    "pid": "<pid:1>",
+                    "token": "<hex32:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 1,
+                  "story": null,
+                  "ts": "<time:2:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 2,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m3",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 1,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": "<uuid:2>",
+                      "verify": [
+                        "test -n am-a6-<hex32:1>"
+                      ]
+                    },
+                    "id": "<run:1>",
+                    "milestone_id": "<uuid:1>",
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:1:iso-z>",
+                    "status": "started",
+                    "workflow": "milestone"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 2,
+                  "story": null,
+                  "ts": "<time:3:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 3,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "pending",
+                    "tip_branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "title": "Story A: the first level"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 3,
+                  "story": "<uuid:2>",
+                  "ts": "<time:4:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 4,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "pending",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 4,
+                  "story": "<uuid:2>",
+                  "ts": "<time:5:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 5,
+                  "payload": {
+                    "base_branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "pending",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 5,
+                  "story": "<uuid:2>",
+                  "ts": "<time:6:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 6,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 6,
+                  "story": "<uuid:2>",
+                  "ts": "<time:7:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 7,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "started",
+                    "tip_branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "title": "Story A: the first level"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 7,
+                  "story": "<uuid:2>",
+                  "ts": "<time:8:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 8,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:9:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 8,
+                  "story": "<uuid:2>",
+                  "ts": "<time:10:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 9,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:11:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:9:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 9,
+                  "story": "<uuid:2>",
+                  "ts": "<time:12:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 10,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:13:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 10,
+                  "story": "<uuid:2>",
+                  "ts": "<time:14:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 11,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 11,
+                  "story": "<uuid:2>",
+                  "ts": "<time:15:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 12,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 12,
+                  "story": "<uuid:2>",
+                  "ts": "<time:16:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 13,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:17:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:13:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 13,
+                  "story": "<uuid:2>",
+                  "ts": "<time:18:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 14,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "mark_in_progress",
+                    "started_at": "<time:19:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "mark_in_progress",
+                  "run_id": "<run:1>",
+                  "seq": 14,
+                  "story": "<uuid:2>",
+                  "ts": "<time:20:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 15,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:21:iso-z>",
+                    "kind": "deterministic",
+                    "name": "mark_in_progress",
+                    "started_at": "<time:19:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "mark_in_progress",
+                  "run_id": "<run:1>",
+                  "seq": 15,
+                  "story": "<uuid:2>",
+                  "ts": "<time:22:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 16,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "plan_check",
+                    "started_at": "<time:23:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "plan_check",
+                  "run_id": "<run:1>",
+                  "seq": 16,
+                  "story": "<uuid:2>",
+                  "ts": "<time:24:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 17,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:25:iso-z>",
+                    "kind": "deterministic",
+                    "name": "plan_check",
+                    "started_at": "<time:23:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "plan_check",
+                  "run_id": "<run:1>",
+                  "seq": 17,
+                  "story": "<uuid:2>",
+                  "ts": "<time:26:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 18,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "spec",
+                    "started_at": "<time:27:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 18,
+                  "story": "<uuid:2>",
+                  "ts": "<time:28:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 19,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/result.json",
+                      "role": "spec_author",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/stdout.log"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 19,
+                  "story": "<uuid:2>",
+                  "ts": "<time:29:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 20,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/result.json",
+                      "role": "spec_author",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/stdout.log"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 20,
+                  "story": "<uuid:2>",
+                  "ts": "<time:30:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 21,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:31:iso-z>",
+                    "kind": "agent",
+                    "name": "spec",
+                    "started_at": "<time:27:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 21,
+                  "story": "<uuid:2>",
+                  "ts": "<time:32:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 22,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "validate_spec",
+                    "started_at": "<time:33:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 22,
+                  "story": "<uuid:2>",
+                  "ts": "<time:34:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 23,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/result.json",
+                      "role": "spec_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/stdout.log"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 23,
+                  "story": "<uuid:2>",
+                  "ts": "<time:35:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 24,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/result.json",
+                      "role": "spec_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/stdout.log"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 24,
+                  "story": "<uuid:2>",
+                  "ts": "<time:36:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 25,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:37:iso-z>",
+                    "kind": "agent",
+                    "name": "validate_spec",
+                    "started_at": "<time:33:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 25,
+                  "story": "<uuid:2>",
+                  "ts": "<time:38:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 26,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "plan",
+                    "started_at": "<time:39:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 26,
+                  "story": "<uuid:2>",
+                  "ts": "<time:40:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 27,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/result.json",
+                      "role": "planner",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/stdout.log"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 27,
+                  "story": "<uuid:2>",
+                  "ts": "<time:41:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 28,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/result.json",
+                      "role": "planner",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/stdout.log"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 28,
+                  "story": "<uuid:2>",
+                  "ts": "<time:42:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 29,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:43:iso-z>",
+                    "kind": "agent",
+                    "name": "plan",
+                    "started_at": "<time:39:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 29,
+                  "story": "<uuid:2>",
+                  "ts": "<time:44:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 30,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "validate_plan",
+                    "started_at": "<time:45:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 30,
+                  "story": "<uuid:2>",
+                  "ts": "<time:46:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 31,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/result.json",
+                      "role": "plan_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/stdout.log"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 31,
+                  "story": "<uuid:2>",
+                  "ts": "<time:47:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 32,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/result.json",
+                      "role": "plan_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/stdout.log"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 32,
+                  "story": "<uuid:2>",
+                  "ts": "<time:48:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 33,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:49:iso-z>",
+                    "kind": "agent",
+                    "name": "validate_plan",
+                    "started_at": "<time:45:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 33,
+                  "story": "<uuid:2>",
+                  "ts": "<time:50:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 34,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "mark_validated",
+                    "started_at": "<time:51:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "mark_validated",
+                  "run_id": "<run:1>",
+                  "seq": 34,
+                  "story": "<uuid:2>",
+                  "ts": "<time:52:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 35,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:53:iso-z>",
+                    "kind": "deterministic",
+                    "name": "mark_validated",
+                    "started_at": "<time:51:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "mark_validated",
+                  "run_id": "<run:1>",
+                  "seq": 35,
+                  "story": "<uuid:2>",
+                  "ts": "<time:54:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 36,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "docs_commit",
+                    "started_at": "<time:55:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "docs_commit",
+                  "run_id": "<run:1>",
+                  "seq": 36,
+                  "story": "<uuid:2>",
+                  "ts": "<time:56:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 37,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:57:iso-z>",
+                    "kind": "deterministic",
+                    "name": "docs_commit",
+                    "started_at": "<time:55:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "docs_commit",
+                  "run_id": "<run:1>",
+                  "seq": 37,
+                  "story": "<uuid:2>",
+                  "ts": "<time:58:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 38,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "implement",
+                    "started_at": "<time:59:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 38,
+                  "story": "<uuid:2>",
+                  "ts": "<time:60:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 39,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/result.json",
+                      "role": "coder",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/stdout.log"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 39,
+                  "story": "<uuid:2>",
+                  "ts": "<time:61:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 40,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/result.json",
+                      "role": "coder",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/stdout.log"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 40,
+                  "story": "<uuid:2>",
+                  "ts": "<time:62:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 41,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:63:iso-z>",
+                    "kind": "agent",
+                    "name": "implement",
+                    "started_at": "<time:59:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 41,
+                  "story": "<uuid:2>",
+                  "ts": "<time:64:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 42,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "review",
+                    "started_at": "<time:65:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 42,
+                  "story": "<uuid:2>",
+                  "ts": "<time:66:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 43,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/result.json",
+                      "role": "reviewer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/stdout.log"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 43,
+                  "story": "<uuid:2>",
+                  "ts": "<time:67:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 44,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/result.json",
+                      "role": "reviewer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/stdout.log"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 44,
+                  "story": "<uuid:2>",
+                  "ts": "<time:68:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 45,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:69:iso-z>",
+                    "kind": "agent",
+                    "name": "review",
+                    "started_at": "<time:65:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 45,
+                  "story": "<uuid:2>",
+                  "ts": "<time:70:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 46,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "verify",
+                    "started_at": "<time:71:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "verify",
+                  "run_id": "<run:1>",
+                  "seq": 46,
+                  "story": "<uuid:2>",
+                  "ts": "<time:72:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 47,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:73:iso-z>",
+                    "kind": "deterministic",
+                    "name": "verify",
+                    "started_at": "<time:71:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "verify",
+                  "run_id": "<run:1>",
+                  "seq": 47,
+                  "story": "<uuid:2>",
+                  "ts": "<time:74:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 48,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "mark_done",
+                    "started_at": "<time:75:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "mark_done",
+                  "run_id": "<run:1>",
+                  "seq": 48,
+                  "story": "<uuid:2>",
+                  "ts": "<time:76:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 49,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:77:iso-z>",
+                    "kind": "deterministic",
+                    "name": "mark_done",
+                    "started_at": "<time:75:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "mark_done",
+                  "run_id": "<run:1>",
+                  "seq": 49,
+                  "story": "<uuid:2>",
+                  "ts": "<time:78:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 50,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "done",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 50,
+                  "story": "<uuid:2>",
+                  "ts": "<time:79:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 51,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "done",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 51,
+                  "story": "<uuid:2>",
+                  "ts": "<time:80:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 52,
+                  "payload": {
+                    "base_branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 52,
+                  "story": "<uuid:2>",
+                  "ts": "<time:81:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 53,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:82:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 53,
+                  "story": "<uuid:2>",
+                  "ts": "<time:83:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 54,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:84:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:82:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 54,
+                  "story": "<uuid:2>",
+                  "ts": "<time:85:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 55,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:86:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 55,
+                  "story": "<uuid:2>",
+                  "ts": "<time:87:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 56,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 56,
+                  "story": "<uuid:2>",
+                  "ts": "<time:88:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 57,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 57,
+                  "story": "<uuid:2>",
+                  "ts": "<time:89:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 58,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:90:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:86:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 58,
+                  "story": "<uuid:2>",
+                  "ts": "<time:91:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 59,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "mark_in_progress",
+                    "started_at": "<time:92:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "mark_in_progress",
+                  "run_id": "<run:1>",
+                  "seq": 59,
+                  "story": "<uuid:2>",
+                  "ts": "<time:93:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 60,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:94:iso-z>",
+                    "kind": "deterministic",
+                    "name": "mark_in_progress",
+                    "started_at": "<time:92:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "mark_in_progress",
+                  "run_id": "<run:1>",
+                  "seq": 60,
+                  "story": "<uuid:2>",
+                  "ts": "<time:95:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 61,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "plan_check",
+                    "started_at": "<time:96:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "plan_check",
+                  "run_id": "<run:1>",
+                  "seq": 61,
+                  "story": "<uuid:2>",
+                  "ts": "<time:97:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 62,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:98:iso-z>",
+                    "kind": "deterministic",
+                    "name": "plan_check",
+                    "started_at": "<time:96:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "plan_check",
+                  "run_id": "<run:1>",
+                  "seq": 62,
+                  "story": "<uuid:2>",
+                  "ts": "<time:99:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 63,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "spec",
+                    "started_at": "<time:100:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 63,
+                  "story": "<uuid:2>",
+                  "ts": "<time:101:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 64,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/result.json",
+                      "role": "spec_author",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/stdout.log"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 64,
+                  "story": "<uuid:2>",
+                  "ts": "<time:102:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 65,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/result.json",
+                      "role": "spec_author",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/stdout.log"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 65,
+                  "story": "<uuid:2>",
+                  "ts": "<time:103:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 66,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:104:iso-z>",
+                    "kind": "agent",
+                    "name": "spec",
+                    "started_at": "<time:100:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "spec",
+                  "run_id": "<run:1>",
+                  "seq": 66,
+                  "story": "<uuid:2>",
+                  "ts": "<time:105:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 67,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "validate_spec",
+                    "started_at": "<time:106:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 67,
+                  "story": "<uuid:2>",
+                  "ts": "<time:107:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 68,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/result.json",
+                      "role": "spec_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/stdout.log"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 68,
+                  "story": "<uuid:2>",
+                  "ts": "<time:108:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 69,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/result.json",
+                      "role": "spec_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/stdout.log"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 69,
+                  "story": "<uuid:2>",
+                  "ts": "<time:109:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 70,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:110:iso-z>",
+                    "kind": "agent",
+                    "name": "validate_spec",
+                    "started_at": "<time:106:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "validate_spec",
+                  "run_id": "<run:1>",
+                  "seq": 70,
+                  "story": "<uuid:2>",
+                  "ts": "<time:111:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 71,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "plan",
+                    "started_at": "<time:112:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 71,
+                  "story": "<uuid:2>",
+                  "ts": "<time:113:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 72,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/result.json",
+                      "role": "planner",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/stdout.log"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 72,
+                  "story": "<uuid:2>",
+                  "ts": "<time:114:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 73,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/result.json",
+                      "role": "planner",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/stdout.log"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 73,
+                  "story": "<uuid:2>",
+                  "ts": "<time:115:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 74,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:116:iso-z>",
+                    "kind": "agent",
+                    "name": "plan",
+                    "started_at": "<time:112:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "plan",
+                  "run_id": "<run:1>",
+                  "seq": 74,
+                  "story": "<uuid:2>",
+                  "ts": "<time:117:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 75,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "validate_plan",
+                    "started_at": "<time:118:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 75,
+                  "story": "<uuid:2>",
+                  "ts": "<time:119:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 76,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/result.json",
+                      "role": "plan_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/stdout.log"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 76,
+                  "story": "<uuid:2>",
+                  "ts": "<time:120:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 77,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/result.json",
+                      "role": "plan_critic",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/stdout.log"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 77,
+                  "story": "<uuid:2>",
+                  "ts": "<time:121:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 78,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:122:iso-z>",
+                    "kind": "agent",
+                    "name": "validate_plan",
+                    "started_at": "<time:118:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "validate_plan",
+                  "run_id": "<run:1>",
+                  "seq": 78,
+                  "story": "<uuid:2>",
+                  "ts": "<time:123:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 79,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "mark_validated",
+                    "started_at": "<time:124:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "mark_validated",
+                  "run_id": "<run:1>",
+                  "seq": 79,
+                  "story": "<uuid:2>",
+                  "ts": "<time:125:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 80,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:126:iso-z>",
+                    "kind": "deterministic",
+                    "name": "mark_validated",
+                    "started_at": "<time:124:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "mark_validated",
+                  "run_id": "<run:1>",
+                  "seq": 80,
+                  "story": "<uuid:2>",
+                  "ts": "<time:127:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 81,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "docs_commit",
+                    "started_at": "<time:128:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "docs_commit",
+                  "run_id": "<run:1>",
+                  "seq": 81,
+                  "story": "<uuid:2>",
+                  "ts": "<time:129:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 82,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:130:iso-z>",
+                    "kind": "deterministic",
+                    "name": "docs_commit",
+                    "started_at": "<time:128:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "docs_commit",
+                  "run_id": "<run:1>",
+                  "seq": 82,
+                  "story": "<uuid:2>",
+                  "ts": "<time:131:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 83,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "implement",
+                    "started_at": "<time:132:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 83,
+                  "story": "<uuid:2>",
+                  "ts": "<time:133:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 84,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/result.json",
+                      "role": "coder",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/stdout.log"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 84,
+                  "story": "<uuid:2>",
+                  "ts": "<time:134:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 85,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/result.json",
+                      "role": "coder",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/stdout.log"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 85,
+                  "story": "<uuid:2>",
+                  "ts": "<time:135:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 86,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:136:iso-z>",
+                    "kind": "agent",
+                    "name": "implement",
+                    "started_at": "<time:132:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "implement",
+                  "run_id": "<run:1>",
+                  "seq": 86,
+                  "story": "<uuid:2>",
+                  "ts": "<time:137:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 87,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "review",
+                    "started_at": "<time:138:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 87,
+                  "story": "<uuid:2>",
+                  "ts": "<time:139:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 88,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/result.json",
+                      "role": "reviewer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/stdout.log"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 88,
+                  "story": "<uuid:2>",
+                  "ts": "<time:140:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 89,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "opus",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/result.json",
+                      "role": "reviewer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 0,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/result.json",
+                    "status": "ok",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/stdout.log"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 89,
+                  "story": "<uuid:2>",
+                  "ts": "<time:141:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 90,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:142:iso-z>",
+                    "kind": "agent",
+                    "name": "review",
+                    "started_at": "<time:138:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "review",
+                  "run_id": "<run:1>",
+                  "seq": 90,
+                  "story": "<uuid:2>",
+                  "ts": "<time:143:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 91,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "verify",
+                    "started_at": "<time:144:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "verify",
+                  "run_id": "<run:1>",
+                  "seq": 91,
+                  "story": "<uuid:2>",
+                  "ts": "<time:145:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 92,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:146:iso-z>",
+                    "kind": "deterministic",
+                    "name": "verify",
+                    "started_at": "<time:144:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "verify",
+                  "run_id": "<run:1>",
+                  "seq": 92,
+                  "story": "<uuid:2>",
+                  "ts": "<time:147:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 93,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "mark_done",
+                    "started_at": "<time:148:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "mark_done",
+                  "run_id": "<run:1>",
+                  "seq": 93,
+                  "story": "<uuid:2>",
+                  "ts": "<time:149:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 94,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:150:iso-z>",
+                    "kind": "deterministic",
+                    "name": "mark_done",
+                    "started_at": "<time:148:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "mark_done",
+                  "run_id": "<run:1>",
+                  "seq": 94,
+                  "story": "<uuid:2>",
+                  "ts": "<time:151:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 95,
+                  "payload": {
+                    "base_branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "done",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 95,
+                  "story": "<uuid:2>",
+                  "ts": "<time:152:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 96,
+                  "payload": {
+                    "base_branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                    "branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "done",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 96,
+                  "story": "<uuid:2>",
+                  "ts": "<time:153:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 97,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "done",
+                    "tip_branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                    "title": "Story A: the first level"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 97,
+                  "story": "<uuid:2>",
+                  "ts": "<time:154:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 98,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m3",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 1,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": "<uuid:2>",
+                      "verify": [
+                        "test -n am-a6-<hex32:1>"
+                      ]
+                    },
+                    "id": "<run:1>",
+                    "milestone_id": "<uuid:1>",
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:1:iso-z>",
+                    "status": "done",
+                    "workflow": "milestone"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 98,
+                  "story": null,
+                  "ts": "<time:155:iso-z>"
+                }
+              ],
+              "head": 98
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        },
+        "logs": [],
+        "status": {
+          "argv": [
+            "status",
+            "<run:1>",
+            "--repo-dir",
+            "<tmp>/sandbox/project"
+          ],
+          "envelope": {
+            "data": {
+              "as_of_seq": 98,
+              "control": {
+                "claims": [],
+                "lease": null,
+                "requests": []
+              },
+              "integrity": {
+                "checked": true,
+                "mismatches": [],
+                "reason": null
+              },
+              "rows": [
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "mark_in_progress",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "plan_check",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "spec",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "validate_spec",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "plan",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "validate_plan",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "mark_validated",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "docs_commit",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "implement",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "review",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "verify",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "mark_done",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "mark_in_progress",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "plan_check",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "spec",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "validate_spec",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "plan",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "validate_plan",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "mark_validated",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "docs_commit",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "implement",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "review",
+                  "state": "ok",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "verify",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": null,
+                  "phase": "mark_done",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                }
+              ],
+              "run": {
+                "base_branch": "main",
+                "branch_prefix": "m3",
+                "id": "<run:1>",
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:1:space-offset>",
+                "status": "done",
+                "story_id": "<uuid:2>",
+                "workflow": "milestone"
+              },
+              "store_id": "<hex32:2>",
+              "stories": [
+                {
+                  "card_id": "<uuid:2>",
+                  "level": 0,
+                  "status": "done",
+                  "subtasks": [
+                    {
+                      "base_branch": "main",
+                      "branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "card_id": "<uuid:5>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:11:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:9:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:17:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:13:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:21:space-offset>",
+                          "kind": "deterministic",
+                          "name": "mark_in_progress",
+                          "started_at": "<time:19:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:25:space-offset>",
+                          "kind": "deterministic",
+                          "name": "plan_check",
+                          "started_at": "<time:23:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "opus",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/result.json",
+                                "role": "spec_author",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/spec.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:31:space-offset>",
+                          "kind": "agent",
+                          "name": "spec",
+                          "started_at": "<time:27:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/result.json",
+                                "role": "spec_critic",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_spec.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:37:space-offset>",
+                          "kind": "agent",
+                          "name": "validate_spec",
+                          "started_at": "<time:33:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "opus",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/result.json",
+                                "role": "planner",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/plan.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:43:space-offset>",
+                          "kind": "agent",
+                          "name": "plan",
+                          "started_at": "<time:39:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/result.json",
+                                "role": "plan_critic",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/validate_plan.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:49:space-offset>",
+                          "kind": "agent",
+                          "name": "validate_plan",
+                          "started_at": "<time:45:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:53:space-offset>",
+                          "kind": "deterministic",
+                          "name": "mark_validated",
+                          "started_at": "<time:51:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:57:space-offset>",
+                          "kind": "deterministic",
+                          "name": "docs_commit",
+                          "started_at": "<time:55:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/result.json",
+                                "role": "coder",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/implement.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:63:space-offset>",
+                          "kind": "agent",
+                          "name": "implement",
+                          "started_at": "<time:59:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "opus",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/result.json",
+                                "role": "reviewer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:5>/review.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:69:space-offset>",
+                          "kind": "agent",
+                          "name": "review",
+                          "started_at": "<time:65:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:73:space-offset>",
+                          "kind": "deterministic",
+                          "name": "verify",
+                          "started_at": "<time:71:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:77:space-offset>",
+                          "kind": "deterministic",
+                          "name": "mark_done",
+                          "started_at": "<time:75:space-offset>",
+                          "status": "done"
+                        }
+                      ],
+                      "status": "done",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a1-first-subtask-of-<uuid8:5>"
+                    },
+                    {
+                      "base_branch": "m3/task-a1-first-subtask-of-<uuid8:5>",
+                      "branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                      "card_id": "<uuid:6>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:84:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:82:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:90:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:86:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:94:space-offset>",
+                          "kind": "deterministic",
+                          "name": "mark_in_progress",
+                          "started_at": "<time:92:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:98:space-offset>",
+                          "kind": "deterministic",
+                          "name": "plan_check",
+                          "started_at": "<time:96:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "opus",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/result.json",
+                                "role": "spec_author",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/spec.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:104:space-offset>",
+                          "kind": "agent",
+                          "name": "spec",
+                          "started_at": "<time:100:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/result.json",
+                                "role": "spec_critic",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_spec.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:110:space-offset>",
+                          "kind": "agent",
+                          "name": "validate_spec",
+                          "started_at": "<time:106:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "opus",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/result.json",
+                                "role": "planner",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/plan.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:116:space-offset>",
+                          "kind": "agent",
+                          "name": "plan",
+                          "started_at": "<time:112:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/result.json",
+                                "role": "plan_critic",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/validate_plan.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:122:space-offset>",
+                          "kind": "agent",
+                          "name": "validate_plan",
+                          "started_at": "<time:118:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:126:space-offset>",
+                          "kind": "deterministic",
+                          "name": "mark_validated",
+                          "started_at": "<time:124:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:130:space-offset>",
+                          "kind": "deterministic",
+                          "name": "docs_commit",
+                          "started_at": "<time:128:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/result.json",
+                                "role": "coder",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/implement.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:136:space-offset>",
+                          "kind": "agent",
+                          "name": "implement",
+                          "started_at": "<time:132:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "opus",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/result.json",
+                                "role": "reviewer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 0,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/result.json",
+                              "status": "ok",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:6>/review.1/stdout.log"
+                            }
+                          ],
+                          "detail": null,
+                          "ended_at": "<time:142:space-offset>",
+                          "kind": "agent",
+                          "name": "review",
+                          "started_at": "<time:138:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:146:space-offset>",
+                          "kind": "deterministic",
+                          "name": "verify",
+                          "started_at": "<time:144:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:150:space-offset>",
+                          "kind": "deterministic",
+                          "name": "mark_done",
+                          "started_at": "<time:148:space-offset>",
+                          "status": "done"
+                        }
+                      ],
+                      "status": "done",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m3/task-a2-second-subtask-of-<uuid8:6>"
+                    }
+                  ],
+                  "tip_branch": "m3/task-a2-second-subtask-of-<uuid8:6>",
+                  "title": "Story A: the first level"
+                }
+              ],
+              "warnings": []
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        }
+      },
+      "run": "<run:1>"
+    }
+  ],
+  "scenario": "signals_bwrap_foreground",
+  "streams": []
+}

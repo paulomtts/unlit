@@ -6,13 +6,16 @@ import tempfile
 import pytest
 
 from tests.scenario import (
+    agent_signals,
     board_comments,
     board_run,
     detached_board_pause_resume,
     detached_pause_resume,
     detached_run,
     feed_contract,
+    harness_timeout,
     integrate,
+    live_control,
     milestone_resume,
     milestone_run,
     parallel_milestone,
@@ -170,6 +173,9 @@ def test_every_scenario_is_registered_in_order_with_its_check():
         detached_run.CASES,
         detached_pause_resume.CASES,
         detached_board_pause_resume.CASES,
+        live_control.CASES,
+        agent_signals.CASES,
+        harness_timeout.CASES,
     ]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]
