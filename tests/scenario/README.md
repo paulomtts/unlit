@@ -14,14 +14,18 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
   (`control_handled`, `lease_released`), `Holds` (the targeted holds of one scenario), the board and git readers,
   `run_section`, `fake_log`, `launches_by_card`, `milestone_args` and `worktree_facts`.
 - `lanes.py`: the lane form of a recording whose lanes ran at once (`lane_form`), the board form of one whose runs ran
-  at once (`board_form`), and the orders `am` fixes, kept as named properties (`order_properties` within a run;
-  `story_before`, `spans_disjoint` and `phases_meet` between two runs).
+  at once (`board_form`), the watch form of an `am watch --all` read of such runs (`watch_form`), and the orders `am`
+  fixes, kept as named properties (`order_properties` within a run; `story_before`, `spans_disjoint` and `phases_meet`
+  between two runs).
 - `recorder.py`: runs each scenario against the pinned `am` and writes its recording; `SCENARIOS` and `CHECKS` register
   every scenario and its check.
 - `production_wiring.py`, `story_run.py`, `feed_contract.py`, `milestone_run.py`, `milestone_resume.py`,
-  `parallel_milestone.py`, `board_run.py`, `board_comments.py`, `integrate.py`: the scenario families (see Families).
-  `milestone_run.py` also holds what the milestone and board families share; `board_comments.py` also holds the `brd`
-  shim (see The brd shim).
+  `parallel_milestone.py`, `board_run.py`, `board_comments.py`, `integrate.py`, `detached_run.py`,
+  `detached_pause_resume.py`, `detached_board_pause_resume.py`, `live_control.py`, `agent_signals.py`,
+  `harness_timeout.py`: the scenario families (see Families). `milestone_run.py` also holds what the milestone and
+  board families share; `detached_run.py`, `detached_pause_resume.py` and `detached_board_pause_resume.py` also hold
+  what the detached, live, signal and timeout families share; `board_comments.py` also holds the `brd` shim (see The
+  brd shim).
 - `recordings/`: one recording per scenario, committed.
 - `TEST_MAP.md`: each re-expressed `am` test against the scenario that proves it (see The test map).
 - `NOT_RECORDED.md`: the scenarios that cannot be recorded, with the reason.
@@ -179,6 +183,9 @@ when it passes against `am`; `test_recordings.py` runs every check again on the 
 | `detached_run.py`: `am`'s milestone board (as `story_run.py`), a1's implement held while the case looks at the live child | `detached_milestone`, `detached_board` | `run_dir` or `boards_dir` (where `am` writes the run's or the board's files), `held` (the child's pid alive, a session leader, and for the board whether its report existed before the release), `log_mode` and `report_mode` (`"0o600"`), `report` (the parsed report), `digest_matches` (the board's stem names this project) |
 | `detached_pause_resume.py`: `am`'s milestone board, a1's implement held; one follower of the run, started once a1 is held | `detached_milestone_pause_resume` | `report` (the paused life's `report.json`), `runs_dir` (where the hello must say the runs are), `interrupt` (the follower's exit code and stderr after `SIGINT`) |
 | `detached_board_pause_resume.py`: `am`'s `two_milestone_board`, first (A, B) and second (C, D), each story one subtask; a1's implement held | `detached_board_pause_resume` | `run_of` (first's and second's run), `runs_dir`, `report` (the board's report), `report_unchanged` (the resume did not rewrite it), `interrupt`, `properties` (one set per run, with `stream_equals_read` and `stream_seqs_increase`) |
+| `live_control.py`: `am`'s two-story board, A (a1) and B (b1); b1 drawn after a1 for the reset case; a1's `plan` held, `am` in the foreground | `live_pause_resume`, `live_cancel_relaunch`, `live_reset_relaunch` | `launches_*` (`launches_by_card` after the pause or cancel, after the refused resume, after the resume or relaunch), `branches_*` (the local branch names at those points), `worktree_before`, `worktree_removed`, `branch_kept`, `worktree_after` (the reset case's a1 worktree), `properties` |
+| `agent_signals.py`: `am`'s milestone board, story A (a1, a2); a1's implement held; a sleeper holding the per-pass verify text `test -n am-a6-<hex>` | `signals_unisolated_detached`, `signals_bwrap_foreground`, `signals_bwrap_detached` | `engine` (the five neutral command-line facts), `held` (the engine alive, and when detached a session leader and the envelope's pid), `stand_in` (the sleeper alive while held, its exit code at the end), `pkills` (each implement's pkill record), `report` (detached cases) |
+| `harness_timeout.py`: `am`'s milestone board; a1's `explore` held and never released, the run and its resume under `--harness-timeout 60` | `timeout_killed_and_resumed` | `held_first` (a1's explore hold file existed after the first run), `killed` (for each explore attempt, whether its raw duration lay from the 60 s timeout to below the hold's 120 s give-up) |
 
 `wiring_usage_limit_waited` waits out a real reset (the next minute plus `am`'s 60 s margin), so each of its passes
 takes one to two and a half minutes.
@@ -191,6 +198,10 @@ runs the milestone board three times.
 
 The red integrate case verifies with `python3 -B check.py`, not `am`'s own `shlex.join([sys.executable, ...])`: an
 interpreter path is a machine path, and it would reach the argv, the run's config and the escalation detail.
+
+`timeout_killed_and_resumed` waits out two real 60 s harness timeouts (the CLI's floor), so each of its passes takes
+about two minutes. The signal cases need `bwrap` on `PATH` and able to start; without it they fail recording, never
+skip.
 
 ## Order between processes
 
@@ -270,6 +281,28 @@ hold: the card run holding b1's claim waits in `explore` while the board is refu
 One order comes from the board itself: `brd` reports `blocked_by` sorted by card id, and ids are random, so
 `build_merged_base_board` draws B's id again until it sorts after A's. Every pass then merges C's base from A then B.
 
+The detached and live cases hold a1 with a targeted hold and send their control while it is held. Each follower that
+must print a fixed hello starts at a still point: in `detached_milestone_pause_resume`, once a1 is held and nothing
+else runs; in `detached_board_pause_resume`, once a1 is held, story B is done and second's run has ended. Then the
+journal does not move, so the hello's `head` is the same on every pass. `am`'s own tests start the follower right after
+the detach. The live cases and the board pause case wait for story B (and, on the board, second's run) to finish
+before the control; in `am`'s tests b1 and second's run may be anywhere when the control lands, so what parks would
+change from pass to pass. The map says so in each row.
+
+`detached_board_pause_resume` runs two milestones at once, two stories in each, and is written in the lane form, then
+the board form, then the watch form (`lanes.watch_form`): in its `am watch --all --follow` stream and its one-shot
+`am watch --all` read, the hello stays first, the event lines are grouped by run in the payload's order, each run's
+lines are sorted by lane, and `gseq` is renumbered over the runs as the board form renumbers them; its `am runs` reads
+are sorted by that order. Lines equal in the raw stream and the raw read stay equal; the renumbering of `seq` and
+`gseq` would hide a raw difference in those two fields, so the case keeps `stream_equals_read` and
+`stream_seqs_increase`, computed from the raw lines before forming, among its properties. The live cases run their
+two lanes at once and are in the lane form.
+
+`live_reset_relaunch` draws b1 again until its id sorts after a1's, as the merged-base board does for B: `am reset`
+lists its cards by card id. `signals_unisolated_detached` runs detached where `am`'s test runs in the foreground: the
+recorder's foreground `am` is a child of `uv`, which keeps the verify text in its own command line, so the agent's
+`pkill -f` on it would signal `uv`; detached, `uv` has exited before a1 is released.
+
 A real difference still fails. A property turns `false`, a lane's own order changes, or a count, a status or an
 envelope differs. A difference the two-pass check still finds is reported, never masked.
 
@@ -285,8 +318,10 @@ the rows of the files it knows
 (`AM_TESTS`), that every recording but `one_card_run` is named in the map, and that every `not recorded` row cites
 exactly its own `NOT_RECORDED.md` entry (`UNRECORDED`), or none for a hygiene test of `am`'s own process.
 Card 03.0.2.3 added `test_run_board.py` and `test_board_comments.py`.
-Card 03.0.2.4 added `test_integrate.py`. `UNRECORDED` is keyed by file and test, since
-`test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
+Card 03.0.2.4 added `test_integrate.py`.
+Card 03.0.2.5 added `test_detached_run.py`, `test_detached_pause_resume.py`, `test_detached_board_pause_resume.py`,
+`test_live_control.py`, `test_agent_signals.py` and `test_harness_timeout.py`. `UNRECORDED` is keyed by file and
+test, since `test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
 
 ## The brd shim
 

@@ -92,8 +92,31 @@ AM_TESTS = {
         "test_a_same_line_conflict_is_resolved_verified_and_left_on_the_integration_branch",
         "test_a_clean_merge_that_breaks_the_suite_escalates_at_integrate",
     ],
+    "tests/e2e/test_detached_run.py": [
+        "test_a_detached_milestone_run_outlives_its_parent_and_leaves_its_report",
+        "test_a_detached_board_run_outlives_its_parent_and_leaves_its_report",
+    ],
+    "tests/e2e/test_detached_pause_resume.py": [
+        "test_a_detached_milestone_run_is_watched_paused_and_resumed_to_done",
+    ],
+    "tests/e2e/test_detached_board_pause_resume.py": [
+        "test_a_detached_board_is_watched_with_all_and_one_milestone_is_paused_and_resumed",
+    ],
+    "tests/e2e/test_live_control.py": [
+        "test_a_paused_milestone_resumes_with_nothing_dispatched_twice",
+        "test_a_cancelled_milestone_is_refused_by_resume_and_relaunched_from_scratch",
+        "test_a_reset_of_a_paused_milestone_whose_worktree_was_removed_relaunches_it_from_worktree",
+    ],
+    "tests/e2e/test_agent_signals.py": [
+        "test_without_isolation_the_agents_pkill_kills_a_matching_process_but_not_the_engine",
+        "test_under_bwrap_an_agents_pkill_reaches_neither_the_engine_nor_the_stand_in",
+        "test_under_bwrap_a_detached_engine_survives_its_agents_pkill",
+    ],
+    "tests/e2e/test_harness_timeout.py": [
+        "test_a_harness_past_its_timeout_is_killed_and_a_resume_keeps_the_timeout",
+    ],
 }
-"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.4 re-express, by file, in each file's order."""
+"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.5 re-express, by file, in each file's order."""
 
 UNRECORDED = {
     ("tests/e2e/test_production_wiring.py", "test_the_run_went_through_the_pygents_walk"): "wiring_pygents_walk",
@@ -386,6 +409,10 @@ LANE_RECORDINGS = (
     "integrate_clean",
     "integrate_conflict_resolved",
     "integrate_red_suite",
+    "detached_board_pause_resume",
+    "live_pause_resume",
+    "live_cancel_relaunch",
+    "live_reset_relaunch",
 )
 """The recordings made in the lane form or the board form: their lanes or runs ran at once."""
 
