@@ -9,6 +9,12 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `masking.py`: the masks applied to every recording before it is saved (`MASKS`, `mask`), and `as_unlit`.
 - `recorder.py`: runs each scenario against the pinned `am` and writes its recording.
 - `recordings/`: one recording per scenario, committed.
+- `seam_recording.py`: the seam recording format (`SEAMS_DIR`, `problems`).
+- `seam_recorder.py`: runs each seam's driver against the pinned `am` and writes its seam recording; the launcher's
+  cases (`LAUNCHER_CASES`) and their checks (`launcher_failures`).
+- `seams/launcher_driver.py`: the launcher driver, run with the pin's interpreter.
+- `recordings/seams/`: one seam recording per seam, committed.
+- `NOT_RECORDED.md`: what cannot be recorded, with the reason.
 
 The gate's `uv run pytest -q` skips this folder (`norecursedirs` in `pyproject.toml`).
 
@@ -62,6 +68,38 @@ line.
 Recordings are masked: they hold placeholders, not `am`'s ids, timestamps, temporary paths, pids or host names. After
 milestone 0 a recording changes only by a pull request that says why.
 
+## Seam recordings
+
+A seam recording holds what one seam of `am` returns for given inputs, recorded once against the pin so the part of
+`unlit` that rebuilds that seam can be held to it before the whole-run recordings reach it. The first seam is the
+launcher: given a command, a timeout and an isolation mode, what comes back.
+
+```
+UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.seam_recorder [SEAM ...]
+```
+
+The pin, the exit codes and an unknown name behave as for the record command above (an unknown name fails with
+`unknown seam: <name>; known: launcher`). Each seam has a driver under `seams/`, the one kind of file that imports
+`agent_manager`: it calls only the seam's public functions, takes plain data and prints plain data, and is never
+imported by a test. The recorder runs it as `uv run --project $UNLIT_PIN_AM python seams/<driver> <request.json>`,
+with private data folders, in a session of its own, twice, each time in a fresh temporary folder. Both answers are
+checked against the seam's cases, masked as scenarios are (see Masking), and the seam recording is written only when
+both pass and their masked texts are identical; otherwise nothing is written and the old file is left as it was.
+
+A seam recording is one JSON object in `recordings/seams/<seam>.json`, its text always `recording.dump(value)`:
+
+| Key | Holds |
+|---|---|
+| `format` | `1` |
+| `seam` | the seam's name, equal to the file's stem |
+| `am` | `{"commit": <full sha of the pin's HEAD>}` |
+| `cases` | one per case, in the driver's order: `{"id", "call", "given", "returned", "raised", "observed"}`. `given` is the case's input as requested; `raised` is null or `{"type", "message"}`, and `returned` is null when it is not; `observed` is what the driver saw besides the answer (the log, whether a hook ran, whether a process tree is gone) |
+
+In `given` and in what the driver prints, `<python>` stands for the pin's interpreter and `<case>` for the case's own
+folder. The launcher's isolated cases run real `bwrap` and `unshare`, so recording it needs a host where both run; on
+another host those cases fail their checks and nothing is written. The tests read the committed seam recordings
+without `am`.
+
 ## Masking
 
 Before a recording is saved, every value that differs between two passes of one scenario is replaced by a
@@ -108,5 +146,9 @@ recorded. It gets one entry in `NOT_RECORDED.md` instead:
 
 What fails, and why.
 ```
+
+A seam case is listed the same way under `## launcher: <test>`, naming the test of `am`'s
+`tests/harness/test_launcher.py` that the launcher driver cannot reproduce from outside `am`, or the case that could
+not be made to pass.
 
 The file exists only when it has an entry.

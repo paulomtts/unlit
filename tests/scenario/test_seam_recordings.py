@@ -1,0 +1,122 @@
+"""Every committed seam recording, read without `am`: well formed, canonical, of a registered seam, masked, and passing."""
+
+import re
+
+import pytest
+
+from tests.scenario.recording import RECORDINGS_DIR, dump, load
+from tests.scenario.seam_recorder import SEAMS, launcher_failures
+from tests.scenario.seam_recording import SEAMS_DIR, problems
+
+SEAM_RECORDINGS = sorted(SEAMS_DIR.glob("*.json"))
+"""The committed seam recordings, by file name."""
+
+NOT_RECORDED = RECORDINGS_DIR.parent / "NOT_RECORDED.md"
+"""The list of what cannot be recorded, with the reason for each."""
+
+LAUNCHER_NOT_RECORDED = [
+    "test_kill_tree_is_public_and_the_old_name_is_an_alias",
+    "test_only_the_grandchild_kill_launcher_test_is_soak",
+    "test_every_launcher_literal_member_is_accounted_for",
+    "test_the_isolating_launchers_hand_run_direct_the_wrapped_argv",
+    "test_the_isolating_launchers_receive_the_bridge_spawn_hook",
+    "test_an_empty_argv_never_reaches_run_direct",
+    "test_probe_without_a_runner_uses_the_default_runner",
+]
+"""Every `## launcher: <name>` heading `NOT_RECORDED.md` may hold: the pin tests the driver cannot reproduce from outside."""
+
+RAW_VALUES = [
+    ("a /tmp/ path", re.compile(r"/tmp/")),
+    ("a virtual environment's path", re.compile(r"/\.venv/")),
+    ("the pass folder's name", re.compile(r"unlit-seam-")),
+    ("a uuid", re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")),
+    ("a 40-hex run", re.compile(r"[0-9a-f]{40}")),
+    ("a timed-out command's seconds", re.compile(r"timed out after \d+\.\d+ seconds")),
+]
+"""What a masked seam recording never holds, outside `am`, each with the words a failure names it by."""
+
+
+def _texts(value, path):
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield f"{path}.{key} (the key)", key
+            yield from _texts(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _texts(item, f"{path}[{index}]")
+
+
+def _durations(value, path):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "duration":
+                yield f"{path}.{key}", item
+            yield from _durations(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _durations(item, f"{path}[{index}]")
+
+
+def _raw_values(value):
+    body = {key: item for key, item in value.items() if key != "am"}
+    for path, text in _texts(body, "recording"):
+        for words, pattern in RAW_VALUES:
+            found = pattern.search(text)
+            if found:
+                yield f"{path} holds {words}: {found.group(0)!r}"
+    for path, item in _durations(body, "recording"):
+        if item not in ("<duration>", None):
+            yield f"{path} is {item!r}, not <duration>"
+
+
+def _listed():
+    lines = NOT_RECORDED.read_text(encoding="utf-8").splitlines() if NOT_RECORDED.exists() else []
+    return [line.removeprefix("## launcher: ") for line in lines if line.startswith("## launcher: ")]
+
+
+def test_at_least_one_seam_recording_is_committed():
+    assert SEAM_RECORDINGS != []
+
+
+@pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in SEAM_RECORDINGS])
+def test_each_seam_recording_is_well_formed(path):
+    found = problems(load(path), path.stem)
+
+    assert found == [], "\n".join([f"{path.name}:", *found])
+
+
+@pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in SEAM_RECORDINGS])
+def test_each_seam_recording_is_in_canonical_text(path):
+    assert path.read_text(encoding="utf-8") == dump(load(path)), f"{path.name} is not in dump's canonical text"
+
+
+def test_each_seam_recording_names_a_registered_seam():
+    assert [path.stem for path in SEAM_RECORDINGS if path.stem not in SEAMS] == []
+
+
+@pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in SEAM_RECORDINGS])
+def test_each_seam_recording_holds_no_raw_varying_value(path):
+    found = next(_raw_values(load(path)), None)
+
+    assert found is None, f"{path.name}: {found}"
+
+
+def test_the_launcher_recording_passes_its_checks():
+    assert launcher_failures(load(SEAMS_DIR / "launcher.json")) == []
+
+
+def test_the_launcher_recording_shows_its_placeholders():
+    text = (SEAMS_DIR / "launcher.json").read_text(encoding="utf-8")
+
+    assert [placeholder for placeholder in ("<duration>", "<seconds>", "<tmp>/work/", "<python>") if placeholder not in text] == []
+
+
+def test_no_launcher_case_is_both_recorded_and_listed():
+    recorded = {case["id"] for case in load(SEAMS_DIR / "launcher.json")["cases"]}
+    listed = _listed()
+
+    assert [name for name in listed if name in recorded] == []
+    assert [name for name in listed if name not in LAUNCHER_NOT_RECORDED] == []
+    assert sorted(listed) == sorted(LAUNCHER_NOT_RECORDED)
