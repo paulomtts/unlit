@@ -1,0 +1,93 @@
+{
+  "evals": {
+    "restated-fact": {
+      "hash": "2a3a39956f3a0acfeaaaf98d0ad33ba4832cb9c103afdbf2e9c2199674912d01",
+      "model": "jev-1.14.0",
+      "answered_by": "jev-1.14.0",
+      "passed": true,
+      "line": 0.59,
+      "flagged": {
+        "modules/profile/domain/limits.py": 0.93,
+        "modules/board/domain/status.py": 0.85
+      },
+      "clean": {
+        "modules/profile/domain/settings.py": 0.34,
+        "modules/board/domain/release.py": 0.13
+      },
+      "crossed": ""
+    }
+  },
+  "placement": {
+    "hash": "b9aac0b82545eeb36289b31c053e282e523194c63674cc967f140d480cacfea9",
+    "model": "jev-1.14.0",
+    "answered_by": "jev-1.14.0",
+    "parts": {
+      "domain": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 3
+      },
+      "logic": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 1,
+        "alike": [
+          "kernel-logic"
+        ]
+      },
+      "ports": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 2
+      },
+      "services": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 1
+      },
+      "controller": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 1
+      },
+      "adapters": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 2
+      },
+      "contract": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 4
+      },
+      "infra": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 3
+      },
+      "cli": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 2
+      },
+      "bootstrap": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 4
+      },
+      "kernel": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 3
+      },
+      "kernel-logic": {
+        "verdict": "passed",
+        "crossed": "",
+        "examples": 1,
+        "alike": [
+          "logic"
+        ]
+      }
+    }
+  }
+}
