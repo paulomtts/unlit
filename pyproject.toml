@@ -23,6 +23,7 @@ dev = ["pytest", "ruff", "xarch @ git+https://github.com/paulomtts/xarch@v0.4.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = ["scenario", "soak"]
 
 [tool.xarch]
 profile = "architecture/unlit/unlit.yaml"
