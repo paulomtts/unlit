@@ -1,13 +1,15 @@
-"""The lane form of a recording whose lanes ran at once, and the orders `am` does fix, kept as named properties.
+"""The lane form of a recording whose lanes ran at once, the board form of one whose runs ran at once, and the orders
+`am` does fix, kept as named properties.
 
 A lane is one story of a milestone run; the run's own events (`story` null: leases, `run_upsert`) form lane 0. Within
 a lane `am` fixes the order; between lanes it does not. `lane_form` rewrites a whole format-2 body, before masking, so
-it no longer depends on the order between lanes. `order_properties` names every order `am` does fix, computed from one
-run's raw `am status` and `am events` data. Both are pure functions of their arguments.
+it no longer depends on the order between lanes. `board_form` does the same for the runs of `am run --board`, one per
+milestone, that share one store. `order_properties` names every order `am` does fix within one run; `story_before`,
+`spans_disjoint` and `phases_meet` name the orders between two runs. All are pure functions of their arguments.
 """
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 
 from tests.scenario.masking import LANE_ORDER
@@ -119,6 +121,83 @@ def phase_interval(status_data: dict, card: str, phase: str) -> tuple[datetime |
                     if found["name"] == phase:
                         return _instant(found.get("started_at")), _instant(found.get("ended_at"))
     return None, None
+
+
+def _rank(order: Sequence[str]) -> Callable[[object], int]:
+    positions = {item: index for index, item in enumerate(order)}
+    return lambda item: positions.get(item, len(positions))
+
+
+def _renumbered(events: list[dict], offset: int) -> list[dict]:
+    return [{**event, "gseq": offset + index} for index, event in enumerate(events, start=1)]
+
+
+def _ok_data(entry: object) -> object:
+    envelope = entry.get("envelope") if isinstance(entry, dict) else None
+    return envelope.get("data") if isinstance(envelope, dict) and envelope.get("ok") is True else None
+
+
+def board_form(body: dict, run_order: Sequence[str]) -> dict:
+    """A copy of `body` that no longer depends on the order between its runs, marked `observed.order == LANE_ORDER`.
+
+    `runs` is put in `run_order` (a run not in it follows in its given order). Each run keeps its events in their own
+    order and `seq`; `gseq` is renumbered over the runs in that order: run k's i-th event gets `offset_k + i`,
+    `offset_k` the number of events of the runs before it, and its `am events` read (when it answered ok) the same.
+    The `am runs` listing (when it answered ok) and `observed.run_dirs` are stably sorted by position in `run_order`,
+    others last in their given order; git is formed as `lane_form` forms it. Nothing is dropped.
+    """
+    formed = copy.deepcopy(body)
+    rank = _rank(run_order)
+    offset = 0
+    runs = sorted(formed.get("runs") or [], key=lambda run: rank(run["run"]))
+    for run in runs:
+        data = _ok_data(run["reads"]["events"])
+        if isinstance(data, dict) and isinstance(data.get("events"), list):
+            data["events"] = _renumbered(data["events"], offset)
+        run["events"] = _renumbered(run["events"], offset)
+        offset += len(run["events"])
+    if "runs" in formed:
+        formed["runs"] = runs
+    listing = _ok_data(formed.get("listing"))
+    if isinstance(listing, dict) and isinstance(listing.get("runs"), list):
+        listing["runs"] = sorted(listing["runs"], key=lambda row: rank(row.get("id") if isinstance(row, dict) else None))
+    observed = formed.setdefault("observed", {})
+    if isinstance(observed.get("run_dirs"), list):
+        observed["run_dirs"] = sorted(observed["run_dirs"], key=rank)
+    for side in ("before", "after"):
+        state = (formed.get("git") or {}).get(side)
+        if isinstance(state, dict):
+            _form_git_state(state)
+    observed["order"] = LANE_ORDER
+    return formed
+
+
+def story_before(earlier_status: dict, earlier_story: str, later_status: dict, later_story: str) -> bool:
+    """Whether `earlier_story`'s latest phase end is no later than `later_story`'s earliest phase start, each read from
+    its own run's raw `am status`; false when either side is missing."""
+    _, end = story_span(earlier_status, earlier_story)
+    start, _ = story_span(later_status, later_story)
+    return end is not None and start is not None and end <= start
+
+
+def spans_disjoint(first_status: dict, first_story: str, second_status: dict, second_story: str) -> bool:
+    """Whether the two stories' spans, each from its own run's raw `am status`, do not overlap in either order; false
+    when any bound is missing."""
+    first_start, first_end = story_span(first_status, first_story)
+    second_start, second_end = story_span(second_status, second_story)
+    if None in (first_start, first_end, second_start, second_end):
+        return False
+    return first_end <= second_start or second_end <= first_start
+
+
+def phases_meet(first_status: dict, first_card: str, second_status: dict, second_card: str, phase: str) -> bool:
+    """Whether the two subtasks' `phase` intervals, each from its own run's raw `am status`, intersect; false when any
+    bound is missing."""
+    first_start, first_end = phase_interval(first_status, first_card, phase)
+    second_start, second_end = phase_interval(second_status, second_card, phase)
+    if None in (first_start, first_end, second_start, second_end):
+        return False
+    return first_start <= second_end and second_start <= first_end
 
 
 def _phases_in_order(stories: list[dict]) -> bool:

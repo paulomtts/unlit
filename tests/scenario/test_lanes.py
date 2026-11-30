@@ -2,7 +2,18 @@
 
 import pytest
 
-from tests.scenario.lanes import LANE_PROPERTIES, graph_order, lane_form, order_properties, phase_interval, story_span
+from tests.scenario.lanes import (
+    LANE_PROPERTIES,
+    board_form,
+    graph_order,
+    lane_form,
+    order_properties,
+    phase_interval,
+    phases_meet,
+    spans_disjoint,
+    story_before,
+    story_span,
+)
 from tests.scenario.recording import problems
 
 A = "0aaaaaaa-0000-4000-8000-00000000000a"
@@ -218,3 +229,170 @@ def test_story_span_and_phase_interval_read_raw_times():
     assert (first.second, last.second) == (1, 2)
     assert phase_interval(status, "a1", "review") == (None, None)
     assert story_span(status, C) == (None, None)
+
+
+RUN_X = "20261130T120000Z-0aaaaaaa"
+RUN_Y = "20261130T120001Z-0bbbbbbb"
+RUN_Z = "20261130T120002Z-0ccccccc"
+RUN_W = "20261130T120003Z-0ddddddd"
+BOARD_KINDS = ("lease_acquired", "run_upsert", "phase_upsert", "run_upsert")
+"""The kinds of a hand-built board run's four events, in its own order."""
+
+
+def _board_run(run_id, story, gseqs):
+    events = [
+        {
+            "seq": index + 1,
+            "gseq": gseq,
+            "event": kind,
+            "story": story if kind == "phase_upsert" else None,
+            "card": None,
+            "phase": None,
+            "attempt": None,
+        }
+        for index, (kind, gseq) in enumerate(zip(BOARD_KINDS, gseqs, strict=True))
+    ]
+    full = [{**event, "payload": {}, "run_id": run_id, "ts": "2026-11-30T12:00:00+00:00"} for event in events]
+    return {
+        "run": run_id,
+        "events": events,
+        "final_status": {"run": "done", "stories": []},
+        "reads": {
+            "status": _entry(["status", run_id], {}),
+            "events": _entry(["events", run_id], {"events": full, "head": 8}),
+            "logs": [],
+        },
+    }
+
+
+def _board_body(runs, listing=(RUN_X, RUN_Y), run_dirs=(RUN_X, RUN_Y), log_order=DATE_ORDER_ONE):
+    return {
+        "cards": {"A": A, "B": B},
+        "commands": [_entry(["run", "--board"], {"ok": True, "board": True})],
+        "streams": [],
+        "runs": runs,
+        "listing": _entry(["runs"], {"runs": [{"id": run_id} for run_id in listing]}),
+        "board": {"before": [], "after": [], "changes": []},
+        "git": {"before": _git_state(log_order), "after": _git_state(log_order), "changes": {"created": [], "deleted": [], "moved": {}}},
+        "observed": {"launches": [{}, {}], "run_dirs": list(run_dirs)},
+    }
+
+
+def test_board_form_renumbers_gseq_over_runs_in_order():
+    one = _board_body([_board_run(RUN_X, A, (1, 3, 5, 7)), _board_run(RUN_Y, B, (2, 4, 6, 8))])
+    two = _board_body([_board_run(RUN_Y, B, (1, 2, 5, 6)), _board_run(RUN_X, A, (3, 4, 7, 8))])
+
+    formed_one, formed_two = board_form(one, [RUN_X, RUN_Y]), board_form(two, [RUN_X, RUN_Y])
+
+    assert formed_one["runs"] == formed_two["runs"]
+    assert [run["run"] for run in formed_one["runs"]] == [RUN_X, RUN_Y]
+    assert [[event["gseq"] for event in run["events"]] for run in formed_one["runs"]] == [[1, 2, 3, 4], [5, 6, 7, 8]]
+    assert [[event["seq"] for event in run["events"]] for run in formed_one["runs"]] == [[1, 2, 3, 4], [1, 2, 3, 4]]
+    for run in formed_one["runs"]:
+        data = run["reads"]["events"]["envelope"]["data"]
+        assert [event["gseq"] for event in data["events"]] == [event["gseq"] for event in run["events"]]
+        assert data["head"] == 8
+
+
+def test_board_form_sorts_the_listing_and_forms_git():
+    runs = [_board_run(RUN_X, A, (1, 2, 3, 4)), _board_run(RUN_Y, B, (5, 6, 7, 8))]
+    one = _board_body(runs, listing=(RUN_Z, RUN_Y, RUN_W, RUN_X), run_dirs=(RUN_Y, RUN_Z, RUN_X, RUN_W), log_order=DATE_ORDER_ONE)
+    two = _board_body(runs, listing=(RUN_Y, RUN_X, RUN_Z, RUN_W), run_dirs=(RUN_X, RUN_Y, RUN_Z, RUN_W), log_order=DATE_ORDER_TWO)
+
+    formed_one, formed_two = board_form(one, [RUN_X, RUN_Y]), board_form(two, [RUN_X, RUN_Y])
+
+    for formed in (formed_one, formed_two):
+        assert [row["id"] for row in formed["listing"]["envelope"]["data"]["runs"]] == [RUN_X, RUN_Y, RUN_Z, RUN_W]
+        assert formed["observed"]["run_dirs"] == [RUN_X, RUN_Y, RUN_Z, RUN_W]
+    for side in ("before", "after"):
+        assert formed_one["git"][side] == formed_two["git"][side]
+        assert [commit["subject"] for commit in formed_one["git"][side]["log"]["m3-integrate"]] == ["merge", "x1", "m1", "m0", "y1"]
+        assert [worktree["path"] for worktree in formed_one["git"][side]["worktrees"]] == ["/w/project", "/w/detached", "/w/a", "/w/z"]
+
+
+def test_board_form_keeps_every_key_and_marks_the_body():
+    runs = [_board_run(RUN_Y, B, (2, 4, 6, 8)), _board_run(RUN_X, A, (1, 3, 5, 7))]
+    body = _board_body(runs, listing=(RUN_Y, RUN_X), run_dirs=(RUN_Y, RUN_X))
+
+    formed = board_form(body, [RUN_X, RUN_Y])
+
+    assert "order" not in body["observed"]
+    assert formed["observed"]["order"] == "lanes"
+    paths_before, paths_after = {path for path, _ in _leaves(body)}, {path for path, _ in _leaves(formed)}
+    assert paths_after - paths_before == {".observed.order"}
+    assert paths_before - paths_after == set()
+    before = [leaf for leaf in _leaves(body) if not leaf[0].endswith(".gseq")]
+    after = [leaf for leaf in _leaves(formed) if not leaf[0].endswith(".gseq") and leaf[0] != ".observed.order"]
+    assert sorted(map(repr, before)) == sorted(map(repr, after))
+    stamped = {**formed, "format": 2, "scenario": "x", "am": {"commit": "74cc2a0" + "0" * 33}}
+    assert problems(stamped, "x") == []
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        pytest.param(None, id="a read with no envelope is left alone"),
+        pytest.param({"ok": False, "error": {"type": "E", "message": "m"}}, id="a refused read is left alone"),
+    ],
+)
+def test_board_form_leaves_a_refused_read_alone(envelope):
+    body = _board_body([_board_run(RUN_Y, B, (2, 4, 6, 8)), _board_run(RUN_X, A, (1, 3, 5, 7))])
+    body["runs"][0]["reads"]["events"]["envelope"] = envelope
+    body["listing"]["envelope"] = envelope
+
+    formed = board_form(body, [RUN_X, RUN_Y])
+
+    assert [run["run"] for run in formed["runs"]] == [RUN_X, RUN_Y]
+    assert formed["runs"][1]["reads"]["events"]["envelope"] == envelope
+    assert [event["gseq"] for event in formed["runs"][1]["events"]] == [5, 6, 7, 8]
+    assert formed["listing"]["envelope"] == envelope
+
+
+def _one_story(story, card, explore, implement):
+    phases = [
+        {"name": "explore", "started_at": _t(explore[0]), "ended_at": _t(explore[1])},
+        {"name": "implement", "started_at": _t(implement[0]), "ended_at": _t(implement[1])},
+    ]
+    return {"stories": [{"card_id": story, "subtasks": [{"card_id": card, "phases": phases}]}]}
+
+
+EARLY = _one_story(A, "a1", (0, 2), (2, 4))
+"""Story A's span 0..4, a1's implement 2..4."""
+
+LATE = _one_story(B, "b1", (5, 6), (6, 8))
+"""Story B's span 5..8, b1's implement 6..8."""
+
+TOUCHING = _one_story(B, "b1", (4, 5), (5, 8))
+"""Story B's span 4..8: it starts as `EARLY` ends."""
+
+MEETING = _one_story(B, "b1", (1, 2), (3, 8))
+"""Story B's span 1..8, b1's implement 3..8: it overlaps `EARLY`."""
+
+HALF = {
+    "stories": [{"card_id": B, "subtasks": [{"card_id": "b1", "phases": [{"name": "implement", "started_at": _t(3), "ended_at": None}]}]}]
+}
+"""Story B started and never ended."""
+
+NOTHING = {"stories": []}
+"""A run with no story."""
+
+
+@pytest.mark.parametrize(
+    "function, arguments, holds",
+    [
+        pytest.param(story_before, (EARLY, A, LATE, B), True, id="a story that ends before the other starts is before it"),
+        pytest.param(story_before, (EARLY, A, TOUCHING, B), True, id="a story that ends as the other starts is before it"),
+        pytest.param(story_before, (EARLY, A, MEETING, B), False, id="a story that ends after the other starts is not before it"),
+        pytest.param(story_before, (EARLY, A, NOTHING, B), False, id="a story is not before a missing story"),
+        pytest.param(spans_disjoint, (EARLY, A, LATE, B), True, id="spans one after the other are disjoint"),
+        pytest.param(spans_disjoint, (LATE, B, EARLY, A), True, id="spans the other way round are disjoint"),
+        pytest.param(spans_disjoint, (EARLY, A, MEETING, B), False, id="spans that overlap are not disjoint"),
+        pytest.param(spans_disjoint, (EARLY, A, HALF, B), False, id="a span with no end is not disjoint"),
+        pytest.param(phases_meet, (EARLY, "a1", MEETING, "b1", "implement"), True, id="implements that intersect meet"),
+        pytest.param(phases_meet, (EARLY, "a1", LATE, "b1", "implement"), False, id="implements one after the other do not meet"),
+        pytest.param(phases_meet, (EARLY, "a1", HALF, "b1", "implement"), False, id="an implement with no end does not meet"),
+        pytest.param(phases_meet, (EARLY, "a1", NOTHING, "b1", "implement"), False, id="a missing subtask does not meet"),
+    ],
+)
+def test_cross_run_properties(function, arguments, holds):
+    assert function(*arguments) is holds
