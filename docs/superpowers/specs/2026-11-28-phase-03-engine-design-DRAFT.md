@@ -1,6 +1,32 @@
-# Phase 03: Port the run engine — draft, one decision needed
+# Phase 03: Port the run engine — decided: rewrite; design to be redone
 
-Date: 2026-11-28. Status: **draft, not started.** Written while the maintainer was away. Phase 03
+## Decisions (2026-11-29)
+
+The maintainer answered Q6 and four questions that follow from it. This section overrides the
+recommendation further down; the rest of the document is kept as the record of what was weighed
+and must be rewritten for these choices before any run starts.
+
+1. **A, rewrite into the rings.** The engine is rebuilt as domain, ports, services, controller and
+   adapters, as the board was. B (port as it is) was recommended and not chosen.
+2. **Parity is proved from outside.** Before inner code is written, the engine's command-level and
+   fake-harness scenarios are carried over, unchanged in meaning. A comparison also runs the same
+   scenarios through `am` and `unlit` and checks that the recorded events match.
+3. **Several milestones, each landed by the maintainer.** About five, from the bottom layer up
+   (pure core; run store; harness and isolation; runtime and steps; commands). Each ends in a pull
+   request with CI and lands on `main` before the next starts.
+4. **The three libraries stay, fenced in.** `pydantic`, `pygents` and `grafo` become runtime
+   dependencies; the profile allows each only in the part that uses it.
+5. **The profile change comes first.** The new test tiers (real git repositories, fake-harness
+   end-to-end, soak) are added in their own pull request, approved before the first run.
+
+Not asked, taken as the draft proposed unless the maintainer objects: the legacy import
+(`store/legacy`, `migrate`) is left out, and the five paid `e2e` tests stay opt-in.
+
+Open for the design: an export's and an import's snapshot entry in the board are one shape written
+as two types (`ProjectSnapshot`, `IncomingEntry`; see `.xarch/accepted.json`). The engine exports
+and imports boards too, so the design should settle what a snapshot entry is.
+
+Date: 2026-11-28. Status at the time: **draft, not started.** Written while the maintainer was away. Phase 03
 was not launched because it rests on one choice that sets the shape of 25,000 lines and is the
 maintainer's to make. Everything else here is preparation so the phase can start the day that
 choice is made.
