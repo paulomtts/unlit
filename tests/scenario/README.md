@@ -106,6 +106,7 @@ placeholder. The masks, in the order `mask` applies them:
 |---|---|---|
 | `heartbeat` | the string value of a field named `heartbeat_at` (`null` stays), replaced before times are ranked | `<heartbeat>` |
 | `claim-holder` | inside any string value, the holder a `ClaimedError` message names, `(pid <digits> on <host>, heartbeat <number>s ago)`: `<host>` has no `,`, `(`, `)` or whitespace, `<number>` an optional fraction | `(pid <pid> on <host>, heartbeat <age>s ago)` |
+| `run-is-live` | inside any string value, the holder a `RunIsLiveError` message names, `in pid <digits> on <host> (heartbeat <number>s ago)`: `<host>` has no `(`, `)` or whitespace, `<number>` an optional fraction | `in pid <pid> on <host> (heartbeat <age>s ago)` |
 | `lane-time` | in a body whose `observed.order` is `"lanes"` only, every ISO time `time` would match, unranked | `<lane-time:FORM>` |
 | `temp-root` | the sandbox's temporary folder, as given and resolved, anywhere in a string | `<tmp>` |
 | `board-file` | a detached board's file stem, `\d{8}T\d{6}Z-[0-9a-f]{64}` (the stamp, then the sha256 of the resolved root), as a whole token | `<board:N>` |
@@ -122,6 +123,7 @@ placeholder. The masks, in the order `mask` applies them:
 | `limit-reset-clock` | the clock time in a usage-limit line, `resets <h>:<mm><am\|pm> (UTC)`, as a whole token | `resets <clock> (UTC)` |
 | `limit-away` | the distance to a usage-limit reset, `that is <N>.<N>h away`, as a whole token | `that is <hours>h away` |
 | `harness-killed` | the seconds a killed harness's detail names, `killed after <N>.<N>s`, as a whole token | `killed after <seconds>s` |
+| `store-busy-elapsed` | the seconds a `StoreBusyError` message names, `over <N>.<N> s`, as a whole token | `over <seconds> s` |
 | `control-claims` | the `claims` list of an object whose keys are exactly `lease`, `requests` and `claims` (`am status`'s control block) | the same items, sorted once masked |
 
 A whole token is neither preceded nor followed by an ASCII letter or digit. `N` counts from 1 per mask and per
@@ -131,14 +133,17 @@ time's `N` is the rank of its instant, earliest first, a time without a zone rea
 everywhere: as a value, inside a longer string, or as a key. Masking that would merge two keys of one object fails.
 
 A value that varies and no mask covers gets a new, narrow, named mask, by a pull request that says why; an existing
-mask is never widened for it. Why `heartbeat`, `claim-holder`, `lane-time`, `board-file`, the usage-limit masks,
-`harness-killed` and `control-claims` exist:
+mask is never widened for it. Why `heartbeat`, `claim-holder`, `run-is-live`, `lane-time`, `board-file`, the
+usage-limit masks, `harness-killed`, `store-busy-elapsed` and `control-claims` exist:
 
 - `heartbeat`: a live lease's heartbeat moves every 5 seconds, so where it lands among the run's times depends on
   timing; masked first, it takes no time rank and shifts no other.
 - `claim-holder`: when a board is refused because a live run holds one of its cards, `am` names the holder's pid,
   host and heartbeat age inside the message; all three differ on every pass. The run id beside them is masked by
   `run-id`. That the pid is the live holder's is kept as the raw property `holder_is_the_lease` (`board_claim_refused`).
+- `run-is-live`: `am resume` of a run another live process holds is refused with a `RunIsLiveError` naming the holder's
+  pid, host and heartbeat age, in a shape `claim-holder` does not match (`in pid N on H (heartbeat Xs ago)`, no comma);
+  `claim-holder` is not widened for it. The run id in the same message is masked by `run-id`.
 - `lane-time`: `time` numbers instants by rank across the whole recording; when two lanes run at once their instants
   interleave differently on each pass, so every rank after the first cross-lane step would shift. The orders that are
   real are kept as the lane form's properties, computed from the raw times before masking (see Order between
@@ -151,6 +156,8 @@ mask is never widened for it. Why `heartbeat`, `claim-holder`, `lane-time`, `boa
 - `limit-away`: `am` says how far the reset is, to a tenth of an hour, from its own clock.
 - `harness-killed`: a harness killed at its timeout is described with the seconds it ran, to a tenth (`killed after
   60.1s`), measured by `am`'s own clock. Whole seconds and the rest of the detail are kept.
+- `store-busy-elapsed`: a write that stayed busy past `am`'s retry budget is described with the seconds since its first
+  attempt, to a tenth (`over 30.1 s`), measured by `am`'s own clock. The attempt count and the budget are kept.
 - `control-claims`: `am status` lists a live lease's claims ordered by their raw keys (`ORDER BY key`), which hold
   card ids; once the ids are masked that order is random. Only this block is sorted: a `lease_acquired` event lists
   its claims in census order, which is kept.

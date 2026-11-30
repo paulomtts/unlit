@@ -340,6 +340,7 @@ def test_the_readme_lists_every_mask():
     assert [m.name for m in MASKS] == [
         "heartbeat",
         "claim-holder",
+        "run-is-live",
         "lane-time",
         "temp-root",
         "board-file",
@@ -356,6 +357,7 @@ def test_the_readme_lists_every_mask():
         "limit-reset-clock",
         "limit-away",
         "harness-killed",
+        "store-busy-elapsed",
         "control-claims",
     ]
     assert [m.name for m in MASKS if f"`{m.name}`" not in text] == []
@@ -398,8 +400,9 @@ def test_claim_holder_masks_only_the_holder():
             "card <uuid:1> is being driven by run <run:1> (pid <pid> on <host>, heartbeat <age>s ago);"
             " wait for it, or `am pause <run:1>`"
         ),
-        "live": live,
+        "live": "run is still running in pid <pid> on <host> (heartbeat <age>s ago)",
     }
+
 
 
 STAMP = "20261130T120000Z"
@@ -451,3 +454,67 @@ def test_board_file_and_run_id_mask_one_string_apart():
 )
 def test_harness_killed_masks_only_the_measured_seconds(detail, expected):
     assert mask({"detail": detail}, ROOT) == {"detail": expected}
+
+
+def test_run_is_live_masks_the_holder_and_numbers_the_run():
+    run_id = "20261130T115805Z-bb1aa3cb"
+    message = (
+        f"run {run_id} is still running in pid 41234 on build-01.example.net (heartbeat 3.5s ago);"
+        f" wait for it to exit, or `am status {run_id}`"
+    )
+
+    assert mask({"message": message}, ROOT) == {
+        "message": (
+            "run <run:1> is still running in pid <pid> on <host> (heartbeat <age>s ago);"
+            " wait for it to exit, or `am status <run:1>`"
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("in pid 7 on host (heartbeat 12s ago)", id="whole seconds"),
+        pytest.param("in pid 7 on a.b-c.example (heartbeat 0.25s ago)", id="a dotted host and a fraction"),
+    ],
+)
+def test_run_is_live_masks_each_holder_shape(text):
+    assert mask({"text": text}, ROOT) == {"text": "in pid <pid> on <host> (heartbeat <age>s ago)"}
+
+
+def test_a_claimed_error_is_masked_by_claim_holder_only():
+    message = "branch m10-integrate is being driven by run 20261130T115805Z-bb1aa3cb (pid 4242 on h, heartbeat 1s ago)"
+
+    assert mask({"message": message}, ROOT) == {
+        "message": "branch m10-integrate is being driven by run <run:1> (pid <pid> on <host>, heartbeat <age>s ago)"
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("the lease names pid 12", id="a bare pid"),
+        pytest.param("in pid 12 on host", id="no heartbeat"),
+        pytest.param("in pid x on host (heartbeat 3s ago)", id="no digits"),
+    ],
+)
+def test_run_is_live_leaves_other_texts(text):
+    assert mask({"text": text}, ROOT) == {"text": text}
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        pytest.param(
+            "record_attempt: the database stayed busy or locked through 1 attempt(s) over 30.1 s"
+            " (retry budget: 5 attempts within 10 s)",
+            "record_attempt: the database stayed busy or locked through 1 attempt(s) over <seconds> s"
+            " (retry budget: 5 attempts within 10 s)",
+            id="seconds to a tenth are masked",
+        ),
+        pytest.param("over 30 s", "over 30 s", id="whole seconds are kept"),
+        pytest.param("cover 1.2 s", "cover 1.2 s", id="a longer word is kept"),
+    ],
+)
+def test_store_busy_elapsed_masks_only_the_measured_seconds(message, expected):
+    assert mask({"message": message}, ROOT) == {"message": expected}

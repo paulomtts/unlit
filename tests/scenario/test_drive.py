@@ -499,6 +499,24 @@ def test_milestone_args_refuse_a_verify_that_is_not_a_list_of_commands(tmp_path,
     assert str(raised.value) == message
 
 
+def test_milestone_args_carry_the_given_prefix_in_place_of_m3(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    assert milestone_args(sandbox, "m-id", "--max-concurrent", "1", prefix="m10a") == (
+        "run", "--milestone", "m-id", "--repo-dir", str(sandbox.root), "--base-branch", "main", "--branch-prefix", "m10a",
+        "--verify", "git rev-parse --verify HEAD", "--max-concurrent", "1",
+    )
+
+
+def test_milestone_args_refuse_an_empty_prefix(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    with pytest.raises(RecordingError) as raised:
+        milestone_args(sandbox, "m-id", prefix="")
+
+    assert str(raised.value) == "milestone_args needs a branch prefix"
+
+
 def _answering(data, argv):
     return f"assert sys.argv[5:7] == {argv!r}, sys.argv\nprint(json.dumps({{'ok': True, 'data': {data!r}}}))"
 

@@ -38,6 +38,11 @@ MASKS = (
         "(pid <pid> on <host>, heartbeat <age>s ago)",
         "the holder's pid, host and heartbeat age a ClaimedError message names, inside any string value",
     ),
+    Mask(
+        "run-is-live",
+        "in pid <pid> on <host> (heartbeat <age>s ago)",
+        "the holder's pid, host and heartbeat age a RunIsLiveError message names, inside any string value",
+    ),
     Mask("lane-time", "<lane-time:FORM>", "in a body whose observed.order is lanes only, an ISO time the time mask would match, unranked"),
     Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
     Mask("board-file", "<board:N>", "a detached board's file stem, 8 digits T 6 digits Z - 64 hex, as a whole token"),
@@ -54,6 +59,7 @@ MASKS = (
     Mask("limit-reset-clock", "resets <clock> (UTC)", "the clock time a usage-limit line resets at, resets h:mmam (UTC), as a whole token"),
     Mask("limit-away", "that is <hours>h away", "how far away a usage-limit reset is, that is N.Nh away, as a whole token"),
     Mask("harness-killed", "killed after <seconds>s", "the seconds a killed harness's detail names, killed after N.Ns, as a whole token"),
+    Mask("store-busy-elapsed", "over <seconds> s", "the seconds a StoreBusyError message names, over N.N s, as a whole token"),
     Mask("control-claims", "(sorted)", "the claims of am status's control block, which am orders by raw key: sorted once masked"),
 )
 """Every mask, in the order `mask` applies them."""
@@ -83,6 +89,18 @@ CLAIM_HOLDER = re.compile(r"\(pid \d+ on [^,()\s]+, heartbeat \d+(?:\.\d+)?s ago
 
 CLAIM_HOLDER_PLACEHOLDER = "(pid <pid> on <host>, heartbeat <age>s ago)"
 """What `CLAIM_HOLDER` is replaced by."""
+
+RUN_IS_LIVE = re.compile(r"in pid \d+ on [^\s()]+ \(heartbeat \d+(?:\.\d+)?s ago\)")
+"""The holder `am` names in a `RunIsLiveError` message (pin `cli.py` l. 926-932)."""
+
+RUN_IS_LIVE_PLACEHOLDER = "in pid <pid> on <host> (heartbeat <age>s ago)"
+"""What `RUN_IS_LIVE` is replaced by."""
+
+STORE_BUSY_ELAPSED = _token(r"over \d+\.\d s")
+"""The measured seconds in a `StoreBusyError` message (pin `store/db.py` l. 291-293, `{elapsed:.1f}`)."""
+
+STORE_BUSY_PLACEHOLDER = "over <seconds> s"
+"""What `STORE_BUSY_ELAPSED` is replaced by."""
 
 
 def _walk_strings(value: object) -> Iterator[str]:
@@ -189,6 +207,7 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
     learn(lambda text: LIMIT_RESET_CLOCK.sub("resets <clock> (UTC)", text))
     learn(lambda text: LIMIT_AWAY.sub("that is <hours>h away", text))
     learn(lambda text: HARNESS_KILLED.sub("killed after <seconds>s", text))
+    learn(lambda text: STORE_BUSY_ELAPSED.sub(STORE_BUSY_PLACEHOLDER, text))
     return stages
 
 
@@ -228,7 +247,7 @@ def mask(body: dict, temp_root: Path) -> dict:
     One raw value gets one placeholder wherever it appears: as a value, inside a longer string, or as an object key.
     Masking that would make two keys of one object equal raises `MaskError` naming the object and both raw keys.
     """
-    body = _without_claim_holders(_without_heartbeats(body))
+    body = _without_holders(_without_heartbeats(body))
     stages = _stages(body, temp_root)
     pids: dict[int, int] = {}
     for pid in _walk_pids(body):
@@ -253,13 +272,13 @@ def _without_heartbeats(value: object) -> object:
     }
 
 
-def _without_claim_holders(value: object) -> object:
+def _without_holders(value: object) -> object:
     if isinstance(value, str):
-        return CLAIM_HOLDER.sub(CLAIM_HOLDER_PLACEHOLDER, value)
+        return RUN_IS_LIVE.sub(RUN_IS_LIVE_PLACEHOLDER, CLAIM_HOLDER.sub(CLAIM_HOLDER_PLACEHOLDER, value))
     if isinstance(value, list):
-        return [_without_claim_holders(item) for item in value]
+        return [_without_holders(item) for item in value]
     if isinstance(value, dict):
-        return {key: _without_claim_holders(item) for key, item in value.items()}
+        return {key: _without_holders(item) for key, item in value.items()}
     return value
 
 
