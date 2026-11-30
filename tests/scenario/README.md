@@ -76,6 +76,7 @@ placeholder. The masks, in the order `mask` applies them:
 | `time` | an ISO date and time, with `T` or a space, an optional fraction and an optional `Z` or `±hh:mm`, as a whole token | `<time:N:FORM>` |
 | `sha` | 40 lowercase hex, as a whole token | `<sha:N>` |
 | `hex32` | 32 lowercase hex, as a whole token (lease tokens, store ids) | `<hex32:N>` |
+| `timeout-seconds` | a decimal number with a fraction (`\d+\.\d+`) standing exactly between `timed out after ` and ` seconds`: the time a timed-out command had left | `<seconds>` |
 | `pid` | the integer value of a field named `pid` | `<pid:N>` |
 | `host` | the string value of a field named `host` | `<host>` |
 | `duration` | the number value of a field named `duration` (`null` stays) | `<duration>` |

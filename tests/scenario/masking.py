@@ -34,6 +34,7 @@ MASKS = (
     Mask("time", "<time:N:FORM>", "an ISO date and time, with T or a space, optional fraction and zone, as a whole token"),
     Mask("sha", "<sha:N>", "40 lowercase hex, as a whole token"),
     Mask("hex32", "<hex32:N>", "32 lowercase hex, as a whole token"),
+    Mask("timeout-seconds", "<seconds>", "a decimal number with a fraction between `timed out after ` and ` seconds`"),
     Mask("pid", "<pid:N>", "the integer value of a field named pid"),
     Mask("host", "<host>", "the string value of a field named host"),
     Mask("duration", "<duration>", "the number value of a field named duration"),
@@ -50,6 +51,7 @@ UUID = _token(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 TIME = _token(r"\d{4}-\d{2}-\d{2}([T ])\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?")
 SHA = _token(r"[0-9a-f]{40}")
 HEX32 = _token(r"[0-9a-f]{32}")
+TIMEOUT_SECONDS = re.compile(r"(?<=timed out after )\d+\.\d+(?= seconds)")
 
 
 def _walk_strings(value: object) -> Iterator[str]:
@@ -139,6 +141,7 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
     learn(_times(texts))
     learn(_numbered(SHA, texts, "sha"))
     learn(_numbered(HEX32, texts, "hex32"))
+    learn(lambda text: TIMEOUT_SECONDS.sub("<seconds>", text))
     return stages
 
 

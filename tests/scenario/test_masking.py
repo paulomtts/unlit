@@ -85,6 +85,11 @@ def _one_card_body(seed, root, subject="base", status="done"):
         pytest.param({"ts": "2026-11-30T11:58:05.767250Z"}, {"ts": "<time:1:iso-z>"}, id="time: a timestamp becomes <time:1:iso-z>"),
         pytest.param({"sha": "74cc2a03131684a8e97accdf1734b99876f33fc9"}, {"sha": "<sha:1>"}, id="sha: a commit becomes <sha:1>"),
         pytest.param({"token": "3a53275a57614178b361e5389abc1632"}, {"token": "<hex32:1>"}, id="hex32: a lease token becomes <hex32:1>"),
+        pytest.param(
+            {"message": "Command '['<python>', '-c', 'x']' timed out after 9.99998951802263 seconds"},
+            {"message": "Command '['<python>', '-c', 'x']' timed out after <seconds> seconds"},
+            id="timeout-seconds: the seconds a timed-out command had left become <seconds>",
+        ),
         pytest.param({"pid": 3178}, {"pid": "<pid:1>"}, id="pid: a process id becomes <pid:1>"),
         pytest.param({"host": "desktop"}, {"host": "<host>"}, id="host: a host name becomes <host>"),
         pytest.param({"duration": 0.0317}, {"duration": "<duration>"}, id="duration: a duration becomes <duration>"),
@@ -116,6 +121,9 @@ def test_temp_root_is_masked_in_its_given_and_resolved_spellings(tmp_path):
         pytest.param({"pid": True}, id="a boolean pid is kept"),
         pytest.param({"pid": "3178"}, id="a pid that is a string is kept"),
         pytest.param({"word": "v" + "deadbeef" * 5 + "z"}, id="a hex run inside a longer word is kept"),
+        pytest.param({"reason": "bwrap true timed out after 10s"}, id="a probe's whole-second timeout is kept"),
+        pytest.param({"reason": "gave up after 9.5 seconds"}, id="seconds without timed out are kept"),
+        pytest.param({"ratio": "0.75"}, id="a bare decimal is kept"),
     ],
 )
 def test_values_that_do_not_vary_are_kept(body):
@@ -271,5 +279,17 @@ def test_as_unlit_keeps_the_pin_metadata():
 def test_the_readme_lists_every_mask():
     text = README.read_text(encoding="utf-8")
 
-    assert [m.name for m in MASKS] == ["temp-root", "run-id", "uuid", "uuid-short", "time", "sha", "hex32", "pid", "host", "duration"]
+    assert [m.name for m in MASKS] == [
+        "temp-root",
+        "run-id",
+        "uuid",
+        "uuid-short",
+        "time",
+        "sha",
+        "hex32",
+        "timeout-seconds",
+        "pid",
+        "host",
+        "duration",
+    ]
     assert [m.name for m in MASKS if f"`{m.name}`" not in text] == []
