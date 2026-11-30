@@ -14,8 +14,11 @@ from tests.scenario.recorder import DIFF_LINES, Pin, RecordingError, passes_diff
 from tests.scenario.recording import dump, load
 from tests.scenario.seam_recorder import (
     CALLS,
+    DRIVER_TIMEOUT,
     LAUNCHER_CASES,
     RUN_CALLS,
+    SEAM_GIT_DATE,
+    SEAMS,
     STEP_CALLS,
     Seam,
     driver_command,
@@ -312,7 +315,16 @@ def _driver(tmp_path, drifts=False, observed="{}"):
 
 
 def test_seam_environment_keeps_data_in_the_folder(tmp_path):
-    environ = {"VIRTUAL_ENV": "/venv", "AM_DATA_DIR": "/am", "XDG_CACHE_HOME": "/cache", "UV_CACHE_DIR": "/uv", "PATH": "/bin"}
+    environ = {
+        "VIRTUAL_ENV": "/venv",
+        "AM_DATA_DIR": "/am",
+        "XDG_CACHE_HOME": "/cache",
+        "UV_CACHE_DIR": "/uv",
+        "PATH": "/bin",
+        "GIT_DIR": "/elsewhere/.git",
+        "GIT_AUTHOR_NAME": "someone",
+        "GIT_CONFIG_GLOBAL": "/home/someone/.gitconfig",
+    }
 
     env = seam_environment(environ, tmp_path)
 
@@ -326,6 +338,19 @@ def test_seam_environment_keeps_data_in_the_folder(tmp_path):
     )
     assert [(tmp_path / name).is_dir() for name in ("data", "config", "state")] == [True, True, True]
     assert (env["XDG_CACHE_HOME"], env["UV_CACHE_DIR"], env["PATH"]) == ("/cache", "/uv", "/bin")
+    assert sorted(name for name in env if name.startswith("GIT_")) == [
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_DATE",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+    ]
+    assert env["GIT_CONFIG_GLOBAL"] == str(tmp_path / "gitconfig")
+    config = (tmp_path / "gitconfig").read_text(encoding="utf-8")
+    assert [line for line in ("name = scenario tests", "email = scenario@example.com", "gpgsign = false") if line not in config] == []
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert env["TMPDIR"] == str(tmp_path / "scratch")
+    assert (tmp_path / "scratch").is_dir()
+    assert (env["GIT_AUTHOR_DATE"], env["GIT_COMMITTER_DATE"]) == (SEAM_GIT_DATE, SEAM_GIT_DATE)
 
 
 def test_driver_command_runs_python_in_the_pin(tmp_path, monkeypatch):
@@ -352,7 +377,7 @@ def test_run_driver_returns_the_cases(tmp_path):
         "sys.stdout.write(json.dumps({'cases': [{'id': c['id'], 'returned': 1} for c in request['cases']]}))",
     )
 
-    cases = run_driver(command, _request(tmp_path, ("a", "b")), tmp_path, dict(os.environ))
+    cases = run_driver("launcher", command, _request(tmp_path, ("a", "b")), tmp_path, dict(os.environ))
 
     assert cases == [{"id": "a", "returned": 1}, {"id": "b", "returned": 1}]
 
@@ -365,29 +390,44 @@ def test_run_driver_gives_the_driver_no_stdin_and_its_own_session(tmp_path):
         "sys.stdout.write(json.dumps({'cases': [answer]}))",
     )
 
-    cases = run_driver(command, _request(tmp_path), tmp_path, dict(os.environ))
+    cases = run_driver("launcher", command, _request(tmp_path), tmp_path, dict(os.environ))
 
     assert (cases[0]["stdin_empty"], cases[0]["own_session"]) == (True, True)
 
 
 @pytest.mark.parametrize(
-    "lines, timeout, words",
+    "name, lines, timeout, words",
     [
         pytest.param(
+            "launcher",
             ["import sys", "sys.stderr.write('driver broke\\n')", "sys.exit(1)"],
             30,
             ["the launcher driver exited 1", "driver broke"],
             id="a driver that exits 1 is named with its stderr",
         ),
-        pytest.param(["import sys", "sys.stdout.write('not json')"], 30, ["printed no cases: not json"], id="junk on stdout is named"),
         pytest.param(
+            "launcher",
+            ["import sys", "sys.stdout.write('not json')"],
+            30,
+            ["the launcher driver printed no cases: not json"],
+            id="junk on stdout is named",
+        ),
+        pytest.param(
+            "launcher",
             ["import sys", 'sys.stdout.write(\'{"cases": [{"id": "other"}]}\')'],
             30,
-            ["answered for ['other'], asked for ['x']"],
+            ["the launcher driver answered for ['other'], asked for ['x']"],
             id="answers for other ids are named",
         ),
-        pytest.param(["import time", "time.sleep(30)"], 1, ["did not finish within 1 seconds"], id="a driver past its timeout is named"),
         pytest.param(
+            "launcher",
+            ["import time", "time.sleep(30)"],
+            1,
+            ["the launcher driver did not finish within 1 seconds"],
+            id="a driver past its timeout is named",
+        ),
+        pytest.param(
+            "launcher",
             [
                 "import subprocess, sys, time",
                 "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])",
@@ -397,14 +437,21 @@ def test_run_driver_gives_the_driver_no_stdin_and_its_own_session(tmp_path):
             ["did not finish within 1 seconds"],
             id="a driver whose child holds its output is killed with its whole group",
         ),
+        pytest.param(
+            "steps",
+            ["import sys", "sys.stderr.write('steps broke\\n')", "sys.exit(3)"],
+            30,
+            ["the steps driver exited 3", "steps broke"],
+            id="the steps driver is named as the steps driver",
+        ),
     ],
 )
-def test_run_driver_failures_are_named(tmp_path, lines, timeout, words):
+def test_run_driver_failures_are_named(tmp_path, name, lines, timeout, words):
     command = _script(tmp_path, *lines)
     started = time.monotonic()
 
     with pytest.raises(RecordingError) as caught:
-        run_driver(command, _request(tmp_path), tmp_path, dict(os.environ), timeout=timeout)
+        run_driver(name, command, _request(tmp_path), tmp_path, dict(os.environ), timeout=timeout)
 
     assert [word for word in words if word not in str(caught.value)] == []
     assert time.monotonic() - started < 10
@@ -498,6 +545,20 @@ def test_main_refuses_an_unknown_seam(capsys):
 
     assert code == 2
     assert "unknown seam: nope; known: launcher" in capsys.readouterr().err
+
+
+def test_each_seam_has_its_timeout(tmp_path, faked_seam, monkeypatch, capsys):
+    assert SEAMS["launcher"].timeout == DRIVER_TIMEOUT
+    _script(tmp_path, "import time", "time.sleep(30)")
+    seam = seam_recorder.SEAMS["launcher"]
+    monkeypatch.setattr(seam_recorder, "SEAMS", {"launcher": Seam(seam.driver, seam.cases, seam.failures, timeout=1)})
+    started = time.monotonic()
+
+    code = main([], {})
+
+    assert code == 1
+    assert "launcher: the launcher driver did not finish within 1 seconds" in capsys.readouterr().err
+    assert time.monotonic() - started < 10
 
 
 def test_main_without_the_pin_names_the_variable(capsys):

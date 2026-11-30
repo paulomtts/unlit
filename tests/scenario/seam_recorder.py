@@ -32,6 +32,7 @@ from tests.scenario.recorder import (
     pin_checkout,
 )
 from tests.scenario.recording import PIN_COMMIT, dump
+from tests.scenario.sandbox import GIT_VARIABLE_PREFIX, write_git_config
 
 PYTHON_TOKEN = "<python>"
 """Stands for the pin's interpreter: the driver expands it in what it is given and writes it in place of the interpreter."""
@@ -362,7 +363,10 @@ SEAM_COMMAND = f"{PIN_VARIABLE}=<a clean checkout of am at {PIN_COMMIT}> uv run 
 """The one command that records seams."""
 
 DRIVER_TIMEOUT = 300
-"""Seconds one driver run may take before recording fails."""
+"""Seconds one launcher driver run may take before recording fails."""
+
+SEAM_GIT_DATE = "2026-01-01T00:00:00 +0000"
+"""The author and committer date of every commit a driver makes, so both passes make the same shas."""
 
 XDG_FOLDERS = (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"))
 """The data folders a driver run is given, each a subfolder of the pass's temporary folder."""
@@ -381,6 +385,7 @@ class Seam:
     driver: Path
     cases: list[dict]
     failures: Callable[[dict], list[str]]
+    timeout: float = DRIVER_TIMEOUT
 
 
 SEAMS: dict[str, Seam] = {
@@ -390,17 +395,31 @@ SEAMS: dict[str, Seam] = {
 
 
 def seam_environment(environ: Mapping[str, str], folder: Path) -> dict[str, str]:
-    """`environ` without `VIRTUAL_ENV` and every `AM_` variable, with `UV_SETTINGS` set and the XDG data folders inside `folder`.
+    """`environ` without `VIRTUAL_ENV`, every `AM_` and every `GIT_` variable, with `UV_SETTINGS`, the XDG data folders and git's
+    own config inside `folder`.
 
     `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` name `folder/data`, `folder/config` and `folder/state`, which
-    are created. `XDG_CACHE_HOME` and `UV_CACHE_DIR` pass through as they are.
+    are created. `GIT_CONFIG_GLOBAL` names `folder/gitconfig` (the sandbox's identity, no signing), `GIT_CONFIG_NOSYSTEM`
+    is `1`, `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are `SEAM_GIT_DATE`, and `TMPDIR` names `folder/scratch`, which is
+    created. `XDG_CACHE_HOME`, `UV_CACHE_DIR` and `PATH` pass through as they are.
     """
-    env = {name: value for name, value in environ.items() if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX)}
+    env = {
+        name: value
+        for name, value in environ.items()
+        if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX) and not name.startswith(GIT_VARIABLE_PREFIX)
+    }
     env.update(UV_SETTINGS)
     for name, subfolder in XDG_FOLDERS:
         path = folder / subfolder
         path.mkdir(parents=True, exist_ok=True)
         env[name] = str(path)
+    scratch = folder / "scratch"
+    scratch.mkdir(parents=True, exist_ok=True)
+    env["TMPDIR"] = str(scratch)
+    env["GIT_CONFIG_GLOBAL"] = str(write_git_config(folder / "gitconfig"))
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_AUTHOR_DATE"] = SEAM_GIT_DATE
+    env["GIT_COMMITTER_DATE"] = SEAM_GIT_DATE
     return env
 
 
@@ -412,11 +431,15 @@ def driver_command(pin: Pin, driver: Path) -> list[str]:
     return [uv, "run", "--project", str(pin.folder), "python", str(driver)]
 
 
-def run_driver(command: Sequence[str], request: Path, cwd: Path, env: Mapping[str, str], timeout: float = DRIVER_TIMEOUT) -> list[dict]:
-    """Run `command` with the `request` file's path in `cwd` with `env`, in a session of its own, and return the cases it printed.
+def run_driver(
+    name: str, command: Sequence[str], request: Path, cwd: Path, env: Mapping[str, str], timeout: float = DRIVER_TIMEOUT
+) -> list[dict]:
+    """Run the seam `name`'s driver `command` with the `request` file's path in `cwd` with `env`, in a session of its own, and
+    return the cases it printed.
 
     Its stdin is empty. Past `timeout` seconds its whole process group is killed. A timeout, a non-zero exit, stdout
-    that is not one object with a `cases` list, or answers for other ids than the request's raise `RecordingError`.
+    that is not one object with a `cases` list, or answers for other ids than the request's raise `RecordingError`
+    naming `the <name> driver`.
     """
     process = subprocess.Popen(
         [*command, str(request)],
@@ -433,21 +456,21 @@ def run_driver(command: Sequence[str], request: Path, cwd: Path, env: Mapping[st
     except subprocess.TimeoutExpired as error:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
-        raise RecordingError(f"the launcher driver did not finish within {timeout} seconds") from error
+        raise RecordingError(f"the {name} driver did not finish within {timeout} seconds") from error
     if process.returncode != 0:
         tail = "\n".join(stderr.splitlines()[-STDERR_LINES:])
-        raise RecordingError(f"the launcher driver exited {process.returncode}: {tail}")
+        raise RecordingError(f"the {name} driver exited {process.returncode}: {tail}")
     try:
         printed = json.loads(stdout)
     except json.JSONDecodeError:
         printed = None
     cases = printed.get("cases") if isinstance(printed, dict) else None
     if not isinstance(cases, list) or not all(isinstance(case, dict) for case in cases):
-        raise RecordingError(f"the launcher driver printed no cases: {stdout[:STDOUT_CHARACTERS]}")
+        raise RecordingError(f"the {name} driver printed no cases: {stdout[:STDOUT_CHARACTERS]}")
     asked = [case["id"] for case in json.loads(request.read_text(encoding="utf-8"))["cases"]]
     answered = [case.get("id") for case in cases]
     if answered != asked:
-        raise RecordingError(f"the launcher driver answered for {answered}, asked for {asked}")
+        raise RecordingError(f"the {name} driver answered for {answered}, asked for {asked}")
     return cases
 
 
@@ -458,7 +481,7 @@ def _masked_pass(name: str, pin: Pin, environ: Mapping[str, str]) -> dict:
         request = root / "request.json"
         sent = [{key: case[key] for key in ("id", "call", "given")} for case in seam.cases]
         request.write_text(json.dumps({"work": str(root / "work"), "cases": sent}), encoding="utf-8")
-        cases = run_driver(driver_command(pin, seam.driver), request, root, seam_environment(environ, root))
+        cases = run_driver(name, driver_command(pin, seam.driver), request, root, seam_environment(environ, root), seam.timeout)
         failures = seam.failures({"cases": cases})
         if failures:
             raise RecordingError(failures[0])
