@@ -1,0 +1,115 @@
+from dataclasses import dataclass
+
+PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and value != ""
+
+
+@dataclass(frozen=True)
+class Whole:
+    low: int
+    high: int | None = None
+    type = "integer"
+
+    @property
+    def accepts(self) -> str:
+        if self.low == self.high:
+            return f"exactly {self.low}"
+        if self.high is None:
+            return f"{self.low} or more"
+        return f"an integer from {self.low} to {self.high}"
+
+    def holds(self, value: object) -> bool:
+        return (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and value >= self.low
+            and (self.high is None or value <= self.high)
+        )
+
+
+@dataclass(frozen=True)
+class Text:
+    type = "string"
+    accepts = "a non-empty string"
+
+    def holds(self, value: object) -> bool:
+        return _is_text(value)
+
+
+@dataclass(frozen=True)
+class OneOf:
+    options: tuple[str, ...]
+    type = "string"
+
+    @property
+    def accepts(self) -> str:
+        return "one of " + ", ".join(self.options)
+
+    def holds(self, value: object) -> bool:
+        return value in self.options
+
+
+@dataclass(frozen=True)
+class TextList:
+    type = "list of strings"
+    accepts = "a list of non-empty strings"
+
+    def holds(self, value: object) -> bool:
+        return isinstance(value, list) and all(_is_text(item) for item in value)
+
+
+@dataclass(frozen=True)
+class RelativePath:
+    type = "string"
+    accepts = "a non-empty relative path"
+
+    def holds(self, value: object) -> bool:
+        return _is_text(value) and not str(value).startswith("/")
+
+
+Rule = Whole | Text | OneOf | TextList | RelativePath
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str
+    rule: Rule
+    meaning: str
+    default: object = None
+    unset: str = "unset"
+    per: tuple[str, ...] = ()
+
+    @property
+    def type(self) -> str:
+        return self.rule.type + (" per phase name" if self.per else "")
+
+    @property
+    def accepts(self) -> str:
+        return self.rule.accepts + (f", under one of the phases {', '.join(self.per)}" if self.per else "")
+
+    @property
+    def shown_default(self) -> str:
+        if self.default is None:
+            return self.unset
+        if isinstance(self.default, tuple):
+            return "[" + ", ".join(self.default) + "]"
+        return str(self.default)
+
+
+SETTINGS: tuple[Setting, ...] = (
+    Setting("version", Whole(1, 1), "the version of the profile format", default=1),
+    Setting("run.base_branch", Text(), "the branch stories are based on and merged into",
+            unset="the repository's default branch"),
+    Setting("run.max_concurrent", Whole(1), "how many stories run at once", default=4),
+    Setting("run.isolation", OneOf(("auto", "bwrap", "unshare", "none")), "how a story's commands are isolated",
+            default="auto"),
+    Setting("verify.commands", TextList(), "the commands that gate a story", default=()),
+    Setting("harness.timeout", Whole(60, 86400), "seconds a harness phase may run", unset="the engine's default"),
+    Setting("harness.timeouts.<phase>", Whole(60, 86400), "seconds one named phase may run, overriding harness.timeout",
+            per=PHASES),
+    Setting("docs.specs", RelativePath(), "the folder holding specs", default="docs/superpowers/specs"),
+    Setting("docs.plans", RelativePath(), "the folder holding plans", default="docs/superpowers/plans"),
+)

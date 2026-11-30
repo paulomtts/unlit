@@ -2,13 +2,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from unlit.modules.profile.domain.errors import ProfileInvalid
+from unlit.modules.profile.domain.settings import PHASES, SETTINGS, Setting
 
-PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
-PHASE_KEY = "harness.timeouts.<phase>"
-_PHASE_PREFIX = "harness.timeouts."
-_ISOLATIONS = ("auto", "bwrap", "unshare", "none")
-_DEFAULT_SPECS = "docs/superpowers/specs"
-_DEFAULT_PLANS = "docs/superpowers/plans"
+PHASE_KEY = next(setting.name for setting in SETTINGS if setting.per)
+_PHASE_PREFIX = PHASE_KEY.removesuffix("<phase>")
 
 
 @dataclass(frozen=True)
@@ -26,60 +23,16 @@ class Key:
     meaning: str
 
 
-KEYS: tuple[Key, ...] = (
-    Key("version", "integer", "1", "exactly 1", "the version of the profile format"),
-    Key("run.base_branch", "string", "the repository's default branch", "a non-empty string",
-        "the branch stories are based on and merged into"),
-    Key("run.max_concurrent", "integer", "4", "1 or more", "how many stories run at once"),
-    Key("run.isolation", "string", "auto", "one of auto, bwrap, unshare, none", "how a story's commands are isolated"),
-    Key("verify.commands", "list of strings", "[]", "a list of non-empty strings", "the commands that gate a story"),
-    Key("harness.timeout", "integer", "the engine's default", "an integer from 60 to 86400",
-        "seconds a harness phase may run"),
-    Key(PHASE_KEY, "integer per phase name", "unset",
-        f"an integer from 60 to 86400, under one of the phases {', '.join(PHASES)}",
-        "seconds one named phase may run, overriding harness.timeout"),
-    Key("docs.specs", "string", _DEFAULT_SPECS, "a non-empty relative path", "the folder holding specs"),
-    Key("docs.plans", "string", _DEFAULT_PLANS, "a non-empty relative path", "the folder holding plans"),
+KEYS: tuple[Key, ...] = tuple(
+    Key(setting.name, setting.type, setting.shown_default, setting.accepts, setting.meaning) for setting in SETTINGS
 )
+_BY_NAME = {setting.name: setting for setting in SETTINGS}
+
+_TOP = tuple(dict.fromkeys(name.split(".")[0] for name in _BY_NAME))
 
 
-@dataclass(frozen=True)
-class _Rule:
-    kind: str
-    low: int = 0
-    high: int | None = None
-
-    def holds(self, value: object) -> bool:
-        if self.kind == "integer":
-            return self._integer(value)
-        if self.kind == "isolation":
-            return value in _ISOLATIONS
-        if self.kind == "commands":
-            return isinstance(value, list) and all(self._text(item) for item in value)
-        if self.kind == "path":
-            return self._text(value) and not str(value).startswith("/")
-        return self._text(value)
-
-    def _integer(self, value: object) -> bool:
-        return (
-            isinstance(value, int)
-            and not isinstance(value, bool)
-            and value >= self.low
-            and (self.high is None or value <= self.high)
-        )
-
-    @staticmethod
-    def _text(value: object) -> bool:
-        return isinstance(value, str) and value != ""
-
-
-_VERSION = _Rule("integer", 1, 1)
-_TEXT = _Rule("text")
-_CONCURRENCY = _Rule("integer", 1)
-_ISOLATION = _Rule("isolation")
-_COMMANDS = _Rule("commands")
-_TIMEOUT = _Rule("integer", 60, 86400)
-_PATH = _Rule("path")
+def _known(table: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(name.split(".")[1] for name in _BY_NAME if name.split(".")[0] == table))
 
 
 class _Reader:
@@ -100,21 +53,16 @@ class _Reader:
             if name not in known:
                 self.problems.append(Problem(prefix + name, "is not a key of the profile"))
 
-    def value(
-        self,
-        table: Mapping[str, object],
-        name: str,
-        prefix: str,
-        rule: _Rule,
-        default: object,
-        key: str | None = None,
-    ) -> object:
+    def value(self, table: Mapping[str, object], key: str) -> object:
+        return self.read(table, key.rpartition(".")[2], key, _BY_NAME[key])
+
+    def read(self, table: Mapping[str, object], name: str, path: str, setting: Setting) -> object:
         if name not in table:
-            return default
-        if rule.holds(table[name]):
+            return setting.default
+        if setting.rule.holds(table[name]):
             return table[name]
-        self.problems.append(Problem(prefix + name, "must be " + self.accepts(key or prefix + name)))
-        return default
+        self.problems.append(Problem(path, "must be " + setting.accepts))
+        return setting.default
 
     def phases(self, harness: Mapping[str, object]) -> tuple[tuple[str, int], ...]:
         raw = harness.get("timeouts", {})
@@ -125,44 +73,40 @@ class _Reader:
             if name not in PHASES:
                 self.problems.append(Problem(_PHASE_PREFIX + name, f"is not a phase; the phases are {', '.join(PHASES)}"))
         known = {name: raw[name] for name in raw if name in PHASES}
-        timeouts = {name: self.value(known, name, _PHASE_PREFIX, _TIMEOUT, None, PHASE_KEY) for name in known}
+        timeouts = {name: self.read(known, name, _PHASE_PREFIX + name, _BY_NAME[PHASE_KEY]) for name in known}
         return tuple(sorted((name, seconds) for name, seconds in timeouts.items() if isinstance(seconds, int)))
-
-    @staticmethod
-    def accepts(key: str) -> str:
-        return next(k.accepts for k in KEYS if k.name == key)
 
 
 @dataclass(frozen=True)
 class Profile:
-    version: int = 1
-    base_branch: str | None = None
-    max_concurrent: int = 4
-    isolation: str = "auto"
-    verify_commands: tuple[str, ...] = ()
-    harness_timeout: int | None = None
-    harness_timeouts: tuple[tuple[str, int], ...] = ()
-    specs_dir: str = _DEFAULT_SPECS
-    plans_dir: str = _DEFAULT_PLANS
+    version: int
+    base_branch: str | None
+    max_concurrent: int
+    isolation: str
+    verify_commands: tuple[str, ...]
+    harness_timeout: int | None
+    harness_timeouts: tuple[tuple[str, int], ...]
+    specs_dir: str
+    plans_dir: str
 
     @classmethod
     def from_document(cls, document: Mapping[str, object]) -> "Profile":
         reader = _Reader()
-        reader.unknown(document, ("version", "run", "verify", "harness", "docs"), "")
-        run = reader.table(document, "run", "", ("base_branch", "max_concurrent", "isolation"))
-        verify = reader.table(document, "verify", "", ("commands",))
-        harness = reader.table(document, "harness", "", ("timeout", "timeouts"))
-        docs = reader.table(document, "docs", "", ("specs", "plans"))
+        reader.unknown(document, _TOP, "")
+        run = reader.table(document, "run", "", _known("run"))
+        verify = reader.table(document, "verify", "", _known("verify"))
+        harness = reader.table(document, "harness", "", _known("harness"))
+        docs = reader.table(document, "docs", "", _known("docs"))
         profile = cls(
-            version=reader.value(document, "version", "", _VERSION, 1),
-            base_branch=reader.value(run, "base_branch", "run.", _TEXT, None),
-            max_concurrent=reader.value(run, "max_concurrent", "run.", _CONCURRENCY, 4),
-            isolation=reader.value(run, "isolation", "run.", _ISOLATION, "auto"),
-            verify_commands=tuple(reader.value(verify, "commands", "verify.", _COMMANDS, [])),
-            harness_timeout=reader.value(harness, "timeout", "harness.", _TIMEOUT, None),
+            version=reader.value(document, "version"),
+            base_branch=reader.value(run, "run.base_branch"),
+            max_concurrent=reader.value(run, "run.max_concurrent"),
+            isolation=reader.value(run, "run.isolation"),
+            verify_commands=tuple(reader.value(verify, "verify.commands")),
+            harness_timeout=reader.value(harness, "harness.timeout"),
             harness_timeouts=reader.phases(harness),
-            specs_dir=reader.value(docs, "specs", "docs.", _PATH, _DEFAULT_SPECS),
-            plans_dir=reader.value(docs, "plans", "docs.", _PATH, _DEFAULT_PLANS),
+            specs_dir=reader.value(docs, "docs.specs"),
+            plans_dir=reader.value(docs, "docs.plans"),
         )
         if reader.problems:
             raise ProfileInvalid(tuple(reader.problems))
