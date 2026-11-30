@@ -60,6 +60,14 @@ AM_TESTS = {
         "test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing",
         "test_no_kill_switch_is_left_armed_for_later_tests",
     ],
+    "tests/e2e/test_parallel_milestone.py": [
+        "test_two_lanes_overlap_in_implement_and_the_milestone_finishes",
+        "test_one_lane_runs_the_level_s_stories_one_after_the_other",
+        "test_the_journal_of_a_two_lane_run_is_strictly_increasing_and_rebuilds_the_projection",
+        "test_a_relaunch_after_the_escalation_finishes_and_skips_done_subtasks",
+        "test_the_lanes_await_drive_subtask_async_on_the_runs_loop",
+        "test_no_rendezvous_is_left_armed_for_later_tests",
+    ],
 }
 """The test functions of the `am` files cards 03.0.2.1 and 03.0.2.2 re-express, by file, in each file's order."""
 
@@ -67,6 +75,8 @@ UNRECORDED = {
     "test_the_run_went_through_the_pygents_walk": "wiring_pygents_walk",
     "test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing": "resume_stale_checkpoint",
     "test_no_kill_switch_is_left_armed_for_later_tests": None,
+    "test_the_lanes_await_drive_subtask_async_on_the_runs_loop": "parallel_lanes_await_async",
+    "test_no_rendezvous_is_left_armed_for_later_tests": None,
 }
 """Each `am` test the map leaves `not recorded`, in map order, with the `NOT_RECORDED.md` entry its row cites; None
 for a hygiene test of `am`'s own process, which has no scenario and so no entry."""
@@ -333,3 +343,23 @@ def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
         assert cited == [name for name in [UNRECORDED[row["test"]]] if name is not None], row["test"]
     assert sorted(listed) == sorted(name for name in UNRECORDED.values() if name is not None)
     assert [name for name in listed if name in SCENARIOS] == []
+
+
+LANE_RECORDINGS = ("milestone_parked_continues", "resume_killed_milestone", "parallel_two_lanes", "parallel_relaunch_after_escalation")
+"""The recordings made in the lane form: their lanes run at once."""
+
+
+@pytest.mark.parametrize("name", LANE_RECORDINGS)
+def test_the_lane_recordings_hold_their_properties(name):
+    path = RECORDINGS_DIR / f"{name}.json"
+    value = load(path)
+
+    assert value["observed"]["order"] == "lanes"
+    assert "<time:" not in path.read_text(encoding="utf-8")
+    assert [held for properties in value["observed"]["properties"] for held in properties.values() if held is not True] == []
+
+
+def test_the_one_lane_recording_has_story_a_before_story_b():
+    value = load(RECORDINGS_DIR / "parallel_one_lane.json")
+
+    assert value["observed"]["properties"][0]["a_before_b"] is True

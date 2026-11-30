@@ -15,3 +15,11 @@ That test plants a newest `turn` checkpoint, saved under a digest no workflow ha
 `CheckpointMismatchError` and writes nothing, the table's rows included. The table is private to `am`: no command
 writes or prints a checkpoint. So the case cannot be set up from the command line, and part of what it checks can only
 be read from `am`'s own tables.
+
+## parallel_lanes_await_async
+
+Re-expresses `tests/e2e/test_parallel_milestone.py::test_the_lanes_await_drive_subtask_async_on_the_runs_loop`, which
+replaces `am`'s private functions `cli.drive_subtask_async` with a spy and `cli.drive_subtask` with one that fails, to
+prove every lane awaits the first on the run's one event loop. Which of `am`'s functions ran is not shown by any
+command, so only `am`'s internals could answer it. What a command can show, that every subtask is driven and the run
+finishes, is proved by `parallel_two_lanes`.
