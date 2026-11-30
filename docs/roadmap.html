@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 12,
-  "updated": "2026-11-28",
+  "draft": 32,
+  "updated": "2026-11-29",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
-    "date": "2026-11-28",
-    "note": "Q3, Q4 and Q5 are answered; Q1 and Q2 wait for the phases they block. The repository will be private on GitHub. Items are reviewed phase by phase. Dependencies were corrected: the phases run in five waves, and items inside a phase run side by side unless marked. The owner approved the phases and waves. Phase 01's items are reviewed and its design is written; phases 02 and 03 will be driven by `am`, 04 by hand, 05 to 08 by `unlit`. Nothing is on the board.",
-    "resume": "Owner approves the phase 01 design, then a plan is written and 1.1 starts."
+    "date": "2026-11-29",
+    "note": "Phases 01 and 02 are done and on `main` in the private GitHub repository; CI passes. After phase 02, six clean-ups landed on `main` on 11-29: the architecture part `platform` renamed `infra`; the wiring file restructured; the board made as fast as `brd`; each profile setting declared once; a review question of the profile's own for facts stated twice, with reading a profile document moved to logic; and a rollback fix in the project registry. This roadmap is on `main` too. Phase 03 is designed as a draft and waits for decision Q6.",
+    "resume": "Owner answers Q6 so phase 03 can start. For phase 03's design: an export's and an import's snapshot entry are one shape written as two types (see `.xarch/accepted.json`)."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -32,7 +32,7 @@
     {"id": "01", "name": "Scaffold", "depends": [], "critical": true, "sub": "xarch profile",
      "done_when": "`unlit --version` runs from a fresh install, `xarch check` is clean, and a profile file in a repository is read and validated.",
      "items": [
-       {"id": "1.1", "title": "New repository on xarch's `cli` profile", "size": "S", "state": "in_progress", "source": "built, reviewed as a whole and fixed on the local branch `phase-01-scaffold` (90 tests, `xarch check --strict` clean); the private GitHub repository, the push and the first CI run wait for the owner"},
+       {"id": "1.1", "title": "New repository on xarch's `cli` profile", "size": "S", "state": "done", "source": "built, reviewed as a whole and fixed on the branch `phase-01-scaffold` (90 tests, `xarch check --strict` clean), merged into `main` on 11-29 and pushed to the private GitHub repository `paulomtts/unlit`; the first CI run passed"},
        {"id": "1.2", "depends": ["1.1"], "title": "The project's own profile, with the extra test tiers", "size": "M", "state": "dropped", "source": "moved to 3.6: the bundled `cli` profile is enough until engine tests are ported"},
        {"id": "1.3", "depends": ["1.1"], "title": "Repository profile: format and loader", "size": "M", "state": "done", "decision": "Q4", "source": "`unlit.toml` at the repository root: verify suite, base branch, limits, doc paths", "link": "`docs/superpowers/specs/2026-11-28-phase-01-scaffold-design.md`"},
        {"id": "1.4", "depends": ["1.1"], "title": "`unlit` and `un` entry points, JSON output", "size": "S", "state": "done"},
@@ -41,20 +41,20 @@
     {"id": "02", "name": "Port the board", "depends": ["01"], "critical": false, "sub": "brd",
      "done_when": "Every `brd` command gives the same output from `unlit`, and an existing `brd` database imports without loss.",
      "items": [
-       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "not_started"},
-       {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "not_started"},
-       {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "not_started"}
+       {"id": "2.1", "title": "Board domain and store", "size": "L", "state": "done", "source": "milestone M02, run by `am` from the branch `phase-01-scaffold` and finished on 11-29: 7 stories, 27 subtasks, 111 commits on the local branch `m02/task-02-7-3-docs-the-board-7a63189c`. 3272 tests pass, `ruff` and `xarch check --strict` are clean. Interrupted four times and resumed with nothing lost. Merged into `main` on 11-29 through pull request 1 after CI passed; its first CI run failed on six help-text tests that assumed a plain terminal, fixed in the test setup. On real data it was first 5 to 8 times slower than `brd`; fixed on 11-29 on the local branch `board-speed`, 5 commits on top (work done once per card is now done once per command, one database connection per thread). Now level with `brd`: `list` 3.3 s against 3.4 s, a full import 6.2 s against 5.8 s. 3294 tests pass, including a new scale test with time budgets", "link": "`docs/superpowers/specs/2026-11-28-phase-02-board-design.md`"},
+       {"id": "2.2", "depends": ["2.1"], "title": "Board commands with `brd`'s output", "size": "M", "state": "done", "source": "story 7 of milestone M02 mapped all 206 of `brd`'s command tests to tests in unlit. Checked by hand on a copy of the real `brd` data loaded into both tools: 468 read-only commands compared, 396 identical byte for byte including exit codes; the other 72 differ only in the program's name (usage errors and the prompt text)"},
+       {"id": "2.3", "depends": ["2.1"], "title": "Import of an existing `brd` database", "size": "M", "state": "done", "source": "story 6 of milestone M02, finished on 11-29 on a local branch. Checked by hand: a copy of the real `brd` database (6 projects, 5150 cards, 59 issues, 3535 comments, 2 documents) was exported, imported into a temporary store and exported again; the two snapshots are identical. 3181 tests pass. The import took about 3.5 minutes"}
      ]},
     {"id": "03", "name": "Port the run engine", "depends": ["01"], "critical": true, "sub": "am",
      "done_when": "The `e2e_fake` scenarios of `am` pass against `unlit`, with the board reached through the interface and its fake.",
      "items": [
-       {"id": "3.1", "depends": ["3.7"], "title": "Workflow model and engine", "size": "L", "state": "not_started"},
-       {"id": "3.2", "title": "Harness launcher and isolation", "size": "M", "state": "not_started"},
-       {"id": "3.3", "title": "Worktrees, verify and integrate steps", "size": "L", "state": "not_started", "source": "final verification moves inside the engine"},
-       {"id": "3.4", "title": "Run store, events and watch", "size": "L", "state": "not_started"},
+       {"id": "3.1", "depends": ["3.7"], "title": "Workflow model and engine", "size": "L", "state": "not_started", "decision": "Q6"},
+       {"id": "3.2", "title": "Harness launcher and isolation", "size": "M", "state": "not_started", "decision": "Q6"},
+       {"id": "3.3", "title": "Worktrees, verify and integrate steps", "size": "L", "state": "not_started", "source": "final verification moves inside the engine", "decision": "Q6"},
+       {"id": "3.4", "title": "Run store, events and watch", "size": "L", "state": "not_started", "decision": "Q6"},
        {"id": "3.5", "depends": ["3.1", "3.2", "3.3", "3.4"], "title": "Run commands read the profile; flags override", "size": "M", "state": "not_started"},
-       {"id": "3.6", "title": "The project's own xarch profile, when a test needs a tier `cli` lacks", "size": "M", "state": "not_started", "source": "`am` has six test tiers, the `cli` profile four; was 1.2"},
-       {"id": "3.7", "title": "Board interface and in-memory fake, from the board contract", "size": "S", "state": "not_started", "source": "moved from 1.5: the code lands with its first user"}
+       {"id": "3.6", "title": "The project's own xarch profile, when a test needs a tier `cli` lacks", "size": "M", "state": "not_started", "source": "`am` has six test tiers, the `cli` profile four; was 1.2", "decision": "Q6"},
+       {"id": "3.7", "title": "Board interface and in-memory fake, from the board contract", "size": "S", "state": "not_started", "source": "moved from 1.5: the code lands with its first user", "decision": "Q6"}
      ]},
     {"id": "04", "name": "Switch over", "depends": ["02", "03"], "critical": true, "sub": "old tools retire",
      "done_when": "One real milestone is driven end to end by `unlit`, and the skills and hooks no longer call `brd` or `am`.",
@@ -105,6 +105,7 @@
     {"title": "A roadmap consumed whole bakes early mistakes into late cards", "step": "Intake cuts one phase at a time, when the previous one lands."}
   ],
   "decisions": [
+    {"id": "Q6", "state": "open", "question": "Does the run engine enter `unlit` as a rewrite into the rings, or as it is under a profile that describes its own layers?", "context": "`am` is 24,700 lines with threads, signals and resume, proved by 4,030 tests. A rewrite rewrites the tests too. Phase 02 rewrites `brd`, which is five times smaller and has no concurrency.", "recommended": "As it is, under a project-owned profile that mirrors `am`'s layering document; reshape later. Draft: `docs/superpowers/specs/2026-11-28-phase-03-engine-design-DRAFT.md`", "blocks": ["3.1", "3.2", "3.3", "3.4", "3.6", "3.7"], "answer": ""},
     {"id": "Q1", "state": "open", "question": "Where does the check run?", "context": "The xarch guard test already fails `verify` on the subtask that breaks a rule.", "recommended": "Check before verify at each subtask and after Integrate.", "blocks": ["6.2"], "answer": ""},
     {"id": "Q2", "state": "open", "question": "Is one install for board and engine acceptable?", "context": "A board fix then means reinstalling `unlit`, which today needs every run stopped.", "recommended": "Accept it for the switch; make reinstalling safe during runs later.", "blocks": ["4.1"], "answer": ""},
     {"id": "Q3", "state": "answered", "question": "Does unlit run audits?", "context": "Today the only audit is a report-only skill started by hand.", "recommended": "Not in this roadmap.", "blocks": ["6.4"], "answer": "No. Audits stay something the owner starts by hand; they can be a later roadmap. (2026-11-28)"},
