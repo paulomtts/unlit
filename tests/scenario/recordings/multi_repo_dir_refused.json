@@ -1,0 +1,173 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "board": {
+    "after": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 1"
+      }
+    ],
+    "before": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 1"
+      }
+    ],
+    "changes": []
+  },
+  "cards": {
+    "milestone": "<uuid:1>"
+  },
+  "commands": [
+    {
+      "argv": [
+        "runs",
+        "--repo-dir",
+        "<tmp>/sandbox/project/no-such-repo"
+      ],
+      "envelope": {
+        "error": {
+          "message": "--repo-dir '<tmp>/sandbox/project/no-such-repo' is not a directory (resolved to <tmp>/sandbox/project/no-such-repo)",
+          "type": "RepoDirError"
+        },
+        "ok": false
+      },
+      "exit_code": 3,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "run",
+        "--card",
+        "<uuid:2>",
+        "--repo-dir",
+        "<tmp>/sandbox/project/no-such-repo",
+        "--branch-prefix",
+        "m1",
+        "--verify",
+        "test -n am-a6-console-seam",
+        "--isolation",
+        "none"
+      ],
+      "envelope": {
+        "error": {
+          "message": "--repo-dir '<tmp>/sandbox/project/no-such-repo' is not a directory (resolved to <tmp>/sandbox/project/no-such-repo)",
+          "type": "RepoDirError"
+        },
+        "ok": false
+      },
+      "exit_code": 3,
+      "stderr": "",
+      "stdout": null
+    }
+  ],
+  "format": 2,
+  "git": {
+    "after": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "before": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "changes": {
+      "created": [],
+      "deleted": [],
+      "moved": {}
+    }
+  },
+  "listing": {
+    "argv": [
+      "runs",
+      "--repo-dir",
+      "<tmp>/sandbox/project"
+    ],
+    "envelope": {
+      "data": {
+        "as_of_seq": 0,
+        "runs": [],
+        "store_id": null
+      },
+      "ok": true
+    },
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": null
+  },
+  "observed": {},
+  "runs": [],
+  "scenario": "multi_repo_dir_refused",
+  "streams": []
+}

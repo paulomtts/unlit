@@ -18,10 +18,12 @@ from tests.scenario import (
     live_control,
     milestone_resume,
     milestone_run,
+    multi_process,
     parallel_milestone,
     production_wiring,
     recorder,
     recording,
+    store_contention,
     story_run,
 )
 from tests.scenario.drive import Pin, RecordingError
@@ -176,6 +178,8 @@ def test_every_scenario_is_registered_in_order_with_its_check():
         live_control.CASES,
         agent_signals.CASES,
         harness_timeout.CASES,
+        multi_process.CASES,
+        store_contention.CASES,
     ]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]

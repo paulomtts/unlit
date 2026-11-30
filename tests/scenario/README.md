@@ -22,10 +22,12 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `production_wiring.py`, `story_run.py`, `feed_contract.py`, `milestone_run.py`, `milestone_resume.py`,
   `parallel_milestone.py`, `board_run.py`, `board_comments.py`, `integrate.py`, `detached_run.py`,
   `detached_pause_resume.py`, `detached_board_pause_resume.py`, `live_control.py`, `agent_signals.py`,
-  `harness_timeout.py`: the scenario families (see Families). `milestone_run.py` also holds what the milestone and
+  `harness_timeout.py`, `multi_process.py`, `store_contention.py`: the scenario families (see Families). `milestone_run.py` also holds what the milestone and
   board families share; `detached_run.py`, `detached_pause_resume.py` and `detached_board_pause_resume.py` also hold
   what the detached, live, signal and timeout families share; `board_comments.py` also holds the `brd` shim (see The
-  brd shim).
+  brd shim). `multi_process.py` also holds what `store_contention.py` shares (the argv of `am`'s tests, two milestones
+  started at once, their common checks); `store_contention.py` also holds `DbLock`, the child that holds `am.db`'s
+  write lock.
 - `recordings/`: one recording per scenario, committed.
 - `TEST_MAP.md`: each re-expressed `am` test against the scenario that proves it (see The test map).
 - `NOT_RECORDED.md`: the scenarios that cannot be recorded, with the reason.
@@ -193,6 +195,8 @@ when it passes against `am`; `test_recordings.py` runs every check again on the 
 | `live_control.py`: `am`'s two-story board, A (a1) and B (b1); b1 drawn after a1 for the reset case; a1's `plan` held, `am` in the foreground | `live_pause_resume`, `live_cancel_relaunch`, `live_reset_relaunch` | `launches_*` (`launches_by_card` after the pause or cancel, after the refused resume, after the resume or relaunch), `branches_*` (the local branch names at those points), `worktree_before`, `worktree_removed`, `branch_kept`, `worktree_after` (the reset case's a1 worktree), `properties` |
 | `agent_signals.py`: `am`'s milestone board, story A (a1, a2); a1's implement held; a sleeper holding the per-pass verify text `test -n am-a6-<hex>` | `signals_unisolated_detached`, `signals_bwrap_foreground`, `signals_bwrap_detached` | `engine` (the five neutral command-line facts), `held` (the engine alive, and when detached a session leader and the envelope's pid), `stand_in` (the sleeper alive while held, its exit code at the end), `pkills` (each implement's pkill record), `report` (detached cases) |
 | `harness_timeout.py`: `am`'s milestone board; a1's `explore` held and never released, the run and its resume under `--harness-timeout 60` | `timeout_killed_and_resumed` | `held_first` (a1's explore hold file existed after the first run), `killed` (for each explore attempt, whether its raw duration lay from the 60 s timeout to below the hold's 120 s give-up) |
+| `multi_process.py`: `am`'s milestone board (as `story_run.py`) or its `two_milestone_board` (as `detached_board_pause_resume.py`), prefixes `m10`, `m10a`, `m10b`; a1's implement held in the held cases; one card for the refused console seam | `multi_repo_dir_refused`, `multi_claimed_card_refused`, `multi_two_prefixes`, `multi_prefix_in_use_refused`, `multi_resume_takes_over` | `launches`, `between` (the branches, and for the claim case the worktrees, read right after the refusal), `lease_in_group` (the held lease's pid is in the `uv` child's process group), `stand_in_apart` (the held stand-in is not), `arrived` (how many implement markers were left), `properties` (one set per run, `implements_meet` on first's) |
+| `store_contention.py`: the milestone board for the busy case, the `two_milestone_board` for the two-process case | `store_two_processes_in_order`, `store_busy_exit_3` | `launches`, `arrived`, `properties`, `store` (the four journal facts: `seqs_from_one`, `gseqs_increase`, `gseqs_disjoint`, `gseqs_interleave`) |
 
 `wiring_usage_limit_waited` waits out a real reset (the next minute plus `am`'s 60 s margin), so each of its passes
 takes one to two and a half minutes.
@@ -209,6 +213,12 @@ interpreter path is a machine path, and it would reach the argv, the run's confi
 `timeout_killed_and_resumed` waits out two real 60 s harness timeouts (the CLI's floor), so each of its passes takes
 about two minutes. The signal cases need `bwrap` on `PATH` and able to start; without it they fail recording, never
 skip.
+
+`store_busy_exit_3` runs with `am`'s default retry budget (a 30 s busy timeout, 5 attempts within a 10 s deadline):
+`am`'s own test shortens it through a custom `-c` entry, and no flag or `AM_` variable sets it, so each pass takes a
+few minutes. The foreign lock is a child process the recorder starts (`store_contention.DbLock`): it opens `am.db` under
+the sandbox's data folder and holds `BEGIN IMMEDIATE` until released. That is setup, not a read: it reads no table of
+`am`'s. It is flagged here for the maintainer as the one place a recording touches `am`'s database file directly.
 
 ## Order between processes
 
@@ -310,6 +320,14 @@ lists its cards by card id. `signals_unisolated_detached` runs detached where `a
 recorder's foreground `am` is a child of `uv`, which keeps the verify text in its own command line, so the agent's
 `pkill -f` on it would signal `uv`; detached, `uv` has exited before a1 is released.
 
+`multi_two_prefixes` and `store_two_processes_in_order` run two `am` processes at once, one milestone each. Each
+process's own order is fixed (one slot, one lane at a time); the order between them is not. So both are written in the
+lane form, then the board form, in the order of the two commands' own run ids. What `am` promises across them is kept
+as properties computed from the raw reads before forming: `implements_meet` (the two processes were inside `implement`
+at once), the four `observed.store` facts (each run's `seq` is 1..n and its `gseq` strictly increases, the two runs'
+`gseq`s are disjoint and interleave), and the rendezvous count. The held `multi_*` cases and `store_busy_exit_3` run one
+`am` run at a time beside short commands that wait for it, and are recorded plainly.
+
 A real difference still fails. A property turns `false`, a lane's own order changes, or a count, a status or an
 envelope differs. A difference the two-pass check still finds is reported, never masked.
 
@@ -327,7 +345,8 @@ exactly its own `NOT_RECORDED.md` entry (`UNRECORDED`), or none for a hygiene te
 Card 03.0.2.3 added `test_run_board.py` and `test_board_comments.py`.
 Card 03.0.2.4 added `test_integrate.py`.
 Card 03.0.2.5 added `test_detached_run.py`, `test_detached_pause_resume.py`, `test_detached_board_pause_resume.py`,
-`test_live_control.py`, `test_agent_signals.py` and `test_harness_timeout.py`. `UNRECORDED` is keyed by file and
+`test_live_control.py`, `test_agent_signals.py` and `test_harness_timeout.py`. Card 03.0.2.6 added
+`test_multi_process.py`, `test_exactly_once.py` and `test_store_contention.py`. `UNRECORDED` is keyed by file and
 test, since `test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
 
 ## The brd shim

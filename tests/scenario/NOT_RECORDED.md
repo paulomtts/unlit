@@ -23,3 +23,12 @@ replaces `am`'s private functions `cli.drive_subtask_async` with a spy and `cli.
 prove every lane awaits the first on the run's one event loop. Which of `am`'s functions ran is not shown by any
 command, so only `am`'s internals could answer it. What a command can show, that every subtask is driven and the run
 finishes, is proved by `parallel_two_lanes`.
+
+## exactly_once_adopt_implement
+
+Re-expresses `tests/e2e/test_exactly_once.py::test_resume_after_implement_returns_adopts_it`. `am`'s test kills the
+manager in-process, by replacing `am`'s private `bridge.call_agent`, after implement's attempt is recorded `ok` and
+before the next `turn` checkpoint is saved. That window holds only store writes (pin `dispatch.py` near l. 498,
+`runtime/checkpoint.py` l. 98): no subprocess or file a command can hold or kill at lies in it, so a timed kill would
+be a race. Killing earlier re-dispatches implement, which `milestone_card_killed_in_plan` already proves. Its checks
+(the checkpoint rows, the attempts) also read `am`'s private tables.

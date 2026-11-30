@@ -115,8 +115,33 @@ AM_TESTS = {
     "tests/e2e/test_harness_timeout.py": [
         "test_a_harness_past_its_timeout_is_killed_and_a_resume_keeps_the_timeout",
     ],
+    "tests/e2e/test_multi_process.py": [
+        "test_am_returns_the_exit_code_and_the_parsed_envelope",
+        "test_a_console_spawn_runs_am_through_a_script_calling_cli_entry",
+        "test_a_console_spawned_run_with_verify_survives_the_argv_guard_reexec",
+        "test_a_child_that_prints_no_envelope_fails_with_its_output",
+        "test_the_child_env_inherits_the_tests_and_overlays_the_given_one",
+        "test_wait_for_file_fails_fast_with_the_output_of_a_child_that_exited",
+        "test_wait_for_file_fails_at_its_deadline_while_the_child_lives",
+        "test_wait_for_file_returns_the_path_once_it_exists",
+        "test_closing_kills_and_reaps_every_live_child",
+        "test_the_hold_names_its_markers_by_the_fakes_short_id",
+        "test_release_all_releases_every_held_card",
+        "test_a_card_a_live_milestone_claims_is_refused_to_every_other_process",
+        "test_two_milestones_with_different_prefixes_run_at_once_and_stay_apart",
+        "test_a_second_milestone_on_a_prefix_in_use_is_refused_by_its_integration_branch",
+        "test_resume_takes_over_a_killed_milestone_and_finishes_it",
+    ],
+    "tests/e2e/test_exactly_once.py": [
+        "test_resume_after_implement_returns_adopts_it",
+        "test_no_kill_switch_is_left_armed_for_later_tests",
+    ],
+    "tests/e2e/test_store_contention.py": [
+        "test_am_run_blocked_past_the_retry_budget_is_a_store_busy_envelope_at_exit_3",
+        "test_two_am_processes_on_different_runs_keep_every_event_in_order",
+    ],
 }
-"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.5 re-express, by file, in each file's order."""
+"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.6 re-express, by file, in each file's order."""
 
 UNRECORDED = {
     ("tests/e2e/test_production_wiring.py", "test_the_run_went_through_the_pygents_walk"): "wiring_pygents_walk",
@@ -130,6 +155,16 @@ UNRECORDED = {
     ("tests/e2e/test_run_board.py", "test_this_module_runs_in_the_default_suite_unmarked"): None,
     ("tests/e2e/test_run_board.py", "test_no_rendezvous_is_left_armed_for_later_tests"): None,
     ("tests/e2e/test_board_comments.py", "test_no_brd_shim_is_left_armed_for_later_tests"): None,
+    ("tests/e2e/test_multi_process.py", "test_a_child_that_prints_no_envelope_fails_with_its_output"): None,
+    ("tests/e2e/test_multi_process.py", "test_the_child_env_inherits_the_tests_and_overlays_the_given_one"): None,
+    ("tests/e2e/test_multi_process.py", "test_wait_for_file_fails_fast_with_the_output_of_a_child_that_exited"): None,
+    ("tests/e2e/test_multi_process.py", "test_wait_for_file_fails_at_its_deadline_while_the_child_lives"): None,
+    ("tests/e2e/test_multi_process.py", "test_wait_for_file_returns_the_path_once_it_exists"): None,
+    ("tests/e2e/test_multi_process.py", "test_closing_kills_and_reaps_every_live_child"): None,
+    ("tests/e2e/test_multi_process.py", "test_the_hold_names_its_markers_by_the_fakes_short_id"): None,
+    ("tests/e2e/test_multi_process.py", "test_release_all_releases_every_held_card"): None,
+    ("tests/e2e/test_exactly_once.py", "test_resume_after_implement_returns_adopts_it"): "exactly_once_adopt_implement",
+    ("tests/e2e/test_exactly_once.py", "test_no_kill_switch_is_left_armed_for_later_tests"): None,
 }
 """Each `am` test the map leaves `not recorded`, by `(file, test)`, in map order, with the `NOT_RECORDED.md` entry its row
 cites; None for a hygiene test of `am`'s own process, which has no scenario and so no entry."""
@@ -414,6 +449,8 @@ LANE_RECORDINGS = (
     "live_pause_resume",
     "live_cancel_relaunch",
     "live_reset_relaunch",
+    "multi_two_prefixes",
+    "store_two_processes_in_order",
 )
 """The recordings made in the lane form or the board form: their lanes or runs ran at once."""
 

@@ -28,9 +28,11 @@ from tests.scenario import (
     live_control,
     milestone_resume,
     milestone_run,
+    multi_process,
     parallel_milestone,
     production_wiring,
     recording,
+    store_contention,
     story_run,
 )
 from tests.scenario.drive import (
@@ -223,6 +225,8 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     **live_control.SCENARIOS,
     **agent_signals.SCENARIOS,
     **harness_timeout.SCENARIOS,
+    **multi_process.SCENARIOS,
+    **store_contention.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -244,6 +248,8 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     **live_control.CHECKS,
     **agent_signals.CHECKS,
     **harness_timeout.CHECKS,
+    **multi_process.CHECKS,
+    **store_contention.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 
