@@ -18,6 +18,7 @@ from pathlib import Path
 from tests.scenario import (
     board_comments,
     board_run,
+    detached_run,
     feed_contract,
     integrate,
     milestone_resume,
@@ -211,6 +212,7 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     **board_run.SCENARIOS,
     **board_comments.SCENARIOS,
     **integrate.SCENARIOS,
+    **detached_run.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -226,6 +228,7 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     **board_run.CHECKS,
     **board_comments.CHECKS,
     **integrate.CHECKS,
+    **detached_run.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 
