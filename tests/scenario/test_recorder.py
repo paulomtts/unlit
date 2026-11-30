@@ -20,6 +20,7 @@ from tests.scenario.recorder import (
     git_changes,
     git_state,
     main,
+    ok_data,
     phase_log_arguments,
     pin_checkout,
     run_am,
@@ -398,3 +399,13 @@ def test_main_fails_a_scenario_when_the_pin_moves_while_it_runs(tmp_path, monkey
     assert code == 1
     assert "moves: the pin moved from" in capsys.readouterr().err
     assert not (tmp_path / "rec" / "moves.json").exists()
+
+
+def test_ok_data_returns_the_data_of_an_ok_entry_and_refuses_any_other():
+    refused = command_entry(("status", "r1"), 3, '{"ok": false, "error": {"type": "E", "message": "m"}}', "")
+
+    assert ok_data(command_entry(("status", "r1"), 0, '{"ok": true, "data": {"x": 1}}', "")) == {"x": 1}
+    with pytest.raises(RecordingError, match="am status r1 did not answer ok: exit 3"):
+        ok_data(refused)
+    with pytest.raises(RecordingError, match="am runs did not answer ok: exit 0, stdout 'text'"):
+        ok_data(command_entry(("runs",), 0, "text", ""))
