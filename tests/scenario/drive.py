@@ -314,11 +314,20 @@ class Holds:
             self.release(card, phase)
 
 
-def milestone_args(sandbox: Sandbox, milestone: str, *options: str) -> tuple[str, ...]:
-    """`am run --milestone` as `am`'s conftest runs it (`run_milestone_cli`), followed by `options`."""
+def milestone_args(sandbox: Sandbox, milestone: str, *options: str, verify: Sequence[str] = (VERIFY,)) -> tuple[str, ...]:
+    """`am run --milestone` as `am`'s conftest runs it (`run_milestone_cli`): one `--verify` per command of `verify`, in
+    order, followed by `options`.
+
+    An empty `verify`, or a bare string, raises `RecordingError`.
+    """
+    if isinstance(verify, str):
+        raise RecordingError("milestone_args takes a sequence of verify commands, not one string")
+    if not verify:
+        raise RecordingError("milestone_args needs at least one verify command")
+    checks = [part for command in verify for part in ("--verify", command)]
     return (
         "run", "--milestone", milestone, "--repo-dir", str(sandbox.root), "--base-branch", "main",
-        "--branch-prefix", MILESTONE_PREFIX, "--verify", VERIFY, *options,
+        "--branch-prefix", MILESTONE_PREFIX, *checks, *options,
     )
 
 

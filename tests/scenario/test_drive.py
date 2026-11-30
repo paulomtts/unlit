@@ -461,3 +461,37 @@ def test_milestone_args_are_the_conftest_s(tmp_path):
         "run", "--milestone", "m-id", "--repo-dir", str(sandbox.root), "--base-branch", "main", "--branch-prefix", "m3",
         "--verify", "git rev-parse --verify HEAD", "--max-concurrent", "2",
     )
+
+
+def test_milestone_args_without_verify_carry_the_one_default_command(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    assert milestone_args(sandbox, "m-id") == (
+        "run", "--milestone", "m-id", "--repo-dir", str(sandbox.root), "--base-branch", "main", "--branch-prefix", "m3",
+        "--verify", "git rev-parse --verify HEAD",
+    )
+
+
+def test_milestone_args_carry_each_verify_command_in_order_before_the_options(tmp_path):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    assert milestone_args(sandbox, "m-id", "--max-concurrent", "2", verify=("x", "y")) == (
+        "run", "--milestone", "m-id", "--repo-dir", str(sandbox.root), "--base-branch", "main", "--branch-prefix", "m3",
+        "--verify", "x", "--verify", "y", "--max-concurrent", "2",
+    )
+
+
+@pytest.mark.parametrize(
+    "verify, message",
+    [
+        pytest.param((), "milestone_args needs at least one verify command", id="no command"),
+        pytest.param("python3 -B check.py", "milestone_args takes a sequence of verify commands, not one string", id="a bare string"),
+    ],
+)
+def test_milestone_args_refuse_a_verify_that_is_not_a_list_of_commands(tmp_path, verify, message):
+    sandbox = build_sandbox(tmp_path / "sandbox")
+
+    with pytest.raises(RecordingError) as raised:
+        milestone_args(sandbox, "m-id", verify=verify)
+
+    assert str(raised.value) == message
