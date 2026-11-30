@@ -1,7 +1,7 @@
 import pytest
 
 from unlit.modules.profile.domain.errors import ProfileInvalid
-from unlit.modules.profile.domain.published import KEYS, PHASES, Profile
+from unlit.modules.profile.domain.published import KEYS, PHASES, Key, Profile
 
 FULL = {
     "version": 1,
@@ -113,3 +113,22 @@ def test_every_key_is_listed_once():
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans",
     ]
+
+
+def test_the_key_catalogue_is_this_table():
+    assert KEYS == (
+        Key("version", "integer", "1", "exactly 1", "the version of the profile format"),
+        Key("run.base_branch", "string", "the repository's default branch", "a non-empty string",
+            "the branch stories are based on and merged into"),
+        Key("run.max_concurrent", "integer", "4", "1 or more", "how many stories run at once"),
+        Key("run.isolation", "string", "auto", "one of auto, bwrap, unshare, none", "how a story's commands are isolated"),
+        Key("verify.commands", "list of strings", "[]", "a list of non-empty strings", "the commands that gate a story"),
+        Key("harness.timeout", "integer", "the engine's default", "an integer from 60 to 86400",
+            "seconds a harness phase may run"),
+        Key("harness.timeouts.<phase>", "integer per phase name", "unset",
+            "an integer from 60 to 86400, under one of the phases "
+            "explore, spec, validate_spec, plan, validate_plan, implement, review, resolve",
+            "seconds one named phase may run, overriding harness.timeout"),
+        Key("docs.specs", "string", "docs/superpowers/specs", "a non-empty relative path", "the folder holding specs"),
+        Key("docs.plans", "string", "docs/superpowers/plans", "a non-empty relative path", "the folder holding plans"),
+    )
