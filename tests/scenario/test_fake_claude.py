@@ -1813,3 +1813,180 @@ def test_the_fake_process_runs_the_pkill_marker_and_logs_each_result(tmp_path):
     assert entry["phase"] == "implement"
     assert entry["pkill"] == [{"pattern": pattern, "returncode": 1}]
     assert json.loads(result_path.read_text(encoding="utf-8"))["plan_hash"] == BRIEF_HASH
+
+
+OTHER_CARD = "89abcdef-0123-4567-89ab-cdef01234567"
+"""A second card id, so a pair naming `HOLD_CARD` can be shown not to hold it."""
+
+OTHER_SHORT = "89abcdef"
+"""`OTHER_CARD`'s short id, written out."""
+
+PLAN_SCHEMA = {
+    "properties": {
+        "path": {"type": "string"},
+        "self_reviewed": {"type": "boolean"},
+        "note": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    },
+    "type": "object",
+}
+"""The plan result's shape, written out."""
+
+
+def _arm_targeted(monkeypatch, tmp_path, value):
+    """Point a targeted hold at `<tmp>/hold` with `FAKE_CLAUDE_HOLD_AT=value`; the untargeted phase is unset."""
+    folder = tmp_path / "hold"
+    monkeypatch.setenv(fake_claude.HOLD_DIR_ENV, str(folder))
+    monkeypatch.delenv(fake_claude.HOLD_PHASE_ENV, raising=False)
+    monkeypatch.setenv(fake_claude.HOLD_AT_ENV, value)
+    return folder
+
+
+def _wait_for(path, timeout=30.0):
+    """Whether `path` appeared within `timeout` seconds."""
+    deadline = time.monotonic() + timeout
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return path.exists()
+
+
+def _start_fake(prompt_path, cwd):
+    return subprocess.Popen(
+        [
+            sys.executable,
+            str(Path(fake_claude.__file__)),
+            "--model",
+            "sonnet",
+            "--dangerously-skip-permissions",
+            "-p",
+            f"Read {prompt_path} and follow the instructions in it exactly. It is your complete brief for this task.",
+        ],
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def test_the_targeted_hold_names_are_pinned():
+    assert fake_claude.HOLD_AT_ENV == "FAKE_CLAUDE_HOLD_AT"
+    assert fake_claude.HOLD_AT_TIMEOUT == 120.0
+
+
+def test_a_targeted_hold_waits_only_for_its_pair(tmp_path, monkeypatch):
+    """The child holds on its own card's plan, with its pid in `<short>.plan.held`, until `.release` is written; an
+    explore of that card and a plan of another card pass straight through."""
+    folder = _arm_targeted(monkeypatch, tmp_path, f"{HOLD_SHORT}:plan")
+    result_path = _hold_result_path(tmp_path, "plan")
+    result_path.parent.mkdir(parents=True)
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    prompt_path = _brief(tmp_path, "plan", "planner", f"\n## plan_path\n{PLAN_RELATIVE}\n", PLAN_SCHEMA, result_path)
+    process = _start_fake(prompt_path, workdir)
+    try:
+        reached = _wait_for(folder / f"{HOLD_SHORT}.plan.held")
+        held_pid = int((folder / f"{HOLD_SHORT}.plan.held").read_text(encoding="utf-8")) if reached else None
+        time.sleep(0.3)
+        still_waiting = process.poll() is None and not result_path.exists()
+        (folder / f"{HOLD_SHORT}.plan.release").write_text("", encoding="utf-8")
+        _, stderr = process.communicate(timeout=30)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+    assert held_pid == process.pid
+    assert still_waiting
+    assert process.returncode == 0, stderr
+    assert json.loads(result_path.read_text(encoding="utf-8"))["path"] == PLAN_RELATIVE
+
+    monkeypatch.setattr(fake_claude, "HOLD_AT_TIMEOUT", 0.2)
+    fake_claude.hold("explore", _hold_result_path(tmp_path, "explore"))
+    fake_claude.hold("plan", tmp_path / "runs" / "r1" / OTHER_CARD / "plan.1" / "result.json")
+
+    assert sorted(path.name for path in folder.iterdir()) == [f"{HOLD_SHORT}.plan.held", f"{HOLD_SHORT}.plan.release"]
+
+
+def test_two_targeted_holds_in_two_phases(tmp_path, monkeypatch):
+    """`<a>:plan,<b>:implement` holds each card at its own phase; releasing one lets only that one go."""
+    folder = _arm_targeted(monkeypatch, tmp_path, f"{HOLD_SHORT}:plan,{OTHER_SHORT}:implement")
+    monkeypatch.setattr(fake_claude, "HOLD_AT_TIMEOUT", 30.0)
+    plan = threading.Thread(target=fake_claude.hold, args=("plan", _hold_result_path(tmp_path, "plan")))
+    implement = threading.Thread(
+        target=fake_claude.hold, args=("implement", tmp_path / "runs" / "r1" / OTHER_CARD / "implement.1" / "result.json")
+    )
+    plan.start()
+    implement.start()
+    try:
+        both_held = _wait_for(folder / f"{HOLD_SHORT}.plan.held") and _wait_for(folder / f"{OTHER_SHORT}.implement.held")
+        (folder / f"{HOLD_SHORT}.plan.release").write_text("", encoding="utf-8")
+        plan.join(timeout=30)
+        after_first = (plan.is_alive(), implement.is_alive())
+        (folder / f"{OTHER_SHORT}.implement.release").write_text("", encoding="utf-8")
+        implement.join(timeout=30)
+    finally:
+        for name in (f"{HOLD_SHORT}.plan.release", f"{OTHER_SHORT}.implement.release"):
+            (folder / name).write_text("", encoding="utf-8")
+        plan.join(timeout=30)
+        implement.join(timeout=30)
+
+    assert both_held
+    assert after_first == (False, True)
+    assert not implement.is_alive()
+
+
+@pytest.mark.parametrize(
+    "hold_at, hold_dir, hold_phase",
+    [
+        pytest.param("0123abcd-plan", True, None, id="a pair without a colon is refused"),
+        pytest.param("0123ABCD:plan", True, None, id="an upper-case short id is refused"),
+        pytest.param("0123abcd:planning", True, None, id="an unknown phase is refused"),
+        pytest.param("0123abcd:plan, 89abcdef:implement", True, None, id="a space after the comma is refused"),
+        pytest.param("0123abcd:plan", False, None, id="a targeted hold without a hold folder is refused"),
+        pytest.param("0123abcd:plan", True, "plan", id="a targeted hold beside the untargeted phase is refused"),
+    ],
+)
+def test_targeted_hold_refusals(tmp_path, monkeypatch, hold_at, hold_dir, hold_phase):
+    monkeypatch.setenv(fake_claude.HOLD_AT_ENV, hold_at)
+    if hold_dir:
+        monkeypatch.setenv(fake_claude.HOLD_DIR_ENV, str(tmp_path / "hold"))
+    else:
+        monkeypatch.delenv(fake_claude.HOLD_DIR_ENV, raising=False)
+    if hold_phase:
+        monkeypatch.setenv(fake_claude.HOLD_PHASE_ENV, hold_phase)
+    else:
+        monkeypatch.delenv(fake_claude.HOLD_PHASE_ENV, raising=False)
+    attempt = tmp_path / "runs" / "r1" / HOLD_CARD / "validate_spec.1"
+    attempt.mkdir(parents=True)
+    result_path = attempt / "result.json"
+    prompt_path = _brief(tmp_path, "validate_spec", "spec_critic", "\n## spec_path\nx.md\n", CRITIC_SCHEMA, result_path)
+
+    completed = _run_fake(prompt_path, tmp_path)
+
+    assert completed.returncode == 1
+    assert fake_claude.HOLD_AT_ENV in completed.stderr
+    assert repr(hold_at) in completed.stderr
+    assert not result_path.exists()
+
+
+def test_an_unreleased_targeted_hold_times_out_naming_the_pair(tmp_path, monkeypatch):
+    folder = _arm_targeted(monkeypatch, tmp_path, f"{HOLD_SHORT}:plan")
+    monkeypatch.setattr(fake_claude, "HOLD_AT_TIMEOUT", 0.2)
+
+    with pytest.raises(fake_claude.FakeClaudeError) as caught:
+        fake_claude.hold("plan", _hold_result_path(tmp_path, "plan"))
+
+    release = folder / f"{HOLD_SHORT}.plan.release"
+    assert str(caught.value) == f"hold at {HOLD_SHORT}:plan timed out after 0.2s: {release} was never written"
+
+
+def test_the_untargeted_hold_is_unchanged(tmp_path, monkeypatch):
+    """With `FAKE_CLAUDE_HOLD_AT` empty the old hold runs, under its old names `<short>.held` and `<short>.release`."""
+    folder = _arm_hold(monkeypatch, tmp_path)
+    monkeypatch.setenv(fake_claude.HOLD_AT_ENV, "")
+    folder.mkdir()
+    (folder / f"{HOLD_SHORT}.release").write_text("", encoding="utf-8")
+    monkeypatch.setattr(fake_claude, "RENDEZVOUS_TIMEOUT", 0.2)
+
+    fake_claude.hold("implement", _hold_result_path(tmp_path))
+
+    assert sorted(path.name for path in folder.iterdir()) == [f"{HOLD_SHORT}.held", f"{HOLD_SHORT}.release"]
