@@ -33,6 +33,7 @@ from tests.scenario.recorder import (
 )
 from tests.scenario.recording import PIN_COMMIT, dump
 from tests.scenario.sandbox import GIT_VARIABLE_PREFIX, write_git_config
+from tests.scenario.steps_cases import STEPS_CASES, steps_failures
 
 PYTHON_TOKEN = "<python>"
 """Stands for the pin's interpreter: the driver expands it in what it is given and writes it in place of the interpreter."""
@@ -365,6 +366,9 @@ SEAM_COMMAND = f"{PIN_VARIABLE}=<a clean checkout of am at {PIN_COMMIT}> uv run 
 DRIVER_TIMEOUT = 300
 """Seconds one launcher driver run may take before recording fails."""
 
+STEPS_TIMEOUT = 1200
+"""Seconds one steps driver run may take before recording fails: it builds a few hundred repositories."""
+
 SEAM_GIT_DATE = "2026-01-01T00:00:00 +0000"
 """The author and committer date of every commit a driver makes, so both passes make the same shas."""
 
@@ -390,6 +394,7 @@ class Seam:
 
 SEAMS: dict[str, Seam] = {
     "launcher": Seam(Path(__file__).with_name("seams") / "launcher_driver.py", LAUNCHER_CASES, launcher_failures),
+    "steps": Seam(Path(__file__).with_name("seams") / "steps_driver.py", STEPS_CASES, steps_failures, timeout=STEPS_TIMEOUT),
 }
 """Every seam, by name, in the order the seam record command records them."""
 

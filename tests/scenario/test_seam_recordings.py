@@ -7,6 +7,7 @@ import pytest
 from tests.scenario.recording import RECORDINGS_DIR, dump, load
 from tests.scenario.seam_recorder import SEAMS, launcher_failures
 from tests.scenario.seam_recording import SEAMS_DIR, problems
+from tests.scenario.steps_cases import steps_failures
 
 SEAM_RECORDINGS = sorted(SEAMS_DIR.glob("*.json"))
 """The committed seam recordings, by file name."""
@@ -30,8 +31,10 @@ RAW_VALUES = [
     ("a virtual environment's path", re.compile(r"/\.venv/")),
     ("the pass folder's name", re.compile(r"unlit-seam-")),
     ("a uuid", re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")),
-    ("a 40-hex run", re.compile(r"[0-9a-f]{40}")),
+    ("a 40-hex run", re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")),
     ("a timed-out command's seconds", re.compile(r"timed out after \d+\.\d+ seconds")),
+    ("a stale ref's time stamp", re.compile(r"/[0-9a-f]{8}-\d{8}T\d{6}Z")),
+    ("docs_commit's scratch folder", re.compile(r"/agent-manager-docs-commit-(?!<scratch>)")),
 ]
 """What a masked seam recording never holds, outside `am`, each with the words a failure names it by."""
 
@@ -120,3 +123,7 @@ def test_no_launcher_case_is_both_recorded_and_listed():
     assert [name for name in listed if name in recorded] == []
     assert [name for name in listed if name not in LAUNCHER_NOT_RECORDED] == []
     assert sorted(listed) == sorted(LAUNCHER_NOT_RECORDED)
+
+
+def test_the_steps_recording_passes_its_checks():
+    assert steps_failures(load(SEAMS_DIR / "steps.json")) == []

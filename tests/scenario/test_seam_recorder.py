@@ -23,6 +23,7 @@ from tests.scenario.seam_recorder import (
     SEAM_GIT_DATE,
     SEAMS,
     STEP_CALLS,
+    STEPS_TIMEOUT,
     Seam,
     driver_command,
     launcher_failures,
@@ -558,11 +559,12 @@ def test_main_refuses_an_unknown_seam(capsys):
     code = main(["nope"], {"UNLIT_PIN_AM": "/nowhere"})
 
     assert code == 2
-    assert "unknown seam: nope; known: launcher" in capsys.readouterr().err
+    assert "unknown seam: nope; known: launcher, steps\n" in capsys.readouterr().err
 
 
 def test_each_seam_has_its_timeout(tmp_path, faked_seam, monkeypatch, capsys):
     assert SEAMS["launcher"].timeout == DRIVER_TIMEOUT
+    assert SEAMS["steps"].timeout == STEPS_TIMEOUT
     _script(tmp_path, "import time", "time.sleep(30)")
     seam = seam_recorder.SEAMS["launcher"]
     monkeypatch.setattr(seam_recorder, "SEAMS", {"launcher": Seam(seam.driver, seam.cases, seam.failures, timeout=1)})
