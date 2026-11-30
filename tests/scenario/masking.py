@@ -1,7 +1,8 @@
 """Masking: the values that differ between two passes of one scenario, replaced by stable placeholders; and `as_unlit`.
 
-`mask` is applied to every recording before it is saved, so two passes of one scenario give the same text. `as_unlit`
-renames the program in what `am` prints about itself; it is never applied on save, only by the replay.
+`mask` is applied to every recording before it is saved, so two passes of one scenario give the same text. A body in the lane form
+(`observed.order == LANE_ORDER`) has its times masked by `lane-time`, unranked, instead of by `time`. `as_unlit` renames
+the program in what `am` prints about itself; it is never applied on save, only by the replay.
 """
 
 import re
@@ -17,6 +18,10 @@ class MaskError(ValueError):
     """Masking would make two keys of one object equal."""
 
 
+LANE_ORDER = "lanes"
+"""The value of `observed.order` in a body recorded in the lane form (`lanes.lane_form`)."""
+
+
 @dataclass(frozen=True)
 class Mask:
     """One named mask: the placeholder it writes and what it matches."""
@@ -28,6 +33,7 @@ class Mask:
 
 MASKS = (
     Mask("heartbeat", "<heartbeat>", "the string value of a field named heartbeat_at, before times are ranked"),
+    Mask("lane-time", "<lane-time:FORM>", "in a body whose observed.order is lanes only, an ISO time the time mask would match, unranked"),
     Mask("temp-root", "<tmp>", "the sandbox's temporary folder, as given and resolved, anywhere in a string"),
     Mask("run-id", "<run:N>", "am's run id, 8 digits T 6 digits Z - 8 hex, as a whole token"),
     Mask("uuid", "<uuid:N>", "a lowercase canonical uuid, as a whole token"),
@@ -111,6 +117,18 @@ def _times(texts: list[str]) -> Callable[[str], str]:
     return lambda text: TIME.sub(placeholder, text)
 
 
+def _lane_times() -> Callable[[str], str]:
+    def placeholder(found: re.Match[str]) -> str:
+        return f"<lane-time:{_form(found.group(1), found.group(2))}>"
+
+    return lambda text: TIME.sub(placeholder, text)
+
+
+def _in_lanes(body: dict) -> bool:
+    observed = body.get("observed")
+    return isinstance(observed, dict) and observed.get("order") == LANE_ORDER
+
+
 def _temp_root(temp_root: Path) -> Callable[[str], str]:
     spellings = sorted({str(temp_root), str(temp_root.resolve())}, key=len, reverse=True)
 
@@ -144,7 +162,7 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
     if shorts:
         short = _token("|".join(sorted(shorts)))
         learn(lambda text: short.sub(lambda found: f"<uuid8:{shorts[found.group(0)]}>", text))
-    learn(_times(texts))
+    learn(_lane_times() if _in_lanes(body) else _times(texts))
     learn(_numbered(SHA, texts, "sha"))
     learn(_numbered(HEX32, texts, "hex32"))
     learn(lambda text: LIMIT_RESET_DAY.sub("resets <day>", text))

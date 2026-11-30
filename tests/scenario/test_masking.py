@@ -334,6 +334,7 @@ def test_the_readme_lists_every_mask():
 
     assert [m.name for m in MASKS] == [
         "heartbeat",
+        "lane-time",
         "temp-root",
         "run-id",
         "uuid",
@@ -350,3 +351,25 @@ def test_the_readme_lists_every_mask():
         "control-claims",
     ]
     assert [m.name for m in MASKS if f"`{m.name}`" not in text] == []
+
+
+def test_lane_time_masks_only_lane_recordings():
+    times = {
+        "started_at": "2026-11-30T11:58:03+00:00",
+        "ended_at": "2026-11-30 11:58:01.250000+00:00",
+        "ts": "2026-11-30T11:58:02Z",
+    }
+
+    lanes = mask({"times": times, "observed": {"order": "lanes"}}, ROOT)
+    plain = mask({"times": times, "observed": {}}, ROOT)
+
+    assert lanes["times"] == {"started_at": "<lane-time:iso-offset>", "ended_at": "<lane-time:space-offset>", "ts": "<lane-time:iso-z>"}
+    assert "<time:" not in json.dumps(lanes)
+    assert plain["times"] == {"started_at": "<time:3:iso-offset>", "ended_at": "<time:1:space-offset>", "ts": "<time:2:iso-z>"}
+
+
+def test_a_heartbeat_in_a_lane_recording_is_still_a_heartbeat():
+    lease = {"heartbeat_at": "2026-11-30T11:58:02+00:00", "acquired_at": "2026-11-30T11:58:01+00:00"}
+    body = {"lease": lease, "observed": {"order": "lanes"}}
+
+    assert mask(body, ROOT)["lease"] == {"heartbeat_at": "<heartbeat>", "acquired_at": "<lane-time:iso-offset>"}

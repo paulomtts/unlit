@@ -92,6 +92,7 @@ placeholder. The masks, in the order `mask` applies them:
 | Mask | Matches | Placeholder |
 |---|---|---|
 | `heartbeat` | the string value of a field named `heartbeat_at` (`null` stays), replaced before times are ranked | `<heartbeat>` |
+| `lane-time` | in a body whose `observed.order` is `"lanes"` only, every ISO time `time` would match, unranked | `<lane-time:FORM>` |
 | `temp-root` | the sandbox's temporary folder, as given and resolved, anywhere in a string | `<tmp>` |
 | `run-id` | `am`'s run id, `\d{8}T\d{6}Z-[0-9a-f]{8}`, as a whole token | `<run:N>` |
 | `uuid` | a lowercase canonical uuid, as a whole token | `<uuid:N>` |
@@ -114,10 +115,14 @@ time's `N` is the rank of its instant, earliest first, a time without a zone rea
 everywhere: as a value, inside a longer string, or as a key. Masking that would merge two keys of one object fails.
 
 A value that varies and no mask covers gets a new, narrow, named mask, by a pull request that says why; an existing
-mask is never widened for it. Why each of the last five exists:
+mask is never widened for it. Why `heartbeat`, `lane-time` and the last five exist:
 
 - `heartbeat`: a live lease's heartbeat moves every 5 seconds, so where it lands among the run's times depends on
   timing; masked first, it takes no time rank and shifts no other.
+- `lane-time`: `time` numbers instants by rank across the whole recording; when two lanes run at once their instants
+  interleave differently on each pass, so every rank after the first cross-lane step would shift. The orders that are
+  real are kept as the lane form's properties, computed from the raw times before masking (see Order between
+  processes).
 - `limit-reset-day`, `limit-reset-clock`: a usage-limit line names a reset relative to the moment it is recorded (three
   days on; the next minute).
 - `limit-away`: `am` says how far the reset is, to a tenth of an hour, from its own clock.
