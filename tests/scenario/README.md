@@ -31,10 +31,12 @@ UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.r
 or the checkout is dirty or at another commit, the command fails with exit 1 and says why. It never skips. With no
 names it records every scenario; an unknown name fails with exit 2.
 
-Each scenario runs in a fresh temporary sandbox, which is removed afterwards. `am` runs as
+Each scenario runs twice, each time in a fresh temporary sandbox, which is removed afterwards. `am` runs as
 `uv run --project $UNLIT_PIN_AM am ...` with the sandbox's data folders, so the maintainer's own `am` and boards are
-never read or written. A scenario is written only when it passes its checks. A failing one is reported as
-`<name>: <reason>`, and its old recording is left untouched.
+never read or written. Both passes are masked (see Masking), and the recording is written only when both pass their
+checks and their masked texts are identical. A failing pass, or two passes that differ, is reported as
+`<name>: <reason>` with exit 1 (a difference as `the two passes differ` and the first lines of their diff), and the
+old recording is left untouched.
 
 The command never edits the pin checkout. Do not install `am` with `uv tool install` for it.
 
@@ -57,8 +59,8 @@ line.
 | `git` | `before` and `after`: `{"branches": {name: sha}, "log": {name: [{"sha", "parents", "subject", "body"}]}, "contains": {name: [branches merged into it]}, "worktrees": [{"path", "head", "branch"}], "status": <git status --porcelain>}`. `changes`: `{"created": [...], "deleted": [...], "moved": {name: [old, new]}}`. Branch names are short names such as `main` |
 | `reads` | the reads made after the run: `{"status", "runs", "events", "logs": [...]}`, each a command entry |
 
-Recordings hold raw values for now: ids, timestamps, `/tmp` paths, pids and host names stay as `am` printed them,
-until masking lands. After milestone 0 a recording changes only by a pull request that says why.
+Recordings are masked: they hold placeholders, not `am`'s ids, timestamps, temporary paths, pids or host names. After
+milestone 0 a recording changes only by a pull request that says why.
 
 ## Masking
 

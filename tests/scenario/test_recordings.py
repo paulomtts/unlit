@@ -1,6 +1,7 @@
 """Every committed recording, read without `am`: well formed, in canonical text, of a registered scenario, and passing."""
 
 import copy
+import re
 
 import pytest
 
@@ -12,6 +13,58 @@ RECORDINGS = sorted(RECORDINGS_DIR.glob("*.json"))
 
 NOT_RECORDED = RECORDINGS_DIR.parent / "NOT_RECORDED.md"
 """The list of scenarios that cannot be recorded, with the reason for each; absent when there is none."""
+
+RAW_VALUES = [
+    ("a uuid", re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")),
+    ("a run id", re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")),
+    ("a time", re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?")),
+    ("a sha", re.compile(r"(?<![A-Za-z0-9])[0-9a-f]{40}(?![A-Za-z0-9])")),
+    ("a 32-hex token", re.compile(r"(?<![A-Za-z0-9])[0-9a-f]{32}(?![A-Za-z0-9])")),
+    ("a /tmp/ path", re.compile(r"/tmp/")),
+]
+"""What a masked recording never holds, outside `am.commit`, each with the words a failure names it by."""
+
+FIELD_PLACEHOLDERS = {"pid": re.compile(r"<pid:\d+>"), "host": re.compile(r"<host>"), "duration": re.compile(r"<duration>")}
+"""The only string each masked field may hold; null is kept too."""
+
+MASK_PLACEHOLDERS = ["<tmp>", "<run:1>", "<uuid:3>", "<uuid8:3>", "<time:1:", "<sha:1>", "<hex32:1>", "<pid:1>", "<host>", "<duration>"]
+"""One placeholder of each mask, all of which the masked `one_card_run` holds."""
+
+
+def _texts(value, path):
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield f"{path}.{key} (the key)", key
+            yield from _texts(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _texts(item, f"{path}[{index}]")
+
+
+def _masked_fields(value, path):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in FIELD_PLACEHOLDERS:
+                yield f"{path}.{key}", key, item
+            yield from _masked_fields(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _masked_fields(item, f"{path}[{index}]")
+
+
+def _raw_values(value, stem):
+    body = {key: item for key, item in value.items() if key != "am"}
+    patterns = [*RAW_VALUES, ("the sandbox's folder name", re.compile(re.escape(f"unlit-{stem}-")))]
+    for path, text in _texts(body, "recording"):
+        for words, pattern in patterns:
+            found = pattern.search(text)
+            if found:
+                yield f"{path} holds {words}: {found.group(0)!r}"
+    for path, key, item in _masked_fields(body, "recording"):
+        if item is not None and not (isinstance(item, str) and FIELD_PLACEHOLDERS[key].fullmatch(item)):
+            yield f"{path} is {item!r}, not a placeholder"
 
 
 def test_at_least_one_recording_is_committed():
@@ -28,6 +81,19 @@ def test_each_recording_is_well_formed(path):
 @pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in RECORDINGS])
 def test_each_recording_is_in_canonical_text(path):
     assert path.read_text(encoding="utf-8") == dump(load(path)), f"{path.name} is not in dump's canonical text"
+
+
+@pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in RECORDINGS])
+def test_each_recording_holds_no_raw_varying_value(path):
+    found = next(_raw_values(load(path), path.stem), None)
+
+    assert found is None, f"{path.name}: {found}"
+
+
+def test_the_one_card_recording_shows_each_mask():
+    text = (RECORDINGS_DIR / "one_card_run.json").read_text(encoding="utf-8")
+
+    assert [placeholder for placeholder in MASK_PLACEHOLDERS if placeholder not in text] == []
 
 
 def test_each_recording_names_a_registered_scenario():
