@@ -4740,6 +4740,2363 @@
           }
         }
       ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "bare": "<case>/origin.git"
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "mkdir": "<case>/seed"
+          },
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/seed"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "a",
+              "message": "a",
+              "text": "a"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "remote",
+              "add",
+              "origin",
+              "<case>/origin.git"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>",
+              "clone",
+              "-q",
+              "<case>/origin.git",
+              "<case>/local"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "upstream-only",
+              "message": "upstream-only",
+              "text": "upstream-only"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "fetch",
+              "-q",
+              "origin"
+            ]
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "origin/main"
+              ],
+              "name": "upstream"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "main"
+              ],
+              "name": "main"
+            }
+          },
+          {
+            "args": {
+              "base": "main",
+              "branch": "task-1",
+              "fast_forward": true,
+              "repo_dir": {
+                "$path": "<case>/local"
+              },
+              "worktree": {
+                "$path": "<case>/wt"
+              }
+            },
+            "call": "ensure"
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/wt",
+                "rev-list",
+                "--count",
+                "main..HEAD"
+              ],
+              "name": "ahead"
+            }
+          }
+        ],
+        "observe": {
+          "repos": [
+            "<case>/local"
+          ],
+          "trees": [
+            "<case>/wt"
+          ]
+        }
+      },
+      "id": "stale_base.a_stale_checked_out_base_is_fast_forwarded_and_the_worktree_matches",
+      "observed": {
+        "captured": {
+          "ahead": "0",
+          "main": "<sha:6>",
+          "upstream": "<sha:5>"
+        },
+        "repos": {
+          "<case>/local": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "main",
+            "refs": [
+              {
+                "name": "refs/remotes/origin/HEAD",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              },
+              {
+                "name": "refs/remotes/origin/main",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              }
+            ]
+          }
+        },
+        "trees": {
+          "<case>/wt": {
+            "branch": "task-1",
+            "head": "upstream-only",
+            "merge_head": null,
+            "sha": "<sha:5>",
+            "status": ""
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "base_fast_forwarded": true,
+            "branch": "task-1",
+            "branch_existed": false,
+            "commit_count": 0,
+            "created": true,
+            "worktree": "<case>/wt",
+            "worktree_existed": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "bare": "<case>/origin.git"
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "mkdir": "<case>/seed"
+          },
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/seed"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "a",
+              "message": "a",
+              "text": "a"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "remote",
+              "add",
+              "origin",
+              "<case>/origin.git"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>",
+              "clone",
+              "-q",
+              "<case>/origin.git",
+              "<case>/local"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "upstream-only",
+              "message": "upstream-only",
+              "text": "upstream-only"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "fetch",
+              "-q",
+              "origin"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "switch",
+              "-q",
+              "-c",
+              "other"
+            ]
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "origin/main"
+              ],
+              "name": "upstream"
+            }
+          },
+          {
+            "args": {
+              "base": "main",
+              "branch": "task-1",
+              "fast_forward": true,
+              "repo_dir": {
+                "$path": "<case>/local"
+              },
+              "worktree": {
+                "$path": "<case>/wt"
+              }
+            },
+            "call": "ensure"
+          }
+        ],
+        "observe": {
+          "repos": [
+            "<case>/local"
+          ]
+        }
+      },
+      "id": "stale_base.a_base_that_is_not_checked_out_is_moved_by_update_ref",
+      "observed": {
+        "captured": {
+          "upstream": "<sha:5>"
+        },
+        "repos": {
+          "<case>/local": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "other": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "other",
+            "refs": [
+              {
+                "name": "refs/remotes/origin/HEAD",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              },
+              {
+                "name": "refs/remotes/origin/main",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              }
+            ]
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "base_fast_forwarded": true,
+            "branch": "task-1",
+            "branch_existed": false,
+            "commit_count": 0,
+            "created": true,
+            "worktree": "<case>/wt",
+            "worktree_existed": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "bare": "<case>/origin.git"
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "mkdir": "<case>/seed"
+          },
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/seed"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "a",
+              "message": "a",
+              "text": "a"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "remote",
+              "add",
+              "origin",
+              "<case>/origin.git"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>",
+              "clone",
+              "-q",
+              "<case>/origin.git",
+              "<case>/local"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "upstream-only",
+              "message": "upstream-only",
+              "text": "upstream-only"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "fetch",
+              "-q",
+              "origin"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/local",
+              "file": "local-only",
+              "message": "local-only",
+              "text": "local-only"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "HEAD"
+              ],
+              "name": "mine"
+            }
+          },
+          {
+            "args": {
+              "base": "main",
+              "branch": "task-1",
+              "fast_forward": true,
+              "repo_dir": {
+                "$path": "<case>/local"
+              },
+              "worktree": {
+                "$path": "<case>/wt"
+              }
+            },
+            "call": "ensure"
+          }
+        ],
+        "observe": {
+          "repos": [
+            "<case>/local"
+          ]
+        }
+      },
+      "id": "stale_base.a_base_with_local_only_commits_is_never_touched",
+      "observed": {
+        "captured": {
+          "mine": "<sha:7>"
+        },
+        "repos": {
+          "<case>/local": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "local-only"
+                  ],
+                  "message": "local-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:7>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "main",
+            "refs": [
+              {
+                "name": "refs/remotes/origin/HEAD",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              },
+              {
+                "name": "refs/remotes/origin/main",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              }
+            ]
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "branch": "task-1",
+            "branch_existed": false,
+            "commit_count": 0,
+            "created": true,
+            "worktree": "<case>/wt",
+            "worktree_existed": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "bare": "<case>/origin.git"
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "mkdir": "<case>/seed"
+          },
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/seed"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "a",
+              "message": "a",
+              "text": "a"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "remote",
+              "add",
+              "origin",
+              "<case>/origin.git"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>",
+              "clone",
+              "-q",
+              "<case>/origin.git",
+              "<case>/local"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "upstream-only",
+              "message": "upstream-only",
+              "text": "upstream-only"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "fetch",
+              "-q",
+              "origin"
+            ]
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "main"
+              ],
+              "name": "before"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/local/a",
+              "text": "edited"
+            }
+          },
+          {
+            "args": {
+              "base": "main",
+              "branch": "task-1",
+              "fast_forward": true,
+              "repo_dir": {
+                "$path": "<case>/local"
+              },
+              "worktree": {
+                "$path": "<case>/wt"
+              }
+            },
+            "call": "ensure"
+          }
+        ],
+        "observe": {
+          "files": [
+            "<case>/local/a"
+          ],
+          "repos": [
+            "<case>/local"
+          ]
+        }
+      },
+      "id": "stale_base.a_dirty_checked_out_base_is_left_alone",
+      "observed": {
+        "captured": {
+          "before": "<sha:6>"
+        },
+        "files": {
+          "<case>/local/a": "edited"
+        },
+        "repos": {
+          "<case>/local": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "main",
+            "refs": [
+              {
+                "name": "refs/remotes/origin/HEAD",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              },
+              {
+                "name": "refs/remotes/origin/main",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              }
+            ]
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "branch": "task-1",
+            "branch_existed": false,
+            "commit_count": 0,
+            "created": true,
+            "worktree": "<case>/wt",
+            "worktree_existed": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "bare": "<case>/origin.git"
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "mkdir": "<case>/seed"
+          },
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/seed"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "a",
+              "message": "a",
+              "text": "a"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "remote",
+              "add",
+              "origin",
+              "<case>/origin.git"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>",
+              "clone",
+              "-q",
+              "<case>/origin.git",
+              "<case>/local"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "upstream-only",
+              "message": "upstream-only",
+              "text": "upstream-only"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "fetch",
+              "-q",
+              "origin"
+            ]
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "main"
+              ],
+              "name": "before"
+            }
+          },
+          {
+            "args": {
+              "base": "main",
+              "branch": "task-1",
+              "repo_dir": {
+                "$path": "<case>/local"
+              },
+              "worktree": {
+                "$path": "<case>/wt"
+              }
+            },
+            "call": "ensure"
+          }
+        ],
+        "observe": {
+          "repos": [
+            "<case>/local"
+          ]
+        }
+      },
+      "id": "stale_base.without_the_flag_the_base_never_moves",
+      "observed": {
+        "captured": {
+          "before": "<sha:6>"
+        },
+        "repos": {
+          "<case>/local": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "main",
+            "refs": [
+              {
+                "name": "refs/remotes/origin/HEAD",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              },
+              {
+                "name": "refs/remotes/origin/main",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              }
+            ]
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "branch": "task-1",
+            "branch_existed": false,
+            "commit_count": 0,
+            "created": true,
+            "worktree": "<case>/wt",
+            "worktree_existed": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/repo"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "base",
+              "message": "base",
+              "text": "base"
+            }
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "switch",
+              "-q",
+              "-c",
+              "task-1"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "old-work",
+              "message": "old-work\n\nPlan-Hash: 11111111",
+              "text": "old-work"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/repo",
+                "rev-parse",
+                "HEAD"
+              ],
+              "name": "old_tip"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/repo/docs/superpowers/plans/p.md",
+              "text": "plan"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/repo/docs/superpowers/specs/p.md",
+              "text": "spec"
+            }
+          },
+          {
+            "args": {
+              "base_branch": "main",
+              "card_details": {
+                "$object": {
+                  "title": "T"
+                }
+              },
+              "plan_path": "docs/superpowers/plans/p.md",
+              "spec_path": "docs/superpowers/specs/p.md",
+              "worktree": {
+                "$path": "<case>/repo"
+              }
+            },
+            "call": "commit_documents"
+          }
+        ],
+        "observe": {
+          "exists": [
+            "<case>/repo/old-work"
+          ],
+          "repos": [
+            "<case>/repo"
+          ]
+        }
+      },
+      "id": "stale_base.a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated",
+      "observed": {
+        "captured": {
+          "old_tip": "<sha:8>"
+        },
+        "exists": {
+          "<case>/repo/old-work": false
+        },
+        "repos": {
+          "<case>/repo": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "base"
+                  ],
+                  "message": "base",
+                  "parents": [],
+                  "sha": "<sha:9>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "docs/superpowers/plans/p.md",
+                    "docs/superpowers/specs/p.md"
+                  ],
+                  "message": "docs: add spec and plan for T\n\nPlan-Hash: 64879f7d",
+                  "parents": [
+                    "base"
+                  ],
+                  "sha": "<sha:10>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "base"
+                  ],
+                  "message": "base",
+                  "parents": [],
+                  "sha": "<sha:9>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "task-1",
+            "refs": [
+              {
+                "name": "refs/am/stale/task-1/7fc72f9f-<stamp>",
+                "named_by_sha": true,
+                "sha": "<sha:8>",
+                "subject": "old-work"
+              }
+            ]
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "backfilled": [],
+            "documents_committed": true,
+            "plan_hash": "64879f7d",
+            "preserved_ref": "refs/am/stale/task-1/7fc72f9f-<stamp>"
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/repo"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "base",
+              "message": "base",
+              "text": "base"
+            }
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "switch",
+              "-q",
+              "-c",
+              "task-1"
+            ]
+          },
+          {
+            "write": {
+              "path": "<case>/repo/docs/superpowers/plans/p.md",
+              "text": "plan"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/repo/docs/superpowers/specs/p.md",
+              "text": "spec"
+            }
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "old-work",
+              "message": "old-work\n\nPlan-Hash: 11111111",
+              "text": "old-work"
+            }
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "my-work",
+              "message": "my-work\n\nPlan-Hash: 64879f7d",
+              "text": "my-work"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/repo",
+                "rev-parse",
+                "HEAD"
+              ],
+              "name": "mine"
+            }
+          },
+          {
+            "args": {
+              "base_branch": "main",
+              "card_details": {
+                "$object": {
+                  "title": "T"
+                }
+              },
+              "plan_path": "docs/superpowers/plans/p.md",
+              "spec_path": "docs/superpowers/specs/p.md",
+              "worktree": {
+                "$path": "<case>/repo"
+              }
+            },
+            "call": "commit_documents"
+          }
+        ],
+        "observe": {
+          "exists": [
+            "<case>/repo/old-work",
+            "<case>/repo/my-work"
+          ],
+          "repos": [
+            "<case>/repo"
+          ],
+          "trees": [
+            "<case>/repo"
+          ]
+        }
+      },
+      "id": "stale_base.a_branch_with_some_commits_of_this_plan_resumes_untouched",
+      "observed": {
+        "captured": {
+          "mine": "<sha:11>"
+        },
+        "exists": {
+          "<case>/repo/my-work": true,
+          "<case>/repo/old-work": true
+        },
+        "repos": {
+          "<case>/repo": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "base"
+                  ],
+                  "message": "base",
+                  "parents": [],
+                  "sha": "<sha:9>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "docs/superpowers/plans/p.md",
+                    "docs/superpowers/specs/p.md"
+                  ],
+                  "message": "docs: add spec and plan for T\n\nPlan-Hash: 64879f7d",
+                  "parents": [
+                    "my-work"
+                  ],
+                  "sha": "<sha:12>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "my-work"
+                  ],
+                  "message": "my-work\n\nPlan-Hash: 64879f7d",
+                  "parents": [
+                    "old-work"
+                  ],
+                  "sha": "<sha:11>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "old-work"
+                  ],
+                  "message": "old-work\n\nPlan-Hash: 11111111",
+                  "parents": [
+                    "base"
+                  ],
+                  "sha": "<sha:8>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "base"
+                  ],
+                  "message": "base",
+                  "parents": [],
+                  "sha": "<sha:9>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "task-1",
+            "refs": []
+          }
+        },
+        "trees": {
+          "<case>/repo": {
+            "branch": "task-1",
+            "head": "docs: add spec and plan for T",
+            "merge_head": null,
+            "sha": "<sha:12>",
+            "status": ""
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "backfilled": [],
+            "documents_committed": true,
+            "plan_hash": "64879f7d"
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/repo"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "base",
+              "message": "base",
+              "text": "base"
+            }
+          },
+          {
+            "git": [
+              "<case>/repo",
+              "switch",
+              "-q",
+              "-c",
+              "task-1"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/repo",
+              "file": "old-work",
+              "message": "old-work\n\nPlan-Hash: 11111111",
+              "text": "old-work"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/repo",
+                "rev-parse",
+                "HEAD"
+              ],
+              "name": "old_tip"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/repo/docs/superpowers/plans/p.md",
+              "text": "plan"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/repo/docs/superpowers/specs/p.md",
+              "text": "spec"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/repo/scratch.txt",
+              "text": "uncommitted"
+            }
+          },
+          {
+            "args": {
+              "base_branch": "main",
+              "card_details": {
+                "$object": {
+                  "title": "T"
+                }
+              },
+              "plan_path": "docs/superpowers/plans/p.md",
+              "spec_path": "docs/superpowers/specs/p.md",
+              "worktree": {
+                "$path": "<case>/repo"
+              }
+            },
+            "call": "commit_documents"
+          }
+        ],
+        "observe": {
+          "exists": [
+            "<case>/repo/old-work"
+          ],
+          "repos": [
+            "<case>/repo"
+          ]
+        }
+      },
+      "id": "stale_base.a_dirty_worktree_keeps_a_stale_branch_as_it_is",
+      "observed": {
+        "captured": {
+          "old_tip": "<sha:8>"
+        },
+        "exists": {
+          "<case>/repo/old-work": true
+        },
+        "repos": {
+          "<case>/repo": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "base"
+                  ],
+                  "message": "base",
+                  "parents": [],
+                  "sha": "<sha:9>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "docs/superpowers/plans/p.md",
+                    "docs/superpowers/specs/p.md"
+                  ],
+                  "message": "docs: add spec and plan for T\n\nPlan-Hash: 64879f7d",
+                  "parents": [
+                    "old-work"
+                  ],
+                  "sha": "<sha:13>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "old-work"
+                  ],
+                  "message": "old-work\n\nPlan-Hash: 11111111",
+                  "parents": [
+                    "base"
+                  ],
+                  "sha": "<sha:8>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "base"
+                  ],
+                  "message": "base",
+                  "parents": [],
+                  "sha": "<sha:9>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "task-1",
+            "refs": []
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "backfilled": [],
+            "documents_committed": true,
+            "plan_hash": "64879f7d"
+          }
+        }
+      ]
+    },
+    {
+      "call": "stale_base",
+      "given": {
+        "do": [
+          {
+            "bare": "<case>/origin.git"
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/origin.git",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "mkdir": "<case>/seed"
+          },
+          {
+            "git": [
+              "<case>",
+              "init",
+              "-q",
+              "-b",
+              "main",
+              "<case>/seed"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "a",
+              "message": "a",
+              "text": "a"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "remote",
+              "add",
+              "origin",
+              "<case>/origin.git"
+            ]
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>",
+              "clone",
+              "-q",
+              "<case>/origin.git",
+              "<case>/local"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.email",
+              "t@e.c"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "user.name",
+              "t"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "config",
+              "commit.gpgsign",
+              "false"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/seed",
+              "file": "upstream-only",
+              "message": "upstream-only",
+              "text": "upstream-only"
+            }
+          },
+          {
+            "git": [
+              "<case>/seed",
+              "push",
+              "-q",
+              "origin",
+              "main"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "fetch",
+              "-q",
+              "origin"
+            ]
+          },
+          {
+            "git": [
+              "<case>/local",
+              "switch",
+              "-q",
+              "-c",
+              "task-1",
+              "main"
+            ]
+          },
+          {
+            "commit": {
+              "cwd": "<case>/local",
+              "file": "old-work",
+              "message": "old-work\n\nPlan-Hash: 11111111",
+              "text": "old-work"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/local/docs/superpowers/plans/p.md",
+              "text": "plan"
+            }
+          },
+          {
+            "write": {
+              "path": "<case>/local/docs/superpowers/specs/p.md",
+              "text": "spec"
+            }
+          },
+          {
+            "capture": {
+              "git": [
+                "<case>/local",
+                "rev-parse",
+                "origin/main"
+              ],
+              "name": "upstream"
+            }
+          },
+          {
+            "args": {
+              "base_branch": "main",
+              "card_details": {
+                "$object": {
+                  "title": "T"
+                }
+              },
+              "plan_path": "docs/superpowers/plans/p.md",
+              "spec_path": "docs/superpowers/specs/p.md",
+              "worktree": {
+                "$path": "<case>/local"
+              }
+            },
+            "call": "commit_documents"
+          }
+        ],
+        "observe": {
+          "repos": [
+            "<case>/local"
+          ]
+        }
+      },
+      "id": "stale_base.a_stale_branch_is_recreated_on_the_fetched_base",
+      "observed": {
+        "captured": {
+          "upstream": "<sha:5>"
+        },
+        "repos": {
+          "<case>/local": {
+            "branches": {
+              "main": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ],
+              "task-1": [
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "docs/superpowers/plans/p.md",
+                    "docs/superpowers/specs/p.md"
+                  ],
+                  "message": "docs: add spec and plan for T\n\nPlan-Hash: 64879f7d",
+                  "parents": [
+                    "upstream-only"
+                  ],
+                  "sha": "<sha:14>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "upstream-only"
+                  ],
+                  "message": "upstream-only",
+                  "parents": [
+                    "a"
+                  ],
+                  "sha": "<sha:5>",
+                  "signed": false
+                },
+                {
+                  "author": "t <t@e.c> 1767225600 +0000",
+                  "committer": "t <t@e.c> 1767225600 +0000",
+                  "files": [
+                    "a"
+                  ],
+                  "message": "a",
+                  "parents": [],
+                  "sha": "<sha:6>",
+                  "signed": false
+                }
+              ]
+            },
+            "head": "task-1",
+            "refs": [
+              {
+                "name": "refs/am/stale/task-1/b00154a3-<stamp>",
+                "named_by_sha": true,
+                "sha": "<sha:15>",
+                "subject": "old-work"
+              },
+              {
+                "name": "refs/remotes/origin/HEAD",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              },
+              {
+                "name": "refs/remotes/origin/main",
+                "named_by_sha": false,
+                "sha": "<sha:5>",
+                "subject": "upstream-only"
+              }
+            ]
+          }
+        }
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "backfilled": [],
+            "documents_committed": true,
+            "plan_hash": "64879f7d",
+            "preserved_ref": "refs/am/stale/task-1/b00154a3-<stamp>"
+          }
+        }
+      ]
     }
   ],
   "format": 1,
