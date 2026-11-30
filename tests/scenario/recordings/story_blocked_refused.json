@@ -1,0 +1,289 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "board": {
+    "after": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 3: run a milestone under a fake claude"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story A: the first level"
+      },
+      {
+        "blocked_by": [
+          "<uuid:2>"
+        ],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story B: blocked by story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:3>"
+        ],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story C: blocked by story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "a1: first subtask of story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:5>"
+        ],
+        "comments": [],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "blocked",
+        "title": "a2: second subtask of story A"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:7>",
+        "parent_id": "<uuid:3>",
+        "status": "blocked",
+        "title": "b1: only subtask of story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:8>",
+        "parent_id": "<uuid:4>",
+        "status": "blocked",
+        "title": "c1: only subtask of story C"
+      }
+    ],
+    "before": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 3: run a milestone under a fake claude"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story A: the first level"
+      },
+      {
+        "blocked_by": [
+          "<uuid:2>"
+        ],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story B: blocked by story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:3>"
+        ],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:1>",
+        "status": "blocked",
+        "title": "Story C: blocked by story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "a1: first subtask of story A"
+      },
+      {
+        "blocked_by": [
+          "<uuid:5>"
+        ],
+        "comments": [],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "blocked",
+        "title": "a2: second subtask of story A"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:7>",
+        "parent_id": "<uuid:3>",
+        "status": "blocked",
+        "title": "b1: only subtask of story B"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:8>",
+        "parent_id": "<uuid:4>",
+        "status": "blocked",
+        "title": "c1: only subtask of story C"
+      }
+    ],
+    "changes": []
+  },
+  "cards": {
+    "A": "<uuid:2>",
+    "B": "<uuid:3>",
+    "C": "<uuid:4>",
+    "a1": "<uuid:5>",
+    "a2": "<uuid:6>",
+    "b1": "<uuid:7>",
+    "c1": "<uuid:8>",
+    "milestone": "<uuid:1>"
+  },
+  "commands": [
+    {
+      "argv": [
+        "run",
+        "--story",
+        "<uuid:3>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m3",
+        "--verify",
+        "git rev-parse --verify HEAD"
+      ],
+      "envelope": {
+        "error": {
+          "message": "story \"Story B: blocked by story A\" (<uuid:3>) is blocked by \"Story A: the first level\" (<uuid:2>) — run them first, or run the milestone",
+          "type": "StoryBlockedError"
+        },
+        "ok": false
+      },
+      "exit_code": 3,
+      "stderr": "",
+      "stdout": null
+    }
+  ],
+  "format": 2,
+  "git": {
+    "after": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "before": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "changes": {
+      "created": [],
+      "deleted": [],
+      "moved": {}
+    }
+  },
+  "listing": {
+    "argv": [
+      "runs",
+      "--repo-dir",
+      "<tmp>/sandbox/project"
+    ],
+    "envelope": {
+      "data": {
+        "as_of_seq": 0,
+        "runs": [],
+        "store_id": null
+      },
+      "ok": true
+    },
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": null
+  },
+  "observed": {
+    "runs_dir": []
+  },
+  "runs": [],
+  "scenario": "story_blocked_refused",
+  "streams": []
+}
