@@ -334,6 +334,118 @@ files:
 evals:
   placement:
     alike: [[logic, kernel-logic]]
+  restated-fact:
+    ask: Does this file write out one limit, one default or one list of names as separate literals in more than one place, where the later ones could have named the first or been derived from it?
+    answer: yes-no
+    yes: the file writes one limit, default or list of names in two or more places, and nothing makes the copies agree
+    no: each limit, default or list of names is written once, and every other use is derived from it or names it
+    reads: file
+    in: {part: domain}
+    keep: [not package-file]
+    message: "{file} may state one fact in more than one place ({value})"
+    fix: "declare the limit, default or list of names once, and derive the description, the check and the default from it"
+    examples:
+      flagged:
+        modules/profile/domain/limits.py: |
+          from dataclasses import dataclass
+
+
+          @dataclass(frozen=True)
+          class Key:
+              name: str
+              default: str
+              accepts: str
+
+
+          KEYS = (
+              Key("run.max_concurrent", "4", "1 or more"),
+              Key("harness.timeout", "the engine's default", "an integer from 60 to 86400"),
+          )
+
+
+          @dataclass(frozen=True)
+          class Limits:
+              max_concurrent: int = 4
+              timeout: int | None = None
+
+              @classmethod
+              def read(cls, run: dict, harness: dict) -> "Limits":
+                  known = ("max_concurrent", "timeout")
+                  if any(name not in known for name in (*run, *harness)):
+                      raise ValueError("unknown key")
+                  seconds = harness.get("timeout")
+                  if seconds is not None and not 60 <= seconds <= 86400:
+                      raise ValueError("must be an integer from 60 to 86400")
+                  return cls(max_concurrent=run.get("max_concurrent", 4), timeout=seconds)
+        modules/board/domain/status.py: |
+          STATUSES = ("todo", "in_progress", "done", "merged", "canceled", "archived")
+
+
+          class InvalidStatus(Exception):
+              def __init__(self, status: str) -> None:
+                  super().__init__(f"{status} is not one of todo, in_progress, done, merged, canceled, archived")
+
+
+          def checked(status: str) -> str:
+              if status not in ("todo", "in_progress", "done", "merged", "canceled", "archived"):
+                  raise InvalidStatus(status)
+              return status
+      clean:
+        modules/profile/domain/settings.py: |
+          from dataclasses import dataclass
+
+
+          @dataclass(frozen=True)
+          class Whole:
+              low: int
+              high: int
+
+              @property
+              def accepts(self) -> str:
+                  return f"an integer from {self.low} to {self.high}"
+
+              def holds(self, value: object) -> bool:
+                  return isinstance(value, int) and self.low <= value <= self.high
+
+
+          @dataclass(frozen=True)
+          class Setting:
+              name: str
+              rule: Whole
+              default: int
+
+
+          SETTINGS = (
+              Setting("run.max_concurrent", Whole(1, 64), 4),
+              Setting("harness.timeout", Whole(60, 86400), 1800),
+          )
+
+
+          def read(document: dict) -> dict:
+              values = {}
+              for setting in SETTINGS:
+                  value = document.get(setting.name, setting.default)
+                  if not setting.rule.holds(value):
+                      raise ValueError(f"{setting.name} must be {setting.rule.accepts}")
+                  values[setting.name] = value
+              return values
+        modules/board/domain/release.py: |
+          RELEASING = frozenset({"done", "merged", "canceled", "archived"})
+
+
+          class NotReleased(Exception):
+              def __init__(self, status: str) -> None:
+                  super().__init__(f"{status} is not one of {', '.join(sorted(RELEASING))}")
+
+
+          def released(status: str) -> str:
+              if status not in RELEASING:
+                  raise NotReleased(status)
+              return status
+
+
+          def holds_back(status: str) -> bool:
+              return status not in RELEASING
 
 docs:
   entry: cli

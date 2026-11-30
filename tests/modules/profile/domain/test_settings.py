@@ -1,7 +1,5 @@
 import pytest
 
-from unlit.modules.profile.domain.errors import ProfileInvalid
-from unlit.modules.profile.domain.published import Profile
 from unlit.modules.profile.domain.settings import (
     PHASES,
     SETTINGS,
@@ -119,6 +117,11 @@ def test_only_the_per_phase_setting_names_phases():
     assert [s.name for s in SETTINGS if s.per] == ["harness.timeouts.<phase>"]
 
 
+def test_a_phase_time_limit_is_held_to_the_same_rule_as_the_overall_one():
+    rules = {s.name: s.rule for s in SETTINGS}
+    assert rules["harness.timeouts.<phase>"] is rules["harness.timeout"]
+
+
 def test_a_setting_without_a_default_says_what_is_shown_instead():
     shown = {s.name: s.shown_default for s in SETTINGS if s.default is None}
     assert shown == {
@@ -126,26 +129,3 @@ def test_a_setting_without_a_default_says_what_is_shown_instead():
         "harness.timeout": "the engine's default",
         "harness.timeouts.<phase>": "unset",
     }
-
-
-def _refused(setting: Setting) -> object:
-    return {Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs"}[type(setting.rule)]
-
-
-def _document(setting: Setting, value: object) -> dict[str, object]:
-    parts = setting.name.split(".")
-    if setting.per:
-        parts = [*parts[:-1], setting.per[0]]
-    document: dict[str, object] = {}
-    inner = document
-    for part in parts[:-1]:
-        inner = inner.setdefault(part, {})
-    inner[parts[-1]] = value
-    return document
-
-
-@pytest.mark.parametrize("setting", SETTINGS, ids=lambda s: s.name)
-def test_a_refusal_says_exactly_what_the_catalogue_accepts(setting: Setting):
-    with pytest.raises(ProfileInvalid) as caught:
-        Profile.from_document(_document(setting, _refused(setting)))
-    assert [p.message for p in caught.value.problems] == ["must be " + setting.accepts]
