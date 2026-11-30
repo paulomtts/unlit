@@ -62,3 +62,106 @@ def test_a_one_card_recording_whose_agent_log_read_was_refused_fails_its_checks(
     assert len(failures) == 1
     assert failures[0].startswith(f"am {' '.join(read['argv'])}: exit 3")
     assert failures[0].endswith("expected ok")
+
+
+def _phase(value, kind):
+    return next(phase for phase in value["final_status"]["stories"][0]["subtasks"][0]["phases"] if phase["kind"] == kind)
+
+
+def _refuse(entry, error_type):
+    entry["exit_code"] = 3
+    entry["envelope"] = {"ok": False, "error": {"type": error_type, "message": "refused"}}
+
+
+def _branch(value):
+    return value["commands"][0]["envelope"]["data"]["branch"]
+
+
+def _subtask_change(value):
+    subtask = value["cards"]["subtask"]
+    return next(change for change in value["board"]["changes"] if change["id"] == subtask)
+
+
+@pytest.mark.parametrize(
+    "change, start",
+    [
+        pytest.param(
+            lambda r: r["commands"][0]["envelope"]["data"].update(failed_phase="verify"),
+            "run: data.failed_phase",
+            id="a run with a failed phase fails",
+        ),
+        pytest.param(lambda r: r["commands"][0].update(exit_code=1), "run: exit 1", id="a run that exits 1 fails"),
+        pytest.param(lambda r: _refuse(r["reads"]["status"], "E"), "status: exit 3", id="a refused status read fails"),
+        pytest.param(lambda r: _refuse(r["reads"]["runs"], "E"), "runs: exit 3", id="a refused runs read fails"),
+        pytest.param(lambda r: _refuse(r["reads"]["events"], "E"), "events: exit 3", id="a refused events read fails"),
+        pytest.param(lambda r: r["final_status"].update(run="failed"), "final_status.run", id="a run not done fails"),
+        pytest.param(
+            lambda r: r["final_status"]["stories"][0]["subtasks"].append({"card_id": "x", "status": "done", "phases": []}),
+            "final_status: [2] subtasks",
+            id="a second subtask fails",
+        ),
+        pytest.param(
+            lambda r: r["final_status"]["stories"][0].update(status="escalated"), "story ", id="a story not done fails"
+        ),
+        pytest.param(
+            lambda r: r["final_status"]["stories"][0]["subtasks"][0].update(status="escalated"),
+            "subtask ",
+            id="a subtask not done fails",
+        ),
+        pytest.param(lambda r: _phase(r, "agent").update(status="failed"), "phase ", id="a phase not done fails"),
+        pytest.param(
+            lambda r: _phase(r, "agent")["attempts"][0].update(exit_code=1),
+            "phase ",
+            id="an attempt that exits 1 fails",
+        ),
+        pytest.param(lambda r: r["events"][1].update(seq=5), "events: seq", id="an event seq that skips fails"),
+        pytest.param(
+            lambda r: r["events"][1].update(gseq=r["events"][0]["gseq"]),
+            "events: gseq",
+            id="a gseq that does not increase fails",
+        ),
+        pytest.param(lambda r: r["events"][0].update(event="nope"), "events: unknown kinds", id="an unknown event kind fails"),
+        pytest.param(lambda r: r["board"]["after"][0].update(status="todo"), "board.after", id="a card not done fails"),
+        pytest.param(
+            lambda r: _subtask_change(r).update(comments_added=[]),
+            "board: the subtask gained",
+            id="a subtask without am's comment fails",
+        ),
+        pytest.param(
+            lambda r: _subtask_change(r)["comments_added"][0].update(author="someone"),
+            "board: the subtask gained",
+            id="a comment by another author fails",
+        ),
+        pytest.param(
+            lambda r: _subtask_change(r)["comments_added"][0].update(body="no key"),
+            "board: the subtask gained",
+            id="a comment without the am key fails",
+        ),
+        pytest.param(
+            lambda r: r["git"]["changes"]["created"].append("stray"),
+            "git.changes.created",
+            id="a branch created besides the run's fails",
+        ),
+        pytest.param(
+            lambda r: r["git"]["after"]["branches"].update(main="0" * 40), "git: main moved", id="a moved main fails"
+        ),
+        pytest.param(
+            lambda r: r["git"]["after"]["contains"].update({_branch(r): []}),
+            "git.after.contains",
+            id="a run branch that does not hold main fails",
+        ),
+        pytest.param(
+            lambda r: _refuse(next(e for e in r["reads"]["logs"] if "--attempt" not in e["argv"] and e["exit_code"] == 3), "E"),
+            "am logs",
+            id="a deterministic log read refused with another error fails",
+        ),
+    ],
+)
+def test_each_pass_check_of_one_card_run_names_its_failure(change, start):
+    value = copy.deepcopy(load(RECORDINGS_DIR / "one_card_run.json"))
+    change(value)
+
+    failures = one_card_run_failures(value)
+
+    assert len(failures) == 1, failures
+    assert failures[0].startswith(start), failures
