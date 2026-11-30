@@ -263,19 +263,22 @@ def _request(tmp_path, ids=("x",)):
 
 
 ANSWERING_DRIVER = [
-    "import json, sys",
+    "import json, os, sys",
     "from pathlib import Path",
     "request = json.loads(Path(sys.argv[1]).read_text())",
     "calls = Path(sys.argv[0]).with_name('calls.jsonl')",
     "with calls.open('a') as log:",
-    "    log.write(json.dumps({'work': request['work'], 'keys': sorted(request['cases'][0])}) + '\\n')",
+    "    xdg = {name: os.environ.get(name) for name in ('XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME')}",
+    "    seen = {'work': request['work'], 'keys': sorted(request['cases'][0]), 'cwd': os.getcwd(), 'xdg': xdg}",
+    "    log.write(json.dumps(seen) + '\\n')",
     "n = len(calls.read_text().splitlines())",
     "returned = {'duration': 0.01, 'stdout_path': request['work'] + '/x/stdout.log', 'n': n if DRIFTS else 1}",
     "observed = OBSERVED",
     "cases = [dict(c, returned=returned, raised=None, observed=observed) for c in request['cases']]",
     "sys.stdout.write(json.dumps({'cases': cases}))",
 ]
-"""A fake driver that answers each requested case and notes, per run, its work folder and the keys of the first case it got.
+"""A fake driver that answers each requested case and notes, per run, its work folder, the keys of the first case it got,
+its working directory and its XDG data folders.
 
 `DRIFTS` and `OBSERVED` are defined by the lines placed before these."""
 
@@ -426,6 +429,14 @@ def test_main_writes_a_seam_recording_twice_masked(tmp_path, faked_seam, capsys)
     assert len(calls) == 2
     assert calls[0]["work"] != calls[1]["work"]
     assert [call["keys"] for call in calls] == [["call", "given", "id"], ["call", "given", "id"]]
+    for call in calls:
+        folder = os.path.dirname(call["work"])
+        assert os.path.realpath(call["cwd"]) == os.path.realpath(folder)
+        assert call["xdg"] == {
+            "XDG_DATA_HOME": os.path.join(folder, "data"),
+            "XDG_CONFIG_HOME": os.path.join(folder, "config"),
+            "XDG_STATE_HOME": os.path.join(folder, "state"),
+        }
     assert list((tmp_path / "tmp").iterdir()) == []
 
 
