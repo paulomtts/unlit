@@ -11,8 +11,9 @@ from unlit.modules.board.application.ports.current_project import CurrentProject
 from unlit.modules.board.application.ports.issue_repo import IssueRepo
 from unlit.modules.board.application.ports.ref_repo import RefRepo
 from unlit.modules.board.application.services.link_service import LinkService
+from unlit.modules.board.contract import IssueDetail
 from unlit.modules.board.domain.errors import CardNotFound, EntityNotFound, IssueInOtherProject, IssueNotFound
-from unlit.modules.board.domain.published import Issue, IssueDetail, Owner
+from unlit.modules.board.domain.published import Issue, Owner
 from unlit.modules.board.domain.status import CloseReason, IssueStatus
 
 

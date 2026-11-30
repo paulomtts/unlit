@@ -4,17 +4,16 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import UUID
 
+from unlit.modules.board.contract import CardDetail, IssueDetail
 from unlit.modules.board.domain.graph import Node
 from unlit.modules.board.domain.published import (
     BlockedCard,
     Blocker,
     Card,
-    CardDetail,
     Comment,
     Document,
     DocumentDetail,
     Issue,
-    IssueDetail,
     Owner,
     ProjectRecord,
     Reference,

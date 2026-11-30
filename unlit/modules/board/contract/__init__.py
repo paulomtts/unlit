@@ -28,6 +28,7 @@ from unlit.modules.board.contract.commands import (
     UpdateDocument,
     UpdateIssue,
 )
+from unlit.modules.board.contract.details import CardDetail, IssueDetail
 from unlit.modules.board.contract.results import (
     Abroad,
     Absent,
@@ -133,7 +134,6 @@ from unlit.modules.board.domain.published import (
     BlockedCard,
     Blocker,
     Card,
-    CardDetail,
     CardTree,
     Comment,
     Document,
@@ -142,7 +142,6 @@ from unlit.modules.board.domain.published import (
     ImportedProject,
     ImportReport,
     Issue,
-    IssueDetail,
     Owner,
     ProjectRecord,
     ProjectSnapshot,

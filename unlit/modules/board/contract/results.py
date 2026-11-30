@@ -1,12 +1,11 @@
 from dataclasses import dataclass
 
+from unlit.modules.board.contract.details import CardDetail, IssueDetail
 from unlit.modules.board.domain.published import (
-    CardDetail,
     CardTree,
     Comment,
     DocumentDetail,
     ImportReport,
-    IssueDetail,
     Owner,
     ProjectRecord,
     ProjectSnapshot,

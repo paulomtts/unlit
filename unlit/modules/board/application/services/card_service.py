@@ -19,6 +19,7 @@ from unlit.modules.board.application.ports.ref_repo import RefRepo
 from unlit.modules.board.application.services.document_service import DocumentService
 from unlit.modules.board.application.services.issue_service import IssueService
 from unlit.modules.board.application.services.link_service import LinkService
+from unlit.modules.board.contract import CardDetail, IssueDetail
 from unlit.modules.board.domain.errors import (
     BlockCycle,
     CardHasChildren,
@@ -29,7 +30,7 @@ from unlit.modules.board.domain.errors import (
     UnknownBlocker,
 )
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Card, CardDetail, CardTree, DocumentDetail, IssueDetail, Owner
+from unlit.modules.board.domain.published import Card, CardTree, DocumentDetail, Owner
 from unlit.modules.board.domain.status import StoredStatus
 
 _BLOCKER_KINDS = ("card", "issue")
