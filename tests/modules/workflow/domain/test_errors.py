@@ -1,6 +1,6 @@
 import pytest
 
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted
+from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted, WorkflowError
 
 
 def test_an_agent_phase_failure_carries_its_coordinates():
@@ -38,3 +38,13 @@ def test_an_engine_error_keeps_its_reason_and_coordinates():
     assert isinstance(error, RuntimeError)
     bare = EngineError("bad")
     assert (bare.reason, bare.phase, bare.function, bare.parameter) == ("bad", None, None, None)
+
+
+def test_a_workflow_error_names_the_phase():
+    error = WorkflowError("boom", phase="spec")
+    assert isinstance(error, ValueError)
+    assert error.phase == "spec"
+    assert str(error) == "phase 'spec': boom"
+    bare = WorkflowError("boom")
+    assert bare.phase is None
+    assert str(bare) == "boom"

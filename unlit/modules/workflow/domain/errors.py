@@ -52,3 +52,11 @@ class EngineError(RuntimeError):
             parts.append(f"parameter {parameter!r}")
         prefix = ", ".join(parts)
         super().__init__(f"{prefix}: {reason}" if prefix else reason)
+
+
+class WorkflowError(ValueError):
+    """A declared workflow that must not run; `phase` names the phase at fault, or is `None`."""
+
+    def __init__(self, message: str, *, phase: str | None = None) -> None:
+        self.phase = phase
+        super().__init__(f"phase {phase!r}: {message}" if phase else message)
