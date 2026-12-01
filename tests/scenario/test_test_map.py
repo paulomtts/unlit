@@ -111,6 +111,15 @@ def _without_findings(inputs):
     return {**inputs, "text": inputs["text"].replace("## Findings\n", "## Findings, gone\n", 1)}
 
 
+def _findings_without_bullets(inputs):
+    lines, inside = [], False
+    for line in inputs["text"].splitlines():
+        if line.startswith("## "):
+            inside = line == "## Findings"
+        lines.append(f"* {line[2:]}" if inside and line.startswith("- ") else line)
+    return {**inputs, "text": "\n".join(lines) + "\n"}
+
+
 FAKE_ROW = "| `test_the_hold_names_are_pinned_and_are_the_conftest_twins` |"
 LAUNCHER_ROW = "| `test_stderr_is_merged_into_the_same_log` |"
 STEPS_FIRST = "| `test_worktree_paths_takes_only_the_worktree_lines` |"
@@ -119,6 +128,10 @@ REDUCERS_ROW = "| `test_a_single_blocker_is_counted_and_named` |"
 INTEGRATE_ROW = "| `test_bad_arguments_raise_before_any_git_invocation` | `steps:integrate."
 PROBE_ROW = "| `test_only_the_isolating_modes_can_be_probed` |"
 IN_PART_ROW = "| `test_a_missing_git_executable_becomes_a_git_error` |"
+NO_TEST_ROW = "| `one_card_run` |"
+HYGIENE_FIRST = "| `test_wait_for_file_fails_fast_with_the_output_of_a_child_that_exited` |"
+HYGIENE_SECOND = "| `test_wait_for_file_fails_at_its_deadline_while_the_child_lives` |"
+MILESTONE_HEADING = "## tests/e2e/test_real_harness_milestone.py"
 
 MUTATIONS = [
     pytest.param(
@@ -194,6 +207,37 @@ MUTATIONS = [
         "bad row:",
         "carryed",
         id="F10-a-typo-in-the-proof-cell",
+    ),
+    pytest.param(_findings_without_bullets, "findings:", "has no bullet", id="F1-findings-without-a-bullet"),
+    pytest.param(
+        _drop(MILESTONE_HEADING),
+        "missing test:",
+        "tests/e2e/test_real_harness_milestone.py: the section is missing",
+        id="F2-a-missing-section",
+    ),
+    pytest.param(
+        _edit(NO_TEST_ROW, "`one_card_run`", "`no_such_run`"),
+        "missing recording:",
+        "no_such_run",
+        id="F5-the-no-test-section-names-a-missing-recording",
+    ),
+    pytest.param(
+        _edit(NO_TEST_ROW, "`one_card_run`", "one_card_run"),
+        "bad row:",
+        "Recordings with no am test",
+        id="F10-a-malformed-no-test-row",
+    ),
+    pytest.param(
+        _edit(FAKE_ROW, "`tests/scenario/test_fake_claude.py::test_the_hold_names_are_pinned`", "the hold names"),
+        "carried:",
+        "test_the_hold_names_are_pinned_and_are_the_conftest_twins names no",
+        id="F6-carried-names-no-test",
+    ),
+    pytest.param(
+        _swap(HYGIENE_FIRST, HYGIENE_SECOND),
+        "not recorded:",
+        "UNRECORDED's order",
+        id="F8-not-recorded-rows-out-of-order",
     ),
 ]
 
