@@ -103,3 +103,59 @@ class StoryRun(_Model):
     status: Status = "pending"
     tip_branch: str | None = None
     subtasks: list[SubtaskRun] = Field(default_factory=list)
+
+
+class HarnessAssignment(_Model):
+    """One entry of `RunConfig.harness_map`: which harness and model a role gets."""
+
+    harness: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+
+
+class RunConfig(_Model):
+    """The knobs a run was started with, recorded so resume reuses them. A payload without any one key loads with that
+    key's default."""
+
+    max_concurrent_stories: int = Field(default=4, gt=0)
+    dry_run: bool = False
+    launcher: Launcher = "direct"
+    harness_map: dict[str, HarnessAssignment] = Field(default_factory=dict)
+    story_id: str | None = None
+    """The story card a run is restricted to; `None` when the run is not a story run."""
+    verify: list[str] = Field(default_factory=list)
+    """The verification suite the run was started with, verbatim; `[]` when none. Resume reads it when `--verify` is
+    omitted."""
+    allow_no_verification: bool = False
+    """Whether the run was started opted out of verification. Resume reads it, and a resume's flag can only add it."""
+    isolation_warning: str | None = None
+    """The warning `--isolation auto` gave when it fell back to `direct`; else `None`. `unlit status` and `unlit resume`
+    show it, so a detached run whose envelope is gone still says it is un-isolated."""
+
+    harness_timeout: HarnessSeconds | None = None
+    """The run's default harness timeout in seconds, as `--harness-timeout` gave it. `None` means the 1800 s default. It
+    is stored as `None` and never resolved here."""
+
+    harness_timeouts: dict[Annotated[str, Field(min_length=1)], HarnessSeconds] = Field(default_factory=dict)
+    """Per-agent-phase overrides of `harness_timeout`, keyed by phase name. The keys are not checked against any
+    workflow."""
+
+    max_limit_wait_hours: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    """The longest wait for a usage-limit reset before the phase escalates; 0 never waits."""
+
+
+class Run(_Model):
+    """The root of the state tree: one invocation of one workflow."""
+
+    id: str = Field(min_length=1)
+    workflow: str = Field(min_length=1)
+    repo_dir: Path
+    base_branch: str = Field(min_length=1)
+    branch_prefix: str = Field(min_length=1)
+    status: Status = "pending"
+    started_at: datetime | None = None
+    config: RunConfig = Field(default_factory=RunConfig)
+    milestone_id: str | None = None
+    """The full id of the milestone card a `milestone` run drives; resume finds its milestone by this id. `None` for a
+    task run. A payload without this key loads with the default."""
+
+    stories: list[StoryRun] = Field(default_factory=list)
