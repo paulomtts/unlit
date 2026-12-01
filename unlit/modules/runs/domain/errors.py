@@ -19,3 +19,15 @@ class StoryBlockedError(ValueError):
             f'story "{story_title}" ({story_id}) is blocked by {named}'
             " — run them first, or run the milestone"
         )
+
+
+class MilestoneNotFoundError(ValueError):
+    """No root card, or more than one, matches the milestone the caller typed."""
+
+
+class CensusOrderError(ValueError):
+    """Some siblings could not be ordered: their `blocked_by` edges form a cycle."""
+
+
+class DependencyCycleError(ValueError):
+    """The `blocked_by` edges among stories, or among milestone roots, form a cycle, so no order exists."""

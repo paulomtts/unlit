@@ -1,0 +1,33 @@
+import pytest
+
+from tests.modules.runs.builders import a_card, a_milestone_root
+from unlit.modules.runs.application.logic.milestone_is_open import milestone_is_open
+
+
+@pytest.mark.parametrize("root, is_open", [
+    pytest.param(a_milestone_root("a"), True, id="a todo root with an open child is open"),
+    pytest.param(
+        a_milestone_root("a", status="in_progress", children=[a_card("a1", "done", [a_card("a1x", "todo")])]),
+        True,
+        id="an in-progress root whose only open card is a grandchild is open",
+    ),
+    pytest.param(a_milestone_root("a", status="done"), False, id="a done root is not open"),
+    pytest.param(a_milestone_root("a", status="Done"), False, id="a done root in any case is not open"),
+    pytest.param(a_milestone_root("a", status="merged"), False, id="a merged root is not open"),
+    pytest.param(a_milestone_root("a", status="MERGED"), False, id="a merged root in any case is not open"),
+    pytest.param(a_milestone_root("a", status="canceled"), False, id="a canceled root with an open child is not open"),
+    pytest.param(a_milestone_root("a", status="archived"), False, id="an archived root with an open child is not open"),
+    pytest.param(
+        a_milestone_root("a", children=[a_card("a1", "done"), a_card("a2", "merged")]),
+        False,
+        id="a todo root whose children are all finished is not open",
+    ),
+    pytest.param(
+        a_milestone_root("a", children=[a_card("a1", "canceled", [a_card("a1x", "todo")])]),
+        False,
+        id="a root whose only open card sits under a canceled card is not open",
+    ),
+    pytest.param(a_milestone_root("a", children=[]), False, id="a todo root with no children is not open"),
+])
+def test_milestone_is_open(root, is_open):
+    assert milestone_is_open(root) is is_open
