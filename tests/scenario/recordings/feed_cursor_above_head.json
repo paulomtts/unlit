@@ -1,0 +1,3904 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "board": {
+    "after": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 1"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story"
+      },
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:1>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:1>`\nwhy: `am logs <run:1> <uuid:3> --phase explore`\nam-key: <run:1>/<uuid:3>/escalated:<hex32:3>"
+          }
+        ],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 1"
+      },
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:2>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:2>`\nwhy: `am logs <run:2> <uuid:4> --phase explore`\nam-key: <run:2>/<uuid:4>/escalated:<hex32:4>"
+          }
+        ],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 2"
+      },
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:3>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:3>`\nwhy: `am logs <run:3> <uuid:5> --phase explore`\nam-key: <run:3>/<uuid:5>/escalated:<hex32:5>"
+          }
+        ],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 3"
+      },
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:4>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:4>`\nwhy: `am logs <run:4> <uuid:6> --phase explore`\nam-key: <run:4>/<uuid:6>/escalated:<hex32:2>"
+          }
+        ],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 4"
+      }
+    ],
+    "before": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 1"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 1"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 2"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 3"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Write 4"
+      }
+    ],
+    "changes": [
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:1>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:1>`\nwhy: `am logs <run:1> <uuid:3> --phase explore`\nam-key: <run:1>/<uuid:3>/escalated:<hex32:3>"
+          }
+        ],
+        "id": "<uuid:3>",
+        "status": [
+          "todo",
+          "todo"
+        ],
+        "title": "Write 1"
+      },
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:2>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:2>`\nwhy: `am logs <run:2> <uuid:4> --phase explore`\nam-key: <run:2>/<uuid:4>/escalated:<hex32:4>"
+          }
+        ],
+        "id": "<uuid:4>",
+        "status": [
+          "todo",
+          "todo"
+        ],
+        "title": "Write 2"
+      },
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:3>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:3>`\nwhy: `am logs <run:3> <uuid:5> --phase explore`\nam-key: <run:3>/<uuid:5>/escalated:<hex32:5>"
+          }
+        ],
+        "id": "<uuid:5>",
+        "status": [
+          "todo",
+          "todo"
+        ],
+        "title": "Write 3"
+      },
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:4>\nphase: explore\ndetail: usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)\nnext: `am resume <run:4>`\nwhy: `am logs <run:4> <uuid:6> --phase explore`\nam-key: <run:4>/<uuid:6>/escalated:<hex32:2>"
+          }
+        ],
+        "id": "<uuid:6>",
+        "status": [
+          "todo",
+          "todo"
+        ],
+        "title": "Write 4"
+      }
+    ]
+  },
+  "cards": {
+    "milestone": "<uuid:1>",
+    "story": "<uuid:2>",
+    "write 1": "<uuid:3>",
+    "write 2": "<uuid:4>",
+    "write 3": "<uuid:5>",
+    "write 4": "<uuid:6>"
+  },
+  "commands": [
+    {
+      "argv": [
+        "run",
+        "--card",
+        "<uuid:3>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m1",
+        "--verify",
+        "git rev-parse --verify HEAD"
+      ],
+      "envelope": {
+        "data": {
+          "base_branch": "main",
+          "branch": "m1/task-write-1-<uuid8:3>",
+          "card_id": "<uuid:3>",
+          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+          "failed_phase": "explore",
+          "run_id": "<run:1>",
+          "skipped": [],
+          "status": "escalated",
+          "story_id": "<uuid:2>",
+          "warnings": [],
+          "worktree": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>"
+        },
+        "ok": true
+      },
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "run",
+        "--card",
+        "<uuid:4>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m1",
+        "--verify",
+        "git rev-parse --verify HEAD"
+      ],
+      "envelope": {
+        "data": {
+          "base_branch": "main",
+          "branch": "m1/task-write-2-<uuid8:4>",
+          "card_id": "<uuid:4>",
+          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+          "failed_phase": "explore",
+          "run_id": "<run:2>",
+          "skipped": [],
+          "status": "escalated",
+          "story_id": "<uuid:2>",
+          "warnings": [],
+          "worktree": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>"
+        },
+        "ok": true
+      },
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "run",
+        "--card",
+        "<uuid:5>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m1",
+        "--verify",
+        "git rev-parse --verify HEAD"
+      ],
+      "envelope": {
+        "data": {
+          "base_branch": "main",
+          "branch": "m1/task-write-3-<uuid8:5>",
+          "card_id": "<uuid:5>",
+          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+          "failed_phase": "explore",
+          "run_id": "<run:3>",
+          "skipped": [],
+          "status": "escalated",
+          "story_id": "<uuid:2>",
+          "warnings": [],
+          "worktree": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>"
+        },
+        "ok": true
+      },
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "runs",
+        "--all-projects"
+      ],
+      "envelope": {
+        "data": {
+          "as_of_seq": 42,
+          "runs": [
+            {
+              "base_branch": "main",
+              "branch_prefix": "m1",
+              "card_id": "<uuid:5>",
+              "id": "<run:3>",
+              "lease": null,
+              "milestone_id": null,
+              "progress": {
+                "current": null,
+                "stories": {
+                  "done": 0,
+                  "total": 1
+                },
+                "subtasks": {
+                  "done": 0,
+                  "total": 1
+                }
+              },
+              "project": {
+                "id": 1,
+                "repo_dir": "<tmp>/sandbox/project"
+              },
+              "repo_dir": "<tmp>/sandbox/project",
+              "started_at": "<time:39:space-offset>",
+              "status": "escalated",
+              "story_id": null,
+              "workflow": "task"
+            },
+            {
+              "base_branch": "main",
+              "branch_prefix": "m1",
+              "card_id": "<uuid:4>",
+              "id": "<run:2>",
+              "lease": null,
+              "milestone_id": null,
+              "progress": {
+                "current": null,
+                "stories": {
+                  "done": 0,
+                  "total": 1
+                },
+                "subtasks": {
+                  "done": 0,
+                  "total": 1
+                }
+              },
+              "project": {
+                "id": 1,
+                "repo_dir": "<tmp>/sandbox/project"
+              },
+              "repo_dir": "<tmp>/sandbox/project",
+              "started_at": "<time:20:space-offset>",
+              "status": "escalated",
+              "story_id": null,
+              "workflow": "task"
+            },
+            {
+              "base_branch": "main",
+              "branch_prefix": "m1",
+              "card_id": "<uuid:3>",
+              "id": "<run:1>",
+              "lease": null,
+              "milestone_id": null,
+              "progress": {
+                "current": null,
+                "stories": {
+                  "done": 0,
+                  "total": 1
+                },
+                "subtasks": {
+                  "done": 0,
+                  "total": 1
+                }
+              },
+              "project": {
+                "id": 1,
+                "repo_dir": "<tmp>/sandbox/project"
+              },
+              "repo_dir": "<tmp>/sandbox/project",
+              "started_at": "<time:1:space-offset>",
+              "status": "escalated",
+              "story_id": null,
+              "workflow": "task"
+            }
+          ],
+          "store_id": "<hex32:1>"
+        },
+        "ok": true
+      },
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "run",
+        "--card",
+        "<uuid:6>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m1",
+        "--verify",
+        "git rev-parse --verify HEAD"
+      ],
+      "envelope": {
+        "data": {
+          "base_branch": "main",
+          "branch": "m1/task-write-4-<uuid8:6>",
+          "card_id": "<uuid:6>",
+          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+          "failed_phase": "explore",
+          "run_id": "<run:4>",
+          "skipped": [],
+          "status": "escalated",
+          "story_id": "<uuid:2>",
+          "warnings": [],
+          "worktree": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+        },
+        "ok": true
+      },
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "watch",
+        "--all",
+        "--since-seq",
+        "42"
+      ],
+      "envelope": {
+        "data": {
+          "events": [
+            {
+              "attempt": null,
+              "card": null,
+              "event": "lease_acquired",
+              "gseq": 43,
+              "payload": {
+                "claims": [
+                  "card:<uuid:6>"
+                ],
+                "host": "<host>",
+                "pid": "<pid:1>",
+                "token": "<hex32:2>"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 1,
+              "story": null,
+              "ts": "<time:59:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": null,
+              "event": "run_upsert",
+              "gseq": 44,
+              "payload": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "config": {
+                  "allow_no_verification": false,
+                  "dry_run": false,
+                  "harness_map": {},
+                  "harness_timeout": null,
+                  "harness_timeouts": {},
+                  "isolation_warning": null,
+                  "launcher": "bwrap",
+                  "max_concurrent_stories": 4,
+                  "max_limit_wait_hours": 0.0,
+                  "story_id": null,
+                  "verify": [
+                    "git rev-parse --verify HEAD"
+                  ]
+                },
+                "id": "<run:4>",
+                "milestone_id": null,
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:58:iso-z>",
+                "status": "started",
+                "workflow": "task"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 2,
+              "story": null,
+              "ts": "<time:60:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": null,
+              "event": "story_upsert",
+              "gseq": 45,
+              "payload": {
+                "card_id": "<uuid:2>",
+                "level": 0,
+                "status": "started",
+                "tip_branch": "m1/task-write-4-<uuid8:6>",
+                "title": "Story"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 3,
+              "story": "<uuid:2>",
+              "ts": "<time:61:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "subtask_upsert",
+              "gseq": 46,
+              "payload": {
+                "base_branch": "main",
+                "branch": "m1/task-write-4-<uuid8:6>",
+                "card_id": "<uuid:6>",
+                "status": "started",
+                "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 4,
+              "story": "<uuid:2>",
+              "ts": "<time:62:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "phase_upsert",
+              "gseq": 47,
+              "payload": {
+                "detail": null,
+                "ended_at": null,
+                "kind": "deterministic",
+                "name": "worktree",
+                "started_at": "<time:63:iso-z>",
+                "status": "started"
+              },
+              "phase": "worktree",
+              "run_id": "<run:4>",
+              "seq": 5,
+              "story": "<uuid:2>",
+              "ts": "<time:64:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "phase_upsert",
+              "gseq": 48,
+              "payload": {
+                "detail": null,
+                "ended_at": "<time:65:iso-z>",
+                "kind": "deterministic",
+                "name": "worktree",
+                "started_at": "<time:63:iso-z>",
+                "status": "done"
+              },
+              "phase": "worktree",
+              "run_id": "<run:4>",
+              "seq": 6,
+              "story": "<uuid:2>",
+              "ts": "<time:66:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "phase_upsert",
+              "gseq": 49,
+              "payload": {
+                "detail": null,
+                "ended_at": null,
+                "kind": "agent",
+                "name": "explore",
+                "started_at": "<time:67:iso-z>",
+                "status": "started"
+              },
+              "phase": "explore",
+              "run_id": "<run:4>",
+              "seq": 7,
+              "story": "<uuid:2>",
+              "ts": "<time:68:iso-z>"
+            },
+            {
+              "attempt": 1,
+              "card": "<uuid:6>",
+              "event": "attempt_upsert",
+              "gseq": 50,
+              "payload": {
+                "dispatch": {
+                  "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+                  "harness": "claude",
+                  "model": "sonnet",
+                  "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                  "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                  "role": "explorer",
+                  "timeout": 1800.0
+                },
+                "duration": null,
+                "exit_code": null,
+                "n": 1,
+                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                "status": "started",
+                "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+              },
+              "phase": "explore",
+              "run_id": "<run:4>",
+              "seq": 8,
+              "story": "<uuid:2>",
+              "ts": "<time:69:iso-z>"
+            },
+            {
+              "attempt": 1,
+              "card": "<uuid:6>",
+              "event": "attempt_upsert",
+              "gseq": 51,
+              "payload": {
+                "dispatch": {
+                  "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+                  "harness": "claude",
+                  "model": "sonnet",
+                  "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                  "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                  "role": "explorer",
+                  "timeout": 1800.0
+                },
+                "duration": "<duration>",
+                "exit_code": 1,
+                "n": 1,
+                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                "status": "harness_error",
+                "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+              },
+              "phase": "explore",
+              "run_id": "<run:4>",
+              "seq": 9,
+              "story": "<uuid:2>",
+              "ts": "<time:70:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "phase_upsert",
+              "gseq": 52,
+              "payload": {
+                "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                "ended_at": "<time:71:iso-z>",
+                "kind": "agent",
+                "name": "explore",
+                "started_at": "<time:67:iso-z>",
+                "status": "failed"
+              },
+              "phase": "explore",
+              "run_id": "<run:4>",
+              "seq": 10,
+              "story": "<uuid:2>",
+              "ts": "<time:72:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "subtask_upsert",
+              "gseq": 53,
+              "payload": {
+                "base_branch": "main",
+                "branch": "m1/task-write-4-<uuid8:6>",
+                "card_id": "<uuid:6>",
+                "status": "escalated",
+                "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 11,
+              "story": "<uuid:2>",
+              "ts": "<time:73:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": null,
+              "event": "run_upsert",
+              "gseq": 54,
+              "payload": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "config": {
+                  "allow_no_verification": false,
+                  "dry_run": false,
+                  "harness_map": {},
+                  "harness_timeout": null,
+                  "harness_timeouts": {},
+                  "isolation_warning": null,
+                  "launcher": "bwrap",
+                  "max_concurrent_stories": 4,
+                  "max_limit_wait_hours": 0.0,
+                  "story_id": null,
+                  "verify": [
+                    "git rev-parse --verify HEAD"
+                  ]
+                },
+                "id": "<run:4>",
+                "milestone_id": null,
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:58:iso-z>",
+                "status": "escalated",
+                "workflow": "task"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 12,
+              "story": null,
+              "ts": "<time:74:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": null,
+              "event": "story_upsert",
+              "gseq": 55,
+              "payload": {
+                "card_id": "<uuid:2>",
+                "level": 0,
+                "status": "escalated",
+                "tip_branch": "m1/task-write-4-<uuid8:6>",
+                "title": "Story"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 13,
+              "story": "<uuid:2>",
+              "ts": "<time:75:iso-z>"
+            },
+            {
+              "attempt": null,
+              "card": "<uuid:6>",
+              "event": "subtask_upsert",
+              "gseq": 56,
+              "payload": {
+                "base_branch": "main",
+                "branch": "m1/task-write-4-<uuid8:6>",
+                "card_id": "<uuid:6>",
+                "status": "escalated",
+                "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+              },
+              "phase": null,
+              "run_id": "<run:4>",
+              "seq": 14,
+              "story": "<uuid:2>",
+              "ts": "<time:76:iso-z>"
+            }
+          ]
+        },
+        "ok": true
+      },
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": null
+    },
+    {
+      "argv": [
+        "watch",
+        "--all",
+        "--since-seq",
+        "61"
+      ],
+      "envelope": {
+        "data": {
+          "events": []
+        },
+        "ok": true
+      },
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": null
+    }
+  ],
+  "format": 2,
+  "git": {
+    "after": {
+      "branches": {
+        "m1/task-write-1-<uuid8:3>": "<sha:1>",
+        "m1/task-write-2-<uuid8:4>": "<sha:1>",
+        "m1/task-write-3-<uuid8:5>": "<sha:1>",
+        "m1/task-write-4-<uuid8:6>": "<sha:1>",
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "m1/task-write-1-<uuid8:3>": [
+          "m1/task-write-2-<uuid8:4>",
+          "m1/task-write-3-<uuid8:5>",
+          "m1/task-write-4-<uuid8:6>",
+          "main"
+        ],
+        "m1/task-write-2-<uuid8:4>": [
+          "m1/task-write-1-<uuid8:3>",
+          "m1/task-write-3-<uuid8:5>",
+          "m1/task-write-4-<uuid8:6>",
+          "main"
+        ],
+        "m1/task-write-3-<uuid8:5>": [
+          "m1/task-write-1-<uuid8:3>",
+          "m1/task-write-2-<uuid8:4>",
+          "m1/task-write-4-<uuid8:6>",
+          "main"
+        ],
+        "m1/task-write-4-<uuid8:6>": [
+          "m1/task-write-1-<uuid8:3>",
+          "m1/task-write-2-<uuid8:4>",
+          "m1/task-write-3-<uuid8:5>",
+          "main"
+        ],
+        "main": [
+          "m1/task-write-1-<uuid8:3>",
+          "m1/task-write-2-<uuid8:4>",
+          "m1/task-write-3-<uuid8:5>",
+          "m1/task-write-4-<uuid8:6>"
+        ]
+      },
+      "log": {
+        "m1/task-write-1-<uuid8:3>": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "m1/task-write-2-<uuid8:4>": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "m1/task-write-3-<uuid8:5>": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "m1/task-write-4-<uuid8:6>": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "?? .claude/\n",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        },
+        {
+          "branch": "m1/task-write-1-<uuid8:3>",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>"
+        },
+        {
+          "branch": "m1/task-write-2-<uuid8:4>",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>"
+        },
+        {
+          "branch": "m1/task-write-3-<uuid8:5>",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>"
+        },
+        {
+          "branch": "m1/task-write-4-<uuid8:6>",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+        }
+      ]
+    },
+    "before": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "changes": {
+      "created": [
+        "m1/task-write-1-<uuid8:3>",
+        "m1/task-write-2-<uuid8:4>",
+        "m1/task-write-3-<uuid8:5>",
+        "m1/task-write-4-<uuid8:6>"
+      ],
+      "deleted": [],
+      "moved": {}
+    }
+  },
+  "listing": {
+    "argv": [
+      "runs",
+      "--all-projects"
+    ],
+    "envelope": {
+      "data": {
+        "as_of_seq": 56,
+        "runs": [
+          {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "card_id": "<uuid:6>",
+            "id": "<run:4>",
+            "lease": null,
+            "milestone_id": null,
+            "progress": {
+              "current": null,
+              "stories": {
+                "done": 0,
+                "total": 1
+              },
+              "subtasks": {
+                "done": 0,
+                "total": 1
+              }
+            },
+            "project": {
+              "id": 1,
+              "repo_dir": "<tmp>/sandbox/project"
+            },
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:58:space-offset>",
+            "status": "escalated",
+            "story_id": null,
+            "workflow": "task"
+          },
+          {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "card_id": "<uuid:5>",
+            "id": "<run:3>",
+            "lease": null,
+            "milestone_id": null,
+            "progress": {
+              "current": null,
+              "stories": {
+                "done": 0,
+                "total": 1
+              },
+              "subtasks": {
+                "done": 0,
+                "total": 1
+              }
+            },
+            "project": {
+              "id": 1,
+              "repo_dir": "<tmp>/sandbox/project"
+            },
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:39:space-offset>",
+            "status": "escalated",
+            "story_id": null,
+            "workflow": "task"
+          },
+          {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "card_id": "<uuid:4>",
+            "id": "<run:2>",
+            "lease": null,
+            "milestone_id": null,
+            "progress": {
+              "current": null,
+              "stories": {
+                "done": 0,
+                "total": 1
+              },
+              "subtasks": {
+                "done": 0,
+                "total": 1
+              }
+            },
+            "project": {
+              "id": 1,
+              "repo_dir": "<tmp>/sandbox/project"
+            },
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:20:space-offset>",
+            "status": "escalated",
+            "story_id": null,
+            "workflow": "task"
+          },
+          {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "card_id": "<uuid:3>",
+            "id": "<run:1>",
+            "lease": null,
+            "milestone_id": null,
+            "progress": {
+              "current": null,
+              "stories": {
+                "done": 0,
+                "total": 1
+              },
+              "subtasks": {
+                "done": 0,
+                "total": 1
+              }
+            },
+            "project": {
+              "id": 1,
+              "repo_dir": "<tmp>/sandbox/project"
+            },
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:1:space-offset>",
+            "status": "escalated",
+            "story_id": null,
+            "workflow": "task"
+          }
+        ],
+        "store_id": "<hex32:1>"
+      },
+      "ok": true
+    },
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": null
+  },
+  "observed": {},
+  "runs": [
+    {
+      "events": [
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 1,
+          "phase": null,
+          "seq": 1,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 2,
+          "phase": null,
+          "seq": 2,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 3,
+          "phase": null,
+          "seq": 3,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "subtask_upsert",
+          "gseq": 4,
+          "phase": null,
+          "seq": 4,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 5,
+          "phase": "worktree",
+          "seq": 5,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 6,
+          "phase": "worktree",
+          "seq": 6,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 7,
+          "phase": "explore",
+          "seq": 7,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:3>",
+          "event": "attempt_upsert",
+          "gseq": 8,
+          "phase": "explore",
+          "seq": 8,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:3>",
+          "event": "attempt_upsert",
+          "gseq": 9,
+          "phase": "explore",
+          "seq": 9,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 10,
+          "phase": "explore",
+          "seq": 10,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "subtask_upsert",
+          "gseq": 11,
+          "phase": null,
+          "seq": 11,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 12,
+          "phase": null,
+          "seq": 12,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 13,
+          "phase": null,
+          "seq": 13,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "subtask_upsert",
+          "gseq": 14,
+          "phase": null,
+          "seq": 14,
+          "story": "<uuid:2>"
+        }
+      ],
+      "final_status": {
+        "run": "escalated",
+        "stories": [
+          {
+            "card_id": "<uuid:2>",
+            "status": "escalated",
+            "subtasks": [
+              {
+                "card_id": "<uuid:3>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 1,
+                        "n": 1,
+                        "status": "harness_error"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "failed"
+                  }
+                ],
+                "status": "escalated"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": {
+        "events": {
+          "argv": [
+            "events",
+            "<run:1>"
+          ],
+          "envelope": {
+            "data": {
+              "events": [
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "lease_acquired",
+                  "gseq": 1,
+                  "payload": {
+                    "claims": [
+                      "card:<uuid:3>"
+                    ],
+                    "host": "<host>",
+                    "pid": "<pid:2>",
+                    "token": "<hex32:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 1,
+                  "story": null,
+                  "ts": "<time:2:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 2,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:1>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:1:iso-z>",
+                    "status": "started",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 2,
+                  "story": null,
+                  "ts": "<time:3:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 3,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "started",
+                    "tip_branch": "m1/task-write-1-<uuid8:3>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 3,
+                  "story": "<uuid:2>",
+                  "ts": "<time:4:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "subtask_upsert",
+                  "gseq": 4,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-1-<uuid8:3>",
+                    "card_id": "<uuid:3>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 4,
+                  "story": "<uuid:2>",
+                  "ts": "<time:5:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 5,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:6:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 5,
+                  "story": "<uuid:2>",
+                  "ts": "<time:7:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 6,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:8:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:6:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 6,
+                  "story": "<uuid:2>",
+                  "ts": "<time:9:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 7,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:10:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 7,
+                  "story": "<uuid:2>",
+                  "ts": "<time:11:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:3>",
+                  "event": "attempt_upsert",
+                  "gseq": 8,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 8,
+                  "story": "<uuid:2>",
+                  "ts": "<time:12:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:3>",
+                  "event": "attempt_upsert",
+                  "gseq": 9,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 1,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                    "status": "harness_error",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 9,
+                  "story": "<uuid:2>",
+                  "ts": "<time:13:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 10,
+                  "payload": {
+                    "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                    "ended_at": "<time:14:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:10:iso-z>",
+                    "status": "failed"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 10,
+                  "story": "<uuid:2>",
+                  "ts": "<time:15:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "subtask_upsert",
+                  "gseq": 11,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-1-<uuid8:3>",
+                    "card_id": "<uuid:3>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 11,
+                  "story": "<uuid:2>",
+                  "ts": "<time:16:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 12,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:1>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:1:iso-z>",
+                    "status": "escalated",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 12,
+                  "story": null,
+                  "ts": "<time:17:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 13,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "escalated",
+                    "tip_branch": "m1/task-write-1-<uuid8:3>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 13,
+                  "story": "<uuid:2>",
+                  "ts": "<time:18:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "subtask_upsert",
+                  "gseq": 14,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-1-<uuid8:3>",
+                    "card_id": "<uuid:3>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 14,
+                  "story": "<uuid:2>",
+                  "ts": "<time:19:iso-z>"
+                }
+              ],
+              "head": 14
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        },
+        "logs": [],
+        "status": {
+          "argv": [
+            "status",
+            "<run:1>",
+            "--repo-dir",
+            "<tmp>/sandbox/project"
+          ],
+          "envelope": {
+            "data": {
+              "as_of_seq": 14,
+              "control": {
+                "claims": [],
+                "lease": null,
+                "requests": []
+              },
+              "integrity": {
+                "checked": true,
+                "mismatches": [],
+                "reason": null
+              },
+              "rows": [
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:3>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "harness_error",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:3>"
+                }
+              ],
+              "run": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "id": "<run:1>",
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:1:space-offset>",
+                "status": "escalated",
+                "story_id": null,
+                "workflow": "task"
+              },
+              "store_id": "<hex32:1>",
+              "stories": [
+                {
+                  "card_id": "<uuid:2>",
+                  "level": 0,
+                  "status": "escalated",
+                  "subtasks": [
+                    {
+                      "base_branch": "main",
+                      "branch": "m1/task-write-1-<uuid8:3>",
+                      "card_id": "<uuid:3>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:8:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:6:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 1,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                              "status": "harness_error",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                          "ended_at": "<time:14:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:10:space-offset>",
+                          "status": "failed"
+                        }
+                      ],
+                      "status": "escalated",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-1-<uuid8:3>"
+                    }
+                  ],
+                  "tip_branch": "m1/task-write-1-<uuid8:3>",
+                  "title": "Story"
+                }
+              ],
+              "warnings": []
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        }
+      },
+      "run": "<run:1>"
+    },
+    {
+      "events": [
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 15,
+          "phase": null,
+          "seq": 1,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 16,
+          "phase": null,
+          "seq": 2,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 17,
+          "phase": null,
+          "seq": 3,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "subtask_upsert",
+          "gseq": 18,
+          "phase": null,
+          "seq": 4,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "phase_upsert",
+          "gseq": 19,
+          "phase": "worktree",
+          "seq": 5,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "phase_upsert",
+          "gseq": 20,
+          "phase": "worktree",
+          "seq": 6,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "phase_upsert",
+          "gseq": 21,
+          "phase": "explore",
+          "seq": 7,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:4>",
+          "event": "attempt_upsert",
+          "gseq": 22,
+          "phase": "explore",
+          "seq": 8,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:4>",
+          "event": "attempt_upsert",
+          "gseq": 23,
+          "phase": "explore",
+          "seq": 9,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "phase_upsert",
+          "gseq": 24,
+          "phase": "explore",
+          "seq": 10,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "subtask_upsert",
+          "gseq": 25,
+          "phase": null,
+          "seq": 11,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 26,
+          "phase": null,
+          "seq": 12,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 27,
+          "phase": null,
+          "seq": 13,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:4>",
+          "event": "subtask_upsert",
+          "gseq": 28,
+          "phase": null,
+          "seq": 14,
+          "story": "<uuid:2>"
+        }
+      ],
+      "final_status": {
+        "run": "escalated",
+        "stories": [
+          {
+            "card_id": "<uuid:2>",
+            "status": "escalated",
+            "subtasks": [
+              {
+                "card_id": "<uuid:4>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 1,
+                        "n": 1,
+                        "status": "harness_error"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "failed"
+                  }
+                ],
+                "status": "escalated"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": {
+        "events": {
+          "argv": [
+            "events",
+            "<run:2>"
+          ],
+          "envelope": {
+            "data": {
+              "events": [
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "lease_acquired",
+                  "gseq": 15,
+                  "payload": {
+                    "claims": [
+                      "card:<uuid:4>"
+                    ],
+                    "host": "<host>",
+                    "pid": "<pid:3>",
+                    "token": "<hex32:4>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 1,
+                  "story": null,
+                  "ts": "<time:21:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 16,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:2>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:20:iso-z>",
+                    "status": "started",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 2,
+                  "story": null,
+                  "ts": "<time:22:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 17,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "started",
+                    "tip_branch": "m1/task-write-2-<uuid8:4>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 3,
+                  "story": "<uuid:2>",
+                  "ts": "<time:23:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "subtask_upsert",
+                  "gseq": 18,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-2-<uuid8:4>",
+                    "card_id": "<uuid:4>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 4,
+                  "story": "<uuid:2>",
+                  "ts": "<time:24:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "phase_upsert",
+                  "gseq": 19,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:25:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:2>",
+                  "seq": 5,
+                  "story": "<uuid:2>",
+                  "ts": "<time:26:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "phase_upsert",
+                  "gseq": 20,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:27:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:25:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:2>",
+                  "seq": 6,
+                  "story": "<uuid:2>",
+                  "ts": "<time:28:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "phase_upsert",
+                  "gseq": 21,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:29:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:2>",
+                  "seq": 7,
+                  "story": "<uuid:2>",
+                  "ts": "<time:30:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:4>",
+                  "event": "attempt_upsert",
+                  "gseq": 22,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:2>",
+                  "seq": 8,
+                  "story": "<uuid:2>",
+                  "ts": "<time:31:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:4>",
+                  "event": "attempt_upsert",
+                  "gseq": 23,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 1,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/result.json",
+                    "status": "harness_error",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:2>",
+                  "seq": 9,
+                  "story": "<uuid:2>",
+                  "ts": "<time:32:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "phase_upsert",
+                  "gseq": 24,
+                  "payload": {
+                    "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                    "ended_at": "<time:33:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:29:iso-z>",
+                    "status": "failed"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:2>",
+                  "seq": 10,
+                  "story": "<uuid:2>",
+                  "ts": "<time:34:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "subtask_upsert",
+                  "gseq": 25,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-2-<uuid8:4>",
+                    "card_id": "<uuid:4>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 11,
+                  "story": "<uuid:2>",
+                  "ts": "<time:35:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 26,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:2>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:20:iso-z>",
+                    "status": "escalated",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 12,
+                  "story": null,
+                  "ts": "<time:36:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 27,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "escalated",
+                    "tip_branch": "m1/task-write-2-<uuid8:4>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 13,
+                  "story": "<uuid:2>",
+                  "ts": "<time:37:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:4>",
+                  "event": "subtask_upsert",
+                  "gseq": 28,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-2-<uuid8:4>",
+                    "card_id": "<uuid:4>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:2>",
+                  "seq": 14,
+                  "story": "<uuid:2>",
+                  "ts": "<time:38:iso-z>"
+                }
+              ],
+              "head": 28
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        },
+        "logs": [],
+        "status": {
+          "argv": [
+            "status",
+            "<run:2>",
+            "--repo-dir",
+            "<tmp>/sandbox/project"
+          ],
+          "envelope": {
+            "data": {
+              "as_of_seq": 28,
+              "control": {
+                "claims": [],
+                "lease": null,
+                "requests": []
+              },
+              "integrity": {
+                "checked": true,
+                "mismatches": [],
+                "reason": null
+              },
+              "rows": [
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:4>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "harness_error",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:4>"
+                }
+              ],
+              "run": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "id": "<run:2>",
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:20:space-offset>",
+                "status": "escalated",
+                "story_id": null,
+                "workflow": "task"
+              },
+              "store_id": "<hex32:1>",
+              "stories": [
+                {
+                  "card_id": "<uuid:2>",
+                  "level": 0,
+                  "status": "escalated",
+                  "subtasks": [
+                    {
+                      "base_branch": "main",
+                      "branch": "m1/task-write-2-<uuid8:4>",
+                      "card_id": "<uuid:4>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:27:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:25:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 1,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/result.json",
+                              "status": "harness_error",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:2>/<uuid:4>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                          "ended_at": "<time:33:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:29:space-offset>",
+                          "status": "failed"
+                        }
+                      ],
+                      "status": "escalated",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-2-<uuid8:4>"
+                    }
+                  ],
+                  "tip_branch": "m1/task-write-2-<uuid8:4>",
+                  "title": "Story"
+                }
+              ],
+              "warnings": []
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        }
+      },
+      "run": "<run:2>"
+    },
+    {
+      "events": [
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 29,
+          "phase": null,
+          "seq": 1,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 30,
+          "phase": null,
+          "seq": 2,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 31,
+          "phase": null,
+          "seq": 3,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 32,
+          "phase": null,
+          "seq": 4,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 33,
+          "phase": "worktree",
+          "seq": 5,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 34,
+          "phase": "worktree",
+          "seq": 6,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 35,
+          "phase": "explore",
+          "seq": 7,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 36,
+          "phase": "explore",
+          "seq": 8,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:5>",
+          "event": "attempt_upsert",
+          "gseq": 37,
+          "phase": "explore",
+          "seq": 9,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "phase_upsert",
+          "gseq": 38,
+          "phase": "explore",
+          "seq": 10,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 39,
+          "phase": null,
+          "seq": 11,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 40,
+          "phase": null,
+          "seq": 12,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 41,
+          "phase": null,
+          "seq": 13,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:5>",
+          "event": "subtask_upsert",
+          "gseq": 42,
+          "phase": null,
+          "seq": 14,
+          "story": "<uuid:2>"
+        }
+      ],
+      "final_status": {
+        "run": "escalated",
+        "stories": [
+          {
+            "card_id": "<uuid:2>",
+            "status": "escalated",
+            "subtasks": [
+              {
+                "card_id": "<uuid:5>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 1,
+                        "n": 1,
+                        "status": "harness_error"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "failed"
+                  }
+                ],
+                "status": "escalated"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": {
+        "events": {
+          "argv": [
+            "events",
+            "<run:3>"
+          ],
+          "envelope": {
+            "data": {
+              "events": [
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "lease_acquired",
+                  "gseq": 29,
+                  "payload": {
+                    "claims": [
+                      "card:<uuid:5>"
+                    ],
+                    "host": "<host>",
+                    "pid": "<pid:4>",
+                    "token": "<hex32:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 1,
+                  "story": null,
+                  "ts": "<time:40:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 30,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:3>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:39:iso-z>",
+                    "status": "started",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 2,
+                  "story": null,
+                  "ts": "<time:41:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 31,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "started",
+                    "tip_branch": "m1/task-write-3-<uuid8:5>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 3,
+                  "story": "<uuid:2>",
+                  "ts": "<time:42:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 32,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-3-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 4,
+                  "story": "<uuid:2>",
+                  "ts": "<time:43:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 33,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:44:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:3>",
+                  "seq": 5,
+                  "story": "<uuid:2>",
+                  "ts": "<time:45:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 34,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:46:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:44:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:3>",
+                  "seq": 6,
+                  "story": "<uuid:2>",
+                  "ts": "<time:47:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 35,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:48:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:3>",
+                  "seq": 7,
+                  "story": "<uuid:2>",
+                  "ts": "<time:49:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 36,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:3>",
+                  "seq": 8,
+                  "story": "<uuid:2>",
+                  "ts": "<time:50:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:5>",
+                  "event": "attempt_upsert",
+                  "gseq": 37,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 1,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/result.json",
+                    "status": "harness_error",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:3>",
+                  "seq": 9,
+                  "story": "<uuid:2>",
+                  "ts": "<time:51:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "phase_upsert",
+                  "gseq": 38,
+                  "payload": {
+                    "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                    "ended_at": "<time:52:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:48:iso-z>",
+                    "status": "failed"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:3>",
+                  "seq": 10,
+                  "story": "<uuid:2>",
+                  "ts": "<time:53:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 39,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-3-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 11,
+                  "story": "<uuid:2>",
+                  "ts": "<time:54:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 40,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:3>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:39:iso-z>",
+                    "status": "escalated",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 12,
+                  "story": null,
+                  "ts": "<time:55:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 41,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "escalated",
+                    "tip_branch": "m1/task-write-3-<uuid8:5>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 13,
+                  "story": "<uuid:2>",
+                  "ts": "<time:56:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:5>",
+                  "event": "subtask_upsert",
+                  "gseq": 42,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-3-<uuid8:5>",
+                    "card_id": "<uuid:5>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:3>",
+                  "seq": 14,
+                  "story": "<uuid:2>",
+                  "ts": "<time:57:iso-z>"
+                }
+              ],
+              "head": 42
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        },
+        "logs": [],
+        "status": {
+          "argv": [
+            "status",
+            "<run:3>",
+            "--repo-dir",
+            "<tmp>/sandbox/project"
+          ],
+          "envelope": {
+            "data": {
+              "as_of_seq": 42,
+              "control": {
+                "claims": [],
+                "lease": null,
+                "requests": []
+              },
+              "integrity": {
+                "checked": true,
+                "mismatches": [],
+                "reason": null
+              },
+              "rows": [
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "harness_error",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:5>"
+                }
+              ],
+              "run": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "id": "<run:3>",
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:39:space-offset>",
+                "status": "escalated",
+                "story_id": null,
+                "workflow": "task"
+              },
+              "store_id": "<hex32:1>",
+              "stories": [
+                {
+                  "card_id": "<uuid:2>",
+                  "level": 0,
+                  "status": "escalated",
+                  "subtasks": [
+                    {
+                      "base_branch": "main",
+                      "branch": "m1/task-write-3-<uuid8:5>",
+                      "card_id": "<uuid:5>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:46:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:44:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 1,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/result.json",
+                              "status": "harness_error",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:3>/<uuid:5>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                          "ended_at": "<time:52:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:48:space-offset>",
+                          "status": "failed"
+                        }
+                      ],
+                      "status": "escalated",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-3-<uuid8:5>"
+                    }
+                  ],
+                  "tip_branch": "m1/task-write-3-<uuid8:5>",
+                  "title": "Story"
+                }
+              ],
+              "warnings": []
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        }
+      },
+      "run": "<run:3>"
+    },
+    {
+      "events": [
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 43,
+          "phase": null,
+          "seq": 1,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 44,
+          "phase": null,
+          "seq": 2,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 45,
+          "phase": null,
+          "seq": 3,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 46,
+          "phase": null,
+          "seq": 4,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 47,
+          "phase": "worktree",
+          "seq": 5,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 48,
+          "phase": "worktree",
+          "seq": 6,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 49,
+          "phase": "explore",
+          "seq": 7,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 50,
+          "phase": "explore",
+          "seq": 8,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 51,
+          "phase": "explore",
+          "seq": 9,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 52,
+          "phase": "explore",
+          "seq": 10,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 53,
+          "phase": null,
+          "seq": 11,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 54,
+          "phase": null,
+          "seq": 12,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 55,
+          "phase": null,
+          "seq": 13,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 56,
+          "phase": null,
+          "seq": 14,
+          "story": "<uuid:2>"
+        }
+      ],
+      "final_status": {
+        "run": "escalated",
+        "stories": [
+          {
+            "card_id": "<uuid:2>",
+            "status": "escalated",
+            "subtasks": [
+              {
+                "card_id": "<uuid:6>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 1,
+                        "n": 1,
+                        "status": "harness_error"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "failed"
+                  }
+                ],
+                "status": "escalated"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": {
+        "events": {
+          "argv": [
+            "events",
+            "<run:4>"
+          ],
+          "envelope": {
+            "data": {
+              "events": [
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "lease_acquired",
+                  "gseq": 43,
+                  "payload": {
+                    "claims": [
+                      "card:<uuid:6>"
+                    ],
+                    "host": "<host>",
+                    "pid": "<pid:1>",
+                    "token": "<hex32:2>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 1,
+                  "story": null,
+                  "ts": "<time:59:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 44,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:4>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:58:iso-z>",
+                    "status": "started",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 2,
+                  "story": null,
+                  "ts": "<time:60:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 45,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "started",
+                    "tip_branch": "m1/task-write-4-<uuid8:6>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 3,
+                  "story": "<uuid:2>",
+                  "ts": "<time:61:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 46,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-4-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 4,
+                  "story": "<uuid:2>",
+                  "ts": "<time:62:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 47,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:63:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:4>",
+                  "seq": 5,
+                  "story": "<uuid:2>",
+                  "ts": "<time:64:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 48,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:65:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:63:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:4>",
+                  "seq": 6,
+                  "story": "<uuid:2>",
+                  "ts": "<time:66:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 49,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:67:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:4>",
+                  "seq": 7,
+                  "story": "<uuid:2>",
+                  "ts": "<time:68:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 50,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:4>",
+                  "seq": 8,
+                  "story": "<uuid:2>",
+                  "ts": "<time:69:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:6>",
+                  "event": "attempt_upsert",
+                  "gseq": 51,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 1,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                    "status": "harness_error",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:4>",
+                  "seq": 9,
+                  "story": "<uuid:2>",
+                  "ts": "<time:70:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "phase_upsert",
+                  "gseq": 52,
+                  "payload": {
+                    "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                    "ended_at": "<time:71:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:67:iso-z>",
+                    "status": "failed"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:4>",
+                  "seq": 10,
+                  "story": "<uuid:2>",
+                  "ts": "<time:72:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 53,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-4-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 11,
+                  "story": "<uuid:2>",
+                  "ts": "<time:73:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 54,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 0.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:4>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:58:iso-z>",
+                    "status": "escalated",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 12,
+                  "story": null,
+                  "ts": "<time:74:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 55,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "escalated",
+                    "tip_branch": "m1/task-write-4-<uuid8:6>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 13,
+                  "story": "<uuid:2>",
+                  "ts": "<time:75:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:6>",
+                  "event": "subtask_upsert",
+                  "gseq": 56,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-write-4-<uuid8:6>",
+                    "card_id": "<uuid:6>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:4>",
+                  "seq": 14,
+                  "story": "<uuid:2>",
+                  "ts": "<time:76:iso-z>"
+                }
+              ],
+              "head": 56
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        },
+        "logs": [],
+        "status": {
+          "argv": [
+            "status",
+            "<run:4>",
+            "--repo-dir",
+            "<tmp>/sandbox/project"
+          ],
+          "envelope": {
+            "data": {
+              "as_of_seq": 56,
+              "control": {
+                "claims": [],
+                "lease": null,
+                "requests": []
+              },
+              "integrity": {
+                "checked": true,
+                "mismatches": [],
+                "reason": null
+              },
+              "rows": [
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "harness_error",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:6>"
+                }
+              ],
+              "run": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "id": "<run:4>",
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:58:space-offset>",
+                "status": "escalated",
+                "story_id": null,
+                "workflow": "task"
+              },
+              "store_id": "<hex32:1>",
+              "stories": [
+                {
+                  "card_id": "<uuid:2>",
+                  "level": 0,
+                  "status": "escalated",
+                  "subtasks": [
+                    {
+                      "base_branch": "main",
+                      "branch": "m1/task-write-4-<uuid8:6>",
+                      "card_id": "<uuid:6>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:65:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:63:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 1,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+                              "status": "harness_error",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+                          "ended_at": "<time:71:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:67:space-offset>",
+                          "status": "failed"
+                        }
+                      ],
+                      "status": "escalated",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+                    }
+                  ],
+                  "tip_branch": "m1/task-write-4-<uuid8:6>",
+                  "title": "Story"
+                }
+              ],
+              "warnings": []
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        }
+      },
+      "run": "<run:4>"
+    }
+  ],
+  "scenario": "feed_cursor_above_head",
+  "streams": [
+    {
+      "argv": [
+        "watch",
+        "--all",
+        "--follow",
+        "--since-seq",
+        "47"
+      ],
+      "lines": [
+        {
+          "am": "0.2.0",
+          "cursor_reset": true,
+          "event": "watch",
+          "head": 42,
+          "runs_dir": "<tmp>/sandbox/data/agent-manager/runs",
+          "schema": 2,
+          "store_id": "<hex32:1>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 43,
+          "payload": {
+            "claims": [
+              "card:<uuid:6>"
+            ],
+            "host": "<host>",
+            "pid": "<pid:1>",
+            "token": "<hex32:2>"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 1,
+          "story": null,
+          "ts": "<time:59:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 44,
+          "payload": {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "config": {
+              "allow_no_verification": false,
+              "dry_run": false,
+              "harness_map": {},
+              "harness_timeout": null,
+              "harness_timeouts": {},
+              "isolation_warning": null,
+              "launcher": "bwrap",
+              "max_concurrent_stories": 4,
+              "max_limit_wait_hours": 0.0,
+              "story_id": null,
+              "verify": [
+                "git rev-parse --verify HEAD"
+              ]
+            },
+            "id": "<run:4>",
+            "milestone_id": null,
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:58:iso-z>",
+            "status": "started",
+            "workflow": "task"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 2,
+          "story": null,
+          "ts": "<time:60:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 45,
+          "payload": {
+            "card_id": "<uuid:2>",
+            "level": 0,
+            "status": "started",
+            "tip_branch": "m1/task-write-4-<uuid8:6>",
+            "title": "Story"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 3,
+          "story": "<uuid:2>",
+          "ts": "<time:61:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 46,
+          "payload": {
+            "base_branch": "main",
+            "branch": "m1/task-write-4-<uuid8:6>",
+            "card_id": "<uuid:6>",
+            "status": "started",
+            "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 4,
+          "story": "<uuid:2>",
+          "ts": "<time:62:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 47,
+          "payload": {
+            "detail": null,
+            "ended_at": null,
+            "kind": "deterministic",
+            "name": "worktree",
+            "started_at": "<time:63:iso-z>",
+            "status": "started"
+          },
+          "phase": "worktree",
+          "run_id": "<run:4>",
+          "seq": 5,
+          "story": "<uuid:2>",
+          "ts": "<time:64:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 48,
+          "payload": {
+            "detail": null,
+            "ended_at": "<time:65:iso-z>",
+            "kind": "deterministic",
+            "name": "worktree",
+            "started_at": "<time:63:iso-z>",
+            "status": "done"
+          },
+          "phase": "worktree",
+          "run_id": "<run:4>",
+          "seq": 6,
+          "story": "<uuid:2>",
+          "ts": "<time:66:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 49,
+          "payload": {
+            "detail": null,
+            "ended_at": null,
+            "kind": "agent",
+            "name": "explore",
+            "started_at": "<time:67:iso-z>",
+            "status": "started"
+          },
+          "phase": "explore",
+          "run_id": "<run:4>",
+          "seq": 7,
+          "story": "<uuid:2>",
+          "ts": "<time:68:iso-z>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 50,
+          "payload": {
+            "dispatch": {
+              "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+              "harness": "claude",
+              "model": "sonnet",
+              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+              "role": "explorer",
+              "timeout": 1800.0
+            },
+            "duration": null,
+            "exit_code": null,
+            "n": 1,
+            "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+            "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+            "status": "started",
+            "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+          },
+          "phase": "explore",
+          "run_id": "<run:4>",
+          "seq": 8,
+          "story": "<uuid:2>",
+          "ts": "<time:69:iso-z>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:6>",
+          "event": "attempt_upsert",
+          "gseq": 51,
+          "payload": {
+            "dispatch": {
+              "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>",
+              "harness": "claude",
+              "model": "sonnet",
+              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+              "role": "explorer",
+              "timeout": 1800.0
+            },
+            "duration": "<duration>",
+            "exit_code": 1,
+            "n": 1,
+            "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/prompt.txt",
+            "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/result.json",
+            "status": "harness_error",
+            "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:4>/<uuid:6>/explore.1/stdout.log"
+          },
+          "phase": "explore",
+          "run_id": "<run:4>",
+          "seq": 9,
+          "story": "<uuid:2>",
+          "ts": "<time:70:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "phase_upsert",
+          "gseq": 52,
+          "payload": {
+            "detail": "usage limit hit (session, resets at <time:77:iso-offset>): You've hit your session limit · resets 5pm (UTC); waiting is disabled (--max-limit-wait 0)",
+            "ended_at": "<time:71:iso-z>",
+            "kind": "agent",
+            "name": "explore",
+            "started_at": "<time:67:iso-z>",
+            "status": "failed"
+          },
+          "phase": "explore",
+          "run_id": "<run:4>",
+          "seq": 10,
+          "story": "<uuid:2>",
+          "ts": "<time:72:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 53,
+          "payload": {
+            "base_branch": "main",
+            "branch": "m1/task-write-4-<uuid8:6>",
+            "card_id": "<uuid:6>",
+            "status": "escalated",
+            "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 11,
+          "story": "<uuid:2>",
+          "ts": "<time:73:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 54,
+          "payload": {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "config": {
+              "allow_no_verification": false,
+              "dry_run": false,
+              "harness_map": {},
+              "harness_timeout": null,
+              "harness_timeouts": {},
+              "isolation_warning": null,
+              "launcher": "bwrap",
+              "max_concurrent_stories": 4,
+              "max_limit_wait_hours": 0.0,
+              "story_id": null,
+              "verify": [
+                "git rev-parse --verify HEAD"
+              ]
+            },
+            "id": "<run:4>",
+            "milestone_id": null,
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:58:iso-z>",
+            "status": "escalated",
+            "workflow": "task"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 12,
+          "story": null,
+          "ts": "<time:74:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 55,
+          "payload": {
+            "card_id": "<uuid:2>",
+            "level": 0,
+            "status": "escalated",
+            "tip_branch": "m1/task-write-4-<uuid8:6>",
+            "title": "Story"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 13,
+          "story": "<uuid:2>",
+          "ts": "<time:75:iso-z>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:6>",
+          "event": "subtask_upsert",
+          "gseq": 56,
+          "payload": {
+            "base_branch": "main",
+            "branch": "m1/task-write-4-<uuid8:6>",
+            "card_id": "<uuid:6>",
+            "status": "escalated",
+            "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-write-4-<uuid8:6>"
+          },
+          "phase": null,
+          "run_id": "<run:4>",
+          "seq": 14,
+          "story": "<uuid:2>",
+          "ts": "<time:76:iso-z>"
+        }
+      ]
+    }
+  ]
+}
