@@ -27,3 +27,7 @@ class MilestoneNotFoundError(ValueError):
 
 class CensusOrderError(ValueError):
     """Some siblings could not be ordered: their `blocked_by` edges form a cycle."""
+
+
+class DependencyCycleError(ValueError):
+    """The `blocked_by` edges among stories, or among milestone roots, form a cycle, so no order exists."""

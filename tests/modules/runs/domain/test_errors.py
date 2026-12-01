@@ -1,6 +1,12 @@
 import pytest
 
-from unlit.modules.runs.domain.errors import CensusOrderError, MilestoneNotFoundError, StoryBlockedError, StoryNotFoundError
+from unlit.modules.runs.domain.errors import (
+    CensusOrderError,
+    DependencyCycleError,
+    MilestoneNotFoundError,
+    StoryBlockedError,
+    StoryNotFoundError,
+)
 
 
 @pytest.mark.parametrize("blockers, message, ids", [
@@ -30,3 +36,7 @@ def test_a_story_not_found_is_a_value_error_with_its_message():
 ])
 def test_a_census_refusal_is_a_value_error(error):
     assert issubclass(error, ValueError)
+
+
+def test_a_dependency_cycle_error_is_a_value_error():
+    assert issubclass(DependencyCycleError, ValueError)
