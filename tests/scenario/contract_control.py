@@ -19,6 +19,7 @@ from tests.scenario.contract_setup import (
     Row,
     add_cards,
     answered,
+    cancel_applied,
     canceled_card_run,
     contract_body,
     contract_card_args,
@@ -260,7 +261,7 @@ def contract_cancel(sandbox: Sandbox, pin: Pin) -> dict:
     run_q = _setup(log, killed_card_run(sandbox, pin, cards["s4"]), "Q")
     process, holds = hold_while(sandbox, pin, cards["s4"], *resume_argv(sandbox, run_q))
     try:
-        log.run("setup-Q-cancel", "cancel", run_q, "--repo-dir", str(sandbox.root))
+        log.add("setup-Q-cancel", cancel_applied(sandbox, pin, run_q))
         holds.release(cards["s4"], HELD)
         log.add("setup-Q-resume", finish_am(process, resume_argv(sandbox, run_q)))
     finally:
@@ -286,7 +287,7 @@ def contract_reset(sandbox: Sandbox, pin: Pin) -> dict:
     log.name("L", live)
     try:
         log.run("live-run", "reset", live, "--repo-dir", str(sandbox.root))
-        log.run("setup-L-cancel", "cancel", live, "--repo-dir", str(sandbox.root))
+        log.add("setup-L-cancel", cancel_applied(sandbox, pin, live))
         holds.release(cards["s2"], HELD)
         log.add("setup-L-finish", finish_am(process, contract_card_args(sandbox, cards["s2"])))
     finally:

@@ -22,6 +22,7 @@ from tests.scenario.drive import (
     Pin,
     RecordingError,
     answered_ok,
+    control_handled,
     data_of,
     finish_am,
     kill_am,
@@ -242,19 +243,29 @@ def killed_card_run(sandbox: Sandbox, pin: Pin, card: str) -> tuple[dict, str]:
     return entry, run_id
 
 
+def cancel_applied(sandbox: Sandbox, pin: Pin, run_id: str) -> dict:
+    """`am cancel` a held run and return its entry once the run has applied the request, so a release afterwards stops
+    it at its next phase boundary. A refused cancel, or one never applied, raises `RecordingError`."""
+    entry = run_am(sandbox, pin, "cancel", run_id, "--repo-dir", str(sandbox.root))
+    if not answered_ok(entry):
+        raise RecordingError(f"the cancel of the held run {run_id} was refused: {printed(entry)}")
+    wait_until(lambda: control_handled(sandbox, pin, run_id, "cancel"), f"run {run_id} to apply the cancel")
+    return entry
+
+
 def canceled_card_run(sandbox: Sandbox, pin: Pin, card: str) -> tuple[list[dict], str]:
-    """Hold `card`'s run, `am cancel` it, release and finish it; return `[cancel, finished]` and the run id. A run not
+    """Hold `card`'s run, `cancel_applied` it, release and finish it; return `[cancel, finished]` and the run id. A run not
     `canceled` afterwards raises."""
     process, holds, run_id = held_card_run(sandbox, pin, card)
     try:
-        cancel = run_am(sandbox, pin, "cancel", run_id, "--repo-dir", str(sandbox.root))
+        cancel = cancel_applied(sandbox, pin, run_id)
         holds.release(card, HELD)
         finished = finish_am(process, contract_card_args(sandbox, card))
     finally:
         stopped(process)
         holds.release_all()
     status = data_of(run_am(sandbox, pin, "status", run_id, "--repo-dir", str(sandbox.root)))
-    if not answered_ok(cancel) or (status.get("run") or {}).get("status") != "canceled":
+    if (status.get("run") or {}).get("status") != "canceled":
         raise RecordingError(f"the setup run of {short_id(card)} was not canceled: {printed(cancel)}, then {printed(finished)}")
     return [cancel, finished], run_id
 

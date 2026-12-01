@@ -16,6 +16,7 @@ from tests.scenario.contract_setup import (
     add_cards,
     answered,
     by_label,
+    canceled_card_run,
     clear_marks,
     contract_failures,
     created_failures,
@@ -335,3 +336,35 @@ def test_the_log_labels_probes_and_reads_pretty_output(tmp_path):
     assert log.commands[1]["envelope"]["data"]["cwd"] == str(tmp_path.resolve())
     with pytest.raises(RecordingError, match="label plain is used twice"):
         log.run("plain", "runs")
+
+
+def test_a_canceled_setup_run_is_released_only_once_the_run_applied_the_cancel(tmp_path):
+    held = f"{short_id(CARD)}.implement"
+    script = (
+        "import time\n"
+        "args, state = sys.argv[5:], pathlib.Path(os.environ['XDG_DATA_HOME'])\n"
+        "def say(data): print(json.dumps({'ok': True, 'data': data}))\n"
+        "if args[0] == 'run':\n"
+        "    holds = pathlib.Path(os.environ['FAKE_CLAUDE_HOLD_DIR'])\n"
+        "    (state / 'started').write_text('')\n"
+        f"    (holds / '{held}{HOLD_SUFFIX}').write_text(str(os.getpid()))\n"
+        f"    while not (holds / '{held}{RELEASE_SUFFIX}').exists(): time.sleep(0.01)\n"
+        "    say({'status': 'canceled' if (state / 'applied').exists() else 'done'})\n"
+        "elif args[0] == 'runs':\n"
+        "    say({'runs': [{'id': 'r1'}] if (state / 'started').exists() else []})\n"
+        "elif args[0] == 'cancel':\n"
+        "    say({})\n"
+        "else:\n"
+        "    probes = state / 'probes'\n"
+        "    seen = len(probes.read_text()) if probes.exists() else 0\n"
+        "    probes.write_text('.' * (seen + 1))\n"
+        "    if seen >= 2: (state / 'applied').write_text('')\n"
+        "    applied = (state / 'applied').exists()\n"
+        "    say({'run': {'id': 'r1', 'status': 'canceled' if applied else 'started'},\n"
+        "         'control': {'requests': [{'command': 'cancel', 'handled_at': 'now' if applied else None}]}})"
+    )
+    sandbox = _with_uv(tmp_path, script)
+
+    (cancel, finished), run_id = canceled_card_run(sandbox, Pin(tmp_path / "pin", FAKE_PIN_COMMIT), CARD)
+
+    assert (run_id, cancel["argv"][:2], finished["envelope"]["data"]) == ("r1", ["cancel", "r1"], {"status": "canceled"})
