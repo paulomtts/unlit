@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 
@@ -60,3 +61,13 @@ class WorkflowError(ValueError):
     def __init__(self, message: str, *, phase: str | None = None) -> None:
         self.phase = phase
         super().__init__(f"phase {phase!r}: {message}" if phase else message)
+
+
+class RoleBundleError(RuntimeError):
+    """A role bundle that could not be loaded: `role` names it, `path` is the offending file or folder, `reason` says why."""
+
+    def __init__(self, reason: str, *, role: str, path: Path) -> None:
+        self.reason = reason
+        self.role = role
+        self.path = path
+        super().__init__(f"role {role!r}: {reason} ({path})")
