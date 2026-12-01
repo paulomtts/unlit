@@ -5,7 +5,7 @@ description = "A dark software factory: a board and a run engine in one tool"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
-dependencies = ["typer"]
+dependencies = ["pydantic>=2.9", "typer"]
 
 [project.scripts]
 unlit = "unlit.bootstrap.main:main"
