@@ -1,0 +1,2196 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "cases": [
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('hello')"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_exit_zero_captures_stdout",
+      "observed": {
+        "log": "hello\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('hello')"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_exit_zero_captures_stdout/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; sys.stdout.write('out\\n'); sys.stdout.flush(); sys.stderr.write('err\\n'); sys.stderr.flush()"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_stderr_is_merged_into_the_log",
+      "observed": {
+        "log": "out\nerr\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; sys.stdout.write('out\\n'); sys.stdout.flush(); sys.stderr.write('err\\n'); sys.stderr.flush()"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_stderr_is_merged_into_the_log/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; sys.exit(3)"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_non_zero_exit_is_a_value",
+      "observed": {
+        "log": ""
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; sys.exit(3)"
+        ],
+        "duration": "<duration>",
+        "exit_code": 3,
+        "stdout_path": "<tmp>/work/direct_non_zero_exit_is_a_value/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import time; print('started', flush=True); time.sleep(60)"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 1.0
+      },
+      "id": "direct_timeout_keeps_the_partial_log",
+      "observed": {
+        "log": "started\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import time; print('started', flush=True); time.sleep(60)"
+        ],
+        "duration": "<duration>",
+        "exit_code": null,
+        "stdout_path": "<tmp>/work/direct_timeout_keeps_the_partial_log/stdout.log",
+        "timed_out": true
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', \"import fcntl, sys, time\\nhandle = open(sys.argv[1], 'w')\\nfcntl.flock(handle, fcntl.LOCK_EX)\\nopen(sys.argv[2], 'w').close()\\ntime.sleep(60)\", sys.argv[1], sys.argv[2]])\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(0.05)\nprint('started', flush=True)\ntime.sleep(60)",
+          "<case>/lock",
+          "<case>/ready"
+        ],
+        "cwd": "<case>",
+        "lock": "<case>/lock",
+        "ready": "<case>/ready",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 2.0
+      },
+      "id": "direct_timeout_kills_the_tree",
+      "observed": {
+        "log": "started\n",
+        "ready": true,
+        "tree_gone": true
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', \"import fcntl, sys, time\\nhandle = open(sys.argv[1], 'w')\\nfcntl.flock(handle, fcntl.LOCK_EX)\\nopen(sys.argv[2], 'w').close()\\ntime.sleep(60)\", sys.argv[1], sys.argv[2]])\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(0.05)\nprint('started', flush=True)\ntime.sleep(60)",
+          "<tmp>/work/direct_timeout_kills_the_tree/lock",
+          "<tmp>/work/direct_timeout_kills_the_tree/ready"
+        ],
+        "duration": "<duration>",
+        "exit_code": null,
+        "stdout_path": "<tmp>/work/direct_timeout_kills_the_tree/stdout.log",
+        "timed_out": true
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os; print(os.getcwd())"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_runs_in_its_cwd",
+      "observed": {
+        "log": "<tmp>/work/direct_runs_in_its_cwd\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os; print(os.getcwd())"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_runs_in_its_cwd/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "pass"
+        ],
+        "cwd": "<case>/missing",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_missing_cwd_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher cwd is not a directory: <tmp>/work/direct_missing_cwd_is_refused/missing -- the worktree step runs before any dispatch, so this is a bug above the launcher, not a harness failure",
+        "type": "NotADirectoryError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "pass"
+        ],
+        "cwd": "<case>/a-file",
+        "files": {
+          "<case>/a-file": ""
+        },
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_file_cwd_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher cwd is not a directory: <tmp>/work/direct_file_cwd_is_refused/a-file -- the worktree step runs before any dispatch, so this is a bug above the launcher, not a harness failure",
+        "type": "NotADirectoryError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "pass"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 0
+      },
+      "id": "direct_zero_timeout_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher timeout must be positive, got 0",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "pass"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": -1.0
+      },
+      "id": "direct_negative_timeout_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher timeout must be positive, got -1.0",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "pass"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": "nan"
+      },
+      "id": "direct_nan_timeout_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher timeout must be positive, got nan",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_empty_argv_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher argv is empty: there is no program to run",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "unlit-no-such-program"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_missing_executable_raises",
+      "observed": {
+        "log": ""
+      },
+      "raised": {
+        "message": "[Errno 2] No such file or directory: 'unlit-no-such-program'",
+        "type": "FileNotFoundError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; print('stdin gave', repr(sys.stdin.read()))"
+        ],
+        "cwd": "<case>",
+        "stdin": "y\n",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_stdin_is_at_eof",
+      "observed": {
+        "log": "stdin gave ''\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; print('stdin gave', repr(sys.stdin.read()))"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_stdin_is_at_eof/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('this attempt')"
+        ],
+        "cwd": "<case>",
+        "files": {
+          "<case>/stdout.log": "output from the attempt before the crash\n"
+        },
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_old_log_is_truncated",
+      "observed": {
+        "log": "this attempt\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('this attempt')"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_old_log_is_truncated/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import time; time.sleep(0.1); print('done')"
+        ],
+        "cwd": "<case>",
+        "on_spawn": "record",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_on_spawn_sees_the_live_process",
+      "observed": {
+        "log": "done\n",
+        "spawn_args0": "<python>",
+        "spawn_calls": 1,
+        "spawn_returncode": 0,
+        "spawn_saw_live_process": true
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import time; time.sleep(0.1); print('done')"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_on_spawn_sees_the_live_process/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('plain')"
+        ],
+        "cwd": "<case>",
+        "on_spawn": null,
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "direct_no_on_spawn_is_plain",
+      "observed": {
+        "log": "plain\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('plain')"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/direct_no_on_spawn_is_plain/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_direct",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import time; time.sleep(60)"
+        ],
+        "cwd": "<case>",
+        "on_spawn": "raise",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 120
+      },
+      "id": "direct_raising_on_spawn_kills_the_child",
+      "observed": {
+        "child_exited": true,
+        "log": "",
+        "spawn_calls": 1
+      },
+      "raised": {
+        "message": "hook broke",
+        "type": "RuntimeError"
+      },
+      "returned": null
+    },
+    {
+      "call": "kill_tree",
+      "given": {
+        "process": "own-group"
+      },
+      "id": "kill_tree_spares_the_own_group",
+      "observed": {
+        "killed": true,
+        "waited": true
+      },
+      "raised": null,
+      "returned": null
+    },
+    {
+      "call": "get_launcher",
+      "given": {
+        "kind": "direct"
+      },
+      "id": "get_launcher_direct",
+      "observed": {},
+      "raised": null,
+      "returned": "run_direct"
+    },
+    {
+      "call": "get_launcher",
+      "given": {
+        "kind": "bwrap"
+      },
+      "id": "get_launcher_bwrap",
+      "observed": {},
+      "raised": null,
+      "returned": "run_bwrap"
+    },
+    {
+      "call": "get_launcher",
+      "given": {
+        "kind": "unshare"
+      },
+      "id": "get_launcher_unshare",
+      "observed": {},
+      "raised": null,
+      "returned": "run_unshare"
+    },
+    {
+      "call": "get_launcher",
+      "given": {
+        "kind": "container"
+      },
+      "id": "get_launcher_container_is_refused",
+      "observed": {},
+      "raised": {
+        "message": "launcher 'container': is a seam, not an implementation -- the implemented modes are direct, bwrap and unshare",
+        "type": "UnsupportedLauncherError"
+      },
+      "returned": null
+    },
+    {
+      "call": "get_launcher",
+      "given": {
+        "kind": "docker"
+      },
+      "id": "get_launcher_unknown_is_refused",
+      "observed": {},
+      "raised": {
+        "message": "launcher 'docker': not a launcher mode; the modes are direct, bwrap, unshare and container",
+        "type": "UnsupportedLauncherError"
+      },
+      "returned": null
+    },
+    {
+      "call": "launchers",
+      "given": {},
+      "id": "launchers_map",
+      "observed": {},
+      "raised": null,
+      "returned": {
+        "bwrap": "run_bwrap",
+        "container": null,
+        "direct": "run_direct",
+        "unshare": "run_unshare"
+      }
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "claude",
+          "-p",
+          "x"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "bwrap"
+      },
+      "id": "wrap_bwrap",
+      "observed": {
+        "input_unchanged": true,
+        "new_list": true
+      },
+      "raised": null,
+      "returned": [
+        "bwrap",
+        "--bind",
+        "/",
+        "/",
+        "--dev-bind",
+        "/dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--unshare-pid",
+        "--die-with-parent",
+        "--new-session",
+        "claude",
+        "-p",
+        "x"
+      ]
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "claude",
+          "-p",
+          "x"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "unshare"
+      },
+      "id": "wrap_unshare",
+      "observed": {
+        "input_unchanged": true,
+        "new_list": true
+      },
+      "raised": null,
+      "returned": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        "claude",
+        "-p",
+        "x"
+      ]
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "claude",
+          "-p",
+          "x"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "direct"
+      },
+      "id": "wrap_direct",
+      "observed": {
+        "input_unchanged": true,
+        "new_list": true
+      },
+      "raised": null,
+      "returned": [
+        "claude",
+        "-p",
+        "x"
+      ]
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "prog",
+          "",
+          "a b",
+          "$HOME",
+          "'q'",
+          "--",
+          "ü"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "bwrap"
+      },
+      "id": "wrap_awkward_bwrap",
+      "observed": {
+        "input_unchanged": true,
+        "new_list": true
+      },
+      "raised": null,
+      "returned": [
+        "bwrap",
+        "--bind",
+        "/",
+        "/",
+        "--dev-bind",
+        "/dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--unshare-pid",
+        "--die-with-parent",
+        "--new-session",
+        "prog",
+        "",
+        "a b",
+        "$HOME",
+        "'q'",
+        "--",
+        "ü"
+      ]
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "prog",
+          "",
+          "a b",
+          "$HOME",
+          "'q'",
+          "--",
+          "ü"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "unshare"
+      },
+      "id": "wrap_awkward_unshare",
+      "observed": {
+        "input_unchanged": true,
+        "new_list": true
+      },
+      "raised": null,
+      "returned": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        "prog",
+        "",
+        "a b",
+        "$HOME",
+        "'q'",
+        "--",
+        "ü"
+      ]
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "prog",
+          "",
+          "a b",
+          "$HOME",
+          "'q'",
+          "--",
+          "ü"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "direct"
+      },
+      "id": "wrap_awkward_direct",
+      "observed": {
+        "input_unchanged": true,
+        "new_list": true
+      },
+      "raised": null,
+      "returned": [
+        "prog",
+        "",
+        "a b",
+        "$HOME",
+        "'q'",
+        "--",
+        "ü"
+      ]
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [],
+        "cwd": "<case>/missing",
+        "mode": "bwrap"
+      },
+      "id": "wrap_empty_argv_bwrap",
+      "observed": {
+        "input_unchanged": true
+      },
+      "raised": {
+        "message": "launcher argv is empty: there is no program to run",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [],
+        "cwd": "<case>/missing",
+        "mode": "unshare"
+      },
+      "id": "wrap_empty_argv_unshare",
+      "observed": {
+        "input_unchanged": true
+      },
+      "raised": {
+        "message": "launcher argv is empty: there is no program to run",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [],
+        "cwd": "<case>/missing",
+        "mode": "direct"
+      },
+      "id": "wrap_empty_argv_direct",
+      "observed": {
+        "input_unchanged": true
+      },
+      "raised": {
+        "message": "launcher argv is empty: there is no program to run",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "claude",
+          "-p",
+          "x"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "container"
+      },
+      "id": "wrap_container_is_refused",
+      "observed": {
+        "input_unchanged": true
+      },
+      "raised": {
+        "message": "launcher 'container': is a seam, not an implementation -- the implemented modes are direct, bwrap and unshare",
+        "type": "UnsupportedLauncherError"
+      },
+      "returned": null
+    },
+    {
+      "call": "wrap_argv",
+      "given": {
+        "argv": [
+          "claude",
+          "-p",
+          "x"
+        ],
+        "cwd": "<case>/missing",
+        "mode": "docker"
+      },
+      "id": "wrap_unknown_is_refused",
+      "observed": {
+        "input_unchanged": true
+      },
+      "raised": {
+        "message": "launcher 'docker': not a launcher mode; the modes are direct, bwrap, unshare and container",
+        "type": "UnsupportedLauncherError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_bwrap",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('hello')"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "bwrap_exit_zero_captures_stdout",
+      "observed": {
+        "log": "hello\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "bwrap",
+          "--bind",
+          "/",
+          "/",
+          "--dev-bind",
+          "/dev",
+          "/dev",
+          "--proc",
+          "/proc",
+          "--unshare-pid",
+          "--die-with-parent",
+          "--new-session",
+          "<python>",
+          "-c",
+          "print('hello')"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/bwrap_exit_zero_captures_stdout/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_unshare",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('hello')"
+        ],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "unshare_exit_zero_captures_stdout",
+      "observed": {
+        "log": "hello\n"
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--pid",
+          "--fork",
+          "--mount-proc",
+          "<python>",
+          "-c",
+          "print('hello')"
+        ],
+        "duration": "<duration>",
+        "exit_code": 0,
+        "stdout_path": "<tmp>/work/unshare_exit_zero_captures_stdout/stdout.log",
+        "timed_out": false
+      }
+    },
+    {
+      "call": "run_bwrap",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', \"import fcntl, sys, time\\nhandle = open(sys.argv[1], 'w')\\nfcntl.flock(handle, fcntl.LOCK_EX)\\nopen(sys.argv[2], 'w').close()\\ntime.sleep(60)\", sys.argv[1], sys.argv[2]])\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(0.05)\nprint('started', flush=True)\ntime.sleep(60)",
+          "<case>/lock",
+          "<case>/ready"
+        ],
+        "cwd": "<case>",
+        "lock": "<case>/lock",
+        "ready": "<case>/ready",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 2.0
+      },
+      "id": "bwrap_timeout_kills_the_tree",
+      "observed": {
+        "log": "started\n",
+        "ready": true,
+        "tree_gone": true
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "bwrap",
+          "--bind",
+          "/",
+          "/",
+          "--dev-bind",
+          "/dev",
+          "/dev",
+          "--proc",
+          "/proc",
+          "--unshare-pid",
+          "--die-with-parent",
+          "--new-session",
+          "<python>",
+          "-c",
+          "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', \"import fcntl, sys, time\\nhandle = open(sys.argv[1], 'w')\\nfcntl.flock(handle, fcntl.LOCK_EX)\\nopen(sys.argv[2], 'w').close()\\ntime.sleep(60)\", sys.argv[1], sys.argv[2]])\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(0.05)\nprint('started', flush=True)\ntime.sleep(60)",
+          "<tmp>/work/bwrap_timeout_kills_the_tree/lock",
+          "<tmp>/work/bwrap_timeout_kills_the_tree/ready"
+        ],
+        "duration": "<duration>",
+        "exit_code": null,
+        "stdout_path": "<tmp>/work/bwrap_timeout_kills_the_tree/stdout.log",
+        "timed_out": true
+      }
+    },
+    {
+      "call": "run_unshare",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', \"import fcntl, sys, time\\nhandle = open(sys.argv[1], 'w')\\nfcntl.flock(handle, fcntl.LOCK_EX)\\nopen(sys.argv[2], 'w').close()\\ntime.sleep(60)\", sys.argv[1], sys.argv[2]])\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(0.05)\nprint('started', flush=True)\ntime.sleep(60)",
+          "<case>/lock",
+          "<case>/ready"
+        ],
+        "cwd": "<case>",
+        "lock": "<case>/lock",
+        "ready": "<case>/ready",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 2.0
+      },
+      "id": "unshare_timeout_kills_the_tree",
+      "observed": {
+        "log": "started\n",
+        "ready": true,
+        "tree_gone": true
+      },
+      "raised": null,
+      "returned": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--pid",
+          "--fork",
+          "--mount-proc",
+          "<python>",
+          "-c",
+          "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', \"import fcntl, sys, time\\nhandle = open(sys.argv[1], 'w')\\nfcntl.flock(handle, fcntl.LOCK_EX)\\nopen(sys.argv[2], 'w').close()\\ntime.sleep(60)\", sys.argv[1], sys.argv[2]])\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(0.05)\nprint('started', flush=True)\ntime.sleep(60)",
+          "<tmp>/work/unshare_timeout_kills_the_tree/lock",
+          "<tmp>/work/unshare_timeout_kills_the_tree/ready"
+        ],
+        "duration": "<duration>",
+        "exit_code": null,
+        "stdout_path": "<tmp>/work/unshare_timeout_kills_the_tree/stdout.log",
+        "timed_out": true
+      }
+    },
+    {
+      "call": "run_bwrap",
+      "given": {
+        "argv": [],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "bwrap_empty_argv_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher argv is empty: there is no program to run",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "run_unshare",
+      "given": {
+        "argv": [],
+        "cwd": "<case>",
+        "stdout_path": "<case>/stdout.log",
+        "timeout": 30
+      },
+      "id": "unshare_empty_argv_is_refused",
+      "observed": {
+        "log": null
+      },
+      "raised": {
+        "message": "launcher argv is empty: there is no program to run",
+        "type": "ValueError"
+      },
+      "returned": null
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_available_bwrap",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "unshare",
+            "runner": {
+              "unshare": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_available_unshare",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "unshare",
+              "--user",
+              "--map-root-user",
+              "--pid",
+              "--fork",
+              "--mount-proc",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_non_zero_names_argv_and_code",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true exited 1"
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "raise": "FileNotFoundError"
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_missing_binary_is_a_reason",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true could not start: [Errno 2] No such file or directory: 'bwrap'"
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "raise": "PermissionError"
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_permission_denied_is_a_reason",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true could not start: [Errno 13] Permission denied: 'bwrap'"
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "raise": "TimeoutExpired"
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_timeout_is_a_reason",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true timed out after 10s"
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "raise": "RuntimeError"
+              }
+            }
+          },
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_other_error_propagates_uncached",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ],
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "runner broke",
+            "type": "RuntimeError"
+          }
+        },
+        {
+          "returned": null
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              }
+            }
+          },
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_caches_a_failure",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ],
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true exited 1"
+        },
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true exited 1"
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "direct",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "probe_refuses_direct",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "only bwrap and unshare can be probed, not 'direct'",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "container",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "probe_refuses_container",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "only bwrap and unshare can be probed, not 'container'",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "docker",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "probe_refuses_docker",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "only bwrap and unshare can be probed, not 'docker'",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "unshare",
+            "runner": {
+              "unshare": {
+                "exit": -9
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_killed_by_a_signal",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "unshare",
+              "--user",
+              "--map-root-user",
+              "--pid",
+              "--fork",
+              "--mount-proc",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "unshare --user --map-root-user --pid --fork --mount-proc true exited -9"
+        }
+      ]
+    },
+    {
+      "call": "probe",
+      "given": {
+        "steps": [
+          {
+            "mode": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 1,
+                "mutate": true
+              }
+            }
+          }
+        ]
+      },
+      "id": "probe_runner_mutating_argv",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": "bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true exited 1"
+        }
+      ]
+    },
+    {
+      "call": "default_probe_runner",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import sys; sys.exit(3)"
+        ]
+      },
+      "id": "default_runner_returns_the_exit_code",
+      "observed": {},
+      "raised": null,
+      "returned": 3
+    },
+    {
+      "call": "default_probe_runner",
+      "given": {
+        "argv": [
+          "unlit-no-such-program"
+        ]
+      },
+      "id": "default_runner_missing_binary_raises",
+      "observed": {},
+      "raised": {
+        "message": "[Errno 2] No such file or directory: 'unlit-no-such-program'",
+        "type": "FileNotFoundError"
+      },
+      "returned": null
+    },
+    {
+      "call": "default_probe_runner",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os, sys; sys.exit(0 if os.getcwd() == '/' and sys.stdin.read() == '' else 4)"
+        ]
+      },
+      "id": "default_runner_root_and_stdin_eof",
+      "observed": {},
+      "raised": null,
+      "returned": 0
+    },
+    {
+      "call": "default_probe_runner",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import time; time.sleep(30)"
+        ]
+      },
+      "id": "default_runner_gives_up_on_a_hung_probe",
+      "observed": {},
+      "raised": {
+        "message": "Command '['<python>', '-c', 'import time; time.sleep(30)']' timed out after <seconds> seconds",
+        "type": "TimeoutExpired"
+      },
+      "returned": null
+    },
+    {
+      "call": "default_probe_runner",
+      "given": {
+        "argv": [
+          "<python>",
+          "-c",
+          "import os, sys; sys.exit(0 if os.getsid(0) == os.getpid() else 5)"
+        ]
+      },
+      "id": "default_runner_own_session",
+      "observed": {},
+      "raised": null,
+      "returned": 0
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "auto",
+            "runner": {
+              "bwrap": {
+                "exit": 0
+              },
+              "unshare": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "auto_takes_bwrap",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "mode": "bwrap",
+            "warning": null
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "auto",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              },
+              "unshare": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "auto_falls_back_to_unshare",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ],
+            [
+              "unshare",
+              "--user",
+              "--map-root-user",
+              "--pid",
+              "--fork",
+              "--mount-proc",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "mode": "unshare",
+            "warning": null
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "auto",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              },
+              "unshare": {
+                "exit": 1
+              }
+            }
+          }
+        ]
+      },
+      "id": "auto_lands_on_direct_with_a_warning",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ],
+            [
+              "unshare",
+              "--user",
+              "--map-root-user",
+              "--pid",
+              "--fork",
+              "--mount-proc",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "mode": "direct",
+            "warning": "isolation: none (bwrap and unshare are unavailable): agents can signal the engine"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "none",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "none_probes_nothing",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "mode": "direct",
+            "warning": null
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              },
+              "unshare": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "explicit_bwrap_unavailable_raises",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "isolation bwrap is unavailable: bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent --new-session true exited 1 — pass --isolation none to run without it",
+            "type": "IsolationUnavailableError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "unshare",
+            "runner": {
+              "bwrap": {
+                "exit": 0
+              },
+              "unshare": {
+                "exit": 1
+              }
+            }
+          }
+        ]
+      },
+      "id": "explicit_unshare_unavailable_raises",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "unshare",
+              "--user",
+              "--map-root-user",
+              "--pid",
+              "--fork",
+              "--mount-proc",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "isolation unshare is unavailable: unshare --user --map-root-user --pid --fork --mount-proc true exited 1 — pass --isolation none to run without it",
+            "type": "IsolationUnavailableError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "bwrap",
+            "runner": {
+              "bwrap": {
+                "exit": 0
+              },
+              "unshare": {
+                "exit": 1
+              }
+            }
+          }
+        ]
+      },
+      "id": "explicit_bwrap_available",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ]
+          ]
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "mode": "bwrap",
+            "warning": null
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "direct",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "unknown_request_direct",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "isolation must be auto, bwrap, unshare or none, got 'direct'",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "container",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "unknown_request_container",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "isolation must be auto, bwrap, unshare or none, got 'container'",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "unknown_request_empty",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "isolation must be auto, bwrap, unshare or none, got ''",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "AUTO",
+            "runner": {}
+          }
+        ]
+      },
+      "id": "unknown_request_upper_auto",
+      "observed": {
+        "runner_calls": [
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "raised": {
+            "message": "isolation must be auto, bwrap, unshare or none, got 'AUTO'",
+            "type": "ValueError"
+          }
+        }
+      ]
+    },
+    {
+      "call": "resolve_isolation",
+      "given": {
+        "steps": [
+          {
+            "requested": "auto",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              },
+              "unshare": {
+                "exit": 0
+              }
+            }
+          },
+          {
+            "requested": "auto",
+            "runner": {
+              "bwrap": {
+                "exit": 1
+              },
+              "unshare": {
+                "exit": 0
+              }
+            }
+          }
+        ]
+      },
+      "id": "resolve_twice_probes_once",
+      "observed": {
+        "runner_calls": [
+          [
+            [
+              "bwrap",
+              "--bind",
+              "/",
+              "/",
+              "--dev-bind",
+              "/dev",
+              "/dev",
+              "--proc",
+              "/proc",
+              "--unshare-pid",
+              "--die-with-parent",
+              "--new-session",
+              "true"
+            ],
+            [
+              "unshare",
+              "--user",
+              "--map-root-user",
+              "--pid",
+              "--fork",
+              "--mount-proc",
+              "true"
+            ]
+          ],
+          []
+        ]
+      },
+      "raised": null,
+      "returned": [
+        {
+          "returned": {
+            "mode": "unshare",
+            "warning": null
+          }
+        },
+        {
+          "returned": {
+            "mode": "unshare",
+            "warning": null
+          }
+        }
+      ]
+    }
+  ],
+  "format": 1,
+  "seam": "launcher"
+}

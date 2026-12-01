@@ -383,7 +383,8 @@ FIELD_PLACEHOLDERS = {"pid": re.compile(r"<pid:\d+>"), "host": re.compile(r"<hos
 """The only string each masked field may hold; null is kept too."""
 
 MASK_PLACEHOLDERS = ["<tmp>", "<run:1>", "<uuid:3>", "<uuid8:3>", "<time:1:", "<sha:1>", "<hex32:1>", "<pid:1>", "<host>", "<duration>"]
-"""One placeholder of each mask, all of which the masked `one_card_run` holds."""
+"""One placeholder of each mask `one_card_run` meets, all of which its masked recording holds; it meets no `timeout-seconds`,
+no `stale-stamp` and no `docs-scratch`."""
 
 
 def _texts(value, path):
@@ -618,9 +619,14 @@ def test_every_scenario_the_map_names_is_recorded_and_every_recording_is_mapped(
     assert sorted(recorded - named - {"one_card_run"}) == []
 
 
+SEAM_ENTRY_PREFIXES = ("launcher: ", "steps: ", "steps, in part: ")
+"""The headings of `NOT_RECORDED.md` that list a seam case, not a scenario (see `test_seam_recordings.py`)."""
+
+
 def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
     rows = [(section, row) for section, found in _map_sections().items() for row in found if row["scenario"] == "not recorded"]
-    listed = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+    headings = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+    listed = [name for name in headings if not name.startswith(SEAM_ENTRY_PREFIXES)]
 
     assert [(section, row["test"]) for section, row in rows] == list(UNRECORDED)
     for section, row in rows:
