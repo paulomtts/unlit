@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -66,3 +67,39 @@ class Attempt(_Model):
     prompt_path: Path | None = None
     result_path: Path | None = None
     stdout_path: Path | None = None
+
+
+class PhaseRun(_Model):
+    """One phase of one subtask, with every attempt made at it."""
+
+    name: str = Field(min_length=1)
+    kind: PhaseKind
+    status: Status = "pending"
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    detail: str | None = None
+    """Why a `failed` phase failed. Empty for every other status."""
+
+    attempts: list[Attempt] = Field(default_factory=list)
+
+
+class SubtaskRun(_Model):
+    """One subtask card, driven on its own branch in its own worktree."""
+
+    card_id: str = Field(min_length=1)
+    branch: str = Field(min_length=1)
+    base_branch: str = Field(min_length=1)
+    status: Status = "pending"
+    worktree_path: Path | None = None
+    phases: list[PhaseRun] = Field(default_factory=list)
+
+
+class StoryRun(_Model):
+    """One story card. Its subtasks run sequentially, stacked on each other."""
+
+    card_id: str = Field(min_length=1)
+    title: str
+    level: int = Field(ge=0)
+    status: Status = "pending"
+    tip_branch: str | None = None
+    subtasks: list[SubtaskRun] = Field(default_factory=list)
