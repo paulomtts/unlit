@@ -4,15 +4,18 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
 
 ## Findings
 
-1. Until 03.1.4.3 (`c386b8bf`) lands, no `unlit` test proves that a `ReviewResult` dump (by alias or plain) passes or
-   blocks the real `review_gate`, or that an `ExploreResult` dump passes `exploration_output_gate` and an empty summary
-   is stopped by it. The dumped keys themselves are proved
+1. Closed by 03.1.4.3 (`c386b8bf`). That a `ReviewResult` dump (by alias or plain) passes or blocks the real
+   `review_gate`, and that an `ExploreResult` dump passes `exploration_output_gate` while an empty summary is stopped by
+   it, is proved by
+   `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate`
+   and `::test_a_dumped_explore_result_is_judged_by_the_exploration_output_gate`, the five rows below that this map
+   once left (`test_reducers.md`, `## Carried from test_results.py`). The dumped keys themselves are proved
    (`tests/modules/workflow/domain/test_results.py::test_a_plain_dump_names_every_field_in_snake_case`,
    `::test_a_review_dumped_by_alias_names_the_two_counts_in_camel_case`,
-   `::test_an_explore_result_dumped_by_alias_names_full_suite_in_camel_case`). 03.1.4.3 should carry the five tests
-   left below against these models.
+   `::test_an_explore_result_dumped_by_alias_names_full_suite_in_camel_case`).
 2. The class docstrings are rewritten to the contract, so each model's JSON Schema `description` differs from `am`'s.
-   The schema is embedded in an agent's prompt by the prompt code that story S5 (`849b7224`) brings. The field names,
+   The schema is embedded in an agent's prompt by `compose_brief`
+   (`unlit/modules/workflow/application/logic/brief.py`, card `d461183c`; `test_prompt.md` row 63). The field names,
    types, `required` and the two `Verification` field descriptions are unchanged and tested; the class descriptions are
    not pinned by a test.
 3. `resolve_result_model` lives in `unlit/modules/workflow/application/logic/result_model.py`, not beside the models.
@@ -83,11 +86,11 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
 | `test_resolve_result_rejects_an_unknown_key:558` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a resolve result refuses an unknown key]` | |
 | `test_resolve_result_schema_requires_both_fields_and_forbids_extras:567` | reshaped | `R::test_the_schema_requires_every_field_and_forbids_extras[resolve]` | |
 | `test_the_resolve_result_name_resolves_to_its_class:575` | reshaped | `L::test_each_registered_name_resolves_to_its_own_class[resolve resolves to its class]` | |
-| `test_a_dumped_clean_review_passes_the_real_review_gate:599` | left | — | needs the gates of `steps/reducers`, brought by 03.1.4.3 (`c386b8bf`); its model half is `R::test_a_review_dumped_by_alias_names_the_two_counts_in_camel_case` (Finding 1) |
-| `test_a_dump_without_by_alias_is_judged_by_the_real_review_gate_too:605` | left | — | needs the gates of `steps/reducers`, brought by 03.1.4.3 (`c386b8bf`); its model half is `R::test_a_plain_dump_names_every_field_in_snake_case` (Finding 1) |
-| `test_a_dumped_review_with_no_commits_blocks_on_implement:615` | left | — | needs the gates of `steps/reducers`, brought by 03.1.4.3 (`c386b8bf`); its model half is `R::test_a_review_dumped_by_alias_names_the_two_counts_in_camel_case` (Finding 1) |
-| `test_a_dumped_explore_result_passes_the_real_exploration_output_gate:632` | left | — | needs the gates of `steps/reducers`, brought by 03.1.4.3 (`c386b8bf`); its model half is `R::test_an_explore_result_dumped_by_alias_names_full_suite_in_camel_case` (Finding 1) |
-| `test_the_models_leave_an_empty_summary_for_the_gate_to_judge:645` | left | — | needs the gates of `steps/reducers`, brought by 03.1.4.3 (`c386b8bf`); its model half is `R::test_a_valid_payload_is_accepted_as_given[an empty summary is left for the gate to judge]` (Finding 1) |
+| `test_a_dumped_clean_review_passes_the_real_review_gate:599` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate[a clean review dumped by alias passes]` | carried by 03.1.4.3 (`c386b8bf`) |
+| `test_a_dump_without_by_alias_is_judged_by_the_real_review_gate_too:605` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate[a clean review dumped plain passes]` | carried by 03.1.4.3 (`c386b8bf`) |
+| `test_a_dumped_review_with_no_commits_blocks_on_implement:615` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate[a dumped review with no commits stops at implement]` | carried by 03.1.4.3 (`c386b8bf`) |
+| `test_a_dumped_explore_result_passes_the_real_exploration_output_gate:632` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_explore_result_is_judged_by_the_exploration_output_gate[a real explore result dumped by alias passes]` | carried by 03.1.4.3 (`c386b8bf`) |
+| `test_the_models_leave_an_empty_summary_for_the_gate_to_judge:645` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_explore_result_is_judged_by_the_exploration_output_gate[an empty summary the model allowed is stopped by the gate]` | carried by 03.1.4.3 (`c386b8bf`) |
 | `test_the_embedded_json_schema_names_snake_case_only:659` | reshaped | `R::test_the_schema_requires_every_field_and_forbids_extras[verification, explore, critic, spec, plan, implement, review with its counts in snake case, resolve]` and `R::test_the_explore_schema_holds_verification_under_its_defs` | every model now also has `properties` and `additionalProperties` checked |
 | `test_the_verification_schema_tells_explore_to_use_an_empty_string_when_there_is_none:710` | reshaped | `R::test_the_verification_schema_keeps_its_two_descriptions` | byte for byte instead of substrings |
 | — | added | `R::test_a_valid_payload_is_accepted_as_given[a verification is accepted, an empty summary is left for the gate to judge, a refusal with its reason is accepted, a plan result is accepted, a critic result is accepted, a review result is accepted]` | the dump equals the payload: no hidden default, no transformation |
