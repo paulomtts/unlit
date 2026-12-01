@@ -1,0 +1,23 @@
+import pytest
+
+from tests.modules.runs.builders import a_card_node
+from unlit.modules.runs.domain.census import Census, StoryMatch, StoryPlan, SubtaskPlan
+
+
+@pytest.mark.parametrize("record, field", [
+    pytest.param(Census(milestone_title="M", stories=[]), "milestone_title",
+                 id="a census's milestone title cannot be reassigned"),
+    pytest.param(StoryPlan(id="s", title="S", status="todo", blocked_by=[], subtasks=[]), "status",
+                 id="a story plan's status cannot be reassigned"),
+    pytest.param(SubtaskPlan(id="t", title="T", status="todo"), "title",
+                 id="a subtask plan's title cannot be reassigned"),
+])
+def test_census_values_are_frozen(record, field):
+    with pytest.raises(AttributeError):
+        setattr(record, field, "other")
+
+
+def test_a_story_match_is_frozen():
+    match = StoryMatch(milestone=a_card_node(1, "M"), story=a_card_node(2, "S"))
+    with pytest.raises(AttributeError):
+        match.story = a_card_node(3, "T")
