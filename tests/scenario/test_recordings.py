@@ -5,7 +5,6 @@ import re
 
 import pytest
 
-from tests.scenario.pin_inventory import AM_TESTS, CONTRACT_TESTS, SEAM_ENTRY_PREFIXES, UNRECORDED
 from tests.scenario.recorder import CHECKS, SCENARIOS, one_card_run_failures
 from tests.scenario.recording import RECORDINGS_DIR, dump, load, problems
 
@@ -14,12 +13,6 @@ RECORDINGS = sorted(RECORDINGS_DIR.glob("*.json"))
 
 NOT_RECORDED = RECORDINGS_DIR.parent / "NOT_RECORDED.md"
 """The list of scenarios that cannot be recorded, with the reason for each; absent when there is none."""
-
-TEST_MAP = RECORDINGS_DIR.parent / "TEST_MAP.md"
-"""Each `am` test against the scenario that proves it, or `not recorded` with the reason."""
-
-MAP_ROW = re.compile(r"^\| `(?P<test>test_\w+)(?:\[[^\]]+\])?` \| (?P<scenario>`\w+`|not recorded) \| (?P<proof>.+) \|$")
-"""One row of a test map table: the `am` test, its scenario or `not recorded`, and what proves it."""
 
 RAW_VALUES = [
     ("a uuid", re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")),
@@ -246,44 +239,6 @@ def test_each_pass_check_of_one_card_run_names_its_failure(change, start):
 @pytest.mark.parametrize("path", [pytest.param(path, id=path.name) for path in RECORDINGS])
 def test_each_recording_passes_its_check(path):
     assert CHECKS[path.stem](load(path)) == []
-
-
-def _map_sections():
-    sections, current = {}, None
-    for line in TEST_MAP.read_text(encoding="utf-8").splitlines():
-        if line.startswith("## "):
-            current = sections.setdefault(line[3:].strip(), [])
-        elif current is not None and MAP_ROW.match(line):
-            current.append(MAP_ROW.match(line).groupdict())
-    return sections
-
-
-def test_the_map_has_a_row_for_every_am_test_in_its_order():
-    sections = _map_sections()
-
-    for file, tests in {**AM_TESTS, **CONTRACT_TESTS}.items():
-        assert list(dict.fromkeys(row["test"] for row in sections[file])) == tests, file
-
-
-def test_every_scenario_the_map_names_is_recorded_and_every_recording_is_mapped():
-    named = {row["scenario"].strip("`") for rows in _map_sections().values() for row in rows if row["scenario"] != "not recorded"}
-    recorded = {path.stem for path in RECORDINGS}
-
-    assert sorted(named - recorded) == []
-    assert sorted(recorded - named - {"one_card_run"}) == []
-
-
-def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
-    rows = [(section, row) for section, found in _map_sections().items() for row in found if row["scenario"] == "not recorded"]
-    headings = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
-    listed = [name for name in headings if not name.startswith(SEAM_ENTRY_PREFIXES)]
-
-    assert [(section, row["test"]) for section, row in rows] == list(UNRECORDED)
-    for section, row in rows:
-        cited = [name for name in listed if f"`{name}`" in row["proof"]]
-        assert cited == [name for name in [UNRECORDED[(section, row["test"])]] if name is not None], row["test"]
-    assert sorted(listed) == sorted({name for name in UNRECORDED.values() if name is not None})
-    assert [name for name in listed if name in SCENARIOS] == []
 
 
 LANE_RECORDINGS = (

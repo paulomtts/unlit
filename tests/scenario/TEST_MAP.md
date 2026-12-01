@@ -1,11 +1,27 @@
 # Test map
 
-Each test of `am`'s own suite (the pin, `tests/` at `74cc2a0`) against the scenario whose recording proves the same
-thing from the command line, or `not recorded` with the reason. One section per `am` file; one row per test function,
-and one row per case where the `am` test is a table. A later card adds its files as new sections in the same shape.
+Each test of `am`'s own suite (the pin, `tests/` at `74cc2a0`) against what in this repository proves the same thing,
+or why nothing does. One section per `am` file, its rows in the file's order; one row per test function, and one row
+per case where the `am` test is a table and its cases are proved apart. The second column is one of:
 
-Paths in the third column are into the scenario's recording, `recordings/<scenario>.json`. The paid harness,
-`tests/e2e/test_real_harness*.py`, is left out by the design.
+- `` `<scenario>` ``: the scenario's recording, `recordings/<scenario>.json`; paths in the third column are into it.
+- `` `launcher:<id>` `` or `` `steps:<id>` ``, several joined by `, `: these cases of the seam recording
+  `recordings/seams/<seam>.json`; an id ending `_*` names every case whose id starts with the text before the `*`.
+- `carried`: a test carried into this repository, named in the third column as `tests/scenario/<file>.py::<function>`.
+- `left`: left by the design, not a gap; the third column says why (the paid harness, milestone 1, `am`'s own tier
+  machinery).
+- `not recorded`: it could not be recorded; the third column cites its `NOT_RECORDED.md` entry, or none for a hygiene
+  test of `am`'s own process.
+
+There are four kinds of section: the scenarios' (`tests/e2e/` and the three `tests/test_cli*.py` files), the
+stand-in's and the paid harness's (`tests/e2e/test_fake_claude.py`, `tests/e2e/test_real_harness*.py`), the launcher
+seam's (`tests/harness/test_launcher.py`) and the steps seam's (`tests/steps/`). `Findings` comes first; `Recordings
+with no am test` comes last and lists each recording or seam case no row names.
+
+`grep -c 'def test_'` over the pin's `tests/e2e/*.py` counts 197, but 7 of those lines are text inside string literals
+(3 in `test_integrate.py`, 1 in `test_real_harness_integrate.py`, 1 in `test_real_harness_milestone.py`, 2 in
+`test_real_harness_parallel.py`). `tests/e2e/` holds 190 test functions: 86 in the 18 scenario files, 99 in
+`test_fake_claude.py` and 5 in the paid harness's four files. Every one of them has a row; the 7 strings have none.
 
 The `tests/test_cli.py` section lists only that file's command-contract subset: the 108 tests that assert a `--help`
 text, an exit 2 or a refusal envelope by its error type. The file's other 540 tests drive `am` in-process (factories
@@ -13,6 +29,95 @@ replaced, store rows planted, clocks injected) and are mapped by the engine mile
 `tests/test_cli_read_only.py` and `tests/test_cli_backup.py` are mapped in full. In these three sections a label such
 as `unknown-card` names a command of the scenario by its entry in `observed.labels`; a label ending `-*` names the
 commands `<label>-1`, `<label>-2`, ... one per row of the `am` test's table, in its order.
+
+## Findings
+
+What `am` does that no recording and no seam case here records. Each is a fact about `am`, with the pin tests that
+show it and the entry or row that says why it is not recorded.
+
+- The checkpoint walk and its count:
+  `tests/e2e/test_production_wiring.py::test_the_run_went_through_the_pygents_walk` (`wiring_pygents_walk`), and the
+  `Not recorded:` parts of the `test_a_killed_milestone_resumes_where_it_stopped` row
+  (`tests/e2e/test_milestone_resume.py`) and the `test_two_lanes_overlap_in_implement_and_the_milestone_finishes` row
+  (`tests/e2e/test_parallel_milestone.py`).
+- `CheckpointMismatchError` when a resume meets a changed workflow digest or verify suite:
+  `tests/e2e/test_milestone_resume.py::test_a_checkpoint_saved_under_another_task_refuses_the_resume_and_writes_nothing`
+  (`resume_stale_checkpoint`) and, in `tests/test_cli.py`,
+  `test_a_refused_task_resume_with_a_differing_verify_says_nothing_of_the_suite`,
+  `test_a_refused_resume_with_a_differing_verify_leaves_the_record_unchanged`,
+  `test_a_pygents_resume_across_a_workflow_change_is_an_envelope_at_exit_three` and
+  `test_a_milestone_resume_across_a_workflow_change_is_exit_three_and_writes_nothing`
+  (`contract_checkpoint_mismatch`).
+- Exactly-once adoption of an implement attempt on resume:
+  `tests/e2e/test_exactly_once.py::test_resume_after_implement_returns_adopts_it`; `exactly_once_adopt_implement`.
+- `NotAcceptingError`, the finishing window in which a control request is refused:
+  `tests/test_cli.py::test_a_request_to_a_run_whose_window_has_closed_is_refused` and
+  `test_a_dead_lease_is_refused_as_dead_even_when_its_window_has_closed`; `contract_finishing_window`.
+- The in-process fault paths, in `tests/test_cli.py`, all `contract_in_process_fault`: a failing parent lookup
+  (`test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory`), an `EngineError` escaping the walk
+  (`test_an_engine_error_escaping_the_walk_reaches_the_operator`), a refused `status` closing its read connection
+  (`test_status_error_paths_are_unchanged_and_close_the_snapshot`), a claim taken after the preflight
+  (`test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir`), a lease lost mid-walk
+  (`test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3`), a `watch --follow` start-read failure
+  (`test_watch_follow_start_read_failure_is_an_envelope`), a detached child's handled error
+  (`test_the_detached_child_reports_a_handled_error_and_releases`), and a reset racing a live holder or a finishing
+  run (`test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check`,
+  `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done`).
+- The store schema, in `tests/test_cli_read_only.py`: a newer schema, `StoreSchemaError`
+  (`test_runs_on_a_newer_machine_database_is_a_store_schema_error`), a null `store_id`
+  (`test_runs_and_status_on_a_database_without_a_store_id_report_null_and_write_nothing`) and a missing project row
+  (`test_status_run_without_repo_dir_reports_a_run_whose_project_row_is_missing`), all `contract_private_schema`; the
+  refusal of an unmigrated machine (`test_every_store_command_refuses_an_unmigrated_machine_and_writes_nothing`,
+  `test_status_run_without_repo_dir_refuses_an_unmigrated_machine`), `contract_legacy_store`.
+- The refusal, at the command, of an isolation mode the host cannot start:
+  `tests/test_cli.py::test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written` and
+  `test_a_resume_whose_recorded_mode_cannot_start_is_refused_and_writes_nothing`; `contract_isolation_host`. The
+  launcher seam records `resolve_isolation` only.
+- A card id that is not a UUID:
+  `tests/test_cli.py::test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback`; `contract_non_uuid_card`.
+- A story cycle: `tests/test_cli.py::test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories` and
+  `test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check`; `contract_story_cycle`.
+- A `~` in `--repo-dir`: the `~/a` case of
+  `tests/test_cli_read_only.py::test_status_run_with_a_relative_or_home_repo_dir_stays_scoped`;
+  `contract_home_repo_dir`.
+- The legacy `cancelled` spelling of a run's status, refused by resume:
+  `tests/test_cli.py::test_resume_refuses_run_canceled_in_either_spelling`; its row records the `canceled` spelling
+  only.
+- The seconds `am` sleeps in a usage-limit wait: the `Not recorded:` part of the
+  `tests/e2e/test_production_wiring.py::test_a_usage_limit_hit_is_waited_out_and_the_same_phase_dispatches_again` row.
+- That rebuilding a run from its events equals the stored projection, and that a replayed load equals a direct one:
+  the `Not recorded:` part of the
+  `tests/e2e/test_parallel_milestone.py::test_the_journal_of_a_two_lane_run_is_strictly_increasing_and_rebuilds_the_projection`
+  row, and the "no command-level counterpart" part of the
+  `tests/e2e/test_store_contention.py::test_two_am_processes_on_different_runs_keep_every_event_in_order` row.
+- That every lane awaits one function on the run's one event loop:
+  `tests/e2e/test_parallel_milestone.py::test_the_lanes_await_drive_subtask_async_on_the_runs_loop`;
+  `parallel_lanes_await_async`.
+- Waiting for, re-entering and timing out on the cross-process git and board locks, and the identity of those locks:
+  in `tests/steps/test_worktree.py`, such as `test_worktree_add_waits_for_the_git_lock_of_another_process`,
+  `test_a_git_lock_timeout_propagates_and_no_worktree_is_added` and `test_the_repository_lock_is_reentrant`; in
+  `tests/steps/test_rollup.py`, such as `test_a_rollup_waits_for_another_process_holding_the_board_lock` and
+  `test_a_board_lock_timeout_propagates_before_any_brd_call`. Their `steps:` and `steps, in part:` entries.
+- The answers of concurrent rollups, which depend on scheduling:
+  `tests/steps/test_rollup.py::test_concurrent_rollups_reach_done`; `steps: test_concurrent_rollups_reach_done`.
+- The uppercase `MERGED` status, which the real `brd` refuses:
+  `tests/steps/test_rollup.py::test_set_status_never_overwrites_a_terminal_card`;
+  `steps: test_set_status_never_overwrites_a_terminal_card[MERGED]`.
+- What else the `steps:` and `steps, in part:` entries leave out: private helpers and constants
+  (`tests/steps/test_plan_check.py`, such as `test_the_marker_is_the_exact_literal_validate_writes`), a function's
+  signature (`tests/steps/test_verify.py::test_run_suite_takes_explore_by_name_before_the_keyword_only_runner`), the
+  runtime's argument binding (`test_the_engine_binds_the_real_explore_dump_into_the_run`), and each adaptation an
+  `in part` entry names.
+- What the `launcher:` entries leave out, in `tests/harness/test_launcher.py`: what the isolating launchers hand
+  `run_direct` (`test_the_isolating_launchers_hand_run_direct_the_wrapped_argv`,
+  `test_the_isolating_launchers_receive_the_bridge_spawn_hook`, `test_an_empty_argv_never_reaches_run_direct`), a probe
+  with the default runner (`test_probe_without_a_runner_uses_the_default_runner`), a private alias
+  (`test_kill_tree_is_public_and_the_old_name_is_an_alias`), and `am`'s own definitions and test marks
+  (`test_every_launcher_literal_member_is_accounted_for`, `test_only_the_grandchild_kill_launcher_test_is_soak`).
+- `am export`, which is not carried (design l. 44-45), so by design, not a gap: the two `tests/test_cli_read_only.py`
+  rows citing `contract_not_carried`.
+- The pure gates of `tests/steps/test_reducers.py`, all 100 tests: left to milestone 1, which carries and reshapes
+  them (design l. 171). This is by design, not a gap.
 
 ## tests/e2e/test_production_wiring.py
 
@@ -360,3 +465,640 @@ commands `<label>-1`, `<label>-2`, ... one per row of the `am` test's table, in 
 | `test_backup_without_a_database_is_a_refusal_envelope_at_exit_3` | `contract_backup` | In `contract_backup`, `no-database`: exit 3, `BackupRefusedError`, `no_database`, before any store; `observed.created` `[]`, so not even the data folder was made |
 | `test_backup_pretty_indents_the_envelope` | `contract_backup` | In `contract_backup`, `pretty`: exit 0, and `observed.pretty` true: stdout is the envelope indented by two with sorted keys |
 
+## tests/e2e/test_fake_claude.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_the_tier_set_here_is_the_root_conftests_tier_markers` | left | it checks `am`'s marker-based test tiers; here a test's tier is its folder, checked by `xarch`'s `tiers` guard |
+| `test_each_test_here_carries_exactly_the_tier_its_helpers_touch` | left | it checks `am`'s marker-based test tiers; here a test's tier is its folder, checked by `xarch`'s `tiers` guard |
+| `test_the_prompt_path_is_parsed_out_of_the_adapters_p_sentence` | carried | `tests/scenario/test_fake_claude.py::test_the_prompt_path_is_parsed_out_of_the_adapters_p_sentence`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unrecognised_p_sentence_is_refused_rather_than_guessed` | carried | `tests/scenario/test_fake_claude.py::test_an_unrecognised_p_sentence_is_refused_rather_than_guessed`, the same test with no `agent_manager` call and no tier mark |
+| `test_argv_without_a_p_flag_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_argv_without_a_p_flag_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_phase_is_read_from_the_rendered_prompt_header` | carried | `tests/scenario/test_fake_claude.py::test_the_phase_is_read_from_the_rendered_prompt_header`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_result_path_comes_out_of_the_contract_section` | carried | `tests/scenario/test_fake_claude.py::test_the_result_path_comes_out_of_the_contract_section`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_schema_is_the_fence_inside_the_contract_not_an_earlier_one` | carried | `tests/scenario/test_fake_claude.py::test_the_schema_is_the_fence_inside_the_contract_not_an_earlier_one`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_brief_with_no_result_contract_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_a_brief_with_no_result_contract_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_sections_are_read_case_sensitively_from_below_the_phase_header` | carried | `tests/scenario/test_fake_claude.py::test_sections_are_read_case_sensitively_from_below_the_phase_header`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_payload_is_generated_from_the_schema_alone` | carried | `tests/scenario/test_fake_claude.py::test_a_payload_is_generated_from_the_schema_alone`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_schema_node_with_no_default_is_refused_rather_than_nulled` | carried | `tests/scenario/test_fake_claude.py::test_a_schema_node_with_no_default_is_refused_rather_than_nulled`, the same test with no `agent_manager` call and no tier mark |
+| `test_overriding_a_field_the_schema_does_not_have_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_overriding_a_field_the_schema_does_not_have_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_fake_writes_a_gate_passing_critic_result_where_the_brief_says` | carried | `tests/scenario/test_fake_claude.py::test_the_fake_writes_a_gate_passing_critic_result_where_the_brief_says`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_fake_logs_its_phase_and_cwd_beside_the_run_directory` | carried | `tests/scenario/test_fake_claude.py::test_the_fake_logs_its_phase_and_cwd_beside_the_run_directory`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_brief_without_a_result_contract_makes_the_fake_exit_non_zero` | carried | `tests/scenario/test_fake_claude.py::test_a_brief_without_a_result_contract_makes_the_fake_exit_non_zero`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_feedback_block_after_the_contract_does_not_hide_the_contract` | carried | `tests/scenario/test_fake_claude.py::test_a_feedback_block_after_the_contract_does_not_hide_the_contract`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_fake_coder_takes_its_trailer_hash_from_the_brief_not_the_plan_file` | carried | `tests/scenario/test_fake_claude.py::test_the_fake_coder_takes_its_trailer_hash_from_the_brief_not_the_plan_file`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_implement_brief_with_no_plan_hash_section_stops_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_an_implement_brief_with_no_plan_hash_section_stops_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_padded_plan_hash_section_still_produces_a_single_line_trailer` | carried | `tests/scenario/test_fake_claude.py::test_a_padded_plan_hash_section_still_produces_a_single_line_trailer`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_stacked_subtask_with_its_own_plan_commits_its_own_implementation` | carried | `tests/scenario/test_fake_claude.py::test_a_stacked_subtask_with_its_own_plan_commits_its_own_implementation`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_second_implement_on_the_same_plan_resumes_instead_of_failing` | carried | `tests/scenario/test_fake_claude.py::test_a_second_implement_on_the_same_plan_resumes_instead_of_failing`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_review_fail_marker_name_is_the_one_the_e2e_fixtures_write` | carried | `tests/scenario/test_fake_claude.py::test_the_review_fail_marker_name_is_the_one_the_e2e_fixtures_write`, the same test with no `agent_manager` call and no tier mark |
+| `test_without_a_marker_the_review_passes_the_real_review_gate` | carried | `tests/scenario/test_fake_claude.py::test_without_a_marker_the_review_reports_a_clean_fully_tagged_branch`, renamed: `am`'s `review_gate` is replaced by the facts it checks (empty porcelain, `commit_count > 0`, every commit tagged) |
+| `test_a_marker_naming_the_briefs_branch_makes_a_review_the_real_gate_blocks` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_naming_the_briefs_branch_makes_the_review_report_a_dirty_tree`, renamed: `am`'s `review_gate` is replaced by the fact it blocks on (a non-empty porcelain) |
+| `test_a_marker_naming_only_other_branches_does_not_fail_this_review` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_naming_only_other_branches_does_not_fail_this_review`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_rendezvous_env_var_names_are_the_ones_the_e2e_fixtures_set` | carried | `tests/scenario/test_fake_claude.py::test_the_rendezvous_env_var_names_are_the_ones_the_e2e_fixtures_set`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_rendezvous_marker_name_is_stable_per_cwd_and_filesystem_safe` | carried | `tests/scenario/test_fake_claude.py::test_a_rendezvous_marker_name_is_stable_per_cwd_and_filesystem_safe`, the same test with no `agent_manager` call and no tier mark |
+| `test_without_a_rendezvous_dir_implement_neither_waits_nor_writes_a_marker` | carried | `tests/scenario/test_fake_claude.py::test_without_a_rendezvous_dir_implement_neither_waits_nor_writes_a_marker`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_met_rendezvous_writes_a_marker_named_for_the_cwd_and_implements` | carried | `tests/scenario/test_fake_claude.py::test_a_met_rendezvous_writes_a_marker_named_for_the_cwd_and_implements`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_rendezvous_counts_markers_other_lanes_left` | carried | `tests/scenario/test_fake_claude.py::test_a_rendezvous_counts_markers_other_lanes_left`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unmet_rendezvous_fails_the_fake_before_it_commits` | carried | `tests/scenario/test_fake_claude.py::test_an_unmet_rendezvous_fails_the_fake_before_it_commits`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_same_cwd_arriving_twice_counts_once` | carried | `tests/scenario/test_fake_claude.py::test_the_same_cwd_arriving_twice_counts_once`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_missing_or_bad_rendezvous_count_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_a_missing_or_bad_rendezvous_count_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_rendezvous_failure_makes_the_fake_process_exit_1` | carried | `tests/scenario/test_fake_claude.py::test_a_rendezvous_failure_makes_the_fake_process_exit_1`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_hold_names_are_pinned_and_are_the_conftest_twins` | carried | `tests/scenario/test_fake_claude.py::test_the_hold_names_are_pinned`, renamed: the comparison with `am`'s `tests/e2e/conftest.py` goes, the literal pins stay |
+| `test_the_fakes_short_id_is_dags` | carried | `tests/scenario/test_fake_claude.py::test_the_fakes_short_id_is_the_first_eight_hex`, renamed: `am`'s `dag.short_id` is replaced by the eight-hex rule it applies |
+| `test_a_result_path_that_names_no_card_is_refused_by_the_hold` | carried | `tests/scenario/test_fake_claude.py::test_a_result_path_that_names_no_card_is_refused_by_the_hold`, the same test with no `agent_manager` call and no tier mark |
+| `test_without_a_hold_dir_nothing_is_held` | carried | `tests/scenario/test_fake_claude.py::test_without_a_hold_dir_nothing_is_held`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_hold_for_another_phase_passes_straight_through` | carried | `tests/scenario/test_fake_claude.py::test_a_hold_for_another_phase_passes_straight_through`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unknown_hold_phase_is_refused_on_any_phase` | carried | `tests/scenario/test_fake_claude.py::test_an_unknown_hold_phase_is_refused_on_any_phase`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_released_hold_writes_its_pid_marker_and_returns` | carried | `tests/scenario/test_fake_claude.py::test_a_released_hold_writes_its_pid_marker_and_returns`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_hold_waits_until_its_release_appears` | carried | `tests/scenario/test_fake_claude.py::test_a_hold_waits_until_its_release_appears`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_named_hold_phase_holds_that_phase` | carried | `tests/scenario/test_fake_claude.py::test_a_named_hold_phase_holds_that_phase`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unreleased_hold_times_out_naming_the_release_file` | carried | `tests/scenario/test_fake_claude.py::test_an_unreleased_hold_times_out_naming_the_release_file`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_fake_process_holds_before_it_implements` | carried | `tests/scenario/test_fake_claude.py::test_the_fake_process_holds_before_it_implements`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_implement_edits_marker_name_is_the_conftest_twin` | carried | `tests/scenario/test_fake_claude.py::test_the_implement_edits_marker_name_is_pinned`, renamed: the comparison with `am`'s `tests/e2e/conftest.py` goes, the literal pin stays |
+| `test_the_marker_entry_for_the_briefs_branch_is_written_and_committed` | carried | `tests/scenario/test_fake_claude.py::test_the_marker_entry_for_the_briefs_branch_is_written_and_committed`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_marker_entry_for_another_branch_writes_nothing_extra` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_entry_for_another_branch_writes_nothing_extra`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_marker_with_no_branch_section_in_the_brief_stops_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_with_no_branch_section_in_the_brief_stops_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_marker_path_outside_the_worktree_is_refused_before_any_write` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_path_outside_the_worktree_is_refused_before_any_write`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_marker_that_is_not_json_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_that_is_not_json_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_marker_that_is_not_an_object_of_branches_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_that_is_not_an_object_of_branches_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_marker_entry_that_is_not_path_to_content_strings_is_refused` | carried | `tests/scenario/test_fake_claude.py::test_a_marker_entry_that_is_not_path_to_content_strings_is_refused`, the same test with no `agent_manager` call and no tier mark |
+| `test_both_sides_of_a_hunk_are_kept_ours_then_theirs` | carried | `tests/scenario/test_fake_claude.py::test_both_sides_of_a_hunk_are_kept_ours_then_theirs`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_diff3_base_section_is_dropped` | carried | `tests/scenario/test_fake_claude.py::test_a_diff3_base_section_is_dropped`, the same test with no `agent_manager` call and no tier mark |
+| `test_every_hunk_in_a_file_is_rewritten` | carried | `tests/scenario/test_fake_claude.py::test_every_hunk_in_a_file_is_rewritten`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_underline_outside_a_hunk_is_kept` | carried | `tests/scenario/test_fake_claude.py::test_an_underline_outside_a_hunk_is_kept`, the same test with no `agent_manager` call and no tier mark |
+| `test_crlf_lines_keep_their_endings` | carried | `tests/scenario/test_fake_claude.py::test_crlf_lines_keep_their_endings`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_file_with_no_hunk_is_unchanged` | carried | `tests/scenario/test_fake_claude.py::test_a_file_with_no_hunk_is_unchanged`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unclosed_hunk_is_refused_rather_than_truncated` | carried | `tests/scenario/test_fake_claude.py::test_an_unclosed_hunk_is_refused_rather_than_truncated`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_resolver_env_var_name_is_pinned` | carried | `tests/scenario/test_fake_claude.py::test_the_resolver_env_var_name_is_pinned`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_resolver_keeps_both_sides_commits_and_the_real_gate_passes` | carried | `tests/scenario/test_fake_claude.py::test_the_resolver_keeps_both_sides_and_commits_a_finished_merge`, renamed: `am`'s `merge_completed_gate` is replaced by the facts it checks (no `MERGE_HEAD`, clean porcelain, no conflict markers) |
+| `test_an_empty_resolver_env_value_means_resolve` | carried | `tests/scenario/test_fake_claude.py::test_an_empty_resolver_env_value_means_resolve`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_refusing_resolver_claims_resolved_but_git_still_says_no` | carried | `tests/scenario/test_fake_claude.py::test_a_refusing_resolver_claims_resolved_but_git_still_says_no`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unknown_resolver_env_value_fails_the_fake_and_touches_nothing` | carried | `tests/scenario/test_fake_claude.py::test_an_unknown_resolver_env_value_fails_the_fake_and_touches_nothing`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_resolve_brief_missing_a_section_fails_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_resolve_brief_missing_a_section_fails_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_malformed_conflict_files_section_fails_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_malformed_conflict_files_section_fails_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_merge_tip_that_is_not_merge_head_fails_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_merge_tip_that_is_not_merge_head_fails_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_resolve_with_no_merge_in_progress_fails_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_resolve_with_no_merge_in_progress_fails_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_listed_conflict_file_that_is_not_there_fails_before_any_write` | carried | `tests/scenario/test_fake_claude.py::test_a_listed_conflict_file_that_is_not_there_fails_before_any_write`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_resolver_env_var_is_the_conftest_twin` | carried | `tests/scenario/test_fake_claude.py::test_the_resolver_env_var_is_pinned_with_its_mode`, renamed: its only assert was the comparison with `am`'s `tests/e2e/conftest.py`; it now pins `FAKE_CLAUDE_RESOLVER=refuse` to `resolver_mode()` |
+| `test_the_critic_blocks_names_are_pinned` | carried | `tests/scenario/test_fake_claude.py::test_the_critic_blocks_names_are_pinned`, the same test with no `agent_manager` call and no tier mark |
+| `test_without_a_critic_blocks_budget_every_critic_passes` | carried | `tests/scenario/test_fake_claude.py::test_without_a_critic_blocks_budget_every_critic_passes`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_budget_of_one_blocks_once_with_the_fixed_reason_then_passes` | carried | `tests/scenario/test_fake_claude.py::test_a_budget_of_one_blocks_once_with_the_fixed_reason_then_passes`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_budget_of_two_blocks_twice_then_passes` | carried | `tests/scenario/test_fake_claude.py::test_a_budget_of_two_blocks_twice_then_passes`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_budget_for_one_critic_leaves_the_other_passing_and_the_file_untouched` | carried | `tests/scenario/test_fake_claude.py::test_a_budget_for_one_critic_leaves_the_other_passing_and_the_file_untouched`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_malformed_critic_blocks_budget_stops_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_malformed_critic_blocks_budget_stops_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_critic_blocks_env_naming_a_missing_file_stops_the_fake` | carried | `tests/scenario/test_fake_claude.py::test_a_critic_blocks_env_naming_a_missing_file_stops_the_fake`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_bad_critic_blocks_budget_makes_the_fake_process_exit_1` | carried | `tests/scenario/test_fake_claude.py::test_a_bad_critic_blocks_budget_makes_the_fake_process_exit_1`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_blocking_critic_process_writes_the_blocked_result` | carried | `tests/scenario/test_fake_claude.py::test_a_blocking_critic_process_writes_the_blocked_result`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_pkill_marker_name_is_the_conftest_twin` | carried | `tests/scenario/test_fake_claude.py::test_the_pkill_marker_name_is_pinned`, renamed: the comparison with `am`'s `tests/e2e/conftest.py` goes, the literal pin stays |
+| `test_a_pkill_marker_is_a_json_list_of_patterns_the_empty_one_included` | carried | `tests/scenario/test_fake_claude.py::test_a_pkill_marker_is_a_json_list_of_patterns_the_empty_one_included`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_malformed_pkill_marker_is_refused_naming_its_path` | carried | `tests/scenario/test_fake_claude.py::test_a_malformed_pkill_marker_is_refused_naming_its_path`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_pkill_runner_runs_each_pattern_in_order_and_records_its_exit` | carried | `tests/scenario/test_fake_claude.py::test_the_pkill_runner_runs_each_pattern_in_order_and_records_its_exit`, the same test with no `agent_manager` call and no tier mark |
+| `test_sigterm_is_ignored_while_the_pkills_run_and_restored_after` | carried | `tests/scenario/test_fake_claude.py::test_sigterm_is_ignored_while_the_pkills_run_and_restored_after`, the same test with no `agent_manager` call and no tier mark |
+| `test_sigterm_is_restored_even_when_a_pkill_raises` | carried | `tests/scenario/test_fake_claude.py::test_sigterm_is_restored_even_when_a_pkill_raises`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_empty_pattern_outside_bwrap_is_refused_before_any_pkill_runs` | carried | `tests/scenario/test_fake_claude.py::test_an_empty_pattern_outside_bwrap_is_refused_before_any_pkill_runs`, the same test with no `agent_manager` call and no tier mark |
+| `test_bwrap_is_judged_by_proc_1s_first_argument_basename` | carried | `tests/scenario/test_fake_claude.py::test_bwrap_is_judged_by_proc_1s_first_argument_basename`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_unreadable_proc_1_reads_as_no_argv` | carried | `tests/scenario/test_fake_claude.py::test_an_unreadable_proc_1_reads_as_no_argv`, the same test with no `agent_manager` call and no tier mark |
+| `test_init_argv_splits_a_cmdline_file_on_nul` | carried | `tests/scenario/test_fake_claude.py::test_init_argv_splits_a_cmdline_file_on_nul`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_empty_marker_list_runs_nothing_and_reads_no_proc` | carried | `tests/scenario/test_fake_claude.py::test_an_empty_marker_list_runs_nothing_and_reads_no_proc`, the same test with no `agent_manager` call and no tier mark |
+| `test_without_a_pkill_marker_there_are_no_patterns` | carried | `tests/scenario/test_fake_claude.py::test_without_a_pkill_marker_there_are_no_patterns`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_cwd_outside_any_repo_has_no_pkill_patterns` | carried | `tests/scenario/test_fake_claude.py::test_a_cwd_outside_any_repo_has_no_pkill_patterns`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_pkill_marker_in_the_git_common_dir_is_found_from_the_repo` | carried | `tests/scenario/test_fake_claude.py::test_a_pkill_marker_in_the_git_common_dir_is_found_from_the_repo`, the same test with no `agent_manager` call and no tier mark |
+| `test_without_a_pkill_marker_an_implement_logs_no_pkill_key` | carried | `tests/scenario/test_fake_claude.py::test_without_a_pkill_marker_an_implement_logs_no_pkill_key`, the same test with no `agent_manager` call and no tier mark |
+| `test_an_empty_pattern_outside_bwrap_stops_main_before_any_pkill_or_write` | carried | `tests/scenario/test_fake_claude.py::test_an_empty_pattern_outside_bwrap_stops_main_before_any_pkill_or_write`, the same test with no `agent_manager` call and no tier mark |
+| `test_a_malformed_pkill_marker_stops_main_before_anything_is_written` | carried | `tests/scenario/test_fake_claude.py::test_a_malformed_pkill_marker_stops_main_before_anything_is_written`, the same test with no `agent_manager` call and no tier mark |
+| `test_the_fake_process_runs_the_pkill_marker_and_logs_each_result` | carried | `tests/scenario/test_fake_claude.py::test_the_fake_process_runs_the_pkill_marker_and_logs_each_result`, the same test with no `agent_manager` call and no tier mark |
+
+## tests/e2e/test_real_harness.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_the_real_claude_drives_the_toy_card_to_done_on_one_tagged_branch` | left | the paid harness, left by the design (section 8) |
+| `test_the_run_went_through_the_pygents_walk` | left | the paid harness, left by the design (section 8) |
+
+## tests/e2e/test_real_harness_integrate.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_the_real_claude_resolves_a_real_merge_conflict_at_integrate` | left | the paid harness, left by the design (section 8) |
+
+## tests/e2e/test_real_harness_milestone.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_the_real_claude_drives_a_two_story_milestone_to_done` | left | the paid harness, left by the design (section 8) |
+
+## tests/e2e/test_real_harness_parallel.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_the_real_claude_drives_two_independent_stories_in_parallel` | left | the paid harness, left by the design (section 8) |
+
+## tests/harness/test_launcher.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_a_successful_command_reports_exit_zero_and_captures_stdout` | `launcher:direct_exit_zero_captures_stdout` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_stderr_is_merged_into_the_same_log` | `launcher:direct_stderr_is_merged_into_the_log` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_non_zero_exit_is_a_value_not_an_exception` | `launcher:direct_non_zero_exit_is_a_value` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_timeout_kills_the_child_and_returns_a_value` | `launcher:direct_timeout_keeps_the_partial_log` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_timeout_kills_the_processes_the_child_started` | `launcher:direct_timeout_kills_the_tree` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_timeout_kill_never_signals_the_managers_own_process_group` | `launcher:kill_tree_spares_the_own_group` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_child_runs_in_the_cwd_it_was_given` | `launcher:direct_runs_in_its_cwd` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_duration_is_positive_and_finite` | `launcher:direct_exit_zero_captures_stdout` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_missing_or_non_directory_cwd_is_refused` | `launcher:direct_missing_cwd_is_refused`, `launcher:direct_file_cwd_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_useless_timeout_is_refused` | `launcher:direct_zero_timeout_is_refused`, `launcher:direct_negative_timeout_is_refused`, `launcher:direct_nan_timeout_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_empty_argv_is_refused` | `launcher:direct_empty_argv_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_missing_executable_propagates_rather_than_looking_like_an_exit` | `launcher:direct_missing_executable_raises` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_child_that_reads_stdin_gets_eof_instead_of_hanging` | `launcher:direct_stdin_is_at_eof` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_existing_log_from_a_previous_attempt_is_truncated` | `launcher:direct_old_log_is_truncated` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_get_launcher_direct_returns_the_direct_launcher` | `launcher:get_launcher_direct` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_unimplemented_modes_are_named_and_refuse` | `launcher:get_launcher_container_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_unknown_launcher_name_raises_the_same_error_type` | `launcher:get_launcher_unknown_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_every_launcher_literal_member_is_accounted_for` | not recorded | `launcher: test_every_launcher_literal_member_is_accounted_for`: It compares two of `am`'s own definitions, a type's members and a map. The map is recorded by `launchers_map`. |
+| `test_on_spawn_is_called_once_with_the_live_process` | `launcher:direct_on_spawn_sees_the_live_process` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_passing_no_on_spawn_behaves_as_before` | `launcher:direct_no_on_spawn_is_plain` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_on_spawn_that_raises_kills_the_child_and_propagates` | `launcher:direct_raising_on_spawn_kills_the_child` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_kill_tree_is_public_and_the_old_name_is_an_alias` | not recorded | `launcher: test_kill_tree_is_public_and_the_old_name_is_an_alias`: It asserts the private alias `_kill_tree`. The public `kill_tree` is recorded by `kill_tree_spares_the_own_group`. |
+| `test_only_the_grandchild_kill_launcher_test_is_soak` | not recorded | `launcher: test_only_the_grandchild_kill_launcher_test_is_soak`: It checks `am`'s own test marks, not launcher behaviour. |
+| `test_wrap_argv_bwrap_is_the_design_form_then_the_argv` | `launcher:wrap_bwrap` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_unshare_is_the_design_form_then_the_argv` | `launcher:wrap_unshare` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_direct_is_an_equal_new_list` | `launcher:wrap_direct` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_does_not_mutate_its_input` | `launcher:wrap_bwrap`, `launcher:wrap_unshare`, `launcher:wrap_direct` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_passes_awkward_elements_through_one_for_one` | `launcher:wrap_awkward_*` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_neither_uses_nor_validates_cwd` | `launcher:wrap_bwrap`, `launcher:wrap_unshare`, `launcher:wrap_direct` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_refuses_an_empty_argv_for_every_mode` | `launcher:wrap_empty_argv_*` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_refuses_container_as_the_seam_it_is` | `launcher:wrap_container_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_wrap_argv_refuses_an_unknown_mode_naming_all_four` | `launcher:wrap_unknown_is_refused` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_isolating_launchers_hand_run_direct_the_wrapped_argv` | not recorded | `launcher: test_the_isolating_launchers_hand_run_direct_the_wrapped_argv`: It needs `run_direct` monkeypatched. The wrapped `Outcome.argv` is recorded by the real `bwrap_exit_zero_captures_stdout` and `unshare_exit_zero_captures_stdout`. |
+| `test_the_outcome_argv_is_the_wrapped_argv` | `launcher:bwrap_exit_zero_captures_stdout`, `launcher:unshare_exit_zero_captures_stdout` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_isolating_launchers_receive_the_bridge_spawn_hook` | not recorded | `launcher: test_the_isolating_launchers_receive_the_bridge_spawn_hook`: It needs `run_direct` monkeypatched to see what it is handed. |
+| `test_get_launcher_returns_each_implemented_mode` | `launcher:get_launcher_direct`, `launcher:get_launcher_bwrap`, `launcher:get_launcher_unshare` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_launchers_map_is_exactly_the_four_modes` | `launcher:launchers_map` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_empty_argv_never_reaches_run_direct` | `launcher:bwrap_empty_argv_is_refused`, `launcher:unshare_empty_argv_is_refused` | the refusal is recorded; the rest is `launcher: test_an_empty_argv_never_reaches_run_direct`: Its "never reaches" half needs a monkeypatch. The refusal is recorded by `bwrap_empty_argv_is_refused` and `unshare_empty_argv_is_refused`. |
+| `test_a_probe_that_exits_zero_means_available` | `launcher:probe_available_*` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_probe_that_exits_non_zero_names_the_argv_and_the_code` | `launcher:probe_non_zero_names_argv_and_code` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_probe_that_cannot_start_is_a_reason_not_an_exception` | `launcher:probe_missing_binary_is_a_reason`, `launcher:probe_permission_denied_is_a_reason` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_probe_that_times_out_is_a_reason` | `launcher:probe_timeout_is_a_reason` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_any_other_runner_error_propagates_and_is_not_cached` | `launcher:probe_other_error_propagates_uncached` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_probe_result_is_cached_per_process_including_a_failure` | `launcher:probe_caches_a_failure` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_only_the_isolating_modes_can_be_probed` | `launcher:probe_refuses_*` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_probe_without_a_runner_uses_the_default_runner` | not recorded | `launcher: test_probe_without_a_runner_uses_the_default_runner`: It needs a monkeypatch, and the default runner's answer depends on the host. |
+| `test_the_default_runner_returns_the_exit_code` | `launcher:default_runner_returns_the_exit_code` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_default_runner_lets_a_missing_binary_raise` | `launcher:default_runner_missing_binary_raises` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_auto_takes_bwrap_without_probing_unshare` | `launcher:auto_takes_bwrap` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_auto_falls_back_to_unshare_without_a_warning` | `launcher:auto_falls_back_to_unshare` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_auto_lands_on_direct_with_the_design_warning` | `launcher:auto_lands_on_direct_with_a_warning` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_none_is_direct_and_probes_nothing` | `launcher:none_probes_nothing` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_explicit_mode_that_cannot_start_raises_and_never_falls_back` | `launcher:explicit_bwrap_unavailable_raises`, `launcher:explicit_unshare_unavailable_raises` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_explicit_mode_that_starts_is_used_and_probes_only_itself` | `launcher:explicit_bwrap_available` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_an_unknown_isolation_request_is_refused` | `launcher:unknown_request_*` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_resolving_twice_probes_each_mode_once_in_total` | `launcher:resolve_twice_probes_once` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_probe_killed_by_a_signal_is_unavailable` | `launcher:probe_killed_by_a_signal` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_a_runner_that_mutates_its_argv_does_not_change_the_reason` | `launcher:probe_runner_mutating_argv` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_default_runner_runs_in_root_with_stdin_at_eof` | `launcher:default_runner_root_and_stdin_eof` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_default_runner_gives_up_on_a_hung_probe` | `launcher:default_runner_gives_up_on_a_hung_probe` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+| `test_the_default_runner_puts_the_probe_in_a_session_of_its_own` | `launcher:default_runner_own_session` | each case's `returned`, `raised` and `observed` hold what the test asserts of the same call |
+
+## tests/steps/test_docs_commit.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_plan_hash_is_the_first_eight_hex_of_the_sha256` | `steps:docs_commit.plan_hash_is_the_first_eight_hex_of_the_sha256` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_plan_hash_has_the_shape_the_reducer_accepts` | `steps:docs_commit.plan_hash_has_the_shape_the_reducer_accepts` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_plan_hash_changes_when_one_byte_of_the_plan_changes` | `steps:docs_commit.plan_hash_changes_when_one_byte_of_the_plan_changes` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_trailer_rule` | `steps:docs_commit.trailer_rule_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_step_makes_one_commit_whose_subject_and_trailer_are_exact` | `steps:docs_commit.the_step_makes_one_commit_whose_subject_and_trailer_are_exact` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_returned_hash_is_the_hash_of_the_plan_file_on_disk` | `steps:docs_commit.the_returned_hash_is_the_hash_of_the_plan_file_on_disk` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_only_the_two_declared_documents_are_committed` | `steps:docs_commit.only_the_two_declared_documents_are_committed` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unrelated_already_staged_file_is_not_swept_into_the_docs_commit` | `steps:docs_commit.an_unrelated_already_staged_file_is_not_swept_into_the_docs_commit` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_step_runs_no_forbidden_git_verb` | `steps:docs_commit.the_step_runs_no_forbidden_git_verb_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_second_call_commits_nothing_and_returns_the_same_hash` | `steps:docs_commit.a_second_call_commits_nothing_and_returns_the_same_hash` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plan_edited_between_runs_gets_its_own_commit_with_the_new_hash` | `steps:docs_commit.a_plan_edited_between_runs_gets_its_own_commit_with_the_new_hash` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_documents_committed_without_a_trailer_raise_instead_of_lying` | `steps:docs_commit.documents_committed_without_a_trailer_raise_instead_of_lying` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_bad_argument_raises_value_error_before_any_git_runs` | `steps:docs_commit.a_bad_argument_raises_value_error_before_any_git_runs_*` | recorded in part, `steps, in part: test_a_bad_argument_raises_value_error_before_any_git_runs`: Of `tests/steps/test_docs_commit.py`, the row `overrides6` passes `plan_path="/var/absolute-plan.md"` instead of the pin's `/tmp/absolute-plan.md`, since a masked recording never holds a `/tmp/` path; the guard and its needle (`needs a worktree-relative plan_path`) are the same. The case `docs_commit.a_bad_argument_raises_value_error_before_any_git_runs_overrides6` carries it, the other fourteen rows `..._overrides0` to `..._overrides14` carry the rest unchanged. |
+| `test_a_document_path_resolving_outside_the_worktree_is_refused` | `steps:docs_commit.a_document_path_resolving_outside_the_worktree_is_refused` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_worktree_reached_through_a_symlink_still_works` | `steps:docs_commit.a_worktree_reached_through_a_symlink_still_works` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_unstamped_drafts_gain_the_current_hash_and_the_stamped_one_is_untouched` | `steps:docs_commit.unstamped_drafts_gain_the_current_hash_and_the_stamped_one_is_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_branch_with_nothing_unstamped_is_left_exactly_as_it_was` | `steps:docs_commit.a_branch_with_nothing_unstamped_is_left_exactly_as_it_was` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_commits_below_the_first_unstamped_keep_their_shas` | `steps:docs_commit.commits_below_the_first_unstamped_keep_their_shas` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_drafts_that_already_hold_the_documents_are_stamped_instead_of_raising` | `steps:docs_commit.drafts_that_already_hold_the_documents_are_stamped_instead_of_raising` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_backfill_leaves_index_and_worktree_as_they_were` | `steps:docs_commit.the_backfill_leaves_index_and_worktree_as_they_were` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_second_call_after_a_backfill_is_a_no_op` | `steps:docs_commit.a_second_call_after_a_backfill_is_a_no_op` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_backfill_moves_the_ref_once_and_records_it_in_the_reflog` | `steps:docs_commit.the_backfill_moves_the_ref_once_and_records_it_in_the_reflog` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_malformed_plan_hash_does_not_count_as_stamped` | `steps:docs_commit.a_malformed_plan_hash_does_not_count_as_stamped` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_branch_moved_meanwhile_makes_the_update_ref_refuse` | `steps:docs_commit.a_branch_moved_meanwhile_makes_the_update_ref_refuse` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_merge_commit_in_range_leaves_the_branch_untouched` | `steps:docs_commit.a_merge_commit_in_range_leaves_the_branch_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_root_commit_in_range_leaves_the_branch_untouched` | `steps:docs_commit.a_root_commit_in_range_leaves_the_branch_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unresolvable_base_leaves_the_branch_untouched` | `steps:docs_commit.an_unresolvable_base_leaves_the_branch_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_detached_head_leaves_the_branch_untouched` | `steps:docs_commit.a_detached_head_leaves_the_branch_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_commits_reachable_from_origin_base_are_never_rewritten` | `steps:docs_commit.commits_reachable_from_origin_base_are_never_rewritten` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_signed_commit_is_rewritten_unsigned` | `steps:docs_commit.a_signed_commit_is_rewritten_unsigned` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ignored_documents_are_hashed_but_not_committed` | `steps:docs_commit.ignored_documents_are_hashed_but_not_committed_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ignored_documents_run_no_add_and_no_commit` | `steps:docs_commit.ignored_documents_run_no_add_and_no_commit` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ignored_documents_still_get_their_drafts_backfilled` | `steps:docs_commit.ignored_documents_still_get_their_drafts_backfilled` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ignored_documents_with_no_tagged_commit_do_not_raise` | `steps:docs_commit.ignored_documents_with_no_tagged_commit_do_not_raise` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ignored_documents_track_a_plan_edited_between_runs` | `steps:docs_commit.ignored_documents_track_a_plan_edited_between_runs` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_only_one_ignored_document_raises_before_any_add` | `steps:docs_commit.only_one_ignored_document_raises_before_any_add_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_task_worktree_commits_the_documents_only_when_git_tracks_them` | `steps:docs_commit.a_task_worktree_commits_the_documents_only_when_git_tracks_them_*` | each case's `returned` entries and `observed` hold what the test asserts |
+
+## tests/steps/test_integrate.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_bad_arguments_raise_before_any_git_invocation` | `steps:integrate.bad_arguments_raise_before_any_git_invocation_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_fresh_branch_is_cut_from_the_local_base_when_there_is_no_origin` | `steps:integrate.a_fresh_branch_is_cut_from_the_local_base_when_there_is_no_origin` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_fresh_branch_is_cut_from_origin_base_when_origin_resolves` | `steps:integrate.a_fresh_branch_is_cut_from_origin_base_when_origin_resolves` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_clean_merge_reports_what_was_merged` | `steps:integrate.a_clean_merge_reports_what_was_merged` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_existing_branch_and_worktree_are_reused` | `steps:integrate.an_existing_branch_and_worktree_are_reused` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_removed_worktree_is_re_added_on_the_existing_branch_without_b` | `steps:integrate.a_removed_worktree_is_re_added_on_the_existing_branch_without_b` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_tip_given_as_a_commit_sha_is_merged_and_reported_as_given` | `steps:integrate.a_tip_given_as_a_commit_sha_is_merged_and_reported_as_given` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_already_merged_tip_is_a_stable_no_op` | `steps:integrate.an_already_merged_tip_is_a_stable_no_op` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_already_merged_tip_never_reaches_git_merge` | `steps:integrate.an_already_merged_tip_never_reaches_git_merge` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_git_saying_already_up_to_date_is_also_the_no_op` | `steps:integrate.git_saying_already_up_to_date_is_also_the_no_op` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_conflict_is_reported_and_left_in_progress` | `steps:integrate.a_conflict_is_reported_and_left_in_progress` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_conflict_across_several_files_lists_them_all` | `steps:integrate.a_conflict_across_several_files_lists_them_all` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_bad_tip_ref_raises_rather_than_reporting_a_conflict` | `steps:integrate.a_bad_tip_ref_raises_rather_than_reporting_a_conflict` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_local_edits_the_merge_would_overwrite_raise_and_survive` | `steps:integrate.local_edits_the_merge_would_overwrite_raise_and_survive` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_merge_left_in_progress_refuses_the_next_call` | `steps:integrate.a_merge_left_in_progress_refuses_the_next_call` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_differently_spelled_worktree_path_is_still_refused_mid_merge` | `steps:integrate.a_differently_spelled_worktree_path_is_still_refused_mid_merge` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_merge_head_probe_that_fails_otherwise_is_re_raised` | `steps:integrate.a_merge_head_probe_that_fails_otherwise_is_re_raised` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_worktree_not_yet_registered_skips_the_probe` | `steps:integrate.a_worktree_not_yet_registered_skips_the_probe` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_conflict_a_human_resolved_and_committed_is_merged_on_relaunch` | `steps:integrate.a_conflict_a_human_resolved_and_committed_is_merged_on_relaunch` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_no_forbidden_git_operation_runs_on_any_path` | `steps:integrate.no_forbidden_git_operation_runs_on_any_path` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_measure_merge_reports_a_merge_left_in_progress` | `steps:integrate.measure_merge_reports_a_merge_left_in_progress` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_measure_merge_reports_a_finished_merge` | `steps:integrate.measure_merge_reports_a_finished_merge` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_touched_file_is_marked_only_with_both_marker_lines` | `steps:integrate.a_touched_file_is_marked_only_with_both_marker_lines_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_markers_in_a_file_the_merge_did_not_touch_are_ignored` | `steps:integrate.markers_in_a_file_the_merge_did_not_touch_are_ignored` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_touched_file_with_an_unusual_name_is_read_by_its_real_name` | `steps:integrate.a_touched_file_with_an_unusual_name_is_read_by_its_real_name_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_touched_binary_file_is_scanned_as_bytes` | `steps:integrate.a_touched_binary_file_is_scanned_as_bytes` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_touched_file_that_was_deleted_is_skipped` | `steps:integrate.a_touched_file_that_was_deleted_is_skipped` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_head_with_no_parent_has_nothing_touched` | `steps:integrate.a_head_with_no_parent_has_nothing_touched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_passes_a_finished_merge` | `steps:integrate.the_gate_passes_a_finished_merge` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_fails_a_merge_still_in_progress` | `steps:integrate.the_gate_fails_a_merge_still_in_progress` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_fails_a_finished_merge_with_a_dirty_tree` | `steps:integrate.the_gate_fails_a_finished_merge_with_a_dirty_tree_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_fails_a_committed_resolution_that_kept_the_markers` | `steps:integrate.the_gate_fails_a_committed_resolution_that_kept_the_markers` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_passes_a_touched_file_with_only_an_underline` | `steps:integrate.the_gate_passes_a_touched_file_with_only_an_underline` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_resolver_claiming_resolved_does_not_pass_an_unfinished_merge` | `steps:integrate.a_resolver_claiming_resolved_does_not_pass_an_unfinished_merge` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_ignores_markers_in_a_file_the_merge_did_not_touch` | `steps:integrate.the_gate_ignores_markers_in_a_file_the_merge_did_not_touch` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_names_every_failure_in_order` | `steps:integrate.the_gate_names_every_failure_in_order` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_merge_head_probe_failing_otherwise_propagates_from_the_gate` | `steps:integrate.a_merge_head_probe_failing_otherwise_propagates_from_the_gate` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_any_other_git_failure_propagates_from_the_gate` | `steps:integrate.any_other_git_failure_propagates_from_the_gate_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_raises_for_a_worktree_that_is_not_a_repository` | `steps:integrate.the_gate_raises_for_a_worktree_that_is_not_a_repository` | each case's `returned` entries and `observed` hold what the test asserts |
+
+## tests/steps/test_plan_check.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_the_marker_is_the_exact_literal_validate_writes` | not recorded | `steps: test_the_marker_is_the_exact_literal_validate_writes`: `tests/steps/test_plan_check.py` only compares the constant `VALIDATED_MARKER` with a literal and calls nothing, so it has no behaviour for the seam to record. |
+| `test_a_plan_matches_when_the_short_id_is_its_final_segment` | `steps:plan_check.a_plan_matches_when_the_short_id_is_its_final_segment` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_one_cards_plan_never_answers_for_another` | `steps:plan_check.one_cards_plan_never_answers_for_another` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_only_md_files_match` | `steps:plan_check.only_md_files_match` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_missing_or_non_string_filename_matches_nothing` | `steps:plan_check.a_missing_or_non_string_filename_matches_nothing` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_newest_matching_plan_wins` | `steps:plan_check.the_newest_matching_plan_wins` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_pick_plan_is_none_when_nothing_matches` | `steps:plan_check.pick_plan_is_none_when_nothing_matches` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_already_short_lowercase_id_passes_straight_through` | not recorded | `steps: test_an_already_short_lowercase_id_passes_straight_through`: `tests/steps/test_plan_check.py` calls the private `plan_check._card_short_id`, which the driver does not reach; only public functions are called. |
+| `test_a_full_uuid_resolves_through_dag_short_id` | `steps:plan_check.a_full_uuid_resolves_through_dag_short_id` | recorded in part, `steps, in part: test_a_full_uuid_resolves_through_dag_short_id`: `tests/steps/test_plan_check.py` asserts the private `_card_short_id` of the full uuid, its no-dash form and its uppercase form; the case `plan_check.a_full_uuid_resolves_through_dag_short_id` passes each form to the public `find_validated_plan` instead, with a plan for `a32af745` on disk, and checks that each finds it (the uuid is built at call time with `$join`, so no literal uuid is recorded). |
+| `test_a_card_mapping_or_object_resolves_via_its_id_field` | not recorded | `steps: test_a_card_mapping_or_object_resolves_via_its_id_field`: `tests/steps/test_plan_check.py` calls the private `plan_check._card_short_id`, which the driver does not reach; only public functions are called. |
+| `test_an_uppercase_or_malformed_card_id_raises_rather_than_matching_nothing` | `steps:plan_check.an_uppercase_or_malformed_card_id_raises_rather_than_matching_nothing` | recorded in part, `steps, in part: test_an_uppercase_or_malformed_card_id_raises_rather_than_matching_nothing`: `tests/steps/test_plan_check.py` passes each bad id to the private `_card_short_id`; the case `plan_check.an_uppercase_or_malformed_card_id_raises_rather_than_matching_nothing` passes each one (and the mapping with no id) to the public `find_validated_plan` instead and expects `ValueError` from each. |
+| `test_the_plans_dir_defaults_under_the_repo_and_an_explicit_one_wins` | not recorded | `steps: test_the_plans_dir_defaults_under_the_repo_and_an_explicit_one_wins`: `tests/steps/test_plan_check.py` calls the private `plan_check._plans_dir`, which the driver does not reach; only public functions are called. |
+| `test_neither_plans_dir_nor_repo_dir_is_a_caller_bug_not_a_first_run` | `steps:plan_check.neither_plans_dir_nor_repo_dir_is_a_caller_bug_not_a_first_run` | recorded in part, `steps, in part: test_neither_plans_dir_nor_repo_dir_is_a_caller_bug_not_a_first_run`: `tests/steps/test_plan_check.py` calls the private `_plans_dir(None, None)`; the case `plan_check.neither_plans_dir_nor_repo_dir_is_a_caller_bug_not_a_first_run` calls the public `find_validated_plan("a32af745")` with neither folder instead and checks the `ValueError` names `plans_dir`. |
+| `test_a_missing_plans_directory_is_a_normal_answer_not_a_failure` | `steps:plan_check.a_missing_plans_directory_is_a_normal_answer_not_a_failure` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_listable_directory_with_no_matching_plan_finds_nothing` | `steps:plan_check.a_listable_directory_with_no_matching_plan_finds_nothing` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_validated_only_when_the_marker_is_literally_present` | `steps:plan_check.validated_only_when_the_marker_is_literally_present` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plan_that_merely_discusses_the_marker_still_counts` | `steps:plan_check.a_plan_that_merely_discusses_the_marker_still_counts` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_near_miss_marker_is_not_validated` | `steps:plan_check.a_near_miss_marker_is_not_validated` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_newest_plan_on_disk_decides` | `steps:plan_check.the_newest_plan_on_disk_decides` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_card_may_arrive_as_a_uuid_or_a_mapping` | `steps:plan_check.the_card_may_arrive_as_a_uuid_or_a_mapping` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_repo_dir_default_finds_the_plans_under_dot_claude` | `steps:plan_check.the_repo_dir_default_finds_the_plans_under_dot_claude` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unreadable_plan_is_found_but_not_validated_and_says_why` | `steps:plan_check.an_unreadable_plan_is_found_but_not_validated_and_says_why` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plan_that_is_not_valid_utf8_is_unreadable_not_a_crash` | `steps:plan_check.a_plan_that_is_not_valid_utf8_is_unreadable_not_a_crash` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_directory_named_like_a_plan_is_unreadable_not_a_crash` | `steps:plan_check.a_directory_named_like_a_plan_is_unreadable_not_a_crash` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plans_dir_that_is_a_file_reports_no_plan` | `steps:plan_check.a_plans_dir_that_is_a_file_reports_no_plan` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_successful_read_carries_no_error_key` | `steps:plan_check.a_successful_read_carries_no_error_key` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_wants_both_found_and_validated` | `steps:plan_check.the_gate_wants_both_found_and_validated` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_is_closed_for_an_unreadable_plan` | `steps:plan_check.the_gate_is_closed_for_an_unreadable_plan` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_gate_is_closed_for_anything_that_is_not_a_result_dict` | `steps:plan_check.the_gate_is_closed_for_anything_that_is_not_a_result_dict` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_marking_an_unmarked_plan_appends_the_marker_as_its_own_last_line` | `steps:plan_check.marking_an_unmarked_plan_appends_the_marker_as_its_own_last_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_marking_a_plan_twice_leaves_the_bytes_identical` | `steps:plan_check.marking_a_plan_twice_leaves_the_bytes_identical` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plan_with_no_trailing_newline_gains_one_before_the_marker` | `steps:plan_check.a_plan_with_no_trailing_newline_gains_one_before_the_marker` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_marked_plan_reads_back_as_validated_through_find_validated_plan` | `steps:plan_check.a_marked_plan_reads_back_as_validated_through_find_validated_plan` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_relative_plan_path_is_rooted_at_the_worktree` | `steps:plan_check.a_relative_plan_path_is_rooted_at_the_worktree` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_relative_plan_path_without_a_worktree_is_a_caller_bug` | `steps:plan_check.a_relative_plan_path_without_a_worktree_is_a_caller_bug_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_missing_plan_file_is_not_swallowed` | `steps:plan_check.a_missing_plan_file_is_not_swallowed` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plan_whose_prose_mentions_the_marker_is_left_untouched` | `steps:plan_check.a_plan_whose_prose_mentions_the_marker_is_left_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_empty_plan_becomes_exactly_the_marker_line` | `steps:plan_check.an_empty_plan_becomes_exactly_the_marker_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_plan_that_is_not_utf8_fails_loudly_and_is_left_untouched` | `steps:plan_check.a_plan_that_is_not_utf8_fails_loudly_and_is_left_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_absolute_plan_path_ignores_the_worktree` | `steps:plan_check.an_absolute_plan_path_ignores_the_worktree` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_empty_plan_path_is_a_caller_bug` | `steps:plan_check.an_empty_plan_path_is_a_caller_bug_*` | each case's `returned` entries and `observed` hold what the test asserts |
+
+## tests/steps/test_rollup.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_set_status_really_changes_the_card_on_the_board` | `steps:rollup.set_status_really_changes_the_card_on_the_board` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_second_identical_call_is_a_harmless_no_op` | `steps:rollup.a_second_identical_call_is_a_harmless_no_op` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_later_call_with_a_different_status_overwrites` | `steps:rollup.a_later_call_with_a_different_status_overwrites` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_nonexistent_card_raises_board_error` | `steps:rollup.a_nonexistent_card_raises_board_error` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_empty_card_id_raises_board_error` | `steps:rollup.an_empty_card_id_raises_board_error` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_first_subtask_going_in_progress_starts_story_and_milestone` | `steps:rollup.the_first_subtask_going_in_progress_starts_story_and_milestone` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_last_subtask_going_done_marks_story_and_milestone_done` | `steps:rollup.the_last_subtask_going_done_marks_story_and_milestone_done` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_stale_grandparent_is_repaired_past_a_correct_parent` | `steps:rollup.a_stale_grandparent_is_repaired_past_a_correct_parent` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_card_with_no_parent_rolls_nothing_up` | `steps:rollup.a_card_with_no_parent_rolls_nothing_up` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_blocked_sibling_counts_as_todo_when_rolling_up` | `steps:rollup.a_blocked_sibling_counts_as_todo_when_rolling_up` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_parent_reported_blocked_is_not_rewritten_to_todo` | `steps:rollup.a_parent_reported_blocked_is_not_rewritten_to_todo` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_walk_is_capped_at_sixteen_ancestors` | `steps:rollup.the_walk_is_capped_at_sixteen_ancestors` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_whole_rollup_walk_runs_under_the_board_lock` | `steps:rollup.the_whole_rollup_walk_runs_under_the_board_lock` | recorded in part, `steps, in part: test_the_whole_rollup_walk_runs_under_the_board_lock`: In `tests/steps/test_rollup.py` the spies on `board.show` and `board.tree` that record whether `board.WRITE_LOCK` is held are monkeypatches and are left out; `rollup.the_whole_rollup_walk_runs_under_the_board_lock` records the result's card and that the public `board.write_lock` of the board folder is free afterwards. |
+| `test_the_card_write_and_whole_walk_are_one_critical_section` | `steps:rollup.the_card_write_and_whole_walk_are_one_critical_section` | recorded in part, `steps, in part: test_the_card_write_and_whole_walk_are_one_critical_section`: In `tests/steps/test_rollup.py` the counting `board.WRITE_LOCK` is a monkeypatch and its acquisition count is left out; `rollup.the_card_write_and_whole_walk_are_one_critical_section` records the `rolled_up` list. |
+| `test_a_failed_rollup_releases_the_board_lock` | `steps:rollup.a_failed_rollup_releases_the_board_lock` | recorded in part, `steps, in part: test_a_failed_rollup_releases_the_board_lock`: In `tests/steps/test_rollup.py` the probe of the private in-process `board.WRITE_LOCK` after each failure is replaced by one probe of the public `board.write_lock` of the board folder after both failures; `rollup.a_failed_rollup_releases_the_board_lock` records both `BoardError`s and the depth message. |
+| `test_rollup_reenters_a_board_lock_its_own_thread_already_holds` | `steps:rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds` | recorded in part, `steps, in part: test_rollup_reenters_a_board_lock_its_own_thread_already_holds`: In `tests/steps/test_rollup.py` the worker holds `board.WRITE_LOCK`; `rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds` holds the public `board.write_lock` of the board folder in the calling thread instead, and records that the call finished and its result. |
+| `test_concurrent_rollups_reach_done` | not recorded | `steps: test_concurrent_rollups_reach_done`: Not recorded: in `tests/steps/test_rollup.py` this soak test races eight sibling and cousin subtasks, and which thread's call rolls each story and the milestone up depends on scheduling, so the answers differ from pass to pass. |
+| `test_a_rollup_waits_for_another_process_holding_the_board_lock` | not recorded | `steps: test_a_rollup_waits_for_another_process_holding_the_board_lock`: Not recorded: in `tests/steps/test_rollup.py` it needs a fake `brd` that logs each call, a child process holding the board flock, and the monkeypatched `locks._backoff` to know when the worker is waiting; none of these can be driven through the public functions. |
+| `test_a_nested_rollup_walk_runs_every_brd_call_under_one_flock` | `steps:rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock` | recorded in part, `steps, in part: test_a_nested_rollup_walk_runs_every_brd_call_under_one_flock`: In `tests/steps/test_rollup.py` this runs against a fake `brd`; `rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock` builds the same four cards on the real `brd` and records the result and that the board lock is free afterwards, leaving out the fake's call log, its flock probe and the empty-project check. |
+| `test_a_board_lock_timeout_propagates_before_any_brd_call` | not recorded | `steps: test_a_board_lock_timeout_propagates_before_any_brd_call`: Not recorded: in `tests/steps/test_rollup.py` it monkeypatches the board lock's private `_timeout` and reads a fake `brd`'s call log. |
+| `test_a_failed_rollup_releases_the_board_flock` | not recorded | `steps: test_a_failed_rollup_releases_the_board_flock`: Not recorded: in `tests/steps/test_rollup.py` it uses a fake `brd` and the private flock probe of `lockhelpers`; the release of the public board lock after a failed rollup is recorded by `rollup.a_failed_rollup_releases_the_board_lock`. |
+| `test_the_board_lock_is_one_per_resolved_repository_and_defaults_to_the_cwd` | not recorded | `steps: test_the_board_lock_is_one_per_resolved_repository_and_defaults_to_the_cwd`: Not recorded: in `tests/steps/test_rollup.py` it asserts lock-object identity, the private `_local` attribute and the lock path, and changes the working directory; none of it is an answer a public call returns. |
+| `test_stored_status_flattens_blocked_to_todo` | `steps:rollup.stored_status_flattens_blocked_to_todo` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_is_none_without_children` | `steps:rollup.rollup_status_is_none_without_children` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_is_todo_when_every_child_is_todo` | `steps:rollup.rollup_status_is_todo_when_every_child_is_todo` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_counts_blocked_children_as_todo` | `steps:rollup.rollup_status_counts_blocked_children_as_todo` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_is_done_when_every_child_is_done` | `steps:rollup.rollup_status_is_done_when_every_child_is_done` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_is_in_progress_by_progress_not_least_advanced` | `steps:rollup.rollup_status_is_in_progress_by_progress_not_least_advanced` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_accepts_a_generator` | `steps:rollup.rollup_status_accepts_a_generator` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_counts_merged_children_as_done` | `steps:rollup.rollup_status_counts_merged_children_as_done` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_ignores_out_of_play_children` | `steps:rollup.rollup_status_ignores_out_of_play_children_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_status_writes_nothing_when_every_child_is_out_of_play` | `steps:rollup.rollup_status_writes_nothing_when_every_child_is_out_of_play_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_set_status_never_overwrites_a_terminal_card[merged]` | `steps:rollup.set_status_never_overwrites_a_terminal_card_merged` | the case's `returned` entries and `observed` hold what the test asserts |
+| `test_set_status_never_overwrites_a_terminal_card[canceled]` | `steps:rollup.set_status_never_overwrites_a_terminal_card_canceled` | the case's `returned` entries and `observed` hold what the test asserts |
+| `test_set_status_never_overwrites_a_terminal_card[archived]` | `steps:rollup.set_status_never_overwrites_a_terminal_card_archived` | the case's `returned` entries and `observed` hold what the test asserts |
+| `test_set_status_never_overwrites_a_terminal_card[MERGED]` | not recorded | `steps: test_set_status_never_overwrites_a_terminal_card[MERGED]`: Not recorded: in `tests/steps/test_rollup.py` this row puts the uppercase status `MERGED` on an in-memory board; the real `brd` refuses an uppercase status (`InvalidStatusError`), so the card cannot be set up. The lowercase rows are recorded as `rollup.set_status_never_overwrites_a_terminal_card_<merged/canceled/archived>`. |
+| `test_rollup_never_overwrites_a_terminal_parent` | `steps:rollup.rollup_never_overwrites_a_terminal_parent_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_rollup_skips_canceled_siblings_and_treats_merged_as_done` | `steps:rollup.rollup_skips_canceled_siblings_and_treats_merged_as_done` | each case's `returned` entries and `observed` hold what the test asserts |
+
+## tests/steps/test_stale_base.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_a_stale_checked_out_base_is_fast_forwarded_and_the_worktree_matches` | `steps:stale_base.a_stale_checked_out_base_is_fast_forwarded_and_the_worktree_matches` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_base_that_is_not_checked_out_is_moved_by_update_ref` | `steps:stale_base.a_base_that_is_not_checked_out_is_moved_by_update_ref` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_base_with_local_only_commits_is_never_touched` | `steps:stale_base.a_base_with_local_only_commits_is_never_touched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_dirty_checked_out_base_is_left_alone` | `steps:stale_base.a_dirty_checked_out_base_is_left_alone` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_without_the_flag_the_base_never_moves` | `steps:stale_base.without_the_flag_the_base_never_moves` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated` | `steps:stale_base.a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated` | recorded in part, `steps, in part: test_a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated`: `stale_base.a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated` records the rest of `tests/steps/test_stale_base.py`'s test. It leaves out the last assertion, `reducers.stale_branch_gate(result)["warn"].count(ref) == 1`. The reducer is not a step function and belongs to milestone 1. The `<old tip[:8]>-` prefix is checked as `named_by_sha`, and the trailer is checked against the hash of `plan`, not `result['plan_hash']`. |
+| `test_a_branch_with_some_commits_of_this_plan_resumes_untouched` | `steps:stale_base.a_branch_with_some_commits_of_this_plan_resumes_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_dirty_worktree_keeps_a_stale_branch_as_it_is` | `steps:stale_base.a_dirty_worktree_keeps_a_stale_branch_as_it_is` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_stale_branch_is_recreated_on_the_fetched_base` | `steps:stale_base.a_stale_branch_is_recreated_on_the_fetched_base` | recorded in part, `steps, in part: test_a_stale_branch_is_recreated_on_the_fetched_base`: `stale_base.a_stale_branch_is_recreated_on_the_fetched_base` records both assertions of `tests/steps/test_stale_base.py`'s test. The `clone` fixture is built with setup actions. The case is listed `in part` together with 139 because the preserved ref it makes feeds `reducers.stale_branch_gate`, which belongs to milestone 1 and is not recorded here. |
+
+## tests/steps/test_verify.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_last_line_is_the_last_non_empty_trimmed_line` | `steps:verify.last_line_is_the_last_non_empty_trimmed_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_last_line_is_empty_for_empty_whitespace_and_none` | `steps:verify.last_line_is_empty_for_empty_whitespace_and_none` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_last_line_drops_the_carriage_return_of_crlf_output` | `steps:verify.last_line_drops_the_carriage_return_of_crlf_output` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_plain_text_strips_ansi_sequences_and_control_characters` | `steps:verify.plain_text_strips_ansi_sequences_and_control_characters` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_plain_text_truncates_past_the_cap_with_one_ellipsis` | `steps:verify.plain_text_truncates_past_the_cap_with_one_ellipsis` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_plain_text_is_the_empty_string_for_none` | `steps:verify.plain_text_is_the_empty_string_for_none` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_command_diagnostic_prefers_the_last_stderr_line` | `steps:verify.command_diagnostic_prefers_the_last_stderr_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_command_diagnostic_falls_back_to_stdout_when_stderr_is_blank` | `steps:verify.command_diagnostic_falls_back_to_stdout_when_stderr_is_blank` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_command_diagnostic_falls_back_to_the_bare_message_when_both_are_blank` | `steps:verify.command_diagnostic_falls_back_to_the_bare_message_when_both_are_blank` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_command_diagnostic_never_returns_an_empty_string` | `steps:verify.command_diagnostic_never_returns_an_empty_string` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_exit_label_formats_codes_verbatim` | `steps:verify.exit_label_formats_codes_verbatim_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_exit_label_names_the_signal_of_a_negative_code` | `steps:verify.exit_label_names_the_signal_of_a_negative_code_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_exit_label_falls_back_to_the_bare_number_for_an_unknown_signal` | `steps:verify.exit_label_falls_back_to_the_bare_number_for_an_unknown_signal` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_single_green_command_passes_with_its_last_stdout_line` | `steps:verify.a_single_green_command_passes_with_its_last_stdout_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_every_green_command_runs_in_order` | `steps:verify.every_green_command_runs_in_order` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_commands_run_with_cwd_set_to_the_worktree` | `steps:verify.commands_run_with_cwd_set_to_the_worktree` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_empty_command_list_passes_with_nothing_verified` | `steps:verify.an_empty_command_list_passes_with_nothing_verified` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_suite_leaves_the_worktree_and_the_repo_untouched` | `steps:verify.run_suite_leaves_the_worktree_and_the_repo_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_red_command_reports_its_stderr_line` | `steps:verify.a_red_command_reports_its_stderr_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_red_command_with_a_stdout_only_diagnostic_reports_that_stdout_line` | `steps:verify.a_red_command_with_a_stdout_only_diagnostic_reports_that_stdout_line` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_red_command_stops_the_commands_after_it` | `steps:verify.a_red_command_stops_the_commands_after_it` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_silent_red_command_still_carries_a_tail_and_a_detail` | `steps:verify.a_silent_red_command_still_carries_a_tail_and_a_detail` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_undecodable_output_is_replaced_rather_than_crashing_the_step` | `steps:verify.undecodable_output_is_replaced_rather_than_crashing_the_step` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_huge_real_output_is_capped_at_three_hundred_characters` | `steps:verify.a_huge_real_output_is_capped_at_three_hundred_characters` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ansi_colour_and_over_long_lines_are_flattened_in_the_result` | `steps:verify.ansi_colour_and_over_long_lines_are_flattened_in_the_result` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_red_command_with_a_green_looking_last_line_names_its_exit_code` | `steps:verify.a_red_command_with_a_green_looking_last_line_names_its_exit_code` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_command_killed_by_a_signal_is_reported_as_that_signal` | `steps:verify.a_command_killed_by_a_signal_is_reported_as_that_signal` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_signal_style_code_from_the_runner_is_labelled_with_its_name` | `steps:verify.a_signal_style_code_from_the_runner_is_labelled_with_its_name` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unknown_negative_code_falls_back_to_the_bare_number` | `steps:verify.an_unknown_negative_code_falls_back_to_the_bare_number` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_exit_code_survives_over_long_and_ansi_stream_content` | `steps:verify.the_exit_code_survives_over_long_and_ansi_stream_content` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_green_stdout_under_an_unrelated_stderr_line_still_leads_with_the_code` | `steps:verify.a_green_stdout_under_an_unrelated_stderr_line_still_leads_with_the_code` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_crlf_diagnostic_leaves_no_carriage_return_in_the_tail` | `steps:verify.a_crlf_diagnostic_leaves_no_carriage_return_in_the_tail` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_out_of_range_positive_code_is_reported_verbatim` | `steps:verify.an_out_of_range_positive_code_is_reported_verbatim` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_red_argv_command_keeps_its_sequence_and_shows_its_joined_argv` | `steps:verify.a_red_argv_command_keeps_its_sequence_and_shows_its_joined_argv` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_only_the_red_row_after_green_rows_gains_an_exit_code` | `steps:verify.only_the_red_row_after_green_rows_gains_an_exit_code` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_command_that_cannot_be_launched_raises_verify_error` | `steps:verify.a_command_that_cannot_be_launched_raises_verify_error` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unrunnable_command_raises_verify_error_too` | `steps:verify.an_unrunnable_command_raises_verify_error_too` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_blank_and_empty_command_entries_are_skipped` | `steps:verify.blank_and_empty_command_entries_are_skipped` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_command_of_the_wrong_type_raises_before_anything_runs` | `steps:verify.a_command_of_the_wrong_type_raises_before_anything_runs` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_commands_that_are_not_iterable_raise_value_error` | `steps:verify.commands_that_are_not_iterable_raise_value_error` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_missing_relative_or_non_directory_worktree_raises` | `steps:verify.a_missing_relative_or_non_directory_worktree_raises` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_command_string_is_split_into_argv_and_never_handed_to_a_shell` | `steps:verify.a_command_string_is_split_into_argv_and_never_handed_to_a_shell` | recorded in part, `steps, in part: test_a_command_string_is_split_into_argv_and_never_handed_to_a_shell`: The command string in `tests/steps/test_verify.py` redirects to `/tmp/out`. The recorded case `verify.a_command_string_is_split_into_argv_and_never_handed_to_a_shell` uses `/var/out` instead, because a masked recording never holds `/tmp/`. The split argv it checks is otherwise the test's. |
+| `test_shell_metacharacters_are_not_interpreted_by_a_real_process` | `steps:verify.shell_metacharacters_are_not_interpreted_by_a_real_process` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_argv_sequences_and_a_path_worktree_are_accepted` | `steps:verify.argv_sequences_and_a_path_worktree_are_accepted` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_suite_takes_explore_by_name_before_the_keyword_only_runner` | not recorded | `steps: test_run_suite_takes_explore_by_name_before_the_keyword_only_runner`: `tests/steps/test_verify.py` reads `inspect.signature(verify.run_suite)` (the parameter names, their kinds and defaults). That is a fact about the code's shape, not behaviour a call can show, so the steps driver cannot record it. |
+| `test_typecheck_and_lint_run_after_the_suite_in_order` | `steps:verify.typecheck_and_lint_run_after_the_suite_in_order` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_every_lint_command_runs_in_list_order` | `steps:verify.every_lint_command_runs_in_list_order` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_snake_case_dump_the_engine_binds_is_read_and_full_suite_is_ignored` | `steps:verify.the_snake_case_dump_the_engine_binds_is_read_and_full_suite_is_ignored` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_no_explore_means_only_the_suite` | `steps:verify.no_explore_means_only_the_suite` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_empty_typecheck_and_empty_lint_run_only_the_suite` | `steps:verify.an_empty_typecheck_and_empty_lint_run_only_the_suite` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_blank_typecheck_and_blank_lint_entries_are_skipped` | `steps:verify.a_blank_typecheck_and_blank_lint_entries_are_skipped` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_none_like_typecheck_or_lint_entry_is_skipped_not_run` | `steps:verify.a_none_like_typecheck_or_lint_entry_is_skipped_not_run_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_real_command_that_merely_starts_with_none_letters_still_runs` | `steps:verify.a_real_command_that_merely_starts_with_none_letters_still_runs` | recorded in part, `steps, in part: test_a_real_command_that_merely_starts_with_none_letters_still_runs`: `tests/steps/test_verify.py` monkeypatches `shutil.which`. The recorded case `verify.a_real_command_that_merely_starts_with_none_letters_still_runs` instead puts a real executable `nonexistent-checker` on a prepended `PATH`, which gives `am` the same input. |
+| `test_a_none_like_verify_command_from_the_cli_is_still_run` | `steps:verify.a_none_like_verify_command_from_the_cli_is_still_run` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_malformed_or_absent_verification_runs_only_the_suite` | `steps:verify.a_malformed_or_absent_verification_runs_only_the_suite_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_wrong_type_explore_entry_raises_before_anything_runs` | `steps:verify.a_wrong_type_explore_entry_raises_before_anything_runs_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_failing_typecheck_fails_the_suite_and_stops_lint` | `steps:verify.a_failing_typecheck_fails_the_suite_and_stops_lint` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_silent_failing_typecheck_still_carries_a_tail_and_a_detail` | `steps:verify.a_silent_failing_typecheck_still_carries_a_tail_and_a_detail` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_failing_lint_after_a_green_typecheck_names_the_lint_command` | `steps:verify.a_failing_lint_after_a_green_typecheck_names_the_lint_command` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_red_suite_command_stops_before_typecheck_runs` | `steps:verify.a_red_suite_command_stops_before_typecheck_runs` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unlaunchable_typecheck_raises_verify_error` | `steps:verify.an_unlaunchable_typecheck_raises_verify_error` | recorded in part, `steps, in part: test_an_unlaunchable_typecheck_raises_verify_error`: `tests/steps/test_verify.py` monkeypatches `shutil.which`. The recorded case `verify.an_unlaunchable_typecheck_raises_verify_error` instead puts a real executable `definitely-not-mypy` on a prepended `PATH`, and the scripted runner still raises `FileNotFoundError` for it. |
+| `test_the_engine_binds_the_real_explore_dump_into_the_run` | `steps:verify.the_engine_binds_the_real_explore_dump_into_the_run` | recorded in part, `steps, in part: test_the_engine_binds_the_real_explore_dump_into_the_run`: In `tests/steps/test_verify.py`, the binding by `walk.bind_arguments` belongs to the runtime, and the driver cannot call it. The recorded case `verify.the_engine_binds_the_real_explore_dump_into_the_run` passes the `ExploreResult.model_dump(mode="json")` dump to `run_suite` as a literal `explore` and checks the run. |
+| `test_the_engine_binds_no_explore_when_the_workflow_has_no_explore_phase` | `steps:verify.the_engine_binds_no_explore_when_the_workflow_has_no_explore_phase` | recorded in part, `steps, in part: test_the_engine_binds_no_explore_when_the_workflow_has_no_explore_phase`: In `tests/steps/test_verify.py`, the binding by `walk.bind_arguments` belongs to the runtime. The recorded case `verify.the_engine_binds_no_explore_when_the_workflow_has_no_explore_phase` calls `run_suite` with no `explore` (what that binding hands over) and checks the exact result. |
+| `test_a_red_commands_full_streams_are_logged_verbatim_under_its_header` | `steps:verify.a_red_commands_full_streams_are_logged_verbatim_under_its_header` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_clean_suite_keeps_both_logs_with_one_section_per_command_in_order` | `steps:verify.a_clean_suite_keeps_both_logs_with_one_section_per_command_in_order` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_command_after_a_red_one_never_runs_and_gets_no_section` | `steps:verify.a_command_after_a_red_one_never_runs_and_gets_no_section` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_no_log_dir_writes_nothing_and_returns_the_same_result` | `steps:verify.no_log_dir_writes_nothing_and_returns_the_same_result` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_stream_without_a_trailing_newline_still_ends_its_section_on_a_line_of_its_own` | `steps:verify.a_stream_without_a_trailing_newline_still_ends_its_section_on_a_line_of_its_own` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unlaunchable_command_keeps_the_sections_of_the_commands_before_it` | `steps:verify.an_unlaunchable_command_keeps_the_sections_of_the_commands_before_it` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unlaunchable_first_command_leaves_both_logs_present_and_empty` | `steps:verify.an_unlaunchable_first_command_leaves_both_logs_present_and_empty` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_explore_typecheck_and_lint_get_sections_after_the_suite` | `steps:verify.explore_typecheck_and_lint_get_sections_after_the_suite` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_huge_output_is_logged_in_full` | `steps:verify.a_huge_output_is_logged_in_full` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_undecodable_output_is_logged_with_replacement_characters` | `steps:verify.undecodable_output_is_logged_with_replacement_characters` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unwritable_log_dir_raises_before_any_command_runs` | `steps:verify.an_unwritable_log_dir_raises_before_any_command_runs` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_command_overlays_both_ids_on_the_inherited_environment` | `steps:verify.run_command_overlays_both_ids_on_the_inherited_environment` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_command_overlay_replaces_a_stale_inherited_id` | `steps:verify.run_command_overlay_replaces_a_stale_inherited_id` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_command_without_env_never_leaks_an_inherited_id` | `steps:verify.run_command_without_env_never_leaks_an_inherited_id` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_command_overlay_with_one_id_still_drops_the_other_inherited_one` | `steps:verify.run_command_overlay_with_one_id_still_drops_the_other_inherited_one` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_command_does_not_change_the_parents_environment` | `steps:verify.run_command_does_not_change_the_parents_environment` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_both_ids_reach_every_planned_command_including_explore_extras` | `steps:verify.both_ids_reach_every_planned_command_including_explore_extras` | recorded in part, `steps, in part: test_both_ids_reach_every_planned_command_including_explore_extras`: `tests/steps/test_verify.py` monkeypatches `shutil.which`. The recorded case `verify.both_ids_reach_every_planned_command_including_explore_extras` instead puts real executables `mypy` and `ruff` on a prepended `PATH`, which gives `am` the same input. |
+| `test_no_ids_call_a_strict_two_parameter_runner_exactly_as_before` | `steps:verify.no_ids_call_a_strict_two_parameter_runner_exactly_as_before` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_overlay_holds_only_the_present_ids` | `steps:verify.the_overlay_holds_only_the_present_ids_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_blank_ids_count_as_absent` | `steps:verify.blank_ids_count_as_absent_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_non_string_id_raises_before_anything_runs` | `steps:verify.a_non_string_id_raises_before_anything_runs_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_non_string_id_raises_before_the_logs_are_started` | `steps:verify.a_non_string_id_raises_before_the_logs_are_started` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_ids_do_not_change_the_result_or_the_logs` | `steps:verify.ids_do_not_change_the_result_or_the_logs` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_default_runner_exports_both_ids_to_a_real_command` | `steps:verify.the_default_runner_exports_both_ids_to_a_real_command` | each case's `returned` entries and `observed` hold what the test asserts |
+
+## tests/steps/test_worktree.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_worktree_paths_takes_only_the_worktree_lines` | `steps:worktree.worktree_paths_takes_only_the_worktree_lines` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_worktree_paths_of_empty_output_is_empty` | `steps:worktree.worktree_paths_of_empty_output_is_empty` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_branch_exists_matches_a_whole_line_never_a_prefix` | `steps:worktree.branch_exists_matches_a_whole_line_never_a_prefix` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_branch_exists_ignores_blank_and_padded_lines` | `steps:worktree.branch_exists_ignores_blank_and_padded_lines` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_git_returns_stdout` | `steps:worktree.run_git_returns_stdout` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_run_git_raises_git_error_carrying_argv_and_exit_code` | `steps:worktree.run_git_raises_git_error_carrying_argv_and_exit_code` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_missing_git_executable_becomes_a_git_error` | `steps:worktree.a_missing_git_executable_becomes_a_git_error` | recorded in part, `steps, in part: test_a_missing_git_executable_becomes_a_git_error`: Adapted: `tests/steps/test_worktree.py` monkeypatches `worktree.GIT` to a missing file; the case `worktree.a_missing_git_executable_becomes_a_git_error` instead runs `run_git` with `PATH` set to an empty folder for that call, so git is not found by name. |
+| `test_bad_arguments_raise_before_any_git_invocation` | `steps:worktree.bad_arguments_*` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_fresh_branch_and_missing_worktree_is_created` | `steps:worktree.a_fresh_branch_and_missing_worktree_is_created` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_directory_that_is_not_a_registered_worktree_propagates_gits_failure` | `steps:worktree.a_directory_that_is_not_a_registered_worktree_propagates_gits_failure` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_exact_branch_match_is_required_before_checking_out` | `steps:worktree.an_exact_branch_match_is_required_before_checking_out` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_second_identical_call_is_a_no_op` | `steps:worktree.a_second_identical_call_is_a_no_op` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_existing_worktree_add_is_never_attempted_a_second_time` | `steps:worktree.an_existing_worktree_add_is_never_attempted_a_second_time` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_uncommitted_local_changes_survive_untouched` | `steps:worktree.uncommitted_local_changes_survive_untouched` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_non_normalized_worktree_path_still_counts_as_existing` | `steps:worktree.a_non_normalized_worktree_path_still_counts_as_existing` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_sibling_worktree_at_another_path_does_not_count_as_this_one` | `steps:worktree.a_sibling_worktree_at_another_path_does_not_count_as_this_one` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_existing_branchs_commits_survive_the_checkout_path` | `steps:worktree.an_existing_branchs_commits_survive_the_checkout_path` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_commit_count_counts_only_the_commits_on_top_of_the_base` | `steps:worktree.commit_count_counts_only_the_commits_on_top_of_the_base` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_unparseable_commit_count_is_zero_rather_than_a_crash` | `steps:worktree.an_unparseable_commit_count_is_zero_rather_than_a_crash` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_non_numeric_commit_count_is_zero_rather_than_a_crash` | `steps:worktree.a_non_numeric_commit_count_is_zero_rather_than_a_crash` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_base_with_no_origin_falls_back_to_the_local_ref` | `steps:worktree.a_base_with_no_origin_falls_back_to_the_local_ref` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_origin_is_preferred_over_the_local_ref_when_it_resolves` | `steps:worktree.origin_is_preferred_over_the_local_ref_when_it_resolves` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_the_origin_probe_is_recorded_and_its_failure_is_not_an_error` | `steps:worktree.the_origin_probe_is_recorded_and_its_failure_is_not_an_error` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_no_forbidden_git_operation_runs_on_any_path` | `steps:worktree.no_forbidden_git_operation_runs_on_any_path` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_every_spelling_of_one_repository_shares_one_lock` | not recorded | `steps: test_every_spelling_of_one_repository_shares_one_lock`: Not recorded: `tests/steps/test_worktree.py` compares the identity of the private `worktree._repo_lock` objects for several spellings of one repository, which no public call returns. |
+| `test_different_repositories_get_different_locks` | not recorded | `steps: test_different_repositories_get_different_locks`: Not recorded: `tests/steps/test_worktree.py` compares the identity of the private `worktree._repo_lock` objects of two folders, which no public call returns. |
+| `test_concurrent_first_lookups_all_get_the_same_lock` | not recorded | `steps: test_concurrent_first_lookups_all_get_the_same_lock`: Not recorded: `tests/steps/test_worktree.py` checks that eight threads looking up the private `worktree._repo_lock` at once get one and the same object, an identity no public call returns. |
+| `test_eight_distinct_lanes_in_parallel_all_succeed` | `steps:worktree.eight_distinct_lanes_in_parallel_all_succeed` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_two_threads_ensuring_the_same_worktree_both_succeed` | `steps:worktree.two_threads_ensuring_the_same_worktree_both_succeed` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_failed_add_releases_the_repository_lock` | `steps:worktree.a_failed_add_releases_the_repository_lock` | recorded in part, `steps, in part: test_a_failed_add_releases_the_repository_lock`: `tests/steps/test_worktree.py` also checks that the private in-process `worktree._repo_lock` is free and that another process can take the repository's flock; the case `worktree.a_failed_add_releases_the_repository_lock` checks instead that a fresh thread takes and releases the public `worktree.git_lock` of the repository, which holds both layers. |
+| `test_a_same_branch_at_a_different_path_surfaces_gits_error_and_frees_the_lock` | `steps:worktree.a_same_branch_at_a_different_path_surfaces_gits_error_and_frees_the_lock` | recorded in part, `steps, in part: test_a_same_branch_at_a_different_path_surfaces_gits_error_and_frees_the_lock`: `tests/steps/test_worktree.py` also checks that the private in-process `worktree._repo_lock` is free and that another process can take the repository's flock; the case `worktree.a_same_branch_at_a_different_path_surfaces_gits_error_and_frees_the_lock` checks instead that a fresh thread takes and releases the public `worktree.git_lock` of the repository, which holds both layers. |
+| `test_a_different_repository_is_never_blocked_by_this_ones_lock` | `steps:worktree.a_different_repository_is_never_blocked_by_this_ones_lock` | recorded in part, `steps, in part: test_a_different_repository_is_never_blocked_by_this_ones_lock`: Adapted: `tests/steps/test_worktree.py` holds the private `worktree._repo_lock`; the case `worktree.a_different_repository_is_never_blocked_by_this_ones_lock` holds the public `worktree.git_lock` (both its layers) instead. |
+| `test_an_existing_worktree_takes_no_lock` | `steps:worktree.an_existing_worktree_takes_no_lock` | recorded in part, `steps, in part: test_an_existing_worktree_takes_no_lock`: Adapted: `tests/steps/test_worktree.py` holds the private `worktree._repo_lock`; the case `worktree.an_existing_worktree_takes_no_lock` holds the public `worktree.git_lock` (both its layers) instead. |
+| `test_the_repository_lock_is_reentrant` | not recorded | `steps: test_the_repository_lock_is_reentrant`: Not recorded: `tests/steps/test_worktree.py` acquires the private `worktree._repo_lock` twice in one thread without blocking, which no public call can do. |
+| `test_git_lock_is_keyed_by_the_resolved_repository` | not recorded | `steps: test_git_lock_is_keyed_by_the_resolved_repository`: Not recorded: `tests/steps/test_worktree.py` compares the identity of `worktree.git_lock` objects, `locks.project_lock`, the lock's `path` and its private `_local`; object identity and private attributes are not plain data the driver can answer. |
+| `test_worktree_add_waits_for_the_git_lock_of_another_process` | not recorded | `steps: test_worktree_add_waits_for_the_git_lock_of_another_process`: Not recorded: `tests/steps/test_worktree.py` holds the git lock in another process and observes the wait through the monkeypatched private `locks._backoff`, which the driver never patches. |
+| `test_a_git_lock_timeout_propagates_and_no_worktree_is_added` | not recorded | `steps: test_a_git_lock_timeout_propagates_and_no_worktree_is_added`: Not recorded: `tests/steps/test_worktree.py` sets the lock's private `_timeout` to 0 by monkeypatching and holds the lock from another process, which the driver never does. |
+| `test_a_cleanly_removed_worktree_and_branch_take_the_plain_add` | `steps:worktree.a_cleanly_removed_worktree_and_branch_take_the_plain_add` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_rm_rf_worktree_whose_branch_survives_is_re_added_with_its_commits` | `steps:worktree.an_rm_rf_worktree_whose_branch_survives_is_re_added_with_its_commits` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_an_rm_rf_worktree_whose_branch_is_also_gone_is_re_cut_from_base` | `steps:worktree.an_rm_rf_worktree_whose_branch_is_also_gone_is_re_cut_from_base` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_two_threads_recovering_the_same_rm_rf_worktree_both_succeed` | `steps:worktree.two_threads_recovering_the_same_rm_rf_worktree_both_succeed` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_stale_path_now_occupied_by_a_file_surfaces_gits_error_and_frees_the_lock` | `steps:worktree.a_stale_path_now_occupied_by_a_file_surfaces_gits_error_and_frees_the_lock` | recorded in part, `steps, in part: test_a_stale_path_now_occupied_by_a_file_surfaces_gits_error_and_frees_the_lock`: `tests/steps/test_worktree.py` also checks that the private in-process `worktree._repo_lock` is free and that another process can take the repository's flock; the case `worktree.a_stale_path_now_occupied_by_a_file_surfaces_gits_error_and_frees_the_lock` checks instead that a fresh thread takes and releases the public `worktree.git_lock` of the repository, which holds both layers. |
+| `test_recovering_a_stale_worktree_leaves_every_other_worktree_registered` | `steps:worktree.recovering_a_stale_worktree_leaves_every_other_worktree_registered` | each case's `returned` entries and `observed` hold what the test asserts |
+| `test_a_stale_path_never_forces_a_branch_already_live_at_another_path` | `steps:worktree.a_stale_path_never_forces_a_branch_already_live_at_another_path` | recorded in part, `steps, in part: test_a_stale_path_never_forces_a_branch_already_live_at_another_path`: `tests/steps/test_worktree.py` also checks that the private in-process `worktree._repo_lock` is free and that another process can take the repository's flock; the case `worktree.a_stale_path_never_forces_a_branch_already_live_at_another_path` checks instead that a fresh thread takes and releases the public `worktree.git_lock` of the repository, which holds both layers. |
+
+## tests/steps/test_reducers.py
+
+| `am` test | Proof | Why |
+|---|---|---|
+| `test_a_discovered_suite_proceeds` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_empty_suite_is_a_hard_stop_not_a_warning` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_empty_suite_stop_names_the_caller_when_the_caller_supplied_the_empty_list` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_allow_no_verification_true_is_the_only_way_past_an_empty_suite` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_truthy_stand_in_does_not_open_the_gate` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_discovered_suite_proceeds_whatever_the_other_two_arguments_say` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_blocked_detail_always_offers_the_three_remedies` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_real_summary_and_plausible_verification_pass_the_gate` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_1296_placeholder_output_is_caught_as_a_short_summary` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_summary_that_is_exactly_a_placeholder_word_is_caught` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_placeholder_set_is_what_rejects_a_placeholder_once_the_floor_is_lowered` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_summary_floor_is_exactly_sixty_characters` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_padded_placeholder_word_is_stripped_before_the_lookup` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_long_whitespace_only_summary_is_short_once_stripped` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_missing_or_non_string_summary_returns_a_verdict_instead_of_raising` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_verification_mapping_without_full_suite_is_caught_not_raised` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_caller_provided_verification_must_come_back_exactly_unchanged` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_any_deviation_from_caller_provided_verification_fails` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_implausible_but_exactly_matching_full_suite_passes` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_caller_provided_mapping_without_full_suite_expects_an_empty_list` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_python_equal_but_json_different_list_is_still_a_deviation` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_explore_with_no_verification_key_at_all_is_caught_not_raised` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_non_array_full_suite_is_caught` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_single_letter_full_suite_command_is_caught` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_non_string_or_too_short_entry_is_caught_not_raised` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_entry_json_cannot_serialise_still_produces_a_verdict` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_empty_full_suite_is_not_an_implausible_command` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_empty_caller_provided_mapping_takes_the_plausibility_branch` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_real_number_is_returned_as_is` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_numeric_string_is_parsed` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_numeric_string_parses_to_its_value` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_unusable_value_is_not_a_number_and_not_zero` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_bool_is_not_a_count` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_python_only_numeric_spelling_is_unusable` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_is_integer_matches_number_is_integer` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_js_text_renders_values_the_way_a_template_literal_does` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_clean_tree_with_tagged_commits_proceeds_to_ship` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_dirty_worktree_stops_the_run_before_anything_is_pushed` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_whitespace_only_porcelain_is_a_clean_tree` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_dirty_tree_check_runs_before_the_commit_counts` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_non_string_porcelain_is_coerced_not_raised_on` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_zero_commits_stops_the_run_as_an_implement_failure` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_untagged_commit_stops_the_run_because_a_later_run_would_hard_reset_it` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_more_trailers_than_commits_is_not_a_failure` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_unusable_counts_warn_and_skip_rather_than_blocking_or_passing` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_warn_names_both_raw_reported_values_js_style` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_missing_or_non_mapping_review_warns_instead_of_raising` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_numeric_string_count_is_still_usable` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_numeric_string_counts_are_rendered_without_a_python_float_tail` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_zero_count_from_a_numeric_string_still_blocks_as_implement` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_plan_hash_is_exactly_eight_lowercase_hex_characters` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_anything_else_is_not_a_plan_hash` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_trailing_newline_does_not_sneak_a_hash_through` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_matching_hashes_report_no_drift` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_reported_hash_that_differs_from_the_recorded_one_is_a_warning_text` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_drift_is_not_claimed_when_either_hash_is_unusable` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_wrapper_returns_none_or_a_warn_verdict` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_verification_passed_gate_passes_a_green_suite` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_verification_passed_gate_blocks_a_red_suite_and_carries_its_detail` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_verification_passed_gate_blocks_a_truthy_stand_in_for_passed` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_verification_passed_gate_blocks_anything_that_is_not_a_result_mapping` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_critic_that_found_no_blockers_lets_the_run_continue` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_blockers_stop_the_run_at_validation_and_carry_the_critics_reason` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_blockers_with_no_usable_reason_fall_back_to_the_js_wording` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_result_with_no_reason_key_at_all_still_blocks` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_dead_validator_is_itself_a_block` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_non_mapping_result_is_the_dead_validator_verdict` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_any_truthy_blockers_value_blocks_without_raising` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_any_falsy_blockers_value_passes` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_missing_blockers_key_passes_rather_than_blocking` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_non_string_reason_is_rendered_js_style_not_as_a_python_repr` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_boolean_reason_renders_as_json_not_as_python` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_review_gate_reads_the_snake_case_counts_a_dumped_result_carries` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_snake_case_zero_commit_count_blocks_instead_of_warning` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_snake_case_untagged_commits_still_block` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_review_that_reports_neither_spelling_still_warns` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_exploration_output_gate_accepts_the_snake_case_suite_a_model_dumps` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_snake_case_suite_that_is_not_a_list_still_returns_the_array_verdict` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_an_implausible_snake_case_command_is_still_caught` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_passes_a_coder_that_was_not_blocked` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_blocks_at_implement_with_the_coders_reason` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_strips_the_reason_it_carries` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_still_blocks_when_the_coder_gave_no_reason` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_still_blocks_when_the_reason_key_is_absent` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_passes_a_truthy_stand_in_for_blocked` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_ignores_a_reason_when_not_blocked` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_implement_blocked_gate_blocks_anything_that_is_not_a_result_mapping` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_plan_hash_gate_adapter_compares_the_recorded_hash_to_the_review_result` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_review_hash_that_differs_from_the_recorded_one_warns_and_never_blocks` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_plan_hash_adapter_passes_when_either_result_is_missing` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_the_plan_hash_adapter_binds_with_no_arguments_at_all` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a4_regression_trailers_counted_by_the_recorded_hash_proceed_though_the_live_file_changed` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a4_numbers_with_a_live_file_hash_reported_still_proceed_with_a_warning` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_no_unresolved_blockers_passes` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_unresolved_blockers_block_review` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_dead_reviewer_blocks` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_any_non_mapping_review_result_is_the_dead_reviewer_verdict` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_review_with_no_blockers_key_or_a_null_one_passes` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_a_single_blocker_is_counted_and_named` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+| `test_non_string_blockers_are_rendered_not_raised_on` | left | the pure gates; carried and reshaped by milestone 1 (design l. 171) |
+
+## Recordings with no am test
+
+| Recording | Why it is kept |
+|---|---|
+| `one_card_run` | the format-1 sample: `test_masking.py` and `test_recordings.py` read it for every mask and for the format, and it re-expresses no single `am` test |
+| `launcher:bwrap_timeout_kills_the_tree` | traced to the design (l. 266), not to a pin test: a timeout under `bwrap` kills the whole process tree |
+| `launcher:unshare_timeout_kills_the_tree` | traced to the design (l. 266), not to a pin test: a timeout under `unshare` kills the whole process tree |
