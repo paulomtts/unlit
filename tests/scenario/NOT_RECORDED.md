@@ -32,3 +32,60 @@ before the next `turn` checkpoint is saved. That window holds only store writes 
 `runtime/checkpoint.py` l. 98): no subprocess or file a command can hold or kill at lies in it, so a timed kill would
 be a race. Killing earlier re-dispatches implement, which `milestone_card_killed_in_plan` already proves. Its checks
 (the checkpoint rows, the attempts) also read `am`'s private tables.
+
+## contract_in_process_fault
+
+Re-expresses the `tests/test_cli.py` tests that inject a fault into `am`'s process by replacing one of `am`'s
+functions: a `brd` that fails on its second call, an `EngineError` from inside the walk, a lease lost or a claim taken
+between two statements, a reset racing a holder, a failing read at a follow's start, a detached child's error, and a
+status whose error paths close the snapshot. No command reaches those states but by a race. A busy store is the
+exception: a foreign lock reaches it, and `store_busy_exit_3` records it.
+
+## contract_checkpoint_mismatch
+
+Re-expresses the `tests/test_cli.py` tests that plant a changed workflow digest in `am`'s private checkpoint rows
+before a resume. No command changes `am`'s workflow at the pinned commit, and no command writes a checkpoint (see
+also `resume_stale_checkpoint`).
+
+## contract_non_uuid_card
+
+Re-expresses `tests/test_cli.py::test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback`, which makes the
+board answer with a card id that is not a UUID. `brd` only mints UUIDs, and `am run --card nope` is refused by `brd`
+first: `contract_run` records that as `non-uuid-card` (`BoardError`).
+
+## contract_story_cycle
+
+Re-expresses the two `tests/test_cli.py` story-cycle tests, which serve a cyclic tree or census in-process. `brd block`
+refuses to store a cycle (`CycleError`), so no board a command can build holds one.
+
+## contract_home_repo_dir
+
+Re-expresses the `~/a` case of `tests/test_cli_read_only.py::test_status_run_with_a_relative_or_home_repo_dir_stays_scoped`.
+A `~/...` `--repo-dir` needs `am`'s `HOME` to hold the repository. The recorder never changes `HOME` (`uv`'s cache
+lives under it), and the sandbox is outside it. The relative case is recorded by `contract_status`.
+
+## contract_finishing_window
+
+Re-expresses the two `tests/test_cli.py` tests of `NotAcceptingError`, which needs a pause or cancel to arrive in the
+few statements between a run closing its window and recording its end (pin `cli.py` l. 4243-4247). By command that is
+a timing race.
+
+## contract_private_schema
+
+Re-expresses the `tests/test_cli_read_only.py` tests whose state is a hand-written `am.db`: a newer `user_version`, no
+`store_id`, a missing project row. Writing it is writing `am`'s private schema.
+
+## contract_legacy_store
+
+Re-expresses the `tests/test_cli_read_only.py` tests of an unmigrated machine, a planted legacy layout. Legacy import
+and `am migrate` are not carried (design l. 44-46).
+
+## contract_not_carried
+
+Re-expresses the `tests/test_cli_read_only.py` tests of `am export`, which is not carried (design l. 44-45).
+
+## contract_isolation_host
+
+Re-expresses the two `tests/test_cli.py` tests of an isolation mode the host cannot start. Whether `bwrap` or
+`unshare` can start depends on the host, so the same scenario would record differently on another machine; it is not
+a contract of `am`.

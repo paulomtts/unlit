@@ -1,9 +1,9 @@
 """Driving the pinned `am` as a command inside a sandbox, and reading what a run left behind.
 
 Every scenario family uses these; the milestone families also use Holds (targeted holds of the stand-in), kill_am and
-launches_by_card. `am` is only ever run as `uv run --project <pin> am ...`, in the sandbox's repository, with the
-sandbox's data folders; the only variables a scenario may add are the stand-in's switches
-and `AM_VERIFY_JSON`; the terminal is pinned (`TERMINAL_PINS`) so help text renders alike everywhere.
+launches_by_card. `am` is only ever run as `uv run --project <pin> am ...`, in the sandbox's repository unless a
+command names another folder, with the sandbox's data folders; the only variables a scenario may add are the
+stand-in's switches and `AM_VERIFY_JSON`; the terminal is pinned (`TERMINAL_PINS`) so help text renders alike.
 """
 
 import json

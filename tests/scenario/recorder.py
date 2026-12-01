@@ -19,6 +19,9 @@ from tests.scenario import (
     agent_signals,
     board_comments,
     board_run,
+    contract_control,
+    contract_reads,
+    contract_run,
     detached_board_pause_resume,
     detached_pause_resume,
     detached_run,
@@ -227,6 +230,9 @@ SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
     **harness_timeout.SCENARIOS,
     **multi_process.SCENARIOS,
     **store_contention.SCENARIOS,
+    **contract_run.SCENARIOS,
+    **contract_reads.SCENARIOS,
+    **contract_control.SCENARIOS,
 }
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
@@ -250,6 +256,9 @@ CHECKS: dict[str, Callable[[dict], list[str]]] = {
     **harness_timeout.CHECKS,
     **multi_process.CHECKS,
     **store_contention.CHECKS,
+    **contract_run.CHECKS,
+    **contract_reads.CHECKS,
+    **contract_control.CHECKS,
 }
 """Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 

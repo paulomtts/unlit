@@ -7,6 +7,13 @@ and one row per case where the `am` test is a table. A later card adds its files
 Paths in the third column are into the scenario's recording, `recordings/<scenario>.json`. The paid harness,
 `tests/e2e/test_real_harness*.py`, is left out by the design.
 
+The `tests/test_cli.py` section lists only that file's command-contract subset: the 108 tests that assert a `--help`
+text, an exit 2 or a refusal envelope by its error type. The file's other 540 tests drive `am` in-process (factories
+replaced, store rows planted, clocks injected) and are mapped by the engine milestone that carries the code they test.
+`tests/test_cli_read_only.py` and `tests/test_cli_backup.py` are mapped in full. In these three sections a label such
+as `unknown-card` names a command of the scenario by its entry in `observed.labels`; a label ending `-*` names the
+commands `<label>-1`, `<label>-2`, ... one per row of the `am` test's table, in its order.
+
 ## tests/e2e/test_production_wiring.py
 
 | `am` test | Scenario | What in its recording proves it |
@@ -186,3 +193,170 @@ Paths in the third column are into the scenario's recording, `recordings/<scenar
 |---|---|---|
 | `test_am_run_blocked_past_the_retry_budget_is_a_store_busy_envelope_at_exit_3` | `store_busy_exit_3` | `am run --card a1` (prefix `m10`) held in a1's `implement`; then a child process holds `am.db`'s write lock (`BEGIN IMMEDIATE`, reading no table) and a1 is released. `am` runs with its default retry budget (a 30 s busy timeout, 5 attempts within 10 s), not `BUSY_ENTRY`'s shortened one, which no flag or variable sets. `commands[0]` exits 3, a failed envelope, `StoreBusyError`, its message starting `record_` and holding `stayed busy or locked` (its seconds masked by `store-busy-elapsed`); `commands[1]` and `commands[2]` (`am events` under the lock, before the release and after `am` exited) are equal, for `held_head == head`; `listing` lists one run; `runs[0].reads.status`'s `integrity` is checked with no mismatch, for `store_replay.diverging(...) == []`; the run not `done`, a1 not `done` |
 | `test_two_am_processes_on_different_runs_keep_every_event_in_order` | `store_two_processes_in_order` | In the lane and board form, as `multi_two_prefixes` but with `am`'s test's argv (no `--isolation`). `observed.store`, computed from the two runs' raw `am events` before the board form renumbers `gseq`: `seqs_from_one` (each run's `seq` is 1..n, for `run_seq`), `gseqs_increase`, `gseqs_disjoint` and `gseqs_interleave` (each run committed before and after the other), all true; each run's `am status` `integrity` checked with no mismatch, for `diverging(...) == []`; `observed.arrived` 4; every card `done`; `observed.properties` all true. `replayed == loaded` compares two private in-memory loads of one run, which no command prints: it has no command-level counterpart |
+
+## tests/test_cli.py
+
+| `am` test | Scenario | What in its recording proves it |
+|---|---|---|
+| `test_error_envelope_carries_the_exception_class_name_and_message` | `contract_run` | In `contract_run`, `unknown-card`: a refusal's envelope carries the exception's class name and its message: exit 3, `{"ok": false, "error": {"type": "BoardError", "message": ...}}`, the class name `am` raised and `brd`'s message naming the id |
+| `test_an_unknown_card_is_an_envelope_with_brds_own_message` | `contract_run` | In `contract_run`, `unknown-card`: exit 3, `BoardError`, the unknown id in the message |
+| `test_a_parentless_card_is_refused_before_a_run_exists` | `contract_run` | In `contract_run`, `parentless`: exit 3, `ParentlessCardError` naming the loose card |
+| `test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_a_repo_dir_that_is_not_a_directory_is_an_envelope` | `contract_run` | In `contract_run`, `repo-dir-missing`: exit 3, `RepoDirError` naming `missing` |
+| `test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback` | not recorded | The `am` test makes the board answer with an id that is not a UUID; `brd` only mints UUIDs, and `--card nope` is recorded as `contract_run`'s `non-uuid-card`; see `contract_non_uuid_card` |
+| `test_an_engine_error_escaping_the_walk_reaches_the_operator` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_run_without_branch_prefix_is_a_usage_error_not_an_envelope` | `contract_run` | In `contract_run`, `no-prefix`: exit 2, `--branch-prefix` on stderr, no envelope |
+| `test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories` | not recorded | The `am` test serves a cyclic tree or census in-process; `brd block` refuses to store a cycle; see `contract_story_cycle` |
+| `test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check` | not recorded | The `am` test serves a cyclic tree or census in-process; `brd block` refuses to store a cycle; see `contract_story_cycle` |
+| `test_an_unknown_milestone_is_an_envelope` | `contract_run` | In `contract_run`, `unknown-milestone`: exit 3, `MilestoneNotFoundError` naming `Milestone 404` |
+| `test_a_milestone_dry_run_with_a_missing_repo_dir_is_an_envelope` | `contract_run` | In `contract_run`, `dry-run-missing-repo`: exit 3, `RepoDirError` naming `missing`; `observed.created` holds `[]` for it |
+| `test_a_milestone_dry_run_outside_a_brd_project_is_a_board_error` | `contract_run` | In `contract_run`, `dry-run-no-board`: exit 3, `BoardError` for a git repository that is not a board |
+| `test_bad_run_targets_are_usage_errors_that_start_nothing` | `contract_run` | In `contract_run`, the `run-target-*` commands, one per argv of the test's table: each exit 2 with no envelope and the table's word on stderr |
+| `test_bad_board_targets_are_usage_errors_that_start_nothing` | `contract_run` | In `contract_run`, the `board-target-*` commands, one per argv of the test's table: each exit 2 with no envelope and the table's word on stderr |
+| `test_the_run_examples_and_help_show_the_board_mode` | `contract_run` | In `contract_run`, `help`: the board mode in the options and examples: exit 0, the help mentions `--board` |
+| `test_status_for_an_unknown_run_id_is_an_envelope` | `contract_status` | In `contract_status`, `unknown-run`: exit 3, `UnknownRunError` naming `no-such-run` |
+| `test_status_with_no_run_id_against_a_project_with_no_runs_is_an_envelope` | `contract_status` | In `contract_status`, `no-runs-latest`: exit 3, `UnknownRunError` saying there is no most recent run |
+| `test_status_error_paths_are_unchanged_and_close_the_snapshot` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_runs_before_without_limit_is_refused_before_the_database_is_opened` | `contract_runs` | In `contract_runs`, `before-without-limit`: exit 3, `CliError` `--before requires --limit` |
+| `test_runs_limit_below_one_is_refused` | `contract_runs` | In `contract_runs`, `limit-zero`: exit 3, `CliError` `--limit must be at least 1, got 0` |
+| `test_runs_before_neither_a_run_id_nor_a_timestamp_is_an_unknown_run` | `contract_runs` | In `contract_runs`, `before-neither`: exit 3, `UnknownRunError`, neither a run id nor an ISO 8601 timestamp |
+| `test_runs_before_a_run_on_a_repo_with_no_project_is_unknown` | `contract_runs` | In `contract_runs`, `before-no-project`: exit 3, `UnknownRunError`, R is not in the projection for the empty folder |
+| `test_a_missing_repo_dir_is_an_envelope_for_both_read_commands` | `contract_status` | In `contract_status`, `missing-repo-status` and `missing-repo-runs`: both exit 3, `RepoDirError` naming `missing` |
+| `test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands` | `contract_status` | In `contract_status`, `file-repo-status` and `file-repo-runs`: both exit 3, `RepoDirError` for a path that is a file |
+| `test_events_unknown_run_refuses` | `contract_events` | In `contract_events`, `unknown-run`: exit 3, `UnknownRunError` with `am`'s machine-wide message |
+| `test_events_rejects_limit_below_one_before_opening_the_db` | `contract_events` | In `contract_events`, `limit-zero`: exit 3, `CliError` with `am`'s message for each value |
+| `test_events_rejects_negative_after_seq_before_opening_the_db` | `contract_events` | In `contract_events`, `after-seq-negative`: exit 3, `CliError` with `am`'s message for each value |
+| `test_events_ignores_the_working_directory` | `contract_events` | In `contract_events`, `here`, `there` (another working directory, same stdout) and `repo-dir` (exit 2): `here` and `there` exit 0 with the same envelope; `repo-dir` exits 2 |
+| `test_events_tail_and_before_seq_of_an_unknown_run_refuse` | `contract_events` | In `contract_events`, `tail-unknown` and `before-seq-unknown`: exit 3, `UnknownRunError` with `am`'s machine-wide message |
+| `test_events_rejects_tail_and_before_seq_below_one_before_opening_the_db` | `contract_events` | In `contract_events`, `tail-zero` and `before-seq-zero`: exit 3, `CliError` with `am`'s message for each value |
+| `test_events_rejects_conflicting_paging_flags_before_opening_the_db` | `contract_events` | In `contract_events`, the `paging-*` commands, one per pair of the test's table: exit 3, `CliError` with the message of each row |
+| `test_events_value_checks_come_before_combination_checks` | `contract_events` | In `contract_events`, `value-before-combination`: exit 3, `CliError` with the value message, not the combination one |
+| `test_events_refuses_a_bad_form_before_opening_the_db` | `contract_events` | In `contract_events`, the `form-*` commands, one per form of the test's table: exit 3, `CliError` with the message of each row |
+| `test_logs_for_an_unknown_run_is_an_envelope` | `contract_logs` | In `contract_logs`, `unknown-run`: exit 3, `UnknownRunError` naming `no-such-run` |
+| `test_logs_for_a_card_that_is_not_in_the_run_is_an_envelope` | `contract_logs` | In `contract_logs`, `unknown-card`: exit 3, `UnknownCardError` naming the card and the run |
+| `test_logs_for_an_unknown_phase_or_attempt_is_an_envelope` | `contract_logs` | In `contract_logs`, `unknown-phase` and `unknown-attempt`: exit 3, `UnknownPhaseError` naming `reveiw` and `implement`; `UnknownAttemptError` naming `9` |
+| `test_logs_with_a_repo_dir_that_is_not_a_directory_is_an_envelope` | `contract_logs` | In `contract_logs`, `repo-dir-missing`: exit 3, `RepoDirError` naming `missing` |
+| `test_logs_for_a_deterministic_phase_with_no_attempt_on_disk_is_an_envelope` | `contract_logs` | In `contract_logs`, `step-no-attempt`: exit 3, `UnknownAttemptError`, `has no recorded attempt yet` |
+| `test_logs_for_a_deterministic_phase_names_the_attempts_it_has` | `contract_logs` | In `contract_logs`, `step-names-attempts`: exit 3, `UnknownAttemptError`, `recorded attempts: 1`, for `--attempt 7` and `--attempt 0` |
+| `test_resume_of_an_unknown_run_is_an_envelope` | `contract_resume` | In `contract_resume`, `unknown-run`: exit 3, `UnknownRunError` naming `no-such-run` |
+| `test_resume_of_a_run_with_nothing_in_flight_is_an_envelope` | `contract_resume` | In `contract_resume`, `done-card-run`: exit 3, `NotResumableError`, no work in flight, naming `done` |
+| `test_resume_with_a_repo_dir_that_is_not_a_directory_is_an_envelope` | `contract_resume` | In `contract_resume`, `repo-dir-missing`: exit 3, `RepoDirError` naming `missing` |
+| `test_a_refused_task_resume_with_a_differing_verify_says_nothing_of_the_suite` | not recorded | The `am` test plants a changed workflow digest in `am`'s private checkpoint rows, and no command changes `am`'s workflow at the pinned commit; see `contract_checkpoint_mismatch` |
+| `test_a_refused_resume_with_a_differing_verify_leaves_the_record_unchanged` | not recorded | The `am` test plants a changed workflow digest in `am`'s private checkpoint rows, and no command changes `am`'s workflow at the pinned commit; see `contract_checkpoint_mismatch` |
+| `test_a_pygents_resume_across_a_workflow_change_is_an_envelope_at_exit_three` | not recorded | The `am` test plants a changed workflow digest in `am`'s private checkpoint rows, and no command changes `am`'s workflow at the pinned commit; see `contract_checkpoint_mismatch` |
+| `test_the_removed_engine_flag_is_a_usage_error_that_starts_nothing` | `contract_run` | In `contract_run`, the `engine-flag-*` commands, on `run` and on `resume`: each exit 2 with no envelope and `--engine` on stderr |
+| `test_the_help_offers_no_engine_flag` | `contract_run` | In `contract_run`, `help`: no `--engine`; also `contract_resume`'s `help`: exit 0 and no `--engine` in the help |
+| `test_resume_help_says_the_recorded_suite_is_used` | `contract_resume` | In `contract_resume`, `help`: the recorded suite is used: exit 0 and `recorded suite is used` in the flattened help |
+| `test_a_milestone_resume_across_a_workflow_change_is_exit_three_and_writes_nothing` | not recorded | The `am` test plants a changed workflow digest in `am`'s private checkpoint rows, and no command changes `am`'s workflow at the pinned commit; see `contract_checkpoint_mismatch` |
+| `test_resuming_a_finished_milestone_run_is_exit_three_and_writes_nothing` | `contract_resume` | In `contract_resume`, `done-milestone-run`: exit 3, `NotResumableError`, `finished; start new work with am run --milestone`; `observed.created` holds `[]` for it |
+| `test_a_request_to_an_unknown_run_is_refused` | `contract_pause` | In `contract_pause`, `unknown-run`: exit 3, `UnknownRunError` naming `no-such-run`; `contract_cancel`'s `unknown-run` is the same for `cancel` |
+| `test_a_request_to_a_run_that_is_not_started_is_refused_and_names_its_status` | `contract_pause` | In `contract_pause`, `done-run`: `NotRunningError` naming `done`: exit 3, `NotRunningError`, `run <D> is done, not started`; `contract_cancel`'s `done-run` is the same for `cancel`. The other planted statuses are not made by command |
+| `test_a_request_to_a_started_run_with_no_live_lease_is_refused` | `contract_pause` | In `contract_pause`, `dead-run`: a dead holder refused as `DeadRunError` naming its pid, host and heartbeat age; the planted no-lease row is not made by any command: exit 3, `DeadRunError` holding `held by pid <pid> on <host>, last heartbeat <age>s ago` (masked by `dead-lease`) |
+| `test_a_request_to_a_run_whose_window_has_closed_is_refused` | not recorded | `NotAcceptingError` needs a request inside the few statements a closing run takes; by command that is a race; see `contract_finishing_window` |
+| `test_a_dead_lease_is_refused_as_dead_even_when_its_window_has_closed` | not recorded | `NotAcceptingError` needs a request inside the few statements a closing run takes; by command that is a race; see `contract_finishing_window` |
+| `test_resume_refuses_run_canceled_in_either_spelling` | `contract_resume` | In `contract_resume`, `canceled-run`, the `canceled` spelling; the legacy `cancelled` spelling exists only as a row the `am` test plants, which no command writes: exit 3, `NotResumableError`, `was canceled` |
+| `test_resume_refuses_a_run_whose_lease_is_live_and_writes_nothing` | `multi_claimed_card_refused` | In `multi_claimed_card_refused`, `commands[2]`, `RunIsLiveError`, as card 03.0.2.6 recorded it: exit 3, `RunIsLiveError` |
+| `test_a_cancelled_card_run_closes_the_run_and_resume_refuses_it` | `contract_cancel` | In `contract_cancel`, `canceled-pause` (`NotRunningError`) and `canceled-resume` (`NotResumableError`): `NotRunningError` naming `canceled`, and `NotResumableError` |
+| `test_a_resumed_card_run_cancelled_mid_phase_is_closed_for_good` | `contract_cancel` | In `contract_cancel`, `resumed-canceled-resume`: a run resumed after a kill, canceled mid-phase, then refused: exit 3, `NotResumableError` |
+| `test_a_card_run_is_refused_while_another_live_run_claims_the_card` | `multi_claimed_card_refused` | In `multi_claimed_card_refused`, `commands[1]`, `ClaimedError`, as card 03.0.2.6 recorded it: exit 3, `ClaimedError` |
+| `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_a_busy_store_mid_walk_is_a_store_busy_envelope_at_exit_3` | `store_busy_exit_3` | In `store_busy_exit_3`, `commands[0]`, `StoreBusyError` at exit 3, as card 03.0.2.6 recorded it, from a foreign lock rather than an injected one: exit 3, `StoreBusyError` |
+| `test_a_resume_refuses_a_card_another_live_run_claims_and_writes_nothing` | `contract_resume` | In `contract_resume`, `claimed-by-live`: exit 3, `ClaimedError` naming s3 and run L |
+| `test_watch_refuses_a_negative_since` | `contract_watch` | In `contract_watch`, `since-negative`: exit 3, `CliError` `--since must be 0 or more, got -1` |
+| `test_watch_unknown_run_refuses_and_creates_nothing` | `contract_watch` | In `contract_watch`, `unknown-run`, and `observed.created` is `[]`: exit 3, `UnknownRunError` with `am`'s machine-wide message |
+| `test_watch_path_like_run_ids_are_unknown_runs` | `contract_watch` | In `contract_watch`, the `path-like-*` commands: each exit 3, `UnknownRunError`, `run '<id>' is not in the projection` |
+| `test_watch_selector_refusals` | `contract_watch` | In `contract_watch`, the `selector-*` commands, one per argv of the test's table: each exit 3, `CliError` with the row's message |
+| `test_watch_follow_refusal_prints_envelope_and_no_stream` | `contract_watch` | In `contract_watch`, `follow-unknown` and `follow-refused-*`: an envelope at exit 3 and no stream line: each exit 3 with one JSON envelope on stdout (no stream line) and the row's error type |
+| `test_watch_follow_start_read_failure_is_an_envelope` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_watch_from_now_refused_with_since` | `contract_watch` | In `contract_watch`, `from-now-since`: each exit 3, `CliError` naming `--from-now`, `--since` and `exclusive`, with `--follow` |
+| `test_watch_from_now_keeps_existing_refusals_and_since_zero` | `contract_watch` | In `contract_watch`, the `from-now-kept-*` commands, `since-zero` and `since-negative`: each exit 3 with one envelope and the row's type, with `--follow`; `since-zero` exit 0; `since-negative` exit 3 `CliError` |
+| `test_watch_since_seq_one_shot_resumes_after_gseq` | `feed_since_seq_resume` | In `feed_since_seq_resume`, as card 03.0.2.2 recorded it: as recorded there |
+| `test_watch_from_now_refused_with_since_seq` | `contract_watch` | In `contract_watch`, `from-now-since-seq`: each exit 3, `CliError` with `am`'s exclusive message, with `--follow` |
+| `test_watch_since_seq_negative_refused` | `contract_watch` | In `contract_watch`, the `since-seq-negative-*` commands (exit 3) and `since-seq-not-int` (exit 2): each exit 3, `CliError` `--since-seq must be 0 or more, got -1`; `since-seq-not-int` exit 2 with no envelope |
+| `test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing` | `contract_run` | In `contract_run`, `detach-dry-run`: each exit 2 with no envelope and `detached` on stderr |
+| `test_the_detached_child_reports_a_handled_error_and_releases` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_reset_refuses_an_unknown_run_and_creates_no_run_directory` | `contract_reset` | In `contract_reset`, `unknown-run`, and `observed.created` is `[]`: exit 3, `UnknownRunError` naming `no-such-run` |
+| `test_reset_refuses_a_run_whose_lease_is_live_and_points_at_am_cancel` | `contract_reset` | In `contract_reset`, `live-run`: `RunIsLiveError` naming `am cancel`: exit 3, `RunIsLiveError` pointing at `` `am cancel <L>` `` (its holder masked by `run-is-live`) |
+| `test_reset_refuses_a_finished_run_and_writes_nothing` | `contract_reset` | In `contract_reset`, `done-run`: exit 3, `NotResettableError`, `finished (done), so there is nothing to close` |
+| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done` | not recorded | The `am` test replaces one of `am`'s functions to put a fault inside `am`'s process; no command reaches that state but by a race; see `contract_in_process_fault` |
+| `test_a_cancel_of_a_dead_run_points_at_am_resume_and_am_reset` | `contract_cancel` | In `contract_cancel`, `dead-run`: `DeadRunError` naming `am resume` and `am reset`: exit 3, `DeadRunError` ending `` `am resume <K>` picks it up, or `am reset <K>` closes it `` |
+| `test_resume_refuses_a_reset_run_as_cancelled_and_writes_nothing` | `contract_reset` | In `contract_reset`, `reset-then-resume`: `reset-dead` and `reset-again` exit 0, `already_canceled` false then true; the resume exit 3, `NotResumableError`, `was canceled` |
+| `test_a_parentless_card_is_refused_the_same_with_or_without_detach` | `contract_run` | In `contract_run`, `parentless` and `parentless-detach`: both exit 3, `ParentlessCardError`, the same envelope |
+| `test_a_claimed_card_is_refused_the_same_with_or_without_detach` | `contract_run` | In `contract_run`, `claimed` and `claimed-detach`: both exit 3, `ClaimedError`, the same envelope but for the heartbeat age |
+| `test_run_help_and_examples_document_detach` | `contract_run` | In `contract_run`, `help`: `--detach` documented: exit 0, the help mentions `--detach` |
+| `test_story_usage_errors_exit_2_and_dispatch_nothing` | `contract_run` | In `contract_run`, the `story-usage-*` commands, one per argv of the test's table: each exit 2 with no envelope, the table's word, and no `No such option` |
+| `test_run_help_and_examples_document_the_story_option` | `contract_run` | In `contract_run`, `help`: `--story` documented: exit 0, the help mentions `--story` |
+| `test_verify_from_env_with_the_variable_unset_is_a_usage_error` | `contract_run` | In `contract_run`, `verify-env-unset`: exit 2 with no envelope and `unset` on stderr |
+| `test_verify_from_env_with_a_bad_value_is_a_usage_error_that_never_echoes_it` | `contract_run` | In `contract_run`, `verify-env-bad`: exit 2 and the value never in stdout or stderr: each exit 2 with no envelope, and `SECRET` in neither stdout nor stderr |
+| `test_resume_verify_from_env_with_a_bad_value_is_a_usage_error` | `contract_resume` | In `contract_resume`, `verify-env-bad`: exit 2 with no envelope, and `SECRET` in neither stdout nor stderr |
+| `test_verify_from_env_and_verify_together_are_a_usage_error` | `contract_run` | In `contract_run`, `verify-env-and-verify`: exit 2 with no envelope and `exclusive` on stderr |
+| `test_verify_from_env_is_hidden_from_help` | `contract_run` | In `contract_run`, `help`: no `--verify-from-env`; also `contract_resume`'s `help`: exit 0, `--verify` in the help and `verify-from-env` not |
+| `test_run_refuses_an_unknown_isolation_mode_as_a_usage_error` | `contract_run` | In `contract_run`, `isolation-unknown`: exit 2 with no envelope |
+| `test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written` | not recorded | Whether `bwrap` or `unshare` can start depends on the host, so it would record differently on another machine; see `contract_isolation_host` |
+| `test_a_resume_whose_recorded_mode_cannot_start_is_refused_and_writes_nothing` | not recorded | Whether `bwrap` or `unshare` can start depends on the host, so it would record differently on another machine; see `contract_isolation_host` |
+| `test_resume_isolation_accepts_only_none` | `contract_resume` | In `contract_resume`, the `isolation-*` commands: each exit 2 with no envelope |
+| `test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing` | `contract_run` | In `contract_run`, the `timeout-bad-*` commands: each exit 2 with no envelope and `--harness-timeout` on stderr |
+| `test_run_refuses_an_unknown_phase_and_lists_the_agent_phases` | `contract_run` | In `contract_run`, `timeout-unknown-phase`: exit 2 with no envelope, `--harness-timeout` and the seven task agent phases on stderr |
+| `test_a_milestone_run_lists_resolve_among_the_agent_phases` | `contract_run` | In `contract_run`, `timeout-milestone-resolve`: exit 2 with no envelope and the eight milestone agent phases, `resolve` among them, on stderr |
+| `test_run_dry_run_still_refuses_a_malformed_harness_timeout` | `contract_run` | In `contract_run`, `timeout-dry-run`: each exit 2 with no envelope and `--harness-timeout` on stderr |
+| `test_a_bad_run_target_is_refused_before_the_harness_timeout` | `contract_run` | In `contract_run`, `timeout-after-target`: exit 2 with no envelope and `both` on stderr: the bad target is reported first |
+| `test_resume_refuses_a_bad_harness_timeout_with_exit_2_and_loads_nothing` | `contract_resume` | In `contract_resume`, the `timeout-bad-*` commands: each exit 2 with no envelope and `--harness-timeout`; `bogus=600` lists the milestone agent phases |
+| `test_am_resume_of_a_task_run_refuses_resolve_with_exit_2_and_writes_nothing` | `contract_resume` | In `contract_resume`, `timeout-resolve-task-run`: exit 2 with no envelope, `--harness-timeout` and the task agent phases, before D's status is judged |
+| `test_journal_check_with_any_arguments_is_no_such_command` | `contract_am` | In `contract_am`, the `journal-check-*` commands: each exit 2 with no envelope and `No such command 'journal-check'` on stderr |
+| `test_help_lists_no_journal_check` | `contract_am` | In `contract_am`, `help`: no `journal-check`: exit 0 and no `journal-check` in the help |
+
+## tests/test_cli_read_only.py
+
+| `am` test | Scenario | What in its recording proves it |
+|---|---|---|
+| `test_runs_on_an_unknown_repo_is_empty_and_creates_nothing` | `contract_runs` | In `contract_runs`, `empty-unknown`: exit 0, `data.runs` `[]`; `observed.created` holds `[]` for it |
+| `test_status_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing` | `contract_status` | In `contract_status`, `unknown-repo-run`: exit 3, `UnknownRunError`, `is not in the projection for`; `observed.created` `[]` |
+| `test_status_without_a_run_id_on_an_unknown_repo_refuses_and_creates_nothing` | `contract_status` | In `contract_status`, `unknown-repo-latest`: exit 3, `UnknownRunError`, `no run has been recorded for`; `observed.created` `[]` |
+| `test_runs_and_status_on_a_database_without_a_store_id_report_null_and_write_nothing` | not recorded | The state is a hand-written `am.db`: writing it is writing `am`'s private schema; see `contract_private_schema` |
+| `test_logs_on_an_unknown_repo_refuses_and_creates_nothing` | `contract_logs` | In `contract_logs`, the three `unknown-repo-*`: each exit 3, `UnknownRunError`, `run 'nope' is not in the projection`; `observed.created` `[]` for each |
+| `test_watch_of_an_unknown_run_refuses_and_creates_nothing` | `contract_watch` | In `contract_watch`, `unknown-run`: exit 3, `UnknownRunError`; `observed.created` `[]` |
+| `test_watch_all_creates_nothing` | `contract_watch` | In `contract_watch`, `all-before`: exit 0, ok, before any store exists; `observed.created` `[]` |
+| `test_a_milestone_dry_run_on_an_unknown_repo_creates_nothing` | `contract_run` | In `contract_run`, `dry-run-creates-nothing`: exit 0, ok; `observed.created` `[]` |
+| `test_readers_see_a_run_while_a_writer_holds_a_write_transaction` | `contract_status` | In `contract_status`, `under-lock` and `under-lock-runs`: both exit 0 while another process holds `am.db`'s write lock (`BEGIN IMMEDIATE`, reading no table), listing and showing R |
+| `test_a_writer_still_creates_the_projection` | `contract_status` | In `contract_status`, `observed.store_created`: true: `agent-manager/am.db` is in `data_tree` after the first run and was not before it |
+| `test_project_run_hides_a_run_another_project_recorded_in_the_same_file` | `contract_status` | In `contract_status`, `other-repo-status` (the in-process `project_run` is private; its effect is this refusal): exit 3, `UnknownRunError`, `run '<B>' is not in the projection` for B, recorded by the second repository in the same store |
+| `test_runs_and_status_of_one_repo_never_show_another_repos_run` | `contract_status` | In `contract_status`, `scoped-runs`, `scoped-status`, `dotted-runs`: each exit 0, listing or showing only R, never B; `dotted-runs` names the root as `<root>/../<name>` |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written[status]` | `contract_status` | In `contract_status`, `other-repo-status`: exit 3, `UnknownRunError`, `run '<B>' is not in the projection`; `observed.created` `[]` |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written[logs]` | `contract_status` | In `contract_status`, `other-repo-logs`: exit 3, `UnknownRunError`, `run '<B>' is not in the projection`; `observed.created` `[]` |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written[resume]` | `contract_status` | In `contract_status`, `other-repo-resume`: exit 3, `UnknownRunError`, `run '<B>' is not in the projection`; `observed.created` `[]` |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written[reset]` | `contract_status` | In `contract_status`, `other-repo-reset`: exit 3, `UnknownRunError`, `run '<B>' is not in the projection`; `observed.created` `[]` |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written[cancel]` | `contract_status` | In `contract_status`, `other-repo-cancel`: exit 3, `UnknownRunError`, `run '<B>' is not in the projection`; `observed.created` `[]` |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written[pause]` | `contract_status` | In `contract_status`, `other-repo-pause`: exit 3, `UnknownRunError`, `run '<B>' is not in the projection`; `observed.created` `[]` |
+| `test_runs_all_projects_lists_every_repos_runs_and_writes_nothing` | `contract_runs` | In `contract_runs`, `all-projects`: exit 0, B then R with their `project.repo_dir`; `observed.created` `[]` |
+| `test_runs_all_projects_ignores_a_repo_dir_that_does_not_exist` | `contract_runs` | In `contract_runs`, `all-projects-missing`: exit 0, B then R, the missing `--repo-dir` ignored |
+| `test_runs_before_another_repos_run_is_unknown_unless_all_projects` | `contract_runs` | In `contract_runs`, `before-other`, `before-other-all`: `before-other` exit 3, `UnknownRunError` for B; `before-other-all` exit 0 listing R |
+| `test_runs_all_projects_with_no_database_is_empty_and_creates_nothing` | `contract_runs` | In `contract_runs`, `all-projects-no-db`: exit 0, `data.runs` `[]`, before any store; `observed.created` `[]` |
+| `test_runs_on_a_newer_machine_database_is_a_store_schema_error` | not recorded | The state is a hand-written `am.db`: writing it is writing `am`'s private schema; see `contract_private_schema` |
+| `test_every_store_command_refuses_an_unmigrated_machine_and_writes_nothing` | not recorded | An unmigrated machine is a planted legacy layout; legacy import and `am migrate` are not carried; see `contract_legacy_store` |
+| `test_export_refuses_an_unmigrated_machine_and_writes_nothing` | not recorded | `am export` is not carried; see `contract_not_carried` |
+| `test_export_of_an_unknown_run_creates_nothing` | not recorded | `am export` is not carried; see `contract_not_carried` |
+| `test_status_of_another_repos_run_without_repo_dir_reports_it_and_writes_nothing` | `contract_status` | In `contract_status`, `machine-wide`: exit 0, run B with its `repo_dir`, asked with no `--repo-dir` from the first repository |
+| `test_status_run_without_repo_dir_from_a_cwd_with_no_project_reports_it` | `contract_status` | In `contract_status`, `machine-wide-plain`: exit 0, run R, asked from an empty folder |
+| `test_status_of_an_unknown_run_without_repo_dir_refuses_and_creates_nothing` | `contract_status` | In `contract_status`, `machine-wide-unknown`: exit 3, `UnknownRunError` with `am`'s machine-wide message |
+| `test_events_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing` | `contract_events` | In `contract_events`, `unknown-run`: exit 3, `UnknownRunError` with `am`'s machine-wide message; `observed.created` `[]` |
+| `test_events_escalations_on_an_unknown_repo_is_empty_and_creates_nothing` | `contract_events` | In `contract_events`, the two `escalations-empty-*`: each exit 0 with no events, before any run; `observed.created` `[]` for each |
+| `test_status_run_without_repo_dir_refuses_an_unmigrated_machine` | not recorded | An unmigrated machine is a planted legacy layout; legacy import and `am migrate` are not carried; see `contract_legacy_store` |
+| `test_status_without_run_id_or_repo_dir_reports_the_cwd_repos_latest` | `contract_status` | In `contract_status`, `cwd-latest`: exit 0, run R, from the repository's folder with no id and no `--repo-dir` |
+| `test_status_run_with_a_relative_or_home_repo_dir_stays_scoped[a]` | `contract_status` | In `contract_status`, `relative-repo` and `relative-repo-other`: `relative-repo` exit 0 with R; `relative-repo-other` exit 3, `UnknownRunError` for B |
+| `test_status_run_with_a_relative_or_home_repo_dir_stays_scoped[~/a]` | not recorded | A `~/a` `--repo-dir` needs `am`'s `HOME` to hold the repository, and the recorder never changes `HOME`; see `contract_home_repo_dir` |
+| `test_status_run_with_a_repo_dir_that_is_not_a_directory_is_a_repo_dir_error` | `contract_status` | In `contract_status`, `missing-repo-run`: exit 3, `RepoDirError`; `observed.created` `[]` |
+| `test_status_run_without_repo_dir_reports_a_run_whose_project_row_is_missing` | not recorded | The state is a hand-written `am.db`: writing it is writing `am`'s private schema; see `contract_private_schema` |
+| `test_status_of_an_unknown_run_without_repo_dir_honours_pretty` | `contract_status` | In `contract_status`, `machine-wide-pretty`: the same envelope as `machine-wide-unknown`, and `observed.pretty` true: stdout is the envelope indented by two with sorted keys |
+
+## tests/test_cli_backup.py
+
+| `am` test | Scenario | What in its recording proves it |
+|---|---|---|
+| `test_backup_prints_path_and_size_envelope` | `contract_backup` | In `contract_backup`, `explicit`: exit 0, `data.path` the `--out` given and `data.size_bytes` the file's size (`observed.size_matches`) |
+| `test_backup_without_out_writes_the_stamped_default` | `contract_backup` | In `contract_backup`, `default`: exit 0, `data.path` under `agent-manager/backups` as `am-<stamp>.db` (masked by `backup-stamp`), the raw stamp taken while the command ran (`observed.default_stamp_near`) |
+| `test_backup_over_an_existing_file_is_a_refusal_envelope_at_exit_3` | `contract_backup` | In `contract_backup`, `exists`: exit 3, `BackupRefusedError`, `target_exists` |
+| `test_backup_without_a_database_is_a_refusal_envelope_at_exit_3` | `contract_backup` | In `contract_backup`, `no-database`: exit 3, `BackupRefusedError`, `no_database`, before any store; `observed.created` `[]`, so not even the data folder was made |
+| `test_backup_pretty_indents_the_envelope` | `contract_backup` | In `contract_backup`, `pretty`: exit 0, and `observed.pretty` true: stdout is the envelope indented by two with sorted keys |
+

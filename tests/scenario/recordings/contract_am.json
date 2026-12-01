@@ -1,0 +1,293 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "board": {
+    "after": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Contract milestone"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Contract story"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "First subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Second subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Third subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Fourth subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:7>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Loose card"
+      }
+    ],
+    "before": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Contract milestone"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Contract story"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "First subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:4>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Second subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:5>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Third subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:6>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Fourth subtask"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:7>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Loose card"
+      }
+    ],
+    "changes": []
+  },
+  "cards": {
+    "M": "<uuid:1>",
+    "S": "<uuid:2>",
+    "loose": "<uuid:7>",
+    "s1": "<uuid:3>",
+    "s2": "<uuid:4>",
+    "s3": "<uuid:5>",
+    "s4": "<uuid:6>"
+  },
+  "commands": [
+    {
+      "argv": [
+        "--help"
+      ],
+      "envelope": null,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "                                                                                                    \n Usage: am [OPTIONS] COMMAND [ARGS]...                                                              \n                                                                                                    \n Drive brd cards through the agent-manager workflow engine.                                         \n                                                                                                    \n╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮\n│ --help          Show this message and exit.                                                      │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n╭─ Commands ───────────────────────────────────────────────────────────────────────────────────────╮\n│ run      Drive one subtask card, one story (--story, no Integrate), a whole milestone, or every  │\n│          open milestone (--board) end to end, or preview a story, a milestone or the board with  │\n│          --dry-run.                                                                              │\n│ status   Report one run as story / subtask / phase / attempt / state.                            │\n│ runs     List this project's run history, or every project's, newest first.                      │\n│ events   List one run's events, or every run's escalations, in gseq order, with                  │\n│          the machine-wide head.                                                                  │\n│ logs     Print one attempt's prompt, result and captured stdout/stderr.                          │\n│ watch    Print a run's events, every run's, or one repository's, once as one                     │\n│          envelope, in gseq order. Each event is a journal line plus its gseq.                    │\n│ resume   Continue a stopped, escalated or killed run from its checkpoints, and drive it to the   │\n│          end.                                                                                    │\n│ pause    Ask a running run to park at its next phase boundary; `am resume` continues it.         │\n│ cancel   Ask a running run to stop at its next phase boundary and close it for good.             │\n│ reset    Close a run nobody is driving: record it canceled under its own lease.                  │\n│ migrate  Merge the per-project databases and run journals an older `am` left                     │\n│          into `am.db`: once, refused while a run is live, legacy files untouched.                │\n│ backup   Copy `am.db` to a new file through SQLite's online-backup API: safe                     │\n│          while runs are live, never overwriting an existing file.                                │\n│ export   Print one run's events as journal-shaped JSON lines in run order, each                  │\n│          with its gseq: the journal's own lines for the events it held. The run is               │\n│          found by id alone, whichever repository recorded it.                                    │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n\n"
+    },
+    {
+      "argv": [
+        "journal-check"
+      ],
+      "envelope": null,
+      "exit_code": 2,
+      "stderr": "Usage: am [OPTIONS] COMMAND [ARGS]...\nTry 'am --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ No such command 'journal-check'.                                                                 │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "journal-check",
+        "--all"
+      ],
+      "envelope": null,
+      "exit_code": 2,
+      "stderr": "Usage: am [OPTIONS] COMMAND [ARGS]...\nTry 'am --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ No such command 'journal-check'.                                                                 │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "journal-check",
+        "some-run"
+      ],
+      "envelope": null,
+      "exit_code": 2,
+      "stderr": "Usage: am [OPTIONS] COMMAND [ARGS]...\nTry 'am --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ No such command 'journal-check'.                                                                 │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "journal-check",
+        "--all",
+        "--pretty"
+      ],
+      "envelope": null,
+      "exit_code": 2,
+      "stderr": "Usage: am [OPTIONS] COMMAND [ARGS]...\nTry 'am --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ No such command 'journal-check'.                                                                 │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+      "stdout": ""
+    }
+  ],
+  "format": 2,
+  "git": {
+    "after": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "before": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "changes": {
+      "created": [],
+      "deleted": [],
+      "moved": {}
+    }
+  },
+  "listing": {
+    "argv": [
+      "runs",
+      "--repo-dir",
+      "<tmp>/sandbox/project"
+    ],
+    "envelope": {
+      "data": {
+        "as_of_seq": 0,
+        "runs": [],
+        "store_id": null
+      },
+      "ok": true
+    },
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": null
+  },
+  "observed": {
+    "created": {},
+    "labels": [
+      "help",
+      "journal-check-1",
+      "journal-check-2",
+      "journal-check-3",
+      "journal-check-4"
+    ],
+    "names": {},
+    "pretty": {}
+  },
+  "runs": [],
+  "scenario": "contract_am",
+  "streams": []
+}

@@ -9,6 +9,9 @@ from tests.scenario import (
     agent_signals,
     board_comments,
     board_run,
+    contract_control,
+    contract_reads,
+    contract_run,
     detached_board_pause_resume,
     detached_pause_resume,
     detached_run,
@@ -180,6 +183,9 @@ def test_every_scenario_is_registered_in_order_with_its_check():
         harness_timeout.CASES,
         multi_process.CASES,
         store_contention.CASES,
+        contract_run.CASES,
+        contract_reads.CASES,
+        contract_control.CASES,
     ]
 
     assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]

@@ -140,8 +140,166 @@ AM_TESTS = {
         "test_am_run_blocked_past_the_retry_budget_is_a_store_busy_envelope_at_exit_3",
         "test_two_am_processes_on_different_runs_keep_every_event_in_order",
     ],
+    "tests/test_cli_read_only.py": [
+        "test_runs_on_an_unknown_repo_is_empty_and_creates_nothing",
+        "test_status_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing",
+        "test_status_without_a_run_id_on_an_unknown_repo_refuses_and_creates_nothing",
+        "test_runs_and_status_on_a_database_without_a_store_id_report_null_and_write_nothing",
+        "test_logs_on_an_unknown_repo_refuses_and_creates_nothing",
+        "test_watch_of_an_unknown_run_refuses_and_creates_nothing",
+        "test_watch_all_creates_nothing",
+        "test_a_milestone_dry_run_on_an_unknown_repo_creates_nothing",
+        "test_readers_see_a_run_while_a_writer_holds_a_write_transaction",
+        "test_a_writer_still_creates_the_projection",
+        "test_project_run_hides_a_run_another_project_recorded_in_the_same_file",
+        "test_runs_and_status_of_one_repo_never_show_another_repos_run",
+        "test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written",
+        "test_runs_all_projects_lists_every_repos_runs_and_writes_nothing",
+        "test_runs_all_projects_ignores_a_repo_dir_that_does_not_exist",
+        "test_runs_before_another_repos_run_is_unknown_unless_all_projects",
+        "test_runs_all_projects_with_no_database_is_empty_and_creates_nothing",
+        "test_runs_on_a_newer_machine_database_is_a_store_schema_error",
+        "test_every_store_command_refuses_an_unmigrated_machine_and_writes_nothing",
+        "test_export_refuses_an_unmigrated_machine_and_writes_nothing",
+        "test_export_of_an_unknown_run_creates_nothing",
+        "test_status_of_another_repos_run_without_repo_dir_reports_it_and_writes_nothing",
+        "test_status_run_without_repo_dir_from_a_cwd_with_no_project_reports_it",
+        "test_status_of_an_unknown_run_without_repo_dir_refuses_and_creates_nothing",
+        "test_events_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing",
+        "test_events_escalations_on_an_unknown_repo_is_empty_and_creates_nothing",
+        "test_status_run_without_repo_dir_refuses_an_unmigrated_machine",
+        "test_status_without_run_id_or_repo_dir_reports_the_cwd_repos_latest",
+        "test_status_run_with_a_relative_or_home_repo_dir_stays_scoped",
+        "test_status_run_with_a_repo_dir_that_is_not_a_directory_is_a_repo_dir_error",
+        "test_status_run_without_repo_dir_reports_a_run_whose_project_row_is_missing",
+        "test_status_of_an_unknown_run_without_repo_dir_honours_pretty",
+    ],
+    "tests/test_cli_backup.py": [
+        "test_backup_prints_path_and_size_envelope",
+        "test_backup_without_out_writes_the_stamped_default",
+        "test_backup_over_an_existing_file_is_a_refusal_envelope_at_exit_3",
+        "test_backup_without_a_database_is_a_refusal_envelope_at_exit_3",
+        "test_backup_pretty_indents_the_envelope",
+    ],
 }
-"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.6 re-express, by file, in each file's order."""
+"""The test functions of the `am` files cards 03.0.2.1 to 03.0.2.7 re-express, by
+file, in each file's order."""
+
+CONTRACT_TESTS = {
+    "tests/test_cli.py": [
+        "test_error_envelope_carries_the_exception_class_name_and_message",
+        "test_an_unknown_card_is_an_envelope_with_brds_own_message",
+        "test_a_parentless_card_is_refused_before_a_run_exists",
+        "test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory",
+        "test_a_repo_dir_that_is_not_a_directory_is_an_envelope",
+        "test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback",
+        "test_an_engine_error_escaping_the_walk_reaches_the_operator",
+        "test_run_without_branch_prefix_is_a_usage_error_not_an_envelope",
+        "test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories",
+        "test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check",
+        "test_an_unknown_milestone_is_an_envelope",
+        "test_a_milestone_dry_run_with_a_missing_repo_dir_is_an_envelope",
+        "test_a_milestone_dry_run_outside_a_brd_project_is_a_board_error",
+        "test_bad_run_targets_are_usage_errors_that_start_nothing",
+        "test_bad_board_targets_are_usage_errors_that_start_nothing",
+        "test_the_run_examples_and_help_show_the_board_mode",
+        "test_status_for_an_unknown_run_id_is_an_envelope",
+        "test_status_with_no_run_id_against_a_project_with_no_runs_is_an_envelope",
+        "test_status_error_paths_are_unchanged_and_close_the_snapshot",
+        "test_runs_before_without_limit_is_refused_before_the_database_is_opened",
+        "test_runs_limit_below_one_is_refused",
+        "test_runs_before_neither_a_run_id_nor_a_timestamp_is_an_unknown_run",
+        "test_runs_before_a_run_on_a_repo_with_no_project_is_unknown",
+        "test_a_missing_repo_dir_is_an_envelope_for_both_read_commands",
+        "test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands",
+        "test_events_unknown_run_refuses",
+        "test_events_rejects_limit_below_one_before_opening_the_db",
+        "test_events_rejects_negative_after_seq_before_opening_the_db",
+        "test_events_ignores_the_working_directory",
+        "test_events_tail_and_before_seq_of_an_unknown_run_refuse",
+        "test_events_rejects_tail_and_before_seq_below_one_before_opening_the_db",
+        "test_events_rejects_conflicting_paging_flags_before_opening_the_db",
+        "test_events_value_checks_come_before_combination_checks",
+        "test_events_refuses_a_bad_form_before_opening_the_db",
+        "test_logs_for_an_unknown_run_is_an_envelope",
+        "test_logs_for_a_card_that_is_not_in_the_run_is_an_envelope",
+        "test_logs_for_an_unknown_phase_or_attempt_is_an_envelope",
+        "test_logs_with_a_repo_dir_that_is_not_a_directory_is_an_envelope",
+        "test_logs_for_a_deterministic_phase_with_no_attempt_on_disk_is_an_envelope",
+        "test_logs_for_a_deterministic_phase_names_the_attempts_it_has",
+        "test_resume_of_an_unknown_run_is_an_envelope",
+        "test_resume_of_a_run_with_nothing_in_flight_is_an_envelope",
+        "test_resume_with_a_repo_dir_that_is_not_a_directory_is_an_envelope",
+        "test_a_refused_task_resume_with_a_differing_verify_says_nothing_of_the_suite",
+        "test_a_refused_resume_with_a_differing_verify_leaves_the_record_unchanged",
+        "test_a_pygents_resume_across_a_workflow_change_is_an_envelope_at_exit_three",
+        "test_the_removed_engine_flag_is_a_usage_error_that_starts_nothing",
+        "test_the_help_offers_no_engine_flag",
+        "test_resume_help_says_the_recorded_suite_is_used",
+        "test_a_milestone_resume_across_a_workflow_change_is_exit_three_and_writes_nothing",
+        "test_resuming_a_finished_milestone_run_is_exit_three_and_writes_nothing",
+        "test_a_request_to_an_unknown_run_is_refused",
+        "test_a_request_to_a_run_that_is_not_started_is_refused_and_names_its_status",
+        "test_a_request_to_a_started_run_with_no_live_lease_is_refused",
+        "test_a_request_to_a_run_whose_window_has_closed_is_refused",
+        "test_a_dead_lease_is_refused_as_dead_even_when_its_window_has_closed",
+        "test_resume_refuses_run_canceled_in_either_spelling",
+        "test_resume_refuses_a_run_whose_lease_is_live_and_writes_nothing",
+        "test_a_cancelled_card_run_closes_the_run_and_resume_refuses_it",
+        "test_a_resumed_card_run_cancelled_mid_phase_is_closed_for_good",
+        "test_a_card_run_is_refused_while_another_live_run_claims_the_card",
+        "test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir",
+        "test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3",
+        "test_a_busy_store_mid_walk_is_a_store_busy_envelope_at_exit_3",
+        "test_a_resume_refuses_a_card_another_live_run_claims_and_writes_nothing",
+        "test_watch_refuses_a_negative_since",
+        "test_watch_unknown_run_refuses_and_creates_nothing",
+        "test_watch_path_like_run_ids_are_unknown_runs",
+        "test_watch_selector_refusals",
+        "test_watch_follow_refusal_prints_envelope_and_no_stream",
+        "test_watch_follow_start_read_failure_is_an_envelope",
+        "test_watch_from_now_refused_with_since",
+        "test_watch_from_now_keeps_existing_refusals_and_since_zero",
+        "test_watch_since_seq_one_shot_resumes_after_gseq",
+        "test_watch_from_now_refused_with_since_seq",
+        "test_watch_since_seq_negative_refused",
+        "test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing",
+        "test_the_detached_child_reports_a_handled_error_and_releases",
+        "test_reset_refuses_an_unknown_run_and_creates_no_run_directory",
+        "test_reset_refuses_a_run_whose_lease_is_live_and_points_at_am_cancel",
+        "test_reset_refuses_a_finished_run_and_writes_nothing",
+        "test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check",
+        "test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done",
+        "test_a_cancel_of_a_dead_run_points_at_am_resume_and_am_reset",
+        "test_resume_refuses_a_reset_run_as_cancelled_and_writes_nothing",
+        "test_a_parentless_card_is_refused_the_same_with_or_without_detach",
+        "test_a_claimed_card_is_refused_the_same_with_or_without_detach",
+        "test_run_help_and_examples_document_detach",
+        "test_story_usage_errors_exit_2_and_dispatch_nothing",
+        "test_run_help_and_examples_document_the_story_option",
+        "test_verify_from_env_with_the_variable_unset_is_a_usage_error",
+        "test_verify_from_env_with_a_bad_value_is_a_usage_error_that_never_echoes_it",
+        "test_resume_verify_from_env_with_a_bad_value_is_a_usage_error",
+        "test_verify_from_env_and_verify_together_are_a_usage_error",
+        "test_verify_from_env_is_hidden_from_help",
+        "test_run_refuses_an_unknown_isolation_mode_as_a_usage_error",
+        "test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written",
+        "test_a_resume_whose_recorded_mode_cannot_start_is_refused_and_writes_nothing",
+        "test_resume_isolation_accepts_only_none",
+        "test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing",
+        "test_run_refuses_an_unknown_phase_and_lists_the_agent_phases",
+        "test_a_milestone_run_lists_resolve_among_the_agent_phases",
+        "test_run_dry_run_still_refuses_a_malformed_harness_timeout",
+        "test_a_bad_run_target_is_refused_before_the_harness_timeout",
+        "test_resume_refuses_a_bad_harness_timeout_with_exit_2_and_loads_nothing",
+        "test_am_resume_of_a_task_run_refuses_resolve_with_exit_2_and_writes_nothing",
+        "test_journal_check_with_any_arguments_is_no_such_command",
+        "test_help_lists_no_journal_check",
+    ],
+}
+"""The command-contract subset of the pinned `am`'s `tests/test_cli.py`, in file order: the tests that assert a
+`--help` text, an exit 2 or a refusal envelope by its error type. The file's other tests drive `am` in-process and are
+mapped by the engine milestones that carry the code they test."""
 
 UNRECORDED = {
     ("tests/e2e/test_production_wiring.py", "test_the_run_went_through_the_pygents_walk"): "wiring_pygents_walk",
@@ -165,6 +323,43 @@ UNRECORDED = {
     ("tests/e2e/test_multi_process.py", "test_release_all_releases_every_held_card"): None,
     ("tests/e2e/test_exactly_once.py", "test_resume_after_implement_returns_adopts_it"): "exactly_once_adopt_implement",
     ("tests/e2e/test_exactly_once.py", "test_no_kill_switch_is_left_armed_for_later_tests"): None,
+    ("tests/test_cli.py", "test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback"): "contract_non_uuid_card",
+    ("tests/test_cli.py", "test_an_engine_error_escaping_the_walk_reaches_the_operator"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories"): "contract_story_cycle",
+    ("tests/test_cli.py", "test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check"): "contract_story_cycle",
+    ("tests/test_cli.py", "test_status_error_paths_are_unchanged_and_close_the_snapshot"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_a_refused_task_resume_with_a_differing_verify_says_nothing_of_the_suite"): "contract_checkpoint_mismatch",
+    ("tests/test_cli.py", "test_a_refused_resume_with_a_differing_verify_leaves_the_record_unchanged"): "contract_checkpoint_mismatch",
+    ("tests/test_cli.py", "test_a_pygents_resume_across_a_workflow_change_is_an_envelope_at_exit_three"): "contract_checkpoint_mismatch",
+    (
+        "tests/test_cli.py",
+        "test_a_milestone_resume_across_a_workflow_change_is_exit_three_and_writes_nothing",
+    ): "contract_checkpoint_mismatch",
+    ("tests/test_cli.py", "test_a_request_to_a_run_whose_window_has_closed_is_refused"): "contract_finishing_window",
+    ("tests/test_cli.py", "test_a_dead_lease_is_refused_as_dead_even_when_its_window_has_closed"): "contract_finishing_window",
+    ("tests/test_cli.py", "test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_watch_follow_start_read_failure_is_an_envelope"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_the_detached_child_reports_a_handled_error_and_releases"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done"): "contract_in_process_fault",
+    ("tests/test_cli.py", "test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written"): "contract_isolation_host",
+    ("tests/test_cli.py", "test_a_resume_whose_recorded_mode_cannot_start_is_refused_and_writes_nothing"): "contract_isolation_host",
+    (
+        "tests/test_cli_read_only.py",
+        "test_runs_and_status_on_a_database_without_a_store_id_report_null_and_write_nothing",
+    ): "contract_private_schema",
+    ("tests/test_cli_read_only.py", "test_runs_on_a_newer_machine_database_is_a_store_schema_error"): "contract_private_schema",
+    ("tests/test_cli_read_only.py", "test_every_store_command_refuses_an_unmigrated_machine_and_writes_nothing"): "contract_legacy_store",
+    ("tests/test_cli_read_only.py", "test_export_refuses_an_unmigrated_machine_and_writes_nothing"): "contract_not_carried",
+    ("tests/test_cli_read_only.py", "test_export_of_an_unknown_run_creates_nothing"): "contract_not_carried",
+    ("tests/test_cli_read_only.py", "test_status_run_without_repo_dir_refuses_an_unmigrated_machine"): "contract_legacy_store",
+    ("tests/test_cli_read_only.py", "test_status_run_with_a_relative_or_home_repo_dir_stays_scoped"): "contract_home_repo_dir",
+    (
+        "tests/test_cli_read_only.py",
+        "test_status_run_without_repo_dir_reports_a_run_whose_project_row_is_missing",
+    ): "contract_private_schema",
 }
 """Each `am` test the map leaves `not recorded`, by `(file, test)`, in map order, with the `NOT_RECORDED.md` entry its row
 cites; None for a hygiene test of `am`'s own process, which has no scenario and so no entry."""
@@ -411,7 +606,7 @@ def _map_sections():
 def test_the_map_has_a_row_for_every_am_test_in_its_order():
     sections = _map_sections()
 
-    for file, tests in AM_TESTS.items():
+    for file, tests in {**AM_TESTS, **CONTRACT_TESTS}.items():
         assert list(dict.fromkeys(row["test"] for row in sections[file])) == tests, file
 
 
@@ -431,7 +626,7 @@ def test_every_test_left_unrecorded_has_a_reason_and_an_entry():
     for section, row in rows:
         cited = [name for name in listed if f"`{name}`" in row["proof"]]
         assert cited == [name for name in [UNRECORDED[(section, row["test"])]] if name is not None], row["test"]
-    assert sorted(listed) == sorted(name for name in UNRECORDED.values() if name is not None)
+    assert sorted(listed) == sorted({name for name in UNRECORDED.values() if name is not None})
     assert [name for name in listed if name in SCENARIOS] == []
 
 
@@ -470,3 +665,9 @@ def test_the_one_lane_recording_has_story_a_before_story_b():
     value = load(RECORDINGS_DIR / "parallel_one_lane.json")
 
     assert value["observed"]["properties"][0]["a_before_b"] is True
+
+
+def test_not_recorded_names_each_entry_once():
+    listed = [line[3:] for line in NOT_RECORDED.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+
+    assert sorted({name for name in listed if listed.count(name) > 1}) == []

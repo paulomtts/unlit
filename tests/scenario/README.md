@@ -8,11 +8,13 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
   `PATH`.
 - `recording.py`: the recording format (`dump`, `load`, `problems`, `format_of`).
 - `masking.py`: the masks applied to every recording before it is saved (`MASKS`, `mask`), and `as_unlit`.
-- `drive.py`: what every scenario uses to drive `am` as a command and read what a run left behind: `run_am`, `start_am`
-  and `finish_am`, `kill_am` (a `SIGKILL` of `am`'s process group), `Follower` for `am watch --follow` (of every run,
+- `drive.py`: what every scenario uses to drive `am` as a command and read what a run left behind: `run_am` (with `cwd=`) and
+  `run_am_with_stdout` (the raw stdout too, for `--pretty`), `start_am` and `finish_am`, `kill_am` (a `SIGKILL` of `am`'s process group), `Follower` for `am watch --follow` (of every run,
   or of one with `target`; `interrupt` ends it as Ctrl-C does), `wait_until` and the waits it polls
   (`control_handled`, `lease_released`), `Holds` (the targeted holds of one scenario), the board and git readers,
-  `run_section`, `fake_log`, `launches_by_card`, `milestone_args` and `worktree_facts`.
+  `run_section`, `fake_log`, `launches_by_card`, `milestone_args` and `worktree_facts`. It pins the terminal for
+  `am` (`TERMINAL_VARIABLES` removed, `TERMINAL_PINS` set: 100 columns, no colour, `TERM=dumb`, UTF-8), and lets a
+  scenario set one `AM_` variable, `AM_VERIFY_JSON` (`VERIFY_VARIABLE`), for `--verify-from-env`.
 - `lanes.py`: the lane form of a recording whose lanes ran at once (`lane_form`), the board form of one whose runs ran
   at once (`board_form`), the watch form of an `am watch --all` read of such runs (`watch_form`), and the orders `am`
   fixes, kept as named properties (`order_properties` within a run; `story_before`, `spans_disjoint` and `phases_meet`
@@ -22,12 +24,17 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `production_wiring.py`, `story_run.py`, `feed_contract.py`, `milestone_run.py`, `milestone_resume.py`,
   `parallel_milestone.py`, `board_run.py`, `board_comments.py`, `integrate.py`, `detached_run.py`,
   `detached_pause_resume.py`, `detached_board_pause_resume.py`, `live_control.py`, `agent_signals.py`,
-  `harness_timeout.py`, `multi_process.py`, `store_contention.py`: the scenario families (see Families). `milestone_run.py` also holds what the milestone and
+  `harness_timeout.py`, `multi_process.py`, `store_contention.py`, `contract_run.py`, `contract_reads.py`,
+  `contract_control.py`: the scenario families (see Families). `milestone_run.py` also holds what the milestone and
   board families share; `detached_run.py`, `detached_pause_resume.py` and `detached_board_pause_resume.py` also hold
   what the detached, live, signal and timeout families share; `board_comments.py` also holds the `brd` shim (see The
   brd shim). `multi_process.py` also holds what `store_contention.py` shares (the argv of `am`'s tests, two milestones
   started at once, their common checks); `store_contention.py` also holds `DbLock`, the child that holds `am.db`'s
   write lock.
+- `contract_setup.py`: what the `contract_*` families share: the contract board, the setup runs (done, held, killed,
+  canceled, a done milestone), `cancel_applied` (a held run is released only once it applied its cancel, so it stops
+  at the next phase boundary), a second repository in the same store and the other folders a command names,
+  `data_tree` (what a command created), the labelled `Log`, `Row` and the `Expect` each labelled command is held to.
 - `recordings/`: one recording per scenario, committed.
 - `TEST_MAP.md`: each re-expressed `am` test against the scenario that proves it (see The test map).
 - `NOT_RECORDED.md`: the scenarios that cannot be recorded, with the reason.
@@ -199,6 +206,9 @@ when it passes against `am`; `test_recordings.py` runs every check again on the 
 | `harness_timeout.py`: `am`'s milestone board; a1's `explore` held and never released, the run and its resume under `--harness-timeout 60` | `timeout_killed_and_resumed` | `held_first` (a1's explore hold file existed after the first run), `killed` (for each explore attempt, whether its raw duration lay from the 60 s timeout to below the hold's 120 s give-up) |
 | `multi_process.py`: `am`'s milestone board (as `story_run.py`) or its `two_milestone_board` (as `detached_board_pause_resume.py`), prefixes `m10`, `m10a`, `m10b`; a1's implement held in the held cases; one card for the refused console seam | `multi_repo_dir_refused`, `multi_claimed_card_refused`, `multi_two_prefixes`, `multi_prefix_in_use_refused`, `multi_resume_takes_over` | `launches`, `between` (the branches, and for the claim case the worktrees, read right after the refusal), `lease_in_group` (the held lease's pid is in the `uv` child's process group), `stand_in_apart` (the held stand-in is not), `arrived` (how many implement markers were left), `properties` (one set per run, `implements_meet` on first's) |
 | `store_contention.py`: the milestone board for the busy case, the `two_milestone_board` for the two-process case | `store_two_processes_in_order`, `store_busy_exit_3` | `launches`, `arrived`, `properties`, `store` (the four journal facts: `seqs_from_one`, `gseqs_increase`, `gseqs_disjoint`, `gseqs_interleave`) |
+| `contract_run.py`: the contract board, M (story S: s1-s4) and a loose card; a held run of s2; a run of s3 with no `--verify` | `contract_am`, `contract_run` | `labels` (one per command), `created` (what each probed command added under the data folder), `names` (the run and card ids fragments name) |
+| `contract_reads.py`: the contract board; R (s1) and, for status and runs, B (t1) in a second repository sharing the store | `contract_status`, `contract_runs`, `contract_events`, `contract_logs`, `contract_watch`, `contract_backup` | `labels`, `created`, `pretty` (whether a `--pretty` command printed its envelope indented by two with sorted keys), `names`, `store_created` (am.db made by the first run), `size_matches` (an explicit backup's size), `default_stamp_near` (the default backup's raw stamp lay while the command ran) |
+| `contract_control.py`: the contract board (and for resume a second milestone tree MM > MS > ms1); D done, C canceled, K killed, MD a done milestone, L held, Q resumed and canceled mid-phase | `contract_resume`, `contract_pause`, `contract_cancel`, `contract_reset` | `labels`, `created`, `names` |
 
 `wiring_usage_limit_waited` waits out a real reset (the next minute plus `am`'s 60 s margin), so each of its passes
 takes one to two and a half minutes.
@@ -333,6 +343,25 @@ at once), the four `observed.store` facts (each run's `seq` is 1..n and its `gse
 A real difference still fails. A property turns `false`, a lane's own order changes, or a count, a status or an
 envelope differs. A difference the two-pass check still finds is reported, never masked.
 
+## Help and usage text
+
+The `contract_*` families record what a person at the command line sees: each command's `--help`, each usage error
+and each refusal. Help and usage errors are recorded as printed, rendered by Typer through Rich at 100 columns with no
+colour (`drive.TERMINAL_PINS`); a recording that shows ANSI escapes or another width means the pins are wrong, and the
+pins are fixed, never the text masked. A check reads help and usage text flattened: every `│` read as a space, every
+run of whitespace as one. `as_unlit` renames `am` to `unlit` but cannot re-wrap a boxed panel, so the replay
+(milestones 2 and 5) compares help text after normalising the box and the padding; that normalisation is the
+replay's, not the recording's.
+
+Two facts of `am` these recordings hold, which the card first said otherwise:
+
+- A usage error exits 2, with its text on stderr and no envelope. The envelope's exit codes are 0, 1 and 3; exit 2 is
+  outside it.
+- A missing `--verify` is not refused: `am run` without `--verify` or `--allow-no-verification` records an empty suite
+  and escalates at explore's verification gate (exit 1, ok true, `blocked=verification`). `am resume` without
+  `--verify` uses the recorded suite; resuming that escalated task run is refused as `NotResumableError` because
+  nothing is in flight.
+
 ## The test map
 
 `TEST_MAP.md` has one section per `am` test file and one row per test function (one per case for a table test): the
@@ -350,6 +379,10 @@ Card 03.0.2.5 added `test_detached_run.py`, `test_detached_pause_resume.py`, `te
 `test_live_control.py`, `test_agent_signals.py` and `test_harness_timeout.py`. Card 03.0.2.6 added
 `test_multi_process.py`, `test_exactly_once.py` and `test_store_contention.py`. `UNRECORDED` is keyed by file and
 test, since `test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
+Card 03.0.2.7 added `tests/test_cli.py` (only its 108 command-contract tests; its other tests drive `am` in-process
+and are mapped by the engine milestones that carry the code they test, so `test_recordings.py` holds them in
+`CONTRACT_TESTS`, not `AM_TESTS`), `test_cli_read_only.py` and `test_cli_backup.py`. One `NOT_RECORDED.md` entry may
+be cited by several rows.
 
 ## The brd shim
 
