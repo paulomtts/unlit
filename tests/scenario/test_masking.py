@@ -1,0 +1,275 @@
+"""Masking and `as_unlit` on hand-built values: no `am`, no sandbox."""
+
+import copy
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from tests.scenario.masking import MASKS, MaskError, as_unlit, mask
+from tests.scenario.recording import dump
+
+ROOT = Path("/tmp/unlit-one_card_run-0kxql3ca")
+"""A sandbox's temporary folder as the recorder names it; nothing is made there."""
+
+UUID_M = "08e1692e-81be-4254-a3ac-5dc189b4d295"
+UUID_S = "03f5a2e1-859b-4da0-a09b-8970a29d4f77"
+UUID_T = "bb1aa3cb-c4f1-454a-bea9-fc24fc392953"
+README = Path(__file__).with_name("README.md")
+
+
+def _hexed(seed, label):
+    return hashlib.sha256(f"{seed}-{label}".encode()).hexdigest()
+
+
+def _uuid(seed, label):
+    h = _hexed(seed, label)
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+
+
+def _one_card_body(seed, root, subject="base", status="done"):
+    """A body shaped like `one_card_run`'s, whose every varying value is drawn from `seed` and lies under `root`."""
+    milestone, story, subtask = _uuid(seed, "milestone"), _uuid(seed, "story"), _uuid(seed, "subtask")
+    run_id = f"20261130T1158{seed:02d}Z-{subtask[:8]}"
+    branch = f"m1/task-subtask-{subtask[:8]}"
+    project = f"{root}/sandbox/project"
+    start = datetime(2026, 11, 30, 11, 58, seed, tzinfo=UTC)
+    times = [start + timedelta(milliseconds=17 * step, microseconds=seed) for step in range(3)]
+    base, tip, token = _hexed(seed, "base")[:40], _hexed(seed, "tip")[:40], _hexed(seed, "token")[:32]
+    return {
+        "cards": {"milestone": milestone, "story": story, "subtask": subtask},
+        "commands": [
+            {
+                "argv": ["run", "--card", subtask, "--repo-dir", project],
+                "envelope": {
+                    "ok": True,
+                    "data": {"run_id": run_id, "branch": branch, "worktree": f"{project}/.claude/worktrees/{branch}", "status": status},
+                },
+            }
+        ],
+        "board": {
+            "after": [{"id": subtask, "comments": [{"author": "am", "body": f"am · done · run {run_id}\nam-key: {run_id}/{subtask}/done"}]}]
+        },
+        "git": {
+            "branches": {"main": base, branch: tip},
+            "log": {branch: [{"sha": tip, "parents": [base], "subject": subject}]},
+            "contains": {branch: ["main"]},
+        },
+        "reads": {
+            "status": {
+                "run": {"id": run_id, "started_at": times[0].isoformat().replace("+00:00", "Z"), "finished_at": str(times[2])},
+                "event": {"ts": times[1].isoformat().replace("+00:00", "Z"), "created_at": str(times[1])},
+                "lease": {"token": token, "pid": 3000 + seed, "host": f"host-{seed}"},
+                "attempts": [{"duration": 0.03 + seed / 1000}, {"duration": None}],
+                "stdout": json.dumps({"card_id": subtask, "commit": tip}),
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        pytest.param(
+            {"path": f"{ROOT}/sandbox/project"}, {"path": "<tmp>/sandbox/project"}, id="temp-root: the sandbox folder becomes <tmp>"
+        ),
+        pytest.param({"run_id": "20261130T115805Z-bb1aa3cb"}, {"run_id": "<run:1>"}, id="run-id: am's run id becomes <run:1>"),
+        pytest.param({"card_id": UUID_T}, {"card_id": "<uuid:1>"}, id="uuid: a card id becomes <uuid:1>"),
+        pytest.param(
+            {"card_id": UUID_T, "branch": "m1/task-subtask-bb1aa3cb"},
+            {"card_id": "<uuid:1>", "branch": "m1/task-subtask-<uuid8:1>"},
+            id="uuid-short: a branch's short id becomes <uuid8:1>, numbered as its uuid",
+        ),
+        pytest.param({"ts": "2026-11-30T11:58:05.767250Z"}, {"ts": "<time:1:iso-z>"}, id="time: a timestamp becomes <time:1:iso-z>"),
+        pytest.param({"sha": "74cc2a03131684a8e97accdf1734b99876f33fc9"}, {"sha": "<sha:1>"}, id="sha: a commit becomes <sha:1>"),
+        pytest.param({"token": "3a53275a57614178b361e5389abc1632"}, {"token": "<hex32:1>"}, id="hex32: a lease token becomes <hex32:1>"),
+        pytest.param({"pid": 3178}, {"pid": "<pid:1>"}, id="pid: a process id becomes <pid:1>"),
+        pytest.param({"host": "desktop"}, {"host": "<host>"}, id="host: a host name becomes <host>"),
+        pytest.param({"duration": 0.0317}, {"duration": "<duration>"}, id="duration: a duration becomes <duration>"),
+    ],
+)
+def test_each_mask_replaces_its_values(body, expected):
+    assert mask(body, ROOT) == expected
+
+
+def test_temp_root_is_masked_in_its_given_and_resolved_spellings(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    body = {"given": f"{link}/sandbox", "resolved": f"{real.resolve()}/sandbox"}
+
+    assert mask(body, link) == {"given": "<tmp>/sandbox", "resolved": "<tmp>/sandbox"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"plan_hash": "8dd3cfd8"}, id="an 8-hex word that starts no uuid of the body is kept"),
+        pytest.param({"short": "a" * 39, "long": "b" * 41}, id="39 and 41 hex runs are no sha"),
+        pytest.param({"seq": 4, "gseq": 9, "exit_code": 0}, id="sequence numbers and exit codes are kept"),
+        pytest.param({"timeout": 1800.0, "max_limit_wait_hours": 0.0, "harness_timeout": None}, id="settings are kept"),
+        pytest.param({"duration": None}, id="a null duration is kept"),
+        pytest.param({"duration": True}, id="a boolean duration is kept"),
+        pytest.param({"pid": True}, id="a boolean pid is kept"),
+        pytest.param({"pid": "3178"}, id="a pid that is a string is kept"),
+        pytest.param({"word": "v" + "deadbeef" * 5 + "z"}, id="a hex run inside a longer word is kept"),
+    ],
+)
+def test_values_that_do_not_vary_are_kept(body):
+    assert mask(body, ROOT) == body
+
+
+def test_one_value_gets_one_placeholder_as_value_substring_and_key():
+    body = {
+        "cards": {"subtask": UUID_T},
+        "comment": f"am-key: 20261130T115805Z-bb1aa3cb/{UUID_T}/done",
+        "stdout": json.dumps({"card_id": UUID_T}),
+        "contains": {UUID_T: [], "m1/task-subtask-bb1aa3cb": ["main"]},
+    }
+
+    assert mask(body, ROOT) == {
+        "cards": {"subtask": "<uuid:1>"},
+        "comment": "am-key: <run:1>/<uuid:1>/done",
+        "stdout": json.dumps({"card_id": "<uuid:1>"}),
+        "contains": {"<uuid:1>": [], "m1/task-subtask-<uuid8:1>": ["main"]},
+    }
+
+
+def test_numbering_follows_first_appearance():
+    body = {"branch": "m1/task-subtask-bb1aa3cb", "cards": {"milestone": UUID_M, "story": UUID_S, "subtask": UUID_T}}
+
+    assert mask(body, ROOT) == {
+        "branch": "m1/task-subtask-<uuid8:3>",
+        "cards": {"milestone": "<uuid:1>", "story": "<uuid:2>", "subtask": "<uuid:3>"},
+    }
+
+
+def test_times_are_ranked_by_instant_and_keep_their_spelling():
+    body = {
+        "late": "2026-11-30T11:58:07.000001Z",
+        "middle": "2026-11-30T11:58:06Z",
+        "early": "2026-11-30T11:58:05.767250Z",
+        "early_again": "2026-11-30 11:58:05.767250+00:00",
+        "naive": "2026-11-30T11:58:06",
+        "offset": "2026-11-30T12:58:07.000001+01:00",
+    }
+
+    assert mask(body, ROOT) == {
+        "late": "<time:3:iso-z>",
+        "middle": "<time:2:iso-z>",
+        "early": "<time:1:iso-z>",
+        "early_again": "<time:1:space-offset>",
+        "naive": "<time:2:iso-naive>",
+        "offset": "<time:3:iso-offset>",
+    }
+
+
+def test_two_passes_that_differ_only_in_varying_values_mask_alike(tmp_path):
+    first_root, second_root = tmp_path / "unlit-one_card_run-aaaa", tmp_path / "unlit-one_card_run-bbbb"
+    first, second = _one_card_body(1, first_root), _one_card_body(2, second_root)
+
+    assert dump(first) != dump(second)
+    assert dump(mask(first, first_root)) == dump(mask(second, second_root))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"subject": "another subject"}, id="a different commit subject stays different"),
+        pytest.param({"status": "escalated"}, id="a different run status stays different"),
+    ],
+)
+def test_a_real_difference_is_not_masked_away(tmp_path, changes):
+    first_root, second_root = tmp_path / "unlit-one_card_run-aaaa", tmp_path / "unlit-one_card_run-bbbb"
+    first, second = _one_card_body(1, first_root), _one_card_body(2, second_root, **changes)
+
+    assert dump(mask(first, first_root)) != dump(mask(second, second_root))
+
+
+def test_mask_does_not_change_its_input(tmp_path):
+    body = _one_card_body(1, tmp_path)
+    before = copy.deepcopy(body)
+
+    mask(body, tmp_path)
+
+    assert body == before
+
+
+def test_mask_is_idempotent(tmp_path):
+    once = mask(_one_card_body(1, tmp_path), tmp_path)
+
+    assert mask(once, tmp_path) == once
+
+
+def test_keys_that_would_merge_are_refused():
+    two_uuids = {"contains": {f"x-{UUID_M}": [], f"x-{UUID_T}": []}}
+    two_forms = {"contains": {"2026-11-30T11:58:05Z": [], "2026-11-30 11:58:05+00:00": []}}
+    one_instant = {"contains": {"2026-11-30T11:58:05.5Z": [], "2026-11-30T11:58:05.500000Z": []}}
+
+    assert mask(two_uuids, ROOT) == {"contains": {"x-<uuid:1>": [], "x-<uuid:2>": []}}
+    assert mask(two_forms, ROOT) == {"contains": {"<time:1:iso-z>": [], "<time:1:space-offset>": []}}
+    with pytest.raises(MaskError) as caught:
+        mask(one_instant, ROOT)
+    assert "contains" in str(caught.value)
+    assert "2026-11-30T11:58:05.5Z" in str(caught.value)
+    assert "2026-11-30T11:58:05.500000Z" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        pytest.param({"author": "am"}, {"author": "unlit"}, id="the comment author am becomes unlit"),
+        pytest.param("am · done · run <run:1>", "unlit · done · run <run:1>", id="am's comment heading names unlit"),
+        pytest.param("see: am status <run:1>", "see: unlit status <run:1>", id="a command hint names unlit"),
+        pytest.param("am-key: <run:1>/<uuid:1>/done", "unlit-key: <run:1>/<uuid:1>/done", id="the am key becomes the unlit key"),
+        pytest.param("AM_RUN_ID=1", "UNLIT_RUN_ID=1", id="an AM_ variable becomes an UNLIT_ variable"),
+        pytest.param({"AM_CARD_ID": "x"}, {"UNLIT_CARD_ID": "x"}, id="an AM_ variable as a key is renamed"),
+    ],
+)
+def test_as_unlit_renames_the_program(value, expected):
+    assert as_unlit(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("agent-manager", id="agent-manager is kept"),
+        pytest.param("amend", id="amend is kept"),
+        pytest.param("ham", id="ham is kept"),
+        pytest.param("Am", id="a capital Am is kept"),
+        pytest.param("PAM_X", id="PAM_X is kept"),
+        pytest.param("AM_x", id="AM_ before a lowercase letter is kept"),
+        pytest.param([3, 0.5, True, None], id="numbers, booleans and null are kept"),
+    ],
+)
+def test_as_unlit_leaves_other_words_alone(value):
+    assert as_unlit(value) == value
+
+
+def test_as_unlit_keeps_the_pin_metadata():
+    value = {
+        "format": 1,
+        "scenario": "one_card_run",
+        "am": {"commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"},
+        "cards": {},
+        "commands": [],
+        "events": [],
+        "final_status": {},
+        "board": {"after": [{"comments": [{"author": "am", "body": "x"}]}]},
+        "git": {},
+        "reads": {},
+    }
+
+    renamed = as_unlit(value)
+
+    assert renamed == {**value, "board": {"after": [{"comments": [{"author": "unlit", "body": "x"}]}]}}
+
+
+def test_the_readme_lists_every_mask():
+    text = README.read_text(encoding="utf-8")
+
+    assert [m.name for m in MASKS] == ["temp-root", "run-id", "uuid", "uuid-short", "time", "sha", "hex32", "pid", "host", "duration"]
+    assert [m.name for m in MASKS if f"`{m.name}`" not in text] == []

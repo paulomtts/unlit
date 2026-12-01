@@ -1,0 +1,111 @@
+# Scenarios
+
+What `am` does on a whole run, recorded so `unlit` can be held to it.
+
+- `fake_claude.py`: the scripted stand-in for `claude`, carried from `am`.
+- `sandbox.py`: a sandbox, a git repository that is a `brd` board, with private data folders and the stand-in first on
+  `PATH`.
+- `recording.py`: the recording format (`dump`, `load`, `problems`).
+- `masking.py`: the masks applied to every recording before it is saved (`MASKS`, `mask`), and `as_unlit`.
+- `recorder.py`: runs each scenario against the pinned `am` and writes its recording.
+- `recordings/`: one recording per scenario, committed.
+
+The gate's `uv run pytest -q` skips this folder (`norecursedirs` in `pyproject.toml`).
+
+## Running the tests
+
+```
+uv run pytest tests/scenario -q
+```
+
+They need no `am` and no `UNLIT_PIN_AM`, and they never skip. They check every committed recording without running
+`am`.
+
+## Recording
+
+```
+UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.recorder [SCENARIO ...]
+```
+
+`UNLIT_PIN_AM` must name a clean git checkout of `am` at commit `74cc2a0`. When it is unset, names another folder,
+or the checkout is dirty or at another commit, the command fails with exit 1 and says why. It never skips. With no
+names it records every scenario; an unknown name fails with exit 2.
+
+Each scenario runs twice, each time in a fresh temporary sandbox, which is removed afterwards. `am` runs as
+`uv run --project $UNLIT_PIN_AM am ...` with the sandbox's data folders, so the maintainer's own `am` and boards are
+never read or written. Both passes are masked (see Masking), and the recording is written only when both pass their
+checks and their masked texts are identical. A failing pass, or two passes that differ, is reported as
+`<name>: <reason>` with exit 1 (a difference as `the two passes differ` and the first lines of their diff), and the
+old recording is left untouched.
+
+The command never edits the pin checkout. Do not install `am` with `uv tool install` for it.
+
+## The format
+
+A recording is one JSON object in `recordings/<scenario>.json`. Its text is always `recording.dump(value)`: keys
+sorted, two-space indent, non-ASCII kept, one final newline. A diff between two recordings therefore reads line by
+line.
+
+| Key | Holds |
+|---|---|
+| `format` | `1` |
+| `scenario` | the scenario's name, equal to the file's stem |
+| `am` | `{"commit": <full sha of the pin's HEAD>}` |
+| `cards` | the scenario's names for the cards it made, mapped to their ids |
+| `commands` | every command the scenario ran, in order: `{"argv", "exit_code", "envelope", "stdout", "stderr"}`. `argv` leaves out `uv run --project <pin> am`. `envelope` is stdout parsed when it is one JSON object, with `stdout` null; otherwise `envelope` is null and `stdout` is the raw text |
+| `events` | the run's events in order, each `{"seq", "gseq", "event", "story", "card", "phase", "attempt"}`; the payloads are in `reads.events` |
+| `final_status` | `{"run", "stories": [{"card_id", "status", "subtasks": [{"card_id", "status", "phases": [{"name", "kind", "status", "attempts": [{"n", "status", "exit_code"}]}]}]}]}` |
+| `board` | `before` and `after`: every card in `brd list`'s order, `{"id", "title", "status", "parent_id", "blocked_by", "comments": [{"author", "body"}]}`. `changes`: each card whose status or comments moved, `{"id", "title", "status": [before or null, after], "comments_added": [...]}` |
+| `git` | `before` and `after`: `{"branches": {name: sha}, "log": {name: [{"sha", "parents", "subject", "body"}]}, "contains": {name: [branches merged into it]}, "worktrees": [{"path", "head", "branch"}], "status": <git status --porcelain>}`. `changes`: `{"created": [...], "deleted": [...], "moved": {name: [old, new]}}`. Branch names are short names such as `main` |
+| `reads` | the reads made after the run: `{"status", "runs", "events", "logs": [...]}`, each a command entry |
+
+Recordings are masked: they hold placeholders, not `am`'s ids, timestamps, temporary paths, pids or host names. After
+milestone 0 a recording changes only by a pull request that says why.
+
+## Masking
+
+Before a recording is saved, every value that differs between two passes of one scenario is replaced by a
+placeholder. The masks, in the order `mask` applies them:
+
+| Mask | Matches | Placeholder |
+|---|---|---|
+| `temp-root` | the sandbox's temporary folder, as given and resolved, anywhere in a string | `<tmp>` |
+| `run-id` | `am`'s run id, `\d{8}T\d{6}Z-[0-9a-f]{8}`, as a whole token | `<run:N>` |
+| `uuid` | a lowercase canonical uuid, as a whole token | `<uuid:N>` |
+| `uuid-short` | the first 8 hex of a uuid found in the same recording, as a whole token | `<uuid8:N>` |
+| `time` | an ISO date and time, with `T` or a space, an optional fraction and an optional `Z` or `±hh:mm`, as a whole token | `<time:N:FORM>` |
+| `sha` | 40 lowercase hex, as a whole token | `<sha:N>` |
+| `hex32` | 32 lowercase hex, as a whole token (lease tokens, store ids) | `<hex32:N>` |
+| `pid` | the integer value of a field named `pid` | `<pid:N>` |
+| `host` | the string value of a field named `host` | `<host>` |
+| `duration` | the number value of a field named `duration` (`null` stays) | `<duration>` |
+
+A whole token is neither preceded nor followed by an ASCII letter or digit. `N` counts from 1 per mask and per
+recording, in order of first appearance (object keys before their values); a short uuid takes its uuid's `N`. A
+time's `N` is the rank of its instant, earliest first, a time without a zone read as UTC; `FORM` is `iso-z`,
+`iso-offset`, `iso-naive`, `space-z`, `space-offset` or `space-naive`. One raw value gets one placeholder
+everywhere: as a value, inside a longer string, or as a key. Masking that would merge two keys of one object fails.
+
+A value that varies and no mask covers gets a new, narrow, named mask, by a pull request that says why; an existing
+mask is never widened for it.
+
+## `as_unlit`
+
+`masking.as_unlit(value)` turns what `am` prints about itself into what `unlit` will print, in every string and key:
+`am-key:` becomes `unlit-key:`; `AM_` at the start of a word and before an uppercase letter becomes `UNLIT_`; the
+word `am` (not part of a longer word or of a name joined by `_` or `-`) becomes `unlit`. A whole recording keeps its
+top-level `am` key and the pin's commit under it. It is never applied on save, so a recording says `am`; the replay
+applies it when it compares `unlit` with a recording.
+
+## NOT_RECORDED.md
+
+A scenario that cannot be made to pass against `am`, or whose check only `am`'s private tables could answer, is not
+recorded. It gets one entry in `NOT_RECORDED.md` instead:
+
+```
+## <scenario name>
+
+What fails, and why.
+```
+
+The file exists only when it has an entry.
