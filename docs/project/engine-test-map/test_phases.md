@@ -7,13 +7,14 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_phases.py`, which tests `src/age
 
 1. `Workflow.validate()` no longer loads roles. The caller passes `role_errors`, one entry per role that failed to
    load. Until milestone 4 brings the callers (the declared workflows and the runtime) and they load each role through
-   the loader that story S5 (`849b7224`) brings over, no `unlit` test proves that a real missing or broken bundle is
+   the loader that story S5 (`849b7224`) brought over (`PackagedRoleFiles`, `test_loader.md`), no `unlit` test proves that a real missing or broken bundle is
    refused, or that a `role_root` is honoured. A caller that passes `{}` without loading would let a broken role
    through.
 2. `Workflow.validate()` no longer reads `prompt.INPUT_NAMES`. The caller passes `input_names`. The tests use a
    stand-in set (`card`, `explore`, `branch`). The real set is the keys of `am:prompt.py:326-340` (`card`,
    `parent_story`, `repo_docs`, `explore`, `verification`, `spec_path`, `plan_path`, `branch`, `base_branch`,
-   `plan_hash`, `merge_tip`, `conflict_files`, `feedback`), and it arrives with S5. Until a caller passes it, no
+   `plan_hash`, `merge_tip`, `conflict_files`, `feedback`), and it is now `INPUT_NAMES` in
+   `unlit/modules/workflow/application/logic/prompt.py` (card `d461183c`). Until a caller passes it, no
    `unlit` test proves the real resolver table is the one checked.
 
 ## Where each class went

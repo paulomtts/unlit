@@ -17,8 +17,8 @@ Source: `am` at `74cc2a0`, `tests/steps/test_reducers.py`, which tests `src/agen
    `critic_blockers_gate`, which renders them JSON-style. Carried as is, pinned by
    `G::test_review_blockers_gate[non-string blockers are rendered with python str]`.
 4. **The five tests 03.1.4.2's map left for this card** are carried (`## Carried from test_results.py` below).
-   `docs/project/engine-test-map/test_results.md`, its Finding 1 and its five `left` rows are not edited (another
-   card's file); this map is where they now point.
+   `docs/project/engine-test-map/test_results.md`'s five rows name the same tests and its Finding 1 is closed (card
+   `bc54c9b2`); the five count once, as tests of `test_results.py`.
 5. **`review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration** (`5`, `True`),
    unlike every other gate on content. Carried as is, pinned by
    `G::test_unresolved_blockers_with_no_iteration_is_a_type_error`; `am` has no test of it.
