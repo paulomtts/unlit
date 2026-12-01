@@ -36,7 +36,6 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
   at the next phase boundary), a second repository in the same store and the other folders a command names,
   `data_tree` (what a command created), the labelled `Log`, `Row` and the `Expect` each labelled command is held to.
 - `recordings/`: one recording per scenario, committed.
-- `TEST_MAP.md`: each re-expressed `am` test against the scenario that proves it (see The test map).
 - `seam_recording.py`: the seam recording format (`SEAMS_DIR`, `problems`).
 - `seam_recorder.py`: runs each seam's driver against the pinned `am` and writes its seam recording; the launcher's
   cases (`LAUNCHER_CASES`) and their checks (`launcher_failures`).
@@ -46,7 +45,11 @@ What `am` does on a whole run, recorded so `unlit` can be held to it.
 - `steps_cases.py`: the steps seam's cases (`STEPS_CASES`, gathered from `steps_cases_<group>.py`, one module per group)
   and their checks (`CHECK_OPS`, `steps_failures`).
 - `recordings/seams/`: one seam recording per seam, committed.
-- `NOT_RECORDED.md`: what cannot be recorded, with the reason.
+- `TEST_MAP.md`: each test of the pin's files the map covers against what proves it, with the findings first (see The
+  test map).
+- `pin_inventory.py`: the pin's test names the map lists, as literals, and the `NOT_RECORDED.md` names its rows cite.
+- `map_checks.py`: the checks of the map (`map_failures`).
+- `NOT_RECORDED.md`: the scenarios and seam cases that cannot be recorded, with the reason.
 
 The gate's `uv run pytest -q` skips this folder (`norecursedirs` in `pyproject.toml`).
 
@@ -57,7 +60,10 @@ uv run pytest tests/scenario -q
 ```
 
 They need no `am` and no `UNLIT_PIN_AM`, and they never skip. They check every committed recording without running
-`am`.
+`am`. They need `git`, `brd` (v0.1.0: `uv tool install git+https://github.com/paulomtts/brd@v0.1.0`) and `uv` on
+`PATH`. Every test runs git with a private global config (`conftest.py`), so the host's own git identity is never
+needed. CI runs them as the `scenario` job of `.github/workflows/ci.yml`, beside the `check` job and independent of it:
+it installs `brd`, sets no `UNLIT_PIN_AM` and installs no `am`. A milestone lands only when both jobs pass.
 
 ## Recording
 
@@ -65,18 +71,33 @@ They need no `am` and no `UNLIT_PIN_AM`, and they never skip. They check every c
 UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.recorder [SCENARIO ...]
 ```
 
-`UNLIT_PIN_AM` must name a clean git checkout of `am` at commit `74cc2a0`. When it is unset, names another folder,
-or the checkout is dirty or at another commit, the command fails with exit 1 and says why. It never skips. With no
-names it records every scenario; an unknown name fails with exit 2.
+```
+UNLIT_PIN_AM=/home/mtts/Code/agent-manager-pin uv run python -m tests.scenario.seam_recorder [SEAM ...]
+```
 
-Each scenario runs twice, each time in a fresh temporary sandbox, which is removed afterwards. `am` runs as
-`uv run --project $UNLIT_PIN_AM am ...` with the sandbox's data folders, so the maintainer's own `am` and boards are
-never read or written. Both passes are masked (see Masking), and the recording is written only when both pass their
+The first command records scenarios, the second seam recordings (see Seam recordings). `UNLIT_PIN_AM` must name a
+clean git checkout of `am` at commit `74cc2a0`. When it is unset, the command prints `UNLIT_PIN_AM is not set; record
+with: ...`, exits 1 and writes nothing; when it names another folder, or the checkout is dirty or at another commit, it
+fails with exit 1 and says why. It never skips. With no names it records every scenario; an unknown name fails with
+exit 2.
+
+Recording needs the tools the tests need (`git`, `brd` v0.1.0, `uv`), the pin, and for the launcher seam's isolated
+cases `bwrap` and `unshare` that run on the host. `am` runs as `uv run --project $UNLIT_PIN_AM am ...` in temporary
+sandboxes with their own data folders, so the maintainer's own `am` and boards are never read or written. The command
+never edits the pin checkout. Do not install `am` with `uv tool install` for it.
+
+## Recording twice
+
+Every recording run already makes two passes. Each scenario runs twice, each time in a fresh temporary sandbox, which
+is removed afterwards. Both passes are masked (see Masking), and the recording is written only when both pass their
 checks and their masked texts are identical. A failing pass, or two passes that differ, is reported as
 `<name>: <reason>` with exit 1 (a difference as `the two passes differ` and the first lines of their diff), and the
-old recording is left untouched.
+old recording is left untouched. A seam recording is made the same way.
 
-The command never edits the pin checkout. Do not install `am` with `uv tool install` for it.
+To check a committed recording by hand, run the record command again for its name and confirm that
+`git diff --exit-code tests/scenario/recordings/` is clean. A difference means a mask is missing, not that the
+recording should be replaced: add a named mask for the value that moved (see Masking), never widen an existing one,
+and record again.
 
 ## The format
 
@@ -112,8 +133,21 @@ Format 2 keeps `format` (`2`), `scenario`, `am`, `cards`, `board` and `git` as f
 | `listing` | the command entry of the final `am runs` (`--repo-dir <root>`, or `--all-projects` for the feed family) |
 | `observed` | facts the scenario saw outside `am`'s output, by name (see Families) |
 
-Recordings are masked: they hold placeholders, not `am`'s ids, timestamps, temporary paths, pids or host names. After
-milestone 0 a recording changes only by a pull request that says why.
+Recordings are masked: they hold placeholders, not `am`'s ids, timestamps, temporary paths, pids or host names. How
+a recording may change is in Changing a recording.
+
+## Changing a recording
+
+The recordings under `recordings/` and `recordings/seams/` are committed. After milestone 0 lands, a recording changes
+only in a pull request that says why, landed by the maintainer. The same pull request updates `TEST_MAP.md` and, when
+a scenario stops passing against `am`, `NOT_RECORDED.md`. No replay milestone edits a recording to make itself pass:
+the recording is what `am` does, and the code under test is what changes.
+
+## one_card_run
+
+`one_card_run` is the format-1 sample: one card driven to done. `test_masking.py` and `test_recordings.py` read it for
+every mask and for the format. It re-expresses no single `am` test, so the test map lists it under
+`Recordings with no am test`.
 
 ## Seam recordings
 
@@ -420,25 +454,37 @@ Two facts of `am` these recordings hold, which the card first said otherwise:
 
 ## The test map
 
-`TEST_MAP.md` has one section per `am` test file and one row per test function (one per case for a table test): the
-`am` test, the scenario that proves it or `not recorded`, and what in the recording proves it or why not. A test left
-unrecorded because it cannot pass by command or only `am`'s private tables could answer it also has its entry in
-`NOT_RECORDED.md`. A later card appends its files as new sections in the same shape. Card 03.0.2.2 added
-`test_milestone_run.py`, `test_milestone_resume.py` and `test_parallel_milestone.py`; a row whose proof ends
-`Not recorded: ...` names the part of `am`'s test that only `am`'s private tables answer. `test_recordings.py` checks
-the rows of the files it knows
-(`AM_TESTS`), that every recording but `one_card_run` is named in the map, and that every `not recorded` row cites
-exactly its own `NOT_RECORDED.md` entry (`UNRECORDED`), or none for a hygiene test of `am`'s own process.
-Card 03.0.2.3 added `test_run_board.py` and `test_board_comments.py`.
-Card 03.0.2.4 added `test_integrate.py`.
-Card 03.0.2.5 added `test_detached_run.py`, `test_detached_pause_resume.py`, `test_detached_board_pause_resume.py`,
-`test_live_control.py`, `test_agent_signals.py` and `test_harness_timeout.py`. Card 03.0.2.6 added
-`test_multi_process.py`, `test_exactly_once.py` and `test_store_contention.py`. `UNRECORDED` is keyed by file and
-test, since `test_no_rendezvous_is_left_armed_for_later_tests` is the name of a hygiene test in two files.
-Card 03.0.2.7 added `tests/test_cli.py` (only its 108 command-contract tests; its other tests drive `am` in-process
-and are mapped by the engine milestones that carry the code they test, so `test_recordings.py` holds them in
-`CONTRACT_TESTS`, not `AM_TESTS`), `test_cli_read_only.py` and `test_cli_backup.py`. One `NOT_RECORDED.md` entry may
-be cited by several rows.
+`TEST_MAP.md` lists every test of the pin's `tests/e2e/`, `tests/harness/test_launcher.py` and `tests/steps/`, and the
+command-contract subset of its `tests/test_cli.py` with all of `tests/test_cli_read_only.py` and
+`tests/test_cli_backup.py`, each exactly once, against what in this repository proves the same thing. It opens with
+`## Findings`, one bullet per behaviour of `am` that no recording and no seam case records. Then comes one section per
+`am` file, `## <pin path>`, its rows in the file's order: `` | `<test>[<case>]` | <proof> | <why> | ``, `[<case>]`
+only when the row is one case of a table test. The proof is one of:
+
+| Proof | Means |
+|---|---|
+| `` `<scenario>` `` | the recording `recordings/<scenario>.json` proves it |
+| `` `launcher:<id>` `` or `` `steps:<id>` ``, several joined by `, ` | these cases of `recordings/seams/<seam>.json` prove it; an id ending `_*` names every case whose id starts with the text before the `*` |
+| `carried` | a carried test of this repository proves it; the third cell names it as `` `tests/scenario/<file>.py::<function>` `` |
+| `left` | left by the design, not a gap: the paid harness, the pure gates milestone 1 carries, `am`'s own tier machinery; the third cell says which |
+| `not recorded` | it could not be recorded; the third cell cites its `NOT_RECORDED.md` entry, or none for a hygiene test of `am`'s own process |
+
+The last section, `## Recordings with no am test`, is a table `| Recording | Why it is kept |` of each recording or
+seam case no row names: `one_card_run` and the seam cases traced to the design rather than to a pin test.
+
+`test_test_map.py` checks the map with `map_checks.map_failures`, a pure function of the map's text, the recorded
+names, the headings of `NOT_RECORDED.md`, the functions each `tests/scenario/*.py` defines and the registered
+scenarios. It fails when `## Findings` is missing or not first; when a section's tests are not exactly its inventory
+list, in order; when a test or case has two rows; when a recording or seam case is named by no row and not listed in
+the last section, or a row names one that does not exist; when a `carried` row's function is not defined; when a
+`left` row gives no reason; when a `not recorded` row does not cite exactly its entry; and when a row does not match the
+row grammar. A malformed row is never skipped.
+
+The inventory, `pin_inventory.py`, is a literal: the pin's test names by file in each file's order, written out
+because `am` is absent at test time. It also holds `UNRECORDED` (each scenario-section `not recorded` row with the
+entry it cites) and the seam entries (`LAUNCHER_NOT_RECORDED`, `STEPS_NOT_RECORDED`, `STEPS_IN_PART`). A test added to
+the pin's files after `74cc2a0` is a new pin, not an edit to this list. Cards 03.0.2.1 to 03.0.4.1 built the map in
+that order; their history is in git.
 
 ## The brd shim
 

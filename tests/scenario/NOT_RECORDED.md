@@ -1,7 +1,8 @@
 # Not recorded
 
-What cannot be recorded against `am`, one entry each, with the reason. A scenario entry's heading is
-`## <scenario name>`. A launcher entry's heading is `## launcher: <pin test>`, naming the test of `am`'s `tests/harness/test_launcher.py` (at `74cc2a0`) that the launcher
+What cannot be recorded against `am`, one entry each, with the reason. A scenario's heading is `## <scenario name>`,
+never the name of a scenario that is also recorded. A launcher entry's heading is
+`## launcher: <pin test>`, naming the test of `am`'s `tests/harness/test_launcher.py` (at `74cc2a0`) that the launcher
 driver cannot reproduce from outside `am`. A steps entry's heading is `## steps: <pin test>` for a test of `am`'s
 `tests/steps/` (at `74cc2a0`, `test_reducers.py` aside) that the steps driver does not record at all, or
 `## steps, in part: <pin test>` for one it records with a part left out or changed; the entry names the pin file, what

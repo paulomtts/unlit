@@ -31,3 +31,15 @@ jobs:
           printf 'colour = 1\n' > "$work/bad.toml"
           "$work/venv/bin/unlit" profile check "$work/bad.toml" && code=0 || code=$?
           test "$code" -eq 1
+
+  scenario:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv python install 3.13
+      - run: uv sync --locked
+      - run: uv tool install git+https://github.com/paulomtts/brd@v0.1.0
+      - run: echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+      - run: command -v brd
+      - run: uv run pytest tests/scenario -q

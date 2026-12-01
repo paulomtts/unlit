@@ -20,12 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tests.scenario import seam_recording
+from tests.scenario.drive import AM_VARIABLE_PREFIX, UV_SETTINGS
 from tests.scenario.masking import MaskError, mask
 from tests.scenario.recorder import (
-    AM_VARIABLE_PREFIX,
     PIN_VARIABLE,
     RECORD_COMMAND,
-    UV_SETTINGS,
     Pin,
     RecordingError,
     passes_differ,
