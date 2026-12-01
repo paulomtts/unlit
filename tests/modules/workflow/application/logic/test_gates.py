@@ -7,6 +7,13 @@ from unlit.modules.workflow.application.logic.gates import (
     PLACEHOLDER_SUMMARIES,
     count_of,
     exploration_output_gate,
+    is_plan_hash,
+    plan_hash_gate,
+    plan_hash_gate_adapter,
+    plan_hash_mismatch,
+    review_blockers_gate,
+    review_gate,
+    stale_branch_gate,
     verification_gate,
 )
 
@@ -227,3 +234,191 @@ def test_count_of(value, count):
 ])
 def test_an_unusable_count_is_nan_never_zero(value):
     assert math.isnan(count_of(value))
+
+
+BRANCH = "task-42"
+BASE = "main"
+NO_COMMITS = {"blocked": "implement", "detail": "branch task-42 has no commits on top of main — implementation produced nothing to ship."}
+
+
+def clean(**overrides: object) -> dict[str, object]:
+    return {"porcelain": "", "commitCount": 3, "taggedCount": 3, **overrides}
+
+
+def untagged(tagged: int, commits: int) -> dict[str, str]:
+    return {
+        "blocked": "implement",
+        "detail": f"only {tagged} of {commits} commits on task-42 carry their Plan-Hash trailer, so a future run would read this "
+        "branch as stale and hard-reset it. Nothing was pushed. Do NOT re-run this subtask until the trailers are added "
+        "(interactively, by a human) or the work is otherwise preserved.",
+    }
+
+
+def unusable(text: str) -> dict[str, str]:
+    return {"warn": f"review did not report usable commit/trailer counts ({text}) — Plan-Hash gate skipped"}
+
+
+def dirty(text: str) -> dict[str, str]:
+    return {
+        "blocked": "tests",
+        "detail": "worktree still dirty after review, so this subtask's commit would not contain this work (nothing was pushed):\n" + text,
+    }
+
+
+def drift(recorded: str, reported: str) -> str:
+    return (
+        f"review reported plan_hash {reported}, but docs_commit recorded {recorded}; the recorded value is authoritative and the "
+        "report is ignored (the plan file may have changed after its trailers were written)."
+    )
+
+
+@pytest.mark.parametrize("review, verdict", [
+    pytest.param(clean(), None, id="a clean tree with tagged commits proceeds"),
+    pytest.param(clean(porcelain=" M src/a.js"), dirty("M src/a.js"), id="a dirty tree stops with its evidence"),
+    pytest.param(clean(porcelain="\n"), None, id="a lone newline is a clean tree"),
+    pytest.param(clean(porcelain="   "), None, id="spaces are a clean tree"),
+    pytest.param(clean(porcelain="\t\n "), None, id="mixed whitespace is a clean tree"),
+    pytest.param(clean(porcelain=""), None, id="empty porcelain is a clean tree"),
+    pytest.param({"porcelain": "?? new.js", "commitCount": 0, "taggedCount": 0}, dirty("?? new.js"),
+                 id="the dirty tree is judged before the counts"),
+    pytest.param(clean(porcelain=0), None, id="a zero porcelain is a clean tree"),
+    pytest.param(clean(porcelain=False), None, id="a false porcelain is a clean tree"),
+    pytest.param(clean(porcelain=None), None, id="a none porcelain is a clean tree"),
+    pytest.param(clean(porcelain=5), dirty("5"), id="a number porcelain is dirt rendered as text"),
+    pytest.param(clean(porcelain=["?? a"]), dirty('["?? a"]'), id="a list porcelain is dirt rendered as json"),
+    pytest.param(clean(commitCount=0, taggedCount=0), NO_COMMITS, id="zero commits stop at implement"),
+    pytest.param(clean(commitCount=3, taggedCount=2), untagged(2, 3), id="an untagged commit stops at implement"),
+    pytest.param(clean(commitCount=3, taggedCount=4), None, id="more trailers than commits proceeds"),
+    pytest.param(clean(commitCount=None), unusable("null/3"), id="a none commit count warns"),
+    pytest.param(clean(commitCount=""), unusable("/3"), id="an empty commit count warns"),
+    pytest.param(clean(commitCount="three"), unusable("three/3"), id="a word commit count warns"),
+    pytest.param(clean(commitCount=1.5), unusable("1.5/3"), id="a fractional commit count warns"),
+    pytest.param(clean(taggedCount=None), unusable("3/null"), id="a none tagged count warns"),
+    pytest.param(clean(taggedCount=math.nan), unusable("3/NaN"), id="a nan tagged count warns"),
+    pytest.param(clean(taggedCount=True), unusable("3/true"), id="a true tagged count warns"),
+    pytest.param(clean(commitCount=True), unusable("true/3"), id="a true commit count warns"),
+    pytest.param(clean(commitCount="1_0"), unusable("1_0/3"), id="an underscore commit count warns"),
+    pytest.param(clean(taggedCount=[]), unusable("3/[]"), id="a list tagged count warns"),
+    pytest.param({"commitCount": None, "taggedCount": True}, unusable("null/true"), id="the warning names both raw values js style"),
+    pytest.param(None, unusable("null/null"), id="no review warns"),
+    pytest.param({}, unusable("null/null"), id="an empty review warns"),
+    pytest.param({"porcelain": ""}, unusable("null/null"), id="a review with neither spelling warns"),
+    pytest.param("x", unusable("null/null"), id="a text review warns"),
+    pytest.param(["x"], unusable("null/null"), id="a list review warns"),
+    pytest.param(7, unusable("null/null"), id="a number review warns"),
+    pytest.param(clean(commitCount="3", taggedCount="3"), None, id="numeric text counts proceed"),
+    pytest.param(clean(commitCount="3", taggedCount="2"), untagged(2, 3), id="numeric text counts render without a float tail"),
+    pytest.param(clean(commitCount="0", taggedCount="0"), NO_COMMITS, id="a zero from numeric text stops at implement"),
+    pytest.param({"porcelain": "", "commit_count": 3, "tagged_count": 3}, None, id="snake case counts proceed"),
+    pytest.param({"porcelain": "", "commit_count": 0, "tagged_count": 0}, NO_COMMITS, id="snake case zero commits stop at implement"),
+    pytest.param({"porcelain": "", "commit_count": 3, "tagged_count": 2}, untagged(2, 3), id="snake case untagged commits stop"),
+    pytest.param(clean(commitCount=3.0, taggedCount=2), untagged(2, 3), id="a whole float count is usable and renders without a tail"),
+    pytest.param(clean(commitCount=-0.0, taggedCount=0), NO_COMMITS, id="negative zero is zero commits"),
+    pytest.param(clean(commitCount=math.inf), unusable("inf/3"), id="an infinite count warns as inf"),
+    pytest.param(clean(commitCount=False), unusable("false/3"), id="a false commit count warns as false"),
+    pytest.param({"porcelain": "", "commit_count": 3, "commitCount": 0, "tagged_count": 3}, None,
+                 id="the snake case count wins when both spellings are present"),
+])
+def test_review_gate(review, verdict):
+    assert review_gate(review, BRANCH, BASE) == verdict
+
+
+@pytest.mark.parametrize("value, answer", [
+    pytest.param("a1b2c3d4", True, id="mixed hex is a plan hash"),
+    pytest.param("00000000", True, id="zeros are a plan hash"),
+    pytest.param("ffffffff", True, id="fs are a plan hash"),
+    pytest.param("01234567", True, id="digits are a plan hash"),
+    pytest.param("A1B2C3D4", False, id="upper case is not a plan hash"),
+    pytest.param("a1b2c3d", False, id="seven characters are not a plan hash"),
+    pytest.param("a1b2c3d4e", False, id="nine characters are not a plan hash"),
+    pytest.param("a1b2c3g4", False, id="a non hex letter is not a plan hash"),
+    pytest.param("", False, id="empty text is not a plan hash"),
+    pytest.param("  a1b2c3d4", False, id="leading spaces are not a plan hash"),
+    pytest.param("a1b2c3d4 ", False, id="a trailing space is not a plan hash"),
+    pytest.param(None, False, id="none is not a plan hash"),
+    pytest.param(12345678, False, id="a number is not a plan hash"),
+    pytest.param(b"a1b2c3d4", False, id="bytes are not a plan hash"),
+    pytest.param(["a1b2c3d4"], False, id="a list is not a plan hash"),
+    pytest.param("a1b2c3d4\n", False, id="a trailing newline is not a plan hash"),
+])
+def test_is_plan_hash(value, answer):
+    assert is_plan_hash(value) is answer
+
+
+@pytest.mark.parametrize("recorded, reported, warning", [
+    pytest.param("a1b2c3d4", "a1b2c3d4", None, id="matching hashes report no drift"),
+    pytest.param("a1b2c3d4", "ffffffff", drift("a1b2c3d4", "ffffffff"), id="a differing reported hash is a warning text"),
+    pytest.param(None, "a1b2c3d4", None, id="no recorded hash claims no drift"),
+    pytest.param("a1b2c3d4", None, None, id="no reported hash claims no drift"),
+    pytest.param("a1b2c3d4", "", None, id="an empty reported hash claims no drift"),
+    pytest.param("not-a-hash", "a1b2c3d4", None, id="a malformed recorded hash claims no drift"),
+    pytest.param("a1b2c3d4", "A1B2C3D4", None, id="an upper case reported hash claims no drift"),
+    pytest.param(None, None, None, id="two missing hashes claim no drift"),
+    pytest.param(12345678, "a1b2c3d4", None, id="a number recorded hash claims no drift"),
+])
+def test_plan_hash_mismatch(recorded, reported, warning):
+    assert plan_hash_mismatch(recorded, reported) == warning
+
+
+@pytest.mark.parametrize("recorded, reported, verdict", [
+    pytest.param("a1b2c3d4", "a1b2c3d4", None, id="matching hashes pass"),
+    pytest.param(None, "a1b2c3d4", None, id="a missing recorded hash passes"),
+    pytest.param("a1b2c3d4", "ffffffff", {"warn": drift("a1b2c3d4", "ffffffff")}, id="a drift is a warning never a block"),
+])
+def test_plan_hash_gate(recorded, reported, verdict):
+    assert plan_hash_gate(recorded, reported) == verdict
+
+
+@pytest.mark.parametrize("docs_commit, review, verdict", [
+    pytest.param({"plan_hash": "aaaaaaaa", "backfilled": 0}, {"plan_hash": "aaaaaaaa"}, None, id="the review agrees with the record"),
+    pytest.param({"plan_hash": "aaaaaaaa", "backfilled": 0}, {"plan_hash": "bbbbbbbb"}, {"warn": drift("aaaaaaaa", "bbbbbbbb")},
+                 id="the review differs from the record"),
+    pytest.param(None, None, None, id="two missing results pass"),
+    pytest.param({"plan_hash": "a1b2c3d4"}, {"plan_hash": "ffffffff", "porcelain": ""}, {"warn": drift("a1b2c3d4", "ffffffff")},
+                 id="a differing review hash warns and never blocks"),
+    pytest.param(None, {"plan_hash": "a1b2c3d4"}, None, id="a none docs commit passes"),
+    pytest.param({}, {"plan_hash": "a1b2c3d4"}, None, id="an empty docs commit passes"),
+    pytest.param("docs_commit", {"plan_hash": "a1b2c3d4"}, None, id="a text docs commit passes"),
+    pytest.param(7, {"plan_hash": "a1b2c3d4"}, None, id="a number docs commit passes"),
+    pytest.param([{"plan_hash": "a1b2c3d4"}], {"plan_hash": "a1b2c3d4"}, None, id="a list docs commit passes"),
+    pytest.param({"plan_hash": "a1b2c3d4"}, None, None, id="a none review passes"),
+    pytest.param({"plan_hash": "a1b2c3d4"}, {}, None, id="an empty review passes"),
+    pytest.param({"plan_hash": "a1b2c3d4"}, "docs_commit", None, id="a text review passes"),
+    pytest.param({"plan_hash": "a1b2c3d4"}, 7, None, id="a number review passes"),
+    pytest.param({"plan_hash": "a1b2c3d4"}, [{"plan_hash": "a1b2c3d4"}], None, id="a list review passes"),
+    pytest.param({"plan_hash": "c6864f95"}, {"porcelain": "", "commitCount": 5, "taggedCount": 5, "plan_hash": "dfcfe3a2"},
+                 {"warn": drift("c6864f95", "dfcfe3a2")}, id="a live file hash reported by the review warns"),
+])
+def test_plan_hash_gate_adapter(docs_commit, review, verdict):
+    assert plan_hash_gate_adapter(docs_commit, review) == verdict
+
+
+def test_the_plan_hash_adapter_passes_with_no_arguments():
+    assert plan_hash_gate_adapter() is None
+
+
+def test_the_plan_hash_adapter_is_named_by_its_module_and_qualname():
+    assert plan_hash_gate_adapter.__module__ == "unlit.modules.workflow.application.logic.gates"
+    assert plan_hash_gate_adapter.__qualname__ == "plan_hash_gate_adapter"
+
+
+def test_trailers_counted_by_the_recorded_hash_proceed_though_the_live_plan_changed():
+    review = {"porcelain": "", "commitCount": 5, "taggedCount": 5, "unresolved_blockers": [], "plan_hash": "c6864f95"}
+    assert review_blockers_gate(review) is None
+    assert review_gate(review, "a4", "main") is None
+    assert plan_hash_gate_adapter({"plan_hash": "c6864f95"}, review) is None
+    assert review_gate({"porcelain": "", "commitCount": 5, "taggedCount": 5, "plan_hash": "dfcfe3a2"}, "a4", "main") is None
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param(None, None, id="no result passes"),
+    pytest.param({}, None, id="a result without a preserved ref passes"),
+    pytest.param({"preserved_ref": ""}, None, id="an empty preserved ref passes"),
+    pytest.param({"preserved_ref": None}, None, id="a none preserved ref passes"),
+    pytest.param("refs/x", None, id="a result that is not a mapping passes"),
+    pytest.param({"preserved_ref": "refs/preserved/task-42"},
+                 {"warn": "branch held only commits of an older plan; preserved at refs/preserved/task-42 and recreated from the base"},
+                 id="a preserved ref is named in a warning"),
+])
+def test_stale_branch_gate(result, verdict):
+    assert stale_branch_gate(result) == verdict
