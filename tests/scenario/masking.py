@@ -58,6 +58,9 @@ MASKS = (
     Mask("time", "<time:N:FORM>", "an ISO date and time, with T or a space, optional fraction and zone, as a whole token"),
     Mask("sha", "<sha:N>", "40 lowercase hex, as a whole token"),
     Mask("hex32", "<hex32:N>", "32 lowercase hex, as a whole token"),
+    Mask("timeout-seconds", "<seconds>", "a decimal number with a fraction between `timed out after ` and ` seconds`"),
+    Mask("stale-stamp", "<stamp>", "a preserved stale branch's UTC stamp, 8 digits T 6 digits Z, right after `/<8 hex>-`"),
+    Mask("docs-scratch", "<scratch>", "the random suffix of docs_commit's scratch folder, after `/agent-manager-docs-commit-`"),
     Mask("pid", "<pid:N>", "the integer value of a field named pid"),
     Mask("host", "<host>", "the string value of a field named host"),
     Mask("duration", "<duration>", "the number value of a field named duration"),
@@ -120,6 +123,9 @@ STORE_BUSY_ELAPSED = _token(r"over \d+\.\d s")
 
 STORE_BUSY_PLACEHOLDER = "over <seconds> s"
 """What `STORE_BUSY_ELAPSED` is replaced by."""
+TIMEOUT_SECONDS = re.compile(r"(?<=timed out after )\d+\.\d+(?= seconds)")
+DOCS_SCRATCH = re.compile(r"(?<=/agent-manager-docs-commit-)[A-Za-z0-9_]{8}(?![A-Za-z0-9_])")
+STALE_STAMP = re.compile(r"(?<=/[0-9a-f]{8}-)\d{8}T\d{6}Z(?![A-Za-z0-9-])")
 
 
 def _walk_strings(value: object) -> Iterator[str]:
@@ -223,6 +229,9 @@ def _stages(body: dict, temp_root: Path) -> list[Callable[[str], str]]:
     learn(_lane_times() if _in_lanes(body) else _times(texts))
     learn(_numbered(SHA, texts, "sha"))
     learn(_numbered(HEX32, texts, "hex32"))
+    learn(lambda text: TIMEOUT_SECONDS.sub("<seconds>", text))
+    learn(lambda text: STALE_STAMP.sub("<stamp>", text))
+    learn(lambda text: DOCS_SCRATCH.sub("<scratch>", text))
     learn(lambda text: LIMIT_RESET_DAY.sub("resets <day>", text))
     learn(lambda text: LIMIT_RESET_CLOCK.sub("resets <clock> (UTC)", text))
     learn(lambda text: LIMIT_AWAY.sub("that is <hours>h away", text))

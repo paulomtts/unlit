@@ -85,6 +85,26 @@ def _one_card_body(seed, root, subject="base", status="done"):
         pytest.param({"ts": "2026-11-30T11:58:05.767250Z"}, {"ts": "<time:1:iso-z>"}, id="time: a timestamp becomes <time:1:iso-z>"),
         pytest.param({"sha": "74cc2a03131684a8e97accdf1734b99876f33fc9"}, {"sha": "<sha:1>"}, id="sha: a commit becomes <sha:1>"),
         pytest.param({"token": "3a53275a57614178b361e5389abc1632"}, {"token": "<hex32:1>"}, id="hex32: a lease token becomes <hex32:1>"),
+        pytest.param(
+            {"message": "Command '['<python>', '-c', 'x']' timed out after 9.99998951802263 seconds"},
+            {"message": "Command '['<python>', '-c', 'x']' timed out after <seconds> seconds"},
+            id="timeout-seconds: the seconds a timed-out command had left become <seconds>",
+        ),
+        pytest.param(
+            {"preserved_ref": "refs/am/stale/task-1/0123abcd-20261130T111236Z"},
+            {"preserved_ref": "refs/am/stale/task-1/0123abcd-<stamp>"},
+            id="stale-stamp: a preserved stale branch's time stamp becomes <stamp>",
+        ),
+        pytest.param(
+            {"refs/am/stale/task-1/0123abcd-20261130T111236Z": "old tip"},
+            {"refs/am/stale/task-1/0123abcd-<stamp>": "old tip"},
+            id="stale-stamp: the stamp is replaced in a key too",
+        ),
+        pytest.param(
+            {"argv": ["hash-object", "-w", "<tmp>/scratch/agent-manager-docs-commit-7_0mr9lj/commit"]},
+            {"argv": ["hash-object", "-w", "<tmp>/scratch/agent-manager-docs-commit-<scratch>/commit"]},
+            id="docs-scratch: the random suffix of docs_commit's scratch folder becomes <scratch>",
+        ),
         pytest.param({"pid": 3178}, {"pid": "<pid:1>"}, id="pid: a process id becomes <pid:1>"),
         pytest.param({"host": "desktop"}, {"host": "<host>"}, id="host: a host name becomes <host>"),
         pytest.param({"duration": 0.0317}, {"duration": "<duration>"}, id="duration: a duration becomes <duration>"),
@@ -149,10 +169,21 @@ def test_temp_root_is_masked_in_its_given_and_resolved_spellings(tmp_path):
         pytest.param({"heartbeat_at": None}, id="a null heartbeat is kept"),
         pytest.param({"line": "You've hit your session limit · resets 5pm (UTC)"}, id="a fixed reset hour is kept"),
         pytest.param({"claims": ["card:b", "card:a"]}, id="claims outside a status control block keep their order"),
+        pytest.param({"reason": "bwrap true timed out after 10s"}, id="a probe's whole-second timeout is kept"),
+        pytest.param({"reason": "gave up after 9.5 seconds"}, id="seconds without timed out are kept"),
+        pytest.param({"ratio": "0.75"}, id="a bare decimal is kept"),
+        pytest.param({"ref": "refs/am/stale/task-1/x-20261130T111236Z"}, id="a stamp not after a slash and 8 hex is kept"),
+        pytest.param({"ref": "refs/am/stale/task-1/0123abcd-20261130T111236Z-later"}, id="a stamp followed by a dash is kept"),
+        pytest.param({"path": "<tmp>/scratch/other-prefix-7_0mr9lj/commit"}, id="a random suffix after another prefix is kept"),
+        pytest.param({"path": "<tmp>/agent-manager-docs-commit-7_0mr9lj9/commit"}, id="a suffix longer than 8 is kept"),
     ],
 )
 def test_values_that_do_not_vary_are_kept(body):
     assert mask(body, ROOT) == body
+
+
+def test_a_run_id_stays_the_run_id_masks_own():
+    assert mask({"run_id": "20261130T111236Z-0123abcd"}, ROOT) == {"run_id": "<run:1>"}
 
 
 def test_one_value_gets_one_placeholder_as_value_substring_and_key():
@@ -352,6 +383,9 @@ def test_the_readme_lists_every_mask():
         "time",
         "sha",
         "hex32",
+        "timeout-seconds",
+        "stale-stamp",
+        "docs-scratch",
         "pid",
         "host",
         "duration",
