@@ -6,7 +6,9 @@ from unlit.modules.workflow.application.logic.gates import (
     MIN_SUMMARY_LENGTH,
     PLACEHOLDER_SUMMARIES,
     count_of,
+    critic_blockers_gate,
     exploration_output_gate,
+    implement_blocked_gate,
     is_plan_hash,
     plan_hash_gate,
     plan_hash_gate_adapter,
@@ -15,7 +17,9 @@ from unlit.modules.workflow.application.logic.gates import (
     review_gate,
     stale_branch_gate,
     verification_gate,
+    verification_passed_gate,
 )
+from unlit.modules.workflow.domain.results import ExploreResult, ReviewResult, Verification
 
 REAL_SUMMARY = (
     "graph_canvas.js renderEdges (lines 228-253) needs a transparent hit-path emitted "
@@ -422,3 +426,194 @@ def test_trailers_counted_by_the_recorded_hash_proceed_though_the_live_plan_chan
 ])
 def test_stale_branch_gate(result, verdict):
     assert stale_branch_gate(result) == verdict
+
+
+CLEAN_REVIEW = {
+    "findings": [],
+    "unresolved_blockers": [],
+    "fix_summary": "nothing to fix",
+    "porcelain": "",
+    "commit_count": 2,
+    "tagged_count": 2,
+    "plan_hash": "a1b2c3d4",
+}
+CRITIC_SUMMARY = (
+    "the spec pins the blocked value and the two detail fallbacks, and both "
+    "validation phases share this gate."
+)
+
+
+def implement(blocked: object, blocked_reason: object = None) -> dict[str, object]:
+    return {
+        "blocked": blocked,
+        "blocked_reason": blocked_reason,
+        "resumed": False,
+        "plan_hash": "a1b2c3d4",
+        "report": "stopped before writing any code; see blocked_reason",
+    }
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param({"passed": True, "verified": [], "detail": ""}, None, id="a green suite passes"),
+    pytest.param({"passed": False, "verified": [], "detail": "verification failed: uv run pytest — 1 failed"},
+                 {"blocked": "verification", "detail": "verification failed: uv run pytest — 1 failed"},
+                 id="a red suite blocks with its detail"),
+    pytest.param({"passed": "yes", "verified": [], "detail": ""},
+                 {"blocked": "verification",
+                  "detail": "the verification suite did not pass and reported no detail "
+                            '(result: {"passed":"yes","verified":[],"detail":""})'},
+                 id="a truthy stand-in for passed blocks with the result as json"),
+    pytest.param(None,
+                 {"blocked": "verification",
+                  "detail": "no verification result to judge: the verify step returned null instead of a result mapping, "
+                            "so nothing established that this subtask's tests are green."},
+                 id="no result blocks"),
+    pytest.param({"passed": False, "detail": "  red  "}, {"blocked": "verification", "detail": "red"}, id="the detail is stripped"),
+    pytest.param(["x"],
+                 {"blocked": "verification",
+                  "detail": 'no verification result to judge: the verify step returned ["x"] instead of a result mapping, '
+                            "so nothing established that this subtask's tests are green."},
+                 id="a list result blocks rendered as json"),
+])
+def test_verification_passed_gate(result, verdict):
+    assert verification_passed_gate(result) == verdict
+
+
+NO_REASON = {"blocked": "implement", "detail": "the coder reported blocked: true but gave no reason"}
+
+
+def not_an_implement_result(text: str) -> dict[str, str]:
+    return {
+        "blocked": "implement",
+        "detail": f"no implement result to judge: the implement phase returned {text} instead of a result mapping, "
+        "so nothing established that the coder finished its work.",
+    }
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param(implement(False), None, id="a coder that was not blocked passes"),
+    pytest.param(implement(True, "the baseline suite was already red: 3 failed"),
+                 {"blocked": "implement", "detail": "the baseline suite was already red: 3 failed"},
+                 id="a blocked coder stops with its reason"),
+    pytest.param(implement(True, "  plan hash unavailable \n"), {"blocked": "implement", "detail": "plan hash unavailable"},
+                 id="the reason is stripped"),
+    pytest.param(implement(True, None), NO_REASON, id="a none reason still blocks"),
+    pytest.param(implement(True, ""), NO_REASON, id="an empty reason still blocks"),
+    pytest.param(implement(True, "   "), NO_REASON, id="a blank reason still blocks"),
+    pytest.param(implement(True, "\n\t "), NO_REASON, id="a whitespace reason still blocks"),
+    pytest.param({"blocked": True}, NO_REASON, id="an absent reason still blocks"),
+    pytest.param(implement("true", "ignored"), None, id="the text true is not blocked"),
+    pytest.param(implement(1, "ignored"), None, id="one is not blocked"),
+    pytest.param(implement("yes", "ignored"), None, id="the text yes is not blocked"),
+    pytest.param(implement(["x"], "ignored"), None, id="a list is not blocked"),
+    pytest.param(implement(False, "was blocked earlier"), None, id="a reason without blocked is ignored"),
+    pytest.param(None, not_an_implement_result("null"), id="no result blocks"),
+    pytest.param("blocked", not_an_implement_result("blocked"), id="a text result blocks"),
+    pytest.param(["blocked"], not_an_implement_result('["blocked"]'), id="a list result blocks"),
+    pytest.param(7, not_an_implement_result("7"), id="a number result blocks"),
+    pytest.param(True, not_an_implement_result("true"), id="a true result blocks"),
+])
+def test_implement_blocked_gate(result, verdict):
+    assert implement_blocked_gate(result) == verdict
+
+
+NO_VALIDATOR = {"blocked": "validation", "detail": "the validator returned nothing"}
+UNRESOLVABLE = {"blocked": "validation", "detail": "spec has unresolvable blockers"}
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param({"blockers": False, "reason": None, "summary": CRITIC_SUMMARY}, None, id="no blockers lets the run continue"),
+    pytest.param({"blockers": True, "reason": "the spec contradicts section 4 of the design", "summary": CRITIC_SUMMARY},
+                 {"blocked": "validation", "detail": "the spec contradicts section 4 of the design"},
+                 id="blockers stop with the critic's reason"),
+    pytest.param({"blockers": True, "reason": None}, UNRESOLVABLE, id="a none reason falls back"),
+    pytest.param({"blockers": True, "reason": ""}, UNRESOLVABLE, id="an empty reason falls back"),
+    pytest.param({"blockers": True, "reason": "   "}, UNRESOLVABLE, id="a blank reason falls back"),
+    pytest.param({"blockers": True, "reason": "\n\t "}, UNRESOLVABLE, id="a whitespace reason falls back"),
+    pytest.param({"blockers": True, "reason": False}, UNRESOLVABLE, id="a false reason falls back"),
+    pytest.param({"blockers": True, "reason": 0}, UNRESOLVABLE, id="a zero reason falls back"),
+    pytest.param({"blockers": True}, UNRESOLVABLE, id="an absent reason falls back"),
+    pytest.param(None, NO_VALIDATOR, id="a dead validator blocks"),
+    pytest.param("blockers", NO_VALIDATOR, id="a text result is a dead validator"),
+    pytest.param(["blockers"], NO_VALIDATOR, id="a list result is a dead validator"),
+    pytest.param(7, NO_VALIDATOR, id="a number result is a dead validator"),
+    pytest.param(0, NO_VALIDATOR, id="a zero result is a dead validator"),
+    pytest.param(True, NO_VALIDATOR, id="a true result is a dead validator"),
+    pytest.param(object(), NO_VALIDATOR, id="an object result is a dead validator"),
+    pytest.param({"blockers": 1, "reason": None}, UNRESOLVABLE, id="one as blockers blocks"),
+    pytest.param({"blockers": "yes", "reason": None}, UNRESOLVABLE, id="the text yes as blockers blocks"),
+    pytest.param({"blockers": ["one"], "reason": None}, UNRESOLVABLE, id="a list as blockers blocks"),
+    pytest.param({"blockers": {"a": 1}, "reason": None}, UNRESOLVABLE, id="a dict as blockers blocks"),
+    pytest.param({"blockers": 0.5, "reason": None}, UNRESOLVABLE, id="a fraction as blockers blocks"),
+    pytest.param({"blockers": -1, "reason": None}, UNRESOLVABLE, id="a negative as blockers blocks"),
+    pytest.param({"blockers": False, "reason": "ignored"}, None, id="false blockers pass"),
+    pytest.param({"blockers": 0, "reason": "ignored"}, None, id="zero blockers pass"),
+    pytest.param({"blockers": "", "reason": "ignored"}, None, id="empty text blockers pass"),
+    pytest.param({"blockers": None, "reason": "ignored"}, None, id="none blockers pass"),
+    pytest.param({"blockers": [], "reason": "ignored"}, None, id="an empty list of blockers passes"),
+    pytest.param({"blockers": {}, "reason": "ignored"}, None, id="an empty dict of blockers passes"),
+    pytest.param({"summary": CRITIC_SUMMARY}, None, id="a missing blockers key passes"),
+    pytest.param({"blockers": True, "reason": {"missing": ["step 4"]}}, {"blocked": "validation", "detail": '{"missing":["step 4"]}'},
+                 id="a dict reason is rendered as json"),
+    pytest.param({"blockers": True, "reason": True}, {"blocked": "validation", "detail": "true"}, id="a true reason is rendered as json"),
+])
+def test_critic_blockers_gate(result, verdict):
+    assert critic_blockers_gate(result) == verdict
+
+
+NO_REVIEW = {"blocked": "review", "detail": "the review stage returned nothing"}
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param({"unresolved_blockers": []}, None, id="no unresolved blockers passes"),
+    pytest.param({"unresolved_blockers": ["tests assert the mock", "no error path"]},
+                 {"blocked": "review", "detail": "review left 2 unresolved blocker(s): tests assert the mock; no error path"},
+                 id="unresolved blockers block and are named"),
+    pytest.param(None, NO_REVIEW, id="a dead reviewer blocks"),
+    pytest.param(["x"], NO_REVIEW, id="a list result is a dead reviewer"),
+    pytest.param("x", NO_REVIEW, id="a text result is a dead reviewer"),
+    pytest.param(7, NO_REVIEW, id="a number result is a dead reviewer"),
+    pytest.param(True, NO_REVIEW, id="a true result is a dead reviewer"),
+    pytest.param({}, None, id="a review without the key passes"),
+    pytest.param({"unresolved_blockers": None}, None, id="a none list passes"),
+    pytest.param({"findings": ["x"]}, None, id="findings never gate"),
+    pytest.param({"unresolved_blockers": ["x"]}, {"blocked": "review", "detail": "review left 1 unresolved blocker(s): x"},
+                 id="a single blocker is counted and named"),
+    pytest.param({"unresolved_blockers": [1, {"a": 1}]},
+                 {"blocked": "review", "detail": "review left 2 unresolved blocker(s): 1; {'a': 1}"},
+                 id="non-string blockers are rendered with python str"),
+])
+def test_review_blockers_gate(result, verdict):
+    assert review_blockers_gate(result) == verdict
+
+
+def test_unresolved_blockers_with_no_iteration_is_a_type_error():
+    with pytest.raises(TypeError):
+        review_blockers_gate({"unresolved_blockers": 5})
+
+
+@pytest.mark.parametrize("dumped, verdict", [
+    pytest.param(ReviewResult(**CLEAN_REVIEW).model_dump(by_alias=True), None, id="a clean review dumped by alias passes"),
+    pytest.param(ReviewResult(**CLEAN_REVIEW).model_dump(), None, id="a clean review dumped plain passes"),
+    pytest.param(ReviewResult(**{**CLEAN_REVIEW, "commit_count": 0}).model_dump(by_alias=True),
+                 {"blocked": "implement",
+                  "detail": "branch m2/task-x has no commits on top of master — implementation produced nothing to ship."},
+                 id="a dumped review with no commits stops at implement"),
+])
+def test_a_dumped_review_result_is_judged_by_the_review_gate(dumped, verdict):
+    assert review_gate(dumped, "m2/task-x", "master") == verdict
+
+
+@pytest.mark.parametrize("dumped, verdict", [
+    pytest.param(ExploreResult(refused=False, reason=None, summary=REAL_SUMMARY,
+                               verification=Verification(full_suite=["uv run pytest"], typecheck="", lint=[])).model_dump(by_alias=True),
+                 None, id="a real explore result dumped by alias passes"),
+    pytest.param(ExploreResult(refused=True, reason="refused to explore", summary="",
+                               verification=Verification(full_suite=["uv run pytest"], typecheck="", lint=[])).model_dump(by_alias=True),
+                 {"detail": SHORT + '""'}, id="an empty summary the model allowed is stopped by the gate"),
+    pytest.param(ExploreResult(refused=False, reason=None, summary=REAL_SUMMARY,
+                               verification=Verification(full_suite=["uv run pytest"], typecheck="", lint=[])).model_dump(),
+                 None, id="a real explore result dumped plain passes"),
+])
+def test_a_dumped_explore_result_is_judged_by_the_exploration_output_gate(dumped, verdict):
+    assert exploration_output_gate(dumped, None) == verdict
