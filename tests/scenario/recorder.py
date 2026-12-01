@@ -9,21 +9,56 @@ command, never by `pytest`:
 """
 
 import difflib
-import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from tests.scenario import recording
+from tests.scenario import (
+    agent_signals,
+    board_comments,
+    board_run,
+    contract_control,
+    contract_reads,
+    contract_run,
+    detached_board_pause_resume,
+    detached_pause_resume,
+    detached_run,
+    feed_contract,
+    harness_timeout,
+    integrate,
+    live_control,
+    milestone_resume,
+    milestone_run,
+    multi_process,
+    parallel_milestone,
+    production_wiring,
+    recording,
+    store_contention,
+    story_run,
+)
+from tests.scenario.drive import (
+    UNKNOWN_ATTEMPT,
+    VERIFY,
+    Pin,
+    RecordingError,
+    answered_ok,
+    board_changes,
+    board_state,
+    events_of,
+    final_status_of,
+    git_changes,
+    git_state,
+    ok_data,
+    phase_log_arguments,
+    printed,
+    refused_as,
+    run_am,
+)
 from tests.scenario.masking import MaskError, mask
 from tests.scenario.recording import PIN_COMMIT
-from tests.scenario.sandbox import Sandbox, SandboxError, add_card, brd, build_sandbox, git
+from tests.scenario.sandbox import Sandbox, SandboxError, add_card, build_sandbox, git
 
 PIN_VARIABLE = "UNLIT_PIN_AM"
 """The variable naming the checkout of `am` to record against."""
@@ -31,35 +66,8 @@ PIN_VARIABLE = "UNLIT_PIN_AM"
 RECORD_COMMAND = f"{PIN_VARIABLE}=<a clean checkout of am at {PIN_COMMIT}> uv run python -m tests.scenario.recorder [SCENARIO ...]"
 """The one command that records scenarios."""
 
-AM_TIMEOUT = 600
-"""Seconds one `am` command may take before recording fails."""
-
 DIFF_LINES = 20
 """The most lines of the diff between two passes that differ a failure shows."""
-
-VERIFY = "git rev-parse --verify HEAD"
-"""The verification command a recorded run is given: real and green in a sandbox repository."""
-
-UV_SETTINGS = (("UV_FROZEN", "1"), ("UV_PYTHON_DOWNLOADS", "never"))
-"""Set for `am`: `uv` neither rewrites the pin's lock file nor downloads a Python."""
-
-AM_VARIABLE_PREFIX = "AM_"
-"""Every variable `am` reads starts with this; none reaches the recorded `am`."""
-
-UNKNOWN_ATTEMPT = "UnknownAttemptError"
-"""The error `am logs` refuses a phase with when it has no attempt."""
-
-
-class RecordingError(RuntimeError):
-    """A scenario cannot be recorded: the pin is missing or moved, `am` misbehaved, or a pass check failed."""
-
-
-@dataclass(frozen=True)
-class Pin:
-    """The checkout of `am` recordings are made against, and the full sha of its `HEAD`."""
-
-    folder: Path
-    commit: str
 
 
 def _refusal(reason: str) -> RecordingError:
@@ -95,245 +103,22 @@ def pin_checkout(environ: Mapping[str, str]) -> Pin:
     return Pin(folder, commit)
 
 
-def am_environment(sandbox: Sandbox) -> dict[str, str]:
-    """The sandbox's environment without `VIRTUAL_ENV` and every `AM_` variable, with `UV_SETTINGS` set."""
-    env = {
-        name: value
-        for name, value in sandbox.env.items()
-        if name != "VIRTUAL_ENV" and not name.startswith(AM_VARIABLE_PREFIX)
-    }
-    env.update(UV_SETTINGS)
-    return env
-
-
-def command_entry(argv: Sequence[str], exit_code: int, stdout: str, stderr: str) -> dict:
-    """One command as a recording holds it: its envelope when stdout is one JSON object, else its raw stdout."""
-    try:
-        parsed = json.loads(stdout)
-    except json.JSONDecodeError:
-        parsed = None
-    if isinstance(parsed, dict):
-        return {"argv": list(argv), "exit_code": exit_code, "envelope": parsed, "stdout": None, "stderr": stderr}
-    return {"argv": list(argv), "exit_code": exit_code, "envelope": None, "stdout": stdout, "stderr": stderr}
-
-
-def run_am(sandbox: Sandbox, pin: Pin, *args: str, timeout: float = AM_TIMEOUT) -> dict:
-    """Run `uv run --project <pin> am <args>` in the sandbox's repository and return its command entry.
-
-    The exit code is recorded, not judged. A missing `uv` or a timeout raises `RecordingError`.
-    """
-    env = am_environment(sandbox)
-    uv = shutil.which("uv", path=env.get("PATH", ""))
-    if uv is None:
-        raise RecordingError("the uv command must be on PATH to record against am")
-    try:
-        completed = subprocess.run(
-            [uv, "run", "--project", str(pin.folder), "am", *args],
-            cwd=sandbox.root,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise RecordingError(f"am {' '.join(args)} did not finish within {timeout} seconds") from error
-    return command_entry(args, completed.returncode, completed.stdout, completed.stderr)
-
-
-def board_state(sandbox: Sandbox) -> list[dict]:
-    """Every card of the sandbox's board in `brd list`'s order: id, title, status, parent, blockers and comments."""
-    return [
-        {
-            "id": card["id"],
-            "title": card["title"],
-            "status": card["status"],
-            "parent_id": card["parent_id"],
-            "blocked_by": card["blocked_by"],
-            "comments": [{"author": comment["author"], "body": comment["body"]} for comment in card["comments"]],
-        }
-        for card in brd(sandbox, "list")
-    ]
-
-
-def board_changes(before: list[dict], after: list[dict]) -> list[dict]:
-    """Each card of `after` whose status or comments differ from `before`, in `after`'s order; a new card's old status is None."""
-    earlier = {card["id"]: card for card in before}
-    changes = []
-    for card in after:
-        old = earlier.get(card["id"])
-        old_status = None if old is None else old["status"]
-        old_comments = [] if old is None else old["comments"]
-        if old is None or old_status != card["status"] or old_comments != card["comments"]:
-            changes.append(
-                {
-                    "id": card["id"],
-                    "title": card["title"],
-                    "status": [old_status, card["status"]],
-                    "comments_added": card["comments"][len(old_comments) :],
-                }
-            )
-    return changes
-
-
-def _commits(text: str) -> list[dict]:
-    commits = []
-    for record in text.split("\x1e"):
-        record = record.lstrip("\n")
-        if not record:
-            continue
-        sha, parents, subject, body = record.split("\x1f")
-        commits.append({"sha": sha, "parents": parents.split(), "subject": subject, "body": body.rstrip("\n")})
-    return commits
-
-
-def _worktrees(text: str) -> list[dict]:
-    worktrees = []
-    for block in text.strip().split("\n\n"):
-        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
-        branch = fields.get("branch")
-        worktrees.append(
-            {
-                "path": fields.get("worktree"),
-                "head": fields.get("HEAD"),
-                "branch": branch.removeprefix("refs/heads/") if branch else None,
-            }
-        )
-    return worktrees
-
-
-def git_state(sandbox: Sandbox) -> dict:
-    """The sandbox repository's local branches and tips, their logs, which branch holds which, its worktrees and status."""
-    env, root = sandbox.env, sandbox.root
-    listed = git(env, root, "for-each-ref", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads").splitlines()
-    branches = dict(sorted(tuple(line.split(" ")) for line in listed))
-    log = {
-        name: _commits(git(env, root, "log", "--format=%H%x1f%P%x1f%s%x1f%b%x1e", f"refs/heads/{name}", "--"))
-        for name in branches
-    }
-    contains = {
-        name: sorted(
-            set(git(env, root, "for-each-ref", f"--merged=refs/heads/{name}", "--format=%(refname:lstrip=2)", "refs/heads").split())
-            - {name}
-        )
-        for name in branches
-    }
-    return {
-        "branches": branches,
-        "log": log,
-        "contains": contains,
-        "worktrees": _worktrees(git(env, root, "worktree", "list", "--porcelain")),
-        "status": git(env, root, "status", "--porcelain"),
-    }
-
-
-def git_changes(before: dict, after: dict) -> dict:
-    """The branches created, deleted and moved between two `git_state`s, each named by its short name, sorted."""
-    old, new = before["branches"], after["branches"]
-    return {
-        "created": sorted(set(new) - set(old)),
-        "deleted": sorted(set(old) - set(new)),
-        "moved": {name: [old[name], new[name]] for name in sorted(set(old) & set(new)) if old[name] != new[name]},
-    }
-
-
-def _printed(entry: dict) -> str:
-    shown = entry["stdout"] if entry["envelope"] is None else json.dumps(entry["envelope"])
-    return f"exit {entry['exit_code']}, stdout {shown!r}, stderr {entry['stderr']!r}"
-
-
-def ok_data(entry: dict) -> Any:
-    """The `data` of a command entry whose envelope is ok; any other entry raises `RecordingError` naming the command."""
-    envelope = entry["envelope"]
-    if not isinstance(envelope, dict) or envelope.get("ok") is not True:
-        raise RecordingError(f"am {' '.join(entry['argv'])} did not answer ok: {_printed(entry)}")
-    return envelope["data"]
-
-
-def phase_log_arguments(status_data: dict, subtask: str) -> list[list[str]]:
-    """The `logs` options for each phase of `subtask` in `status`'s order: one per agent attempt, one per deterministic phase."""
-    arguments: list[list[str]] = []
-    for story in status_data["stories"]:
-        for node in story["subtasks"]:
-            if node["card_id"] != subtask:
-                continue
-            for phase in node["phases"]:
-                if phase["kind"] == "agent":
-                    arguments += [["--phase", phase["name"], "--attempt", str(attempt["n"])] for attempt in phase["attempts"]]
-                else:
-                    arguments.append(["--phase", phase["name"]])
-    return arguments
-
-
-def events_of(events_data: dict) -> list[dict]:
-    """The run's events in order, each cut to `recording.EVENT_KEYS`."""
-    return [{key: event[key] for key in recording.EVENT_KEYS} for event in events_data["events"]]
-
-
-def final_status_of(status_data: dict) -> dict:
-    """The run's status and each story's, subtask's, phase's and attempt's status, in `status`'s order."""
-    return {
-        "run": status_data["run"]["status"],
-        "stories": [
-            {
-                "card_id": story["card_id"],
-                "status": story["status"],
-                "subtasks": [
-                    {
-                        "card_id": node["card_id"],
-                        "status": node["status"],
-                        "phases": [
-                            {
-                                "name": phase["name"],
-                                "kind": phase["kind"],
-                                "status": phase["status"],
-                                "attempts": [
-                                    {"n": attempt["n"], "status": attempt["status"], "exit_code": attempt["exit_code"]}
-                                    for attempt in phase["attempts"]
-                                ],
-                            }
-                            for phase in node["phases"]
-                        ],
-                    }
-                    for node in story["subtasks"]
-                ],
-            }
-            for story in status_data["stories"]
-        ],
-    }
-
-
-def _answered_ok(entry: dict) -> bool:
-    envelope = entry["envelope"]
-    return entry["exit_code"] == 0 and isinstance(envelope, dict) and envelope.get("ok") is True
-
-
-def _refused_as_unknown_attempt(entry: dict) -> bool:
-    envelope = entry["envelope"]
-    return (
-        entry["exit_code"] == 3
-        and isinstance(envelope, dict)
-        and envelope.get("ok") is False
-        and envelope.get("error", {}).get("type") == UNKNOWN_ATTEMPT
-    )
-
-
 def one_card_run_failures(recording_value: dict) -> list[str]:
     """Every pass check of `one_card_run` the recording fails, each naming the check and the value seen; empty when it passed."""
     failures: list[str] = []
     run = recording_value["commands"][0]
     run_data = (run["envelope"] or {}).get("data") or {}
     run_id, branch, subtask = run_data.get("run_id"), run_data.get("branch"), recording_value["cards"]["subtask"]
-    if not _answered_ok(run):
-        failures.append(f"run: {_printed(run)}, expected exit 0 with ok true")
+    if not answered_ok(run):
+        failures.append(f"run: {printed(run)}, expected exit 0 with ok true")
     if run_data.get("status") != "done":
         failures.append(f"run: data.status is {run_data.get('status')!r}, expected 'done'")
     if run_data.get("failed_phase") is not None:
         failures.append(f"run: data.failed_phase is {run_data['failed_phase']!r}, expected null")
     reads = recording_value["reads"]
     for name in ("status", "runs", "events"):
-        if not _answered_ok(reads[name]):
-            failures.append(f"{name}: {_printed(reads[name])}, expected exit 0 with ok true")
+        if not answered_ok(reads[name]):
+            failures.append(f"{name}: {printed(reads[name])}, expected exit 0 with ok true")
     final = recording_value["final_status"]
     if final["run"] != "done":
         failures.append(f"final_status.run is {final['run']!r}, expected 'done'")
@@ -383,9 +168,9 @@ def one_card_run_failures(recording_value: dict) -> list[str]:
         failures.append(f"git.after.contains[{branch!r}] is {git_section['after']['contains'].get(branch)}, expected it to hold main")
     for entry in reads["logs"]:
         agent_read = "--attempt" in entry["argv"]
-        if not _answered_ok(entry) and (agent_read or not _refused_as_unknown_attempt(entry)):
+        if not answered_ok(entry) and (agent_read or not refused_as(entry, UNKNOWN_ATTEMPT)):
             allowed = "ok" if agent_read else f"ok or {UNKNOWN_ATTEMPT}"
-            failures.append(f"am {' '.join(entry['argv'])}: {_printed(entry)}, expected {allowed}")
+            failures.append(f"am {' '.join(entry['argv'])}: {printed(entry)}, expected {allowed}")
     return failures
 
 
@@ -402,7 +187,7 @@ def one_card_run(sandbox: Sandbox, pin: Pin) -> dict:
     run_data = (run["envelope"] or {}).get("data")
     run_id = run_data.get("run_id") if isinstance(run_data, dict) else None
     if not isinstance(run_id, str):
-        raise RecordingError(f"am run printed no data.run_id: {_printed(run)}")
+        raise RecordingError(f"am run printed no data.run_id: {printed(run)}")
     board_after, git_after = board_state(sandbox), git_state(sandbox)
     status = run_am(sandbox, pin, "status", run_id, "--repo-dir", root)
     runs = run_am(sandbox, pin, "runs", "--repo-dir", root)
@@ -426,9 +211,56 @@ def one_card_run(sandbox: Sandbox, pin: Pin) -> dict:
     return body
 
 
-SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {"one_card_run": one_card_run}
+SCENARIOS: dict[str, Callable[[Sandbox, Pin], dict]] = {
+    "one_card_run": one_card_run,
+    **production_wiring.SCENARIOS,
+    **story_run.SCENARIOS,
+    **feed_contract.SCENARIOS,
+    **milestone_run.SCENARIOS,
+    **milestone_resume.SCENARIOS,
+    **parallel_milestone.SCENARIOS,
+    **board_run.SCENARIOS,
+    **board_comments.SCENARIOS,
+    **integrate.SCENARIOS,
+    **detached_run.SCENARIOS,
+    **detached_pause_resume.SCENARIOS,
+    **detached_board_pause_resume.SCENARIOS,
+    **live_control.SCENARIOS,
+    **agent_signals.SCENARIOS,
+    **harness_timeout.SCENARIOS,
+    **multi_process.SCENARIOS,
+    **store_contention.SCENARIOS,
+    **contract_run.SCENARIOS,
+    **contract_reads.SCENARIOS,
+    **contract_control.SCENARIOS,
+}
 """Every scenario, by name, in the order the record command runs them; each returns its recording without `format`,
 `scenario` and `am`."""
+
+CHECKS: dict[str, Callable[[dict], list[str]]] = {
+    "one_card_run": one_card_run_failures,
+    **production_wiring.CHECKS,
+    **story_run.CHECKS,
+    **feed_contract.CHECKS,
+    **milestone_run.CHECKS,
+    **milestone_resume.CHECKS,
+    **parallel_milestone.CHECKS,
+    **board_run.CHECKS,
+    **board_comments.CHECKS,
+    **integrate.CHECKS,
+    **detached_run.CHECKS,
+    **detached_pause_resume.CHECKS,
+    **detached_board_pause_resume.CHECKS,
+    **live_control.CHECKS,
+    **agent_signals.CHECKS,
+    **harness_timeout.CHECKS,
+    **multi_process.CHECKS,
+    **store_contention.CHECKS,
+    **contract_run.CHECKS,
+    **contract_reads.CHECKS,
+    **contract_control.CHECKS,
+}
+"""Every scenario's check, by name: every way a whole recording departs from what its run must leave behind."""
 
 
 def _masked_pass(name: str, pin: Pin, environ: Mapping[str, str]) -> dict:
@@ -438,7 +270,7 @@ def _masked_pass(name: str, pin: Pin, environ: Mapping[str, str]) -> dict:
     after = pin_checkout(environ)
     if after != pin:
         raise RecordingError(f"the pin moved from {pin.commit} to {after.commit} while {name} ran")
-    value = {**masked, "format": recording.FORMAT, "scenario": name, "am": {"commit": pin.commit}}
+    value = {**masked, "format": recording.format_of(masked), "scenario": name, "am": {"commit": pin.commit}}
     found = recording.problems(value, name)
     if found:
         raise RecordingError("the recording is malformed: " + "; ".join(found))

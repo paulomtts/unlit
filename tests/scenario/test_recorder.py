@@ -1,32 +1,38 @@
-"""The recorder without `am`: the pin check, `am`'s environment, board and git state, and the record command's outcomes."""
+"""The recorder without `am`: the pin check, the registry, and the record command's outcomes."""
 
 import os
-import shutil
 import tempfile
 
 import pytest
 
-from tests.scenario import recorder, recording
-from tests.scenario.masking import mask
-from tests.scenario.recorder import (
-    SCENARIOS,
-    Pin,
-    RecordingError,
-    am_environment,
-    board_changes,
-    board_state,
-    command_entry,
-    events_of,
-    final_status_of,
-    git_changes,
-    git_state,
-    main,
-    ok_data,
-    phase_log_arguments,
-    pin_checkout,
-    run_am,
+from tests.scenario import (
+    agent_signals,
+    board_comments,
+    board_run,
+    contract_control,
+    contract_reads,
+    contract_run,
+    detached_board_pause_resume,
+    detached_pause_resume,
+    detached_run,
+    feed_contract,
+    harness_timeout,
+    integrate,
+    live_control,
+    milestone_resume,
+    milestone_run,
+    multi_process,
+    parallel_milestone,
+    production_wiring,
+    recorder,
+    recording,
+    store_contention,
+    story_run,
 )
-from tests.scenario.sandbox import add_card, brd, build_sandbox, git
+from tests.scenario.drive import Pin, RecordingError
+from tests.scenario.masking import mask
+from tests.scenario.recorder import CHECKS, SCENARIOS, main, pin_checkout
+from tests.scenario.sandbox import git
 
 FAKE_PIN_COMMIT = "74cc2a0" + "0" * 33
 """A commit a faked pin claims; no real checkout is at it."""
@@ -158,194 +164,32 @@ def test_main_refuses_an_unknown_scenario(capsys):
     assert "one_card_run" in err
 
 
-def test_the_scenarios_this_card_records_are_registered():
-    assert list(SCENARIOS) == ["one_card_run"]
-
-
-def test_am_environment_drops_outer_venv_and_am_variables(tmp_path, monkeypatch):
-    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "venv"))
-    monkeypatch.setenv("AM_VERIFY_JSON", "[]")
-    sandbox = build_sandbox(tmp_path / "sandbox")
-
-    env = am_environment(sandbox)
-
-    assert "VIRTUAL_ENV" not in env
-    assert [name for name in env if name.startswith("AM_")] == []
-    assert (env["UV_FROZEN"], env["UV_PYTHON_DOWNLOADS"]) == ("1", "never")
-    assert env["XDG_DATA_HOME"] == str(sandbox.data_home)
-
-
-def test_a_command_without_uv_on_path_is_refused(tmp_path):
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    for name in ("git", "brd"):
-        (tools / name).symlink_to(shutil.which(name))
-    sandbox = build_sandbox(tmp_path / "sandbox", search_path=str(tools))
-
-    with pytest.raises(RecordingError) as caught:
-        run_am(sandbox, Pin(tmp_path, FAKE_PIN_COMMIT), "runs")
-
-    assert "the uv command must be on PATH" in str(caught.value)
-
-
-@pytest.mark.parametrize(
-    "stdout, envelope, raw",
-    [
-        pytest.param('{"ok": true, "data": 1}\n', {"ok": True, "data": 1}, None, id="one JSON object is kept as the envelope"),
-        pytest.param("not json\n", None, "not json\n", id="text that is not JSON is kept raw"),
-        pytest.param("[1, 2]\n", None, "[1, 2]\n", id="JSON that is not an object is kept raw"),
-        pytest.param("", None, "", id="empty output is kept raw"),
-    ],
-)
-def test_a_command_entry_keeps_the_envelope_or_the_raw_text(stdout, envelope, raw):
-    entry = command_entry(("runs",), 0, stdout, "warn\n")
-
-    assert entry == {"argv": ["runs"], "exit_code": 0, "envelope": envelope, "stdout": raw, "stderr": "warn\n"}
-
-
-def test_board_state_reads_statuses_and_comments(sandbox):
-    milestone = add_card(sandbox, "Milestone 1")
-    story = add_card(sandbox, "Story", parent=milestone)
-    subtask = add_card(sandbox, "Subtask", parent=story)
-    brd(sandbox, "comment", "add", subtask, "a note", "--author", "tester")
-
-    state = board_state(sandbox)
-
-    status = brd(sandbox, "show", milestone)["status"]
-    assert state == [
-        {"id": milestone, "title": "Milestone 1", "status": status, "parent_id": None, "blocked_by": [], "comments": []},
-        {"id": story, "title": "Story", "status": status, "parent_id": milestone, "blocked_by": [], "comments": []},
-        {
-            "id": subtask,
-            "title": "Subtask",
-            "status": status,
-            "parent_id": story,
-            "blocked_by": [],
-            "comments": [{"author": "tester", "body": "a note"}],
-        },
+def test_every_scenario_is_registered_in_order_with_its_check():
+    families = [
+        production_wiring.CASES,
+        story_run.CASES,
+        feed_contract.CASES,
+        milestone_run.CASES,
+        milestone_resume.CASES,
+        parallel_milestone.CASES,
+        board_run.CASES,
+        board_comments.CASES,
+        integrate.CASES,
+        detached_run.CASES,
+        detached_pause_resume.CASES,
+        detached_board_pause_resume.CASES,
+        live_control.CASES,
+        agent_signals.CASES,
+        harness_timeout.CASES,
+        multi_process.CASES,
+        store_contention.CASES,
+        contract_run.CASES,
+        contract_reads.CASES,
+        contract_control.CASES,
     ]
 
-
-def test_board_changes_name_status_moves_and_added_comments():
-    note = {"author": "am", "body": "done"}
-    before = [
-        {"id": "a", "title": "Moved", "status": "todo", "parent_id": None, "blocked_by": [], "comments": []},
-        {"id": "b", "title": "Commented", "status": "done", "parent_id": None, "blocked_by": [], "comments": [note]},
-        {"id": "c", "title": "Still", "status": "todo", "parent_id": None, "blocked_by": [], "comments": []},
-    ]
-    after = [
-        {"id": "a", "title": "Moved", "status": "done", "parent_id": None, "blocked_by": [], "comments": []},
-        {"id": "b", "title": "Commented", "status": "done", "parent_id": None, "blocked_by": [], "comments": [note, note]},
-        {"id": "c", "title": "Still", "status": "todo", "parent_id": None, "blocked_by": [], "comments": []},
-        {"id": "d", "title": "New", "status": "todo", "parent_id": None, "blocked_by": [], "comments": [note]},
-    ]
-
-    assert board_changes(before, after) == [
-        {"id": "a", "title": "Moved", "status": ["todo", "done"], "comments_added": []},
-        {"id": "b", "title": "Commented", "status": ["done", "done"], "comments_added": [note]},
-        {"id": "d", "title": "New", "status": [None, "todo"], "comments_added": [note]},
-    ]
-
-
-def test_git_state_reads_branches_logs_containment_and_worktrees(sandbox, tmp_path):
-    env, root = sandbox.env, sandbox.root
-    main_tip = git(env, root, "rev-parse", "main").strip()
-    feature_tree = tmp_path / "a-feature-tree"
-    detached_tree = tmp_path / "b-detached-tree"
-    git(env, root, "worktree", "add", "-b", "feature", str(feature_tree), "main")
-    (feature_tree / "f.txt").write_text("f\n", encoding="utf-8")
-    git(env, feature_tree, "add", "f.txt")
-    git(env, feature_tree, "commit", "-m", "feature work", "-m", "the body")
-    git(env, root, "worktree", "add", "--detach", str(detached_tree), "main")
-    feature_tip = git(env, root, "rev-parse", "feature").strip()
-
-    state = git_state(sandbox)
-
-    assert state["branches"] == {"feature": feature_tip, "main": main_tip}
-    assert state["contains"] == {"feature": ["main"], "main": []}
-    assert state["log"]["feature"][0] == {"sha": feature_tip, "parents": [main_tip], "subject": "feature work", "body": "the body"}
-    assert [commit["subject"] for commit in state["log"]["main"]] == ["brd init", "base"]
-    assert state["log"]["main"][-1]["parents"] == []
-    assert state["worktrees"] == [
-        {"path": str(root), "head": main_tip, "branch": "main"},
-        {"path": str(feature_tree), "head": feature_tip, "branch": "feature"},
-        {"path": str(detached_tree), "head": main_tip, "branch": None},
-    ]
-    assert state["status"] == ""
-
-
-def test_git_changes_name_created_deleted_and_moved_branches():
-    before = {"branches": {"gone": "1" * 40, "main": "2" * 40, "moved": "3" * 40}}
-    after = {"branches": {"main": "2" * 40, "moved": "4" * 40, "new-b": "5" * 40, "new-a": "6" * 40}}
-
-    assert git_changes(before, after) == {
-        "created": ["new-a", "new-b"],
-        "deleted": ["gone"],
-        "moved": {"moved": ["3" * 40, "4" * 40]},
-    }
-
-
-def test_the_log_reads_follow_the_subtasks_phases():
-    status_data = {
-        "stories": [
-            {
-                "subtasks": [
-                    {"card_id": "other", "phases": [{"name": "explore", "kind": "agent", "attempts": [{"n": 1}]}]},
-                    {
-                        "card_id": "c1",
-                        "phases": [
-                            {"name": "worktree", "kind": "deterministic", "attempts": []},
-                            {"name": "spec", "kind": "agent", "attempts": [{"n": 1}, {"n": 2}]},
-                            {"name": "verify", "kind": "deterministic", "attempts": []},
-                        ],
-                    },
-                ]
-            }
-        ]
-    }
-
-    assert phase_log_arguments(status_data, "c1") == [
-        ["--phase", "worktree"],
-        ["--phase", "spec", "--attempt", "1"],
-        ["--phase", "spec", "--attempt", "2"],
-        ["--phase", "verify"],
-    ]
-
-
-def test_events_and_final_status_keep_only_the_recorded_fields():
-    events_data = {
-        "events": [
-            {"seq": 1, "gseq": 7, "event": "run_upsert", "story": None, "card": None, "phase": None, "attempt": None,
-             "payload": {"x": 1}, "run_id": "r1", "ts": "t"},
-        ],
-        "head": 7,
-    }
-    attempt = {"n": 1, "status": "ok", "exit_code": 0, "duration": 0.1, "dispatch": {}}
-    phase = {"name": "spec", "kind": "agent", "status": "done", "attempts": [attempt], "started_at": "t", "detail": None}
-    node = {"card_id": "c1", "status": "done", "phases": [phase], "branch": "b"}
-    status_data = {"run": {"status": "done", "id": "r1"}, "stories": [{"card_id": "s1", "status": "done", "subtasks": [node], "level": 0}]}
-
-    assert events_of(events_data) == [
-        {"seq": 1, "gseq": 7, "event": "run_upsert", "story": None, "card": None, "phase": None, "attempt": None}
-    ]
-    assert final_status_of(status_data) == {
-        "run": "done",
-        "stories": [
-            {
-                "card_id": "s1",
-                "status": "done",
-                "subtasks": [
-                    {
-                        "card_id": "c1",
-                        "status": "done",
-                        "phases": [
-                            {"name": "spec", "kind": "agent", "status": "done", "attempts": [{"n": 1, "status": "ok", "exit_code": 0}]}
-                        ],
-                    }
-                ],
-            }
-        ],
-    }
+    assert list(SCENARIOS) == ["one_card_run", *(case.name for cases in families for case in cases)]
+    assert list(CHECKS) == list(SCENARIOS)
 
 
 def test_main_reports_a_failing_scenario_and_keeps_the_old_file(tmp_path, faked_pin, monkeypatch, capsys):
@@ -404,16 +248,6 @@ def test_main_fails_a_scenario_when_the_pin_moves_while_it_runs(tmp_path, monkey
     assert code == 1
     assert "moves: the pin moved from" in capsys.readouterr().err
     assert not (tmp_path / "rec" / "moves.json").exists()
-
-
-def test_ok_data_returns_the_data_of_an_ok_entry_and_refuses_any_other():
-    refused = command_entry(("status", "r1"), 3, '{"ok": false, "error": {"type": "E", "message": "m"}}', "")
-
-    assert ok_data(command_entry(("status", "r1"), 0, '{"ok": true, "data": {"x": 1}}', "")) == {"x": 1}
-    with pytest.raises(RecordingError, match="am status r1 did not answer ok: exit 3"):
-        ok_data(refused)
-    with pytest.raises(RecordingError, match="am runs did not answer ok: exit 0, stdout 'text'"):
-        ok_data(command_entry(("runs",), 0, "text", ""))
 
 
 def test_main_runs_each_scenario_twice_in_fresh_sandboxes(tmp_path, faked_pin, monkeypatch):

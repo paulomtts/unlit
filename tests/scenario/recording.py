@@ -1,15 +1,16 @@
 """The recording format: one JSON object per scenario, its one canonical text, and the check that a value is well formed.
 
 `dump` is the only way a recording is written, so two recordings of one scenario differ line by line. `problems` names
-every way a value departs from the format; an empty list means it is well formed.
+every way a value departs from the format; an empty list means it is well formed. Format 1 holds one finished run;
+format 2 holds any number of runs, the streams of `am watch --follow` and what the scenario observed outside `am`.
 """
 
 import json
 import re
 from pathlib import Path
 
-FORMAT = 1
-"""The format's version, held by every recording under `format`."""
+FORMAT = 2
+"""The latest format's version; every recording holds its own under `format`."""
 
 PIN_COMMIT = "74cc2a0"
 """The start of the commit of `am` every recording is made against."""
@@ -34,7 +35,16 @@ EVENT_KINDS = frozenset(
 """The ten kinds of event `am` records."""
 
 TOP_KEYS = frozenset({"format", "scenario", "am", "cards", "commands", "events", "final_status", "board", "git", "reads"})
-"""The keys of a recording, exactly."""
+"""The keys of a format-1 recording, exactly."""
+
+TOP_KEYS_2 = frozenset({"format", "scenario", "am", "cards", "commands", "streams", "runs", "listing", "board", "git", "observed"})
+"""The keys of a format-2 recording, exactly."""
+
+FORMATS = {1: TOP_KEYS, 2: TOP_KEYS_2}
+"""Each format's version and the keys of a recording in it."""
+
+STAMP_KEYS = frozenset({"format", "scenario", "am"})
+"""The keys the recorder adds to a scenario's body."""
 
 COMMAND_KEYS = frozenset({"argv", "exit_code", "envelope", "stdout", "stderr"})
 """The keys of one command entry, exactly."""
@@ -54,6 +64,9 @@ COMMIT_KEYS = frozenset({"sha", "parents", "subject", "body"})
 WORKTREE_KEYS = frozenset({"path", "head", "branch"})
 SIDES = frozenset({"before", "after", "changes"})
 READ_KEYS = frozenset({"status", "runs", "events", "logs"})
+STREAM_KEYS = frozenset({"argv", "lines"})
+RUN_KEYS = frozenset({"run", "events", "final_status", "reads"})
+RUN_READ_KEYS = frozenset({"status", "events", "logs"})
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -72,17 +85,27 @@ def load(path: Path) -> object:
         raise ValueError(f"{path} is not valid JSON: {error}") from error
 
 
+def format_of(body: dict) -> int:
+    """The format a scenario's body is in: 1 when its keys are format 1's without `STAMP_KEYS`, else `FORMAT`."""
+    return 1 if set(body) | STAMP_KEYS == TOP_KEYS else FORMAT
+
+
 def problems(value: object, name: str) -> list[str]:
     """One line per way `value` departs from the format of a recording of the scenario `name`; empty when well formed.
 
+    The value is checked against the format it names, or, when it names none of `FORMATS`, the one its keys fit.
     Each line starts with the path of the field it is about, then a colon.
     """
     if not isinstance(value, dict):
         return [f"recording: a {type(value).__name__}, not an object"]
-    found = [f"{key}: missing" for key in sorted(TOP_KEYS - set(value))]
-    found += [f"{key}: not a key of the format" for key in sorted(set(value) - TOP_KEYS)]
-    if "format" in value and (type(value["format"]) is not int or value["format"] != FORMAT):
-        found.append(f"format: {value['format']!r}, expected {FORMAT}")
+    claimed = value.get("format")
+    known = type(claimed) is int and claimed in FORMATS
+    version = claimed if known else format_of({key: item for key, item in value.items() if key not in STAMP_KEYS})
+    keys = FORMATS[version]
+    found = [f"{key}: missing" for key in sorted(keys - set(value))]
+    found += [f"{key}: not a key of the format" for key in sorted(set(value) - keys)]
+    if "format" in value and not known:
+        found.append(f"format: {claimed!r}, expected one of {sorted(FORMATS)}")
     if "scenario" in value and value["scenario"] != name:
         found.append(f"scenario: {value['scenario']!r}, expected {name!r}")
     checks = {
@@ -94,9 +117,13 @@ def problems(value: object, name: str) -> list[str]:
         "board": _board_problems,
         "git": _git_problems,
         "reads": _reads_problems,
+        "streams": _streams_problems,
+        "runs": _runs_problems,
+        "listing": lambda entry: _command_problems(entry, "listing"),
+        "observed": _observed_problems,
     }
     for key, check in checks.items():
-        if key in value:
+        if key in value and key in keys:
             found += check(value[key])
     return found
 
@@ -199,13 +226,13 @@ def _commands_problems(commands: object) -> list[str]:
     return found
 
 
-def _events_problems(events: object) -> list[str]:
+def _events_problems(events: object, at: str = "events") -> list[str]:
     if not isinstance(events, list):
-        return ["events: not a list"]
+        return [f"{at}: not a list"]
     found: list[str] = []
     previous = None
     for index, event in enumerate(events):
-        where = f"events[{index}]"
+        where = f"{at}[{index}]"
         shape = _keyed(event, where, frozenset(EVENT_KEYS))
         if shape:
             found += shape
@@ -222,13 +249,13 @@ def _events_problems(events: object) -> list[str]:
     return found
 
 
-def _final_status_problems(final: object) -> list[str]:
-    shape = _keyed(final, "final_status", frozenset({"run", "stories"}))
+def _final_status_problems(final: object, at: str = "final_status") -> list[str]:
+    shape = _keyed(final, at, frozenset({"run", "stories"}))
     if shape:
         return shape
-    found = [] if isinstance(final["run"], str) else ["final_status.run: not a string"]
+    found = [] if isinstance(final["run"], str) else [f"{at}.run: not a string"]
     levels = [(STORY_KEYS, "subtasks"), (SUBTASK_KEYS, "phases"), (PHASE_KEYS, "attempts"), (ATTEMPT_KEYS, None)]
-    return found + _tree(final["stories"], "final_status.stories", levels)
+    return found + _tree(final["stories"], f"{at}.stories", levels)
 
 
 def _board_problems(board: object) -> list[str]:
@@ -293,3 +320,58 @@ def _reads_problems(reads: object) -> list[str]:
     for index, entry in enumerate(logs):
         found += _command_problems(entry, f"reads.logs[{index}]")
     return found
+
+
+def _streams_problems(streams: object) -> list[str]:
+    if not isinstance(streams, list):
+        return ["streams: not a list"]
+    found: list[str] = []
+    for index, stream in enumerate(streams):
+        where = f"streams[{index}]"
+        shape = _keyed(stream, where, STREAM_KEYS)
+        if shape:
+            found += shape
+            continue
+        argv = stream["argv"]
+        if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
+            found.append(f"{where}.argv: not a non-empty list of strings")
+        if not isinstance(stream["lines"], list):
+            found.append(f"{where}.lines: not a list")
+            continue
+        for number, line in enumerate(stream["lines"]):
+            if not isinstance(line, dict):
+                found.append(f"{where}.lines[{number}]: not an object")
+    return found
+
+
+def _runs_problems(runs: object) -> list[str]:
+    if not isinstance(runs, list):
+        return ["runs: not a list"]
+    found: list[str] = []
+    for index, run in enumerate(runs):
+        where = f"runs[{index}]"
+        shape = _keyed(run, where, RUN_KEYS)
+        if shape:
+            found += shape
+            continue
+        if not isinstance(run["run"], str):
+            found.append(f"{where}.run: not a string")
+        found += _events_problems(run["events"], f"{where}.events")
+        found += _final_status_problems(run["final_status"], f"{where}.final_status")
+        reads = run["reads"]
+        shape = _keyed(reads, f"{where}.reads", RUN_READ_KEYS)
+        if shape:
+            found += shape
+            continue
+        for field in ("status", "events"):
+            found += _command_problems(reads[field], f"{where}.reads.{field}")
+        if not isinstance(reads["logs"], list):
+            found.append(f"{where}.reads.logs: not a list")
+            continue
+        for number, entry in enumerate(reads["logs"]):
+            found += _command_problems(entry, f"{where}.reads.logs[{number}]")
+    return found
+
+
+def _observed_problems(observed: object) -> list[str]:
+    return [] if isinstance(observed, dict) else ["observed: not an object"]

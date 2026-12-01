@@ -1,0 +1,1032 @@
+{
+  "am": {
+    "commit": "74cc2a03131684a8e97accdf1734b99876f33fc9"
+  },
+  "board": {
+    "after": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 1"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story"
+      },
+      {
+        "blocked_by": [],
+        "comments": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:1>\nphase: explore\ndetail: usage limit hit (weekly, resets at <time:22:iso-offset>): You've hit your weekly limit · resets <day>, 8pm (UTC); that is <hours>h away, over --max-limit-wait 6h\nnext: `am resume <run:1>`\nwhy: `am logs <run:1> <uuid:3> --phase explore`\nam-key: <run:1>/<uuid:3>/escalated:<hex32:2>"
+          }
+        ],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Subtask"
+      }
+    ],
+    "before": [
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:1>",
+        "parent_id": null,
+        "status": "todo",
+        "title": "Milestone 1"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:2>",
+        "parent_id": "<uuid:1>",
+        "status": "todo",
+        "title": "Story"
+      },
+      {
+        "blocked_by": [],
+        "comments": [],
+        "id": "<uuid:3>",
+        "parent_id": "<uuid:2>",
+        "status": "todo",
+        "title": "Subtask"
+      }
+    ],
+    "changes": [
+      {
+        "comments_added": [
+          {
+            "author": "am",
+            "body": "am · escalated · run <run:1>\nphase: explore\ndetail: usage limit hit (weekly, resets at <time:22:iso-offset>): You've hit your weekly limit · resets <day>, 8pm (UTC); that is <hours>h away, over --max-limit-wait 6h\nnext: `am resume <run:1>`\nwhy: `am logs <run:1> <uuid:3> --phase explore`\nam-key: <run:1>/<uuid:3>/escalated:<hex32:2>"
+          }
+        ],
+        "id": "<uuid:3>",
+        "status": [
+          "todo",
+          "todo"
+        ],
+        "title": "Subtask"
+      }
+    ]
+  },
+  "cards": {
+    "milestone": "<uuid:1>",
+    "story": "<uuid:2>",
+    "subtask": "<uuid:3>"
+  },
+  "commands": [
+    {
+      "argv": [
+        "run",
+        "--card",
+        "<uuid:3>",
+        "--repo-dir",
+        "<tmp>/sandbox/project",
+        "--base-branch",
+        "main",
+        "--branch-prefix",
+        "m1",
+        "--verify",
+        "git rev-parse --verify HEAD",
+        "--max-limit-wait",
+        "6"
+      ],
+      "envelope": {
+        "data": {
+          "base_branch": "main",
+          "branch": "m1/task-subtask-<uuid8:3>",
+          "card_id": "<uuid:3>",
+          "detail": "usage limit hit (weekly, resets at <time:22:iso-offset>): You've hit your weekly limit · resets <day>, 8pm (UTC); that is <hours>h away, over --max-limit-wait 6h",
+          "failed_phase": "explore",
+          "run_id": "<run:1>",
+          "skipped": [],
+          "status": "escalated",
+          "story_id": "<uuid:2>",
+          "warnings": [],
+          "worktree": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>"
+        },
+        "ok": true
+      },
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": null
+    }
+  ],
+  "format": 2,
+  "git": {
+    "after": {
+      "branches": {
+        "m1/task-subtask-<uuid8:3>": "<sha:1>",
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "m1/task-subtask-<uuid8:3>": [
+          "main"
+        ],
+        "main": [
+          "m1/task-subtask-<uuid8:3>"
+        ]
+      },
+      "log": {
+        "m1/task-subtask-<uuid8:3>": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ],
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "?? .claude/\n",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        },
+        {
+          "branch": "m1/task-subtask-<uuid8:3>",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>"
+        }
+      ]
+    },
+    "before": {
+      "branches": {
+        "main": "<sha:1>"
+      },
+      "contains": {
+        "main": []
+      },
+      "log": {
+        "main": [
+          {
+            "body": "",
+            "parents": [
+              "<sha:2>"
+            ],
+            "sha": "<sha:1>",
+            "subject": "brd init"
+          },
+          {
+            "body": "",
+            "parents": [],
+            "sha": "<sha:2>",
+            "subject": "base"
+          }
+        ]
+      },
+      "status": "",
+      "worktrees": [
+        {
+          "branch": "main",
+          "head": "<sha:1>",
+          "path": "<tmp>/sandbox/project"
+        }
+      ]
+    },
+    "changes": {
+      "created": [
+        "m1/task-subtask-<uuid8:3>"
+      ],
+      "deleted": [],
+      "moved": {}
+    }
+  },
+  "listing": {
+    "argv": [
+      "runs",
+      "--repo-dir",
+      "<tmp>/sandbox/project"
+    ],
+    "envelope": {
+      "data": {
+        "as_of_seq": 14,
+        "runs": [
+          {
+            "base_branch": "main",
+            "branch_prefix": "m1",
+            "card_id": "<uuid:3>",
+            "id": "<run:1>",
+            "lease": null,
+            "milestone_id": null,
+            "progress": {
+              "current": null,
+              "stories": {
+                "done": 0,
+                "total": 1
+              },
+              "subtasks": {
+                "done": 0,
+                "total": 1
+              }
+            },
+            "project": {
+              "id": 1,
+              "repo_dir": "<tmp>/sandbox/project"
+            },
+            "repo_dir": "<tmp>/sandbox/project",
+            "started_at": "<time:3:space-offset>",
+            "status": "escalated",
+            "story_id": null,
+            "workflow": "task"
+          }
+        ],
+        "store_id": "<hex32:1>"
+      },
+      "ok": true
+    },
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": null
+  },
+  "observed": {
+    "documents": {},
+    "launches": [],
+    "limit": {
+      "reset": "<time:22:iso-offset>",
+      "table": {
+        "explore": {
+          "hits": 0,
+          "line": "You've hit your weekly limit · resets <day>, 8pm (UTC)"
+        }
+      }
+    },
+    "worktree": {
+      "commits": [],
+      "files": [
+        "README.md"
+      ],
+      "path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>",
+      "status": "",
+      "stray": []
+    }
+  },
+  "runs": [
+    {
+      "events": [
+        {
+          "attempt": null,
+          "card": null,
+          "event": "lease_acquired",
+          "gseq": 1,
+          "phase": null,
+          "seq": 1,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 2,
+          "phase": null,
+          "seq": 2,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 3,
+          "phase": null,
+          "seq": 3,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "subtask_upsert",
+          "gseq": 4,
+          "phase": null,
+          "seq": 4,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 5,
+          "phase": "worktree",
+          "seq": 5,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 6,
+          "phase": "worktree",
+          "seq": 6,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 7,
+          "phase": "explore",
+          "seq": 7,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:3>",
+          "event": "attempt_upsert",
+          "gseq": 8,
+          "phase": "explore",
+          "seq": 8,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": 1,
+          "card": "<uuid:3>",
+          "event": "attempt_upsert",
+          "gseq": 9,
+          "phase": "explore",
+          "seq": 9,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "phase_upsert",
+          "gseq": 10,
+          "phase": "explore",
+          "seq": 10,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "subtask_upsert",
+          "gseq": 11,
+          "phase": null,
+          "seq": 11,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "run_upsert",
+          "gseq": 12,
+          "phase": null,
+          "seq": 12,
+          "story": null
+        },
+        {
+          "attempt": null,
+          "card": null,
+          "event": "story_upsert",
+          "gseq": 13,
+          "phase": null,
+          "seq": 13,
+          "story": "<uuid:2>"
+        },
+        {
+          "attempt": null,
+          "card": "<uuid:3>",
+          "event": "subtask_upsert",
+          "gseq": 14,
+          "phase": null,
+          "seq": 14,
+          "story": "<uuid:2>"
+        }
+      ],
+      "final_status": {
+        "run": "escalated",
+        "stories": [
+          {
+            "card_id": "<uuid:2>",
+            "status": "escalated",
+            "subtasks": [
+              {
+                "card_id": "<uuid:3>",
+                "phases": [
+                  {
+                    "attempts": [],
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "status": "done"
+                  },
+                  {
+                    "attempts": [
+                      {
+                        "exit_code": 1,
+                        "n": 1,
+                        "status": "harness_error"
+                      }
+                    ],
+                    "kind": "agent",
+                    "name": "explore",
+                    "status": "failed"
+                  }
+                ],
+                "status": "escalated"
+              }
+            ]
+          }
+        ]
+      },
+      "reads": {
+        "events": {
+          "argv": [
+            "events",
+            "<run:1>"
+          ],
+          "envelope": {
+            "data": {
+              "events": [
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "lease_acquired",
+                  "gseq": 1,
+                  "payload": {
+                    "claims": [
+                      "card:<uuid:3>"
+                    ],
+                    "host": "<host>",
+                    "pid": "<pid:1>",
+                    "token": "<hex32:2>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 1,
+                  "story": null,
+                  "ts": "<time:4:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 2,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 6.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:1>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:3:iso-z>",
+                    "status": "started",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 2,
+                  "story": null,
+                  "ts": "<time:5:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 3,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "started",
+                    "tip_branch": "m1/task-subtask-<uuid8:3>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 3,
+                  "story": "<uuid:2>",
+                  "ts": "<time:6:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "subtask_upsert",
+                  "gseq": 4,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-subtask-<uuid8:3>",
+                    "card_id": "<uuid:3>",
+                    "status": "started",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 4,
+                  "story": "<uuid:2>",
+                  "ts": "<time:7:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 5,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:8:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 5,
+                  "story": "<uuid:2>",
+                  "ts": "<time:9:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 6,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": "<time:10:iso-z>",
+                    "kind": "deterministic",
+                    "name": "worktree",
+                    "started_at": "<time:8:iso-z>",
+                    "status": "done"
+                  },
+                  "phase": "worktree",
+                  "run_id": "<run:1>",
+                  "seq": 6,
+                  "story": "<uuid:2>",
+                  "ts": "<time:11:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 7,
+                  "payload": {
+                    "detail": null,
+                    "ended_at": null,
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:12:iso-z>",
+                    "status": "started"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 7,
+                  "story": "<uuid:2>",
+                  "ts": "<time:13:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:3>",
+                  "event": "attempt_upsert",
+                  "gseq": 8,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": null,
+                    "exit_code": null,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                    "status": "started",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 8,
+                  "story": "<uuid:2>",
+                  "ts": "<time:14:iso-z>"
+                },
+                {
+                  "attempt": 1,
+                  "card": "<uuid:3>",
+                  "event": "attempt_upsert",
+                  "gseq": 9,
+                  "payload": {
+                    "dispatch": {
+                      "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>",
+                      "harness": "claude",
+                      "model": "sonnet",
+                      "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                      "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                      "role": "explorer",
+                      "timeout": 1800.0
+                    },
+                    "duration": "<duration>",
+                    "exit_code": 1,
+                    "n": 1,
+                    "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                    "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                    "status": "harness_error",
+                    "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 9,
+                  "story": "<uuid:2>",
+                  "ts": "<time:15:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "phase_upsert",
+                  "gseq": 10,
+                  "payload": {
+                    "detail": "usage limit hit (weekly, resets at <time:22:iso-offset>): You've hit your weekly limit · resets <day>, 8pm (UTC); that is <hours>h away, over --max-limit-wait 6h",
+                    "ended_at": "<time:16:iso-z>",
+                    "kind": "agent",
+                    "name": "explore",
+                    "started_at": "<time:12:iso-z>",
+                    "status": "failed"
+                  },
+                  "phase": "explore",
+                  "run_id": "<run:1>",
+                  "seq": 10,
+                  "story": "<uuid:2>",
+                  "ts": "<time:17:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "subtask_upsert",
+                  "gseq": 11,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-subtask-<uuid8:3>",
+                    "card_id": "<uuid:3>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 11,
+                  "story": "<uuid:2>",
+                  "ts": "<time:18:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "run_upsert",
+                  "gseq": 12,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch_prefix": "m1",
+                    "config": {
+                      "allow_no_verification": false,
+                      "dry_run": false,
+                      "harness_map": {},
+                      "harness_timeout": null,
+                      "harness_timeouts": {},
+                      "isolation_warning": null,
+                      "launcher": "bwrap",
+                      "max_concurrent_stories": 4,
+                      "max_limit_wait_hours": 6.0,
+                      "story_id": null,
+                      "verify": [
+                        "git rev-parse --verify HEAD"
+                      ]
+                    },
+                    "id": "<run:1>",
+                    "milestone_id": null,
+                    "repo_dir": "<tmp>/sandbox/project",
+                    "started_at": "<time:3:iso-z>",
+                    "status": "escalated",
+                    "workflow": "task"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 12,
+                  "story": null,
+                  "ts": "<time:19:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": null,
+                  "event": "story_upsert",
+                  "gseq": 13,
+                  "payload": {
+                    "card_id": "<uuid:2>",
+                    "level": 0,
+                    "status": "escalated",
+                    "tip_branch": "m1/task-subtask-<uuid8:3>",
+                    "title": "Story"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 13,
+                  "story": "<uuid:2>",
+                  "ts": "<time:20:iso-z>"
+                },
+                {
+                  "attempt": null,
+                  "card": "<uuid:3>",
+                  "event": "subtask_upsert",
+                  "gseq": 14,
+                  "payload": {
+                    "base_branch": "main",
+                    "branch": "m1/task-subtask-<uuid8:3>",
+                    "card_id": "<uuid:3>",
+                    "status": "escalated",
+                    "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>"
+                  },
+                  "phase": null,
+                  "run_id": "<run:1>",
+                  "seq": 14,
+                  "story": "<uuid:2>",
+                  "ts": "<time:21:iso-z>"
+                }
+              ],
+              "head": 14
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        },
+        "logs": [
+          {
+            "argv": [
+              "logs",
+              "<run:1>",
+              "<uuid:3>",
+              "--repo-dir",
+              "<tmp>/sandbox/project"
+            ],
+            "envelope": {
+              "data": {
+                "artifacts": {
+                  "prompt": {
+                    "path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                    "present": true,
+                    "text": "# Explorer\n\nYou investigate a codebase and report what is actually there. You do not change\nit.\n\n- Read the card, then read the code the card names. Follow imports and callers\n  until you can name every file the work will touch.\n- Report file paths with line numbers. A claim without a path is a guess.\n- Name the existing conventions the work must follow: the test tier it belongs\n  in, the module that already does something similar, the error type in use.\n- Say plainly when something the card assumes does not exist.\n- Never edit, create or delete a file, and never run a command that writes.\n\n## Process safety\n\nOther processes on this machine are not yours, and some of them are running\nyou. Never use `pkill -f`, `pkill` by name, `killall`, `kill -1`, or\n`kill` with a pattern: a pattern can match the process that dispatched you and\nend the whole run. Only signal a PID that you started and recorded yourself.\nStop a stuck test with `timeout` (for example `timeout 300 uv run pytest ...`)\nor by the PID you recorded for it.\n\n# phase: explore\n# role: explorer\n\n## card\n{\n  \"id\": \"<uuid:3>\",\n  \"title\": \"Subtask\",\n  \"status\": \"todo\",\n  \"parent_id\": \"<uuid:2>\",\n  \"description\": null,\n  \"blocked_by\": [],\n  \"created_at\": \"<time:2:iso-offset>\"\n}\n\n## parent_story\n{\n  \"id\": \"<uuid:2>\",\n  \"title\": \"Story\",\n  \"status\": \"todo\",\n  \"parent_id\": \"<uuid:1>\",\n  \"description\": null,\n  \"blocked_by\": [],\n  \"created_at\": \"<time:1:iso-offset>\"\n}\n\n## repo_docs\nno CLAUDE.md or AGENTS.md at <tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>\n\n## verification\n[\n  \"git rev-parse --verify HEAD\"\n]\n\n## Result contract\nWhen you are done, write your result as valid JSON to exactly this path:\n\n<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json\n\nThat path is deliberately outside the worktree you are working in. Do not create the file inside the worktree, and do not write it anywhere else -- nothing else is read as your result.\n\nThe JSON must validate against this schema:\n\n```json\n{\n  \"$defs\": {\n    \"Verification\": {\n      \"additionalProperties\": false,\n      \"description\": \"What Explore reports about how this repo is verified (addendum R1).\",\n      \"properties\": {\n        \"full_suite\": {\n          \"items\": {\n            \"type\": \"string\"\n          },\n          \"title\": \"Full Suite\",\n          \"type\": \"array\"\n        },\n        \"typecheck\": {\n          \"description\": \"The repo's typecheck command, exactly as you would type it, or an empty string when it has none. Never prose such as 'none' or 'n/a'.\",\n          \"title\": \"Typecheck\",\n          \"type\": \"string\"\n        },\n        \"lint\": {\n          \"description\": \"The repo's lint commands, each exactly as you would type it, or an empty list when it has none.\",\n          \"items\": {\n            \"type\": \"string\"\n          },\n          \"title\": \"Lint\",\n          \"type\": \"array\"\n        }\n      },\n      \"required\": [\n        \"full_suite\",\n        \"typecheck\",\n        \"lint\"\n      ],\n      \"title\": \"Verification\",\n      \"type\": \"object\"\n    }\n  },\n  \"additionalProperties\": false,\n  \"description\": \"The `explore` phase's result file.\",\n  \"properties\": {\n    \"refused\": {\n      \"title\": \"Refused\",\n      \"type\": \"boolean\"\n    },\n    \"reason\": {\n      \"anyOf\": [\n        {\n          \"type\": \"string\"\n        },\n        {\n          \"type\": \"null\"\n        }\n      ],\n      \"title\": \"Reason\"\n    },\n    \"summary\": {\n      \"title\": \"Summary\",\n      \"type\": \"string\"\n    },\n    \"verification\": {\n      \"$ref\": \"#/$defs/Verification\"\n    }\n  },\n  \"required\": [\n    \"refused\",\n    \"reason\",\n    \"summary\",\n    \"verification\"\n  ],\n  \"title\": \"ExploreResult\",\n  \"type\": \"object\"\n}\n```\n"
+                  },
+                  "result": {
+                    "path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                    "present": false,
+                    "text": null
+                  },
+                  "stderr": {
+                    "path": null,
+                    "present": false,
+                    "text": null
+                  },
+                  "stdout": {
+                    "path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log",
+                    "present": true,
+                    "text": "You've hit your weekly limit · resets <day>, 8pm (UTC)\n"
+                  }
+                },
+                "attempt": 1,
+                "card": "<uuid:3>",
+                "exit_code": 1,
+                "phase": "explore",
+                "run_id": "<run:1>",
+                "status": "harness_error",
+                "story_id": "<uuid:2>"
+              },
+              "ok": true
+            },
+            "exit_code": 0,
+            "stderr": "",
+            "stdout": null
+          },
+          {
+            "argv": [
+              "logs",
+              "<run:1>",
+              "<uuid:3>",
+              "--repo-dir",
+              "<tmp>/sandbox/project",
+              "--phase",
+              "worktree"
+            ],
+            "envelope": {
+              "error": {
+                "message": "phase 'worktree' of card '<uuid:3>' has no recorded attempt yet",
+                "type": "UnknownAttemptError"
+              },
+              "ok": false
+            },
+            "exit_code": 3,
+            "stderr": "",
+            "stdout": null
+          },
+          {
+            "argv": [
+              "logs",
+              "<run:1>",
+              "<uuid:3>",
+              "--repo-dir",
+              "<tmp>/sandbox/project",
+              "--phase",
+              "explore",
+              "--attempt",
+              "1"
+            ],
+            "envelope": {
+              "data": {
+                "artifacts": {
+                  "prompt": {
+                    "path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                    "present": true,
+                    "text": "# Explorer\n\nYou investigate a codebase and report what is actually there. You do not change\nit.\n\n- Read the card, then read the code the card names. Follow imports and callers\n  until you can name every file the work will touch.\n- Report file paths with line numbers. A claim without a path is a guess.\n- Name the existing conventions the work must follow: the test tier it belongs\n  in, the module that already does something similar, the error type in use.\n- Say plainly when something the card assumes does not exist.\n- Never edit, create or delete a file, and never run a command that writes.\n\n## Process safety\n\nOther processes on this machine are not yours, and some of them are running\nyou. Never use `pkill -f`, `pkill` by name, `killall`, `kill -1`, or\n`kill` with a pattern: a pattern can match the process that dispatched you and\nend the whole run. Only signal a PID that you started and recorded yourself.\nStop a stuck test with `timeout` (for example `timeout 300 uv run pytest ...`)\nor by the PID you recorded for it.\n\n# phase: explore\n# role: explorer\n\n## card\n{\n  \"id\": \"<uuid:3>\",\n  \"title\": \"Subtask\",\n  \"status\": \"todo\",\n  \"parent_id\": \"<uuid:2>\",\n  \"description\": null,\n  \"blocked_by\": [],\n  \"created_at\": \"<time:2:iso-offset>\"\n}\n\n## parent_story\n{\n  \"id\": \"<uuid:2>\",\n  \"title\": \"Story\",\n  \"status\": \"todo\",\n  \"parent_id\": \"<uuid:1>\",\n  \"description\": null,\n  \"blocked_by\": [],\n  \"created_at\": \"<time:1:iso-offset>\"\n}\n\n## repo_docs\nno CLAUDE.md or AGENTS.md at <tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>\n\n## verification\n[\n  \"git rev-parse --verify HEAD\"\n]\n\n## Result contract\nWhen you are done, write your result as valid JSON to exactly this path:\n\n<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json\n\nThat path is deliberately outside the worktree you are working in. Do not create the file inside the worktree, and do not write it anywhere else -- nothing else is read as your result.\n\nThe JSON must validate against this schema:\n\n```json\n{\n  \"$defs\": {\n    \"Verification\": {\n      \"additionalProperties\": false,\n      \"description\": \"What Explore reports about how this repo is verified (addendum R1).\",\n      \"properties\": {\n        \"full_suite\": {\n          \"items\": {\n            \"type\": \"string\"\n          },\n          \"title\": \"Full Suite\",\n          \"type\": \"array\"\n        },\n        \"typecheck\": {\n          \"description\": \"The repo's typecheck command, exactly as you would type it, or an empty string when it has none. Never prose such as 'none' or 'n/a'.\",\n          \"title\": \"Typecheck\",\n          \"type\": \"string\"\n        },\n        \"lint\": {\n          \"description\": \"The repo's lint commands, each exactly as you would type it, or an empty list when it has none.\",\n          \"items\": {\n            \"type\": \"string\"\n          },\n          \"title\": \"Lint\",\n          \"type\": \"array\"\n        }\n      },\n      \"required\": [\n        \"full_suite\",\n        \"typecheck\",\n        \"lint\"\n      ],\n      \"title\": \"Verification\",\n      \"type\": \"object\"\n    }\n  },\n  \"additionalProperties\": false,\n  \"description\": \"The `explore` phase's result file.\",\n  \"properties\": {\n    \"refused\": {\n      \"title\": \"Refused\",\n      \"type\": \"boolean\"\n    },\n    \"reason\": {\n      \"anyOf\": [\n        {\n          \"type\": \"string\"\n        },\n        {\n          \"type\": \"null\"\n        }\n      ],\n      \"title\": \"Reason\"\n    },\n    \"summary\": {\n      \"title\": \"Summary\",\n      \"type\": \"string\"\n    },\n    \"verification\": {\n      \"$ref\": \"#/$defs/Verification\"\n    }\n  },\n  \"required\": [\n    \"refused\",\n    \"reason\",\n    \"summary\",\n    \"verification\"\n  ],\n  \"title\": \"ExploreResult\",\n  \"type\": \"object\"\n}\n```\n"
+                  },
+                  "result": {
+                    "path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                    "present": false,
+                    "text": null
+                  },
+                  "stderr": {
+                    "path": null,
+                    "present": false,
+                    "text": null
+                  },
+                  "stdout": {
+                    "path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log",
+                    "present": true,
+                    "text": "You've hit your weekly limit · resets <day>, 8pm (UTC)\n"
+                  }
+                },
+                "attempt": 1,
+                "card": "<uuid:3>",
+                "exit_code": 1,
+                "phase": "explore",
+                "run_id": "<run:1>",
+                "status": "harness_error",
+                "story_id": "<uuid:2>"
+              },
+              "ok": true
+            },
+            "exit_code": 0,
+            "stderr": "",
+            "stdout": null
+          }
+        ],
+        "status": {
+          "argv": [
+            "status",
+            "<run:1>",
+            "--repo-dir",
+            "<tmp>/sandbox/project"
+          ],
+          "envelope": {
+            "data": {
+              "as_of_seq": 14,
+              "control": {
+                "claims": [],
+                "lease": null,
+                "requests": []
+              },
+              "integrity": {
+                "checked": true,
+                "mismatches": [],
+                "reason": null
+              },
+              "rows": [
+                {
+                  "attempt": null,
+                  "phase": "worktree",
+                  "state": "done",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:3>"
+                },
+                {
+                  "attempt": 1,
+                  "phase": "explore",
+                  "state": "harness_error",
+                  "story": "<uuid:2>",
+                  "subtask": "<uuid:3>"
+                }
+              ],
+              "run": {
+                "base_branch": "main",
+                "branch_prefix": "m1",
+                "id": "<run:1>",
+                "repo_dir": "<tmp>/sandbox/project",
+                "started_at": "<time:3:space-offset>",
+                "status": "escalated",
+                "story_id": null,
+                "workflow": "task"
+              },
+              "store_id": "<hex32:1>",
+              "stories": [
+                {
+                  "card_id": "<uuid:2>",
+                  "level": 0,
+                  "status": "escalated",
+                  "subtasks": [
+                    {
+                      "base_branch": "main",
+                      "branch": "m1/task-subtask-<uuid8:3>",
+                      "card_id": "<uuid:3>",
+                      "phases": [
+                        {
+                          "attempts": [],
+                          "detail": null,
+                          "ended_at": "<time:10:space-offset>",
+                          "kind": "deterministic",
+                          "name": "worktree",
+                          "started_at": "<time:8:space-offset>",
+                          "status": "done"
+                        },
+                        {
+                          "attempts": [
+                            {
+                              "dispatch": {
+                                "cwd": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>",
+                                "harness": "claude",
+                                "model": "sonnet",
+                                "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                                "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                                "role": "explorer",
+                                "timeout": 1800.0
+                              },
+                              "duration": "<duration>",
+                              "exit_code": 1,
+                              "n": 1,
+                              "prompt_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/prompt.txt",
+                              "result_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/result.json",
+                              "status": "harness_error",
+                              "stdout_path": "<tmp>/sandbox/data/agent-manager/runs/<run:1>/<uuid:3>/explore.1/stdout.log"
+                            }
+                          ],
+                          "detail": "usage limit hit (weekly, resets at <time:22:iso-offset>): You've hit your weekly limit · resets <day>, 8pm (UTC); that is <hours>h away, over --max-limit-wait 6h",
+                          "ended_at": "<time:16:space-offset>",
+                          "kind": "agent",
+                          "name": "explore",
+                          "started_at": "<time:12:space-offset>",
+                          "status": "failed"
+                        }
+                      ],
+                      "status": "escalated",
+                      "worktree_path": "<tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>"
+                    }
+                  ],
+                  "tip_branch": "m1/task-subtask-<uuid8:3>",
+                  "title": "Story"
+                }
+              ],
+              "warnings": []
+            },
+            "ok": true
+          },
+          "exit_code": 0,
+          "stderr": "",
+          "stdout": null
+        }
+      },
+      "run": "<run:1>"
+    }
+  ],
+  "scenario": "wiring_usage_limit_far",
+  "streams": []
+}

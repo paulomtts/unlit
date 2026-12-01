@@ -7,9 +7,9 @@ does each phase's git work, and appends one line per launch to `LOG_NAME` beside
 
 Switches that are never in the brief change what it does: the marker files `REVIEW_FAIL_MARKER`,
 `IMPLEMENT_EDITS_MARKER` and `PKILL_MARKER` in the repository's git common dir, and the environment variables
-`RESOLVER_ENV`, `RENDEZVOUS_DIR_ENV` with `RENDEZVOUS_COUNT_ENV`, `HOLD_DIR_ENV` with `HOLD_PHASE_ENV`,
-`USAGE_LIMIT_ENV` and `CRITIC_BLOCKS_ENV`. The resolve phase learns the tip and the conflicting files from the brief's
-`## merge_tip` and `## conflict_files` and nowhere else.
+`RESOLVER_ENV`, `RENDEZVOUS_DIR_ENV` with `RENDEZVOUS_COUNT_ENV`, `HOLD_DIR_ENV` with `HOLD_PHASE_ENV` or with
+`HOLD_AT_ENV` (a targeted hold), `USAGE_LIMIT_ENV` and `CRITIC_BLOCKS_ENV`. The resolve phase learns the tip and the
+conflicting files from the brief's `## merge_tip` and `## conflict_files` and nowhere else.
 
 Standard library only: it runs under a bare `#!<python>` line.
 """
@@ -338,6 +338,21 @@ the fake, instead of silently never holding."""
 HOLD_SUFFIX = ".held"
 RELEASE_SUFFIX = ".release"
 
+HOLD_AT_ENV = "FAKE_CLAUDE_HOLD_AT"
+"""Test scaffolding, never in a brief: which card holds in which phase.
+
+A comma-separated list of `<short id>:<phase>` pairs, the short id the first
+eight hex of a card id in lower case and the phase one of `HOLD_PHASES`. Unset
+or empty means no targeted hold. Set, it needs `HOLD_DIR_ENV`, may not be set
+with `HOLD_PHASE_ENV`, and turns the untargeted hold off. A launch whose own
+card and phase form a listed pair writes `<dir>/<short id>.<phase>.held`
+holding its pid, then waits for `<dir>/<short id>.<phase>.release`."""
+
+HOLD_AT_TIMEOUT = 120.0
+"""Seconds a targeted hold waits for its release before failing. Read at call time, so a test can patch it."""
+
+_HOLD_SHORT = re.compile(r"^[0-9a-f]{8}$")
+
 _HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
 
 
@@ -349,12 +364,69 @@ def short_id(card_id):
     return hex_only[:8].lower()
 
 
+def hold_pairs():
+    """The `(short id, phase)` pairs `HOLD_AT_ENV` lists, or `None` when it is unset or empty.
+
+    A malformed pair, `HOLD_DIR_ENV` unset, or `HOLD_PHASE_ENV` set beside it
+    stops the fake, naming the variable and its value.
+    """
+    raw = os.environ.get(HOLD_AT_ENV, "")
+    if raw == "":
+        return None
+    if not os.environ.get(HOLD_DIR_ENV):
+        raise FakeClaudeError(f"{HOLD_AT_ENV} is {raw!r} but {HOLD_DIR_ENV} is not set: a targeted hold needs its folder")
+    if os.environ.get(HOLD_PHASE_ENV):
+        raise FakeClaudeError(
+            f"{HOLD_AT_ENV} is {raw!r} and {HOLD_PHASE_ENV} is {os.environ[HOLD_PHASE_ENV]!r}: set one or the other"
+        )
+    pairs = set()
+    for item in raw.split(","):
+        short, _, phase = item.partition(":")
+        if not _HOLD_SHORT.match(short) or phase not in HOLD_PHASES:
+            raise FakeClaudeError(
+                f"{HOLD_AT_ENV} is {raw!r}: {item!r} is not <8 lower-case hex>:<phase>, the phase one of {list(HOLD_PHASES)}"
+            )
+        pairs.add((short, phase))
+    return pairs
+
+
+def hold_at(phase, result_path):
+    """Hold this launch when its own card and `phase` form a pair of `HOLD_AT_ENV`; a no-op otherwise.
+
+    The pairs are checked on every launch, so a typo stops the fake instead of
+    silently holding nothing. The marker is written to a temp name and renamed
+    into place, so a test that sees `.held` always reads a whole pid.
+    """
+    pairs = hold_pairs()
+    if not pairs or phase not in {listed for _short, listed in pairs}:
+        return
+    card = short_id(Path(result_path).parents[1].name)
+    if (card, phase) not in pairs:
+        return
+    folder = Path(os.environ[HOLD_DIR_ENV])
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{card}.{phase}"
+    staging = folder / f".{name}{HOLD_SUFFIX}.tmp"
+    staging.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    os.replace(staging, folder / f"{name}{HOLD_SUFFIX}")
+    release = folder / f"{name}{RELEASE_SUFFIX}"
+    deadline = time.monotonic() + HOLD_AT_TIMEOUT
+    while not release.exists():
+        if time.monotonic() >= deadline:
+            raise FakeClaudeError(f"hold at {card}:{phase} timed out after {HOLD_AT_TIMEOUT}s: {release} was never written")
+        time.sleep(RENDEZVOUS_POLL)
+
+
 def hold(phase, result_path):
     """Announce this card's `phase` and wait for its release. A no-op unless armed.
 
-    The marker is written to a temp name and renamed into place, so a test
-    that sees `.held` always reads a whole pid.
+    With `HOLD_AT_ENV` set, the targeted hold (`hold_at`) decides alone and the
+    untargeted one is off. The marker is written to a temp name and renamed
+    into place, so a test that sees `.held` always reads a whole pid.
     """
+    if os.environ.get(HOLD_AT_ENV, ""):
+        hold_at(phase, result_path)
+        return
     directory = os.environ.get(HOLD_DIR_ENV)
     if not directory:
         return
