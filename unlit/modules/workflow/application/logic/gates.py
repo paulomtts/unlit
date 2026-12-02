@@ -299,7 +299,7 @@ def review_blockers_gate(result: object) -> dict[str, str] | None:
         "blocked": "review",
         "detail": (
             f"review left {len(blockers)} unresolved blocker(s): "
-            f"{'; '.join(map(str, blockers))}"
+            f"{'; '.join(map(_js_text, blockers))}"
         ),
     }
 

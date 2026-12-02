@@ -579,9 +579,9 @@ NO_REVIEW = {"blocked": "review", "detail": "the review stage returned nothing"}
     pytest.param({"findings": ["x"]}, None, id="findings never gate"),
     pytest.param({"unresolved_blockers": ["x"]}, {"blocked": "review", "detail": "review left 1 unresolved blocker(s): x"},
                  id="a single blocker is counted and named"),
-    pytest.param({"unresolved_blockers": [1, {"a": 1}]},
-                 {"blocked": "review", "detail": "review left 2 unresolved blocker(s): 1; {'a': 1}"},
-                 id="non-string blockers are rendered with python str"),
+    pytest.param({"unresolved_blockers": [1, {"a": 1}, True, None]},
+                 {"blocked": "review", "detail": 'review left 4 unresolved blocker(s): 1; {"a":1}; true; null'},
+                 id="non-string blockers are rendered as json, like the critic's reason"),
 ])
 def test_review_blockers_gate(result, verdict):
     assert review_blockers_gate(result) == verdict
