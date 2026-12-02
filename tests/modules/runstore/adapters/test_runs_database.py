@@ -10,6 +10,7 @@ import pytest
 
 from unlit.infra.ids import RandomIds
 from unlit.infra.sql.opening import enable_wal
+from unlit.infra.sql.transactions import immediate, read_snapshot
 from unlit.modules.runstore.adapters.runs_database import (
     BUSY_TIMEOUT_SECONDS,
     SCHEMA,
@@ -301,6 +302,75 @@ def _drop_column(path: Path, table: str, column: str) -> None:
     with closing(sqlite3.connect(path)) as connection:
         connection.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
         connection.commit()
+
+
+def _head(connection: sqlite3.Connection) -> int:
+    return connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
+
+
+def _begin_immediate_refusal(connection: sqlite3.Connection) -> sqlite3.OperationalError | None:
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as error:
+        return error
+    connection.rollback()
+    return None
+
+
+def _insert_then_raise(connection: sqlite3.Connection, error: BaseException) -> None:
+    with immediate(connection):
+        _project(connection)
+        raise error
+
+
+def _refused_write(writer: sqlite3.Connection, holder: sqlite3.Connection) -> sqlite3.OperationalError | None:
+    holder.execute("BEGIN IMMEDIATE")
+    try:
+        with immediate(writer):
+            _project(writer, "/refused")
+    except sqlite3.OperationalError as error:
+        return error
+    finally:
+        holder.rollback()
+    return None
+
+
+def _append_event(writer: sqlite3.Connection, project_id: int) -> int:
+    with immediate(writer):
+        seq = writer.execute(
+            "INSERT INTO events (project_id, run_id, run_seq, ts, kind, payload, source)"
+            " VALUES (?, ?, ?, ?, 'run_upsert', '{}', 'live')",
+            (project_id, RUN_ID, _head(writer) + 1, _STAMP),
+        ).lastrowid
+    return seq
+
+
+def _live_writer(path: Path) -> tuple[sqlite3.Connection, int]:
+    writer = _db(path).open_db()
+    project_id = _project(writer)
+    writer.commit()
+    _append_event(writer, project_id)
+    return writer, project_id
+
+
+def _count_events(connection: sqlite3.Connection) -> int:
+    return _count(connection, "events")
+
+
+def _read_then_raise(connection: sqlite3.Connection, error: BaseException) -> None:
+    with read_snapshot(connection):
+        _head(connection)
+        raise error
+
+
+def _snapshot_marking(connection: sqlite3.Connection, ran: list[bool]) -> None:
+    with read_snapshot(connection):
+        ran.append(True)
+
+
+def _read_a_missing_table_in_a_snapshot(connection: sqlite3.Connection) -> None:
+    with read_snapshot(connection):
+        connection.execute("SELECT * FROM no_such_table")
 
 
 def test_open_db_creates_runs_db_in_wal_mode_and_no_projects_folder(tmp_path: Path):
@@ -760,3 +830,148 @@ def test_open_reader_does_not_check_the_schema_version(tmp_path: Path):
     with closing(_db(path).open_reader()) as reader:
         seen = (reader.execute("PRAGMA user_version").fetchone()[0], _count(reader, "sentinel"))
     assert seen == (SCHEMA_VERSION + 1, 0)
+
+
+def test_immediate_holds_the_write_lock_from_begin(tmp_path: Path):
+    path = _path(tmp_path)
+    with closing(_db(path).open_db()) as connection, closing(sqlite3.connect(path, timeout=0)) as blocker:
+        with immediate(connection):
+            during = _begin_immediate_refusal(blocker)
+        after = _begin_immediate_refusal(blocker)
+    assert (str(during), after) == ("database is locked", None)
+
+
+def test_immediate_commits_an_open_implicit_transaction_first(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    with closing(database.open_db()) as connection:
+        _project(connection, "/first")
+        opened = connection.in_transaction
+        with immediate(connection):
+            _project(connection, "/second")
+    with closing(database.open_db()) as fresh:
+        seen = sorted(_repo_dirs(fresh))
+    assert (opened, seen) == (True, ["/first", "/second"])
+
+
+def test_immediate_rolls_back_and_reraises_on_error(tmp_path: Path):
+    error = ValueError("boom")
+    with closing(_db(_path(tmp_path)).open_db()) as connection:
+        with pytest.raises(ValueError, match="boom") as caught:
+            _insert_then_raise(connection, error)
+        seen = (_count(connection, "projects"), connection.in_transaction)
+    assert (caught.value is error, seen) == (True, (0, False))
+
+
+def test_a_connection_refused_by_immediate_is_left_ready_for_the_next_write(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    with closing(database.open_db()) as writer, closing(database.open_db()) as holder:
+        writer.execute("PRAGMA busy_timeout = 0")
+        refused = _refused_write(writer, holder)
+        left_open = writer.in_transaction
+        with immediate(writer):
+            _project(writer, "/next")
+    with closing(database.open_db()) as check:
+        kept = _repo_dirs(check)
+    assert (refused.sqlite_errorcode, left_open, kept) == (sqlite3.SQLITE_BUSY, False, ["/next"])
+
+
+def test_read_snapshot_leaves_no_transaction_open(tmp_path: Path):
+    path = _path(tmp_path)
+    writer, _ = _live_writer(path)
+    with closing(writer), closing(_db(path).open_db_for_reading()) as reader:
+        before = reader.in_transaction
+        with read_snapshot(reader) as snapshot:
+            inside = (snapshot is reader, _head(reader), reader.in_transaction)
+        after = reader.in_transaction
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            reader.execute("DELETE FROM projects")
+    assert (before, inside, after) == (False, (True, 1, True), False)
+
+
+def test_read_snapshot_hides_a_commit_made_after_its_first_read(tmp_path: Path):
+    path = _path(tmp_path)
+    writer, project_id = _live_writer(path)
+    with closing(writer), closing(_db(path).open_db_for_reading()) as reader:
+        with read_snapshot(reader):
+            first, count = _head(reader), _count_events(reader)
+            added = _append_event(writer, project_id)
+            inside = (_head(reader), _count_events(reader))
+        after = _head(reader)
+    assert (added > first, inside, after) == (True, (first, count), added)
+
+
+def test_read_snapshot_sees_a_commit_made_before_its_first_read(tmp_path: Path):
+    path = _path(tmp_path)
+    writer, project_id = _live_writer(path)
+    with closing(writer), closing(_db(path).open_db_for_reading()) as reader:
+        with read_snapshot(reader):
+            added = _append_event(writer, project_id)
+            seen = _head(reader)
+    assert (added, seen) == (2, 2)
+
+
+def test_without_read_snapshot_a_later_statement_sees_a_concurrent_commit(tmp_path: Path):
+    path = _path(tmp_path)
+    writer, project_id = _live_writer(path)
+    with closing(writer), closing(_db(path).open_db_for_reading()) as reader:
+        first = _head(reader)
+        added = _append_event(writer, project_id)
+        later = _head(reader)
+    assert (added > first, later) == (True, added)
+
+
+def test_read_snapshot_rolls_back_and_reraises_on_error(tmp_path: Path):
+    path = _path(tmp_path)
+    error = ValueError("boom")
+    writer, _ = _live_writer(path)
+    with closing(writer), closing(_db(path).open_db_for_reading()) as reader:
+        with pytest.raises(ValueError, match="boom") as caught:
+            _read_then_raise(reader, error)
+        after = reader.in_transaction
+    assert (caught.value is error, after) == (True, False)
+
+
+def test_read_snapshot_refuses_an_open_transaction(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    ran: list[bool] = []
+    with closing(database.open_db()) as connection:
+        _project(connection, "/elsewhere")
+        with pytest.raises(sqlite3.OperationalError, match="within a transaction"):
+            _snapshot_marking(connection, ran)
+        held = (connection.in_transaction, _repo_dirs(connection))
+        connection.rollback()
+    with closing(database.open_db()) as check:
+        after = _repo_dirs(check)
+    assert (ran, held, after) == ([], (True, ["/elsewhere"]), [])
+
+
+def test_read_snapshot_on_the_in_memory_projection(tmp_path: Path):
+    path = _path(tmp_path)
+    existed = path.exists()
+    with closing(_db(path).open_db_for_reading()) as connection:
+        with read_snapshot(connection):
+            head = _head(connection)
+        after = connection.in_transaction
+    assert (existed, head, after, path.exists()) == (False, 0, False, False)
+
+
+def test_read_snapshot_on_an_immutable_connection(tmp_path: Path):
+    path = _path(tmp_path)
+    writer, _ = _live_writer(path)
+    writer.close()
+    before = _sidecars(path)
+    with closing(_db(path).open_db_for_reading()) as connection:
+        with read_snapshot(connection):
+            head = _head(connection)
+        after = connection.in_transaction
+    assert (before, head, after, _sidecars(path)) == ([], 1, False, [])
+
+
+def test_an_sqlite_error_inside_read_snapshot_leaves_the_connection_reading(tmp_path: Path):
+    path = _path(tmp_path)
+    writer, _ = _live_writer(path)
+    with closing(writer), closing(_db(path).open_db_for_reading()) as reader:
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            _read_a_missing_table_in_a_snapshot(reader)
+        after = (reader.in_transaction, _head(reader))
+    assert after == (False, 1)
