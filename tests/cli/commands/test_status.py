@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
@@ -19,16 +20,16 @@ def _refused(cmd: ShowStatus) -> StatusRefused:
 @pytest.mark.parametrize("answer, args, code, printed", [
     pytest.param(
         _shown, ["status", "run-a", "--repo-dir", "rel/dir"], 0,
-        '{"data":{"at":"2026-10-07 12:00:00+00:00","repo_dir":"rel/dir","run_id":"run-a"},"ok":true}\n',
+        '{"data":{"at":"2026-10-07T12:00:00+00:00","repo_dir":"rel/dir","run_id":"run-a"},"ok":true}\n',
         id="shown",
     ),
     pytest.param(
-        _shown, ["status"], 0, '{"data":{"at":"2026-10-07 12:00:00+00:00","repo_dir":null,"run_id":null},"ok":true}\n',
+        _shown, ["status"], 0, '{"data":{"at":"2026-10-07T12:00:00+00:00","repo_dir":null,"run_id":null},"ok":true}\n',
         id="shown-without-arguments",
     ),
     pytest.param(
         _shown, ["status", "--pretty"], 0,
-        '{\n  "data": {\n    "at": "2026-10-07 12:00:00+00:00",\n    "repo_dir": null,\n    "run_id": null\n  },\n  "ok": true\n}\n',
+        '{\n  "data": {\n    "at": "2026-10-07T12:00:00+00:00",\n    "repo_dir": null,\n    "run_id": null\n  },\n  "ok": true\n}\n',
         id="shown-pretty",
     ),
     pytest.param(
@@ -46,3 +47,10 @@ def _refused(cmd: ShowStatus) -> StatusRefused:
 def test_status_renders_the_controllers_answer(client, answer, args, code, printed):
     result = client(runstore=Mock(status=answer))(args)
     assert (result.exit_code, result.stdout) == (code, printed)
+
+
+def test_status_prints_a_tree_datetime_in_iso_8601_with_a_t(client):
+    tree = {"stories": [{"subtasks": [{"phases": [{"started_at": WHEN, "ended_at": WHEN}]}]}]}
+    result = client(runstore=Mock(status=lambda cmd: StatusShown(tree)))(["status"])
+    phase = json.loads(result.stdout)["data"]["stories"][0]["subtasks"][0]["phases"][0]
+    assert (result.exit_code, phase) == (0, {"started_at": "2026-10-07T12:00:00+00:00", "ended_at": "2026-10-07T12:00:00+00:00"})
