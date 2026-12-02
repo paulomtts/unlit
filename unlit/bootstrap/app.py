@@ -61,6 +61,7 @@ from unlit.modules.runstore.adapters.db_logs_reader import DbLogsReader
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
+from unlit.modules.runstore.adapters.db_watch_reader import DbWatchReader
 from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFiles
 from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
 from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
@@ -73,6 +74,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 
@@ -278,6 +280,12 @@ def _runstore(
         queries=queries,
         projects=projects,
     )
+    watch_reader = DbWatchReader(
+        database=database,
+        queries=queries,
+        events=events,
+        projects=projects,
+    )
     attempt_files = LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout)
     folders = LocalRepoFolders(files)
     processes = LocalProcesses()
@@ -305,9 +313,13 @@ def _runstore(
         folders=folders,
         polls=SleepingPolls(),
     )
+    watch_service = WatchService(
+        reader=watch_reader,
+        folders=folders,
+    )
 
     return (
-        RunstoreController(status=status_service, runs=runs_service, events=events_service, logs=logs_service),
+        RunstoreController(status=status_service, runs=runs_service, events=events_service, logs=logs_service, watch=watch_service),
         run_store,
     )
 

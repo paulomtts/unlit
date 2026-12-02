@@ -51,3 +51,19 @@ class ShowLogs:
     follow: bool
     since_offset: int | None
     repo_dir: Path
+
+
+@dataclass(frozen=True)
+class WatchEvents:
+    """Read the events of `run_id`, of every run of every project with `all_runs` (`--all` or `--all-projects`), or of
+    the repository `project` (as typed), in `gseq` order. `None` means "not given": `since` keeps the rows whose per-run
+    seq is above it, `since_seq` those whose `gseq` is above it. With `follow`, stream them, the backlog first unless
+    `from_now`."""
+
+    run_id: str | None
+    all_runs: bool
+    project: Path | None
+    since: int | None
+    follow: bool
+    since_seq: int | None
+    from_now: bool

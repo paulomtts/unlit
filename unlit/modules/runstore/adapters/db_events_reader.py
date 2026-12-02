@@ -2,15 +2,12 @@ import sqlite3
 from pathlib import Path
 
 from unlit.infra.sql.transactions import read_snapshot
-from unlit.modules.runstore.adapters.db_events import DbEvents
-from unlit.modules.runstore.adapters.db_projects import DbProjects
-from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.runs_database import RunsDatabase
+from unlit.modules.runstore.adapters.db_snapshot_reader import DbSnapshotReader
 from unlit.modules.runstore.domain.errors import UnknownRunError
 from unlit.modules.runstore.domain.events_read import EventsRead
 
 
-class DbEventsReader:
+class DbEventsReader(DbSnapshotReader):
     """`events`' reads of the run database: one connection from `database.open_db_for_reading()`, every read inside one
     `read_snapshot` on it whose first statement is the events' head, and the connection closed on every path, a raise
     included. Nothing is written; with no database file the in-memory one answers and nothing is created on disk.
@@ -18,12 +15,6 @@ class DbEventsReader:
     `queries`, `events` and `projects` are only ever given that connection, so their client is never opened. Any error
     of theirs propagates unchanged.
     """
-
-    def __init__(self, database: RunsDatabase, queries: RunQueries, events: DbEvents, projects: DbProjects) -> None:
-        self._database = database
-        self._queries = queries
-        self._events = events
-        self._projects = projects
 
     def read_run(
         self, run_id: str, after_seq: int | None, limit: int | None, tail: int | None, before_seq: int | None

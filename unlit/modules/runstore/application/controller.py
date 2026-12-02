@@ -4,6 +4,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.contract import (
     EventsRefused,
     EventsResult,
@@ -23,6 +24,10 @@ from unlit.modules.runstore.contract import (
     StatusRefused,
     StatusResult,
     StatusShown,
+    WatchEvents,
+    WatchRefused,
+    WatchResult,
+    WatchShown,
 )
 from unlit.modules.runstore.domain.errors import (
     CliError,
@@ -37,11 +42,14 @@ _REFUSED = (CliError, UnknownRunError, RepoDirError, StoreSchemaError, StoreBusy
 
 
 class RunstoreController:
-    def __init__(self, status: StatusService, runs: RunsService, events: EventsService, logs: LogsService) -> None:
+    def __init__(
+        self, status: StatusService, runs: RunsService, events: EventsService, logs: LogsService, watch: WatchService
+    ) -> None:
         self._status = status
         self._runs = runs
         self._events = events
         self._logs = logs
+        self._watch = watch
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -75,6 +83,13 @@ class RunstoreController:
         except _REFUSED as error:
             return LogsRefused(kind=type(error).__name__, message=str(error))
         return LogsShown(data)
+
+    def watch(self, cmd: WatchEvents) -> WatchResult:
+        try:
+            data = self._watch.show(cmd.run_id, cmd.all_runs, cmd.project, cmd.since, cmd.since_seq, cmd.from_now)
+        except _REFUSED as error:
+            return WatchRefused(kind=type(error).__name__, message=str(error))
+        return WatchShown(data)
 
 
 def _until_refused(lines: Iterator[dict[str, object]]) -> Iterator[dict[str, object] | LogsBroken]:

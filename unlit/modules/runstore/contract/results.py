@@ -94,3 +94,22 @@ class LogsFollowing:
 
 
 LogsResult = LogsShown | LogsFollowing | LogsRefused
+
+
+@dataclass(frozen=True)
+class WatchShown:
+    """The one-shot `watch` payload: `events`, one line per event (its journal line plus `gseq`), ascending by `gseq`;
+    nothing else."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class WatchRefused:
+    """`watch` refused, before any stream line: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+WatchResult = WatchShown | WatchRefused

@@ -9,11 +9,13 @@ from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.fakes.fake_runs_reader import FakeRunsReader
 from tests.fakes.fake_status_reader import FakeStatusReader
+from tests.fakes.fake_watch_reader import FakeWatchReader
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.watch_service import WatchService
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
@@ -30,6 +32,7 @@ def controller(
     logs_reader: FakeLogsReader | None = None,
     attempt_files: FakeAttemptFiles | None = None,
     polls: FakePolls | None = None,
+    watch_reader: FakeWatchReader | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -48,4 +51,5 @@ def controller(
             folders=folders,
             polls=FakePolls() if polls is None else polls,
         ),
+        watch=WatchService(reader=FakeWatchReader() if watch_reader is None else watch_reader, folders=folders),
     )
