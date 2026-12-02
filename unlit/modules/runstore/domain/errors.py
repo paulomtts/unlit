@@ -121,3 +121,35 @@ class ProjectionDivergedError(RuntimeError):
         """`"run"` for the run, else its non-`None` coordinates as `key=value`, joined by one space."""
         parts = [f"{key}={value}" for key, value in node.items() if value is not None]
         return " ".join(parts) if parts else "run"
+
+
+class UnknownRunError(RuntimeError):
+    """A run the projection does not hold was asked for.
+
+    `run_id` `None` means the most recent run of `root`'s project was asked for and it has none. `root` is the resolved
+    repository folder the lookup was scoped to, or `None` for a lookup by id across every project. The message says
+    which.
+    """
+
+    def __init__(self, run_id: str | None, root: Path | None) -> None:
+        if run_id is None:
+            message = (
+                f"no run has been recorded for {root}, so there is no most recent run to report on; pass a run id or start"
+                " one with `run --card`"
+            )
+        elif root is None:
+            message = f"run {run_id!r} is not in the projection (`unlit runs --all-projects` lists the ones that are)"
+        else:
+            message = f"run {run_id!r} is not in the projection for {root} (`unlit runs` lists the ones that are)"
+        super().__init__(message)
+        self.run_id = run_id
+        self.root = root
+
+
+class RepoDirError(RuntimeError):
+    """`--repo-dir` names no folder: `given` as typed, `resolved` what it resolved to."""
+
+    def __init__(self, given: Path, resolved: Path) -> None:
+        super().__init__(f"--repo-dir {str(given)!r} is not a directory (resolved to {resolved})")
+        self.given = given
+        self.resolved = resolved

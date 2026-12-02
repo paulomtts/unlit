@@ -12,8 +12,10 @@ from unlit.modules.runstore.domain.errors import (
     LeaseLostError,
     MissingJournalError,
     ProjectionDivergedError,
+    RepoDirError,
     StoreBusyError,
     StoreSchemaError,
+    UnknownRunError,
 )
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.mismatch import Mismatch
@@ -139,3 +141,30 @@ def test_the_projection_diverged_error_keeps_its_run_and_mismatches_and_is_no_jo
         True,
         False,
     )
+
+
+@pytest.mark.parametrize("error, message", [
+    pytest.param(
+        UnknownRunError(None, Path("/w/repo")),
+        "no run has been recorded for /w/repo, so there is no most recent run to report on; pass a run id or start one"
+        " with `run --card`",
+        id="no-latest",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", Path("/w/repo")),
+        "run 'run-a' is not in the projection for /w/repo (`unlit runs` lists the ones that are)",
+        id="scoped",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", None),
+        "run 'run-a' is not in the projection (`unlit runs --all-projects` lists the ones that are)",
+        id="machine-wide",
+    ),
+    pytest.param(
+        RepoDirError(Path("~/x"), Path("/home/u/x")),
+        "--repo-dir '~/x' is not a directory (resolved to /home/u/x)",
+        id="repo-dir",
+    ),
+])
+def test_unknown_run_and_repo_dir_messages(error, message):
+    assert (str(error), isinstance(error, RuntimeError)) == (message, True)
