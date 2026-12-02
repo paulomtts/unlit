@@ -9,5 +9,7 @@ def main() -> None:
     try:
         app.cli(obj=app)
     finally:
-        app.store.close()
-        app.run_store.close()
+        try:
+            app.store.close()
+        finally:
+            app.run_store.close()

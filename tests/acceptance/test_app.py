@@ -5,6 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from unlit.bootstrap.app import build_app
+from unlit.bootstrap.main import main
 
 
 def _explained(app) -> tuple[int, bool, list[str]]:
@@ -52,3 +53,25 @@ def test_an_installed_script_shows_the_name_it_was_started_by(settings, monkeypa
         app.cli(obj=app)
     shown = capsys.readouterr().out
     assert (stopped.value.code, "Usage: un [OPTIONS] COMMAND [ARGS]..." in shown, "Usage: unlit" in shown) == (0, True, False)
+
+
+def test_the_run_store_is_closed_even_when_closing_the_board_store_raises(settings, monkeypatch):
+    app = build_app(settings)
+    closed: list[str] = []
+    real_close = app.run_store.close
+
+    def failing_close() -> None:
+        raise RuntimeError("cannot close the board store")
+
+    def recording_close() -> None:
+        closed.append("run_store")
+        real_close()
+
+    monkeypatch.setattr(app.store, "close", failing_close)
+    monkeypatch.setattr(app.run_store, "close", recording_close)
+    monkeypatch.setattr("unlit.bootstrap.main.build_app", lambda given: app)
+    monkeypatch.setattr(sys, "argv", ["unlit", "--version"])
+    monkeypatch.setenv("XDG_DATA_HOME", str(settings.data_dir.parent))
+    with pytest.raises(RuntimeError, match="cannot close the board store"):
+        main()
+    assert closed == ["run_store"]
