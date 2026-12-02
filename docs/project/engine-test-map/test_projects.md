@@ -9,8 +9,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_projects.py`. Card `182836c9`.
 2. `DbProjects` takes the `SqliteClient`, not a connection, and works on the calling thread's connection: inside the
    caller's `connect()` block it joins the caller's transaction; alone, its insert is rolled back
    (`test_register_outside_a_callers_block_leaves_no_row`). Same "never commits". None, by design.
-3. The tests open `runs.db` with `Migration(1, RUN_PROJECTS)` only; the real migration list of `runs.db` belongs to
-   the `store/db.py` card. That card closes it.
+3. The tests open `runs.db` with `Migration(1, RUN_PROJECTS)` only. The real schema is `RunsDatabase`'s `SCHEMA`
+   (card `37cf6efa`); joining `DbProjects` to it is [test_db.md](test_db.md) Finding 4.
 
 ## Where each name went
 
