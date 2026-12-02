@@ -38,8 +38,8 @@ parity.
    - `test_map_rows_name_real_tests.py`: every row of `docs/project/engine-test-map/` whose verdict is not `left` names
      tests that exist;
    - `test_findings_name_their_closing.py`: every Findings entry of the test map ends with what closes it;
-   - `test_no_wall_clock.py`: no test asserts on the wall clock; only `wait_until` in `tests/modules/runstore/wait.py`
-     waits on a deadline.
+   - `test_no_wall_clock.py`: no test outside `tests/scenario/` asserts on the wall clock; only `wait_until` in
+     `tests/modules/runstore/wait.py` waits on a deadline.
 2. **Judgment, when a run finishes.** When an `am` run goes `done`, the session that shepherds it runs `/audit` on the
    run's integrate branch (the `branch` scope of `.claude/skills/audit/SKILL.md`), verifies the findings, fixes the
    real ones, and reports before it offers the pull request. A fixed finding becomes a new test or scenario, so it
