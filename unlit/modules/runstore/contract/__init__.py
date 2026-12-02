@@ -14,6 +14,8 @@ from unlit.modules.runstore.contract.results import (
     StatusRefused,
     StatusResult,
     StatusShown,
+    WatchBroken,
+    WatchFollowing,
     WatchRefused,
     WatchResult,
     WatchShown,
@@ -40,6 +42,8 @@ __all__ = [
     "LogsResult",
     "WatchEvents",
     "WatchShown",
+    "WatchFollowing",
+    "WatchBroken",
     "WatchRefused",
     "WatchResult",
 ]

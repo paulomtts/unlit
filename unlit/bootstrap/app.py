@@ -92,6 +92,7 @@ class App:
 
 
 def build_app(settings: Settings) -> App:
+    version = importlib.metadata.version("unlit")
     files = LocalFiles()
     clock = SystemClock()
     ids = RandomIds()
@@ -100,12 +101,12 @@ def build_app(settings: Settings) -> App:
     profile = _profile(files=files)
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
-    runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids)
+    runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
     cli = _cli()
 
     return App(
         cli=cli,
-        version=importlib.metadata.version("unlit"),
+        version=version,
         profile=profile,
         projects=projects,
         board=board,
@@ -244,7 +245,7 @@ def _board(
 
 
 def _runstore(
-    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds
+    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, version: str
 ) -> tuple[RunstoreController, SqliteClient]:
     layout = StoreLayout(settings.data_dir)
     db_path = layout.db_path
@@ -316,6 +317,9 @@ def _runstore(
     watch_service = WatchService(
         reader=watch_reader,
         folders=folders,
+        polls=SleepingPolls(),
+        version=version,
+        runs_dir=layout.runs_path,
     )
 
     return (

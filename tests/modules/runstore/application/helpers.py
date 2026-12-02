@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
 from tests.fakes.fake_attempt_files import FakeAttemptFiles
 from tests.fakes.fake_clock import FakeClock
@@ -21,6 +22,10 @@ NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
 HERE = "this-host"
 
+VERSION = "1.2.3"
+
+RUNS_DIR = Path("/d/unlit/runs")
+
 
 def controller(
     reader: FakeStatusReader | None = None,
@@ -33,6 +38,7 @@ def controller(
     attempt_files: FakeAttemptFiles | None = None,
     polls: FakePolls | None = None,
     watch_reader: FakeWatchReader | None = None,
+    watch_polls: FakePolls | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -51,5 +57,11 @@ def controller(
             folders=folders,
             polls=FakePolls() if polls is None else polls,
         ),
-        watch=WatchService(reader=FakeWatchReader() if watch_reader is None else watch_reader, folders=folders),
+        watch=WatchService(
+            reader=FakeWatchReader() if watch_reader is None else watch_reader,
+            folders=folders,
+            polls=FakePolls() if watch_polls is None else watch_polls,
+            version=VERSION,
+            runs_dir=RUNS_DIR,
+        ),
     )

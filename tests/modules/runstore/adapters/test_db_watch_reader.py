@@ -26,6 +26,7 @@ from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION
 from unlit.modules.runstore.domain.errors import StoreSchemaError, UnknownRunError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import JOURNAL_NAME
+from unlit.modules.runstore.domain.watch_read import WatchPoll, WatchStart
 
 RUN_A, RUN_B, RUN_C = "run-2026-10-07-01", "run-2026-10-07-02", "run-2026-10-07-03"
 
@@ -183,6 +184,21 @@ def _closed(connection: sqlite3.Connection) -> bool:
 
 def _unknown(run_id: str) -> str:
     return f"run {run_id!r} is not in the projection (`unlit runs --all-projects` lists the ones that are)"
+
+
+def _meta_store_id(root: Path) -> str:
+    with closing(sqlite3.connect(_db(root))) as connection:
+        return connection.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
+
+
+def _stamped(root: Path) -> list[EventRow]:
+    """A database stamped by `open_db` (so it has a store id), then one event in each project."""
+    RunsDatabase(_db(root), RandomIds()).open_db().close()
+    return _plant(root, [(RUN_A, "repo", "run_upsert", {}), (RUN_B, "other", "run_upsert", {})])
+
+
+def _no_database(root: Path) -> list[EventRow]:
+    return []
 
 
 def _open_store(root: Path, repo: Path, run_id: str) -> DbRunStore:
@@ -357,8 +373,58 @@ def test_a_run_with_no_journal_file_is_served_from_the_database(tmp_path):
     assert (journals_before, sorted(tmp_path.rglob(JOURNAL_NAME))) == ([], [])
 
 
+@pytest.mark.parametrize("seed, expected", [
+    pytest.param(_stamped, lambda root, rows: WatchStart(rows[-1].seq, _meta_store_id(root)), id="recorded"),
+    pytest.param(_no_database, lambda root, rows: WatchStart(0, None), id="no-database"),
+])
+def test_start_reads_head_and_store_id(tmp_path, seed, expected):
+    rows = seed(tmp_path)
+    before = _files(tmp_path)
+    assert (_reader(tmp_path).start(), _files(tmp_path)) == (expected(tmp_path, rows), before)
+
+
+@pytest.mark.parametrize("poll, expected, asked", [
+    pytest.param(
+        lambda reader, root, a: reader.poll(a[1].seq, RUN_A, None, None), lambda a, b: WatchPoll(None, tuple(a[2:])), ["read"],
+        id="above-cursor",
+    ),
+    pytest.param(
+        lambda reader, root, a: reader.poll(0, None, root / "never", None), lambda a, b: WatchPoll(None, ()), ["lookup"],
+        id="project-not-yet-recorded",
+    ),
+    pytest.param(
+        lambda reader, root, a: reader.poll(0, None, root / "other", None), lambda a, b: WatchPoll(b[0].project_id, tuple(b)),
+        ["lookup", "read"], id="project-found",
+    ),
+    pytest.param(
+        lambda reader, root, a: reader.poll(0, None, root / "never", a[0].project_id),
+        lambda a, b: WatchPoll(a[0].project_id, tuple(a)), ["read"], id="project-id-kept",
+    ),
+    pytest.param(
+        lambda reader, root, a: reader.poll(0, None, None, None), lambda a, b: WatchPoll(None, _in_seq_order(a, b)), ["read"],
+        id="every-project",
+    ),
+])
+def test_poll(tmp_path, poll, expected, asked):
+    a_rows, b_rows = _interleaved(tmp_path)
+    (tmp_path / "never").mkdir()
+    notes: Notes = []
+    reader, _ = _noted(tmp_path, notes)
+    found = poll(reader, tmp_path, a_rows)
+    assert (found, [name for name, _, _ in notes]) == (expected(a_rows, b_rows), asked)
+
+
+def test_poll_reads_a_database_created_later(tmp_path):
+    reader = _reader(tmp_path)
+    first = reader.poll(0, None, None, None)
+    absent = not _db(tmp_path).exists()
+    rows = _plant(tmp_path, [(RUN_A, "repo", "run_upsert", {})])
+    assert (first, absent, reader.poll(0, None, None, None)) == (WatchPoll(None, ()), True, WatchPoll(None, tuple(rows)))
+
+
 @pytest.mark.parametrize("read, expected", [
     pytest.param(lambda reader: reader.read(None, None, 0), lambda rows: tuple(rows), id="read"),
+    pytest.param(lambda reader: reader.poll(0, None, None, None), lambda rows: WatchPoll(None, tuple(rows)), id="poll"),
 ])
 def test_reads_past_a_writer_holding_a_write_transaction(tmp_path, read, expected):
     rows = _plant(tmp_path, [(RUN_A, "repo", "run_upsert", {"n": 0})])
@@ -385,6 +451,11 @@ def test_reads_past_a_writer_holding_a_write_transaction(tmp_path, read, expecte
     ),
     pytest.param(lambda reader, root: reader.read(None, None, 0), nullcontext(), (), id="read-all"),
     pytest.param(lambda reader, root: reader.read(None, root / "repo", 3), nullcontext(), (), id="read-project"),
+    pytest.param(lambda reader, root: reader.start(), nullcontext(), WatchStart(0, None), id="start"),
+    pytest.param(lambda reader, root: reader.poll(0, None, None, None), nullcontext(), WatchPoll(None, ()), id="poll-all"),
+    pytest.param(
+        lambda reader, root: reader.poll(2, None, root / "repo", None), nullcontext(), WatchPoll(None, ()), id="poll-project",
+    ),
 ])
 def test_with_no_database_nothing_is_created(tmp_path, read, outcome, expected):
     (tmp_path / "repo").mkdir()
@@ -398,6 +469,8 @@ def test_with_no_database_nothing_is_created(tmp_path, read, outcome, expected):
 @pytest.mark.parametrize("read", [
     pytest.param(lambda reader: reader.check_run(RUN_A), id="check-run"),
     pytest.param(lambda reader: reader.read(None, None, 0), id="read"),
+    pytest.param(lambda reader: reader.start(), id="start"),
+    pytest.param(lambda reader: reader.poll(0, None, None, None), id="poll"),
 ])
 def test_a_newer_schema_is_refused_and_left_alone(tmp_path, read):
     _db(tmp_path).parent.mkdir(parents=True)
@@ -415,6 +488,13 @@ def test_a_newer_schema_is_refused_and_left_alone(tmp_path, read):
     pytest.param(lambda reader, root, a: reader.read(None, None, 0), ["read"], id="read-all"),
     pytest.param(lambda reader, root, a: reader.read(None, root / "other", 0), ["lookup", "read"], id="read-project"),
     pytest.param(lambda reader, root, a: reader.read(None, root / "never", 0), ["lookup"], id="read-project-unrecorded"),
+    pytest.param(lambda reader, root, a: reader.start(), ["head", "store_id"], id="start"),
+    pytest.param(lambda reader, root, a: reader.poll(0, None, None, None), ["read"], id="poll-all"),
+    pytest.param(lambda reader, root, a: reader.poll(0, None, root / "never", None), ["lookup"], id="poll-project-unrecorded"),
+    pytest.param(lambda reader, root, a: reader.poll(0, None, root / "other", None), ["lookup", "read"], id="poll-project-found"),
+    pytest.param(
+        lambda reader, root, a: reader.poll(0, None, root / "never", a[0].project_id), ["read"], id="poll-project-id-kept",
+    ),
 ])
 def test_each_call_one_connection_one_snapshot(tmp_path, call, expected):
     a_rows, _ = _interleaved(tmp_path)
@@ -433,6 +513,12 @@ def test_each_call_one_connection_one_snapshot(tmp_path, call, expected):
     pytest.param(
         lambda reader, root: reader.read(RUN_A, None, 0), _ReadRaises, pytest.raises(RuntimeError, match="read failed"),
         id="a-query-raises",
+    ),
+    pytest.param(lambda reader, root: reader.start(), DbEvents, nullcontext(), id="start"),
+    pytest.param(lambda reader, root: reader.poll(0, RUN_A, None, None), DbEvents, nullcontext(), id="poll-found"),
+    pytest.param(
+        lambda reader, root: reader.poll(0, None, None, None), _ReadRaises, pytest.raises(RuntimeError, match="read failed"),
+        id="poll-a-query-raises",
     ),
 ])
 def test_the_connection_is_closed_on_every_path(tmp_path, call, events, outcome):
@@ -457,12 +543,20 @@ def test_reading_writes_nothing(tmp_path):
         reader.read(None, tmp_path / "other", 0),
         reader.read(RUN_C, None, 0),
     ]
-    assert (checked, [len(read) for read in reads]) == ([None, None], [5, 5, 5, 0])
+    polls = [
+        reader.poll(0, None, None, None),
+        reader.poll(a_rows[2].seq, RUN_A, None, None),
+        reader.poll(0, None, tmp_path / "other", None),
+        reader.poll(0, None, tmp_path / "never-recorded", None),
+    ]
+    assert (checked, [len(read) for read in reads], [len(poll.rows) for poll in polls]) == ([None, None], [5, 5, 5, 0], [10, 2, 5, 0])
+    assert reader.start().head == a_rows[-1].seq + 1
     assert (_tables(tmp_path), _files(tmp_path)) == (tables, files)
 
 
 @pytest.mark.parametrize("read", [
     pytest.param(lambda reader: reader.read(RUN_A, None, 0), id="read"),
+    pytest.param(lambda reader: reader.poll(0, None, None, None), id="poll"),
 ])
 def test_an_undecodable_row_raises(tmp_path, read):
     a_rows, _ = _interleaved(tmp_path)

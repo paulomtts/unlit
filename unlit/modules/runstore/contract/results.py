@@ -112,4 +112,23 @@ class WatchRefused:
     message: str
 
 
-WatchResult = WatchShown | WatchRefused
+@dataclass(frozen=True)
+class WatchBroken:
+    """A refusal that ended a `watch --follow` stream after its hello: `kind` is the refusing error's class name,
+    `message` its text. Always the stream's last item."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class WatchFollowing:
+    """`watch --follow` accepted: `hello` is the first line; `lines` the rest, produced as they are iterated: each event
+    as its journal line plus `gseq`, the backlog first unless `--from-now`, or a `WatchBroken` last when a refusal ends
+    the stream. Ctrl-C and a closed pipe propagate out of the iteration unchanged."""
+
+    hello: dict[str, object]
+    lines: Iterator[dict[str, object] | WatchBroken]
+
+
+WatchResult = WatchShown | WatchFollowing | WatchRefused

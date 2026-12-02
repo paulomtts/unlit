@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
@@ -24,7 +24,9 @@ from unlit.modules.runstore.contract import (
     StatusRefused,
     StatusResult,
     StatusShown,
+    WatchBroken,
     WatchEvents,
+    WatchFollowing,
     WatchRefused,
     WatchResult,
     WatchShown,
@@ -78,7 +80,7 @@ class RunstoreController:
                 raise CliError("--since-offset needs --follow: it resumes a stream, and without --follow there is no stream")
             if cmd.follow:
                 hello, lines = self._logs.follow(cmd.run_id, cmd.card, cmd.phase, cmd.attempt, cmd.since_offset or 0, cmd.repo_dir)
-                return LogsFollowing(hello, _until_refused(lines))
+                return LogsFollowing(hello, _until_refused(lines, LogsBroken))
             data = self._logs.show(cmd.run_id, cmd.card, cmd.phase, cmd.attempt, cmd.repo_dir)
         except _REFUSED as error:
             return LogsRefused(kind=type(error).__name__, message=str(error))
@@ -86,14 +88,17 @@ class RunstoreController:
 
     def watch(self, cmd: WatchEvents) -> WatchResult:
         try:
+            if cmd.follow:
+                hello, lines = self._watch.follow(cmd.run_id, cmd.all_runs, cmd.project, cmd.since, cmd.since_seq, cmd.from_now)
+                return WatchFollowing(hello, _until_refused(lines, WatchBroken))
             data = self._watch.show(cmd.run_id, cmd.all_runs, cmd.project, cmd.since, cmd.since_seq, cmd.from_now)
         except _REFUSED as error:
             return WatchRefused(kind=type(error).__name__, message=str(error))
         return WatchShown(data)
 
 
-def _until_refused(lines: Iterator[dict[str, object]]) -> Iterator[dict[str, object] | LogsBroken]:
+def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:
     try:
         yield from lines
     except _REFUSED as error:
-        yield LogsBroken(kind=type(error).__name__, message=str(error))
+        yield broken(type(error).__name__, str(error))
