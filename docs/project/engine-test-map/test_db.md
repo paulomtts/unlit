@@ -156,7 +156,6 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 | — | added | `T::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing` | pins Finding 1 |
 | — | added | `T::test_writing_into_the_empty_projection_touches_no_file` | |
 | — | added | `T::test_open_reader_does_not_check_the_schema_version` | carried `am` behaviour |
-````
 | — | added | `E::test_the_busy_error_names_the_budget_it_was_given` | the budget `StoreBusyError` is given (Finding 8) |
 | — | added | `R::test_is_busy_reads_only_the_primary_code` | `am` proves it only through `run_with_retry` |
 | — | added | `T::test_immediate_commits_an_open_implicit_transaction_first` | |
