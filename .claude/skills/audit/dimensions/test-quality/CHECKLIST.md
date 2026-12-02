@@ -45,9 +45,11 @@ already says it (`docs/project/testing.md`, section 6, the litmus); a call count
 the only proof; a spy on a private attribute. `am`'s spy on `Store._conn.close` is the model of what not to copy
 (`docs/project/engine-test-map/test_store.md`, Finding 2).
 
-**Confirm by:** naming, in one sentence, the production change that should fail the test. Then make that change in the
-working tree, run the test (`uv run pytest <file>::<test> -q`), and undo the change, so that `git diff` shows only what
-it showed before. A test that still passes with the change in place is the finding.
+**Confirm by:** naming, in one sentence, the production change that should fail the test. Then make that change in your
+own isolated worktree (the workflow gives every agent one; check it out at the audited head), never in the audit tree
+`root`, run the test there (`uv run pytest <file>::<test> -q`), and undo the change. Where you have no isolated
+worktree, copy the files into a temporary directory or a `git worktree add --detach` of your own, mutate there, and
+remove it afterwards; no edit is ever made in `root`. A test that still passes with the change in place is the finding.
 
 **Severity:** high when it is the only test a map row names for an `am` behaviour; medium otherwise.
 

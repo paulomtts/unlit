@@ -240,14 +240,16 @@ const auditPrompt = dimension =>
   `Apply only these checks: ${checksFor.get(dimension).join(', ')}, from ${dims}/${dimension}/CHECKLIST.md, ` +
   `calibrated by ${dims}/${dimension}/examples.md. Ignore the axis's other checks.\n\n` +
   notes +
-  `Work only inside ${root}, a detached checkout of ${head}; read every file there and nowhere else.\n\n` +
+  `${root} is a detached checkout of ${head}; read it and change nothing in it. Your own working directory is an ` +
+  `isolated worktree. Before you run or change any code, run \`git checkout --detach "$(git -C ${root} rev-parse HEAD)"\` ` +
+  'there, and do every test run, trace and mutation in that worktree, never in ' + root + '.\n\n' +
   `${scopeFraming}\n\nFiles:\n${files.join('\n')}\n\n` +
   'Rules:\n' +
   '- Follow each check\'s **Confirm by:** before you report, and drop what its **Not a finding:** list covers.\n' +
   '- In standard, cite a section of a doc in the checklist\'s standards list, or the check\'s own section of the CHECKLIST.md.\n' +
   '- Take severity from the check\'s **Severity:** line: high, medium or low.\n' +
-  `- Never leave a file changed. A Confirm-by step that edits a file to run a test restores it, and ` +
-  `\`git -C ${root} status --porcelain\` prints the same after as before.\n` +
+  `- Never edit a file in ${root}: \`git -C ${root} status --porcelain\` prints nothing after you. A Confirm-by step ` +
+  'that edits a file to run a test does it in your own worktree and undoes it there.\n' +
   '- A finding in tests/scenario/ is reported, never fixed.\n' +
   '- Fix nothing: in fix, say what a fix would do.\n' +
   '- Set check to the check id, and start each id with it, e.g. "TQ1: ...". Ids are unique.'
@@ -255,7 +257,9 @@ const auditPrompt = dimension =>
 const verifyPrompt = (dimension, finding) =>
   `Try hard to refute one finding of the ${dimension} audit.\n\n` +
   notes +
-  `Work only inside ${root}, a detached checkout of ${head}, and change no file. Read: the code at ` +
+  `${root} is a detached checkout of ${head}: change nothing in it. Your own working directory is an isolated ` +
+  `worktree; run \`git checkout --detach "$(git -C ${root} rev-parse HEAD)"\` there before you run any test or ` +
+  `trace, and run everything there. Read: the code at ` +
   `${finding.file}${finding.line ? ':' + finding.line : ''} and what calls it; the check's **Not a finding:** list in ` +
   `${dims}/${dimension}/CHECKLIST.md and ${dims}/${dimension}/examples.md; the rows of ` +
   `${root}/docs/project/engine-test-map/ and the entries of ${root}/docs/project/engine-deviations.md that may ` +
@@ -267,7 +271,7 @@ const verifyPrompt = (dimension, finding) =>
 const unaudited = []
 const results = await pipeline(
   picks.map(p => p.dimension),
-  dimension => agent(auditPrompt(dimension), { phase: 'Audit', label: `audit:${dimension}`, schema: FINDINGS_SCHEMA })
+  dimension => agent(auditPrompt(dimension), { phase: 'Audit', label: `audit:${dimension}`, schema: FINDINGS_SCHEMA, isolation: 'worktree' })
     .catch(error => {
       log(`audit:${dimension} failed: ${error?.message || error}`)
       return null
@@ -278,7 +282,7 @@ const results = await pipeline(
       return []
     }
     return parallel(audited.findings.filter(Boolean).map(finding => () =>
-      agent(verifyPrompt(dimension, finding), { phase: 'Verify', label: `verify:${finding.id}`, schema: VERDICT_SCHEMA })
+      agent(verifyPrompt(dimension, finding), { phase: 'Verify', label: `verify:${finding.id}`, schema: VERDICT_SCHEMA, isolation: 'worktree' })
         .catch(error => {
           log(`verify:${finding.id} failed: ${error?.message || error}`)
           return null
