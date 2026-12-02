@@ -365,3 +365,10 @@ def test_a_status_only_another_node_was_journaled_at_is_foreign():
     assert RunReplay().diverging(_lines_of(journaled), projection) == [
         Mismatch(_node("s1"), "status", "started", "done", "foreign")
     ]
+
+
+def test_diverging_ignores_every_field_but_status():
+    edited = _tree(title="Renamed").model_copy(update={"base_branch": "elsewhere", "workflow": "milestone"})
+    phase = edited.stories[0].subtasks[0].phases[0]
+    phase.attempts[0] = phase.attempts[0].model_copy(update={"exit_code": 9, "duration": 1.5})
+    assert RunReplay().diverging(_lines_of(_tree()), edited) == []
