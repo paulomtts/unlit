@@ -210,7 +210,28 @@ by design" means the finding records a choice and leaves nothing to close.
    milestone's tree declares no engine board port: that is card 03.1.2.1 (`41de951f`), which is not merged into this
    tree, and its map (`test_fake_board.md`) is not in this folder. The milestone cannot land until that map is here and
    has its row in the table above.
-3. The `am` meta tests (the last group of `## Not yet brought over`) have no milestone. The design's table (l. 142-148)
+3. The `am` meta tests (the last group of `**test_writer.md (card `599ac420`)**
+
+109. `DbEvents.run_lines` and `RunQueries.load_run` take a keyword-only `connection`. Flagged for the maintainer.
+    [test_writer.md, Finding 25](test_writer.md#findings)
+110. `DbRunStore` and `open` take `queries` and `replay` after `outbox`. Flagged for the maintainer.
+    [test_writer.md, Finding 26](test_writer.md#findings)
+
+**test_store.md (card `599ac420`)**
+
+111. `_delete_run` is `DbRunRows.delete_run`, so `DbRunStore` holds no projection SQL. Flagged for the maintainer.
+    [test_store.md, Finding 5](test_store.md#findings)
+112. The store's two new parameters, as item 110. Flagged for the maintainer.
+    [test_store.md, Finding 6](test_store.md#findings)
+113. `am`'s spies and saboteur are collaborator subclasses handed to the store. None, by design.
+    [test_store.md, Finding 7](test_store.md#findings)
+114. `:519`'s journal file is the `StoreLayout` path. None, by design. [test_store.md, Finding 8](test_store.md#findings)
+115. "Creates no run directory" is `_files` unchanged under `tmp_path`. None, by design.
+    [test_store.md, Finding 9](test_store.md#findings)
+116. A rebuild returns attempts in journal order, `load_run` by `n`. Flagged for the maintainer.
+    [test_store.md, Finding 10](test_store.md#findings)
+
+## Not yet brought over`) have no milestone. The design's table (l. 142-148)
    does not name them.
 
 Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
@@ -230,8 +251,8 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_leases.md](test_leases.md) | `tests/store/test_leases.py` | `67ce9cf4`, `0eefeca7`, `8842d47a`, `ec1565e2` | 28 | 22 | 6 | 21 |
 | [test_checkpoints.md](test_checkpoints.md) | `tests/store/test_checkpoints.py` | `2e6e336b`, `8842d47a` | 9 | 4 | 5 | 16 |
 | [test_outbox.md](test_outbox.md) | `tests/store/test_outbox.py` | `2e6e336b`, `8842d47a` | 14 | 9 | 5 | 10 |
-| [test_writer.md](test_writer.md) | `tests/store/test_writer.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2` | 85 | 74 | 11 | 28 |
-| [test_store.md](test_store.md) | `tests/test_store.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2` | 234 | 92 | 142 | 0 |
+| [test_writer.md](test_writer.md) | `tests/store/test_writer.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`, `599ac420` | 85 | 77 | 8 | 32 |
+| [test_store.md](test_store.md) | `tests/test_store.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`, `599ac420` | 234 | 222 | 12 | 0 |
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 | [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54` | 27 | 22 | 5 | 17 |
@@ -287,9 +308,9 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 
 **test_contention.md**
 
-21. The contention tests run on raw SQL, not the store; `run_seq` and the event line after a busy re-run, a failed
-    row write or under concurrent callers are proved through `record_*` (card `fcd8d458`); `load_run` and
-    `replay_events` after a retry or a crash are not. Card 03.2.5.1.
+21. The contention tests run on raw SQL, not the store; through the store, `run_seq` and the event line after a
+    busy re-run, a failed row write or under concurrent callers (card `fcd8d458`), and `load_run` and
+    `replay_events` after a retry or an abandoned store (card `599ac420`), are proved. Closed by card `599ac420`.
     [test_contention.md, Finding 1](test_contention.md#findings)
 22. The soak tests are outside `uv run pytest -q`; they are run with `uv run pytest tests/soak -q`. None, by design.
     [test_contention.md, Finding 2](test_contention.md#findings)
@@ -327,7 +348,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 34. `SqliteClient` enforces `events.project_id`'s foreign key, which `am` never did: an event naming no `projects` row
     is refused. Flagged for the maintainer. [test_events.md, Finding 3](test_events.md#findings)
 35. `DbEvents` on the writer's connection is proved through `record_*` (card `fcd8d458`); this joins item 13 above.
-    What remains is `load_run` and `replay_events`. Card 03.2.5.1.
+    `load_run` and `replay_events` are proved on the read connection by card `599ac420`. Closed by card `599ac420`.
     [test_events.md, Finding 4](test_events.md#findings)
 36. `journal_line` is `EventRow.journal_line`, a method, because `domain/` holds no top-level function. None, by
     design. [test_events.md, Finding 5](test_events.md#findings)
@@ -402,7 +423,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     [test_writer.md, Finding 6](test_writer.md#findings)
 64. The at-fork hook is proved by a forked-child test in the default gate, not an opt-in soak test; `inherit_across_fork` and weak tracking are proved without a fork. Flagged for the maintainer.
     [test_writer.md, Finding 7](test_writer.md#findings)
-65. `_log` came with card `ec1565e2`; `_node_lines` has no caller until card 03.2.5.1. Card 03.2.5.1.
+65. `_log` came with card `ec1565e2`; `_node_lines` is `DbRunStore._node_lines`. Closed by card `599ac420`.
     [test_writer.md, Finding 8](test_writer.md#findings)
 66. The writer thread is named `unlit-store-writer-<run_id>`. None, by design.
     [test_writer.md, Finding 9](test_writer.md#findings)
@@ -410,7 +431,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     [test_writer.md, Finding 10](test_writer.md#findings)
 68. Seven source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
     [test_writer.md, Finding 11](test_writer.md#findings)
-69. Three rows are `left` for card 03.2.5.1. Card 03.2.5.1.
+69. Three rows were `left` for card 03.2.5.1; card `599ac420` mapped them. Closed by card `599ac420`.
     [test_writer.md, Finding 12](test_writer.md#findings)
 70. `DbRunStore` takes `leases`, `retry` and, in `open`, `projects` as parameters, because only `bootstrap/` may build an adapter; `retry` has no default. Flagged for the maintainer.
     [test_writer.md, Finding 13](test_writer.md#findings)
@@ -435,13 +456,13 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 
 **test_store.md**
 
-80. The fence, the closed store and the writer thread are proved through `submit`, `record_*` and the checkpoint and comment writers, not yet through `rebuild_from_events`. Card 03.2.5.1.
+80. The fence, the closed store and the writer thread are proved through `submit`, `record_*`, the checkpoint and comment writers and `rebuild_from_events`. Closed by card `599ac420`.
     [test_store.md, Finding 1](test_store.md#findings)
 81. `:2105`'s spy on `Store._conn.close` is replaced by a closed-connection check after the writer thread ends. None, by design.
     [test_store.md, Finding 2](test_store.md#findings)
-82. Every row of a sibling's code is `left` with its card; card 03.2.5.1 closes the file. Card 03.2.5.1.
+82. No row is `left` for a card of milestone 2. Closed by card `599ac420`.
     [test_store.md, Finding 3](test_store.md#findings)
-83. No `store/db.py`, `leases.py` or `checkpoints.py` test is wholly unproved; four are proved in part, their `store/queries.py` reads being card 03.2.5.1's. Card 03.2.5.1.
+83. No `store/db.py`, `leases.py` or `checkpoints.py` test is wholly unproved; the `store/queries.py` reads of the four proved in part are proved through the store and `RunQueries`. Closed by card `599ac420`.
     [test_store.md, Finding 4](test_store.md#findings)
 
 **test_writer.md (card `ec1565e2`)**
@@ -478,18 +499,19 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 
 96. `am`'s `test_replay.py` proves no replay behaviour; `am` proves it through `Store` in `tests/test_store.py`, which
     is not brought over. This card proves `replay` and `diverging` directly; the `test_store.py` rows belong to the
-    card that brings over `store/writer.py`. Flagged for the maintainer. [test_replay.md, Finding 1](test_replay.md#findings)
+    card that brings over `store/writer.py`. The `test_store.py` rows are mapped by card `599ac420`. Closed by card
+    `599ac420`. [test_replay.md, Finding 1](test_replay.md#findings)
 97. `replay` and `diverging` are pure, yet sit in `adapters/`, the only runstore part that may import `runs`' contract;
     moving `runs`' records to `kernel/` is the maintainer's call. Flagged for the maintainer.
     [test_replay.md, Finding 2](test_replay.md#findings)
-98. No production code uses `RunReplay` yet, so it has no port. The card that first uses it adds one. None, by design.
+98. No application code uses `RunReplay`; its first user is `DbRunStore`, an adapter, so it has no port. None, by design.
     [test_replay.md, Finding 3](test_replay.md#findings)
 99. `_NODE_MODELS` lost its `pydantic.BaseModel` annotation; a `ValidationError` still propagates, caught as
     `ValueError`. None, by design. [test_replay.md, Finding 4](test_replay.md#findings)
-100. A non-node line handed to `replay` is read as an attempt line; callers filter by `NODE_KINDS`. Carried, not pinned.
-    The card that brings over `store/writer.py`. Flagged for the maintainer. [test_replay.md, Finding 5](test_replay.md#findings)
-101. `ProjectionDivergedError`'s message names `rebuild_from_events(..., force=True)`, not yet in `unlit`. The card that
-    brings over `store/writer.py`. Flagged for the maintainer. [test_replay.md, Finding 6](test_replay.md#findings)
+100. A non-node line handed to `replay` is read as an attempt line; `DbRunStore` filters by `NODE_KINDS` first. Closed by
+    card `599ac420`. [test_replay.md, Finding 5](test_replay.md#findings)
+101. `ProjectionDivergedError`'s message names `rebuild_from_events(..., force=True)`, which `DbRunStore` has. Closed by
+    card `599ac420`. [test_replay.md, Finding 6](test_replay.md#findings)
 102. Four source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
     [test_replay.md, Finding 7](test_replay.md#findings)
 
@@ -498,16 +520,17 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 103. `am`'s `test_queries.py` proves `list_runs`' paging and scoping but not `progress`, `card_id`, `story_id`,
     `load_run`, `run_status`, `run_config` or most of `latest_run_id`, which `am` proves through `Store` in
     `tests/test_store.py`; this card proves them directly, and the `test_store.py` rows belong to the card that brings
-    over `store/writer.py`. Flagged for the maintainer. [test_queries.md, Finding 1](test_queries.md#findings)
+    over `store/writer.py`. Flagged for the maintainer. The `test_store.py` rows are mapped by card `599ac420`. Closed by card
+    `599ac420`. [test_queries.md, Finding 1](test_queries.md#findings)
 104. `RunSummary.status` is typed by `RunStatus`, a copy of `runs`' `Status` in runstore's `domain/`, pinned equal by a
     test; moving `Status` to `kernel/` is the maintainer's call, with finding 97. Flagged for the maintainer.
     [test_queries.md, Finding 2](test_queries.md#findings)
-105. No production code uses `RunQueries` yet, so it has no port, and `RunLease` is never filled here. The card that
-    first uses it adds one. None, by design. [test_queries.md, Finding 3](test_queries.md#findings)
+105. No application code uses `RunQueries`; its first user is `DbRunStore`, an adapter, so it has no port, and `RunLease` is
+    never filled here. None, by design. [test_queries.md, Finding 3](test_queries.md#findings)
 106. `SqliteClient` enforces `runs.project_id`'s foreign key, so a run naming no `projects` row is pinned with foreign
     keys off. None, by design. [test_queries.md, Finding 4](test_queries.md#findings)
-107. `RunQueries` joins the caller's `connect()` block where `am` took a connection; no test runs it on a `RunsDatabase`
-    connection, which joins item 13. None, by design. [test_queries.md, Finding 5](test_queries.md#findings)
+107. `RunQueries` joins the caller's `connect()` block where `am` took a connection; `load_run` runs on a
+    `RunsDatabase` read connection through `DbRunStore` and on any given connection. Closed by card `599ac420`. [test_queries.md, Finding 5](test_queries.md#findings)
 108. Five tests are left: three source scans, which `xarch check --strict` holds, and two patch seams, which go with
     `store/writer.py`, `cli.py` and `orchestrate.py`. None, by design. [test_queries.md, Finding 6](test_queries.md#findings)
 
@@ -521,11 +544,11 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 2, `runstore` | `store/{backup,writer}.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
+| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
 | 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
-| not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
+| not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
 
 Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
 `__version__` from the installed package metadata. That belongs to the package, not the engine, and its owner is
@@ -533,7 +556,7 @@ none. The other `__init__.py` files (`harness/`, `roles/`, `runtime/`, `steps/`,
 listed. Milestone 1 brought over `census.py`, `dag.py`, `errors.py`, `runtime/errors.py`, `runtime/stop.py`,
 `results.py`, `steps/reducers.py`, `workflow/phases.py` and `roles/loader.py` in full, and `models.py`, `prompt.py`
 and `harness/limits.py` in part. Milestone 2 brought over `store/projects.py` in full, `store/db.py` (all but the migration marker code, which is not
-brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), `store/events.py` in full, `store/leases.py` in full, `store/checkpoints.py` in full, `store/outbox.py` in full, `store/replay.py` in full, `store/queries.py` in full, `store/writer.py` in part (the writer core, `:35-505` less `_log`, `_node_lines`, `_main_file` and `connection`, plus `bind_lease`, the at-fork hook, and the record methods with their row writers, `:506-748`, the row writers and `_text` in `DbRunRows`, `_record` inlined into each record's job, the checkpoint and comment methods, `:764-940`, and the lease and control methods with `_log`, `:930-1160`), `control.py` in full (with `pid_alive` in `infra/`), and `paths.py`
+brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), `store/events.py` in full, `store/leases.py` in full, `store/checkpoints.py` in full, `store/outbox.py` in full, `store/replay.py` in full, `store/queries.py` in full, `store/writer.py` in full but `connection` and `_main_file` (the row writers and `_text` in `DbRunRows`, `_delete_run` as `DbRunRows.delete_run`, `_record` inlined into each record's job), `control.py` in full (with `pid_alive` in `infra/`), and `paths.py`
 in part.
 
 **Test files**

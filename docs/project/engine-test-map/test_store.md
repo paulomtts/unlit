@@ -7,40 +7,41 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 1. The fence, the closed store and the writer thread are proved through `submit` (`S` 10, 26, 27, 44-46), through
    `record_*` (`S::test_a_record_of_a_store_that_lost_its_lease_writes_no_event_and_no_row`,
    `S::test_a_record_on_a_closed_store_raises_and_appends_nothing`,
-   `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`), through the checkpoint and comment
+   `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`) and through the checkpoint and comment
    writers (`S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing`,
    `S::test_a_checkpoint_or_comment_call_after_close_raises_programming_error`,
-   `S::test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking`) and through
+   `S::test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking`), and through
    `rebuild_from_events` (`S::test_a_rebuild_failing_after_the_delete_leaves_every_row_as_it_was`,
    `S::test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller`,
    `S::test_a_store_that_lost_its_lease_rebuilds_nothing`, `S::test_a_rebuild_lands_inside_or_without_a_fence`,
    `S::test_a_bound_store_refusing_a_rebuild_keeps_its_lease_and_serves_on`, and the `rebuild_from_events` rows of the
-   close and inside-a-job tests). Closed by card `599ac420`.
+   two checkpoint-or-comment tests above). Closed by card `599ac420`.
 2. `:2105` spied `Store._conn.close`; `S::test_close_stops_the_writer_and_closes_both_connections` proves the writing
    connection is closed by the writer thread before it ends (the thread is joined, then the connection reports
    closed). None, by design.
-3. No row is `left` for a card of milestone 2: every `left` row below is a migration, a source scan, a soak-mark check
-   or a private helper, each with its reason. Closed by card `599ac420`.
-4. Tests of `store/db.py`, `leases.py` or `checkpoints.py` with no `unlit` proof found: none whole. Four are proved in
-   part, because their key assertion also calls `store/queries.py`: `test_open_db_for_reading_without_a_db_creates_nothing_and_reads_empty:6459`,
-   `test_open_db_for_reading_an_existing_db_reads_its_rows_and_cannot_write:6479`,
-   `test_open_db_for_reading_an_older_schema_still_reads_it:6518` (their `list_runs` and `load_run` reads) and
-   `test_open_db_for_reading_reads_while_a_writer_holds_a_write_transaction:6494` (its `load_run` read). The
-   `list_runs` halves are `Q`'s and the `load_run` halves are `S::test_load_run_returns_the_tree_the_records_wrote`,
-   so each row now names them. Closed by card `599ac420`.
-5. `_delete_run` is `DbRunRows.delete_run`, public, beside the row writers, so `DbRunStore` holds no projection SQL
-   (`W::test_delete_run_deletes_only_that_runs_tree_rows`).
-6. `DbRunStore` and `DbRunStore.open` take `queries: RunQueries` and `replay: RunReplay` after `outbox`; only
-   `bootstrap/` may build an adapter, so the store never builds them.
-7. `am` spied on the store's `_conn` and monkeypatched `_write_*_row` and `eventlines`; the order and the thread of the
-   rebuild's steps are proved by `DbEvents`, `RunQueries` and `DbRunRows` subclasses handed to the store
-   (`S::test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller`), not by patching it.
-8. `:519` wrote the journal file under `paths.data_dir()`; it is the `StoreLayout` path under `tmp_path`. "Creates no run
-   directory" (`:1917`, `:5352`) became `_files` unchanged under `tmp_path`.
-9. `rebuild_from_events` returns the replayed tree, whose attempts are in journal (`run_seq`) order, while `load_run`
-   lists attempts by `n`; they differ only when attempts of one phase were recorded out of `n` order.
-   `S::test_eight_threads_recording_agree_with_the_rebuilt_tree` records each thread's attempts on its own phase so the
-   two agree. Carried from `am`, not changed.
+3. No row is `left` for a card of milestone 2: card `599ac420` mapped the last of them. Closed by card `599ac420`.
+4. Tests of `store/db.py`, `leases.py` or `checkpoints.py` with no `unlit` proof found: none whole. Three are proved
+   in part, because their key assertion also calls `store/queries.py`: `test_open_db_for_reading_without_a_db_creates_nothing_and_reads_empty:6459`,
+   `test_open_db_for_reading_an_existing_db_reads_its_rows_and_cannot_write:6479` and
+   `test_open_db_for_reading_an_older_schema_still_reads_it:6518` (their `list_runs` and `load_run` reads), and
+   `test_open_db_for_reading_reads_while_a_writer_holds_a_write_transaction:6494` for its `load_run` read; those reads
+   are proved by `S::test_load_run_returns_the_tree_the_records_wrote` and
+   `Q::test_list_runs_lists_only_the_given_projects_runs`, named in the four rows. Closed by card `599ac420`.
+5. `_delete_run` is `DbRunRows.delete_run` (`R::test_delete_run_deletes_only_that_runs_tree_rows`), beside the row
+   writers, so `DbRunStore` holds no projection SQL; the same five statements in the same order. Flagged for the
+   maintainer.
+6. `DbRunStore` and `open` take `queries` (`RunQueries`) and `replay` (`RunReplay`) after `outbox`
+   ([test_writer.md](test_writer.md#findings) Finding 26). Flagged for the maintainer.
+7. `am`'s monkeypatched spies are `_Noting` subclasses of `DbEvents`, `RunQueries` and `DbRunRows`, and its saboteur
+   `_FailingRows`, handed to the store; nothing of the store is patched. None, by design.
+8. `:519`'s journal file is written at `StoreLayout(data_dir).journal_path(run_id)`; `unlit` has no
+   `paths.data_dir()`. None, by design.
+9. "Creates no run directory" (`:1917`, `:5352`) is every path under `tmp_path` unchanged (`_files`, which leaves out
+   SQLite's `-wal` and `-shm`). None, by design.
+10. `:2245`'s workers recorded whole subtasks; `S::test_eight_threads_recording_agree_with_the_rebuilt_tree` records
+    five attempts per thread, each thread on a phase of its own. A rebuild returns the replayed tree, whose attempts are
+    in journal order, while `load_run` lists them by `n`: the two differ when attempts of one phase are recorded out of
+    `n` order, in `am` and here. Flagged for the maintainer.
 
 ## Where each name went
 
@@ -53,9 +54,8 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `_at`, `_save_checkpoint`, `_save_floored`, `FLOOR`, `_checkpoint_in_run`, `_run_with_status`, `CANCEL_SPELLINGS`, `_enqueue`, `_comment_row` | `_at`, `_save` (with `floor`), `FLOOR`, `_save_in` (with `status`; a status `Run` would rewrite is set by an observer `UPDATE`), the spelling rows of `S::test_latest_open_checkpoint_and_canceled_runs`, `_enqueue`, `_comment` in `S` |
 | `stores`, `_alive`, `_dead` | `_store` and `_take`'s `live` in `S` |
 | `_plant_lease`, `_taker`, `_TAKER` | the `plant` and race modes of `_TAKER` in `tests/soak/runstore/test_lease_race.py` |
-| `_record_full_run`, `_record_one_subtask` | `_record_tree` and `_tree` in `S` (one run, `_STORY`, two subtasks, three phases, two attempts) |
-| `_plant_raw_payload`, `_raw_sql` | `_plant_raw` and `_observe` in `S`; `_plant` for an event of a given kind through an observer `DbEvents.insert` |
-| `_all_rows`, `_delete_run` | `_tables` in `S`; `DbRunRows.delete_run` |
+| `_record_full_run`, `_record_one_subtask`, `_plant_raw_payload`, `_raw_sql` | `_record_tree`, `_record_attempts`, `_plant_raw`, `_observe` in `S` |
+| `_all_rows` | `_tables` in `S` |
 
 ## Tests
 
@@ -63,7 +63,7 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 `T` is `tests/modules/runstore/adapters/test_db_leases.py`; `E` is `tests/modules/runstore/domain/test_errors.py`; `H` is
 `tests/modules/runstore/domain/test_lease_row.py`; `F` is `tests/modules/runstore/domain/test_checkpoint_row.py`; `RP` is
 `tests/modules/runstore/adapters/test_run_replay.py`; `RS` is `tests/modules/runstore/domain/test_run_summary.py`; `Q` is
-`tests/modules/runstore/adapters/test_run_queries.py`; `W` is `tests/modules/runstore/adapters/test_db_run_rows.py`.
+`tests/modules/runstore/adapters/test_run_queries.py`; `R` is `tests/modules/runstore/adapters/test_db_run_rows.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -74,27 +74,27 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_recording_a_node_again_updates_it_without_duplicating_or_reordering:264` | reshaped | `S::test_a_node_recorded_again_is_updated_in_place_in_its_first_position` | an observer read for `Store.connection` |
 | `test_run_status_transitions_replace_the_single_run_row:292` | reshaped | `S::test_run_status_transitions_replace_the_single_run_row` | observer reads for `Store.connection` and `eventlines.run_lines` |
 | `test_recording_a_run_writes_nothing_into_the_repo_directory:306` | reshaped | `S::test_every_record_returns_the_committed_line_and_writes_nothing_outside_the_database` | the repo folder is read empty after the five records |
-| `test_load_run_rebuilds_the_tree_in_recorded_order:389` | moved | `S::test_load_run_returns_the_tree_the_records_wrote` | the tree is the one built from the recorded values, children in recorded order |
-| `test_load_run_returns_none_for_an_unknown_run:421` | reshaped | `S::test_load_run_of_a_run_with_no_row_is_none_and_writes_nothing` | `_tables` and `_files` unchanged for the writes-nothing half |
-| `test_a_projection_lost_mid_run_is_rebuilt_from_its_events_without_its_journal_file:497` | reshaped | `S::test_a_wiped_projection_is_rebuilt_from_the_events_alone` | the projection is wiped by deleting the five tree tables through an observer client |
-| `test_a_journal_file_line_that_no_event_holds_is_not_rebuilt:519` | reshaped | `S::test_a_journal_file_line_no_event_holds_is_not_rebuilt` | the journal file is the `StoreLayout` path (no `paths.data_dir()`); its bytes are unchanged |
-| `test_rebuilding_a_run_with_no_events_raises_and_writes_nothing:537` | reshaped | `S::test_a_run_with_no_node_event_cannot_be_rebuilt_or_replayed` row `rebuild-no-events` | `JournalError`, not `MissingJournalError`, with the exact text; `_tables` and `_files` unchanged |
-| `test_rebuilding_another_run_reads_that_runs_events:555` | reshaped | `S::test_rebuilding_another_run_rewrites_only_that_run` | the other run's `stories` rows are deleted by hand; the rebuild writes this store's `project_id` |
-| `test_rebuilding_twice_changes_nothing_and_duplicates_nothing:581` | moved | `S::test_rebuilding_twice_changes_nothing_and_duplicates_nothing` | the table counts are read through an observer client |
-| `test_an_in_flight_attempt_survives_the_rebuild_as_started:601` | reshaped | `S::test_a_wiped_projection_is_rebuilt_from_the_events_alone` | the in-flight attempt is `started` with no exit code in the tree and in its row, asserted in the wipe-and-rebuild test |
-| `test_rebuild_picks_up_an_event_whose_row_never_landed:630` | moved | `S::test_rebuild_writes_a_row_an_event_holds_and_the_projection_lacks` | the event is planted through an observer `DbEvents.insert` |
-| `test_an_event_with_an_unknown_payload_key_raises_out_of_rebuild:652` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `unknown-payload-key` | `_tables` unchanged and the writer serving |
-| `test_an_attempt_line_carrying_the_retired_usage_keys_still_replays:705` | reshaped | `S::test_retired_usage_keys_are_shed_only_from_attempt_lines` | the attempt line is planted through an observer `DbEvents.insert`; the row has none of the retired keys |
-| `test_an_attempt_line_with_any_other_unknown_key_still_raises_naming_only_it:735` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `other-unknown-attempt-key` | the error names only the other key |
-| `test_only_attempt_lines_shed_the_retired_usage_keys:754` | reshaped | `S::test_retired_usage_keys_are_shed_only_from_attempt_lines` | a story line with `cost` raises |
-| `test_a_line_with_an_invalid_status_raises_out_of_rebuild:788` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `invalid-status` | `ValueError`; `_tables` unchanged and the writer serving |
-| `test_events_whose_head_is_missing_raise_a_journal_error:813` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `missing-head` | `JournalError` naming the run, with no `run_upsert` before the line |
-| `test_an_event_naming_an_unknown_parent_raises_a_journal_error:829` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `unknown-parent` | `JournalError` naming the unknown story |
-| `test_rebuilding_one_run_leaves_another_runs_rows_alone:847` | reshaped | `S::test_rebuilding_another_run_rewrites_only_that_run` | the rebuilt run is another run's; this run's tree is read unchanged |
-| `test_a_status_transition_on_a_parent_keeps_the_children_recorded_before_it:874` | reshaped | `S::test_a_wiped_projection_is_rebuilt_from_the_events_alone` | children recorded before a parent's transition are kept; the second subtask and its phase are re-recorded `done` |
-| `test_rebuild_folds_events_in_run_seq_order_not_insert_order:916` | moved | `S::test_rebuild_folds_events_in_run_seq_order_not_insert_order` | `run_seq` 1, 3, 2 are planted through an observer `DbEvents.insert` |
+| `test_load_run_rebuilds_the_tree_in_recorded_order:389` | reshaped | `S::test_load_run_returns_the_tree_the_records_wrote` | the tree recorded node by node (`_record_tree`) |
+| `test_load_run_returns_none_for_an_unknown_run:421` | reshaped | `S::test_load_run_of_a_run_with_no_row_is_none_and_writes_nothing` |  |
+| `test_a_projection_lost_mid_run_is_rebuilt_from_its_events_without_its_journal_file:497` | reshaped | `S::test_a_wiped_projection_is_rebuilt_from_the_events_alone` | the five tree tables wiped by an observer |
+| `test_a_journal_file_line_that_no_event_holds_is_not_rebuilt:519` | reshaped | `S::test_a_journal_file_line_no_event_holds_is_not_rebuilt` | the file at `StoreLayout(data_dir).journal_path` (Finding 8) |
+| `test_rebuilding_a_run_with_no_events_raises_and_writes_nothing:537` | reshaped | `S::test_a_run_with_no_node_event_cannot_be_rebuilt_or_replayed` | row `rebuild-no-events`; a plain `JournalError` |
+| `test_rebuilding_another_run_reads_that_runs_events:555` | reshaped | `S::test_rebuilding_another_run_rewrites_only_that_run` |  |
+| `test_rebuilding_twice_changes_nothing_and_duplicates_nothing:581` | moved | `S::test_rebuilding_twice_changes_nothing_and_duplicates_nothing` |  |
+| `test_an_in_flight_attempt_survives_the_rebuild_as_started:601` | reshaped | `S::test_a_wiped_projection_is_rebuilt_from_the_events_alone` | the `started` attempt in the tree and its row |
+| `test_rebuild_picks_up_an_event_whose_row_never_landed:630` | reshaped | `S::test_rebuild_writes_a_row_an_event_holds_and_the_projection_lacks` | the event planted through an observer `DbEvents.insert` |
+| `test_an_event_with_an_unknown_payload_key_raises_out_of_rebuild:652` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `unknown-payload-key`; `ValueError` |
+| `test_an_attempt_line_carrying_the_retired_usage_keys_still_replays:705` | reshaped | `S::test_retired_usage_keys_are_shed_only_from_attempt_lines` |  |
+| `test_an_attempt_line_with_any_other_unknown_key_still_raises_naming_only_it:735` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `other-unknown-attempt-key` |
+| `test_only_attempt_lines_shed_the_retired_usage_keys:754` | reshaped | `S::test_retired_usage_keys_are_shed_only_from_attempt_lines` | the story half |
+| `test_a_line_with_an_invalid_status_raises_out_of_rebuild:788` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `invalid-status` |
+| `test_events_whose_head_is_missing_raise_a_journal_error:813` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `missing-head` |
+| `test_an_event_naming_an_unknown_parent_raises_a_journal_error:829` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `unknown-parent` |
+| `test_rebuilding_one_run_leaves_another_runs_rows_alone:847` | reshaped | `S::test_rebuilding_another_run_rewrites_only_that_run` | `load_run(RUN_A)` unchanged |
+| `test_a_status_transition_on_a_parent_keeps_the_children_recorded_before_it:874` | reshaped | `S::test_a_wiped_projection_is_rebuilt_from_the_events_alone` | the children recorded before the parent's transition |
+| `test_rebuild_folds_events_in_run_seq_order_not_insert_order:916` | moved | `S::test_rebuild_folds_events_in_run_seq_order_not_insert_order` |  |
 | `test_recording_a_run_whose_id_is_not_the_stores_run_id_is_refused:932` | reshaped | `S::test_record_run_refuses_a_run_of_another_id_and_the_writer_serves_on` | the exact text; no event and no `runs` row |
-| `test_events_whose_run_upsert_names_another_run_raise:949` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `run-upsert-of-another-run` | the error names both ids and says it refuses to key the projection under two ids |
+| `test_events_whose_run_upsert_names_another_run_raise:949` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `run-upsert-of-another-run` |
 | `test_list_runs_returns_this_projects_runs_newest_first:998` | reshaped | `Q::test_limit_returns_the_newest_rows`, `Q::test_list_runs_lists_only_the_given_projects_runs` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
 | `test_list_runs_on_a_project_with_no_runs_is_empty:1020` | reshaped | `Q::test_list_runs_lists_only_the_given_projects_runs` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote`; a project with no runs lists none |
 | `test_list_runs_puts_a_run_with_no_start_time_last:1028` | reshaped | `Q::test_a_dated_cursor_keeps_every_null_started_run` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
@@ -138,49 +138,49 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_list_runs_progress_reads_without_writing:1835` | reshaped | `Q::test_no_query_writes_or_leaves_a_transaction_open` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
 | `test_latest_run_id_is_the_newest_recorded_run:1866` | reshaped | `Q::test_latest_run_id_is_the_first_row_list_runs_lists` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
 | `test_latest_run_id_is_none_for_a_project_with_no_runs:1879` | reshaped | `Q::test_latest_run_id_is_the_first_row_list_runs_lists` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
-| `test_load_run_reads_the_tree_from_a_bare_connection:1887` | reshaped | `S::test_load_run_returns_the_tree_the_records_wrote`, `Q::test_load_run_assembles_the_tree_in_position_order` | `DbRunStore.load_run` on the read connection; the bare-connection call is `RunQueries.load_run(..., connection=)` |
-| `test_load_run_of_an_unknown_id_is_none_and_creates_no_run_directory:1917` | reshaped | `S::test_load_run_of_a_run_with_no_row_is_none_and_writes_nothing` | `_tables` and `_files` unchanged: no run directory is created |
+| `test_load_run_reads_the_tree_from_a_bare_connection:1887` | reshaped | `S::test_load_run_returns_the_tree_the_records_wrote` | on the store's read connection |
+| `test_load_run_of_an_unknown_id_is_none_and_creates_no_run_directory:1917` | reshaped | `S::test_load_run_of_a_run_with_no_row_is_none_and_writes_nothing` | `_files` unchanged for "no run directory" (Finding 9) |
 | `test_run_config_reads_the_recorded_config_and_none_for_an_absent_run:1927` | reshaped | `Q::test_run_config_is_the_validated_config_or_none`, `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote`; the event half is the round-trip test |
 | `test_every_record_inserts_its_event_and_writes_its_row_on_the_writer_thread:1992` | reshaped | `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread` | the injected clock records the thread that read it, for the monkeypatched `store_events.insert` and row writers; the row half is `S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`'s atomicity |
-| `test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller:2047` | reshaped | `S::test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller` | the order and thread of the rebuild's steps are seen by `DbEvents`, `RunQueries` and `DbRunRows` subclasses handed to the store, not by patching it; the writer half is also `S::test_every_job_runs_on_the_one_writer_thread` and `S::test_a_read_does_not_use_the_writer` |
+| `test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller:2047` | reshaped | `S::test_every_job_runs_on_the_one_writer_thread`, `S::test_a_read_does_not_use_the_writer`, `S::test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller` | `_Noting` collaborators for the spies (Finding 7) |
 | `test_close_closes_the_connection_after_the_writer_has_stopped:2105` | reshaped | `S::test_close_stops_the_writer_and_closes_both_connections` | the writing connection, taken from a job, reports closed once the writer thread has ended; the spy on `Store._conn.close` is not carried |
 | `test_a_failed_row_write_leaves_no_line_and_the_writer_serves_on:2118` | reshaped | `S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq` | a `RAISE(ABORT)` trigger for the replaced row writer; the next record is the writer serving on |
 | `test_a_record_on_a_closed_store_raises_and_appends_nothing:2142` | reshaped | `S::test_a_record_on_a_closed_store_raises_and_appends_nothing` | an observer read for `eventlines.run_lines`, a `runs` count for `load_run` |
 | `test_a_refused_record_run_leaves_the_writer_serving:2154` | reshaped | `S::test_record_run_refuses_a_run_of_another_id_and_the_writer_serves_on` | the next record is the writer serving on |
-| `test_a_failed_rebuild_leaves_the_writer_serving:2165` | reshaped | `S::test_a_rebuild_failing_after_the_delete_leaves_every_row_as_it_was` row `unbound` | a `DbRunRows` subclass whose `write_story` raises after the delete; the writer serving is also `S::test_a_failing_job_fails_only_its_own_caller` |
+| `test_a_failed_rebuild_leaves_the_writer_serving:2165` | reshaped | `S::test_a_failing_job_fails_only_its_own_caller`, `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `payload-not-json`; `_serves` |
 | `test_recording_on_a_store_closed_by_another_thread_raises_and_starts_no_writer:2180` | reshaped | `S::test_a_write_from_another_thread_after_close_starts_no_writer` | `submit` for `record_run` |
-| `test_eight_threads_recording_through_one_store_agree_with_the_rebuilt_journal:2245` | reshaped | `S::test_eight_threads_recording_agree_with_the_rebuilt_tree` | each thread records its attempts on its own phase, so the tree and the rebuild agree; the writer half is also `S::test_concurrent_submits_all_land` |
-| `test_a_stopped_run_loads_back_as_stopped_from_the_rows:2370` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `stopped-run` | recorded through `record_run`; `load_run` reads it back |
-| `test_a_stopped_run_survives_a_rebuild_from_the_journal:2382` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `stopped-run` | the rebuild returns a run holding it, equal to `load_run` |
+| `test_eight_threads_recording_through_one_store_agree_with_the_rebuilt_journal:2245` | reshaped | `S::test_concurrent_submits_all_land`, `S::test_eight_threads_recording_agree_with_the_rebuilt_tree` | attempts per thread on a phase of its own (Finding 10) |
+| `test_a_stopped_run_loads_back_as_stopped_from_the_rows:2370` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `stopped-run` |
+| `test_a_stopped_run_survives_a_rebuild_from_the_journal:2382` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `stopped-run` |
 | `test_a_fresh_phases_table_carries_detail_as_its_last_column:2479` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `phases ends in detail` |
-| `test_a_failed_phase_detail_round_trips_through_load_run:2491` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `failed-phase-detail` | recorded through the store; `load_run` reads it back |
-| `test_a_failed_phase_detail_survives_a_rebuild_from_the_journal:2504` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `failed-phase-detail` | the rebuild returns a run holding it, equal to `load_run` |
-| `test_re_recording_a_phase_overwrites_its_detail:2523` | reshaped | `S::test_recording_a_node_again_overwrites_it_in_load_run` row `phase-detail` | the second record overwrites the first's detail |
+| `test_a_failed_phase_detail_round_trips_through_load_run:2491` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `failed-phase-detail` |
+| `test_a_failed_phase_detail_survives_a_rebuild_from_the_journal:2504` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `failed-phase-detail` |
+| `test_re_recording_a_phase_overwrites_its_detail:2523` | reshaped | `S::test_recording_a_node_again_overwrites_it_in_load_run` | row `phase-detail` |
 | `test_a_phases_table_from_before_detail_gains_the_column_and_rebuild_fills_it:2584` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_a_fresh_attempts_table_has_no_usage_columns:2672` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `attempts has am's columns in order and no token or cost columns` |
 | `test_an_attempts_table_that_still_has_the_usage_columns_keeps_working:2708` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_a_fresh_runs_table_carries_milestone_id_as_its_last_column:2781` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `runs ends in milestone_id` |
-| `test_a_runs_milestone_id_round_trips_through_load_run_and_is_overwritten:2791` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `milestone-id`, `S::test_recording_a_node_again_overwrites_it_in_load_run` row `milestone-id` | the overwrite half is the second test |
+| `test_a_runs_milestone_id_round_trips_through_load_run_and_is_overwritten:2791` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild`, `S::test_recording_a_node_again_overwrites_it_in_load_run` | rows `milestone-id` |
 | `test_a_runs_table_from_before_milestone_id_gains_the_column_and_keeps_its_row:2833` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_an_old_runs_row_lists_with_no_milestone_id_no_card_id_and_no_story_id:2886` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_an_old_task_run_lists_its_card_id_after_the_milestone_id_migration:2899` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_an_old_runs_row_lists_with_zero_progress:2916` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
-| `test_a_runs_milestone_id_survives_a_rebuild_from_the_journal:2925` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `milestone-id` | the rebuild returns a run holding the value, equal to `load_run` |
-| `test_a_runs_config_story_id_round_trips_through_the_row_and_the_journal:2954` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `config-story-id` | `load_run` and the rebuild both hold the value |
-| `test_a_runs_row_whose_config_has_no_story_id_loads_with_none:2979` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` row `row-without-story-id` | the key is removed from `runs.config` by hand |
+| `test_a_runs_milestone_id_survives_a_rebuild_from_the_journal:2925` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `milestone-id` |
+| `test_a_runs_config_story_id_round_trips_through_the_row_and_the_journal:2954` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `config-story-id` |
+| `test_a_runs_row_whose_config_has_no_story_id_loads_with_none:2979` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` | row `row-without-story-id` |
 | `test_list_runs_gives_a_story_run_its_story_id_and_its_parent_milestone_id:2997` | reshaped | `Q::test_a_summarys_story_is_its_configs_story_id` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
 | `test_list_runs_gives_a_milestone_run_and_a_task_run_a_null_story_id:3020` | reshaped | `Q::test_a_summarys_story_is_its_configs_story_id` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
 | `test_list_runs_gives_a_row_whose_config_has_no_story_id_a_null_story_id:3040` | reshaped | `Q::test_a_summarys_story_is_its_configs_story_id` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
 | `test_list_runs_refuses_a_config_it_cannot_read_a_story_id_from:3067` | reshaped | `Q::test_a_summarys_story_is_its_configs_story_id` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
-| `test_a_runs_config_story_id_survives_a_rebuild_from_the_journal:3081` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `config-story-id` | the rebuild returns a run holding the value, equal to `load_run` |
-| `test_a_run_upsert_event_without_story_id_rebuilds_to_none:3101` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` row `event-without-story-id` | the `run_upsert` line is planted without the key |
-| `test_a_runs_config_verify_and_opt_out_round_trip_through_the_row_and_the_journal:3128` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `config-verify-and-opt-out` | `load_run` and the rebuild both hold the value |
-| `test_a_runs_row_whose_config_has_no_verify_loads_with_the_defaults:3152` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` row `row-without-verify` | the keys are removed from `runs.config` by hand |
-| `test_a_run_upsert_line_without_verify_or_opt_out_rebuilds_to_the_defaults:3169` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` row `event-without-verify-or-opt-out` | the `run_upsert` line is planted without the keys |
-| `test_a_runs_config_verify_survives_a_rebuild_from_the_events:3204` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `config-verify-and-opt-out` | the rebuild returns a run holding the value, equal to `load_run` |
-| `test_a_story_runs_journal_names_its_story_and_milestone_at_the_head:3241` | reshaped | `S::test_a_runs_head_event_names_its_story_and_milestone_once` | only the `run_upsert` lines carry `milestone_id` and `config.story_id` |
-| `test_a_milestone_runs_journal_names_its_milestone_once_at_the_head:3267` | reshaped | `S::test_a_runs_head_event_names_its_story_and_milestone_once` | a milestone run is recorded by a second store |
-| `test_a_run_upsert_line_from_before_milestone_id_rebuilds_to_none:3343` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` row `event-without-milestone-id` | the `run_upsert` line is planted without the key |
+| `test_a_runs_config_story_id_survives_a_rebuild_from_the_journal:3081` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `config-story-id` |
+| `test_a_run_upsert_event_without_story_id_rebuilds_to_none:3101` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` | row `event-without-story-id` |
+| `test_a_runs_config_verify_and_opt_out_round_trip_through_the_row_and_the_journal:3128` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `config-verify-and-opt-out` |
+| `test_a_runs_row_whose_config_has_no_verify_loads_with_the_defaults:3152` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` | row `row-without-verify` |
+| `test_a_run_upsert_line_without_verify_or_opt_out_rebuilds_to_the_defaults:3169` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` | row `event-without-verify-or-opt-out` |
+| `test_a_runs_config_verify_survives_a_rebuild_from_the_events:3204` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `config-verify-and-opt-out` |
+| `test_a_story_runs_journal_names_its_story_and_milestone_at_the_head:3241` | reshaped | `S::test_a_runs_head_event_names_its_story_and_milestone_once` |  |
+| `test_a_milestone_runs_journal_names_its_milestone_once_at_the_head:3267` | reshaped | `S::test_a_runs_head_event_names_its_story_and_milestone_once` |  |
+| `test_a_run_upsert_line_from_before_milestone_id_rebuilds_to_none:3343` | reshaped | `S::test_a_row_or_event_from_before_a_field_reads_its_default` | row `event-without-milestone-id` |
 | `test_open_db_creates_the_checkpoints_table:3396` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `checkpoints` |
 | `test_save_checkpoint_numbers_each_cards_rows_from_zero:3418` | reshaped | `S::test_save_checkpoint_numbers_each_cards_rows_from_zero` | the rows read through an observer client, for `st.connection` |
 | `test_latest_checkpoint_is_the_highest_seq_of_this_stores_run:3440` | moved | `S::test_latest_checkpoint_is_the_highest_seq_of_this_stores_run` | |
@@ -188,7 +188,7 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_a_checkpoint_with_an_unknown_reason_is_refused_and_writes_nothing:3494` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `unknown-reason`; observer counts for `st.connection`; a following `submit` for `_writer_serves` |
 | `test_a_checkpoint_whose_agent_is_not_json_is_refused_and_writes_nothing:3509` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `agent-not-json`; observer counts for `st.connection`; a following `submit` for `_writer_serves` |
 | `test_a_checkpoints_agent_round_trips_byte_equal:3523` | reshaped | `S::test_a_checkpoints_agent_round_trips_byte_equal` | the stored text read through an observer client |
-| `test_checkpoints_stay_out_of_the_journal_and_survive_a_rebuild:3555` | reshaped | `S::test_a_rebuild_leaves_the_row_only_tables_and_the_events_alone` | a floored checkpoint, a queued comment, a taken lease with a claim and a planted control; the six row-only tables and `events` are unchanged |
+| `test_checkpoints_stay_out_of_the_journal_and_survive_a_rebuild:3555` | reshaped | `S::test_a_rebuild_leaves_the_row_only_tables_and_the_events_alone` |  |
 | `test_latest_open_checkpoint_finds_an_older_runs_parked_row:3584` | reshaped | `S::test_latest_open_checkpoint_across_runs` | rows `an-older-runs-parked-row`, `a-workflow-that-never-ran`, `an-unsaved-card`; asked from a store of a third run, whose own `latest_checkpoint` is `None` in every row |
 | `test_latest_open_checkpoint_is_none_when_the_newest_row_is_done:3613` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `the-newest-row-is-done` |
 | `test_latest_open_checkpoint_is_none_when_a_done_row_of_another_workflow_is_newest:3629` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `a-done-row-of-another-workflow-is-newest` |
@@ -216,8 +216,8 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_latest_open_checkpoint_returns_rows_of_runs_in_any_other_status:4234` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | rows `any-other-status-is-open-*` |
 | `test_a_cancelled_run_round_trips_through_the_journal_and_the_listing:4247` | reshaped | `Q::test_all_projects_lists_a_legacy_cancelled_run_as_canceled`, `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `legacy-cancelled` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote`; the event half is the round-trip test |
 | `test_run_status_normalises_legacy_cancelled:4288` | reshaped | `Q::test_run_status_is_the_stored_status_with_the_legacy_spelling_read` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote` |
-| `test_replay_old_events_with_legacy_cancelled:4309` | reshaped | `S::test_rebuild_over_a_legacy_journal_writes_canceled_and_still_agrees` | events with `cancelled` at run, story and subtask level are planted; the rows read `canceled` |
-| `test_rebuild_from_events_with_either_spelling:4326` | reshaped | `S::test_rebuild_over_a_legacy_journal_writes_canceled_and_still_agrees` | a second rebuild is not refused |
+| `test_replay_old_events_with_legacy_cancelled:4309` | reshaped | `S::test_rebuild_over_a_legacy_journal_writes_canceled_and_still_agrees` |  |
+| `test_rebuild_from_events_with_either_spelling:4326` | reshaped | `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` | row `legacy-cancelled` |
 | `test_the_claims_table_appears_on_an_existing_database:4397` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_lease_errors_name_their_holder_and_a_lost_lease_is_not_an_exception:4429` | reshaped | `E::test_the_lease_held_error_names_the_run_and_its_holder`, `E::test_the_claim_held_error_names_the_key_the_run_and_its_holder`, `E::test_the_lease_lost_error_is_no_exception`, `H::test_the_rows_are_frozen` | the errors and the frozen `LeaseTake` |
 | `test_claim_conflicts_is_read_only_and_ignores_the_runs_own:4460` | reshaped | `T::test_claim_conflicts_only_looks_within_its_project`, `T::test_claim_conflicts_skip_a_claim_whose_token_left_its_runs_lease_without_asking_is_live`, `T::test_claim_conflicts_skip_a_dead_lease` | the run's own claims are ignored (`run_id`), a moved token is skipped without asking `is_live`, a dead lease is skipped, nothing is written |
@@ -231,10 +231,10 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_the_new_owner_continues_the_sequence:4656` | reshaped | `S::test_the_new_owner_continues_the_sequence`, `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` | lines read through an observer client |
 | `test_two_processes_taking_one_dead_lease_leave_exactly_one_owner:4716` | reshaped | `tests/soak/runstore/test_lease_race.py::test_two_processes_taking_one_dead_lease_leave_exactly_one_owner` | soak tier, as `am`'s `soak` mark; 20 attempts as rows; the dead `t0` planted by a child (`plant` mode) |
 | `test_the_lease_race_parametrization_runs_all_twenty_attempts_in_soak:4754` | left |  | the soak-mark check: this repository's tiers hold it |
-| `test_a_taken_over_store_writes_nothing:4765` | reshaped | `S::test_a_store_that_lost_its_lease_rebuilds_nothing` rows `own-run`, `another-run` | the other writes were proved by cards 03.2.4.2 and 03.2.4.3 (`S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`); the rebuild is this test |
-| `test_an_unbound_store_writes_as_before:4815` | reshaped | `S::test_a_rebuild_lands_inside_or_without_a_fence` row `unbound-beside-a-live-lease` | the writer half is also `S::test_an_unfenced_job_or_an_unbound_store_writes_whatever_the_lease` |
-| `test_a_bound_store_commits_each_write_inside_its_fence:4843` | reshaped | `S::test_a_rebuild_lands_inside_or_without_a_fence` row `bound-holding-the-lease` | the writer half is also `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` |
-| `test_a_bound_rebuild_that_fails_midway_leaves_the_projection_whole:4879` | reshaped | `S::test_a_rebuild_failing_after_the_delete_leaves_every_row_as_it_was` row `bound` | a `RAISE(ABORT)` trigger on `stories` inserts; the writer half is also `S::test_a_failing_job_fails_only_its_own_caller` |
+| `test_a_taken_over_store_writes_nothing:4765` | reshaped | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_a_store_that_lost_its_lease_rebuilds_nothing` | the other writes were proved by cards 03.2.4.2/03.2.4.3, the rebuild by `S::test_a_store_that_lost_its_lease_rebuilds_nothing` |
+| `test_an_unbound_store_writes_as_before:4815` | reshaped | `S::test_an_unfenced_job_or_an_unbound_store_writes_whatever_the_lease`, `S::test_a_rebuild_lands_inside_or_without_a_fence` | row `unbound-beside-a-live-lease` |
+| `test_a_bound_store_commits_each_write_inside_its_fence:4843` | reshaped | `S::test_a_fenced_job_lands_while_its_token_holds_the_lease`, `S::test_a_rebuild_lands_inside_or_without_a_fence` | row `bound-holding-the-lease` |
+| `test_a_bound_rebuild_that_fails_midway_leaves_the_projection_whole:4879` | reshaped | `S::test_a_failing_job_fails_only_its_own_caller`, `S::test_a_rebuild_failing_after_the_delete_leaves_every_row_as_it_was` | row `bound`; a `RAISE(ABORT)` trigger on `stories` |
 | `test_open_db_creates_the_checkpoint_floors_table:4926` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `checkpoint_floors`; `checkpoints` is untouched (its own row) |
 | `test_checkpoint_floors_refuses_a_negative_floor:4965` | reshaped | `D::test_check_constraints_refuse_unknown_values` | row `a negative checkpoint floor is refused` |
 | `test_turn_floor_is_frozen_and_checkpoint_floor_defaults_to_none:4979` | reshaped | `F::test_the_values_are_frozen`, `F::test_a_checkpoint_has_no_floor_unless_given_and_equal_fields_are_equal` | `TurnFloor` frozen; `Checkpoint.floor` defaults to `None` |
@@ -249,15 +249,15 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_floored_and_floorless_rows_of_one_card_read_back_per_seq:5158` | moved | `S::test_floored_and_floorless_rows_of_one_card_read_back_per_seq` | |
 | `test_a_floor_never_attaches_to_another_runs_or_cards_row:5180` | moved | `S::test_a_floor_never_attaches_to_another_runs_or_cards_row` | |
 | `test_latest_open_checkpoint_returns_an_older_runs_floor:5207` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `an-older-runs-floor` |
-| `test_a_rebuild_keeps_checkpoint_floors:5224` | reshaped | `S::test_a_rebuild_leaves_the_row_only_tables_and_the_events_alone` | a floored checkpoint is kept and `latest_checkpoint` returns its floor |
+| `test_a_rebuild_keeps_checkpoint_floors:5224` | reshaped | `S::test_a_rebuild_leaves_the_row_only_tables_and_the_events_alone` |  |
 | `test_checkpoint_from_row_without_floor_columns_has_no_floor:5243` | left |  | `_checkpoint_from_row` without floor columns: private, dropped by card `2e6e336b` |
-| `test_replay_events_of_another_run_reads_its_events_with_its_journal_file_gone:5264` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | another run's events are replayed with no journal file; `_tables` and `_files` unchanged |
-| `test_replay_events_of_a_run_with_no_events_raises:5288` | reshaped | `S::test_a_run_with_no_node_event_cannot_be_rebuilt_or_replayed` row `replay-no-events` | `JournalError`, not `MissingJournalError`, with the exact text |
-| `test_replay_events_of_its_own_run_sees_a_record_that_just_returned:5303` | reshaped | `S::test_replay_events_reads_on_the_caller_while_a_write_runs` | a `record_subtask` that has returned is seen by the next `replay_events`; the read half is also `S::test_a_read_sees_the_callers_own_completed_write` |
-| `test_replay_events_of_another_run_skips_an_event_of_another_kind_even_its_first:5319` | reshaped | `S::test_replay_and_rebuild_skip_events_of_another_kind` | a `lease_acquired` is planted as another run's first event |
-| `test_replay_events_of_its_own_run_returns_the_recorded_tree:5340` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | `replay_events` of the store's own run equals the recorded tree |
-| `test_replay_events_writes_nothing:5352` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | `_tables` and `_files` unchanged: no journal file and no run folder |
-| `test_replay_and_rebuild_of_its_own_run_skip_an_event_of_another_kind:5392` | reshaped | `S::test_replay_and_rebuild_skip_events_of_another_kind` | `replay_events`, `rebuild_from_events` and `load_run` equal the tree from before the plant |
+| `test_replay_events_of_another_run_reads_its_events_with_its_journal_file_gone:5264` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | no journal file to remove: none is ever written |
+| `test_replay_events_of_a_run_with_no_events_raises:5288` | reshaped | `S::test_a_run_with_no_node_event_cannot_be_rebuilt_or_replayed` | row `replay-no-events` |
+| `test_replay_events_of_its_own_run_sees_a_record_that_just_returned:5303` | reshaped | `S::test_a_read_sees_the_callers_own_completed_write`, `S::test_replay_events_reads_on_the_caller_while_a_write_runs` |  |
+| `test_replay_events_of_another_run_skips_an_event_of_another_kind_even_its_first:5319` | reshaped | `S::test_replay_and_rebuild_skip_events_of_another_kind` |  |
+| `test_replay_events_of_its_own_run_returns_the_recorded_tree:5340` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | `_tables` and `_files` unchanged (Finding 9) |
+| `test_replay_events_writes_nothing:5352` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | `_tables` and `_files` unchanged (Finding 9) |
+| `test_replay_and_rebuild_of_its_own_run_skip_an_event_of_another_kind:5392` | reshaped | `S::test_replay_and_rebuild_skip_events_of_another_kind` |  |
 | `test_a_resumed_store_numbers_its_next_record_from_the_events_table:5409` | reshaped | `S::test_a_reopened_store_numbers_from_the_events_table_and_leaves_a_journal_file_alone` | row `valid-file` |
 | `test_open_db_creates_the_board_comments_table:5454` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `board_comments` |
 | `test_the_board_comments_table_appears_on_an_existing_database:5466` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
@@ -274,11 +274,11 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment:5739` | reshaped | `S::test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment` | the rows read through an observer client |
 | `test_a_failure_on_a_posted_comment_never_abandons_it:5775` | reshaped | `S::test_a_failure_on_a_posted_comment_never_abandons_it` | the row read through an observer client; the counts are asserted too |
 | `test_a_taken_over_store_neither_marks_nor_fails_a_comment:5791` | reshaped | `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_fenced_write_of_a_store_taken_over_by_take_lease_raises_and_writes_nothing` | rows `mark_comment_posted`, `record_comment_failure` of each |
-| `test_diverging_finds_nothing_in_a_run_recorded_only_through_the_store:5862` | reshaped | `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` | `RunReplay().diverging` over the events read by an observer |
+| `test_diverging_finds_nothing_in_a_run_recorded_only_through_the_store:5862` | reshaped | `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |  |
 | `test_diverging_reports_the_2026_10_03_incident_as_a_foreign_run_status:5887` | reshaped | `RP::test_diverging_reports_a_status_as_stale_or_foreign_at_every_level` row `run-foreign` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
 | `test_diverging_treats_spellings_as_equal:5912` | reshaped | `RP::test_diverging_treats_the_two_cancel_spellings_as_equal` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
 | `test_diverging_treats_spellings_as_equal_across_a_mixed_tree:5925` | reshaped | `RP::test_diverging_treats_the_two_cancel_spellings_as_equal` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
-| `test_rebuild_over_a_legacy_journal_writes_canceled_rows_and_still_agrees:5940` | reshaped | `S::test_rebuild_over_a_legacy_journal_writes_canceled_and_still_agrees` | a second rebuild is not refused |
+| `test_rebuild_over_a_legacy_journal_writes_canceled_rows_and_still_agrees:5940` | reshaped | `S::test_rebuild_over_a_legacy_journal_writes_canceled_and_still_agrees` |  |
 | `test_diverging_classifies_a_status_set_back_to_an_earlier_journaled_value_stale:5971` | reshaped | `RP::test_a_status_set_back_to_an_earlier_journaled_value_is_stale` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
 | `test_diverging_classifies_against_the_nodes_own_history_at_attempt_level:5993` | reshaped | `RP::test_a_status_only_another_node_was_journaled_at_is_foreign` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
 | `test_diverging_ignores_every_field_but_status:6013` | reshaped | `RP::test_diverging_ignores_every_field_but_status` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
@@ -288,18 +288,18 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_diverging_reports_a_hand_inserted_subtask_as_foreign_shape:6101` | reshaped | `RP::test_diverging_reports_a_missing_node_once_and_not_its_descendants` row `projection-only` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
 | `test_diverging_reports_a_missing_subtree_once_at_its_root:6128` | reshaped | `RP::test_diverging_reports_a_missing_node_once_and_not_its_descendants` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
 | `test_diverging_reports_mismatches_in_tree_walk_order:6149` | reshaped | `RP::test_diverging_lists_mismatches_in_tree_walk_order` | the lines and the projection built as records, not recorded through the store; the store round trip is `S::test_a_run_recorded_only_through_the_store_diverges_nowhere` |
-| `test_rebuild_refuses_a_hand_edited_run_status_and_touches_no_row:6242` | reshaped | `S::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row` row `hand-edited-run-status` | the error holds the run id, the mismatch and the `force=True` advice; it is a `RuntimeError`, not a `JournalError` |
-| `test_rebuild_with_force_overwrites_a_hand_edited_run_status:6278` | reshaped | `S::test_rebuild_with_force_overwrites_a_foreign_value` | a checkpoint saved before is kept |
-| `test_rebuild_refuses_a_hand_inserted_subtask_and_touches_no_row:6295` | reshaped | `S::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row` row `hand-inserted-subtask` | the error names `story=story-a card=deadbeef shape: journal None, projection 'done'` |
-| `test_rebuild_still_repairs_a_status_set_back_to_an_earlier_journaled_value:6335` | reshaped | `S::test_rebuild_repairs_a_status_set_back_to_an_earlier_journaled_value` | a `stale` mismatch never refuses |
-| `test_rebuild_refusal_names_only_the_foreign_mismatches:6358` | reshaped | `S::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row` row `only-the-foreign-named` | only the foreign mismatch is named, with no `story=` |
-| `test_a_bound_store_refusing_a_rebuild_leaves_no_transaction_open_and_keeps_its_lease:6390` | reshaped | `S::test_a_bound_store_refusing_a_rebuild_keeps_its_lease_and_serves_on` | the store keeps its lease and no transaction is left open; the writer half is also `S::test_a_failing_job_fails_only_its_own_caller` |
-| `test_an_event_payload_that_is_not_json_raises_before_the_foreign_value_check:6409` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` row `payload-not-json` | raised after a hand edit that would be foreign, so the payload check comes first |
-| `test_rebuild_of_an_unloadable_projection_refuses_and_force_repairs_it:6430` | reshaped | `S::test_an_unloadable_projection_refuses_a_rebuild_and_force_repairs_it` | `runs.status = 'bogus'` by hand; `ValueError` unless `force` |
-| `test_open_db_for_reading_without_a_db_creates_nothing_and_reads_empty:6459` | reshaped | `D::test_reading_a_missing_file_gives_an_empty_projection_and_creates_nothing` | the file-less read and the empty `meta`; the `list_runs`, `latest_run_id` and `load_run` calls are `Q`'s, seeded as rows, and `S::test_the_read_methods_do_not_use_the_writer` row `load_run` (the empty answer) |
-| `test_open_db_for_reading_an_existing_db_reads_its_rows_and_cannot_write:6479` | reshaped | `D::test_open_reader_is_read_only_and_sees_only_committed_rows` | the reader cannot write (`readonly`); the `list_runs` and `load_run` reads are `Q`'s, seeded as rows, and `S::test_load_run_returns_the_tree_the_records_wrote` |
-| `test_open_db_for_reading_reads_while_a_writer_holds_a_write_transaction:6494` | reshaped | `D::test_reading_while_a_writer_is_open_sees_its_later_commits` | a reader opened beside an open writer sees its later commits; the `load_run` call is `S::test_replay_events_reads_on_the_caller_while_a_write_runs` and `S::test_the_read_methods_do_not_use_the_writer`, and the 1 s bound is not carried (no wall-clock assertion) |
-| `test_open_db_for_reading_an_older_schema_still_reads_it:6518` | reshaped | `D::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing` | an older file is read; `D::test_open_reader_does_not_check_the_schema_version` is the reader's half; the `list_runs` and `load_run` reads are `Q`'s, seeded as rows, and `Q::test_load_run_refuses_a_drifted_projection` |
+| `test_rebuild_refuses_a_hand_edited_run_status_and_touches_no_row:6242` | reshaped | `S::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row` | row `hand-edited-run-status` |
+| `test_rebuild_with_force_overwrites_a_hand_edited_run_status:6278` | reshaped | `S::test_rebuild_with_force_overwrites_a_foreign_value` |  |
+| `test_rebuild_refuses_a_hand_inserted_subtask_and_touches_no_row:6295` | reshaped | `S::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row` | row `hand-inserted-subtask` |
+| `test_rebuild_still_repairs_a_status_set_back_to_an_earlier_journaled_value:6335` | reshaped | `S::test_rebuild_repairs_a_status_set_back_to_an_earlier_journaled_value` |  |
+| `test_rebuild_refusal_names_only_the_foreign_mismatches:6358` | reshaped | `S::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row` | row `only-the-foreign-named` |
+| `test_a_bound_store_refusing_a_rebuild_leaves_no_transaction_open_and_keeps_its_lease:6390` | reshaped | `S::test_a_failing_job_fails_only_its_own_caller`, `S::test_a_bound_store_refusing_a_rebuild_keeps_its_lease_and_serves_on` |  |
+| `test_an_event_payload_that_is_not_json_raises_before_the_foreign_value_check:6409` | reshaped | `S::test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing` | row `payload-not-json`, after a hand edit that would be foreign |
+| `test_rebuild_of_an_unloadable_projection_refuses_and_force_repairs_it:6430` | reshaped | `S::test_an_unloadable_projection_refuses_a_rebuild_and_force_repairs_it` |  |
+| `test_open_db_for_reading_without_a_db_creates_nothing_and_reads_empty:6459` | reshaped | `D::test_reading_a_missing_file_gives_an_empty_projection_and_creates_nothing`, `S::test_load_run_returns_the_tree_the_records_wrote`, `Q::test_list_runs_lists_only_the_given_projects_runs` | the file-less read and the empty `meta`; the `list_runs`, `latest_run_id` and `load_run` calls are proved by those |
+| `test_open_db_for_reading_an_existing_db_reads_its_rows_and_cannot_write:6479` | reshaped | `D::test_open_reader_is_read_only_and_sees_only_committed_rows`, `S::test_load_run_returns_the_tree_the_records_wrote`, `Q::test_list_runs_lists_only_the_given_projects_runs` | the reader cannot write (`readonly`); the `list_runs` and `load_run` reads are proved by those |
+| `test_open_db_for_reading_reads_while_a_writer_holds_a_write_transaction:6494` | reshaped | `D::test_reading_while_a_writer_is_open_sees_its_later_commits`, `S::test_load_run_returns_the_tree_the_records_wrote` | a reader opened beside an open writer sees its later commits; the `load_run` call is proved by it, and the 1 s bound is not carried (no wall-clock assertion) |
+| `test_open_db_for_reading_an_older_schema_still_reads_it:6518` | reshaped | `D::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing`, `S::test_load_run_returns_the_tree_the_records_wrote`, `Q::test_list_runs_lists_only_the_given_projects_runs` | an older file is read; `D::test_open_reader_does_not_check_the_schema_version` is the reader's half; the `list_runs` and `load_run` reads are proved by those |
 | `test_run_config_harness_timeouts_survive_the_journal_round_trip:6549` | reshaped | `Q::test_run_config_is_the_validated_config_or_none`, `S::test_a_recorded_value_round_trips_through_load_run_and_a_rebuild` row `harness-timeouts` | seeded as rows, not through `record_*`; the record round trip is `S::test_load_run_returns_the_tree_the_records_wrote`; the event half is the round-trip test |
 
 Counts: Tests 234, Mapped 222, Left 12, Added 0.

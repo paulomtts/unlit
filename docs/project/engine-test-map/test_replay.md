@@ -8,20 +8,25 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
    (`:705`, `:716`, `:1950`, `:4309`, `:5826-:5990`, the `replay_events` group from `:5259`), through `Store`, which is
    not brought over. This card proves `replay` and `diverging` directly (`T`, all 19 tests); the `test_store.py` rows
    themselves belong to the card that brings over `store/writer.py` and its map. Flagged for the maintainer.
+   The `test_store.py` rows are mapped in [test_store.md](test_store.md) by card `599ac420`. Closed by card `599ac420`.
 2. `replay` and `diverging` are pure, yet sit in `adapters/`: they build `runs`' records, and in `runstore` only
    `adapters/` may import another module's `contract/`. The adapter litmus says a business rule belongs in `domain/`;
    the design's alternative (design §6 l. 148, l. 150-152: run records that more than one module names go to
    `kernel/`) would move `runs`' records and is the maintainer's call. Flagged for the maintainer.
 3. No production code uses `RunReplay` yet (in `am` its callers are `store/writer.py`'s `rebuild_from_events` and
-   `replay_events`, and `cli.py`'s `status`); it has no port, and the card that first uses it adds one. None, by
+   `replay_events`, and `cli.py`'s `status`); it has no port, and the card that first uses it adds one. Card `599ac420` made `DbRunStore` its first user
+   (`rebuild_from_events`, `replay_events`); no application code uses it, so still no port. None, by
    design.
 4. `_NODE_MODELS` lost its `pydantic.BaseModel` annotation, because the adapter may not import `pydantic`; a
    `ValidationError` still propagates and the tests catch it as `ValueError`. None, by design.
 5. A non-node line (`lease_acquired`, `control_requested`, ...) handed to `replay` is read as an attempt line, and
    `diverging` raises what `replay` raises; callers must filter by `NODE_KINDS`, as `am`'s writer does. Carried as it
-   is, not pinned. The card that brings over `store/writer.py`. Flagged for the maintainer.
-6. `ProjectionDivergedError`'s message names `rebuild_from_events(..., force=True)`, a method not yet in `unlit`. The
-   card that brings over `store/writer.py` makes it true. Flagged for the maintainer.
+   is: `DbRunStore` filters through `DbEvents.run_lines` before `replay`
+   (`test_db_run_store.py::test_a_run_with_no_node_event_cannot_be_rebuilt_or_replayed`, `test_db_run_store.py::test_replay_and_rebuild_skip_events_of_another_kind`).
+   Closed by card `599ac420`.
+6. `ProjectionDivergedError`'s message names `rebuild_from_events(..., force=True)`, which `DbRunStore` has
+   (`test_db_run_store.py::test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row`,
+   `test_db_run_store.py::test_rebuild_with_force_overwrites_a_foreign_value`). Closed by card `599ac420`.
 7. Four source-scan tests are left; `xarch check --strict` holds what they held, and the `cli.py` seam goes with the
    `status` read side. None, by design.
 
