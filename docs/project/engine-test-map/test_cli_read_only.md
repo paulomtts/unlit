@@ -7,12 +7,15 @@ Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301
 1. `:477`, `:634` (`MigrationRequiredError`) and `:496`, `:513` (`export`) are `left`: `migrate`, the migration marker
    and `export` are not brought over, and no legacy database exists in `unlit`. None, by design.
 2. No acceptance test shows a recorded run through the real wiring; see [test_cli.md, Finding 7](test_cli.md#findings).
+   Milestone 2, the maintainer's call.
 3. No acceptance test lists a recorded run through the real wiring; see [test_cli.md, Finding 14](test_cli.md#findings).
+   Milestone 2, the maintainer's call.
 4. No acceptance test lists a recorded event through the real wiring; see [test_cli.md, Finding 18](test_cli.md#findings).
+   Milestone 2, the maintainer's call.
 5. No acceptance test shows a recorded attempt or a stream through the real wiring; see
-   [test_cli.md, Finding 23](test_cli.md#findings).
+   [test_cli.md, Finding 23](test_cli.md#findings). Milestone 2, the maintainer's call.
 6. No acceptance test shows a watch stream through the real wiring; see
-   [test_cli.md, Finding 28](test_cli.md#findings).
+   [test_cli.md, Finding 28](test_cli.md#findings). Milestone 2, the maintainer's call.
 
 ## Where each name went
 

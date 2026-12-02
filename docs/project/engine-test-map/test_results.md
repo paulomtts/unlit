@@ -17,12 +17,12 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
    The schema is embedded in an agent's prompt by `compose_brief`
    (`unlit/modules/workflow/application/logic/brief.py`, card `d461183c`; `test_prompt.md` row 63). The field names,
    types, `required` and the two `Verification` field descriptions are unchanged and tested; the class descriptions are
-   not pinned by a test.
+   not pinned by a test. None, by design.
 3. `resolve_result_model` lives in `unlit/modules/workflow/application/logic/result_model.py`, not beside the models.
    The profile's `domain/` part holds classes only, and `uv run xarch check --strict` fails on a top-level function
    there (`parts.domain.holds`). `application/logic/` may use no library, so the function is typed with a type
    parameter, `resolve_result_model[M](name: str, table: Mapping[str, M], *, phase: str) -> M`, instead of
-   `type[BaseModel]`. What it returns and raises, and its message, are unchanged.
+   `type[BaseModel]`. What it returns and raises, and its message, are unchanged. None, by design.
 
 ## Where each class went
 

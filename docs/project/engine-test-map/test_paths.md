@@ -5,8 +5,8 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 ## Findings
 
 1. `project_digest` no longer resolves its argument: its callers must pass a resolved path (for example from
-   `LocalFiles.real_path`). No `unlit` caller exists yet, so no test proves that a caller resolves first. Closed by
-   milestone 3 (`harness` lock paths) and milestone 5 (board-run logs).
+   `LocalFiles.real_path`). No `unlit` caller exists yet, so no test proves that a caller resolves first. Milestones 3
+   and 5: milestone 3 brings the `harness` lock paths and milestone 5 the board-run logs.
 2. `_runstore` in `unlit/bootstrap/app.py:251-343` builds `StoreLayout(settings.data_dir)` and opens `runs.db`
    there, the folder where `unlit.db` is opened (`app.py:103`). `tests/acceptance/test_status.py::test_status` row
    `newer-runs-db` seeds `data/unlit/runs.db` and the built app refuses that very file, so `runs.db` beside
@@ -17,8 +17,8 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
    l. 172) must map them. None, by design (design l. 112-116).
 4. `highest_attempt` creates the run's folder and counts a plain file as an attempt, while `recorded_attempts` does
    neither. Closed by `6e3be04`: `highest_attempt` now counts what `recorded_attempts` lists and creates nothing
-   (`test_highest_attempt`, `test_highest_attempt_does_not_count_a_plain_file_in_an_attempts_place`). A deviation from `am`,
-   in [engine-deviations.md](../engine-deviations.md).
+   (`test_highest_attempt`, `test_highest_attempt_does_not_count_a_plain_file_in_an_attempts_place`), a deviation from
+   `am`; see [engine-deviations.md](../engine-deviations.md).
 5. A naive `now` given to `backup_path` is read as local time. A naive `now` is read as UTC under three local zones
    (`test_a_naive_time_is_read_as_utc_in_any_local_zone`). Closed by `a375939`: it is read as UTC; see
    [engine-deviations.md](../engine-deviations.md).

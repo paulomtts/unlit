@@ -6,7 +6,7 @@ Source: `am` at `74cc2a0`, `tests/test_control.py`. Card `ec1565e2`.
 
 1. The live control is an adapter (`unlit/modules/runstore/adapters/live_control.py`), not a service: it runs a thread
    and an event loop around `DbRunStore` and has no `Result`, so the controller has nothing to map. The `runs` module
-   will reach it through a runstore port or contract that the card adding that use adds. Flagged for the maintainer.
+   will reach it through a runstore port or contract that the card adding that use adds. Milestone 5.
 2. No port comes with this card: no application code uses the process probe or the store yet. The probe is
    `LocalProcesses` in `unlit/infra/processes.py`, not in `adapters/`: an adapter file must reach `infra/`, a
    `contract/` or an outside package (`parts.adapters.imports.must`), and the probe needs only `os` and `socket`; the
@@ -14,29 +14,32 @@ Source: `am` at `74cc2a0`, `tests/test_control.py`. Card `ec1565e2`.
    `infra/` has no test tier, so `alive`, `host` and `pid` are proved through `Lease` wired to the real probe
    (`L::test_a_lease_on_the_local_processes_judges_a_same_host_holder_by_its_pid`,
    `L::test_a_lease_on_the_local_processes_records_this_host_and_pid`). `Lease` takes any object with `host()`,
-   `pid()` and `alive(pid)` (the private `Protocol` `_Processes`). Flagged for the maintainer.
+   `pid()` and `alive(pid)` (the private `Protocol` `_Processes`). Closed by card `67137ec6`.
 3. `lease_is_live` is `LeaseRow.is_live(now=, here=, pid_alive=, stale_after=)` in `domain/`: adapters cannot import
    `application/logic/`, and `guards.no-callbacks` forbids calling an `alive` callable there. So `Lease` asks the probe
    about the row's pid before the rule runs, also for a row of another host, whose answer is then ignored;
-   `os.kill(pid, 0)` sends no signal, so nothing is observable but the extra probe. Flagged for the maintainer.
+   `os.kill(pid, 0)` sends no signal, so nothing is observable but the extra probe. Milestone 2, the maintainer's
+   call.
 4. `clock` (`unlit.kernel.time.Clock`), `ids` (`unlit.kernel.identifiers.IdSource`) and `processes` are required by
    `Lease`, and `clock` by `LiveControl`; `am` defaulted them to the real clock, `uuid4`, `os.getpid` and
-   `socket.gethostname`. An adapter builds no adapter and reads no clock by default. Flagged for the maintainer.
+   `socket.gethostname`. An adapter builds no adapter and reads no clock by default. Milestone 2, the maintainer's
+   call.
 5. `DbLeases.pending_controls` takes a keyword-only `connection`, as card `8842d47a` did for the checkpoint and outbox
    readers, so the store reads it on the read connection
    (`tests/modules/runstore/adapters/test_db_leases.py::test_pending_controls_reads_through_a_given_connection`).
-   Flagged for the maintainer.
+   Milestone 2, the maintainer's call.
 6. `apply_pending`, `watch` and `controlled` are methods of `LiveControl(store, stop, *, clock, interval)`:
    `parts.adapters.holds` refuses a public function at the top level of `adapters/`. `apply_pending(token)`,
-   `watch(token)` and `controlled(work, *, lease)` do what `am`'s functions did. Flagged for the maintainer.
+   `watch(token)` and `controlled(work, *, lease)` do what `am`'s functions did. Milestone 2, the maintainer's call.
 7. `card_claim` and `branch_claim` are static methods of `ClaimRow`: `parts.domain.holds` refuses a function at the
-   top level of `domain/`. The key formats `card:<id>` and `branch:<name>` are `am`'s. Flagged for the maintainer.
+   top level of `domain/`. The key formats `card:<id>` and `branch:<name>` are `am`'s. Milestone 2, the maintainer's
+   call.
 8. `am`'s `Wrapped` proxies are reshaped: a busy or broken write goes through a `DbLeases` subclass and the real
    `BusyRetry` (`_BusyLeases`), or a `DbRunStore` subclass overrides one method and calls `super()`; an order is
    proved by what a collaborator sees when it is called (the lease row still in place when claims are released, the
-   `accepting` each poll sees), not by a list of calls. No hook is replaced. Flagged for the maintainer.
+   `accepting` each poll sees), not by a list of calls. No hook is replaced. Milestone 2, the maintainer's call.
 9. `:356`'s check that `control.py` imports no `sqlite3` is left: no rule pins it. `live_control.py` imports none.
-   Flagged for the maintainer.
+   Milestone 2, the maintainer's call.
 10. The heartbeat thread is `unlit-lease-heartbeat`; the warnings are on `unlit.modules.runstore.adapters.live_control`
     (`am`: `agent_manager.control`). None, by design.
 11. In `am`, a heartbeat error other than `StoreBusyError` ended the heartbeat thread silently and the lease went stale

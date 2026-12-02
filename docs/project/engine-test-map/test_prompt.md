@@ -10,32 +10,36 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
    No caller fills that key yet: `dispatch`, milestone 4, must call the port, and only for a phase that declares
    `repo_docs` (`am` read lazily). Until then no `unlit` test proves the read and the formatting together, and the
    port's integration test proves the fake only. A context that lacks `repo_documents` now fails naming that key,
-   where `am` failed naming `repo_dir` when there was no worktree.
+   where `am` failed naming `repo_dir` when there was no worktree. Milestone 4.
 2. **An unreadable document's `EngineError` has no `__cause__`**: the adapter turns the exception into text, the
-   renderer raises; the message is unchanged. No `am` test looked at the cause.
+   renderer raises; the message is unchanged. No `am` test looked at the cause. None, by design.
 3. **`RenderedPrompt.write` is left for milestone 4** with its three tests (rows 40-42): it writes a file, and its
    caller and the attempt folder it writes into (`dispatch`, `paths.attempt_dir`) come over then. Until then no `unlit`
-   test proves the prompt reaches disk, overwrites an earlier attempt's, or refuses a missing folder.
+   test proves the prompt reaches disk, overwrites an earlier attempt's, or refuses a missing folder. Milestone 4.
 4. **`expand_writes` takes the stem.** No `unlit` test proves the stem a caller passes is `task_stem(card)`
    (`am:dag.py`); that function is `task_stem` in `unlit/modules/runs/application/logic/task_branch.py` (card
    `1608463b`), and no caller passes it yet. Milestone 1, the maintainer's call: the milestone that brings the caller
    proves it.
 5. **`dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback`** (rows 43, 78) are left for milestone 4.
-6. **The real `review` phase declares `plan_hash`** (row 87) is left for milestone 4, with `TASK`.
+   Milestone 4.
+6. **The real `review` phase declares `plan_hash`** (row 87) is left for milestone 4, with `TASK`. Milestone 4.
 7. **"Composing a contract creates no file"** (row 72) is not a test: a unit test may touch no file. `brief.py` is in
    `application/logic/`, whose `uses.never` list bars `open`, `shutil` and the rest by name; it does not bar
-   `Path.write_text`, so the proof is weaker than `am`'s: a reviewer reads `brief.py` for any write.
-8. **No `pygents` import** (row 86) is held by `xarch check --strict`, not by a test.
+   `Path.write_text`, so the proof is weaker than `am`'s: a reviewer reads `brief.py` for any write. None, by design.
+8. **No `pygents` import** (row 86) is held by `xarch check --strict`, not by a test. None, by design.
 9. **`compose_brief`'s `result_model` is `type[ResultSchema]`**, a `Protocol` in `domain/prompt.py`, because
-   `application/logic/` may use no library; every model of `domain/results.py` satisfies it.
+   `application/logic/` may use no library; every model of `domain/results.py` satisfies it. None, by design.
 10. **No text an agent sees changed**: no string literal of `am:prompt.py` names a tool, and every one is copied
     byte-for-byte; the sample result paths in the tests say `/var/unlit/runs/...` instead of `/var/agent-manager/runs/...`.
+    None, by design.
 11. **The resolvers take `(phase, name, context)`**, not a `_Request` record: `application/logic/` holds functions,
     records and exceptions, and `xarch` reads a class as a record only when a top-level function returns it. Each
     table entry is a private frozen `_Entry(resolve, producer)`, and `INPUT_PRODUCERS` is a comprehension over the
     table, so it still cannot disagree with it; `am`'s `produced_by` attribute and its `# type: ignore` are gone.
+    None, by design.
 12. **Needle loops became rows or columns**: the nine process-safety literals, the coder's eight resume needles and
     three trailer needles, the feedback contexts and the `for context in ({}, {"feedback": None})` loop of row 81.
+    None, by design.
 
 `INPUT_NAMES` now exists in `unlit/modules/workflow/application/logic/prompt.py`, which `test_phases.md` Finding 2 and
 `test_loader.md` Finding 5 waited for, and the result schemas are embedded by `compose_brief` (row 63), which

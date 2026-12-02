@@ -30,8 +30,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_contention.py`. Card `36516290`.
    the test's own `_write_story` (`BEGIN IMMEDIATE`, insert, commit, roll back on any error) instead of `immediate`;
    "busy" is `sqlite_errorcode == SQLITE_BUSY` instead of `is_busy`; `StoreBusyError` is checked by its class name and
    attributes; `RunsDatabase` gets a local id source. `immediate` and `is_busy` themselves are proved by
-   `test_runs_database.py` and `test_busy_retry.py` ([test_db.md](test_db.md)). Flagged for the maintainer; none if
-   accepted.
+   `test_runs_database.py` and `test_busy_retry.py` ([test_db.md](test_db.md)). Milestone 2, the maintainer's call;
+   none if accepted.
 
 ## Where each name went
 

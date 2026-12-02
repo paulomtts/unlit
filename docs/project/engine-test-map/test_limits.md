@@ -5,7 +5,7 @@ Source: `am` at `74cc2a0`, `tests/harness/test_limits.py`. Card `2ce44800`.
 ## Findings
 
 - `read_tail` (the last 16384 bytes of a log, `None` when unreadable) has no `unlit` test until milestone 3 brings it
-  over.
+  over. Milestone 3.
 
 ## Where each class went
 

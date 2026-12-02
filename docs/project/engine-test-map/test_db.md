@@ -20,14 +20,14 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
    `newer-runs-db` seeds `data/unlit/runs.db` and the built app refuses that file by name, so `runs.db` is proved to
    be opened beside `unlit.db`. Carries `test_paths.md` Finding 2 forward. Closed by card `67137ec6`.
 6. `StoreBusyError` is raised by `BusyRetry.run` (`R::test_run_gives_up_after_the_attempt_budget`, soak
-   `test_a_foreign_hold_ends_in_exactly_one_write[past-the-budget]`). Closed by card 03.2.1.3 (`36516290`).
+   `test_a_foreign_hold_ends_in_exactly_one_write[past-the-budget]`). Closed by card `36516290` (03.2.1.3).
 7. `StoreSchemaError` takes the known version as an argument (`domain/` cannot import the adapter's
    `SCHEMA_VERSION`); the message is `am`'s with `am` → `unlit`. None, by design.
 8. The retry budget (`attempts`, `deadline_seconds`, `first_pause`, `pause_cap`) and the clock, sleep and random draw
    are given to `BusyRetry`, not read from module globals at call time; `StoreBusyError` takes the budget it names
    (keyword arguments defaulting to `RETRY_ATTEMPTS` and `RETRY_DEADLINE_SECONDS`), so its message still names the
    budget in force. None, by design.
-9. Closed by card 03.2.2.3 (`67ce9cf4`): `R::test_run_lets_base_exceptions_through` has the `LeaseLostError` row.
+9. Closed by card `67ce9cf4` (03.2.2.3): `R::test_run_lets_base_exceptions_through` has the `LeaseLostError` row.
 10. `iso` lives in `kernel/logic/`. Its production callers are `DbLeases` (card `67ce9cf4`), `DbCheckpoints` and
     `DbOutbox` (card `2e6e336b`); its other callers (`store/projects.py`, `store/writer.py`, the CLI's read side) come
     with later cards. None, by design.

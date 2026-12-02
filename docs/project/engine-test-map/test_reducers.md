@@ -11,19 +11,21 @@ Source: `am` at `74cc2a0`, `tests/steps/test_reducers.py`, which tests `src/agen
    reshaped tests (`G::test_a_placeholder_word_is_refused_in_any_case_and_padding`,
    `G::test_the_placeholder_words_are_exactly_eight_and_each_under_the_floor`) prove each word is refused in any case
    and padding, and pin the set and the floor; deleting the placeholder half of the condition would not fail them.
+   None, by design (`unlit` does not rewrite a module's constants in a test).
 2. **An infinite count renders as `inf`, not JavaScript's `Infinity`**, in the unusable-counts warning (`(inf/3)`).
    Carried as is and pinned by `G::test_review_gate[an infinite count warns as inf]`; `am` has no test of it.
+   None, by design.
 3. **`review_blockers_gate` renders non-string blockers with Python `str`** (`{'a': 1}`), unlike
    `critic_blockers_gate`, which renders them JSON-style. Closed by `8e5f470`: it renders them as `critic_blockers_gate` does, pinned by
-   `G::test_review_blockers_gate[non-string blockers are rendered as json, like the critic's reason]`. A deviation from
-   `am`, in [engine-deviations.md](../engine-deviations.md).
+   `G::test_review_blockers_gate[non-string blockers are rendered as json, like the critic's reason]`, a deviation
+   from `am`; see [engine-deviations.md](../engine-deviations.md).
 4. **The five tests 03.1.4.2's map left for this card** are carried (`## Carried from test_results.py` below).
    `docs/project/engine-test-map/test_results.md`'s five rows name the same tests and its Finding 1 is closed (card
    `bc54c9b2`); the five count once, as tests of `test_results.py`. None, by design.
 5. **`review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration** (`5`, `True`),
    unlike every other gate on content. Closed by `31d6921`: such a value is one blocker and the gate blocks, pinned by
-   `G::test_an_unresolved_blockers_value_with_no_iteration_is_judged_as_one_blocker`; `am` has no test of it. A deviation
-   from `am`, in [engine-deviations.md](../engine-deviations.md).
+   `G::test_an_unresolved_blockers_value_with_no_iteration_is_judged_as_one_blocker`; `am` has no test of it, a
+   deviation from `am`; see [engine-deviations.md](../engine-deviations.md).
 
 ## Where each class went
 

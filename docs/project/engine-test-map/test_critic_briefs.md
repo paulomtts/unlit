@@ -7,16 +7,18 @@ alone, its read-only policy, and that no generic `critic` bundle is left. Card `
 ## Findings
 
 1. **No needle names a tool.** Nothing in this file expects `unlit`: no needle contains `am`, `brd`, `AM_`, `am-key` or
-   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). The bundles are unchanged.
+   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). None, by design: the bundles are
+   unchanged.
 2. **The validated marker is a literal.** `am` imports `VALIDATED_MARKER` from `am:steps/plan_check.py:21`, which comes
    over with milestone 4 (the plan check step). Until then `C` holds `"<!-- task-pipeline: validated -->"` as a module
-   constant; the milestone that brings `plan_check` should make the test import it.
+   constant; the milestone that brings `plan_check` should make the test import it. Milestone 4.
 3. **The critics' read-only policy is an open point, pinned, not resolved.** The briefs say "fold every CONFIRMED fix"
    into the file, yet the policy grants no `Edit` or `Write`. `am` pinned the policy as the deleted generic critic's;
    `unlit` never had that bundle, so the test is named for what it proves (`test_a_critic_may_only_read`). Milestone
    1, the maintainer's call.
 4. **The policy test overlaps** `A::test_every_shipped_bundle_pins_its_claude_model`, which pins only the model. This one
    also pins the tools, the attempts, the capabilities and the empty methodology, so it is carried, not left.
+   None, by design.
 
 ## Tests
 

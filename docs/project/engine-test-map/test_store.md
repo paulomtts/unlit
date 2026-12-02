@@ -28,10 +28,10 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
    are proved by `S::test_load_run_returns_the_tree_the_records_wrote` and
    `Q::test_list_runs_lists_only_the_given_projects_runs`, named in the four rows. Closed by card `599ac420`.
 5. `_delete_run` is `DbRunRows.delete_run` (`R::test_delete_run_deletes_only_that_runs_tree_rows`), beside the row
-   writers, so `DbRunStore` holds no projection SQL; the same five statements in the same order. Flagged for the
-   maintainer.
+   writers, so `DbRunStore` holds no projection SQL; the same five statements in the same order. Milestone 2, the
+   maintainer's call.
 6. `DbRunStore` and `open` take `queries` (`RunQueries`) and `replay` (`RunReplay`) after `outbox`
-   ([test_writer.md](test_writer.md#findings) Finding 26). Flagged for the maintainer.
+   ([test_writer.md](test_writer.md#findings) Finding 26). Milestone 2, the maintainer's call.
 7. `am`'s monkeypatched spies are `_Noting` subclasses of `DbEvents`, `RunQueries` and `DbRunRows`, and its saboteur
    `_FailingRows`, handed to the store; nothing of the store is patched. None, by design.
 8. `:519`'s journal file is written at `StoreLayout(data_dir).journal_path(run_id)`; `unlit` has no
@@ -41,7 +41,7 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 10. `:2245`'s workers recorded whole subtasks; `S::test_eight_threads_recording_agree_with_the_rebuilt_tree` records
     five attempts per thread, each thread on a phase of its own. A rebuild returns the replayed tree, whose attempts are
     in journal order, while `load_run` lists them by `n`: the two differ when attempts of one phase are recorded out of
-    `n` order, in `am` and here. Flagged for the maintainer.
+    `n` order, in `am` and here. Milestone 2, the maintainer's call.
 11. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree that
     matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
     `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by
