@@ -1,0 +1,255 @@
+import queue
+import sqlite3
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from unlit.infra.sql.client import SqliteClient
+from unlit.infra.sql.transactions import immediate
+from unlit.modules.runstore.adapters.busy_retry import BusyRetry
+from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
+from unlit.modules.runstore.domain.errors import LeaseLostError
+
+_CLOSED = "Cannot operate on a closed database."
+"""The message of the `sqlite3.ProgrammingError` a closed store raises, as a closed `sqlite3.Connection` words it."""
+
+_FORKED = "this Store was inherited across a fork; the child process must open a Store of its own"
+"""The message of the `sqlite3.ProgrammingError` a store inherited by a forked child raises."""
+
+
+@dataclass
+class _Job:
+    """One write: `body(connection)` inside a transaction, then `after_commit`.
+
+    The job runs alone, in a transaction of its own, unless it `batches`: then it may share one transaction with the
+    jobs that batch and wait directly behind it in the queue, inside a savepoint of its own. `future` carries the body's
+    return value, or whatever the body, the retry or `after_commit` raised, to the thread that submitted the job.
+    """
+
+    body: Callable[[sqlite3.Connection], Any]
+    operation: str
+    fenced: bool
+    after_commit: Callable[[], object] | None
+    coalesce: bool = False
+    future: Future = field(default_factory=Future)
+
+
+class DbRunStore:
+    """Every write to a run's rows in the run database, as a job on one writer thread, under the lease fence.
+
+    Every write is one job on the store's single writer thread, run in the order it was submitted, inside a
+    `BEGIN IMMEDIATE` transaction that is re-run from its start while SQLite is busy. The calling thread blocks until
+    its job's transaction has committed or given up and gets the job's result or exception. Once a token is bound,
+    every fenced job first checks, inside its transaction, that the token still holds the run's lease. Reads run on the
+    calling thread, on a separate read-only connection: they see only committed rows and never wait for a write.
+    """
+
+    def __init__(
+        self,
+        client: SqliteClient,
+        database: RunsDatabase,
+        leases: DbLeases,
+        retry: BusyRetry,
+        run_id: str,
+        project_id: int,
+    ) -> None:
+        self._client = client
+        self._database = database
+        self._leases = leases
+        self._retry = retry
+        self._run_id = run_id
+        self._project_id = project_id
+        self._token: str | None = None
+        self._jobs: queue.SimpleQueue[_Job | None] = queue.SimpleQueue()
+        self._writer: threading.Thread | None = None
+        self._state_lock = threading.Lock()
+        self._closed = False
+        self._waits_long = False
+        self._reader: sqlite3.Connection | None = None
+        self._reader_lock = threading.Lock()
+        self._forked = False
+
+    @classmethod
+    def open(
+        cls,
+        client: SqliteClient,
+        database: RunsDatabase,
+        projects: DbProjects,
+        leases: DbLeases,
+        retry: BusyRetry,
+        repo_dir: Path,
+        run_id: str,
+        now: datetime,
+    ) -> "DbRunStore":
+        """A store of `run_id` bound to `repo_dir`'s `projects` row, inserted with `now` when there is none.
+
+        `client` and `database` name the same file, and `projects` and `leases` work over `client`. The file is
+        created, stamped and given a store id first; a file stamped by a newer `unlit` raises `StoreSchemaError` with
+        its bytes unchanged. The row is committed before the store exists, so every run of one project shares one id,
+        and spellings of one folder share one row. No connection is left open, whatever happens, and nothing is created
+        beside the database file.
+        """
+        database.open_db().close()
+        try:
+            with client.connect() as connection:
+                project_id = projects.register(repo_dir, now)
+                connection.commit()
+        finally:
+            client.close()
+        return cls(client, database, leases, retry, run_id, project_id)
+
+    @property
+    def project_id(self) -> int:
+        """The `projects.id` every row this store writes carries."""
+        return self._project_id
+
+    @property
+    def run_id(self) -> str:
+        """The run every fenced write of this store is about."""
+        return self._run_id
+
+    @property
+    def read_connection(self) -> sqlite3.Connection:
+        """The read-only connection every read uses, opened on first use and the same object afterwards.
+
+        On the store's file, never written through and never used by a job; usable from any thread. Raises
+        `sqlite3.ProgrammingError` once `close` has begun, or on a store inherited across a fork.
+        """
+        with self._reader_lock:
+            return self._open_reader()
+
+    @property
+    def waiting(self) -> int:
+        """How many submitted jobs the writer has not taken yet, the stop a pending `close` enqueued included."""
+        return self._jobs.qsize()
+
+    def submit[T](
+        self,
+        body: Callable[[sqlite3.Connection], T],
+        *,
+        operation: str,
+        fenced: bool = False,
+        after_commit: Callable[[], object] | None = None,
+        coalesce: bool = False,
+    ) -> T:
+        """Run `body` as one job on the writer thread and return what it returned.
+
+        Blocks until the job is done; jobs run in the order they were submitted. `body` gets the writing connection
+        inside a `BEGIN IMMEDIATE` transaction, under the lease fence when `fenced`, and the whole attempt re-runs from
+        `BEGIN` while SQLite is busy (`operation` names the write). With `coalesce` and no `after_commit`, the job may
+        share its transaction with the coalesced jobs waiting directly behind it, inside a savepoint of its own: a raise
+        then undoes only this job's writes, and this call returns once the shared transaction has committed.
+        `after_commit` runs on the writer thread after the commit and before the next job, and is neither retried nor
+        rolled back. Whatever the body, the retry or `after_commit` raised is raised here as the same object. The first
+        call starts the writer. Raises `RuntimeError` on the writer thread itself and `sqlite3.ProgrammingError` once
+        `close` has begun or on a store inherited across a fork.
+        """
+        if threading.current_thread() is self._writer:
+            raise RuntimeError(
+                f"{operation}: a Store write was submitted from inside a job on the writer thread, which would wait on"
+                " itself forever"
+            )
+        job = _Job(body, operation, fenced, after_commit, coalesce)
+        with self._state_lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError(_FORKED if self._forked else _CLOSED)
+            if self._writer is None:
+                self._writer = threading.Thread(
+                    target=self._drain, name=f"unlit-store-writer-{self._run_id}", daemon=True
+                )
+                self._writer.start()
+            self._jobs.put(job)
+        return job.future.result()
+
+    def read[T](self, query: Callable[[sqlite3.Connection], T]) -> T:
+        """`query(read_connection)`, run on the calling thread.
+
+        Reads are serialised among themselves by a lock no write takes, so a read never waits for a job and sees only
+        committed rows. Raises as `read_connection` does.
+        """
+        with self._reader_lock:
+            return query(self._open_reader())
+
+    def bind_lease(self, token: str | None) -> None:
+        """Fence this store's fenced writes to `token`, or stop fencing with `None`.
+
+        Every fenced job reads the token bound when it runs.
+        """
+        self._token = token
+
+    def close(self) -> None:
+        """Let every job already submitted finish, stop and join the writer, then close the read connection.
+
+        The writer thread closes the writing connection before it ends. Works whether or not the writer was ever
+        started; a second call, or a call on a store inherited across a fork, returns at once. Called from inside a job
+        it raises `RuntimeError` and the store stays open. Afterwards every write and read raises
+        `sqlite3.ProgrammingError`.
+        """
+        if threading.current_thread() is self._writer:
+            raise RuntimeError(
+                "close() was called from inside a job on the writer thread, which would wait on itself forever"
+            )
+        with self._state_lock:
+            if self._closed:
+                return
+            self._closed = True
+            writer = self._writer
+            if writer is not None:
+                self._jobs.put(None)
+        if writer is not None:
+            writer.join()
+        with self._reader_lock:
+            if self._reader is not None:
+                self._reader.close()
+
+    def _drain(self) -> None:
+        try:
+            while (job := self._jobs.get()) is not None:
+                self._run_alone(job)
+        finally:
+            self._client.close()
+
+    def _run_alone(self, job: _Job) -> None:
+        try:
+            result = self._retry.run(lambda: self._transact(job), operation=job.operation)
+            if job.after_commit is not None:
+                job.after_commit()
+        except BaseException as error:
+            job.future.set_exception(error)
+        else:
+            job.future.set_result(result)
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._client.connect() as connection:
+            if not self._waits_long:
+                connection.execute(f"PRAGMA busy_timeout = {round(BUSY_TIMEOUT_SECONDS * 1000)}")
+                self._waits_long = True
+            with immediate(connection):
+                yield connection
+
+    def _transact(self, job: _Job) -> Any:
+        with self._transaction() as connection:
+            self._check_fence(job)
+            return job.body(connection)
+
+    def _check_fence(self, job: _Job) -> None:
+        token = self._token
+        if job.fenced and token is not None:
+            current = self._leases.read_lease(self._run_id)
+            if current is None or current.token != token:
+                raise LeaseLostError(self._run_id, current)
+
+    def _open_reader(self) -> sqlite3.Connection:
+        if self._closed:
+            raise sqlite3.ProgrammingError(_FORKED if self._forked else _CLOSED)
+        if self._reader is None:
+            self._reader = self._database.open_reader()
+        return self._reader
