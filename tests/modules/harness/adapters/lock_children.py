@@ -8,6 +8,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 HANG_GUARD = 30.0
 """How long a test waits on an event or a thread before it calls the test broken; never compared with a duration."""
 
@@ -27,6 +29,29 @@ _PROBE = textwrap.dedent(
 )
 
 _IDLE = "import sys\nsys.stdin.readline()\n"
+
+_HOLDER = textwrap.dedent(
+    """
+    import sys
+    from pathlib import Path
+    from unlit.modules.harness.adapters.process_lock import ProcessLocks
+    lock = ProcessLocks(Path(sys.argv[1])).lock(Path(sys.argv[2]), sys.argv[3])
+    lock.acquire()
+    print("held", flush=True)
+    sys.stdin.readline()
+    lock.release()
+    print("released", flush=True)
+    """
+)
+
+_LOCK_PATH = textwrap.dedent(
+    """
+    import sys
+    from pathlib import Path
+    from unlit.modules.harness.adapters.process_lock import ProcessLocks
+    print(ProcessLocks(Path(sys.argv[1])).lock(Path(sys.argv[2]), sys.argv[3]).path, flush=True)
+    """
+)
 
 
 class FakeTime:
@@ -85,3 +110,36 @@ def free_to_another_thread(local: object) -> bool:
     worker.join(HANG_GUARD)
     assert not worker.is_alive()
     return outcome[0]
+
+
+def hold(data: Path, root: Path, name: str) -> subprocess.Popen[str]:
+    """A child that holds `ProcessLocks(data).lock(root, name)` until `let_go`; returns once it said `held`."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", _HOLDER, str(data), str(root), name],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    line = child.stdout.readline().strip()
+    if line != "held":
+        reap(child)
+        pytest.fail(f"the holder did not say 'held' (it said {line!r})")
+    return child
+
+
+def let_go(child: subprocess.Popen[str]) -> None:
+    """Tell a `hold` child to release, and return once it has and exited cleanly."""
+    child.stdin.write("\n")
+    child.stdin.flush()
+    assert child.stdout.readline().strip() == "released"
+    child.stdin.close()
+    assert child.wait() == 0
+    child.stdout.close()
+
+
+def lock_path_from(cwd: Path, data: Path, root: str, name: str) -> Path:
+    """The path `ProcessLocks(data).lock(Path(root), name)` names in a child started in `cwd`."""
+    result = subprocess.run(
+        [sys.executable, "-c", _LOCK_PATH, str(data), root, name], cwd=cwd, capture_output=True, text=True, check=True
+    )
+    return Path(result.stdout.strip())
