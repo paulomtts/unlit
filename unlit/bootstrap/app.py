@@ -82,6 +82,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
@@ -336,6 +337,7 @@ def _runstore(
         backups=SqliteBackups(database=database, layout=layout, tree=LocalRunTree(layout, files), files=files),
         clock=clock,
     )
+    store_folders_service = StoreFoldersService(layout, LocalRunTree(layout, files))
 
     return (
         RunstoreController(
@@ -345,6 +347,7 @@ def _runstore(
             logs=logs_service,
             watch=watch_service,
             backup=backup_service,
+            folders=store_folders_service,
         ),
         run_store,
     )
