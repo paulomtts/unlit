@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_leases.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Card `67ce9cf4`.
+Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `8842d47a`.
 
 ## Findings
 
@@ -15,9 +15,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Card `67ce9cf4`.
    never did. A lease or a control request naming no `projects` row is refused
    (`T::test_take_lease_refuses_a_project_with_no_row`, `T::test_add_control_refuses_a_project_with_no_row`); `am`
    stored it. No `am` caller does this. Flagged for the maintainer.
-4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns (card 03.2.4.4) and `am:670`'s
-   eighteen delegation ids (cards 03.2.4.3, 03.2.4.4) are not proved: those `Store` methods are not brought over yet.
-   Card 03.2.4.4.
+4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns, and the lease ids among `am:670`'s
+   eighteen delegation ids, are not proved: those `Store` methods are not brought over yet. The checkpoint and outbox
+   ids of `am:670` are brought over by card `8842d47a`, and their read half is proved by behaviour, not a spy
+   (`test_db_run_store.py::test_a_read_method_does_not_wait_for_a_running_write`,
+   `::test_a_read_method_inside_a_job_sees_only_committed_rows`, `::test_the_read_methods_do_not_use_the_writer`);
+   the row stays `left`, a spy being what this repository's rules forbid. Card 03.2.4.4.
 5. `LeaseLostError` is raised by `DbRunStore`'s fence. Closed by card `0eefeca7`
    (`test_db_run_store.py::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`).
 6. `is_live` stays an injected callable; `am`'s `control.lease_is_live` comes with the card that brings over

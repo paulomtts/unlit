@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_writer.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8d458`.
+Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8d458`, `8842d47a`.
 
 ## Findings
 
@@ -66,14 +66,29 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 19. `_record` (`am:472-504`) is not a function of its own: `guards.no-callbacks` refuses a call of a callable
     parameter (`write_row(conn)`), so each `record_*` submits its own fenced job, which inserts the event, writes the
     row and returns `event.journal_line()` in `am`'s order. Behaviour unchanged. Flagged for the maintainer.
+20. The five readers of `DbCheckpoints` and `DbOutbox` take a keyword-only `connection`: given, the query runs on it
+    and the client's connection is not opened. `am`'s readers took a connection; `unlit`'s take the `SqliteClient`
+    (card `2e6e336b`), whose connection is the calling thread's writable one, and from inside a job the job's own. The
+    store's readers pass the read connection; without the keyword every existing caller reads as before
+    (`tests/modules/runstore/adapters/test_db_checkpoints.py::test_the_readers_read_through_a_given_connection`,
+    `tests/modules/runstore/adapters/test_db_outbox.py::test_pending_comments_reads_through_a_given_connection`).
+    Flagged for the maintainer.
+21. `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, clock, retry, run_id, project_id)` and
+    `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, clock, retry, repo_dir,
+    run_id, now)` take `checkpoints` (`DbCheckpoints`) and `outbox` (`DbOutbox`) after `rows`, both over the store's
+    `client`, so a checkpoint or comment write joins the job's transaction. Flagged for the maintainer.
+22. `am:670`'s read delegations (`tests/store/test_leases.py`) are proved by behaviour, not a spy: a read during a held
+    write sees nothing (`S::test_a_read_method_does_not_wait_for_a_running_write`), a read inside a job sees only
+    committed rows (`S::test_a_read_method_inside_a_job_sees_only_committed_rows`), reads never wait on the writer
+    (`S::test_the_read_methods_do_not_use_the_writer`). Flagged for the maintainer.
 
 ## Where each name went
 
 | `am` name | `unlit` place |
 |---|---|
 | `Store` | `DbRunStore` in `unlit/modules/runstore/adapters/db_run_store.py` |
-| `Store.__init__(conn, run_id, project_id)` | `DbRunStore(client, database, leases, events, rows, clock, retry, run_id, project_id)` (Findings 4, 13, 17) |
-| `Store.open(root, run_id)` | `DbRunStore.open(client, database, projects, leases, events, rows, clock, retry, repo_dir, run_id, now)` (Findings 10, 13, 17) |
+| `Store.__init__(conn, run_id, project_id)` | `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, clock, retry, run_id, project_id)` (Findings 4, 13, 17, 21) |
+| `Store.open(root, run_id)` | `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, clock, retry, repo_dir, run_id, now)` (Findings 10, 13, 17, 21) |
 | `store_db.open_db` | `RunsDatabase.open_db` |
 | `store_projects.resolve` | `DbProjects.register` |
 | `store_db.run_with_retry` | `BusyRetry.run` |
@@ -85,6 +100,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `connection`, `_main_file` | not brought over (Findings 4, 5) |
 | `_log`, `_node_lines` | their cards (Finding 8) |
 | `record_run`, `record_story`, `record_subtask`, `record_phase`, `record_attempt`, `_insert_event` | `DbRunStore`, same names |
+| `save_checkpoint`, `latest_checkpoint`, `latest_turn_checkpoint`, `latest_open_checkpoint`, `checkpoint_cards`, `enqueue_comment`, `mark_comment_posted`, `record_comment_failure`, `pending_comments` | `DbRunStore`, same names; the readers pass the read connection to `DbCheckpoints`/`DbOutbox` (Finding 20) |
 | `_record` | the fenced job each `record_*` submits (Finding 19) |
 | `_text`, `_write_run_row`, `_write_story_row`, `_write_subtask_row`, `_write_phase_row`, `_write_attempt_row` | `DbRunRows`: `_text`, `write_run`, `write_story`, `write_subtask`, `write_phase`, `write_attempt` (Finding 16) |
 | `datetime.now(timezone.utc)` in `_insert_event` | `clock.now()` (Finding 15) |
@@ -126,12 +142,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `test_close_lets_already_enqueued_jobs_finish:628` | reshaped | `S::test_close_lets_already_submitted_jobs_finish` | `waiting` for `_jobs.qsize()` |
 | `test_close_from_inside_a_job_raises:659` | reshaped | `S::test_close_from_inside_a_job_raises` | `submit` for `_submit` |
 | `test_a_write_racing_close_either_lands_or_raises_programming_error:671` | reshaped | `S::test_a_write_racing_close_either_lands_or_raises_programming_error` | `submit` for `_submit` |
-| `test_a_read_does_not_wait_for_a_running_write:709` | reshaped | `S::test_a_read_does_not_wait_for_a_running_write` | `read` of `meta` keys for `latest_checkpoint` and `pending_comments` (card 03.2.4.3) |
+| `test_a_read_does_not_wait_for_a_running_write:709` | reshaped | `S::test_a_read_does_not_wait_for_a_running_write`, `S::test_a_read_method_does_not_wait_for_a_running_write` | the second through `latest_checkpoint` and `pending_comments`, with SQL inserts in the held job for `insert_checkpoint` and `enqueue_comment` |
 | `test_a_read_sees_the_callers_own_completed_write:758` | reshaped | `S::test_a_read_sees_the_callers_own_completed_write` | `submit` and `read` for `save_checkpoint` and `latest_checkpoint` |
 | `test_reads_use_the_read_connection_and_writes_the_writing_connection:775` | reshaped | `S::test_the_read_connection_is_a_kept_read_only_connection_on_the_same_file` | the writing connection is read inside a job, for `Store.connection` |
-| `test_the_writer_is_not_used_by_reads:806` | left | | `S::test_a_read_does_not_use_the_writer` proves the `read` half; the seven read methods: cards 03.2.4.3, 03.2.4.4, 03.2.5.1 (card 03.2.5.1) |
+| `test_the_writer_is_not_used_by_reads:806` | left | | `S::test_a_read_does_not_use_the_writer` and `S::test_the_read_methods_do_not_use_the_writer` prove `read` and five of the seven; `pending_controls`: card 03.2.4.4; `load_run`: card 03.2.5.1 (card 03.2.5.1) |
 | `test_close_joins_the_writer_and_closes_both_connections:817` | reshaped | `S::test_close_stops_the_writer_and_closes_both_connections` | the writing connection, taken from a job, reports closed after `close` |
-| `test_a_write_or_read_after_close_raises_programming_error:840` | reshaped | `S::test_a_write_or_a_read_after_close_raises_programming_error` | rows `submit`, `read`, `read-connection`; the exact message; `_reader` is not read |
+| `test_a_write_or_read_after_close_raises_programming_error:840` | reshaped | `S::test_a_write_or_a_read_after_close_raises_programming_error` | rows `submit`, `read`, `read-connection`; the exact message; `_reader` is not read; `S::test_a_checkpoint_or_comment_call_after_close_raises_programming_error` for the checkpoint and comment methods |
 | `test_the_first_read_of_a_store_over_an_in_memory_connection_raises_value_error:851` | left | | no in-memory store can be built (Finding 5) |
 | `test_no_writer_thread_exists_until_the_first_write:897` | reshaped | `S::test_no_writer_thread_exists_until_the_first_write` | `read` and `submit` for `latest_checkpoint` and `beat` |
 | `test_a_write_from_inside_a_job_raises_instead_of_deadlocking:912` | left | | the guard through `beat`: card 03.2.4.4; `S::test_a_submit_from_inside_a_job_raises_instead_of_deadlocking` proves it through `submit` |
@@ -189,7 +205,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `test_the_at_fork_hook_leaves_every_open_store_inert:2513` | reshaped | `S::test_a_store_inherited_across_a_fork_is_inert` | `inherit_across_fork` called directly, for the patched `_STORES`; rows `never-written`, `already-closed`; no wall-clock bound (Finding 7) |
 | `test_a_forked_child_never_waits_on_the_parents_writer:2584` | reshaped | `S::test_a_forked_child_never_waits_on_the_parents_writer` | a gate and a waiting caller, for the held `_state_lock`; in the default gate, not opt-in (Finding 7); the child's own store is a second file (Finding 14) |
 
-Counts: Tests 85, Mapped 51 (moved 5, reshaped 46), Left 34, Added 20.
+Counts: Tests 85, Mapped 51 (moved 5, reshaped 46), Left 34, Added 26.
 
 ## Added
 
@@ -220,6 +236,15 @@ Counts: Tests 85, Mapped 51 (moved 5, reshaped 46), Left 34, Added 20.
   `attempt`; written again under another project, the `project_id` and `position` are kept.
 - `R::test_position_counts_only_the_rows_siblings`: rows `stories-per-run`, `subtasks-per-story`, `phases-per-card`.
 - `R::test_a_row_joins_the_callers_transaction`.
+- `S::test_a_busy_re_run_of_save_checkpoint_writes_one_row`: a `DbCheckpoints` busy once after its insert; one
+  checkpoint row and one floor row, seq 0.
+- `S::test_concurrent_saves_of_one_card_number_without_gaps`: four threads, five saves each; seqs 0-19.
+- `S::test_comment_writes_touch_only_this_stores_project`: two stores of two projects over one file; only the
+  writer's project's row is marked and counted.
+- `S::test_a_read_method_inside_a_job_sees_only_committed_rows`: no deadlock; the job's own rows unseen (Finding 22).
+- `S::test_a_store_that_only_read_starts_no_writer`.
+- `S::test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking`: rows the four writers;
+  the `RuntimeError` names the writer.
 
 `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` is mapped in `test_leases.md`,
 `S::test_a_write_from_another_thread_after_close_starts_no_writer` in `test_store.md`, and

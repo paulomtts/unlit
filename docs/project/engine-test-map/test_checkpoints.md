@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_checkpoints.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Card `2e6e336b`.
+Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Cards `2e6e336b`, `8842d47a`.
 
 ## Findings
 
@@ -14,7 +14,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Card `2e6e336b`.
    did. A checkpoint naming no `projects` row is refused (`T::test_insert_checkpoint_refuses_a_project_with_no_row`);
    `am` stored it. Flagged for the maintainer.
 4. `am:278`'s comparison with `Store.latest_checkpoint`, `latest_turn_checkpoint`, `latest_open_checkpoint` and
-   `checkpoint_cards` is not proved: `Store` is not brought over. `DbRunStore` is brought over by card `0eefeca7` without them. Card 03.2.4.3.
+   `checkpoint_cards`. Closed by card `8842d47a` (`S::test_the_store_readers_answer_as_the_adapters`).
 5. `latest_open_checkpoint`'s two canceled checks (the newest row's run, and the `NOT IN` filter), in both spellings,
    had no `am` test in this file (`am` never seeded `runs`); they are added
    (`T::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run`,
@@ -38,8 +38,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Card `2e6e336b`.
 
 ## Tests
 
-`D` is `tests/modules/runstore/domain/test_checkpoint_row.py`, `T` is
-`tests/modules/runstore/adapters/test_db_checkpoints.py`.
+`D` is `tests/modules/runstore/domain/test_checkpoint_row.py`, `D` is `tests/modules/runstore/domain/test_checkpoint_row.py`, `T` is
+`tests/modules/runstore/adapters/test_db_checkpoints.py`, `S` is `tests/modules/runstore/adapters/test_db_run_store.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -50,7 +50,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Card `2e6e336b`.
 | `test_no_caller_reaches_a_checkpoints_name_through_the_store_package:144` | left | | a source scan of `am`'s callers; `unlit` has no `store` package (Finding 6) |
 | `test_insert_checkpoint_numbers_rows_per_card_and_writes_a_floor_only_when_given:191` | reshaped | `T::test_insert_checkpoint_numbers_rows_per_card_and_writes_a_floor_only_when_given` | the observer is a second `SqliteClient` on the file; the writer runs inside one `connect()` block |
 | `test_insert_checkpoint_leaves_a_refused_row_for_the_caller_to_roll_back:239` | reshaped | `T::test_insert_checkpoint_leaves_a_refused_row_for_the_caller_to_roll_back` | rows `unknown-reason`, `negative-floor`; the message is matched (`CHECK constraint failed`); `am`'s comment on the floor's refusal is the `negative-floor` row's `in_transaction` assertion |
-| `test_checkpoint_readers_match_the_store_methods:278` | reshaped | `T::test_checkpoint_readers` | the `Store.*` half is left (Finding 4) |
+| `test_checkpoint_readers_match_the_store_methods:278` | reshaped | `T::test_checkpoint_readers`, `S::test_the_store_readers_answer_as_the_adapters` | the `Store.*` half is `S`'s: each store reader equals the `DbCheckpoints` reader over the same rows, read through an observer client (Finding 4) |
 | `test_insert_checkpoint_writes_project_id_on_checkpoint_and_floor:302` | moved | `T::test_insert_checkpoint_writes_project_id_on_checkpoint_and_floor` | written under the second project, `Q`, so a hard-coded 1 would fail |
 
 ## Added
@@ -73,3 +73,6 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Card `2e6e336b`.
 - `T::test_latest_open_checkpoint_orders_by_saved_at_then_seq`: rows `saved-at-wins`, `seq-breaks-a-tie`.
 - `T::test_insert_checkpoint_refuses_an_agent_json_cannot_encode_and_writes_nothing`: `TypeError` before any SQL.
 - `T::test_a_saved_at_with_an_offset_and_a_nested_agent_read_back_as_saved`.
+- `T::test_the_readers_read_through_a_given_connection`: rows `latest_checkpoint`, `latest_turn_checkpoint`,
+  `latest_open_checkpoint`, `checkpoint_cards`; the given connection answers, the client's file is never created,
+  and the given connection is left with no transaction open.

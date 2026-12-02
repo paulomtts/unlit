@@ -1,14 +1,17 @@
 # Test map: `am` `tests/test_store.py`
 
-Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`.
+Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, `8842d47a`.
 
 ## Findings
 
-1. The fence, the closed store and the writer thread are proved through `submit` (`S` 10, 26, 27, 44-46) and through
+1. The fence, the closed store and the writer thread are proved through `submit` (`S` 10, 26, 27, 44-46), through
    `record_*` (`S::test_a_record_of_a_store_that_lost_its_lease_writes_no_event_and_no_row`,
    `S::test_a_record_on_a_closed_store_raises_and_appends_nothing`,
-   `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`), not yet through `save_checkpoint`,
-   `enqueue_comment` or `rebuild_from_events`. Cards 03.2.4.3-03.2.5.1.
+   `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`) and through the checkpoint and comment
+   writers (`S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing`,
+   `S::test_a_checkpoint_or_comment_call_after_close_raises_programming_error`,
+   `S::test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking`), not yet through
+   `rebuild_from_events`. Card 03.2.5.1.
 2. `:2105` spied `Store._conn.close`; `S::test_close_stops_the_writer_and_closes_both_connections` proves the writing
    connection is closed by the writer thread before it ends (the thread is joined, then the connection reports
    closed). None, by design.
@@ -27,6 +30,7 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`.
 | `_writer_serves` | a following `submit` that returns |
 | `_SpyingConnection` | `S::test_close_stops_the_writer_and_closes_both_connections`'s closed-connection check |
 | `_run`, `_story`, `_subtask`, `_dispatch` | `_run`, `_STORY`, `_subtask`, `_attempt` in `S` |
+| `_at`, `_save_checkpoint`, `_save_floored`, `FLOOR`, `_checkpoint_in_run`, `_run_with_status`, `CANCEL_SPELLINGS`, `_enqueue`, `_comment_row` | `_at`, `_save` (with `floor`), `FLOOR`, `_save_in` (with `status`; a status `Run` would rewrite is set by an observer `UPDATE`), the spelling rows of `S::test_latest_open_checkpoint_and_canceled_runs`, `_enqueue`, `_comment` in `S` |
 | `stores`, `_alive`, `_dead`, `_record_full_run`, `_record_one_subtask`, `_plant_raw_payload`, `_raw_sql` | left with their tests |
 
 ## Tests
@@ -154,21 +158,21 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_a_milestone_runs_journal_names_its_milestone_once_at_the_head:3267` | left |  | B; card 03.2.5.1 |
 | `test_a_run_upsert_line_from_before_milestone_id_rebuilds_to_none:3343` | left |  | B; card 03.2.5.1 |
 | `test_open_db_creates_the_checkpoints_table:3396` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `checkpoints` |
-| `test_save_checkpoint_numbers_each_cards_rows_from_zero:3418` | left |  | C; card 03.2.4.3 |
-| `test_latest_checkpoint_is_the_highest_seq_of_this_stores_run:3440` | left |  | C; card 03.2.4.3 |
-| `test_latest_turn_checkpoint_is_the_newest_turn_row_of_this_stores_run:3467` | left |  | C; card 03.2.4.3 |
-| `test_a_checkpoint_with_an_unknown_reason_is_refused_and_writes_nothing:3494` | left |  | C; card 03.2.4.3 |
-| `test_a_checkpoint_whose_agent_is_not_json_is_refused_and_writes_nothing:3509` | left |  | C; card 03.2.4.3 |
-| `test_a_checkpoints_agent_round_trips_byte_equal:3523` | left |  | C; card 03.2.4.3 |
+| `test_save_checkpoint_numbers_each_cards_rows_from_zero:3418` | reshaped | `S::test_save_checkpoint_numbers_each_cards_rows_from_zero` | the rows read through an observer client, for `st.connection` |
+| `test_latest_checkpoint_is_the_highest_seq_of_this_stores_run:3440` | moved | `S::test_latest_checkpoint_is_the_highest_seq_of_this_stores_run` | |
+| `test_latest_turn_checkpoint_is_the_newest_turn_row_of_this_stores_run:3467` | moved | `S::test_latest_turn_checkpoint_is_the_newest_turn_row_of_this_stores_run` | |
+| `test_a_checkpoint_with_an_unknown_reason_is_refused_and_writes_nothing:3494` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `unknown-reason`; observer counts for `st.connection`; a following `submit` for `_writer_serves` |
+| `test_a_checkpoint_whose_agent_is_not_json_is_refused_and_writes_nothing:3509` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `agent-not-json`; observer counts for `st.connection`; a following `submit` for `_writer_serves` |
+| `test_a_checkpoints_agent_round_trips_byte_equal:3523` | reshaped | `S::test_a_checkpoints_agent_round_trips_byte_equal` | the stored text read through an observer client |
 | `test_checkpoints_stay_out_of_the_journal_and_survive_a_rebuild:3555` | left |  | B; card 03.2.5.1 |
-| `test_latest_open_checkpoint_finds_an_older_runs_parked_row:3584` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_is_none_when_the_newest_row_is_done:3613` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_is_none_when_a_done_row_of_another_workflow_is_newest:3629` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_returns_a_later_runs_row_after_an_earlier_done:3645` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_returns_an_escalated_row:3665` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_breaks_a_saved_at_tie_with_seq:3675` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_skips_a_done_row_of_its_workflow_when_another_is_newest:3690` | left |  | C; card 03.2.4.3 |
-| `test_checkpoint_cards_lists_this_runs_distinct_pairs_in_order:3706` | left |  | C; card 03.2.4.3 |
+| `test_latest_open_checkpoint_finds_an_older_runs_parked_row:3584` | reshaped | `S::test_latest_open_checkpoint_across_runs` | rows `an-older-runs-parked-row`, `a-workflow-that-never-ran`, `an-unsaved-card`; asked from a store of a third run, whose own `latest_checkpoint` is `None` in every row |
+| `test_latest_open_checkpoint_is_none_when_the_newest_row_is_done:3613` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `the-newest-row-is-done` |
+| `test_latest_open_checkpoint_is_none_when_a_done_row_of_another_workflow_is_newest:3629` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `a-done-row-of-another-workflow-is-newest` |
+| `test_latest_open_checkpoint_returns_a_later_runs_row_after_an_earlier_done:3645` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `a-later-run-after-an-earlier-done` |
+| `test_latest_open_checkpoint_returns_an_escalated_row:3665` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `an-escalated-row` |
+| `test_latest_open_checkpoint_breaks_a_saved_at_tie_with_seq:3675` | reshaped | `S::test_latest_open_checkpoint_across_runs` | rows `a-saved-at-tie-broken-by-seq`, `a-saved-at-tie-ending-done` |
+| `test_latest_open_checkpoint_skips_a_done_row_of_its_workflow_when_another_is_newest:3690` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `skips-a-done-row-of-its-workflow-when-another-is-newest` |
+| `test_checkpoint_cards_lists_this_runs_distinct_pairs_in_order:3706` | reshaped | `S::test_checkpoint_cards_lists_the_named_runs_distinct_pairs_in_order` | the counts read through an observer client |
 | `test_the_control_tables_appear_on_an_existing_database:3745` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_a_lease_is_touched_only_through_its_own_token:3801` | left |  | L; card 03.2.4.4 |
 | `test_set_lease_holder_moves_pid_and_host_only_for_its_own_token:3845` | left |  | L; card 03.2.4.4 |
@@ -180,12 +184,12 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_immediate_rolls_back_on_error:4010` | reshaped | `D::test_immediate_rolls_back_and_reraises_on_error` | a row is inserted and an error raised inside `immediate`; the freed seq is `T::test_a_rolled_back_control_request_frees_its_seq` |
 | `test_an_unknown_command_is_refused_by_the_check:4033` | moved | `T::test_add_control_refuses_an_unknown_command` | `DbLeases.add_control`; the check refuses `explode`, not `resume` |
 | `test_immediate_commits_an_implicit_transaction_first:4049` | moved | `D::test_immediate_commits_an_open_implicit_transaction_first` | the rows are `projects` rows, not `runs` and `run_controls` |
-| `test_a_cancelled_runs_checkpoints_are_never_open:4101` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_skips_a_cancelled_runs_row_when_it_is_not_newest:4121` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_closes_card_of_run_in_either_spelling:4147` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_with_both_spellings_present:4183` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_ignores_a_near_miss_cancel_status:4212` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_returns_rows_of_runs_in_any_other_status:4234` | left |  | C; card 03.2.4.3 |
+| `test_a_cancelled_runs_checkpoints_are_never_open:4101` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | rows `a-canceled-runs-row-closes-the-card`, `an-unrelated-card-is-found`; `cancelled` set by an observer `UPDATE`, which `Run` would rewrite to `canceled` |
+| `test_latest_open_checkpoint_skips_a_cancelled_runs_row_when_it_is_not_newest:4121` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | row `a-canceled-runs-row-is-skipped-when-not-newest` |
+| `test_latest_open_checkpoint_closes_card_of_run_in_either_spelling:4147` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | rows `closes-in-either-spelling-*`, `filters-in-either-spelling-*`, `an-unrelated-card-is-found`, `a-run-with-no-runs-row-is-not-canceled` |
+| `test_latest_open_checkpoint_with_both_spellings_present:4183` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | rows `both-spellings-present-closes`, `both-spellings-present-filters` |
+| `test_latest_open_checkpoint_ignores_a_near_miss_cancel_status:4212` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | rows `a-near-miss-status-is-not-canceled-*`; an observer `UPDATE` for `store_db.open_db` |
+| `test_latest_open_checkpoint_returns_rows_of_runs_in_any_other_status:4234` | reshaped | `S::test_latest_open_checkpoint_and_canceled_runs` | rows `any-other-status-is-open-*` |
 | `test_a_cancelled_run_round_trips_through_the_journal_and_the_listing:4247` | left |  | Q; card 03.2.5.1 |
 | `test_run_status_normalises_legacy_cancelled:4288` | left |  | Q; card 03.2.5.1 |
 | `test_replay_old_events_with_legacy_cancelled:4309` | left |  | B; card 03.2.5.1 |
@@ -210,17 +214,17 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_open_db_creates_the_checkpoint_floors_table:4926` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `checkpoint_floors`; `checkpoints` is untouched (its own row) |
 | `test_checkpoint_floors_refuses_a_negative_floor:4965` | reshaped | `D::test_check_constraints_refuse_unknown_values` | row `a negative checkpoint floor is refused` |
 | `test_turn_floor_is_frozen_and_checkpoint_floor_defaults_to_none:4979` | reshaped | `F::test_the_values_are_frozen`, `F::test_a_checkpoint_has_no_floor_unless_given_and_equal_fields_are_equal` | `TurnFloor` frozen; `Checkpoint.floor` defaults to `None` |
-| `test_save_checkpoint_writes_the_floor_row_with_the_checkpoint:5022` | left |  | C; card 03.2.4.3 |
-| `test_a_zero_floor_is_accepted:5047` | left |  | C; card 03.2.4.3 |
-| `test_a_negative_floor_is_refused_and_writes_nothing:5059` | left |  | C; card 03.2.4.3 |
-| `test_an_unknown_reason_with_a_floor_writes_no_floor_row:5077` | left |  | C; card 03.2.4.3 |
-| `test_a_refused_floor_under_a_held_lease_writes_nothing_and_keeps_the_lease:5091` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the writer half only; the rest is card 03.2.4.4's |
-| `test_a_taken_over_store_saves_neither_row_with_a_floor:5110` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the writer half only; the rest is card 03.2.4.4's |
-| `test_every_reader_returns_the_saved_floor:5125` | left |  | C; card 03.2.4.3 |
-| `test_every_reader_returns_no_floor_for_a_floorless_row:5141` | left |  | C; card 03.2.4.3 |
-| `test_floored_and_floorless_rows_of_one_card_read_back_per_seq:5158` | left |  | C; card 03.2.4.3 |
-| `test_a_floor_never_attaches_to_another_runs_or_cards_row:5180` | left |  | C; card 03.2.4.3 |
-| `test_latest_open_checkpoint_returns_an_older_runs_floor:5207` | left |  | C; card 03.2.4.3 |
+| `test_save_checkpoint_writes_the_floor_row_with_the_checkpoint:5022` | reshaped | `S::test_a_floor_is_saved_with_its_checkpoint_and_nothing_else_is_written` | row `floor`; observer reads; `StoreLayout.journal_path` for `eventlines.journal_file`; also no event and nothing beside `runs.db` |
+| `test_a_zero_floor_is_accepted:5047` | reshaped | `S::test_a_floor_is_saved_with_its_checkpoint_and_nothing_else_is_written` | row `zero-floor` |
+| `test_a_negative_floor_is_refused_and_writes_nothing:5059` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `negative-floor` |
+| `test_an_unknown_reason_with_a_floor_writes_no_floor_row:5077` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `unknown-reason-with-floor` |
+| `test_a_refused_floor_under_a_held_lease_writes_nothing_and_keeps_the_lease:5091` | left | `S::test_a_refused_floor_under_a_held_lease_keeps_the_lease` | the store half is `S::test_a_refused_floor_under_a_held_lease_keeps_the_lease` (a seeded lease and `bind_lease`); `take_lease`: card 03.2.4.4 |
+| `test_a_taken_over_store_saves_neither_row_with_a_floor:5110` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the store half is the second, rows `save_checkpoint`, `save_checkpoint-with-floor` (`_steal` and a bound token for a second store's `take_lease`); `take_lease`: card 03.2.4.4 |
+| `test_every_reader_returns_the_saved_floor:5125` | reshaped | `S::test_every_reader_returns_the_saved_floor_or_none` | row `floored` |
+| `test_every_reader_returns_no_floor_for_a_floorless_row:5141` | reshaped | `S::test_every_reader_returns_the_saved_floor_or_none` | row `floorless` |
+| `test_floored_and_floorless_rows_of_one_card_read_back_per_seq:5158` | moved | `S::test_floored_and_floorless_rows_of_one_card_read_back_per_seq` | |
+| `test_a_floor_never_attaches_to_another_runs_or_cards_row:5180` | moved | `S::test_a_floor_never_attaches_to_another_runs_or_cards_row` | |
+| `test_latest_open_checkpoint_returns_an_older_runs_floor:5207` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `an-older-runs-floor` |
 | `test_a_rebuild_keeps_checkpoint_floors:5224` | left |  | B; card 03.2.5.1 |
 | `test_checkpoint_from_row_without_floor_columns_has_no_floor:5243` | left |  | `_checkpoint_from_row` without floor columns: private, dropped by card `2e6e336b` |
 | `test_replay_events_of_another_run_reads_its_events_with_its_journal_file_gone:5264` | left |  | B; card 03.2.5.1 |
@@ -234,18 +238,18 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_open_db_creates_the_board_comments_table:5454` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `board_comments` |
 | `test_the_board_comments_table_appears_on_an_existing_database:5466` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_a_board_comment_with_an_unknown_state_is_refused:5494` | reshaped | `D::test_check_constraints_refuse_unknown_values` | row `a comment state outside the three is refused` |
-| `test_enqueue_comment_inserts_once_and_never_overwrites:5533` | left |  | C; card 03.2.4.3 |
-| `test_an_enqueue_under_a_lost_lease_raises_and_writes_nothing:5569` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the writer half only; the rest is card 03.2.4.4's |
-| `test_a_refused_enqueue_rolls_back_and_writes_nothing:5588` | left | `S::test_a_failing_job_fails_only_its_own_caller` | the writer half only; the rest is card 03.2.4.4's |
-| `test_an_enqueue_with_no_body_is_refused_not_ignored:5614` | left |  | C; card 03.2.4.3 |
-| `test_pending_comments_filters_by_run_and_cards_oldest_first:5627` | left |  | C; card 03.2.4.3 |
-| `test_pending_comments_breaks_a_created_at_tie_by_insertion_order:5668` | left |  | C; card 03.2.4.3 |
-| `test_mark_comment_posted_moves_the_row_out_of_pending:5681` | left |  | C; card 03.2.4.3 |
-| `test_record_comment_failure_abandons_the_row_on_the_third_failure:5703` | left |  | C; card 03.2.4.3 |
-| `test_an_unknown_comment_key_is_left_alone:5724` | left |  | C; card 03.2.4.3 |
-| `test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment:5739` | left |  | C; card 03.2.4.3 |
-| `test_a_failure_on_a_posted_comment_never_abandons_it:5775` | left |  | C; card 03.2.4.3 |
-| `test_a_taken_over_store_neither_marks_nor_fails_a_comment:5791` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the writer half only; the rest is card 03.2.4.4's |
+| `test_enqueue_comment_inserts_once_and_never_overwrites:5533` | reshaped | `S::test_enqueue_comment_inserts_once_and_never_overwrites` | the row read through an observer client; `StoreLayout.journal_path` for `eventlines.journal_file`; also no event |
+| `test_an_enqueue_under_a_lost_lease_raises_and_writes_nothing:5569` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the store half is the second, row `enqueue_comment`; `take_lease`: card 03.2.4.4 |
+| `test_a_refused_enqueue_rolls_back_and_writes_nothing:5588` | left | `S::test_a_failing_job_fails_only_its_own_caller`, `S::test_a_refused_enqueue_writes_nothing_and_the_key_enqueues_later` | the store half is the second, row `refused-by-trigger`; `take_lease`: card 03.2.4.4 |
+| `test_an_enqueue_with_no_body_is_refused_not_ignored:5614` | reshaped | `S::test_a_refused_enqueue_writes_nothing_and_the_key_enqueues_later` | row `no-body`; a following `submit` for `in_transaction` |
+| `test_pending_comments_filters_by_run_and_cards_oldest_first:5627` | moved | `S::test_pending_comments_filters_by_run_and_cards_oldest_first` | |
+| `test_pending_comments_breaks_a_created_at_tie_by_insertion_order:5668` | moved | `S::test_pending_comments_breaks_a_created_at_tie_by_insertion_order` | |
+| `test_mark_comment_posted_moves_the_row_out_of_pending:5681` | reshaped | `S::test_mark_comment_posted_moves_the_row_out_of_pending` | the row read through an observer client; `st.connection.in_transaction` has no counterpart (the writing connection never leaves its thread) |
+| `test_record_comment_failure_abandons_the_row_on_the_third_failure:5703` | reshaped | `S::test_record_comment_failure_abandons_the_row_on_the_third_failure` | the states read through an observer client |
+| `test_an_unknown_comment_key_is_left_alone:5724` | reshaped | `S::test_an_unknown_comment_key_is_left_alone` | the count read through an observer client |
+| `test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment:5739` | reshaped | `S::test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment` | the rows read through an observer client |
+| `test_a_failure_on_a_posted_comment_never_abandons_it:5775` | reshaped | `S::test_a_failure_on_a_posted_comment_never_abandons_it` | the row read through an observer client; the counts are asserted too |
+| `test_a_taken_over_store_neither_marks_nor_fails_a_comment:5791` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the store half is the second, rows `mark_comment_posted`, `record_comment_failure`; `take_lease`: card 03.2.4.4 |
 | `test_diverging_finds_nothing_in_a_run_recorded_only_through_the_store:5862` | left |  | diverging; card 03.2.5.1 |
 | `test_diverging_reports_the_2026_10_03_incident_as_a_foreign_run_status:5887` | left |  | diverging; card 03.2.5.1 |
 | `test_diverging_treats_spellings_as_equal:5912` | left |  | diverging; card 03.2.5.1 |
@@ -274,4 +278,4 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_open_db_for_reading_an_older_schema_still_reads_it:6518` | reshaped | `D::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing` | an older file is read; `D::test_open_reader_does_not_check_the_schema_version` is the reader's half; the `list_runs` and `load_run` reads are card 03.2.5.1's |
 | `test_run_config_harness_timeouts_survive_the_journal_round_trip:6549` | left |  | Q; card 03.2.5.1 |
 
-Counts: Tests 234, Mapped 34, Left 200, Added 0.
+Counts: Tests 234, Mapped 72, Left 162, Added 0.
