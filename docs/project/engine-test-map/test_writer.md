@@ -19,11 +19,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 5. `read_connection` opens `RunsDatabase.open_reader()` on the store's file; a store over an in-memory database cannot
    be built, so `am:851`'s `ValueError` has nothing to prove, and `_main_file` is not brought over. Flagged for the
    maintainer.
-6. A `COMMIT` that fails leaves the transaction open, because `immediate` commits outside its `try`, in `am` and here:
-   the next job's `immediate` then commits that transaction first.
+6. A `COMMIT` that fails left the transaction open in `am`, because `immediate` committed outside its `try`; here
+   `immediate` commits inside it and rolls back, so the next job starts clean
+   (`D::test_immediate_rolls_back_when_the_commit_itself_fails`, a deferred foreign key refused at `COMMIT`).
    `S::test_a_failure_outside_every_savepoint_fails_the_whole_batch` proves a failure outside every savepoint at
-   `RELEASE` (a body runs `ROLLBACK`, so `RELEASE job_1` raises `no such savepoint`); no test pins the `COMMIT` case.
-   Flagged for the maintainer.
+   `RELEASE`. Closed.
 7. The at-fork hook is proved by `S::test_a_forked_child_never_waits_on_the_parents_writer`, which forks a real child
    inside the default gate (`uv run pytest -q`); `am` kept it opt-in (`e2e_fake`). It is not a soak test: the soak
    tier may import only `adapters/` and `bootstrap/`, a `DbRunStore` needs `SqliteClient` from `infra/`, and the

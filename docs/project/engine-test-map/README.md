@@ -439,7 +439,8 @@ close.
     call. [test_writer.md, Finding 4](test_writer.md#findings)
 62. No in-memory store can be built, so `am:851` and `_main_file` are left. Milestone 2, the maintainer's call.
     [test_writer.md, Finding 5](test_writer.md#findings)
-63. A failed `COMMIT` leaves its transaction open, as in `am`; reported, not fixed. Milestone 2, the maintainer's call.
+63. A failed `COMMIT` leaves its transaction open, as in `am`; `immediate` rolls back when its commit fails. Closed by
+    `test_immediate_rolls_back_when_the_commit_itself_fails`.
     [test_writer.md, Finding 6](test_writer.md#findings)
 64. The at-fork hook is proved by a forked-child test in the default gate, not an opt-in soak test;
     `inherit_across_fork` and weak tracking are proved without a fork. Milestone 2, the maintainer's call.

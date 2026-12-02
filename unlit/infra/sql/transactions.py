@@ -11,17 +11,18 @@ def immediate(connection: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     one raises; so an open implicit transaction is committed first. The block then runs under `BEGIN IMMEDIATE`: a
     second writer's `BEGIN IMMEDIATE` is refused (`database is locked`, `SQLITE_BUSY`) until the block ends, and a
     `BEGIN IMMEDIATE` refused here raises its `sqlite3.OperationalError` before the block runs, with nothing written.
-    A normal exit commits. Any exception rolls back, so no row of the block is left, and is re-raised unchanged.
+    A normal exit commits. Any exception, including one raised by the commit itself, rolls back, so no row of the block is
+    left and the connection holds no open transaction, and is re-raised unchanged.
     """
     if connection.in_transaction:
         connection.commit()
     connection.execute("BEGIN IMMEDIATE")
     try:
         yield connection
+        connection.commit()
     except BaseException:
         connection.rollback()
         raise
-    connection.commit()
 
 
 @contextmanager

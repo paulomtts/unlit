@@ -992,6 +992,23 @@ def test_immediate_rolls_back_and_reraises_on_error(tmp_path: Path, error: BaseE
     assert (caught.value is error, seen) == (True, (0, False))
 
 
+def test_immediate_rolls_back_when_the_commit_itself_fails(tmp_path: Path):
+    with closing(_db(_path(tmp_path)).open_db()) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+        connection.execute(
+            "CREATE TABLE child (parent_id INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)"
+        )
+        connection.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            with immediate(connection):
+                connection.execute("INSERT INTO child (parent_id) VALUES (99)")
+        with immediate(connection):
+            connection.execute("INSERT INTO parent (id) VALUES (1)")
+        rows = connection.execute("SELECT COUNT(*) FROM child").fetchone()[0]
+    assert rows == 0
+
+
 def test_a_connection_refused_by_immediate_is_left_ready_for_the_next_write(tmp_path: Path):
     database = _db(_path(tmp_path))
     with closing(database.open_db()) as writer, closing(database.open_db()) as holder:
