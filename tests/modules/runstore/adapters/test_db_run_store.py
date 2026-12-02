@@ -41,12 +41,14 @@ from unlit.modules.runstore.domain.errors import (
     JournalError,
     LeaseHeldError,
     LeaseLostError,
+    ProjectionDivergedError,
     StoreBusyError,
     StoreSchemaError,
 )
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import JournalLine
 from unlit.modules.runstore.domain.lease_row import ClaimRow, ControlRow, LeaseRow, LeaseTake
+from unlit.modules.runstore.domain.mismatch import Mismatch
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 RUN_A, RUN_B = "run-2026-10-07-01", "run-2026-10-07-02"
@@ -4668,3 +4670,141 @@ def test_a_run_recorded_only_through_the_store_diverges_nowhere(tmp_path):
         store.close()
 
     assert RunReplay().diverging(_lines(tmp_path), projection) == []
+
+
+_RUN_NODE: dict[str, str | int | None] = {"story": None, "card": None, "phase": None, "attempt": None}
+
+
+def _escalated_set_canceled(store: DbRunStore, tmp_path: Path) -> None:
+    store.record_run(_run(tmp_path / "repo", status="escalated"))
+    _set_status(tmp_path, RUN_A, "canceled")
+
+
+def _hand_inserted_subtask(store: DbRunStore, tmp_path: Path) -> None:
+    def insert(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "INSERT INTO subtasks (project_id, run_id, story_id, card_id, branch, base_branch, status, position)"
+            " VALUES (?, ?, 'story-a', 'deadbeef', 'b', 'main', 'done', 2)",
+            (store.project_id, RUN_A),
+        )
+        connection.commit()
+
+    _observe(tmp_path, insert)
+
+
+def _stale_story_and_foreign_run(store: DbRunStore, tmp_path: Path) -> None:
+    store.record_story(_STORY.model_copy(update={"status": "done"}))
+
+    def edit(connection: sqlite3.Connection) -> None:
+        connection.execute("UPDATE stories SET status = 'started' WHERE run_id = ?", (RUN_A,))
+        connection.execute("UPDATE runs SET status = 'canceled' WHERE id = ?", (RUN_A,))
+        connection.commit()
+
+    _observe(tmp_path, edit)
+
+
+@pytest.mark.parametrize("edit, mismatches, present, absent", [
+    pytest.param(
+        _escalated_set_canceled,
+        [Mismatch(node=_RUN_NODE, field="status", journal="escalated", projection="canceled", kind="foreign")],
+        (
+            f"projection of run {RUN_A!r} holds values its events never recorded",
+            "run status: journal 'escalated', projection 'canceled'",
+            "rebuild_from_events(..., force=True)",
+        ),
+        (),
+        id="hand-edited-run-status",
+    ),
+    pytest.param(
+        _hand_inserted_subtask,
+        [
+            Mismatch(
+                node={"story": "story-a", "card": "deadbeef", "phase": None, "attempt": None},
+                field=None,
+                journal=None,
+                projection="done",
+                kind="foreign",
+            )
+        ],
+        ("story=story-a card=deadbeef shape: journal None, projection 'done'",),
+        (),
+        id="hand-inserted-subtask",
+    ),
+    pytest.param(
+        _stale_story_and_foreign_run,
+        [Mismatch(node=_RUN_NODE, field="status", journal="started", projection="canceled", kind="foreign")],
+        ("run status: journal 'started', projection 'canceled'",),
+        ("story=",),
+        id="only-the-foreign-named",
+    ),
+])
+def test_rebuild_refuses_a_foreign_projection_value_and_touches_no_row(tmp_path, edit, mismatches, present, absent):
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        edit(store, tmp_path)
+        tables = _tables(tmp_path)
+        with pytest.raises(ProjectionDivergedError) as caught:
+            store.rebuild_from_events(RUN_A)
+        after = _tables(tmp_path)
+        served = _serves(store)
+    finally:
+        store.close()
+
+    error = caught.value
+    text = str(error)
+    assert (isinstance(error, RuntimeError), isinstance(error, JournalError), error.run_id, error.mismatches) == (
+        True,
+        False,
+        RUN_A,
+        mismatches,
+    )
+    assert ([part for part in present if part not in text], [part for part in absent if part in text]) == ([], [])
+    assert (after, served) == (tables, True)
+
+
+def test_rebuild_with_force_overwrites_a_foreign_value(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        saved = _save(store)
+        _escalated_set_canceled(store, tmp_path)
+        rebuilt = store.rebuild_from_events(RUN_A, force=True)
+        loaded = store.load_run(RUN_A)
+        latest = store.latest_checkpoint("card-a")
+    finally:
+        store.close()
+
+    assert (rebuilt.status, loaded.status, _row(tmp_path, "runs")["status"]) == ("escalated",) * 3
+    assert latest == saved
+
+
+def test_rebuild_repairs_a_status_set_back_to_an_earlier_journaled_value(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        store.record_run(_run(tmp_path / "repo", status="escalated"))
+        _set_status(tmp_path, RUN_A, "started")
+        rebuilt = store.rebuild_from_events(RUN_A)
+    finally:
+        store.close()
+
+    assert (rebuilt.status, _row(tmp_path, "runs")["status"]) == ("escalated", "escalated")
+
+
+def test_an_unloadable_projection_refuses_a_rebuild_and_force_repairs_it(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        _set_status(tmp_path, RUN_A, "bogus")
+        tables = _tables(tmp_path)
+        with pytest.raises(ValueError, match="bogus"):
+            store.rebuild_from_events(RUN_A)
+        after = _tables(tmp_path)
+        forced = store.rebuild_from_events(RUN_A, force=True)
+        loaded = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert after == tables
+    assert (forced.status, loaded.status) == ("started", "started")

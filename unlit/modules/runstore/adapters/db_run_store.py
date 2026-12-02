@@ -29,7 +29,13 @@ from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.comment_row import CommentRow
-from unlit.modules.runstore.domain.errors import ClaimHeldError, JournalError, LeaseHeldError, LeaseLostError
+from unlit.modules.runstore.domain.errors import (
+    ClaimHeldError,
+    JournalError,
+    LeaseHeldError,
+    LeaseLostError,
+    ProjectionDivergedError,
+)
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow, LeaseTake
@@ -101,9 +107,9 @@ class DbRunStore:
     the database or beside it.
 
     `rebuild_from_events` replaces a run's five tree tables with the tree its node events replay to, as one fenced job
-    that never batches: the events read, the delete and every row write share its one transaction, and every row it
-    writes carries this store's `project_id`. The row-only tables and `events` are never touched, and no `run_seq` is
-    spent.
+    that never batches: the events read, the check for projection values no event recorded, the delete and every row
+    write share its one transaction, and every row it writes carries this store's `project_id`. The row-only tables and
+    `events` are never touched, and no `run_seq` is spent.
     """
 
     def __init__(
@@ -512,16 +518,20 @@ class DbRunStore:
         """
         return self._replay.replay(self.read(lambda connection: self._node_lines(run_id, connection)))
 
-    def rebuild_from_events(self, run_id: str) -> Run:
+    def rebuild_from_events(self, run_id: str, *, force: bool = False) -> Run:
         """Replace `run_id`'s `runs`, `stories`, `subtasks`, `phases` and `attempts` rows with the tree its node events
         replay to, and return that tree.
 
         Any run, this store's or another's; every row written carries this store's `project_id`. One fenced job that
-        never batches: the events are read and replayed and the rows deleted and rewritten in its one transaction, so a
-        raise anywhere leaves every row as it was. A run with no node event raises `JournalError` naming it; a
-        `run_upsert` naming another run raises `JournalError` naming both. `DbEvents.run_lines`' and `RunReplay.replay`'s
-        errors propagate unchanged. The row-only tables and `events` are never touched, no `run_seq` is spent and no file
-        is read. Raises as `submit` does, `LeaseLostError` once the bound token lost the lease.
+        never batches: the events are read, replayed and checked and the rows deleted and rewritten in its one
+        transaction, so a raise anywhere leaves every row as it was. A run with no node event raises `JournalError`
+        naming it; a `run_upsert` naming another run raises `JournalError` naming both. Unless `force`, a projection
+        holding a value no event recorded for that node (a `foreign` mismatch of `RunReplay.diverging`) raises
+        `ProjectionDivergedError` with those mismatches, in tree-walk order, before any row changes; `stale` mismatches
+        never refuse, and a run with no `runs` row has none. `DbEvents.run_lines`', `RunReplay.replay`'s and
+        `RunQueries.load_run`'s errors propagate unchanged; `force` skips the projection read, so it also repairs a
+        projection the records refuse. The row-only tables and `events` are never touched, no `run_seq` is spent and no
+        file is read. Raises as `submit` does, `LeaseLostError` once the bound token lost the lease.
         """
 
         def job(connection: sqlite3.Connection) -> Run:
@@ -532,6 +542,12 @@ class DbRunStore:
                     f"journal of run {run_id!r} has a run_upsert naming run {run.id!r}: refusing to key its projection"
                     " under two ids"
                 )
+            if not force:
+                projection = self._queries.load_run(run_id, connection=connection)
+                if projection is not None:
+                    foreign = [mismatch for mismatch in self._replay.diverging(lines, projection) if mismatch.kind == "foreign"]
+                    if foreign:
+                        raise ProjectionDivergedError(run_id, foreign)
             self._rows.delete_run(run_id)
             self._rows.write_run(project_id=self._project_id, run_id=run_id, run=run)
             for story in run.stories:
