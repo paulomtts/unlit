@@ -1,0 +1,71 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+from tests.fakes.fake_attempt_files import FakeAttemptFiles
+from tests.fakes.fake_backups import FakeBackups
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_events_reader import FakeEventsReader
+from tests.fakes.fake_logs_reader import FakeLogsReader
+from tests.fakes.fake_polls import FakePolls
+from tests.fakes.fake_processes import FakeProcesses
+from tests.fakes.fake_repo_folders import FakeRepoFolders
+from tests.fakes.fake_runs_reader import FakeRunsReader
+from tests.fakes.fake_status_reader import FakeStatusReader
+from tests.fakes.fake_watch_reader import FakeWatchReader
+from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.backup_service import BackupService
+from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.logs_service import LogsService
+from unlit.modules.runstore.application.services.runs_service import RunsService
+from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.watch_service import WatchService
+
+NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
+
+HERE = "this-host"
+
+VERSION = "1.2.3"
+
+RUNS_DIR = Path("/d/unlit/runs")
+
+
+def controller(
+    reader: FakeStatusReader | None = None,
+    folders: FakeRepoFolders | None = None,
+    processes: FakeProcesses | None = None,
+    runs_reader: FakeRunsReader | None = None,
+    clock: FakeClock | None = None,
+    events_reader: FakeEventsReader | None = None,
+    logs_reader: FakeLogsReader | None = None,
+    attempt_files: FakeAttemptFiles | None = None,
+    polls: FakePolls | None = None,
+    watch_reader: FakeWatchReader | None = None,
+    watch_polls: FakePolls | None = None,
+    backups: FakeBackups | None = None,
+) -> RunstoreController:
+    folders = FakeRepoFolders({}, set()) if folders is None else folders
+    processes = FakeProcesses(HERE, {}) if processes is None else processes
+    clock = FakeClock(NOW) if clock is None else clock
+    return RunstoreController(
+        status=StatusService(
+            reader=FakeStatusReader() if reader is None else reader, folders=folders, clock=clock, processes=processes
+        ),
+        runs=RunsService(
+            reader=FakeRunsReader() if runs_reader is None else runs_reader, folders=folders, clock=clock, processes=processes
+        ),
+        events=EventsService(reader=FakeEventsReader() if events_reader is None else events_reader, folders=folders),
+        logs=LogsService(
+            reader=FakeLogsReader() if logs_reader is None else logs_reader,
+            files=FakeAttemptFiles() if attempt_files is None else attempt_files,
+            folders=folders,
+            polls=FakePolls() if polls is None else polls,
+        ),
+        watch=WatchService(
+            reader=FakeWatchReader() if watch_reader is None else watch_reader,
+            folders=folders,
+            polls=FakePolls() if watch_polls is None else watch_polls,
+            version=VERSION,
+            runs_dir=RUNS_DIR,
+        ),
+        backup=BackupService(backups=FakeBackups() if backups is None else backups, clock=clock),
+    )

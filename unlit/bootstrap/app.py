@@ -6,19 +6,26 @@ from typer import Typer
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.settings import Settings
 from unlit.cli import root
+from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
+from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
+from unlit.cli.commands import logs as logs_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
 from unlit.cli.commands import refs as refs_commands
+from unlit.cli.commands import runs as runs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
+from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
+from unlit.cli.commands import watch as watch_commands
 from unlit.infra.clock import SystemClock
 from unlit.infra.files import LocalFiles
 from unlit.infra.ids import RandomIds
+from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.adapters.db_board_loader import DbBoardLoader
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
@@ -49,6 +56,30 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.runstore.adapters.db_events import DbEvents
+from unlit.modules.runstore.adapters.db_events_reader import DbEventsReader
+from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_logs_reader import DbLogsReader
+from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
+from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
+from unlit.modules.runstore.adapters.db_watch_reader import DbWatchReader
+from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFiles
+from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
+from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
+from unlit.modules.runstore.adapters.run_queries import RunQueries
+from unlit.modules.runstore.adapters.run_replay import RunReplay
+from unlit.modules.runstore.adapters.runs_database import RunsDatabase
+from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
+from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
+from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.backup_service import BackupService
+from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.logs_service import LogsService
+from unlit.modules.runstore.application.services.runs_service import RunsService
+from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.watch_service import WatchService
+from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 
 @dataclass
@@ -60,9 +91,12 @@ class App:
     board: BoardController
     settings: Settings
     store: SqliteClient
+    runstore: RunstoreController
+    run_store: SqliteClient
 
 
 def build_app(settings: Settings) -> App:
+    version = importlib.metadata.version("unlit")
     files = LocalFiles()
     clock = SystemClock()
     ids = RandomIds()
@@ -71,16 +105,19 @@ def build_app(settings: Settings) -> App:
     profile = _profile(files=files)
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
     cli = _cli()
 
     return App(
         cli=cli,
-        version=importlib.metadata.version("unlit"),
+        version=version,
         profile=profile,
         projects=projects,
         board=board,
         settings=settings,
         store=store,
+        runstore=runstore,
+        run_store=run_store,
     )
 
 
@@ -211,6 +248,101 @@ def _board(
     )
 
 
+def _runstore(
+    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, version: str
+) -> tuple[RunstoreController, SqliteClient]:
+    layout = StoreLayout(settings.data_dir)
+    db_path = layout.db_path
+    run_store = SqliteClient(db_path, ())
+    database = RunsDatabase(db_path, ids)
+    queries = RunQueries(run_store)
+    events = DbEvents(run_store)
+    leases = DbLeases(run_store)
+    projects = DbProjects(run_store, files)
+    status_reader = DbStatusReader(
+        database=database,
+        queries=queries,
+        events=events,
+        leases=leases,
+        projects=projects,
+        replay=RunReplay(),
+    )
+    runs_reader = DbRunsReader(
+        database=database,
+        queries=queries,
+        events=events,
+        leases=leases,
+        projects=projects,
+    )
+    events_reader = DbEventsReader(
+        database=database,
+        queries=queries,
+        events=events,
+        projects=projects,
+    )
+    logs_reader = DbLogsReader(
+        database=database,
+        queries=queries,
+        projects=projects,
+    )
+    watch_reader = DbWatchReader(
+        database=database,
+        queries=queries,
+        events=events,
+        projects=projects,
+    )
+    attempt_files = LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout)
+    folders = LocalRepoFolders(files)
+    processes = LocalProcesses()
+
+    status_service = StatusService(
+        reader=status_reader,
+        folders=folders,
+        clock=clock,
+        processes=processes,
+    )
+    runs_service = RunsService(
+        reader=runs_reader,
+        folders=folders,
+        clock=clock,
+        processes=processes,
+    )
+    events_service = EventsService(
+        reader=events_reader,
+        folders=folders,
+    )
+
+    logs_service = LogsService(
+        reader=logs_reader,
+        files=attempt_files,
+        folders=folders,
+        polls=SleepingPolls(),
+    )
+    watch_service = WatchService(
+        reader=watch_reader,
+        folders=folders,
+        polls=SleepingPolls(),
+        version=version,
+        runs_dir=layout.runs_path,
+    )
+    backup_service = BackupService(
+        backups=SqliteBackups(database=database, layout=layout, tree=LocalRunTree(layout, files), files=files),
+        clock=clock,
+    )
+
+    return (
+        RunstoreController(
+            status=status_service,
+            runs=runs_service,
+            events=events_service,
+            logs=logs_service,
+            watch=watch_service,
+            backup=backup_service,
+        ),
+        run_store,
+    )
+
+
 def _cli() -> Typer:
     cli = Typer(name="unlit")
 
@@ -225,5 +357,11 @@ def _cli() -> Typer:
     cli.add_typer(documents_commands.app, name="doc")
     cli.add_typer(tags_commands.app, name="tag")
     cli.add_typer(refs_commands.app, name="ref")
+    status_commands.register(cli)
+    runs_commands.register(cli)
+    events_commands.register(cli)
+    logs_commands.register(cli)
+    watch_commands.register(cli)
+    backup_commands.register(cli)
 
     return cli
