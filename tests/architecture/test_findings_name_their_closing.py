@@ -1,9 +1,11 @@
 """Guard: every findings entry of the engine test map ends in a statement of what closes it."""
 
 import re
+from pathlib import Path
 
 import pytest
 
+PROJECT = Path(__file__).parents[2]
 MAPS = "docs/project/engine-test-map"
 
 _SECTION = re.compile(r"## (?:Findings|Milestone \d+: findings)")
@@ -66,6 +68,12 @@ def _map_problems(name: str, text: str) -> list[str]:
 def _problems(maps: dict[str, str]) -> list[str]:
     """Every map with no findings section and every findings entry with no closing, as sorted, distinct report lines."""
     return sorted({problem for name, text in maps.items() for problem in _map_problems(name, text)})
+
+
+def test_every_finding_names_what_closes_it():
+    maps = {path.name: path.read_text() for path in (PROJECT / MAPS).glob("*.md")}
+    problems = _problems(maps)
+    assert problems == [], "\n".join(problems)
 
 
 _F = "## Findings\n\n"
