@@ -10,6 +10,7 @@ from unlit.modules.runs.contract import Attempt, Dispatch, PhaseRun, Run, StoryR
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.domain.errors import JournalError
 from unlit.modules.runstore.domain.journal import JournalLine
+from unlit.modules.runstore.domain.mismatch import Mismatch
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 RUN_ID = "run-a"
@@ -218,3 +219,141 @@ def test_replay_refuses_an_unknown_key(index: int, extra: dict[str, Any], key: s
 def test_replay_reads_the_legacy_cancelled_spelling():
     line = _line(1, "run_upsert", {**_payload(_run()), "status": "cancelled"})
     assert RunReplay().replay([line]).status == "canceled"
+
+
+def _node(story=None, card=None, phase=None, attempt=None) -> dict[str, str | int | None]:
+    return {"story": story, "card": card, "phase": phase, "attempt": attempt}
+
+
+_RETIRED = {"tokens_in": None, "tokens_out": None, "cost": None}
+
+
+def _with_retired(lines: list[JournalLine]) -> list[JournalLine]:
+    return [
+        line.model_copy(update={"payload": {**line.payload, **_RETIRED}}) if line.event == "attempt_upsert" else line
+        for line in lines
+    ]
+
+
+def test_diverging_finds_nothing_when_the_projection_is_the_replayed_tree():
+    assert RunReplay().diverging(_lines_of(_tree()), _tree()) == []
+
+
+@pytest.mark.parametrize("level, first, again, coords, node, projected, kind", [
+    pytest.param("run", "started", _run(status="done"), {}, _node(), "started", "stale", id="run-stale"),
+    pytest.param("run", "started", _run(status="done"), {}, _node(), "failed", "foreign", id="run-foreign"),
+    pytest.param("s1", "started", _story("s1", "done"), {}, _node("s1"), "started", "stale", id="story-stale"),
+    pytest.param("s1", "started", _story("s1", "done"), {}, _node("s1"), "failed", "foreign", id="story-foreign"),
+    pytest.param("c1", "started", _subtask("c1", "done"), _S1, _node("s1", "c1"), "started", "stale", id="subtask-stale"),
+    pytest.param("c1", "started", _subtask("c1", "done"), _S1, _node("s1", "c1"), "failed", "foreign", id="subtask-foreign"),
+    pytest.param(
+        "spec", "started", _phase("spec", "done"), _C1, _node("s1", "c1", "spec"), "started", "stale", id="phase-stale"
+    ),
+    pytest.param(
+        "spec", "started", _phase("spec", "done"), _C1, _node("s1", "c1", "spec"), "failed", "foreign", id="phase-foreign"
+    ),
+    pytest.param(
+        "a1", "ok", _attempt(1, "gate_failed"), _at(1), _node("s1", "c1", "spec", 1), "ok", "stale", id="attempt-stale"
+    ),
+    pytest.param(
+        "a1",
+        "ok",
+        _attempt(1, "gate_failed"),
+        _at(1),
+        _node("s1", "c1", "spec", 1),
+        "harness_error",
+        "foreign",
+        id="attempt-foreign",
+    ),
+])
+def test_diverging_reports_a_status_as_stale_or_foreign_at_every_level(
+    level: str, first: str, again: Record, coords: dict[str, Any], node: dict[str, Any], projected: str, kind: str
+):
+    lines = _then(_lines_of(_tree(**{level: first})), (again, coords))
+    assert RunReplay().diverging(lines, _tree(**{level: projected})) == [
+        Mismatch(node, "status", again.status, projected, kind)
+    ]
+
+
+def test_a_status_set_back_to_an_earlier_journaled_value_is_stale():
+    lines = _journal((_run(status="pending"), {}), (_run(status="started"), {}), (_run(status="done"), {}))
+    assert RunReplay().diverging(lines, _run(status="pending")) == [Mismatch(_node(), "status", "done", "pending", "stale")]
+
+
+@pytest.mark.parametrize("journaled, projection, expected", [
+    pytest.param(
+        _run(stories=[_story("s1"), _story("s2", subtasks=[_subtask("c2", phases=[_phase("spec")])])]),
+        _run(stories=[_story("s1")]),
+        Mismatch(_node("s2"), None, "started", None, "stale"),
+        id="journal-only",
+    ),
+    pytest.param(
+        _run(stories=[_story("s1", subtasks=[_subtask("c1")])]),
+        _run(stories=[_story("s1", subtasks=[_subtask("c1"), _subtask("c9", "done", [_phase("spec")])])]),
+        Mismatch(_node("s1", "c9"), None, None, "done", "foreign"),
+        id="projection-only",
+    ),
+])
+def test_diverging_reports_a_missing_node_once_and_not_its_descendants(journaled: Run, projection: Run, expected: Mismatch):
+    assert RunReplay().diverging(_lines_of(journaled), projection) == [expected]
+
+
+def test_diverging_lists_mismatches_in_tree_walk_order():
+    attempt_one = _subtask("c1", phases=[_phase("spec", attempts=[_attempt(1, "ok")])])
+    journaled = _run("done", [_story("s1", "done", [attempt_one]), _story("s2")])
+    projected_one = _subtask("c1", phases=[_phase("spec", attempts=[_attempt(1, "gate_failed")])])
+    projection = _run("failed", [_story("s0"), _story("s1", "started", [projected_one])])
+    assert RunReplay().diverging(_lines_of(journaled), projection) == [
+        Mismatch(_node(), "status", "done", "failed", "foreign"),
+        Mismatch(_node("s1"), "status", "done", "started", "foreign"),
+        Mismatch(_node("s1", "c1", "spec", 1), "status", "ok", "gate_failed", "foreign"),
+        Mismatch(_node("s2"), None, "started", None, "stale"),
+        Mismatch(_node("s0"), None, None, "started", "foreign"),
+    ]
+
+
+@pytest.mark.parametrize("journaled, projected", [
+    pytest.param("cancelled", "canceled", id="journal-legacy"),
+    pytest.param("canceled", "cancelled", id="projection-legacy"),
+])
+def test_diverging_treats_the_two_cancel_spellings_as_equal(journaled: str, projected: str):
+    line = _line(1, "run_upsert", {**_payload(_run()), "status": journaled})
+    assert RunReplay().diverging([line], _run(status=projected)) == []
+
+
+@pytest.mark.parametrize("projection, expected", [
+    pytest.param(_tree(a1="ok"), [], id="agrees"),
+    pytest.param(
+        _tree(a1="started"), [Mismatch(_node("s1", "c1", "spec", 1), "status", "ok", "started", "stale")], id="set-back"
+    ),
+])
+def test_diverging_over_lines_with_the_retired_usage_keys(projection: Run, expected: list[Mismatch]):
+    lines = _with_retired(_then(_lines_of(_tree()), (_attempt(1, "ok"), _at(1))))
+    assert RunReplay().diverging(lines, projection) == expected
+
+
+def test_diverging_mutates_neither_side_and_reads_a_one_shot_iterator():
+    lines = _lines_of(_tree())
+    payloads = copy.deepcopy([line.payload for line in lines])
+    projection = _tree(run="failed")
+    before = projection.model_copy(deep=True)
+    found = RunReplay().diverging((line for line in lines), projection)
+    assert (found, projection, [line.payload for line in lines]) == (
+        [Mismatch(_node(), "status", "started", "failed", "foreign")],
+        before,
+        payloads,
+    )
+
+
+@pytest.mark.parametrize("lines, error, match", [
+    pytest.param([], JournalError, "^journal contains no run_upsert line$", id="no-lines"),
+    pytest.param(
+        [*_journal(*_head()), _line(5, "attempt_upsert", {**_payload(_attempt(1)), "tokens": 1}, **_at(1))],
+        ValueError,
+        "tokens",
+        id="unknown-key",
+    ),
+])
+def test_diverging_lets_replays_errors_through(lines: list[JournalLine], error: type[Exception], match: str):
+    with pytest.raises(error, match=match):
+        RunReplay().diverging(lines, _tree())
