@@ -11,10 +11,12 @@ from unlit.modules.runstore.domain.errors import (
     LeaseHeldError,
     LeaseLostError,
     MissingJournalError,
+    ProjectionDivergedError,
     StoreBusyError,
     StoreSchemaError,
 )
 from unlit.modules.runstore.domain.lease_row import LeaseRow
+from unlit.modules.runstore.domain.mismatch import Mismatch
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
@@ -97,4 +99,43 @@ def test_the_lease_lost_error_is_no_exception():
         True,
         False,
         True,
+    )
+
+
+def _node(story=None, card=None, phase=None, attempt=None) -> dict[str, str | int | None]:
+    return {"story": story, "card": card, "phase": phase, "attempt": attempt}
+
+
+@pytest.mark.parametrize("mismatches, details", [
+    pytest.param(
+        [Mismatch(_node(), "status", "done", "failed", "foreign")],
+        "run status: journal 'done', projection 'failed'",
+        id="run-status",
+    ),
+    pytest.param(
+        [
+            Mismatch(_node(story="s1", card="c9"), None, None, "done", "foreign"),
+            Mismatch(_node(story="s1", card="c1", phase="spec", attempt=2), "status", "ok", "gate_failed", "foreign"),
+        ],
+        "story=s1 card=c9 shape: journal None, projection 'done'; story=s1 card=c1 phase=spec attempt=2 status: journal"
+        " 'ok', projection 'gate_failed'",
+        id="shape-and-status",
+    ),
+    pytest.param([], "", id="none"),
+])
+def test_the_projection_diverged_error_names_each_foreign_value(mismatches: list[Mismatch], details: str):
+    assert str(ProjectionDivergedError("run-a", mismatches)) == (
+        f"projection of run 'run-a' holds values its events never recorded: {details}. Nothing was changed;"
+        " rebuild_from_events(..., force=True) overwrites them."
+    )
+
+
+def test_the_projection_diverged_error_keeps_its_run_and_mismatches_and_is_no_journal_error():
+    mismatches = [Mismatch(_node(), "status", "done", "failed", "foreign")]
+    error = ProjectionDivergedError("run-a", mismatches)
+    assert (error.run_id, error.mismatches is mismatches, isinstance(error, RuntimeError), isinstance(error, JournalError)) == (
+        "run-a",
+        True,
+        True,
+        False,
     )
