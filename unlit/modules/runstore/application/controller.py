@@ -49,9 +49,7 @@ class RunstoreController:
 
     def events(self, cmd: ShowEvents) -> EventsResult:
         try:
-            data = self._events.events(
-                cmd.run_id, cmd.escalations, cmd.project, cmd.after_seq, cmd.limit, cmd.tail, cmd.before_seq
-            )
+            data = self._events.events(cmd.run_id, cmd.escalations, cmd.project, cmd.after_seq, cmd.limit, cmd.tail, cmd.before_seq)
         except _REFUSED as error:
             return EventsRefused(kind=type(error).__name__, message=str(error))
         return EventsShown(data)

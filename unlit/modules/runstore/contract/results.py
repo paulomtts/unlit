@@ -39,8 +39,6 @@ class RunsRefused:
 RunsResult = RunsShown | RunsRefused
 
 
-
-
 @dataclass(frozen=True)
 class EventsShown:
     """The `events` payload: `events` (one line per event, ascending by `gseq`) and `head`, the machine-wide head."""

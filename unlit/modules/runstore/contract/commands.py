@@ -23,8 +23,6 @@ class ListRuns:
     before: str | None
 
 
-
-
 @dataclass(frozen=True)
 class ShowEvents:
     """List `run_id`'s events in one window, or with `escalations` every run's escalation events (`project`'s only when
