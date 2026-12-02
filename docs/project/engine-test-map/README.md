@@ -225,6 +225,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_projects.md](test_projects.md) | `tests/store/test_projects.py` | `182836c9` | 11 | 8 | 3 | 1 |
 | [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 21 |
 | [test_contention.md](test_contention.md) | `tests/store/test_contention.py` | `36516290` | 6 | 6 | 0 | 0 |
+| [test_journal.md](test_journal.md) | `tests/store/test_journal.py` | `0a1acfbb` | 39 | 21 | 18 | 10 |
 
 ### Milestone 2 findings
 
@@ -288,6 +289,25 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     and busy check; `immediate` and `is_busy` are proved by the unit tests. Flagged for the maintainer; none if
     accepted. [test_contention.md, Finding 4](test_contention.md#findings)
 
+**test_journal.md**
+
+25. No production code reads a journal file yet, so `JournalFile` has no port. The card that first uses it adds the
+    port; if none does, the parent story decides whether it stays. Flagged for the maintainer.
+    [test_journal.md, Finding 1](test_journal.md#findings)
+26. The envelope's users (`store/events.py`, `store/replay.py`, `store/writer.py`, the CLI's read side, `dispatch.py`)
+    come with later cards; until then the frozen line is proved by the unit tests only, and against `am`'s real output
+    by the milestone's outside proof. None, by design. [test_journal.md, Finding 2](test_journal.md#findings)
+27. The decision whether a decoded line is kept, skipped or an error moved onto `JournalLine.from_record`, because an
+    adapter may not import `pydantic`. None, by design. [test_journal.md, Finding 3](test_journal.md#findings)
+28. The reader reads the file whole through `LocalFiles.read_text` and cuts it at `\n` only, as `readlines()` did.
+    None, by design. [test_journal.md, Finding 4](test_journal.md#findings)
+29. Four source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
+    [test_journal.md, Finding 5](test_journal.md#findings)
+30. The fourteen `read_verbatim` tests are left: `migrate` is not brought over. None, by design.
+    [test_journal.md, Finding 6](test_journal.md#findings)
+31. `ts_text` is `JournalLine.ts_text`, a static method, because `domain/` holds no top-level function. None, by
+    design. [test_journal.md, Finding 7](test_journal.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -298,11 +318,11 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 2, `runstore` | `store/{backup,checkpoints,events,journal,leases,outbox,queries,replay,writer}.py`, `control.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
+| 2, `runstore` | `store/{backup,checkpoints,events,leases,outbox,queries,replay,writer}.py`, `control.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
 | 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
-| not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS` (design l. 100-101) |
+| not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
 
 Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
 `__version__` from the installed package metadata. That belongs to the package, not the engine, and its owner is
@@ -310,19 +330,19 @@ none. The other `__init__.py` files (`harness/`, `roles/`, `runtime/`, `steps/`,
 listed. Milestone 1 brought over `census.py`, `dag.py`, `errors.py`, `runtime/errors.py`, `runtime/stop.py`,
 `results.py`, `steps/reducers.py`, `workflow/phases.py` and `roles/loader.py` in full, and `models.py`, `prompt.py`
 and `harness/limits.py` in part. Milestone 2 brought over `store/projects.py` in full, `store/db.py` (all but the migration marker code, which is not
-brought over), and `paths.py` in part.
+brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), and `paths.py` in part.
 
 **Test files**
 
 | Owner | `am` test files |
 |---|---|
 | 1, card 03.1.2.1 (`41de951f`) | `tests/test_fake_board.py` (its map lands with that card) |
-| 2 | `tests/store/test_{backup,checkpoints,events,journal,leases,outbox,queries,replay,writer}.py`, `tests/store/conftest.py` (helper), `tests/storehelpers.py` (helper; in part: its holder is reshaped in [test_contention.md](test_contention.md)), `tests/test_store.py`, `tests/test_control.py`, `tests/test_cli_backup.py`, `tests/test_cli_read_only.py`, `tests/eventlines.py` (helper) |
+| 2 | `tests/store/test_{backup,checkpoints,events,leases,outbox,queries,replay,writer}.py`, `tests/store/conftest.py` (helper), `tests/storehelpers.py` (helper; in part: its holder is reshaped in [test_contention.md](test_contention.md)), `tests/test_store.py`, `tests/test_control.py`, `tests/test_cli_backup.py`, `tests/test_cli_read_only.py`, `tests/eventlines.py` (helper) |
 | 3 | `tests/harness/test_{base,claude,claude_limits,launcher,registry}.py`, `tests/test_argv_guard.py`, `tests/test_detach.py`, `tests/test_locks.py`, `tests/lockhelpers.py` (helper) |
 | 4 | `tests/steps/test_{docs_commit,integrate,plan_check,rollup,stale_base,verify,worktree}.py`, `tests/runtime/test_{bridge,cancellation,checkpoint,compile,context,engine_registry,exactly_once,resume,state,stop_bridge,walk}.py`, `tests/runtime/conftest.py` (helper), `tests/test_dispatch.py`, `tests/test_engine.py`, `tests/test_integrate_workflow.py` |
 | 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py`, `tests/test_board.py` (reshaped into tests of the board adapters, design l. 159-160) |
 | 2 and 5, split by command | `tests/test_cli.py` (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
-| not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper) |
+| not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper; its `journal_line` and `write_journal` are reshaped in [test_journal.md](test_journal.md)) |
 | none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |
 
 The "none" row holds `am`'s meta tests: tests of its own documents and test tiers. The design's table (l. 142-148)
