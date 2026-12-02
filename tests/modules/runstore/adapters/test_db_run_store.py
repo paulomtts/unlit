@@ -43,7 +43,7 @@ from unlit.modules.runstore.domain.errors import (
 )
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import JournalLine
-from unlit.modules.runstore.domain.lease_row import LeaseRow, LeaseTake
+from unlit.modules.runstore.domain.lease_row import ClaimRow, ControlRow, LeaseRow, LeaseTake
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 RUN_A, RUN_B = "run-2026-10-07-01", "run-2026-10-07-02"
@@ -2890,6 +2890,7 @@ def test_a_read_method_inside_a_job_sees_only_committed_rows(tmp_path):
     pytest.param(lambda store: store.latest_open_checkpoint("card-a", "task"), None, id="latest_open_checkpoint"),
     pytest.param(lambda store: store.checkpoint_cards(RUN_A), [], id="checkpoint_cards"),
     pytest.param(lambda store: store.pending_comments(), [], id="pending_comments"),
+    pytest.param(lambda store: store.pending_controls("t1"), [], id="pending_controls"),
 ])
 def test_the_read_methods_do_not_use_the_writer(tmp_path, read, answer):
     store = _store(tmp_path)
@@ -2931,6 +2932,15 @@ def test_a_store_that_only_read_starts_no_writer(tmp_path):
     pytest.param(lambda store: store.checkpoint_cards(RUN_A), id="checkpoint_cards"),
     pytest.param(lambda store: store.pending_comments(), id="pending_comments"),
     pytest.param(lambda store: store.pending_comments(card_ids=[]), id="pending_comments-no-cards"),
+    pytest.param(lambda store: _take(store), id="take_lease"),
+    pytest.param(lambda store: store.release_claims("t1"), id="release_claims"),
+    pytest.param(lambda store: store.beat("t1", NOW), id="beat"),
+    pytest.param(lambda store: store.close_window("t1"), id="close_window"),
+    pytest.param(lambda store: store.release_lease("t1"), id="release_lease"),
+    pytest.param(lambda store: store.adopt_lease("t1"), id="adopt_lease"),
+    pytest.param(lambda store: store.set_lease_holder("t1", pid=2, host="h2"), id="set_lease_holder"),
+    pytest.param(lambda store: store.pending_controls("t1"), id="pending_controls"),
+    pytest.param(lambda store: store.mark_control_handled(0, NOW), id="mark_control_handled"),
 ])
 def test_a_checkpoint_or_comment_call_after_close_raises_programming_error(tmp_path, call):
     store = _store(tmp_path)
@@ -2949,6 +2959,14 @@ def test_a_checkpoint_or_comment_call_after_close_raises_programming_error(tmp_p
     pytest.param("enqueue_comment", lambda store: _enqueue(store, "k1"), id="enqueue_comment"),
     pytest.param("mark_comment_posted", lambda store: store.mark_comment_posted("k1", "c-101", _at(1)), id="mark_comment_posted"),
     pytest.param("record_comment_failure", lambda store: store.record_comment_failure("k1"), id="record_comment_failure"),
+    pytest.param("take_lease", lambda store: _take(store), id="take_lease"),
+    pytest.param("release_claims", lambda store: store.release_claims("t1"), id="release_claims"),
+    pytest.param("beat", lambda store: store.beat("t1", NOW), id="beat"),
+    pytest.param("close_window", lambda store: store.close_window("t1"), id="close_window"),
+    pytest.param("release_lease", lambda store: store.release_lease("t1"), id="release_lease"),
+    pytest.param("adopt_lease", lambda store: store.adopt_lease("t1"), id="adopt_lease"),
+    pytest.param("set_lease_holder", lambda store: store.set_lease_holder("t1", pid=2, host="h2"), id="set_lease_holder"),
+    pytest.param("mark_control_handled", lambda store: store.mark_control_handled(0, NOW), id="mark_control_handled"),
 ])
 def test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking(tmp_path, name, write):
     store = _store(tmp_path)
@@ -3307,3 +3325,589 @@ def test_take_lease_binds_the_store_after_the_commit_and_a_refusal_keeps_the_bin
     assert landed == "landed"
     assert caught.value.holder is not None and caught.value.holder.token == "t3"
     assert _observe(tmp_path, lambda connection: _meta_keys(connection, "fenced")) == []
+
+
+def _plant_control(tmp_path: Path, command: str = "pause", *, token: str = "t1", run_id: str = RUN_A) -> ControlRow:
+    observer = _parts(tmp_path)[0]
+    try:
+        with observer.connect() as connection:
+            project_id = connection.execute("SELECT MIN(id) FROM projects").fetchone()[0]
+            row = DbLeases(observer).add_control(run_id, project_id=project_id, lease=token, command=command, requested_at=NOW)
+            connection.commit()
+        return row
+    finally:
+        observer.close()
+
+
+def _plant_claim(tmp_path: Path, key: str, *, run_id: str, token: str) -> None:
+    def plant(connection: sqlite3.Connection) -> None:
+        project_id = connection.execute("SELECT MIN(id) FROM projects").fetchone()[0]
+        connection.execute(
+            "INSERT INTO run_claims (project_id, key, run_id, token, claimed_at) VALUES (?, ?, ?, ?, ?)",
+            (project_id, key, run_id, token, NOW.isoformat()),
+        )
+        connection.commit()
+
+    _observe(tmp_path, plant)
+
+
+def _handled_at(tmp_path: Path, run_id: str = RUN_A) -> list[datetime | None]:
+    return [row.handled_at for row in _leases(tmp_path, lambda leases: leases.control_requests(run_id))]
+
+
+def _insert_request(connection: sqlite3.Connection, project_id: int, seq: int, token: str) -> None:
+    connection.execute(
+        "INSERT INTO run_controls (project_id, run_id, seq, lease, command, requested_at, handled_at)"
+        " VALUES (?, ?, ?, ?, 'pause', ?, NULL)",
+        (project_id, RUN_A, seq, token, NOW.isoformat()),
+    )
+
+
+def test_the_other_lease_writes_record_no_event(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store, claims=["card:a"])
+        store.beat("t1", _at(1))
+        store.close_window("t1")
+        store.set_lease_holder("t1", pid=2, host="h2")
+        store.bind_lease(None)
+        store.adopt_lease("t1")
+        store.release_claims("t1")
+        store.release_lease("t1")
+    finally:
+        store.close()
+
+    assert [event.kind for event in _events(tmp_path)] == ["lease_acquired"]
+
+
+def test_mark_control_handled_writes_one_control_handled_event_with_the_row(tmp_path):
+    ticks = _Ticks()
+    store = _store(tmp_path, clock=ticks)
+    try:
+        _plant_control(tmp_path, "cancel")
+        store.mark_control_handled(0, _at(1))
+        project_id = store.project_id
+    finally:
+        store.close()
+
+    (event,) = _events(tmp_path)
+    assert (event.kind, event.source, event.project_id, event.schema, event.run_seq) == ("control_handled", "live", project_id, 1, 1)
+    assert (event.story_id, event.card_id, event.phase, event.attempt) == _NO_COORDINATES
+    assert event.payload == {"command": "cancel", "control_seq": 0, "handled_at": _at(1).isoformat()}
+    assert event.ts == JournalLine.ts_text(ticks.readings[0])
+    assert _handled_at(tmp_path) == [_at(1)]
+
+
+@pytest.mark.parametrize("marks, handled, stamps", [
+    pytest.param([(5, 1)], [None], [], id="unknown-seq"),
+    pytest.param([(0, 1), (0, 2)], [_at(1)], [_at(1).isoformat()], id="handled-twice"),
+])
+def test_mark_control_handled_changes_nothing_for_an_unknown_or_handled_seq(tmp_path, marks, handled, stamps):
+    store = _store(tmp_path)
+    try:
+        _plant_control(tmp_path)
+        for seq, minute in marks:
+            store.mark_control_handled(seq, _at(minute))
+    finally:
+        store.close()
+
+    assert _handled_at(tmp_path) == handled
+    assert [event.payload["handled_at"] for event in _events(tmp_path)] == stamps
+
+
+def test_a_failed_control_handled_insert_leaves_the_request_pending(tmp_path):
+    store = _store(
+        tmp_path,
+        events=lambda client: _FailingEvents(client, "control_handled", sqlite3.OperationalError("disk I/O error")),
+    )
+    try:
+        _plant_control(tmp_path)
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+            store.mark_control_handled(0, _at(1))
+    finally:
+        store.close()
+
+    assert _handled_at(tmp_path) == [None]
+    assert _events(tmp_path) == []
+
+
+def test_heartbeat_writes_waiting_together_share_one_transaction(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        statements = _traced(store)
+        with _Gate(store):
+            statements.clear()
+            callers = _enqueue_in_order(store, [
+                lambda: store.beat("t1", _at(1)),
+                lambda: store.close_window("t1"),
+                lambda: store.set_lease_holder("t1", pid=2, host="h2"),
+            ])
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    lease = _lease(tmp_path)
+    assert [(caller.value, caller.error) for caller in callers] == [(None, None)] * 3
+    assert lease is not None and (lease.heartbeat_at, lease.accepting, lease.pid, lease.host) == (_at(1), False, 2, "h2")
+    assert (_begins(statements), _savepoints(statements)) == (1, 3)
+
+
+def test_two_beats_in_one_batch_leave_the_later_heartbeat(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        statements = _traced(store)
+        with _Gate(store):
+            statements.clear()
+            callers = _enqueue_in_order(store, [lambda: store.beat("t1", _at(1)), lambda: store.beat("t1", _at(2))])
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    lease = _lease(tmp_path)
+    assert [caller.error for caller in callers] == [None, None]
+    assert lease is not None and lease.heartbeat_at == _at(2)
+    assert _begins(statements) == 1
+
+
+def test_a_stale_token_heartbeat_in_a_batch_changes_nothing_and_fails_no_one(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        statements = _traced(store)
+        with _Gate(store):
+            statements.clear()
+            callers = _enqueue_in_order(store, [
+                lambda: store.close_window("stale"),
+                lambda: store.beat("t1", _at(1)),
+                lambda: store.set_lease_holder("stale", pid=9, host="other"),
+            ])
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    lease = _lease(tmp_path)
+    assert [(caller.value, caller.error) for caller in callers] == [(None, None)] * 3
+    assert lease is not None
+    assert (lease.token, lease.heartbeat_at, lease.accepting, lease.pid, lease.host) == ("t1", _at(1), True, 1, "h")
+    assert _begins(statements) == 1
+
+
+def test_heartbeats_racing_records_all_land(tmp_path):
+    repo = tmp_path / "repo"
+    store = _store(tmp_path)
+    start = threading.Barrier(4)
+
+    def work(worker: int) -> None:
+        start.wait(TIMEOUT)
+        for i in range(10):
+            store.beat("t1", NOW)
+            store.record_attempt("story-a", "card-a", "implement", _attempt(repo, worker * 10 + i + 1))
+
+    try:
+        _take(store)
+        callers = [_Caller(work, worker) for worker in range(4)]
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    events = _events(tmp_path)
+    assert [caller.error for caller in callers] == [None] * 4
+    assert (events[0].kind, events[0].run_seq) == ("lease_acquired", 1)
+    assert [event.run_seq for event in events[1:]] == list(range(2, 42))
+    assert sorted(line.seq for line in _lines(tmp_path)) == list(range(2, 42))
+    assert _count(tmp_path, "attempts") == 40
+
+
+def test_record_jobs_never_batch_with_beats(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        statements = _traced(store)
+        with _Gate(store):
+            statements.clear()
+            callers = _enqueue_in_order(store, [
+                lambda: store.beat("t1", _at(1)),
+                lambda: store.record_story(_STORY),
+                lambda: store.beat("t1", _at(2)),
+            ])
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    assert [caller.error for caller in callers] == [None] * 3
+    assert (_begins(statements), _savepoints(statements)) == (3, 0)
+    assert [line.event for line in _lines(tmp_path)] == ["story_upsert"]
+
+
+def test_a_lost_lease_writes_no_event_and_no_row(tmp_path):
+    store = _store(tmp_path)
+    try:
+        store.record_run(_run(tmp_path / "repo"))
+        _take(store)
+        _steal(tmp_path)
+        with pytest.raises(LeaseLostError):
+            store.record_story(_STORY)
+    finally:
+        store.close()
+
+    assert [event.kind for event in _events(tmp_path)] == ["run_upsert", "lease_acquired"]
+    assert _count(tmp_path, "stories") == 0
+
+
+def test_a_lease_is_touched_only_through_its_own_token(tmp_path):
+    store = _store(tmp_path)
+    try:
+        lease = _take(store, pid=42, live=False).lease
+        held = _lease(tmp_path)
+        store.beat("other", _at(1))
+        store.close_window("other")
+        store.release_lease("other")
+        untouched = _lease(tmp_path)
+        store.beat("t1", _at(1))
+        store.close_window("t1")
+        moved = _lease(tmp_path)
+        store.release_lease("t1")
+        released = (_lease(tmp_path), _lease(tmp_path, "run-never-leased"))
+    finally:
+        store.close()
+
+    assert lease == LeaseRow(run_id=RUN_A, token="t1", pid=42, host="h", acquired_at=NOW, heartbeat_at=NOW, accepting=True)
+    assert held == untouched == lease
+    assert moved is not None and (moved.heartbeat_at, moved.acquired_at, moved.accepting) == (_at(1), NOW, False)
+    assert released == (None, None)
+
+
+def test_set_lease_holder_moves_pid_and_host_only_for_its_own_token(tmp_path):
+    store = _store(tmp_path)
+    try:
+        lease = _take(store, pid=42, live=False).lease
+        store.set_lease_holder("other", pid=7, host="elsewhere")
+        untouched = _lease(tmp_path)
+        store.set_lease_holder("t1", pid=7, host="elsewhere")
+        moved = _lease(tmp_path)
+    finally:
+        store.close()
+
+    assert untouched == lease
+    assert moved == replace(lease, pid=7, host="elsewhere")
+
+
+def test_adopt_lease_binds_the_held_token_and_numbers_after_the_last_line(tmp_path):
+    repo = tmp_path / "repo"
+    first, second = _store(tmp_path), _store(tmp_path)
+    try:
+        _take(first, live=False)
+        first_line = first.record_run(_run(repo))
+        first.bind_lease(None)
+        held = second.adopt_lease("t1")
+        second_line = second.record_run(_run(repo))
+        thief = _store(tmp_path)
+        try:
+            _take(thief, "thief", pid=9, now=_at(1), live=False)
+        finally:
+            thief.close()
+        with pytest.raises(LeaseLostError) as caught:
+            second.record_run(_run(repo))
+    finally:
+        first.close()
+        second.close()
+
+    assert (first_line.seq, held.token, second_line.seq) == (2, "t1", 3)
+    assert caught.value.holder is not None and caught.value.holder.token == "thief"
+
+
+def test_adopt_lease_refuses_a_token_that_does_not_hold_the_run(tmp_path):
+    store = _store(tmp_path)
+    try:
+        with pytest.raises(LeaseLostError) as missing:
+            store.adopt_lease("t1")
+        _take(store, "t2", live=False)
+        store.bind_lease(None)
+        with pytest.raises(LeaseLostError) as other:
+            store.adopt_lease("t1")
+        line = store.record_run(_run(tmp_path / "repo"))
+    finally:
+        store.close()
+
+    assert missing.value.holder is None
+    assert other.value.holder is not None and other.value.holder.token == "t2"
+    assert line.event == "run_upsert"
+
+
+def test_reacquiring_a_lease_replaces_the_old_token_and_other_runs_are_untouched(tmp_path):
+    other, store = _store(tmp_path, RUN_B), _store(tmp_path)
+    try:
+        theirs = _take(other, "new", pid=7, live=False).lease
+        _take(store, "old", live=False)
+        store.close_window("old")
+        fresh = _take(store, "new", pid=2, now=_at(5), live=False).lease
+        store.beat("old", _at(9))
+        store.close_window("old")
+        store.release_lease("old")
+        kept = _lease(tmp_path)
+        rows = _observe(
+            tmp_path, lambda connection: connection.execute("SELECT COUNT(*) FROM run_leases WHERE run_id = ?", (RUN_A,)).fetchone()[0]
+        )
+        store.release_lease("new")
+        after = (_lease(tmp_path), _lease(tmp_path, RUN_B))
+    finally:
+        store.close()
+        other.close()
+
+    assert (kept, fresh.accepting, rows) == (fresh, True, 1)
+    assert after == (None, theirs)
+
+
+def test_a_request_from_another_connection_is_pending_for_its_lease_only(tmp_path):
+    store = _store(tmp_path)
+    try:
+        first = _plant_control(tmp_path, "pause", token="t1")
+        second = _plant_control(tmp_path, "cancel", token="old")
+        before = store.pending_controls("t1")
+        store.mark_control_handled(0, _at(1))
+        after = store.pending_controls("t1")
+    finally:
+        store.close()
+
+    assert first == ControlRow(run_id=RUN_A, seq=0, lease="t1", command="pause", requested_at=NOW, handled_at=None)
+    assert (second.seq, before, after) == (1, [first], [])
+    assert _handled_at(tmp_path) == [_at(1), None]
+    assert [row.seq for row in _leases(tmp_path, lambda leases: leases.control_requests(RUN_A, lease="old"))] == [1]
+    assert _leases(tmp_path, lambda leases: leases.control_requests("run-never-controlled")) == []
+
+
+def test_control_requests_are_handled_per_run(tmp_path):
+    store = _store(tmp_path)
+    try:
+        a = _plant_control(tmp_path, "pause", token="t1")
+        b = _plant_control(tmp_path, "cancel", token="t9", run_id=RUN_B)
+        c = _plant_control(tmp_path, "cancel", token="t1")
+        store.mark_control_handled(0, _at(2))
+    finally:
+        store.close()
+
+    assert (a.seq, b.seq, c.seq) == (0, 0, 1)
+    assert (_handled_at(tmp_path), _handled_at(tmp_path, RUN_B)) == ([_at(2), None], [None])
+
+
+def test_take_lease_refuses_a_live_foreign_lease(tmp_path):
+    mine, other = _store(tmp_path), _store(tmp_path)
+    try:
+        _take(mine)
+        with pytest.raises(LeaseHeldError) as caught:
+            _take(other, "t2", pid=2, now=_at(1), claims=["card:x"])
+    finally:
+        mine.close()
+        other.close()
+
+    kept = _lease(tmp_path)
+    assert caught.value.holder.token == "t1"
+    assert kept is not None and kept.token == "t1"
+    assert _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "t2")) == []
+
+
+def test_take_lease_takes_over_a_dead_lease(tmp_path):
+    first, second, fresh_store = _store(tmp_path), _store(tmp_path), _store(tmp_path, RUN_B)
+    try:
+        _take(first)
+        first.close_window("t1")
+        took = _take(second, "t2", pid=2, host="h2", now=_at(5), live=False)
+        fresh = _take(fresh_store, "t3", pid=3)
+    finally:
+        first.close()
+        second.close()
+        fresh_store.close()
+
+    assert took.displaced is not None and took.displaced.token == "t1"
+    assert took.lease == LeaseRow(
+        run_id=RUN_A, token="t2", pid=2, host="h2", acquired_at=_at(5), heartbeat_at=_at(5), accepting=True
+    )
+    assert _lease(tmp_path) == took.lease
+    assert fresh.displaced is None
+
+
+def test_claims_are_all_or_nothing(tmp_path):
+    a, b = _store(tmp_path), _store(tmp_path, RUN_B)
+    try:
+        _take(a, "ta", claims=["card:x"])
+        with pytest.raises(ClaimHeldError) as caught:
+            _take(b, "tb", pid=2, claims=["card:y", "card:x"])
+    finally:
+        a.close()
+        b.close()
+
+    assert caught.value.key == "card:x"
+    assert (caught.value.holder.run_id, caught.value.holder.token) == (RUN_A, "ta")
+    assert _lease(tmp_path, RUN_B) is None
+    assert _claims(tmp_path) == [("card:x", RUN_A)]
+
+
+def test_a_claim_under_a_dead_lease_is_overwritten(tmp_path):
+    a, b = _store(tmp_path), _store(tmp_path, RUN_B)
+    try:
+        _take(a, "ta", claims=["card:x"])
+        took = _take(b, "tb", pid=2, now=_at(3), live=False, claims=["card:x"])
+    finally:
+        a.close()
+        b.close()
+
+    kept = _lease(tmp_path)
+    assert took.displaced is None
+    assert _leases(tmp_path, lambda leases: leases.held_claims(RUN_B, "tb")) == [
+        ClaimRow(key="card:x", run_id=RUN_B, token="tb", claimed_at=_at(3))
+    ]
+    assert _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "ta")) == []
+    assert kept is not None and kept.token == "ta"
+
+
+def test_a_resume_rewrites_its_own_runs_claims(tmp_path):
+    keys = ["card:x", "branch:m10/x"]
+    first, second = _store(tmp_path), _store(tmp_path)
+    try:
+        _take(first, claims=keys)
+        took = _take(second, "t2", pid=2, now=_at(4), live=False, claims=keys)
+    finally:
+        first.close()
+        second.close()
+
+    held = _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "t2"))
+    assert took.displaced is not None and took.displaced.token == "t1"
+    assert [(claim.key, claim.token, claim.claimed_at) for claim in held] == [
+        ("branch:m10/x", "t2", _at(4)),
+        ("card:x", "t2", _at(4)),
+    ]
+    assert _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "t1")) == []
+
+
+def test_release_claims_deletes_only_its_own_tokens_rows(tmp_path):
+    a, b = _store(tmp_path), _store(tmp_path, RUN_B)
+    try:
+        _take(a, "ta", claims=["card:x", "card:y"])
+        _take(b, "tb", pid=2, claims=["card:z"])
+        _plant_claim(tmp_path, "card:q", run_id=RUN_A, token="stale")
+        a.release_claims("nobody")
+        a.release_claims("ta")
+    finally:
+        a.close()
+        b.close()
+
+    kept = _lease(tmp_path)
+    assert _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "ta")) == []
+    assert [claim.key for claim in _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "stale"))] == ["card:q"]
+    assert [claim.key for claim in _leases(tmp_path, lambda leases: leases.held_claims(RUN_B, "tb"))] == ["card:z"]
+    assert kept is not None and kept.token == "ta"
+
+
+def test_the_new_owner_continues_the_sequence(tmp_path):
+    repo = tmp_path / "repo"
+    a, b = _store(tmp_path), _store(tmp_path)
+    try:
+        _take(a)
+        a_line = a.record_run(_run(repo))
+        _take(b, "t2", pid=2, now=_at(1), live=False)
+        b_line = b.record_run(_run(repo, status="stopped"))
+    finally:
+        a.close()
+        b.close()
+
+    assert (a_line.seq, b_line.seq) == (2, 4)
+    assert [line.seq for line in _lines(tmp_path)] == [2, 4]
+
+
+@pytest.mark.parametrize("prepare, write, comment", [
+    pytest.param(lambda store: None, lambda store: _save(store), None, id="save_checkpoint"),
+    pytest.param(lambda store: None, lambda store: _save(store, floor=FLOOR), None, id="save_checkpoint-with-floor"),
+    pytest.param(lambda store: None, lambda store: _enqueue(store, "k1"), None, id="enqueue_comment"),
+    pytest.param(
+        lambda store: _enqueue(store, "k1"),
+        lambda store: store.mark_comment_posted("k1", "c-101", _at(2)),
+        ("pending", None, 0, None),
+        id="mark_comment_posted",
+    ),
+    pytest.param(
+        lambda store: _enqueue(store, "k1"),
+        lambda store: store.record_comment_failure("k1"),
+        ("pending", None, 0, None),
+        id="record_comment_failure",
+    ),
+    pytest.param(lambda store: None, lambda store: store.record_run(_run(Path("/repo"))), None, id="record_run"),
+])
+def test_every_fenced_write_of_a_store_taken_over_by_take_lease_raises_and_writes_nothing(tmp_path, prepare, write, comment):
+    store, thief = _store(tmp_path), _store(tmp_path)
+    try:
+        _take(store)
+        prepare(store)
+        _take(thief, "t2", pid=2, now=_at(1), live=False)
+        with pytest.raises(LeaseLostError) as caught:
+            write(store)
+    finally:
+        store.close()
+        thief.close()
+
+    counts = (_count(tmp_path, "checkpoints"), _count(tmp_path, "checkpoint_floors"), _count(tmp_path, "runs"))
+    assert (caught.value.run_id, caught.value.holder.token) == (RUN_A, "t2")
+    assert (counts, _state(tmp_path, "k1")) == ((0, 0, 0), comment)
+
+
+def test_a_refused_floor_under_a_lease_taken_by_take_lease_keeps_the_lease(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        with pytest.raises(sqlite3.IntegrityError):
+            _save(store, floor=replace(FLOOR, floor=-1))
+        counts = (_count(tmp_path, "checkpoints"), _count(tmp_path, "checkpoint_floors"))
+        lease = _lease(tmp_path)
+        saved = _save(store, floor=FLOOR)
+    finally:
+        store.close()
+
+    assert (counts, lease.token) == ((0, 0), "t1")
+    assert (saved.seq, saved.floor) == (0, FLOOR)
+
+
+def test_a_refused_enqueue_under_a_taken_lease_writes_nothing(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        _refuse(tmp_path, "board_comments")
+        with pytest.raises(sqlite3.IntegrityError):
+            _enqueue(store, "k1")
+        refused = _comment(tmp_path, "k1")
+        _allow(tmp_path, "board_comments")
+        again = _enqueue(store, "k1")
+    finally:
+        store.close()
+
+    assert (refused, again, _state(tmp_path, "k1")) == (None, True, ("pending", None, 0, None))
+
+
+def test_pending_controls_sees_only_committed_requests(tmp_path):
+    inserted, release = threading.Event(), threading.Event()
+    store = _store(tmp_path)
+
+    def held_open(connection: sqlite3.Connection) -> None:
+        _insert_request(connection, store.project_id, 0, "t1")
+        inserted.set()
+        assert release.wait(TIMEOUT)
+
+    def insert_then_read(connection: sqlite3.Connection) -> list[ControlRow]:
+        _insert_request(connection, store.project_id, 1, "t2")
+        return store.pending_controls("t2")
+
+    try:
+        writing = _Caller(store.submit, held_open, operation="held_open")
+        assert inserted.wait(TIMEOUT)
+        during = _Caller(store.pending_controls, "t1").wait()
+        release.set()
+        writing.wait()
+        inside = _Caller(store.submit, insert_then_read, operation="insert_then_read").wait()
+        after = ([row.seq for row in store.pending_controls("t1")], [row.seq for row in store.pending_controls("t2")])
+    finally:
+        release.set()
+        store.close()
+
+    assert (during.value, during.error, writing.error) == ([], None, None)
+    assert (inside.value, inside.error) == ([], None)
+    assert after == ([0], [1])

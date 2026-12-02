@@ -30,7 +30,7 @@ from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.errors import ClaimHeldError, LeaseHeldError, LeaseLostError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
-from unlit.modules.runstore.domain.lease_row import LeaseRow, LeaseTake
+from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow, LeaseTake
 
 _CLOSED = "Cannot operate on a closed database."
 """The message of the `sqlite3.ProgrammingError` a closed store raises, as a closed `sqlite3.Connection` words it."""
@@ -87,6 +87,12 @@ class DbRunStore:
     fenced job that never batches and writes no event, so no `run_seq` is spent; whatever the row write raises reaches
     the caller with nothing committed. Their readers run on the calling thread on the read connection, as `read` does:
     they never wait for a job, never start the writer, and from inside a job see only what was committed.
+
+    The lease methods write this run's `run_leases`, `run_claims` and `run_controls` rows through `DbLeases`, each as one
+    unfenced job. Every one but `take_lease` touches only rows whose token matches: any other token is a silent no-op.
+    `take_lease` and `mark_control_handled` insert their live event in the same transaction; it spends a `run_seq` and
+    is no node line. `beat`, `close_window` and `set_lease_holder` may share a transaction with each other.
+    `pending_controls` reads on the read connection.
     """
 
     def __init__(
@@ -547,6 +553,84 @@ class DbRunStore:
                 failure,
                 exc_info=True,
             )
+
+    def release_claims(self, token: str) -> None:
+        """Delete this run's claims held under `token`; any other row is untouched. Unfenced. Raises as `submit` does."""
+        self.submit(lambda connection: self._leases.release_claims(self._run_id, token), operation="release_claims")
+
+    def beat(self, token: str, now: datetime) -> None:
+        """Move this run's lease heartbeat to `now`, if `token` still holds it; otherwise nothing changes.
+
+        Unfenced. May share one transaction, in a savepoint of its own, with the `beat`, `close_window` and
+        `set_lease_holder` calls waiting directly behind it, in queue order. Raises as `submit` does.
+        """
+        self.submit(lambda connection: self._leases.beat(self._run_id, token, now), operation="beat", coalesce=True)
+
+    def close_window(self, token: str) -> None:
+        """Stop this run's lease under `token` accepting control requests; otherwise nothing changes.
+
+        Unfenced. May share one transaction, in a savepoint of its own, with the `beat`, `close_window` and
+        `set_lease_holder` calls waiting directly behind it, in queue order. Raises as `submit` does.
+        """
+        self.submit(lambda connection: self._leases.close_window(self._run_id, token), operation="close_window", coalesce=True)
+
+    def release_lease(self, token: str) -> None:
+        """Delete this run's lease, if `token` still holds it; otherwise nothing changes. Unfenced. Raises as `submit`
+        does."""
+        self.submit(lambda connection: self._leases.release_lease(self._run_id, token), operation="release_lease")
+
+    def adopt_lease(self, token: str) -> LeaseRow:
+        """Bind this store to `token`, which already holds this run's lease, and return that row; nothing is taken.
+
+        For the detached child of `unlit run --detach`, whose parent took the lease and handed it off. If the row is
+        gone or carries another token, `LeaseLostError` names the row in place, or `None`, and the store stays as bound
+        as it was. Otherwise the store is bound to `token` after the job and before any other job runs. Unfenced.
+        Raises as `submit` does.
+        """
+
+        def job(connection: sqlite3.Connection) -> LeaseRow:
+            current = self._leases.read_lease(self._run_id)
+            if current is None or current.token != token:
+                raise LeaseLostError(self._run_id, current)
+            return current
+
+        return self.submit(job, operation="adopt_lease", after_commit=lambda: self.bind_lease(token))
+
+    def set_lease_holder(self, token: str, *, pid: int, host: str) -> None:
+        """Name `pid` on `host` as this run's lease holder, if `token` still holds it; otherwise nothing changes.
+
+        Unfenced. May share one transaction, in a savepoint of its own, with the `beat`, `close_window` and
+        `set_lease_holder` calls waiting directly behind it, in queue order. Raises as `submit` does.
+        """
+        self.submit(
+            lambda connection: self._leases.set_lease_holder(self._run_id, token, pid=pid, host=host),
+            operation="set_lease_holder",
+            coalesce=True,
+        )
+
+    def pending_controls(self, token: str) -> list[ControlRow]:
+        """This run's unhandled requests addressed to `token`, in `seq` order. Read on the read connection: it never
+        waits for a job and from inside one sees only committed rows."""
+        return self.read(lambda connection: self._leases.pending_controls(self._run_id, token, connection=connection))
+
+    def mark_control_handled(self, seq: int, now: datetime) -> None:
+        """Record that this run's pending request `seq` was applied at `now`, and its `control_handled` event, in one
+        transaction.
+
+        Only a pending request is marked: an unknown `seq`, or one already handled, changes nothing and writes no event,
+        so the first `handled_at` stands. The payload is the command, `control_seq` and `handled_at`; the event's `ts`
+        is the clock read inside the job. If the event insert raises, the mark is rolled back with it. Unfenced. Raises
+        as `submit` does.
+        """
+
+        def job(connection: sqlite3.Connection) -> None:
+            handled = self._leases.mark_control_handled(self._run_id, seq, now)
+            if handled is not None:
+                self._insert_event(
+                    "control_handled", {"command": handled.command, "control_seq": handled.seq, "handled_at": iso(now)}
+                )
+
+        self.submit(job, operation="mark_control_handled")
 
     def _drain(self) -> None:
         try:
