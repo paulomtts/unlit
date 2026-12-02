@@ -85,6 +85,10 @@ Then check the audit tree: if `git -C "$root" status --porcelain` prints anythin
 so and list the files. Remove the tree with `git worktree remove --force "$root"` in every case, including when the
 Workflow call errors (report the error first).
 
+`status` is `clean` only when every selected axis ran and every finding was resolved (confirmed or refuted).
+`incomplete` (an axis in `unaudited` or a finding in `unverified`) is not a pass: say which. `selection-failed` means
+the check selection returned nothing usable; say so, never report it as nothing to audit.
+
 Fixing a finding is a separate step that the maintainer or the shepherding session chooses; a fixed finding becomes
 a test or a scenario, so it stays closed.
 

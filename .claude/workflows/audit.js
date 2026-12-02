@@ -319,6 +319,7 @@ const render = bundles => [
   '',
   `${findings.length} confirmed, ${refuted.length} refuted, ${unverified.length} unverified; ` +
   `axes run: ${picks.map(p => p.dimension).join(', ')}.`,
+  ...(complete ? [] : ['INCOMPLETE: this is not a pass; an axis was not audited or a finding was not verified.']),
   ...(unaudited.length ? [`Not audited (the audit agent returned nothing): ${unaudited.join(', ')}.`] : []),
   '',
   ...findings.map(findingBlock),
@@ -333,8 +334,10 @@ const render = bundles => [
 
 const result = { scope, label, head, selected: picks, findings, refuted, unverified, unaudited }
 
+const complete = !unaudited.length && !unverified.length
+
 if (!findings.length) {
-  return { ...result, status: 'clean', bundles: null, report: render(null) }
+  return { ...result, status: complete ? 'clean' : 'incomplete', bundles: null, report: render(null) }
 }
 
 phase('Bundle')
@@ -374,4 +377,4 @@ if (missing.length) {
 }
 log(`${bundles.length} bundle(s)`)
 
-return { ...result, status: 'reported', bundles, report: render(bundles) }
+return { ...result, status: complete ? 'reported' : 'incomplete', bundles, report: render(bundles) }
