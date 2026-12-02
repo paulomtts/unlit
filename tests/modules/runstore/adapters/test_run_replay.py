@@ -357,3 +357,11 @@ def test_diverging_mutates_neither_side_and_reads_a_one_shot_iterator():
 def test_diverging_lets_replays_errors_through(lines: list[JournalLine], error: type[Exception], match: str):
     with pytest.raises(error, match=match):
         RunReplay().diverging(lines, _tree())
+
+
+def test_a_status_only_another_node_was_journaled_at_is_foreign():
+    journaled = _run(stories=[_story("s1"), _story("s2", "done")])
+    projection = _run(stories=[_story("s1", "done"), _story("s2", "done")])
+    assert RunReplay().diverging(_lines_of(journaled), projection) == [
+        Mismatch(_node("s1"), "status", "started", "done", "foreign")
+    ]

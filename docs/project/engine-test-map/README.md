@@ -230,7 +230,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_leases.md](test_leases.md) | `tests/store/test_leases.py` | `67ce9cf4` | 28 | 21 | 7 | 20 |
 | [test_checkpoints.md](test_checkpoints.md) | `tests/store/test_checkpoints.py` | `2e6e336b` | 9 | 4 | 5 | 15 |
 | [test_outbox.md](test_outbox.md) | `tests/store/test_outbox.py` | `2e6e336b` | 14 | 9 | 5 | 9 |
-| [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 20 |
+| [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 
 ### Milestone 2 findings
 

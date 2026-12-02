@@ -6,7 +6,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
 
 1. `am`'s `tests/store/test_replay.py` proves no replay behaviour: in `am` that is proved by `tests/test_store.py`
    (`:705`, `:716`, `:1950`, `:4309`, `:5826-:5990`, the `replay_events` group from `:5259`), through `Store`, which is
-   not brought over. This card proves `replay` and `diverging` directly (`T`, all 18 tests); the `test_store.py` rows
+   not brought over. This card proves `replay` and `diverging` directly (`T`, all 19 tests); the `test_store.py` rows
    themselves belong to the card that brings over `store/writer.py` and its map. Flagged for the maintainer.
 2. `replay` and `diverging` are pure, yet sit in `adapters/`: they build `runs`' records, and in `runstore` only
    `adapters/` may import another module's `contract/`. The adapter litmus says a business rule belongs in `domain/`;
@@ -71,6 +71,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
 - `T::test_diverging_reports_a_status_as_stale_or_foreign_at_every_level`: one table, each level × `stale`/`foreign`.
 - `T::test_a_status_set_back_to_an_earlier_journaled_value_is_stale`: `am:tests/test_store.py:5971`'s behaviour
   (Finding 1).
+- `T::test_a_status_only_another_node_was_journaled_at_is_foreign`: a journaled status counts for its own node only.
 - `T::test_diverging_reports_a_missing_node_once_and_not_its_descendants`: one table, `journal-only`, `projection-only`.
 - `T::test_diverging_lists_mismatches_in_tree_walk_order`.
 - `T::test_diverging_treats_the_two_cancel_spellings_as_equal`: `am:tests/test_store.py:5912`'s behaviour (Finding 1);
