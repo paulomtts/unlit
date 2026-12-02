@@ -50,6 +50,22 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 18. No acceptance test lists a recorded event through the real wiring, because no command writes `runs.db` until
     milestone 5. `XE::test_events` proves the wiring on the empty and refusal paths, and `RE` and `IE` prove the
     listing. Story S6's outside proof closes it, as it closes Findings 7 and 14.
+19. `logs`' texts name `unlit status`/`unlit runs`, and its stderr prefix is `unlit logs:`, where `am` named
+    `agent-manager` and `am` (design §5) (`IL::test_logs` rows `unknown-run`, `unknown-card`; `TL::test_stream_fail`).
+    None, by design.
+20. A `LogsSelection` with neither an attempt row nor a step folder cannot be built (its `attempt` is always an `int`), so
+    `am`'s two `CliError`s for it (`cli.py:2954`, `:3145`) are gone with the tests that built one by hand (`:7360`,
+    `:8235` row `no-attempt-key`). Flagged for the maintainer.
+21. The poll bound is the `Polls` port (`SleepingPolls(max_polls=…)`) instead of the module attributes
+    `WATCH_MAX_POLLS`/`_watch_sleep`; `POLL_SECONDS` is still 0.25 (`PL::test_sleeping_polls`). None, by design.
+22. A closed pipe is proved by the lines iterator raising `BrokenPipeError` (`CL::test_logs_streams` rows
+    `closed-pipe-after-hello`, `closed-pipe-on-end`), not by the write raising it, since no product function may be
+    patched; both reach the same `except`. None, by design.
+23. No acceptance test shows a recorded attempt or a stream through the real wiring, because no command writes `runs.db`
+    until milestone 5. `XL::test_logs` proves the wiring on refusal paths; `RL`, `FL`, `IL`, `CL` prove the rest. Story
+    S6's outside proof closes it, as it closes Findings 7, 14 and 18.
+24. `step_end_status`'s two tests were marked `milestone 5`; the function comes over with this card, so they are mapped
+    (`LL::test_step_end_status`, `LL::test_step_end_status_refuses_an_attempt_no_longer_on_disk`). None, by design.
 
 ## Where each name went
 
@@ -75,6 +91,18 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 | `unknown_run` | `UnknownRunError(run_id, None)` (existing) |
 | `HANDLED` (for `events`) | `RunstoreController.events`'s refused errors |
 | `events` (the command) | `unlit/cli/commands/events.py` |
+| `find_subtask`, `select_attempt`, `select_step_attempt`, `step_end_status`, `logs_payload`, `step_logs_payload`, `read_artifact`'s shaping | `unlit/modules/runstore/application/logic/logs.py` (`logs_payload` serves both; `artifact_paths` names the four artifacts) |
+| `read_artifact`'s reading, `_read_log_bytes`, `paths.recorded_attempts`/`attempt_path` (for `logs`) | `LocalAttemptFiles` (`read_text`, `read_bytes`, `step_attempts`) |
+| `LogsSelection` | `unlit/modules/runstore/domain/logs_selection.py`; `followed_path` is its `stdout_path` |
+| `select_logs`, `logs_for`, `logs_follow_for`, `logs_end_status`, `_follow_logs` | `LogsService` (`show`, `follow`, its stream) + `DbLogsReader.run_tree` (`_project_run` for `logs`) + `attempt_end_status` |
+| `_utf8_complete_length`, `_logs_hello` | `utf8_complete_length`, `logs_hello` (and `log_chunk`) in `application/logic/logs.py` |
+| `WATCH_POLL_SECONDS`, `WATCH_MAX_POLLS`, `_watch_sleep` | `SleepingPolls`, `POLL_SECONDS` (`adapters/sleeping_polls.py`) behind the `Polls` port |
+| `_emit_stream_line`, `_silence_stdout`, `_stream_logs`'s stderr line | `stream_line`, `silence_stdout`, `stream_fail` in `unlit/cli/terminal.py` |
+| `_stream_logs` | the `logs` command's follow branch (`unlit/cli/commands/logs.py`) |
+| `UnknownCardError`, `UnknownPhaseError`, `UnknownAttemptError` | `unlit/modules/runstore/domain/errors.py` |
+| `verify_step.STDOUT_LOG`, `STDERR_LOG` | `STDOUT_LOG`, `STDERR_LOG` in `unlit/modules/runstore/domain/store_layout.py` |
+| `HANDLED` (for `logs`) | `RunstoreController.logs`'s refused errors, before the stream and as its `LogsBroken` |
+| `logs` (the command) | `unlit/cli/commands/logs.py` |
 
 ## Tests
 
@@ -89,6 +117,11 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 For `events`: `LE` is `tests/modules/runstore/application/logic/test_events.py`; `RE` is
 `tests/modules/runstore/adapters/test_db_events_reader.py`; `IE` is `tests/modules/runstore/application/test_events.py`;
 `CE` is `tests/cli/commands/test_events.py`; `XE` is `tests/acceptance/test_events.py`.
+For `logs`: `DL` is `tests/modules/runstore/domain/test_errors.py`; `LL` is
+`tests/modules/runstore/application/logic/test_logs.py`; `RL` is `tests/modules/runstore/adapters/test_db_logs_reader.py`;
+`FL` is `tests/modules/runstore/adapters/test_local_attempt_files.py`; `PL` is
+`tests/modules/runstore/adapters/test_sleeping_polls.py`; `IL` is `tests/modules/runstore/application/test_logs.py`;
+`TL` is `tests/cli/test_terminal.py`; `CL` is `tests/cli/commands/test_logs.py`; `XL` is `tests/acceptance/test_logs.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -130,15 +163,15 @@ For `events`: `LE` is `tests/modules/runstore/application/logic/test_events.py`;
 | `test_the_default_attempt_is_the_highest_n_not_the_last_recorded:706` | left | | `resume`: milestone 5 |
 | `test_a_card_with_no_attempts_at_all_is_the_attempt_refusal:727` | left | | `resume`: milestone 5 |
 | `test_a_non_positive_attempt_number_is_refused_rather_than_defaulting:747` | left | | `resume`: milestone 5 |
-| `test_the_payload_names_the_story_that_actually_owns_the_card:780` | left | | `logs`: card 03.2.5.5 |
-| `test_the_payload_reads_the_three_artifacts_off_disk:798` | left | | `logs`: card 03.2.5.5 |
-| `test_a_missing_file_and_a_null_path_are_both_absent_not_a_refusal:821` | left | | `logs`: card 03.2.5.5 |
-| `test_an_empty_artifact_is_present_with_empty_text:838` | left | | `logs`: card 03.2.5.5 |
-| `test_a_recorded_path_that_names_a_directory_reads_as_absent:853` | left | | `logs`: card 03.2.5.5 |
-| `test_an_unreadable_artifact_reads_as_absent_rather_than_raising:867` | left | | `logs`: card 03.2.5.5 |
-| `test_a_result_json_that_is_not_valid_json_comes_back_as_raw_text:881` | left | | `logs`: card 03.2.5.5 |
-| `test_undecodable_bytes_in_an_artifact_are_replaced_not_raised:892` | left | | `logs`: card 03.2.5.5 |
-| `test_the_logs_payload_survives_render_with_its_paths_and_newlines:905` | left | | `logs`: card 03.2.5.5 |
+| `test_the_payload_names_the_story_that_actually_owns_the_card:780` | reshaped | `LL::test_find_subtask`, `LL::test_logs_payload` | row `owning-story`; `story_id` comes from the selection |
+| `test_the_payload_reads_the_three_artifacts_off_disk:798` | reshaped | `LL::test_logs_payload`, `FL::test_read_text` | row `agent`; row `present` |
+| `test_a_missing_file_and_a_null_path_are_both_absent_not_a_refusal:821` | reshaped | `LL::test_logs_payload`, `FL::test_read_text` | rows `agent-stdout-absent`, `null-path-is-absent`; row `missing` |
+| `test_an_empty_artifact_is_present_with_empty_text:838` | reshaped | `LL::test_logs_payload`, `FL::test_read_text` | row `empty-text-is-present`; row `empty` |
+| `test_a_recorded_path_that_names_a_directory_reads_as_absent:853` | reshaped | `FL::test_read_text` | row `a-folder` |
+| `test_an_unreadable_artifact_reads_as_absent_rather_than_raising:867` | reshaped | `FL::test_read_text` | row `unreadable` (mode `000`, as `am` makes it); row `a-dead-link` |
+| `test_a_result_json_that_is_not_valid_json_comes_back_as_raw_text:881` | reshaped | `FL::test_read_text` | row `bad-json-is-raw` |
+| `test_undecodable_bytes_in_an_artifact_are_replaced_not_raised:892` | reshaped | `FL::test_read_text` | row `bad-utf8-replaced` |
+| `test_the_logs_payload_survives_render_with_its_paths_and_newlines:905` | reshaped | `LL::test_the_logs_payload_survives_the_engine_text`, `CL::test_logs_renders_the_controllers_answer` | row `shown` |
 | `test_the_dry_run_payload_lists_remaining_subtasks_on_full_list_bases:955` | left | | `run`: milestone 5 |
 | `test_the_dry_run_payload_keeps_census_order_across_and_within_levels:1018` | left | | `run`: milestone 5 |
 | `test_the_dry_run_checks_for_blocker_cycles_before_any_geometry:1035` | left | | `run`: milestone 5 |
@@ -332,58 +365,58 @@ For `events`: `LE` is `tests/modules/runstore/application/logic/test_events.py`;
 | `test_events_escalations_project_through_the_cli:6780` | reshaped | `RE::test_escalations_of_one_project`, `IE::test_events`, `XE::test_events` | rows `narrows-head-machine-wide`, `unrecorded-is-empty`; row `escalations-project-resolved` (`~`); rows `escalations-project-no-database`, `escalations-missing-project` |
 | `test_events_refuses_a_bad_form_before_opening_the_db:6825` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `XE::test_events` | the fourteen `form-*` rows; row `cli-error-form` |
 | `test_events_escalations_help_texts:6835` | reshaped | `XE::test_events_help_is_am_s`, `CE::test_events_renders_the_controllers_answer` | the `--escalations` and `--project` help texts and the docstring, from `--help`; `RUN`'s `None` default by row `escalations-and-project-reach-the-controller` |
-| `test_logs_with_no_flags_reports_the_latest_attempt_of_the_latest_phase:6960` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_phase_and_attempt_together_select_an_earlier_attempt:6983` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_reports_an_attempt_whose_stdout_was_never_written:7010` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_an_unknown_run_is_an_envelope:7029` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_card_that_is_not_in_the_run_is_an_envelope:7043` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_an_unknown_phase_or_attempt_is_an_envelope:7058` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:7076` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_writes_nothing:7114` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_deterministic_phase_reads_its_highest_attempt_off_disk:7154` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_deterministic_phase_reports_a_missing_log_file_as_absent:7197` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_deterministic_phase_with_no_attempt_on_disk_is_an_envelope:7219` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_deterministic_phase_names_the_attempts_it_has:7241` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_deterministic_phase_with_no_runs_directory_creates_nothing:7259` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_with_no_flags_still_skips_a_deterministic_phase_with_logs_on_disk:7283` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_for_a_deterministic_phase_writes_nothing:7300` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_without_follow_unchanged:7321` | left | | `logs`: card 03.2.5.5 |
-| `test_select_logs_names_the_file_a_follow_reads:7339` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_selection_without_attempt_or_step_names_nothing:7360` | left | | `logs`: card 03.2.5.5 |
-| `test_utf8_complete_length_holds_back_only_a_truncated_tail:7392` | left | | `logs`: card 03.2.5.5 |
-| `test_utf8_complete_length_never_holds_back_invalid_bytes:7400` | left | | `logs`: card 03.2.5.5 |
-| `test_read_log_bytes_reads_from_the_offset:7406` | left | | `logs`: card 03.2.5.5 |
-| `test_read_log_bytes_is_empty_for_anything_unreadable:7416` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_hello_shape:7466` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_streams_backlog_with_offsets:7487` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_multibyte_not_split:7503` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_since_offset_resumes:7528` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_picks_up_appended_data:7541` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_waits_for_missing_file:7565` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_deterministic_phase_follows_stdout_log:7591` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_writes_nothing:7605` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_since_offset_beyond_end_waits:7647` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_truncated_file_emits_nothing_new:7675` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_invalid_bytes_keep_byte_offsets:7700` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_refusals:7783` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_ctrl_c_exits_zero:7808` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_closed_pipe_exits_zero_quietly:7824` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_mid_stream_error_goes_to_stderr:7845` | left | | `logs`: card 03.2.5.5 |
-| `test_step_end_status:7903` | left | | milestone 5 |
-| `test_step_end_status_refuses_an_attempt_no_longer_on_disk:7912` | left | | milestone 5 |
-| `test_logs_follow_ends_on_terminal_status:7980` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_checks_status_before_the_read_it_applies_to:8008` | left | | `logs`: card 03.2.5.5; `watch`: card 03.2.5.6 |
-| `test_logs_follow_already_complete_file_ends_without_waiting:8050` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_started_attempt_never_ends_on_poll_bound:8072` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_terminal_missing_file_ends:8090` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_terminal_flushes_partial_utf8_tail:8104` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_since_offset_at_eof_on_terminal_attempt:8123` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_deterministic_phase_end_status:8152` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_relookup_lost_attempt_errors:8180` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_end_status_refuses_what_it_can_no_longer_find:8235` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_ends_with_the_followed_attempts_own_status:8258` | left | | `logs`: card 03.2.5.5 |
-| `test_logs_follow_closed_pipe_on_end_exits_zero_quietly:8276` | left | | `watch`: card 03.2.5.6; `logs`: card 03.2.5.5 |
-| `test_logs_follow_ctrl_c_during_drain_exits_zero:8298` | left | | `logs`: card 03.2.5.5 |
+| `test_logs_with_no_flags_reports_the_latest_attempt_of_the_latest_phase:6960` | reshaped | `IL::test_logs`, `LL::test_select_attempt` | row `latest`; row `latest-of-last-phase-with-attempts` |
+| `test_logs_phase_and_attempt_together_select_an_earlier_attempt:6983` | reshaped | `IL::test_logs`, `LL::test_select_attempt` | row `earlier-attempt`; row `phase-and-attempt` |
+| `test_logs_reports_an_attempt_whose_stdout_was_never_written:7010` | reshaped | `IL::test_logs`, `LL::test_logs_payload` | row `stdout-never-written`; row `agent-stdout-absent` |
+| `test_logs_for_an_unknown_run_is_an_envelope:7029` | reshaped | `IL::test_logs` | rows `unknown-run`, `follow-unknown-run` (the text names `unlit runs`, Finding 19) |
+| `test_logs_for_a_card_that_is_not_in_the_run_is_an_envelope:7043` | reshaped | `IL::test_logs` | rows `unknown-card`, `follow-unknown-card` |
+| `test_logs_for_an_unknown_phase_or_attempt_is_an_envelope:7058` | reshaped | `IL::test_logs`, `LL::test_select_attempt` | rows `unknown-phase`, `unknown-attempt`; rows `unknown-phase`, `unknown-attempt` |
+| `test_logs_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:7076` | reshaped | `IL::test_logs`, `XL::test_logs` | row `repo-dir-not-a-folder` (the reader never asked); row `repo-dir-not-a-folder` |
+| `test_logs_writes_nothing:7114` | reshaped | `RL::test_reading_writes_nothing`, `FL::test_read_text`, `FL::test_read_bytes`, `FL::test_step_attempts`, `XL::test_logs` | tables and files unchanged with a lease planted; nothing created on any row |
+| `test_logs_for_a_deterministic_phase_reads_its_highest_attempt_off_disk:7154` | reshaped | `IL::test_logs`, `LL::test_select_step_attempt`, `FL::test_step_attempts` | rows `deterministic-highest`, `deterministic-earlier`; row `highest`; row `contiguous` |
+| `test_logs_for_a_deterministic_phase_reports_a_missing_log_file_as_absent:7197` | reshaped | `IL::test_logs`, `LL::test_logs_payload` | row `deterministic-missing-stderr`; row `step-stderr-absent` |
+| `test_logs_for_a_deterministic_phase_with_no_attempt_on_disk_is_an_envelope:7219` | reshaped | `IL::test_logs`, `LL::test_select_step_attempt` | row `deterministic-nothing-on-disk`; row `none-recorded` |
+| `test_logs_for_a_deterministic_phase_names_the_attempts_it_has:7241` | reshaped | `IL::test_logs`, `LL::test_select_step_attempt` | row `deterministic-unknown-attempt`; rows `not-recorded-7`, `not-recorded-0` |
+| `test_logs_for_a_deterministic_phase_with_no_runs_directory_creates_nothing:7259` | reshaped | `IL::test_logs`, `LL::test_select_step_attempt`, `FL::test_step_attempts` | row `deterministic-nothing-on-disk`; row `numbered-none`; row `no-runs-folder` (`runs/` still absent) |
+| `test_logs_with_no_flags_still_skips_a_deterministic_phase_with_logs_on_disk:7283` | reshaped | `IL::test_logs` | row `no-flags-skips-deterministic` |
+| `test_logs_for_a_deterministic_phase_writes_nothing:7300` | reshaped | `RL::test_reading_writes_nothing`, `FL::test_step_attempts` | nothing created on any row |
+| `test_logs_without_follow_unchanged:7321` | reshaped | `IL::test_logs` | row `latest` |
+| `test_select_logs_names_the_file_a_follow_reads:7339` | reshaped | `LL::test_a_selection`, `IL::test_logs_follows` | the followed file is `stdout_path`; rows `hello-and-backlog`, `deterministic-follows-stdout-log` |
+| `test_logs_selection_without_attempt_or_step_names_nothing:7360` | left | | the selection it builds cannot be built (Finding 20) |
+| `test_utf8_complete_length_holds_back_only_a_truncated_tail:7392` | moved | `LL::test_utf8_complete_length` | every `am` row |
+| `test_utf8_complete_length_never_holds_back_invalid_bytes:7400` | moved | `LL::test_utf8_complete_length` | rows `invalid-ff`, `invalid-c0`, `stray-continuations`, `one-stray-continuation` |
+| `test_read_log_bytes_reads_from_the_offset:7406` | reshaped | `FL::test_read_bytes` | rows `from-0`, `from-4`, `at-the-end`, `past-the-end` |
+| `test_read_log_bytes_is_empty_for_anything_unreadable:7416` | reshaped | `FL::test_read_bytes` | rows `missing`, `a-folder`; nothing created; a `None` path never reaches the port (B2) |
+| `test_logs_follow_hello_shape:7466` | reshaped | `IL::test_logs_follows`, `CL::test_logs_streams` | row `hello-and-backlog`; rows `hello-chunks-end`, `pretty-changes-no-stream-byte` |
+| `test_logs_follow_streams_backlog_with_offsets:7487` | reshaped | `IL::test_logs_follows` | row `hello-and-backlog` |
+| `test_logs_follow_multibyte_not_split:7503` | reshaped | `IL::test_logs_follows` | row `multibyte-not-split` |
+| `test_logs_follow_since_offset_resumes:7528` | reshaped | `IL::test_logs_follows` | row `since-offset-resumes` |
+| `test_logs_follow_picks_up_appended_data:7541` | left | `IL::test_logs_follows`, `PL::test_sleeping_polls` | `logs` half: row `picks-up-appended` (two waits, no repeat, no `end`); `watch`: card 03.2.5.6 |
+| `test_logs_follow_waits_for_missing_file:7565` | reshaped | `IL::test_logs_follows` | row `waits-for-missing-file` |
+| `test_logs_follow_deterministic_phase_follows_stdout_log:7591` | reshaped | `IL::test_logs_follows` | row `deterministic-follows-stdout-log` |
+| `test_logs_follow_writes_nothing:7605` | left | `RL::test_reading_writes_nothing`, `FL::test_read_bytes`, `FL::test_step_attempts` | `logs` half: nothing created; `watch`: card 03.2.5.6 |
+| `test_logs_follow_since_offset_beyond_end_waits:7647` | reshaped | `IL::test_logs_follows` | row `since-offset-beyond-end-waits` |
+| `test_logs_follow_truncated_file_emits_nothing_new:7675` | reshaped | `IL::test_logs_follows` | row `truncated-emits-nothing-new` |
+| `test_logs_follow_invalid_bytes_keep_byte_offsets:7700` | reshaped | `IL::test_logs_follows` | row `invalid-bytes-keep-offsets` |
+| `test_logs_follow_refusals:7783` | reshaped | `IL::test_logs`, `XL::test_logs` | rows `since-offset-without-follow-0`, `since-offset-without-follow-negative`, `follow-since-offset-negative`, `follow-deterministic-none`, `follow-no-stdout-path`; rows `since-offset-without-follow`, `since-offset-negative` |
+| `test_logs_follow_ctrl_c_exits_zero:7808` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `ctrl-c`; row `ctrl-c-in-a-wait` |
+| `test_logs_follow_closed_pipe_exits_zero_quietly:7824` | left | `CL::test_logs_streams` | `logs` half: row `closed-pipe-after-hello` (Finding 22); `watch`: card 03.2.5.6 |
+| `test_logs_follow_mid_stream_error_goes_to_stderr:7845` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `broken`; row `read-raises` |
+| `test_step_end_status:7903` | moved | `LL::test_step_end_status` | the nine rows and ids (Finding 24) |
+| `test_step_end_status_refuses_an_attempt_no_longer_on_disk:7912` | moved | `LL::test_step_end_status_refuses_an_attempt_no_longer_on_disk` | both rows (Finding 24) |
+| `test_logs_follow_ends_on_terminal_status:7980` | left | `IL::test_logs_follows` | `logs` half: rows `ends-on-ok`, `ends-on-schema_invalid`, `ends-on-gate_failed`, `ends-on-harness_error`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_checks_status_before_the_read_it_applies_to:8008` | left | `IL::test_logs_follows` | `logs` half: row `status-before-read`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_already_complete_file_ends_without_waiting:8050` | reshaped | `IL::test_logs_follows`, `CL::test_logs_streams` | row `complete-file-ends-without-waiting` (zero waits); row `pretty-changes-no-stream-byte` |
+| `test_logs_follow_started_attempt_never_ends_on_poll_bound:8072` | left | `IL::test_logs_follows` | `logs` half: row `started-never-ends-on-poll-bound`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_terminal_missing_file_ends:8090` | reshaped | `IL::test_logs_follows` | row `terminal-missing-file-ends` |
+| `test_logs_follow_terminal_flushes_partial_utf8_tail:8104` | reshaped | `IL::test_logs_follows` | row `terminal-flushes-partial-utf8` |
+| `test_logs_follow_since_offset_at_eof_on_terminal_attempt:8123` | reshaped | `IL::test_logs_follows` | rows `since-offset-at-eof`, `since-offset-past-eof` |
+| `test_logs_follow_deterministic_phase_end_status:8152` | left | `IL::test_logs_follows` | `logs` half: rows `deterministic-latest-done`, `deterministic-latest-failed`, `deterministic-superseded`, `deterministic-latest-pending`, `deterministic-latest-started`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_relookup_lost_attempt_errors:8180` | left | `IL::test_logs_follows` | `logs` half: row `run-gone`; `watch`: card 03.2.5.6 |
+| `test_logs_end_status_refuses_what_it_can_no_longer_find:8235` | reshaped | `IL::test_logs_follows`, `LL::test_attempt_end_status` | rows `run-gone`, `card-gone`, `phase-gone`, `attempt-gone`, `step-folder-gone`, `repo-dir-gone`; row `gone`; row `no-attempt-key` cannot be built (Finding 20) |
+| `test_logs_follow_ends_with_the_followed_attempts_own_status:8258` | reshaped | `IL::test_logs_follows`, `LL::test_attempt_end_status` | rows `followed-older-attempt`, `followed-latest-attempt`; row `keyed-by-n-not-latest` |
+| `test_logs_follow_closed_pipe_on_end_exits_zero_quietly:8276` | left | `CL::test_logs_streams` | `logs` half: row `closed-pipe-on-end` (Finding 22); `watch`: card 03.2.5.6 |
+| `test_logs_follow_ctrl_c_during_drain_exits_zero:8298` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `ctrl-c`; row `ctrl-c-during-drain` |
 | `test_resume_of_an_unknown_run_is_an_envelope:8418` | left | | `resume`: milestone 5 |
 | `test_resume_of_a_run_with_nothing_in_flight_is_an_envelope:8431` | left | | `resume`: milestone 5 |
 | `test_resume_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:8447` | left | | `resume`: milestone 5 |
@@ -506,7 +539,7 @@ For `events`: `LE` is `tests/modules/runstore/application/logic/test_events.py`;
 | `test_a_resume_refuses_a_claimed_card_before_opening_the_store:11981` | left | | `run`: milestone 5 |
 | `test_a_resume_that_loses_the_lease_race_is_run_is_live_and_writes_nothing:12007` | left | | `run`: milestone 5 |
 | `test_status_lists_the_claims_of_the_live_lease:12044` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
-| `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing` | the status and `runs` halves; `logs`: card 03.2.5.5; the dry run: milestone 5 |
+| `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run: milestone 5 |
 | `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | left | | `run`: milestone 5 |
 | `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | left | | `run`: milestone 5 |
 | `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | left | | `run`: milestone 5; `pause`: milestone 5 |
@@ -528,7 +561,7 @@ For `events`: `LE` is `tests/modules/runstore/application/logic/test_events.py`;
 | `test_watch_reads_past_a_writer_holding_a_write_transaction:12551` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_selector_refusals:12590` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_hello_is_schema_2:12657` | left | | `watch`: card 03.2.5.6 |
-| `test_logs_hello_stays_schema_1:12701` | left | | `logs`: card 03.2.5.5 |
+| `test_logs_hello_stays_schema_1:12701` | moved | `LL::test_logs_hello_stays_schema_1` | |
 | `test_watch_schema_2_replays_legacy_cancelled_unchanged:12707` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_follow_hello_line_shape:12726` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_follow_refusal_prints_envelope_and_no_stream:12755` | left | | `watch`: card 03.2.5.6 |

@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli_read_only.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301fb10c`, `957604eb`.
+Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`.
 
 ## Findings
 
@@ -9,6 +9,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301
 2. No acceptance test shows a recorded run through the real wiring; see [test_cli.md, Finding 7](test_cli.md#findings).
 3. No acceptance test lists a recorded run through the real wiring; see [test_cli.md, Finding 14](test_cli.md#findings).
 4. No acceptance test lists a recorded event through the real wiring; see [test_cli.md, Finding 18](test_cli.md#findings).
+5. No acceptance test shows a recorded attempt or a stream through the real wiring; see
+   [test_cli.md, Finding 23](test_cli.md#findings).
 
 ## Where each name went
 
@@ -24,7 +26,7 @@ Abbreviations: as in [test_cli.md](test_cli.md#tests).
 | `test_status_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing:105` | reshaped | `X::test_status`, `R::test_with_no_database_nothing_is_created` | row `unknown-in-project`; row `by-id` |
 | `test_status_without_a_run_id_on_an_unknown_repo_refuses_and_creates_nothing:120` | reshaped | `X::test_status`, `R::test_with_no_database_nothing_is_created` | row `no-run-in-project`; row `latest` |
 | `test_runs_and_status_on_a_database_without_a_store_id_report_null_and_write_nothing:148` | reshaped | `R::test_a_database_without_a_store_id_reads_none_and_is_not_written`, `RR::test_a_database_without_a_store_id_reads_none_and_is_not_written` | the status half; the `runs` half |
-| `test_logs_on_an_unknown_repo_refuses_and_creates_nothing:174` | left | | `logs`: card 03.2.5.5 |
+| `test_logs_on_an_unknown_repo_refuses_and_creates_nothing:174` | reshaped | `XL::test_logs`, `RL::test_with_no_database_nothing_is_created` | rows `unknown-run`, `unknown-run-phase`, `unknown-run-follow` (an existing folder; the scoped text); nothing created |
 | `test_watch_of_an_unknown_run_refuses_and_creates_nothing:186` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_all_creates_nothing:193` | left | | `watch`: card 03.2.5.6 |
 | `test_a_milestone_dry_run_on_an_unknown_repo_creates_nothing:200` | left | | `run`: milestone 5 |
@@ -32,7 +34,7 @@ Abbreviations: as in [test_cli.md](test_cli.md#tests).
 | `test_a_writer_still_creates_the_projection:251` | reshaped | `D::test_open_db_creates_runs_db_in_wal_mode_and_no_projects_folder` | the writer's `open_db` creates the file |
 | `test_project_run_hides_a_run_another_project_recorded_in_the_same_file:262` | reshaped | `R::test_a_project_sees_only_its_own_runs` | row `other-projects-run` |
 | `test_runs_and_status_of_one_repo_never_show_another_repos_run:324` | reshaped | `R::test_the_default_run_is_the_projects_most_recent`, `RR::test_a_folder_lists_only_its_projects_runs` | the status half; the `runs` half: row `own` (an `a/../a` folder is resolved by `RepoFolders.locate` before the read, as for `status`) |
-| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written:351` | left | `R::test_a_project_sees_only_its_own_runs`, `R::test_reading_writes_nothing` | the status row; `logs`: card 03.2.5.5; `resume`, `reset`, `cancel`, `pause`: milestone 5 |
+| `test_a_run_of_another_repo_is_an_unknown_run_and_nothing_is_written:351` | left | `R::test_a_project_sees_only_its_own_runs`, `R::test_reading_writes_nothing`, `RL::test_other_runs_read_as_none`, `IL::test_logs` | the status row; `logs` half: `RL::test_other_runs_read_as_none` row `another-projects-run`, `IL::test_logs` row `unknown-run`; `resume`, `reset`, `cancel`, `pause`: milestone 5 |
 | `test_runs_all_projects_lists_every_repos_runs_and_writes_nothing:372` | reshaped | `RR::test_a_folder_lists_only_its_projects_runs`, `RR::test_reading_writes_nothing` | row `all-projects`; the writes-nothing half |
 | `test_runs_all_projects_ignores_a_repo_dir_that_does_not_exist:389` | reshaped | `IR::test_runs`, `XR::test_runs` | row `all-projects-asks-no-folder`; row `all-projects-missing-repo-dir` |
 | `test_runs_before_another_repos_run_is_unknown_unless_all_projects:401` | reshaped | `RR::test_a_before_that_is_no_run_of_the_scope_is_unknown`, `RR::test_paging` | row `another-projects-run`; row `another-projects-run-all-projects` |

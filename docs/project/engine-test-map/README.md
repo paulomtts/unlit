@@ -235,8 +235,8 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 | [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c`, `957604eb` | 27 | 22 | 5 | 19 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb` | 648 | 123 | 525 | 0 |
-| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb` | 32 | 23 | 9 | 0 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8` | 648 | 175 | 473 | 0 |
+| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8` | 32 | 24 | 8 | 0 |
 
 ### Milestone 2 findings
 
@@ -590,6 +590,25 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 **test_cli_read_only.md (card `957604eb`)**
 
 138. As item 137. [test_cli_read_only.md, Finding 4](test_cli_read_only.md#findings)
+
+**test_cli.md (card `d47a4cd8`)**
+
+139. `logs`' texts name `unlit status`/`unlit runs`; the stderr prefix is `unlit logs:`. None, by design.
+    [test_cli.md, Finding 19](test_cli.md#findings)
+140. A `LogsSelection` with neither an attempt row nor a step folder cannot be built; `am`'s two errors for it are gone.
+    Flagged for the maintainer. [test_cli.md, Finding 20](test_cli.md#findings)
+141. The poll bound is the `Polls` port; `POLL_SECONDS` stays 0.25. None, by design.
+    [test_cli.md, Finding 21](test_cli.md#findings)
+142. A closed pipe is proved by the lines iterator raising `BrokenPipeError`. None, by design.
+    [test_cli.md, Finding 22](test_cli.md#findings)
+143. No acceptance test shows a recorded attempt or a stream through the real wiring. Story S6.
+    [test_cli.md, Finding 23](test_cli.md#findings)
+144. `step_end_status`'s two tests, once `milestone 5`, are mapped. None, by design.
+    [test_cli.md, Finding 24](test_cli.md#findings)
+
+**test_cli_read_only.md (card `d47a4cd8`)**
+
+145. As item 143. [test_cli_read_only.md, Finding 5](test_cli_read_only.md#findings)
 
 ## Not yet brought over
 
