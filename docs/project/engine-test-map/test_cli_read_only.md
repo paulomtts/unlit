@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli_read_only.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Card `67137ec6`.
+Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301fb10c`, `957604eb`.
 
 ## Findings
 
@@ -8,6 +8,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Card `67137ec6`.
    and `export` are not brought over, and no legacy database exists in `unlit`. None, by design.
 2. No acceptance test shows a recorded run through the real wiring; see [test_cli.md, Finding 7](test_cli.md#findings).
 3. No acceptance test lists a recorded run through the real wiring; see [test_cli.md, Finding 14](test_cli.md#findings).
+4. No acceptance test lists a recorded event through the real wiring; see [test_cli.md, Finding 18](test_cli.md#findings).
 
 ## Where each name went
 
@@ -43,8 +44,8 @@ Abbreviations: as in [test_cli.md](test_cli.md#tests).
 | `test_status_of_another_repos_run_without_repo_dir_reports_it_and_writes_nothing:540` | reshaped | `R::test_a_project_sees_only_its_own_runs`, `I::test_status` | row `machine-wide-finds-any`; row `machine-wide-asks-no-folder` |
 | `test_status_run_without_repo_dir_from_a_cwd_with_no_project_reports_it:563` | reshaped | `I::test_status`, `R::test_a_project_sees_only_its_own_runs` | row `machine-wide-asks-no-folder`: the current folder plays no part; row `machine-wide-finds-any` |
 | `test_status_of_an_unknown_run_without_repo_dir_refuses_and_creates_nothing:578` | reshaped | `X::test_status`, `I::test_status`, `R::test_with_no_database_nothing_is_created` | rows `unknown-machine-wide`; row `by-id-machine-wide` |
-| `test_events_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing:592` | left | | `events`: card 03.2.5.4 |
-| `test_events_escalations_on_an_unknown_repo_is_empty_and_creates_nothing:608` | left | | `events`: card 03.2.5.4 |
+| `test_events_of_a_run_on_an_unknown_repo_refuses_and_creates_nothing:592` | reshaped | `RE::test_with_no_database_nothing_is_created`, `XE::test_events` | row `run`; row `unknown-run-no-database` |
+| `test_events_escalations_on_an_unknown_repo_is_empty_and_creates_nothing:608` | reshaped | `RE::test_escalations_of_one_project`, `RE::test_with_no_database_nothing_is_created`, `XE::test_events` | row `unrecorded-is-empty` (the "beside another project's runs" half); rows `escalations`, `escalations-project`; rows `escalations-no-database`, `escalations-project-no-database` |
 | `test_status_run_without_repo_dir_refuses_an_unmigrated_machine:634` | left | | `migrate` and the migration marker are not brought over (design §2 l. 37, §5 l. 100) |
 | `test_status_without_run_id_or_repo_dir_reports_the_cwd_repos_latest:653` | reshaped | `X::test_status`, `I::test_status` | row `no-arguments-from-an-empty-folder`; row `no-id-no-folder-is-the-current-folder` |
 | `test_status_run_with_a_relative_or_home_repo_dir_stays_scoped:666` | reshaped | `X::test_status`, `F::test_locate_names_the_real_folder_and_whether_it_is_one`, `I::test_status` | rows `relative-repo-dir`, `home-repo-dir`; rows `relative`, `home`; row `unknown-in-project` |

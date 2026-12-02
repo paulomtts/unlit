@@ -38,6 +38,18 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 14. No acceptance test lists a recorded run through the real wiring, because no command writes `runs.db` until
     milestone 5. `XR::test_runs` proves the wiring on the empty and refusal paths, and `RR` and `IR` prove the listing.
     Story S6's outside proof closes it, as it closes Finding 7.
+15. `events`' unknown-run text names `unlit runs --all-projects` where `am` named `agent-manager runs --all-projects`
+    (design §5) (`RE::test_an_unknown_run_is_refused`). None, by design.
+16. `--project`'s `~` is expanded and the path resolved by `RepoFolders.locate` in `EventsService`, where `am` expanded it
+    in `escalations_for` and resolved it in `lookup`; `lookup` resolves again, which changes nothing. A missing path or a
+    file is never refused (`IE::test_events` rows `escalations-project-resolved`, `escalations-project-not-a-folder`).
+    None, by design.
+17. All of `events`' checks run in `EventsService`, before any port is called, in `am`'s order (`check_events_request`);
+    `am` ran the value and form checks in the command and the combination checks in `events_for`, with no read between
+    them, so the order seen is the same (`LE::test_check_events_request_refuses_in_am_s_order`). None, by design.
+18. No acceptance test lists a recorded event through the real wiring, because no command writes `runs.db` until
+    milestone 5. `XE::test_events` proves the wiring on the empty and refusal paths, and `RE` and `IE` prove the
+    listing. Story S6's outside proof closes it, as it closes Findings 7 and 14.
 
 ## Where each name went
 
@@ -57,6 +69,12 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 | `HANDLED` (for `runs`) | `RunstoreController.runs`'s refused errors (`CliError` added) |
 | `runs` (the command) | `unlit/cli/commands/runs.py` |
 | `CliError` | `unlit/modules/runstore/domain/errors.py` |
+| `_event_line` | `event_line` in `application/logic/events.py` |
+| `_check_event_values`, `_check_events_form`, `events_for`'s combination checks | `check_events_request` in `application/logic/events.py` |
+| `events_for`, `escalations_for`, `_refuse_unknown_run` | `EventsService.events` + `DbEventsReader.read_run` / `read_escalations` + `events_payload` |
+| `unknown_run` | `UnknownRunError(run_id, None)` (existing) |
+| `HANDLED` (for `events`) | `RunstoreController.events`'s refused errors |
+| `events` (the command) | `unlit/cli/commands/events.py` |
 
 ## Tests
 
@@ -68,6 +86,9 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 `tests/modules/runstore/application/logic/test_runs.py`; `RR` is `tests/modules/runstore/adapters/test_db_runs_reader.py`;
 `IR` is `tests/modules/runstore/application/test_runs.py`; `CR` is `tests/cli/commands/test_runs.py`; `XR` is
 `tests/acceptance/test_runs.py`.
+For `events`: `LE` is `tests/modules/runstore/application/logic/test_events.py`; `RE` is
+`tests/modules/runstore/adapters/test_db_events_reader.py`; `IE` is `tests/modules/runstore/application/test_events.py`;
+`CE` is `tests/cli/commands/test_events.py`; `XE` is `tests/acceptance/test_events.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -268,49 +289,49 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 | `test_runs_shows_a_fixture_runs_progress:5785` | reshaped | `RR::test_a_projects_runs_newest_first_with_progress_and_project` | in flight, finished, bare |
 | `test_a_missing_repo_dir_is_an_envelope_for_both_read_commands:5826` | reshaped | `I::test_status`, `X::test_status`, `IR::test_runs`, `XR::test_runs` | rows `repo-dir-missing` in each |
 | `test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands:5839` | reshaped | `I::test_status`, `X::test_status`, `IR::test_runs`, `XR::test_runs` | rows `repo-dir-is-a-file` in each |
-| `test_events_returns_the_runs_lines_in_gseq_order_with_head:5934` | left | | `events`: card 03.2.5.4 |
-| `test_events_line_is_the_journal_line_plus_gseq:5965` | left | | `events`: card 03.2.5.4 |
-| `test_events_includes_every_event_kind:5984` | left | | `events`: card 03.2.5.4 |
-| `test_events_after_seq_and_limit_page_forward_without_gap_or_repeat:5993` | left | | `events`: card 03.2.5.4 |
-| `test_events_after_seq_beyond_head_is_an_empty_page:6018` | left | | `events`: card 03.2.5.4 |
-| `test_events_of_a_known_run_without_events_is_an_empty_page:6030` | left | | `events`: card 03.2.5.4 |
-| `test_events_of_a_run_known_only_by_events_is_listed:6051` | left | | `events`: card 03.2.5.4 |
-| `test_events_unknown_run_refuses:6062` | left | | `events`: card 03.2.5.4 |
-| `test_events_rejects_limit_below_one_before_opening_the_db:6079` | left | | `events`: card 03.2.5.4 |
-| `test_events_rejects_negative_after_seq_before_opening_the_db:6091` | left | | `events`: card 03.2.5.4 |
-| `test_events_never_shows_an_event_after_head:6111` | left | | `events`: card 03.2.5.4 |
-| `test_events_unknown_run_check_is_inside_the_snapshot:6147` | left | | `events`: card 03.2.5.4 |
-| `test_events_ignores_the_working_directory:6181` | left | | `events`: card 03.2.5.4 |
-| `test_events_pretty_indents_the_same_envelope:6203` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_is_the_runs_last_lines_ascending:6234` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_larger_than_the_run_is_all_of_it_and_one_is_the_last:6250` | left | | `events`: card 03.2.5.4 |
-| `test_events_before_seq_is_every_earlier_line_strictly:6259` | left | | `events`: card 03.2.5.4 |
-| `test_events_before_seq_with_limit_is_the_nearest_k_before_it:6270` | left | | `events`: card 03.2.5.4 |
-| `test_events_before_seq_at_another_runs_gseq_is_a_boundary_like_any_other:6282` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_then_before_seq_pages_backwards_without_gap_or_repeat:6294` | left | | `events`: card 03.2.5.4 |
-| `test_events_before_seq_one_is_empty_and_above_head_is_everything:6318` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_and_before_seq_of_an_unknown_run_refuse:6335` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_and_before_seq_of_a_run_without_events_are_empty_pages:6345` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_never_shows_an_event_after_head:6366` | left | | `events`: card 03.2.5.4 |
-| `test_events_tail_and_before_seq_help_texts:6403` | left | | `events`: card 03.2.5.4 |
-| `test_events_rejects_tail_and_before_seq_below_one_before_opening_the_db:6429` | left | | `events`: card 03.2.5.4 |
-| `test_events_rejects_conflicting_paging_flags_before_opening_the_db:6462` | left | | `events`: card 03.2.5.4 |
-| `test_events_value_checks_come_before_combination_checks:6484` | left | | `events`: card 03.2.5.4 |
-| `test_events_before_seq_with_limit_alone_is_accepted:6496` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_lists_every_runs_escalations_in_gseq_order:6559` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_pages_forward_by_gseq:6586` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_project_narrows_and_head_stays_machine_wide:6611` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_project_matches_every_spelling_of_the_directory:6624` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_an_unrecorded_project_is_an_empty_page:6645` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_without_escalations_is_an_empty_page:6662` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_after_head_is_an_empty_page:6673` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_never_shows_an_escalation_after_head:6688` | left | | `events`: card 03.2.5.4 |
-| `test_escalations_for_rejects_bad_values_before_opening_the_db:6733` | left | | `events`: card 03.2.5.4 |
-| `test_events_escalations_through_the_cli_lists_every_runs_escalations:6745` | left | | `events`: card 03.2.5.4 |
-| `test_events_escalations_through_the_cli_pages_forward:6759` | left | | `events`: card 03.2.5.4 |
-| `test_events_escalations_project_through_the_cli:6780` | left | | `events`: card 03.2.5.4 |
-| `test_events_refuses_a_bad_form_before_opening_the_db:6825` | left | | `events`: card 03.2.5.4 |
-| `test_events_escalations_help_texts:6835` | left | | `events`: card 03.2.5.4 |
+| `test_events_returns_the_runs_lines_in_gseq_order_with_head:5934` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | only the run's rows, ascending; `head` the machine-wide last `seq` (another run's) |
+| `test_events_line_is_the_journal_line_plus_gseq:5965` | reshaped | `LE::test_an_event_line_is_the_journal_line_plus_gseq` | rows `node-with-coordinates`, `lease-without-coordinates`; without a database |
+| `test_events_includes_every_event_kind:5984` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | the ten kinds planted, every one listed |
+| `test_events_after_seq_and_limit_page_forward_without_gap_or_repeat:5993` | reshaped | `RE::test_the_forward_window` | rows `pages-without-gap-or-repeat`, `after-seq-mid`, `limit` |
+| `test_events_after_seq_beyond_head_is_an_empty_page:6018` | reshaped | `RE::test_the_forward_window` | rows `after-seq-at-head`, `after-seq-beyond-head` |
+| `test_events_of_a_known_run_without_events_is_an_empty_page:6030` | reshaped | `RE::test_a_known_run_without_events_is_an_empty_page` | row `forward` |
+| `test_events_of_a_run_known_only_by_events_is_listed:6051` | moved | `RE::test_a_run_known_only_by_events_is_listed` | |
+| `test_events_unknown_run_refuses:6062` | reshaped | `RE::test_an_unknown_run_is_refused`, `IE::test_events` | row `forward` (the text names `unlit`, Finding 15); row `unknown-run` |
+| `test_events_rejects_limit_below_one_before_opening_the_db:6079` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events`, `XE::test_events` | rows `limit-zero`, `limit-negative`; row `cli-error-before-reading` (the fake reader records no call: `am`'s `_refuse_to_open_the_db`); row `cli-error-value` |
+| `test_events_rejects_negative_after_seq_before_opening_the_db:6091` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events` | row `after-seq-negative`; row `cli-error-before-reading` |
+| `test_events_never_shows_an_event_after_head:6111` | reshaped | `RE::test_nothing_committed_after_the_head_is_seen` | row `forward`; `am`'s monkeypatched spy is a `DbEvents` subclass handed to the reader |
+| `test_events_unknown_run_check_is_inside_the_snapshot:6147` | reshaped | `RE::test_the_run_check_is_inside_the_snapshot`, `RE::test_one_connection_and_every_read_inside_its_transaction` | the spy is a `DbEvents` subclass; `run_known` shares the snapshot's connection |
+| `test_events_ignores_the_working_directory:6181` | reshaped | `XE::test_events`, `XE::test_events_usage_errors` | row `ignores-the-working-folder`; row `repo-dir-is-no-option` |
+| `test_events_pretty_indents_the_same_envelope:6203` | reshaped | `XE::test_events`, `CE::test_events_renders_the_controllers_answer` | row `pretty`; rows `shown-pretty`, `refused-pretty` |
+| `test_events_tail_is_the_runs_last_lines_ascending:6234` | reshaped | `RE::test_the_tail_window` | row `last-n-ascending` |
+| `test_events_tail_larger_than_the_run_is_all_of_it_and_one_is_the_last:6250` | reshaped | `RE::test_the_tail_window` | rows `larger-than-the-run`, `one-is-the-last` |
+| `test_events_before_seq_is_every_earlier_line_strictly:6259` | reshaped | `RE::test_the_backward_window` | row `every-earlier-strictly` |
+| `test_events_before_seq_with_limit_is_the_nearest_k_before_it:6270` | reshaped | `RE::test_the_backward_window` | row `nearest-k` |
+| `test_events_before_seq_at_another_runs_gseq_is_a_boundary_like_any_other:6282` | reshaped | `RE::test_the_backward_window` | row `at-another-runs-gseq` |
+| `test_events_tail_then_before_seq_pages_backwards_without_gap_or_repeat:6294` | reshaped | `RE::test_the_backward_window` | row `tail-then-before-pages-back` |
+| `test_events_before_seq_one_is_empty_and_above_head_is_everything:6318` | reshaped | `RE::test_the_backward_window` | rows `before-seq-one-is-empty`, `above-head-is-everything` |
+| `test_events_tail_and_before_seq_of_an_unknown_run_refuse:6335` | reshaped | `RE::test_an_unknown_run_is_refused`, `XE::test_events` | rows `tail`, `before-seq`; row `unknown-run-tail-no-database` |
+| `test_events_tail_and_before_seq_of_a_run_without_events_are_empty_pages:6345` | reshaped | `RE::test_a_known_run_without_events_is_an_empty_page` | rows `tail`, `before-seq` |
+| `test_events_tail_never_shows_an_event_after_head:6366` | reshaped | `RE::test_nothing_committed_after_the_head_is_seen` | row `tail` |
+| `test_events_tail_and_before_seq_help_texts:6403` | reshaped | `XE::test_events_help_is_am_s` | read from `unlit events --help`: both help texts, the docstring's `--before-seq` and `--tail N`; `after_seq`'s `None` default by `CE::test_events_renders_the_controllers_answer` row `shown` |
+| `test_events_rejects_tail_and_before_seq_below_one_before_opening_the_db:6429` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events` | rows `tail-zero`, `tail-negative`, `before-seq-zero`, `before-seq-negative`; row `cli-error-before-reading` |
+| `test_events_rejects_conflicting_paging_flags_before_opening_the_db:6462` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events`, `XE::test_events` | rows `tail-after-seq`, `tail-after-seq-zero`, `tail-before-seq`, `tail-limit`, `before-after`, `before-after-zero`, `all-four`; row `cli-error-before-reading`; row `cli-error-combination` |
+| `test_events_value_checks_come_before_combination_checks:6484` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order` | rows `order-tail-zero-with-limit`, `order-before-zero-with-after`, `order-limit-zero-with-tail`, `order-after-negative-with-tail-zero` |
+| `test_events_before_seq_with_limit_alone_is_accepted:6496` | reshaped | `LE::test_check_events_request_accepts`, `RE::test_the_backward_window` | rows `before-seq-with-limit`, `after-seq-zero-alone`; row `with-limit-alone` |
+| `test_escalations_for_lists_every_runs_escalations_in_gseq_order:6559` | reshaped | `RE::test_escalations_of_every_run_in_gseq_order` | only escalated `run_upsert`s, of both projects, ascending, with the machine-wide `head` |
+| `test_escalations_for_pages_forward_by_gseq:6586` | reshaped | `RE::test_escalations_page_forward` | row `by-last-gseq` |
+| `test_escalations_for_project_narrows_and_head_stays_machine_wide:6611` | reshaped | `RE::test_escalations_of_one_project` | rows `narrows-head-machine-wide`, `the-other-project` |
+| `test_escalations_for_project_matches_every_spelling_of_the_directory:6624` | reshaped | `RE::test_escalations_of_one_project`, `IE::test_events` | rows `dotdot-spelling`, `symlink-spelling`; row `escalations-project-resolved` (the `~` spelling, located in the service: Finding 16) |
+| `test_escalations_for_an_unrecorded_project_is_an_empty_page:6645` | reshaped | `RE::test_escalations_of_one_project`, `IE::test_events` | rows `unrecorded-is-empty`, `missing-is-empty`, `a-file-is-empty`; row `escalations-project-not-a-folder` |
+| `test_escalations_for_without_escalations_is_an_empty_page:6662` | reshaped | `RE::test_escalations_page_forward` | row `none-escalated-is-empty` |
+| `test_escalations_for_after_head_is_an_empty_page:6673` | reshaped | `RE::test_escalations_page_forward` | row `after-head-is-empty` |
+| `test_escalations_for_never_shows_an_escalation_after_head:6688` | reshaped | `RE::test_no_escalation_committed_after_the_head_is_seen` | the spy is a `DbEvents` subclass |
+| `test_escalations_for_rejects_bad_values_before_opening_the_db:6733` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events` | rows `esc-limit-zero`, `esc-limit-negative`, `esc-after-seq-negative`, `esc-limit-zero-after-seq-negative`; row `cli-error-before-reading` |
+| `test_events_escalations_through_the_cli_lists_every_runs_escalations:6745` | reshaped | `RE::test_escalations_of_every_run_in_gseq_order`, `IE::test_events`, `CE::test_events_renders_the_controllers_answer`, `XE::test_events` | the page; row `escalations` (the flags reach the reader); row `escalations-and-project-reach-the-controller`; row `escalations-no-database` (the wiring, empty: Finding 18) |
+| `test_events_escalations_through_the_cli_pages_forward:6759` | reshaped | `RE::test_escalations_page_forward`, `IE::test_events`, `XE::test_events` | rows `by-last-gseq`, `after-head-is-empty`; row `escalations`; row `ignores-the-working-folder` (an explicit `--after-seq 0`) |
+| `test_events_escalations_project_through_the_cli:6780` | reshaped | `RE::test_escalations_of_one_project`, `IE::test_events`, `XE::test_events` | rows `narrows-head-machine-wide`, `unrecorded-is-empty`; row `escalations-project-resolved` (`~`); rows `escalations-project-no-database`, `escalations-missing-project` |
+| `test_events_refuses_a_bad_form_before_opening_the_db:6825` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `XE::test_events` | the fourteen `form-*` rows; row `cli-error-form` |
+| `test_events_escalations_help_texts:6835` | reshaped | `XE::test_events_help_is_am_s`, `CE::test_events_renders_the_controllers_answer` | the `--escalations` and `--project` help texts and the docstring, from `--help`; `RUN`'s `None` default by row `escalations-and-project-reach-the-controller` |
 | `test_logs_with_no_flags_reports_the_latest_attempt_of_the_latest_phase:6960` | left | | `logs`: card 03.2.5.5 |
 | `test_logs_phase_and_attempt_together_select_an_earlier_attempt:6983` | left | | `logs`: card 03.2.5.5 |
 | `test_logs_reports_an_attempt_whose_stdout_was_never_written:7010` | left | | `logs`: card 03.2.5.5 |
@@ -498,7 +519,7 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 | `test_watch_unknown_run_refuses_and_creates_nothing:12395` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_known_run_with_no_events_is_empty:12407` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_run_known_only_by_lease_events_is_listed:12423` | left | | `watch`: card 03.2.5.6 |
-| `test_events_watch_and_export_serve_a_run_with_no_journal_file:12434` | left | | `export`: not brought over; `events`: card 03.2.5.4; `watch`: card 03.2.5.6 |
+| `test_events_watch_and_export_serve_a_run_with_no_journal_file:12434` | left | | the `events` half: `RE::test_a_run_with_no_journal_file_is_served_from_the_database`; `export`: not brought over; `watch`: card 03.2.5.6 |
 | `test_watch_path_like_run_ids_are_unknown_runs:12459` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_all_and_all_projects_read_every_project_in_gseq_order:12472` | left | | `watch`: card 03.2.5.6 |
 | `test_watch_project_reads_only_that_projects_runs:12497` | left | | `watch`: card 03.2.5.6 |
@@ -599,14 +620,14 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 | `test_an_event_of_another_kind_is_skipped_by_the_check:15537` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `other-kind-skipped` |
 | `test_a_live_lease_is_not_checked_and_a_stale_one_is:15562` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
 | `test_a_live_lease_never_reads_the_events:15577` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `live`: a `DbEvents` subclass whose `run_lines` raises is never reached |
-| `test_a_detached_card_run_prints_one_envelope_and_leaves_the_lease_to_the_child:15597` | left | | the listing it reads is `RR::test_a_projects_runs_newest_first_with_progress_and_project`'s; the detached run: milestone 5; `events`: card 03.2.5.4 |
+| `test_a_detached_card_run_prints_one_envelope_and_leaves_the_lease_to_the_child:15597` | left | | the listing it reads is `RR::test_a_projects_runs_newest_first_with_progress_and_project`'s; the detached run: milestone 5 |
 | `test_detach_honours_pretty:15636` | left | | `run`: milestone 5 |
 | `test_the_detached_card_child_reports_the_foreground_payload_then_releases:15651` | left | | `run`: milestone 5 |
 | `test_a_parentless_card_is_refused_the_same_with_or_without_detach:15691` | left | | `run`: milestone 5 |
 | `test_a_claimed_card_is_refused_the_same_with_or_without_detach:15709` | left | | `run`: milestone 5 |
 | `test_a_failed_detach_releases_the_claim_and_lease_and_prints_no_detached_envelope:15741` | left | | `run`: milestone 5 |
 | `test_a_run_log_that_cannot_be_created_releases_through_the_recorded_stage:15761` | left | | `run`: milestone 5 |
-| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | left | | `events`: card 03.2.5.4; `run`: milestone 5 |
+| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | left | | `run`: milestone 5 |
 | `test_a_card_run_without_detach_still_prints_its_full_payload:15812` | left | | `run`: milestone 5 |
 | `test_run_help_and_examples_document_detach:15833` | left | | `run`: milestone 5 |
 | `test_already_done_lists_finished_stories_and_subtasks:15843` | left | | milestone 5 |

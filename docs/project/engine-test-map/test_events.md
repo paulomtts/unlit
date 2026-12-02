@@ -130,3 +130,5 @@ Source: `am` at `74cc2a0`, `tests/store/test_events.py`. Card `3a2200ef`.
   for a connection, so a client that never connected creates no file.
 - `T::test_run_lines_never_read_a_row_of_another_kind`: a lease row whose payload is not JSON does not stop
   `run_lines`; the kind is filtered in SQL before any payload is decoded.
+- `T::test_the_reads_run_through_a_given_connection`: rows `read`, `read_last`, `read_escalations`; the rows from a given
+  connection, which is left open and outside a transaction; the client's own file is never created (card `957604eb`).

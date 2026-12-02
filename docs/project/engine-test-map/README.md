@@ -226,7 +226,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 21 |
 | [test_contention.md](test_contention.md) | `tests/store/test_contention.py` | `36516290` | 6 | 6 | 0 | 0 |
 | [test_journal.md](test_journal.md) | `tests/store/test_journal.py` | `0a1acfbb` | 39 | 21 | 18 | 10 |
-| [test_events.md](test_events.md) | `tests/store/test_events.py` | `3a2200ef` | 67 | 64 | 3 | 6 |
+| [test_events.md](test_events.md) | `tests/store/test_events.py` | `3a2200ef`, `957604eb` | 67 | 64 | 3 | 7 |
 | [test_leases.md](test_leases.md) | `tests/store/test_leases.py` | `67ce9cf4`, `0eefeca7`, `8842d47a`, `ec1565e2` | 28 | 22 | 6 | 21 |
 | [test_checkpoints.md](test_checkpoints.md) | `tests/store/test_checkpoints.py` | `2e6e336b`, `8842d47a` | 9 | 4 | 5 | 16 |
 | [test_outbox.md](test_outbox.md) | `tests/store/test_outbox.py` | `2e6e336b`, `8842d47a` | 14 | 9 | 5 | 10 |
@@ -234,9 +234,9 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_store.md](test_store.md) | `tests/test_store.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`, `599ac420` | 234 | 222 | 12 | 0 |
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
-| [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c` | 27 | 22 | 5 | 18 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c` | 648 | 80 | 568 | 0 |
-| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c` | 32 | 21 | 11 | 0 |
+| [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c`, `957604eb` | 27 | 22 | 5 | 19 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb` | 648 | 123 | 525 | 0 |
+| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb` | 32 | 23 | 9 | 0 |
 
 ### Milestone 2 findings
 
@@ -576,6 +576,21 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 
 133. As item 132. [test_cli_read_only.md, Finding 3](test_cli_read_only.md#findings)
 
+**test_cli.md (card `957604eb`)**
+
+134. `events`' unknown-run text names `unlit runs --all-projects`. None, by design.
+    [test_cli.md, Finding 15](test_cli.md#findings)
+135. `--project` is located by `RepoFolders.locate` in the service; a missing path or a file is never refused. None, by
+    design. [test_cli.md, Finding 16](test_cli.md#findings)
+136. `events`' checks all run in the service, in `am`'s order, before any port. None, by design.
+    [test_cli.md, Finding 17](test_cli.md#findings)
+137. No acceptance test lists a recorded event through the real wiring. Story S6.
+    [test_cli.md, Finding 18](test_cli.md#findings)
+
+**test_cli_read_only.md (card `957604eb`)**
+
+138. As item 137. [test_cli_read_only.md, Finding 4](test_cli_read_only.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -586,7 +601,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`events`, `watch`, `logs`, `backup`) |
+| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`watch`, `logs`, `backup`) |
 | 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |

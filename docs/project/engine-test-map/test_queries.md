@@ -113,3 +113,5 @@ Tests 27, mapped 22, left 5. Added 18.
   uncommitted write (Finding 5).
 - `Q::test_run_cursor_reads_through_a_given_connection`: the cursor and project id from a given connection, which is
   left open and outside a transaction; the client's own file is never created (card `301fb10c`).
+- `Q::test_run_known_reads_through_a_given_connection`: rows `known-in-b`, `in-neither`; from a given connection, which
+  is left open and outside a transaction; the client's own file is never created (card `957604eb`).
