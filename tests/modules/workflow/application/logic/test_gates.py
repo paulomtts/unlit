@@ -587,9 +587,14 @@ def test_review_blockers_gate(result, verdict):
     assert review_blockers_gate(result) == verdict
 
 
-def test_unresolved_blockers_with_no_iteration_is_a_type_error():
-    with pytest.raises(TypeError):
-        review_blockers_gate({"unresolved_blockers": 5})
+@pytest.mark.parametrize("malformed, rendered", [
+    pytest.param(5, "5", id="a number is one blocker"),
+    pytest.param(True, "true", id="true is one blocker"),
+    pytest.param(2.5, "2.5", id="a float is one blocker"),
+])
+def test_an_unresolved_blockers_value_with_no_iteration_is_judged_as_one_blocker(malformed, rendered):
+    assert review_blockers_gate({"unresolved_blockers": malformed}) == {
+        "blocked": "review", "detail": f"review left 1 unresolved blocker(s): {rendered}"}
 
 
 @pytest.mark.parametrize("dumped, verdict", [
