@@ -188,14 +188,29 @@ class LiveControl:
             applied.append(row)
         return applied
 
+    async def apply_pending_off_loop(self, token: str) -> list[ControlRow]:
+        """`apply_pending(token)` with every database call run in a worker thread, so a busy database never stalls the
+        event loop.
+
+        The order is the same: each row is requested of `stop` first, on the event loop, then marked handled. Returns
+        the rows applied.
+        """
+        applied: list[ControlRow] = []
+        for row in await asyncio.to_thread(self._store.pending_controls, token):
+            self._stop.request(cast(Command, row.command))
+            await asyncio.to_thread(self._store.mark_control_handled, row.seq, self._clock.now())
+            applied.append(row)
+        return applied
+
     async def watch(self, token: str) -> NoReturn:
-        """Apply the requests addressed to `token`, then sleep `interval` seconds, forever.
+        """Apply the requests addressed to `token` through `apply_pending_off_loop`, then sleep `interval` seconds,
+        forever.
 
         A `StoreBusyError` is swallowed and the next tick tries again; any other error ends the watcher.
         """
         while True:
             try:
-                self.apply_pending(token)
+                await self.apply_pending_off_loop(token)
             except StoreBusyError:
                 pass
             await asyncio.sleep(self._interval)
@@ -204,11 +219,11 @@ class LiveControl:
         """Run `work` with `watch(lease.token)` beside it and return `work`'s result.
 
         `work` is cancelled only when the watcher crashes (its error re-raised) or on any other exception, this task's
-        cancellation included. On every exit the watcher is cancelled and awaited, then `lease.close_window()`, then one
-        final `apply_pending` sweep, in that order, so no request is accepted after the sweep. When `work` returned, an
-        error of the close or the sweep propagates. Otherwise a `StoreBusyError` of either is logged as a warning naming
-        the token and not raised, the sweep still attempted after a busy close, and the original error or the
-        cancellation propagates. No task is left behind.
+        cancellation included. On every exit the watcher is cancelled and awaited, then `lease.close_window()`, then
+        one final `apply_pending_off_loop` sweep, in that order, the close and the sweep in worker threads, so no
+        request is accepted after the sweep. When `work` returned, an error of the close or the sweep propagates.
+        Otherwise a `StoreBusyError` of either is logged as a warning naming the token and not raised, the sweep still
+        attempted after a busy close, and the original error or the cancellation propagates. No task is left behind.
         """
         work_task = asyncio.ensure_future(work)
         watcher = asyncio.create_task(self.watch(lease.token))
@@ -229,15 +244,22 @@ class LiveControl:
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
             if returned:
-                lease.close_window()
-                self.apply_pending(lease.token)
+                await asyncio.to_thread(lease.close_window)
+                await self.apply_pending_off_loop(lease.token)
             else:
-                _logged_if_busy(lease.close_window, lease.token)
-                _logged_if_busy(lambda: self.apply_pending(lease.token), lease.token)
+                await _logged_if_busy_async(asyncio.to_thread(lease.close_window), lease.token)
+                await _logged_if_busy_async(self.apply_pending_off_loop(lease.token), lease.token)
 
 
 def _logged_if_busy(write: Callable[[], object], token: str) -> None:
     try:
         write()
+    except StoreBusyError as error:
+        _log.warning("lease %s: a cleanup write after an earlier error failed: %s", token, error)
+
+
+async def _logged_if_busy_async(write: Awaitable[object], token: str) -> None:
+    try:
+        await write
     except StoreBusyError as error:
         _log.warning("lease %s: a cleanup write after an earlier error failed: %s", token, error)

@@ -43,6 +43,11 @@ Source: `am` at `74cc2a0`, `tests/test_control.py`. Card `ec1565e2`.
     under a live run; `Lease` now logs it as an error naming the token and keeps beating, and only a `LeaseLostError`
     ends the thread. Changes a log line only, no recorded output. Closed by
     `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`.
+12. In `am`, `apply_pending` and the close of the window ran synchronously on the event loop, so a busy database
+    stalled the run's own tasks. `LiveControl.watch` and `controlled` now run every database call in a worker thread
+    (`apply_pending_off_loop`, `asyncio.to_thread`) and keep the order: request then mark each row, watcher stopped,
+    window closed, one final sweep; the `StopSignal` is still called on the loop. Closed by
+    `L::test_controls_touch_the_database_off_the_event_loop_thread`.
 
 
 ## Where each name went

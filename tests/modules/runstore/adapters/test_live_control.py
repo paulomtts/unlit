@@ -953,6 +953,42 @@ def test_controlled_cancels_the_work_on_an_exception_and_always_stops_the_watche
     assert row is not None and row.accepting is False
 
 
+def test_controls_touch_the_database_off_the_event_loop_thread(tmp_path):
+    threads: dict[str, set[int]] = {"pending_controls": set(), "mark_control_handled": set(), "close_window": set()}
+
+    class Recording(DbRunStore):
+        def pending_controls(self, token: str) -> list[ControlRow]:
+            threads["pending_controls"].add(threading.get_ident())
+            return super().pending_controls(token)
+
+        def mark_control_handled(self, seq: int, now: datetime) -> None:
+            threads["mark_control_handled"].add(threading.get_ident())
+            super().mark_control_handled(seq, now)
+
+        def close_window(self, token: str) -> None:
+            threads["close_window"].add(threading.get_ident())
+            super().close_window(token)
+
+    stop = StopSignal()
+    store = _store(tmp_path, cls=Recording)
+
+    async def work(token: str) -> tuple[str, int]:
+        await _until(lambda: stop.requested == "pause")
+        return "done", threading.get_ident()
+
+    try:
+        with _lease(store) as lease:
+            _send(tmp_path, lease.token, "pause")
+            control = LiveControl(store, stop, clock=_clock(), interval=0)
+            result, loop_thread = asyncio.run(_within(control.controlled(work(lease.token), lease=lease)))
+    finally:
+        store.close()
+
+    assert result == "done"
+    assert all(threads.values())
+    assert all(loop_thread not in idents for idents in threads.values())
+
+
 def test_busy_cleanup_after_a_failed_work_is_logged_not_raised(tmp_path, caplog):
     caplog.set_level(logging.WARNING, logger=LOGGER)
     calls: list[str] = []

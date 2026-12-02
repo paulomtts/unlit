@@ -711,6 +711,12 @@ close.
     `LeaseLostError` ends the thread. Changes a log line only, no recorded output. Closed by
     `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`. [test_control.md, Finding
     11](test_control.md#findings)
+169. In `am`, `apply_pending` and the close of the window ran synchronously on the event loop, so a busy database
+    stalled the run's own tasks. `LiveControl.watch` and `controlled` now run every database call in a worker thread
+    (`apply_pending_off_loop`, `asyncio.to_thread`) and keep the order: request then mark each row, watcher stopped,
+    window closed, one final sweep; the `StopSignal` is still called on the loop. Closed by
+    `L::test_controls_touch_the_database_off_the_event_loop_thread`. [test_control.md, Finding
+    12](test_control.md#findings)
 
 ### Milestone-wide findings
 
