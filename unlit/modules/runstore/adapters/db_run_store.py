@@ -13,11 +13,17 @@ from typing import Any
 
 from unlit.infra.sql.client import SqliteClient
 from unlit.infra.sql.transactions import immediate, is_busy
+from unlit.kernel.time import Clock
+from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
+from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
 from unlit.modules.runstore.domain.errors import LeaseLostError
+from unlit.modules.runstore.domain.event_row import EventRow
+from unlit.modules.runstore.domain.journal import EventKind, JournalLine
 
 _CLOSED = "Cannot operate on a closed database."
 """The message of the `sqlite3.ProgrammingError` a closed store raises, as a closed `sqlite3.Connection` words it."""
@@ -61,6 +67,12 @@ class DbRunStore:
     calling thread, on a separate read-only connection: they see only committed rows and never wait for a write. A
     store inherited by a forked child process is inert: every write and read raises `sqlite3.ProgrammingError`, and
     `close` touches neither connection, so the child opens a store of its own.
+
+    Each `record_*` records one node of the run's tree as one fenced job that never batches: one live event of the
+    node's kind, numbered one past the run's highest `run_seq` and stamped with the clock read inside the job, and the
+    node's row, committed together; it returns the committed event as a journal line. A busy re-run reads the clock
+    again and returns the committed attempt's line. Whatever the event insert or the row write raises reaches the caller
+    unchanged, with neither committed and no `run_seq` spent. Nothing is written or read outside the database.
     """
 
     def __init__(
@@ -68,6 +80,9 @@ class DbRunStore:
         client: SqliteClient,
         database: RunsDatabase,
         leases: DbLeases,
+        events: DbEvents,
+        rows: DbRunRows,
+        clock: Clock,
         retry: BusyRetry,
         run_id: str,
         project_id: int,
@@ -75,6 +90,9 @@ class DbRunStore:
         self._client = client
         self._database = database
         self._leases = leases
+        self._events = events
+        self._rows = rows
+        self._clock = clock
         self._retry = retry
         self._run_id = run_id
         self._project_id = project_id
@@ -96,6 +114,9 @@ class DbRunStore:
         database: RunsDatabase,
         projects: DbProjects,
         leases: DbLeases,
+        events: DbEvents,
+        rows: DbRunRows,
+        clock: Clock,
         retry: BusyRetry,
         repo_dir: Path,
         run_id: str,
@@ -103,11 +124,11 @@ class DbRunStore:
     ) -> "DbRunStore":
         """A store of `run_id` bound to `repo_dir`'s `projects` row, inserted with `now` when there is none.
 
-        `client` and `database` name the same file, and `projects` and `leases` work over `client`. The file is
-        created, stamped and given a store id first; a file stamped by a newer `unlit` raises `StoreSchemaError` with
-        its bytes unchanged. The row is committed before the store exists, so every run of one project shares one id,
-        and spellings of one folder share one row. No connection is left open, whatever happens, and nothing is created
-        beside the database file.
+        `client` and `database` name the same file, and `projects`, `leases`, `events` and `rows` work over `client`;
+        `clock` stamps every recorded event. The file is created, stamped and given a store id first; a file stamped by
+        a newer `unlit` raises `StoreSchemaError` with its bytes unchanged. The row is committed before the store exists,
+        so every run of one project shares one id, and spellings of one folder share one row. No connection is left
+        open, whatever happens, and nothing is created beside the database file.
         """
         database.open_db().close()
         try:
@@ -116,7 +137,7 @@ class DbRunStore:
                 connection.commit()
         finally:
             client.close()
-        return cls(client, database, leases, retry, run_id, project_id)
+        return cls(client, database, leases, events, rows, clock, retry, run_id, project_id)
 
     @property
     def project_id(self) -> int:
@@ -239,6 +260,89 @@ class DbRunStore:
         self._forked = True
         self._closed = True
 
+    def record_run(self, run: Run) -> JournalLine:
+        """Record `run`: a `run_upsert` event whose payload is `run` without its `stories`, and the run's `runs` row.
+
+        `run.id` must be this store's `run_id`: another raises `ValueError` and nothing is committed. Raises as `submit`
+        does, `LeaseLostError` once the bound token lost the lease.
+        """
+        payload = run.model_dump(mode="json", exclude={"stories"})
+
+        def job(connection: sqlite3.Connection) -> JournalLine:
+            event = self._insert_event("run_upsert", payload)
+            if run.id != self._run_id:
+                raise ValueError(
+                    f"store is bound to run {self._run_id!r} but was handed run {run.id!r}: the row is keyed by the"
+                    " store's id while the journal payload keeps the model's, so the two stores would disagree about"
+                    " which run this is"
+                )
+            self._rows.write_run(project_id=self._project_id, run_id=self._run_id, run=run)
+            return event.journal_line()
+
+        return self.submit(job, operation="record_run", fenced=True)
+
+    def record_story(self, story: StoryRun) -> JournalLine:
+        """Record `story`: a `story_upsert` event at `story.card_id` whose payload is `story` without its `subtasks`,
+        and its `stories` row. Raises as `submit` does, `LeaseLostError` once the bound token lost the lease."""
+        payload = story.model_dump(mode="json", exclude={"subtasks"})
+
+        def job(connection: sqlite3.Connection) -> JournalLine:
+            event = self._insert_event("story_upsert", payload, story_id=story.card_id)
+            self._rows.write_story(project_id=self._project_id, run_id=self._run_id, story=story)
+            return event.journal_line()
+
+        return self.submit(job, operation="record_story", fenced=True)
+
+    def record_subtask(self, story_id: str, subtask: SubtaskRun) -> JournalLine:
+        """Record `subtask` of `story_id`: a `subtask_upsert` event at `(story_id, subtask.card_id)` whose payload is
+        `subtask` without its `phases`, and its `subtasks` row. Raises as `submit` does, `LeaseLostError` once the bound
+        token lost the lease."""
+        payload = subtask.model_dump(mode="json", exclude={"phases"})
+
+        def job(connection: sqlite3.Connection) -> JournalLine:
+            event = self._insert_event("subtask_upsert", payload, story_id=story_id, card_id=subtask.card_id)
+            self._rows.write_subtask(project_id=self._project_id, run_id=self._run_id, story_id=story_id, subtask=subtask)
+            return event.journal_line()
+
+        return self.submit(job, operation="record_subtask", fenced=True)
+
+    def record_phase(self, story_id: str, card_id: str, phase: PhaseRun) -> JournalLine:
+        """Record `phase` of `card_id` in `story_id`: a `phase_upsert` event at `(story_id, card_id, phase.name)` whose
+        payload is `phase` without its `attempts`, and its `phases` row. Raises as `submit` does, `LeaseLostError` once
+        the bound token lost the lease."""
+        payload = phase.model_dump(mode="json", exclude={"attempts"})
+
+        def job(connection: sqlite3.Connection) -> JournalLine:
+            event = self._insert_event("phase_upsert", payload, story_id=story_id, card_id=card_id, phase=phase.name)
+            self._rows.write_phase(
+                project_id=self._project_id, run_id=self._run_id, story_id=story_id, card_id=card_id, phase=phase
+            )
+            return event.journal_line()
+
+        return self.submit(job, operation="record_phase", fenced=True)
+
+    def record_attempt(self, story_id: str, card_id: str, phase_name: str, attempt: Attempt) -> JournalLine:
+        """Record `attempt` of phase `phase_name` of `card_id` in `story_id`: an `attempt_upsert` event at
+        `(story_id, card_id, phase_name, attempt.n)` whose payload is `attempt`, and its `attempts` row. Raises as
+        `submit` does, `LeaseLostError` once the bound token lost the lease."""
+        payload = attempt.model_dump(mode="json")
+
+        def job(connection: sqlite3.Connection) -> JournalLine:
+            event = self._insert_event(
+                "attempt_upsert", payload, story_id=story_id, card_id=card_id, phase=phase_name, attempt=attempt.n
+            )
+            self._rows.write_attempt(
+                project_id=self._project_id,
+                run_id=self._run_id,
+                story_id=story_id,
+                card_id=card_id,
+                phase_name=phase_name,
+                attempt=attempt,
+            )
+            return event.journal_line()
+
+        return self.submit(job, operation="record_attempt", fenced=True)
+
     def _drain(self) -> None:
         try:
             held: list[_Job | None] = []
@@ -327,6 +431,29 @@ class DbRunStore:
             current = self._leases.read_lease(self._run_id)
             if current is None or current.token != token:
                 raise LeaseLostError(self._run_id, current)
+
+    def _insert_event(
+        self,
+        kind: EventKind,
+        payload: dict[str, Any],
+        *,
+        story_id: str | None = None,
+        card_id: str | None = None,
+        phase: str | None = None,
+        attempt: int | None = None,
+    ) -> EventRow:
+        return self._events.insert(
+            project_id=self._project_id,
+            run_id=self._run_id,
+            ts=JournalLine.ts_text(self._clock.now()),
+            kind=kind,
+            payload=payload,
+            source="live",
+            story_id=story_id,
+            card_id=card_id,
+            phase=phase,
+            attempt=attempt,
+        )
 
     def _open_reader(self) -> sqlite3.Connection:
         if self._closed:
