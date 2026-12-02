@@ -19,6 +19,7 @@ from unlit.infra.sql.tables.run_projects import RUN_PROJECTS
 from unlit.infra.sql.tables.runs import RUNS
 from unlit.infra.sql.tables.stories import STORIES
 from unlit.infra.sql.tables.subtasks import SUBTASKS
+from unlit.modules.runstore.domain.errors import StoreSchemaError
 
 BUSY_TIMEOUT_SECONDS = 30.0
 """How long a statement on `runs.db` waits for another connection's lock before `database is locked`."""
@@ -65,21 +66,43 @@ class RunsDatabase:
         self._sleep = sleep
 
     def open_db(self) -> sqlite3.Connection:
-        """A writing connection on `path` in WAL mode, with every statement of `SCHEMA` applied and committed.
+        """A writing connection on `path` in WAL mode, with every statement of `SCHEMA` applied, the file stamped
+        `SCHEMA_VERSION` and a store id present, all committed; no transaction is open on return.
 
-        The folder of `path` and its parents are created. The WAL switch is retried while another connection holds a
-        lock, until `BUSY_TIMEOUT_SECONDS` have passed. Rows already in the file are kept. On any error after
-        connecting, the connection is closed and the error raised unchanged.
+        The folder of `path` and its parents are created. A `user_version` above `SCHEMA_VERSION` closes the
+        connection and raises `StoreSchemaError` before anything is written, so the file's bytes are unchanged. The WAL
+        switch is retried while another connection holds a lock, until `BUSY_TIMEOUT_SECONDS` have passed. A missing
+        `STORE_ID_KEY` row is inserted with a fresh 32-character lowercase hex id; an existing one is never changed.
+        Rows already in the file are kept. On any error after connecting, the connection is closed and the error raised
+        unchanged.
         """
         self._path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS, check_same_thread=False)
         try:
             connection.row_factory = sqlite3.Row
+            found = connection.execute("PRAGMA user_version").fetchone()[0]
+            if found > SCHEMA_VERSION:
+                raise StoreSchemaError(self._path, found, SCHEMA_VERSION)
             enable_wal(connection, BUSY_TIMEOUT_SECONDS, self._monotonic, self._sleep)
             for statement in SCHEMA:
                 connection.execute(statement)
+            connection.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+                (STORE_ID_KEY, self._ids.new().hex),
+            )
+            if found < SCHEMA_VERSION:
+                connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
         except BaseException:
             connection.close()
             raise
         return connection
+
+    @staticmethod
+    def store_id(connection: sqlite3.Connection) -> str | None:
+        """The database's `STORE_ID_KEY` value from `meta`, or `None` when there is no such row.
+
+        Never writes, commits or mints; any row factory works.
+        """
+        row = connection.execute("SELECT value FROM meta WHERE key = ?", (STORE_ID_KEY,)).fetchone()
+        return None if row is None else row[0]

@@ -1,4 +1,6 @@
+import re
 import sqlite3
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -8,7 +10,14 @@ import pytest
 
 from unlit.infra.ids import RandomIds
 from unlit.infra.sql.opening import enable_wal
-from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
+from unlit.modules.runstore.adapters.runs_database import (
+    BUSY_TIMEOUT_SECONDS,
+    SCHEMA,
+    SCHEMA_VERSION,
+    STORE_ID_KEY,
+    RunsDatabase,
+)
+from unlit.modules.runstore.domain.errors import StoreSchemaError
 
 RUN_ID = "run-2026-09-23-01"
 
@@ -204,6 +213,73 @@ def _rows(connection: sqlite3.Connection, table: str) -> list[tuple]:
 def _in_worker(job: Callable[[], object]) -> object:
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(job).result()
+
+
+_HEX_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _user_version(path: Path) -> int:
+    with closing(sqlite3.connect(path)) as connection:
+        return connection.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _store_id_rows(path: Path) -> list[str]:
+    with closing(sqlite3.connect(path)) as connection:
+        return [row[0] for row in connection.execute("SELECT value FROM meta WHERE key = ?", (STORE_ID_KEY,))]
+
+
+def _tables(path: Path) -> list[str]:
+    with closing(sqlite3.connect(path)) as connection:
+        return [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+
+
+def _listing(folder: Path) -> dict[str, bytes | None]:
+    if not folder.exists():
+        return {}
+    return {
+        str(entry.relative_to(folder)): entry.read_bytes() if entry.is_file() else None for entry in sorted(folder.rglob("*"))
+    }
+
+
+def _write_newer(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as built:
+        built.execute("CREATE TABLE sentinel (x)")
+        built.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+        built.commit()
+
+
+def _write_current(path: Path, stamped: bool, existing_id: str | None = None, repo_dirs: tuple[str, ...] = ()) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as built:
+        for statement in SCHEMA:
+            built.execute(statement)
+        built.executemany("INSERT INTO projects (repo_dir, created_at) VALUES (?, ?)", [(repo, _STAMP) for repo in repo_dirs])
+        built.executemany(
+            "INSERT INTO meta (key, value) VALUES (?, ?)", [] if existing_id is None else [(STORE_ID_KEY, existing_id)]
+        )
+        built.execute(f"PRAGMA user_version = {SCHEMA_VERSION if stamped else 0}")
+        built.commit()
+
+
+def _read_store_id(open_connection: Callable[[], sqlite3.Connection]) -> str | None:
+    with closing(open_connection()) as connection:
+        return RunsDatabase.store_id(connection)
+
+
+def _first_open(database: RunsDatabase, barrier: threading.Barrier) -> str | None:
+    barrier.wait(timeout=10)
+    return _read_store_id(database.open_db)
+
+
+def _race_first_opens(database: RunsDatabase, racers: int) -> list[str | None]:
+    barrier = threading.Barrier(racers)
+    with ThreadPoolExecutor(max_workers=racers) as pool:
+        return list(pool.map(lambda _: _first_open(database, barrier), range(racers)))
+
+
+def _repo_dirs(connection: sqlite3.Connection) -> list[str]:
+    return [row["repo_dir"] for row in connection.execute("SELECT repo_dir FROM projects")]
 
 
 def test_open_db_creates_runs_db_in_wal_mode_and_no_projects_folder(tmp_path: Path):
@@ -468,3 +544,90 @@ def test_check_constraints_refuse_unknown_values(tmp_path: Path, table: str, col
         row = {"project_id": _project(connection), **_ACCEPTED[table], column: value}
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             _insert(connection, table, row)
+
+
+def test_a_new_file_is_stamped_and_reopening_keeps_the_stamp(tmp_path: Path):
+    path = _path(tmp_path)
+    _db(path).open_db().close()
+    first = _user_version(path)
+    _db(path).open_db().close()
+    assert (first, _user_version(path), SCHEMA_VERSION) == (1, 1, 1)
+
+
+def test_an_unstamped_file_with_the_current_tables_is_stamped_and_keeps_its_rows(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_current(path, stamped=False, repo_dirs=("/kept",))
+    before = _user_version(path)
+    with closing(_db(path).open_db()) as connection:
+        kept = _repo_dirs(connection)
+    assert (before, kept, _user_version(path)) == (0, ["/kept"], 1)
+
+
+@pytest.mark.parametrize("opener", [
+    pytest.param(RunsDatabase.open_db, id="open_db refuses a newer file and leaves it as it was"),
+])
+def test_a_newer_file_is_refused_and_left_as_it_was(tmp_path: Path, opener: Callable[[RunsDatabase], sqlite3.Connection]):
+    path = _path(tmp_path)
+    _write_newer(path)
+    before = _listing(path.parent)
+    with pytest.raises(StoreSchemaError) as raised:
+        opener(_db(path))
+    assert (raised.value.found, raised.value.path, _listing(path.parent), _tables(path)) == (
+        SCHEMA_VERSION + 1,
+        path,
+        before,
+        ["sentinel"],
+    )
+
+
+def test_open_db_mints_a_store_id_and_commits_it(tmp_path: Path):
+    path = _path(tmp_path)
+    with closing(_db(path).open_db()) as connection:
+        minted, open_transaction = RunsDatabase.store_id(connection), connection.in_transaction
+    assert (bool(_HEX_ID.fullmatch(minted)), open_transaction, _store_id_rows(path)) == (True, False, [minted])
+
+
+def test_the_store_id_is_stable_across_reopens(tmp_path: Path):
+    path = _path(tmp_path)
+    reads = [_read_store_id(_db(path).open_db) for _ in range(3)]
+    assert (reads[0] is not None, len(set(reads)), _store_id_rows(path)) == (True, 1, [reads[0]])
+
+
+def test_two_fresh_files_get_different_store_ids(tmp_path: Path):
+    first_path, second_path = tmp_path / "one" / "runs.db", tmp_path / "two" / "runs.db"
+    first, second = _read_store_id(_db(first_path).open_db), _read_store_id(_db(second_path).open_db)
+    assert (first is not None, second is not None, first != second) == (True, True, True)
+
+
+def test_racing_first_opens_agree_on_one_store_id(tmp_path: Path):
+    path = _path(tmp_path)
+    seen = _race_first_opens(_db(path), 4)
+    assert (len(seen), len(set(seen)), seen[0] is not None, _store_id_rows(path)) == (4, 1, True, [seen[0]])
+
+
+def test_open_db_backfills_a_store_id_into_a_stamped_file_without_one(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_current(path, stamped=True)
+    before = _store_id_rows(path)
+    minted = _read_store_id(_db(path).open_db)
+    assert (before, bool(_HEX_ID.fullmatch(minted)), _store_id_rows(path), _user_version(path)) == (
+        [],
+        True,
+        [minted],
+        1,
+    )
+
+
+def test_open_db_never_changes_an_existing_store_id(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_current(path, stamped=True, existing_id="kept-as-is")
+    reads = (_read_store_id(_db(path).open_db), _read_store_id(_db(path).open_db))
+    assert (reads, _store_id_rows(path)) == (("kept-as-is", "kept-as-is"), ["kept-as-is"])
+
+
+def test_store_id_reads_the_same_with_a_tuple_row_factory(tmp_path: Path):
+    with closing(_db(_path(tmp_path)).open_db()) as connection:
+        with_rows = RunsDatabase.store_id(connection)
+        connection.row_factory = None
+        with_tuples = RunsDatabase.store_id(connection)
+    assert (with_rows is not None, with_tuples) == (True, with_rows)
