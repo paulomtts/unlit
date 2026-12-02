@@ -8,7 +8,7 @@ import pytest
 from unlit.infra.sql.transactions import immediate, is_busy
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.runs_database import SCHEMA
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import LeaseLostError, StoreBusyError, StoreSchemaError
 
 _STAMP = "2026-10-07T12:00:00+00:00"
 
@@ -253,6 +253,7 @@ def test_run_does_not_retry_other_errors(action: Callable[[], object], kind: typ
 @pytest.mark.parametrize("error", [
     pytest.param(KeyboardInterrupt(), id="KeyboardInterrupt"),
     pytest.param(SystemExit(3), id="SystemExit"),
+    pytest.param(LeaseLostError("run-a", None), id="LeaseLostError"),
 ])
 def test_run_lets_base_exceptions_through(error: BaseException):
     clock, job = _Clock(), _Job(_raises(error))

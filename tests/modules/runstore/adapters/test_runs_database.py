@@ -10,6 +10,7 @@ import pytest
 
 from unlit.infra.ids import RandomIds
 from unlit.infra.sql.opening import enable_wal
+from unlit.infra.sql.tables.events import EVENTS
 from unlit.infra.sql.transactions import immediate, read_snapshot
 from unlit.modules.runstore.adapters.runs_database import (
     BUSY_TIMEOUT_SECONDS,
@@ -127,6 +128,15 @@ _EVENT_ROW: dict[str, object] = {
 
 _ACCEPTED: dict[str, dict[str, object]] = {**_MINIMAL_ROWS, "events": _EVENT_ROW}
 
+_EVENTS_OBJECTS = [
+    ("index", "events_project_seq"),
+    ("index", "events_run_seq"),
+    ("index", "sqlite_autoindex_events_1"),
+    ("table", "events"),
+    ("trigger", "events_no_delete"),
+    ("trigger", "events_no_update"),
+]
+
 
 class _Clock:
     def __init__(self, on_first_sleep: Callable[[], object] = lambda: None) -> None:
@@ -209,6 +219,38 @@ def _key_columns(connection: sqlite3.Connection, table: str) -> dict[str, int]:
 
 def _rows(connection: sqlite3.Connection, table: str) -> list[tuple]:
     return [tuple(row) for row in connection.execute(f"SELECT * FROM {table}")]
+
+
+def _column_rows(connection: sqlite3.Connection, table: str) -> list[tuple]:
+    return [
+        (row["name"], row["type"], row["notnull"], row["dflt_value"], row["pk"])
+        for row in connection.execute(f"PRAGMA table_info({table})")
+    ]
+
+
+def _index_columns(connection: sqlite3.Connection, table: str) -> dict[str, list[str]]:
+    return {
+        row["name"]: [column["name"] for column in connection.execute(f"PRAGMA index_info({row['name']})")]
+        for row in connection.execute(f"PRAGMA index_list({table})")
+    }
+
+
+def _events_objects(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+    return [
+        (row["type"], row["name"])
+        for row in connection.execute("SELECT type, name FROM sqlite_master WHERE tbl_name = 'events' ORDER BY type, name")
+    ]
+
+
+def _write_without_events(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as built:
+        for statement in SCHEMA[: -len(EVENTS)]:
+            built.execute(statement)
+        built.execute("INSERT INTO projects (repo_dir, created_at) VALUES (?, ?)", ("/kept", _STAMP))
+        built.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        built.commit()
+
 
 
 def _in_worker(job: Callable[[], object]) -> object:
@@ -621,6 +663,88 @@ def test_the_event_indexes_exist(tmp_path: Path):
             )
         ]
     assert indexes == [("events_project_seq", "events"), ("events_run_seq", "events")]
+
+
+def test_the_events_columns_keep_ams_types_and_reference_projects(tmp_path: Path):
+    with closing(_db(_path(tmp_path)).open_db()) as connection:
+        found = (_column_rows(connection, "events"), _references(connection, "events"))
+    assert found == (
+        [
+            ("seq", "INTEGER", 0, None, 1),
+            ("project_id", "INTEGER", 1, None, 0),
+            ("run_id", "TEXT", 1, None, 0),
+            ("run_seq", "INTEGER", 1, None, 0),
+            ("ts", "TEXT", 1, None, 0),
+            ("kind", "TEXT", 1, None, 0),
+            ("story_id", "TEXT", 0, None, 0),
+            ("card_id", "TEXT", 0, None, 0),
+            ("phase", "TEXT", 0, None, 0),
+            ("attempt", "INTEGER", 0, None, 0),
+            ("schema", "INTEGER", 1, "1", 0),
+            ("payload", "TEXT", 1, None, 0),
+            ("source", "TEXT", 1, None, 0),
+        ],
+        [("project_id", "projects", "id")],
+    )
+
+
+def test_the_event_indexes_cover_run_and_project_by_seq(tmp_path: Path):
+    with closing(_db(_path(tmp_path)).open_db()) as connection:
+        found = _index_columns(connection, "events")
+    assert found == {
+        "events_run_seq": ["run_id", "seq"],
+        "events_project_seq": ["project_id", "seq"],
+        "sqlite_autoindex_events_1": ["run_id", "run_seq"],
+    }
+
+
+def test_an_update_or_delete_matching_no_event_is_not_an_error(tmp_path: Path):
+    with closing(_db(_path(tmp_path)).open_db()) as connection:
+        _insert(connection, "events", {"project_id": _project(connection), **_EVENT_ROW})
+        connection.commit()
+        connection.execute("UPDATE events SET kind = 'x' WHERE seq = -1")
+        connection.execute("DELETE FROM events WHERE seq = -1")
+        connection.commit()
+        count = _count(connection, "events")
+    assert count == 1
+
+
+def test_the_append_only_triggers_hold_on_another_connection(tmp_path: Path):
+    path = _path(tmp_path)
+    with closing(_db(path).open_db()) as first, closing(_db(path).open_db()) as other:
+        _insert(first, "events", {"project_id": _project(first), **_EVENT_ROW})
+        first.commit()
+        before = _rows(other, "events")
+        with pytest.raises(sqlite3.IntegrityError, match="^events are append-only$"):
+            other.execute("UPDATE events SET payload = '{\"x\": 1}'")
+        other.rollback()
+        with pytest.raises(sqlite3.IntegrityError, match="^events are append-only$"):
+            other.execute("DELETE FROM events")
+        other.rollback()
+        after = _rows(other, "events")
+    assert (len(before), after) == (1, before)
+
+
+def test_reopening_keeps_one_events_table_its_indexes_and_triggers(tmp_path: Path):
+    path = _path(tmp_path)
+    _db(path).open_db().close()
+    with closing(_db(path).open_db()) as connection:
+        found = _events_objects(connection)
+    assert found == _EVENTS_OBJECTS
+
+
+@pytest.mark.parametrize("opener", [
+    pytest.param(RunsDatabase.open_db, id="open_db adds events to a stamped file without it"),
+    pytest.param(RunsDatabase.open_db_for_reading, id="open_db_for_reading adds events to a stamped file without it"),
+])
+def test_a_stamped_file_without_events_gains_it(tmp_path: Path, opener: Callable[[RunsDatabase], sqlite3.Connection]):
+    path = _path(tmp_path)
+    _write_without_events(path)
+    before = "events" in _tables(path)
+    with closing(opener(_db(path))) as connection:
+        found = (_events_objects(connection), _repo_dirs(connection))
+    assert (before, found, _user_version(path)) == (False, (_EVENTS_OBJECTS, ["/kept"]), SCHEMA_VERSION)
+
 
 
 @pytest.mark.parametrize("table, column, value", [
