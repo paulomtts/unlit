@@ -610,7 +610,6 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 
 145. As item 143. [test_cli_read_only.md, Finding 5](test_cli_read_only.md#findings)
 
-
 **test_cli.md (card `81e48b56`)**
 
 146. `watch`'s "exactly one" text names `unlit watch`; its stderr prefix is `unlit watch:`. None, by design.
