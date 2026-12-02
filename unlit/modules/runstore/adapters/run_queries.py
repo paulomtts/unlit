@@ -35,8 +35,9 @@ class RunQueries:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that block and
     sees what the block sees; a caller lists runs and loads one over one connection by opening one block. No method
     writes, commits, rolls back or begins a transaction. SQLite errors propagate unchanged. `list_runs`,
-    `latest_run_id`, `run_project_id`, `run_cursor` and `load_run` given `connection` run their queries on that connection
-    instead: the client's connection is not opened, and the given one is neither committed, rolled back nor closed.
+    `latest_run_id`, `run_project_id`, `run_known`, `run_cursor` and `load_run` given `connection` run their queries on
+    that connection instead: the client's connection is not opened, and the given one is neither committed, rolled back
+    nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -131,14 +132,14 @@ class RunQueries:
             row = reading.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
         return None if row is None else row["project_id"]
 
-    def run_known(self, run_id: str) -> bool:
+    def run_known(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> bool:
         """Whether `run_id` has an `events` row, of any kind and any project, or a `runs` row.
 
         Lease and claim events can precede the run's `runs` row, and a `runs` row can exist without events: either makes
-        the run known. The one definition of a run looked up by id alone.
+        the run known. The one definition of a run looked up by id alone. On `connection` when given.
         """
-        with self._store.connect() as connection:
-            row = connection.execute(
+        with self._reading(connection) as reading:
+            row = reading.execute(
                 "SELECT EXISTS (SELECT 1 FROM events WHERE run_id = ?) OR EXISTS (SELECT 1 FROM runs WHERE id = ?)",
                 (run_id, run_id),
             ).fetchone()

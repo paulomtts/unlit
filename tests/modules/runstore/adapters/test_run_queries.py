@@ -816,3 +816,18 @@ def test_run_cursor_reads_through_a_given_connection(tmp_path):
         found = RunQueries(_client(tmp_path / "a")).run_cursor("run-b", connection=given)
         after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
     assert (found, after, (tmp_path / "a").exists()) == ((RunCursor(started_at=T2, id="run-b"), Q), (False, 1), False)
+
+
+@pytest.mark.parametrize("run_id, expected", [
+    pytest.param("run-a", True, id="known-in-b"),
+    pytest.param("no-such-run", False, id="in-neither"),
+])
+def test_run_known_reads_through_a_given_connection(tmp_path, run_id, expected):
+    theirs = _client(tmp_path / "b")
+    _seed(theirs, _a_run_with_a_tree)
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = RunQueries(_client(tmp_path / "a")).run_known(run_id, connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)

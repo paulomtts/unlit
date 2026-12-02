@@ -690,3 +690,23 @@ def test_head_reads_through_a_given_connection(tmp_path: Path):
         head = DbEvents(_client(tmp_path / "a" / "runs.db")).head(connection=given)
         after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
     assert (head, after, (tmp_path / "a").exists()) == (2, (False, 1), False)
+
+
+@pytest.mark.parametrize("read, expected", [
+    pytest.param(lambda events, given: events.read(run_id="run-a", connection=given), [1, 2], id="read"),
+    pytest.param(lambda events, given: events.read_last(limit=1, run_id="run-a", connection=given), [2], id="read_last"),
+    pytest.param(lambda events, given: events.read_escalations(project_id=P, connection=given), [2], id="read_escalations"),
+])
+def test_the_reads_run_through_a_given_connection(tmp_path: Path, read, expected):
+    theirs = _client(tmp_path / "b" / "runs.db")
+    with theirs.connect() as connection:
+        _projects(connection)
+        _raw_insert(connection, P, run_seq=1)
+        _raw_insert(connection, P, run_seq=2, payload='{"status": "escalated"}')
+        connection.commit()
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = read(DbEvents(_client(tmp_path / "a" / "runs.db")), given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert ([row.seq for row in found], after, (tmp_path / "a").exists()) == (expected, (False, 1), False)
