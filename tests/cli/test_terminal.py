@@ -1,11 +1,25 @@
+import io
 import json
+import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 import typer
 
-from unlit.cli.terminal import EXIT_ERROR, engine_fail, engine_show, fail, refuse, render, show
+from unlit.cli.terminal import (
+    EXIT_ERROR,
+    engine_fail,
+    engine_show,
+    fail,
+    refuse,
+    render,
+    show,
+    silence_stdout,
+    stream_fail,
+    stream_line,
+)
 
 
 def test_fail_exits_with_1_and_prints_the_error_as_one_line(capsys):
@@ -87,3 +101,43 @@ def test_engine_fail_prints_the_error_envelope_and_exits_with_3(capsys, pretty, 
     with pytest.raises(typer.Exit) as caught:
         engine_fail("T", "café", pretty=pretty)
     assert (capsys.readouterr().out, caught.value.exit_code, EXIT_ERROR) == (printed, 3, 3)
+
+
+def test_stream_line(capsys):
+    stream_line({"text": "café\n", "path": Path("/x/stdout.log"), "offset": 3})
+    assert capsys.readouterr().out == '{"offset":3,"path":"/x/stdout.log","text":"caf\\u00e9\\n"}\n'
+
+
+def test_stream_fail(capsys):
+    with pytest.raises(typer.Exit) as caught:
+        stream_fail("logs", "m")
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err, caught.value.exit_code) == ("", "unlit logs: m\n", 3)
+
+
+def _no_descriptor(monkeypatch: pytest.MonkeyPatch) -> object:
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stream)
+    silence_stdout()
+    stream.write("kept\n")
+    return stream.getvalue()
+
+
+def _a_pipe(monkeypatch: pytest.MonkeyPatch) -> object:
+    read_end, write_end = os.pipe()
+    stream = os.fdopen(write_end, "w")
+    monkeypatch.setattr(sys, "stdout", stream)
+    silence_stdout()
+    stream.write("lost\n")
+    stream.flush()
+    stream.close()
+    with os.fdopen(read_end, "rb") as reader:
+        return reader.read()
+
+
+@pytest.mark.parametrize("case, observed", [
+    pytest.param(_no_descriptor, "kept\n", id="no-descriptor"),
+    pytest.param(_a_pipe, b"", id="a-pipe"),
+])
+def test_silence_stdout(monkeypatch, case, observed):
+    assert case(monkeypatch) == observed

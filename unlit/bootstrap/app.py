@@ -11,6 +11,7 @@ from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
+from unlit.cli.commands import logs as logs_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
@@ -328,5 +329,6 @@ def _cli() -> Typer:
     status_commands.register(cli)
     runs_commands.register(cli)
     events_commands.register(cli)
+    logs_commands.register(cli)
 
     return cli

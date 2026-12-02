@@ -1,4 +1,7 @@
 import json
+import os
+import sys
+from collections.abc import Mapping
 from typing import NoReturn
 
 import typer
@@ -58,4 +61,29 @@ def engine_fail(kind: str, message: str, *, pretty: bool) -> NoReturn:
     """Show an engine command's refusal, `{"ok": false, "error": {"type": kind, "message": message}}`, as
     `engine_show` prints; then exit with `EXIT_ERROR`."""
     typer.echo(_engine_text({"ok": False, "error": {"type": kind, "message": message}}, pretty))
+    raise typer.Exit(EXIT_ERROR)
+
+
+def stream_line(obj: Mapping[str, object]) -> None:
+    """Print one stream line: `obj` as one line of compact JSON with sorted keys, a value JSON has no type for printed as
+    its `str()`, flushed at once so a reader of a pipe gets it as it is written."""
+    typer.echo(_engine_text(dict(obj), False))
+
+
+def silence_stdout() -> None:
+    """Point the file descriptor behind `sys.stdout` at `/dev/null`, so the interpreter's own flush at exit raises no
+    second `BrokenPipeError` once the reader has closed the pipe. A stdout with no descriptor is left alone."""
+    try:
+        descriptor = sys.stdout.fileno()
+    except (OSError, ValueError):
+        return
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, descriptor)
+    os.close(devnull)
+
+
+def stream_fail(command: str, message: str) -> NoReturn:
+    """End a stream that can no longer print an envelope: `unlit <command>: <message>` on stderr, then exit with
+    `EXIT_ERROR`."""
+    typer.echo(f"unlit {command}: {message}", err=True)
     raise typer.Exit(EXIT_ERROR)
