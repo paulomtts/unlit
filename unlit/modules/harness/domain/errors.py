@@ -12,3 +12,12 @@ class IsolationUnavailableError(ValueError):
             f"isolation {mode} is unavailable: {detail}"
             " — pass --isolation none to run without it"
         )
+
+
+class UnsupportedLauncherError(RuntimeError):
+    """A launcher mode that is named but cannot run; `kind` is the mode and `reason` says why."""
+
+    def __init__(self, kind: str, *, reason: str) -> None:
+        self.kind = kind
+        self.reason = reason
+        super().__init__(f"launcher {kind!r}: {reason}")
