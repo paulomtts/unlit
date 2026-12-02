@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 
 _FIRST_PAUSE = 0.05
 _PAUSE_CAP = 0.5
@@ -34,3 +35,18 @@ def enable_wal(
                 raise
             sleep(min(pause, remaining))
             pause = min(pause * 2, _PAUSE_CAP)
+
+
+def read_only_uri(location: Path) -> str:
+    """A URI that opens the existing file `location` without writing or creating anything.
+
+    `immutable=1` (no lock, nothing created, the rows as they are at open) when neither `<name>-wal` nor `<name>-shm`
+    exists beside `location`, so no connection holds the file; else `mode=ro`, which reads the rows live.
+    """
+    settled = not any(location.with_name(location.name + suffix).exists() for suffix in ("-wal", "-shm"))
+    return f"{location.absolute().as_uri()}?{'immutable=1' if settled else 'mode=ro'}"
+
+
+def live_reader_uri(location: Path) -> str:
+    """A `mode=ro` URI on `location`, never `immutable`: each statement sees what was committed when it began."""
+    return f"{location.absolute().as_uri()}?mode=ro"

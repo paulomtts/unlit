@@ -282,6 +282,27 @@ def _repo_dirs(connection: sqlite3.Connection) -> list[str]:
     return [row["repo_dir"] for row in connection.execute("SELECT repo_dir FROM projects")]
 
 
+_ALL_TABLES = ("projects", *_PROJECT_TABLES, "meta", "events")
+
+
+def _counts(connection: sqlite3.Connection) -> dict[str, int]:
+    return {table: _count(connection, table) for table in _ALL_TABLES}
+
+
+def _sidecars(path: Path) -> list[str]:
+    return sorted(entry.name for entry in path.parent.glob(f"{path.name}-*"))
+
+
+def _meta_keys(connection: sqlite3.Connection) -> set[str]:
+    return {row["key"] for row in connection.execute("SELECT key FROM meta")}
+
+
+def _drop_column(path: Path, table: str, column: str) -> None:
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+        connection.commit()
+
+
 def test_open_db_creates_runs_db_in_wal_mode_and_no_projects_folder(tmp_path: Path):
     path = _path(tmp_path)
     existed_before = path.parent.exists()
@@ -565,6 +586,7 @@ def test_an_unstamped_file_with_the_current_tables_is_stamped_and_keeps_its_rows
 
 @pytest.mark.parametrize("opener", [
     pytest.param(RunsDatabase.open_db, id="open_db refuses a newer file and leaves it as it was"),
+    pytest.param(RunsDatabase.open_db_for_reading, id="open_db_for_reading refuses a newer file and creates nothing"),
 ])
 def test_a_newer_file_is_refused_and_left_as_it_was(tmp_path: Path, opener: Callable[[RunsDatabase], sqlite3.Connection]):
     path = _path(tmp_path)
@@ -631,3 +653,110 @@ def test_store_id_reads_the_same_with_a_tuple_row_factory(tmp_path: Path):
         connection.row_factory = None
         with_tuples = RunsDatabase.store_id(connection)
     assert (with_rows is not None, with_tuples) == (True, with_rows)
+
+
+def test_reading_a_missing_file_gives_an_empty_projection_and_creates_nothing(tmp_path: Path):
+    with closing(_db(_path(tmp_path)).open_db_for_reading()) as connection:
+        seen = (RunsDatabase.store_id(connection), _counts(connection))
+    assert (seen, (tmp_path / "data").exists()) == ((None, dict.fromkeys(_ALL_TABLES, 0)), False)
+
+
+def test_reading_a_settled_file_creates_no_sidecars(tmp_path: Path):
+    path = _path(tmp_path)
+    _db(path).open_db().close()
+    before = _sidecars(path)
+    _db(path).open_db_for_reading().close()
+    assert (before, _sidecars(path)) == ([], [])
+
+
+def test_reading_reads_the_store_id_open_db_minted(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    minted = _read_store_id(database.open_db)
+    assert (minted is not None, _read_store_id(database.open_db_for_reading)) == (True, minted)
+
+
+def test_reading_a_current_file_never_mints_or_writes(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_current(path, stamped=True)
+    before = _listing(path.parent)
+    with closing(_db(path).open_db_for_reading()) as connection:
+        read = RunsDatabase.store_id(connection)
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            _project(connection)
+    assert (read, _listing(path.parent), _store_id_rows(path)) == (None, before, [])
+
+
+def test_reading_an_unstamped_file_falls_through_to_open_db(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_current(path, stamped=False, repo_dirs=("/kept",))
+    with closing(_db(path).open_db_for_reading()) as connection:
+        kept, read = _repo_dirs(connection), RunsDatabase.store_id(connection)
+    assert (kept, read is not None, _user_version(path), _store_id_rows(path)) == (["/kept"], True, 1, [read])
+
+
+def test_open_reader_is_read_only_and_sees_only_committed_rows(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    with closing(database.open_db()) as writer, closing(database.open_reader()) as reader:
+        writer.execute("INSERT INTO meta (key, value) VALUES ('committed', 'v')")
+        writer.commit()
+        writer.execute("INSERT INTO meta (key, value) VALUES ('uncommitted', 'v')")
+        keys = _meta_keys(reader)
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            reader.execute("INSERT INTO meta (key, value) VALUES ('refused', 'v')")
+        writer.rollback()
+    assert ("committed" in keys, "uncommitted" in keys) == (True, False)
+
+
+def test_open_reader_on_a_missing_file_raises_and_creates_nothing(tmp_path: Path):
+    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+        _db(_path(tmp_path)).open_reader()
+    assert not (tmp_path / "data").exists()
+
+
+def test_reading_a_file_that_is_not_sqlite_raises_and_changes_nothing(tmp_path: Path):
+    path = _path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"not a database" * 200)
+    before = _listing(path.parent)
+    with pytest.raises(sqlite3.DatabaseError, match="file is not a database"):
+        _db(path).open_db_for_reading()
+    assert _listing(path.parent) == before
+
+
+def test_reading_while_a_writer_is_open_sees_its_later_commits(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    with closing(database.open_db()) as writer, closing(database.open_db_for_reading()) as reader:
+        before = _count(reader, "projects")
+        _project(writer)
+        writer.commit()
+        after = _count(reader, "projects")
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            _project(reader)
+    assert (before, after) == (0, 1)
+
+
+def test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_current(path, stamped=True)
+    _drop_column(path, "phases", "detail")
+    with closing(_db(path).open_db_for_reading()) as connection:
+        read, columns = RunsDatabase.store_id(connection), _columns(connection, "phases")
+    assert (read is not None, "detail" in columns, _store_id_rows(path)) == (True, False, [read])
+
+
+def test_writing_into_the_empty_projection_touches_no_file(tmp_path: Path):
+    database = _db(_path(tmp_path))
+    with closing(database.open_db_for_reading()) as first:
+        _project(first)
+        first.commit()
+    with closing(database.open_db_for_reading()) as second:
+        count = _count(second, "projects")
+    assert (count, (tmp_path / "data").exists()) == (0, False)
+
+
+def test_open_reader_does_not_check_the_schema_version(tmp_path: Path):
+    path = _path(tmp_path)
+    _write_newer(path)
+    with closing(_db(path).open_reader()) as reader:
+        seen = (reader.execute("PRAGMA user_version").fetchone()[0], _count(reader, "sentinel"))
+    assert seen == (SCHEMA_VERSION + 1, 0)

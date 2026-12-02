@@ -1,10 +1,11 @@
+import functools
 import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 from unlit.infra.ids import RandomIds
-from unlit.infra.sql.opening import enable_wal
+from unlit.infra.sql.opening import enable_wal, live_reader_uri, read_only_uri
 from unlit.infra.sql.tables.attempts import ATTEMPTS
 from unlit.infra.sql.tables.board_comments import BOARD_COMMENTS
 from unlit.infra.sql.tables.checkpoint_floors import CHECKPOINT_FLOORS
@@ -98,6 +99,51 @@ class RunsDatabase:
             raise
         return connection
 
+    def open_db_for_reading(self) -> sqlite3.Connection:
+        """A connection that reads the run database and, for a current file, never writes it.
+
+        No file at `path`: an in-memory database with every statement of `SCHEMA` applied, and nothing created on disk.
+        A `user_version` above `SCHEMA_VERSION`: `StoreSchemaError`, nothing created or changed. `SCHEMA_VERSION` with
+        every table and column of `SCHEMA` present (extra ones allowed): a read-only connection that refuses any write.
+        Anything older (unstamped, or a table or column missing): `open_db()`, which stamps the file and mints a store
+        id.
+        """
+        if not self._path.exists():
+            memory = sqlite3.connect(":memory:", check_same_thread=False)
+            memory.row_factory = sqlite3.Row
+            for statement in SCHEMA:
+                memory.execute(statement)
+            return memory
+        connection = sqlite3.connect(
+            read_only_uri(self._path), uri=True, timeout=BUSY_TIMEOUT_SECONDS, check_same_thread=False
+        )
+        connection.row_factory = sqlite3.Row
+        try:
+            found = connection.execute("PRAGMA user_version").fetchone()[0]
+            if found > SCHEMA_VERSION:
+                raise StoreSchemaError(self._path, found, SCHEMA_VERSION)
+            current = found == SCHEMA_VERSION and _has_current_schema(connection)
+        except BaseException:
+            connection.close()
+            raise
+        if current:
+            return connection
+        connection.close()
+        return self.open_db()
+
+    def open_reader(self) -> sqlite3.Connection:
+        """A read-only connection on the existing file `path`, which another connection may be writing.
+
+        Each statement sees what was committed when it began, never another connection's open transaction. Any write
+        raises `sqlite3.OperationalError`. A missing file raises `sqlite3.OperationalError` and nothing is created. The
+        schema version is not checked.
+        """
+        connection = sqlite3.connect(
+            live_reader_uri(self._path), uri=True, timeout=BUSY_TIMEOUT_SECONDS, check_same_thread=False
+        )
+        connection.row_factory = sqlite3.Row
+        return connection
+
     @staticmethod
     def store_id(connection: sqlite3.Connection) -> str | None:
         """The database's `STORE_ID_KEY` value from `meta`, or `None` when there is no such row.
@@ -106,3 +152,24 @@ class RunsDatabase:
         """
         row = connection.execute("SELECT value FROM meta WHERE key = ?", (STORE_ID_KEY,)).fetchone()
         return None if row is None else row[0]
+
+
+def _table_columns(connection: sqlite3.Connection) -> dict[str, set[str]]:
+    tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    return {table: {row[1] for row in connection.execute(f"PRAGMA table_info({table})")} for table in tables}
+
+
+@functools.cache
+def _current_columns() -> dict[str, set[str]]:
+    memory = sqlite3.connect(":memory:")
+    try:
+        for statement in SCHEMA:
+            memory.execute(statement)
+        return _table_columns(memory)
+    finally:
+        memory.close()
+
+
+def _has_current_schema(connection: sqlite3.Connection) -> bool:
+    found = _table_columns(connection)
+    return all(columns <= found.get(table, set()) for table, columns in _current_columns().items())
