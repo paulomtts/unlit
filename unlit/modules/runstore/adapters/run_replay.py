@@ -222,12 +222,13 @@ class RunReplay:
         """Every place `projection` disagrees with the tree `lines` replay to, in tree-walk order; `[]` when they agree.
 
         `lines` is read once; a line whose event is not in `NODE_KINDS` is skipped. `replay`'s errors (`JournalError`,
-        `pydantic.ValidationError`) propagate unchanged. Only `status` is compared, at every level, plus shape. Nodes are matched as `replay` matches them: the run by itself,
-        a story by `card_id`, a subtask by its story and `card_id`, a phase by `name`, an attempt by `n`. A differing
-        status is `stale` if any line ever recorded the projection's value for that node, else `foreign`; a child only
-        the replayed tree has is one `stale` shape mismatch, a child only the projection has one `foreign` shape
-        mismatch, and neither's descendants are reported. A node's own status mismatch comes before its children's, and
-        the replayed tree's children before the projection-only ones.
+        `pydantic.ValidationError`) propagate unchanged. Only `status` is compared, at every level, plus shape. Nodes
+        are matched as `replay` matches them: the run by itself, a story by `card_id`, a subtask by its story and
+        `card_id`, a phase by `name`, an attempt by `n`. A differing status is `stale` if any line ever recorded the
+        projection's value for that node, else `foreign`; a child only the replayed tree has is one `stale` shape
+        mismatch, a child only the projection has one `foreign` shape mismatch, and neither's descendants are
+        reported. A node's own status mismatch comes before its children's, and the replayed tree's children before
+        the projection-only ones.
         """
         lines = list(lines)
         journal = self.replay(lines)
