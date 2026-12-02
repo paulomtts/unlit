@@ -111,12 +111,12 @@ by design" means the finding records a choice and leaves nothing to close.
     [test_reducers.md, Finding 1](test_reducers.md#findings)
 11. An infinite count renders as `inf`, not `Infinity`. It is carried as it is and pinned. None, by design.
     [test_reducers.md, Finding 2](test_reducers.md#findings)
-12. `review_blockers_gate` renders non-string blockers with Python `str`. It is carried as it is and pinned. None, by
-    design. [test_reducers.md, Finding 3](test_reducers.md#findings)
+12. `review_blockers_gate` renders non-string blockers with Python `str`. Closed by `8e5f470`: it renders them
+    JSON-style like `critic_blockers_gate`; see [engine-deviations.md](../engine-deviations.md). [test_reducers.md, Finding 3](test_reducers.md#findings)
 13. The five tests that `test_results.md` left are carried here, and `test_results.md` now points to them. None,
     because this records a carry. [test_reducers.md, Finding 4](test_reducers.md#findings)
-14. `review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration. It is carried as it
-    is and pinned. None, by design. [test_reducers.md, Finding 5](test_reducers.md#findings)
+14. `review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration. Closed by
+    `31d6921`: it is one blocker and the gate blocks; see [engine-deviations.md](../engine-deviations.md). [test_reducers.md, Finding 5](test_reducers.md#findings)
 
 **test_loader.md**
 
@@ -278,9 +278,10 @@ close.
 3. The data folder is `unlit` and the default backup `backups/unlit-<stamp>.db`; milestone 0's recordings show the `am`
    names, which the outside proof keeps as the events hold them. None, by design.
    [test_paths.md, Finding 3](test_paths.md#findings)
-4. `highest_attempt` creates the run's folder and counts a plain file; `recorded_attempts` does neither. Carried and
-   pinned. None, by design. [test_paths.md, Finding 4](test_paths.md#findings)
-5. A naive `now` is read as local time; not pinned. None, by design. [test_paths.md, Finding 5](test_paths.md#findings)
+4. `highest_attempt` creates the run's folder and counts a plain file; `recorded_attempts` does neither. Closed by
+   `6e3be04`: both agree now; see [engine-deviations.md](../engine-deviations.md). [test_paths.md, Finding 4](test_paths.md#findings)
+5. A naive `now` is read as local time; Closed by `a375939`: it is read as UTC; see
+   [engine-deviations.md](../engine-deviations.md). [test_paths.md, Finding 5](test_paths.md#findings)
 6. `data_dir()` is split between `Settings` and `LocalRunTree`. None, by design.
    [test_paths.md, Finding 6](test_paths.md#findings)
 
@@ -331,12 +332,10 @@ close.
     [test_contention.md, Finding 1](test_contention.md#findings)
 22. The soak tests are outside `uv run pytest -q`; they are run with `uv run pytest tests/soak -q`. None, by design.
     [test_contention.md, Finding 2](test_contention.md#findings)
-23. The test sets the write connection's `PRAGMA busy_timeout`; `RunsDatabase`'s 30 s busy wait against the retry's
-    10 s deadline is kept as `am` had it: a contended write waits about 30 s in SQLite and raises `StoreBusyError`
-    after one attempt, the retry budget never fires, and the stalled writer thread can make a `beat` land late against
-    `LEASE_STALE_SECONDS`. The recording `store_busy_exit_3` pins that '1 attempt(s)' output. The maintainer's call:
-    a busy timeout of a few hundred ms fixes it but changes the frozen recording, so it is a deliberate deviation from
-    `am`, not a re-recording.
+23. The test sets the write connection's `PRAGMA busy_timeout`. Closed by commit `78fa7bf`: the writer's busy timeout
+    is 250 ms, so the retry budget fires on lock contention (`am` waited about 30 s in SQLite and raised
+    `StoreBusyError` after one attempt). A deliberate deviation from `am` that differs from the recording
+    `store_busy_exit_3`; see [engine-deviations.md](../engine-deviations.md).
     [test_contention.md, Finding 3](test_contention.md#findings)
 24. A soak test may import only `adapters/` and `bootstrap/`, so the soak file writes its own `BEGIN IMMEDIATE` job and
     busy check; `immediate` and `is_busy` are proved by the unit tests. Milestone 2, the maintainer's call.
@@ -733,11 +732,10 @@ close.
     event of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
     `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`. [test_replay.md, Finding
     8](test_replay.md#findings)
-172. The envelope prints a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
-    control fields print `.isoformat()` (`T`). This is `am`'s output, and milestone 0's recordings hold it: `status`
-    tree `started_at` and `ended_at` and `runs` `started_at` are the space form (3,593 values), `acquired_at`,
-    `handled_at` and `requested_at` the `T` form. Not changed: the recorded output is the contract. Milestone 5, the
-    maintainer's call, if one form is wanted. [test_cli.md, Finding 31](test_cli.md#findings)
+172. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
+     control fields printed `.isoformat()` (`T`). Closed by commit `265c5ed`: every datetime prints `.isoformat()`. A
+     deliberate deviation from `am` that differs from the recordings' `status` tree `started_at` and `ended_at` and
+     `runs` `started_at` (the space form); see [engine-deviations.md](../engine-deviations.md). [test_cli.md, Finding 31](test_cli.md#findings)
 173. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree
     that matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
     `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by

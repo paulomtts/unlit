@@ -29,13 +29,9 @@ class LocalRunTree:
         return path
 
     def highest_attempt(self, run_id: str, card: str, phase: str) -> int:
-        """How many of `<phase>.1`, `<phase>.2`, ... exist in a row in the card's folder, a plain file counted; `0` when
-        the first is missing. Creates the run's folder, never the card's or an attempt's."""
-        self.run_dir(run_id)
-        attempt = 0
-        while self._layout.attempt_path(run_id, card, phase, attempt + 1).exists():
-            attempt += 1
-        return attempt
+        """How many of `<phase>.1`, `<phase>.2`, ... exist in a row in the card's folder; a plain file is not an attempt and
+        stops the count; `0` when the first is missing. Creates nothing."""
+        return len(self.recorded_attempts(run_id, card, phase))
 
     def recorded_attempts(self, run_id: str, card: str, phase: str) -> list[int]:
         """`[1, ..., k]` for the `<phase>.N` folders in a row in the card's folder; a plain file is not an attempt and

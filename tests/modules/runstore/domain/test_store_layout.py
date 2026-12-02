@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -46,3 +47,15 @@ def test_attempts_and_phases_are_siblings_under_the_card():
 ])
 def test_the_backup_is_stamped_in_utc(now, expected):
     assert LAYOUT.backup_path(now) == expected
+
+
+@pytest.mark.parametrize("zone", ["UTC", "America/Sao_Paulo", "Asia/Tokyo"])
+def test_a_naive_time_is_read_as_utc_in_any_local_zone(monkeypatch: pytest.MonkeyPatch, zone: str):
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    naive = datetime(2026, 10, 7, 9, 0, tzinfo=UTC).replace(tzinfo=None)
+    try:
+        assert LAYOUT.backup_path(naive) == Path("/d/backups/unlit-20261007T090000Z.db")
+    finally:
+        monkeypatch.undo()
+        time.tzset()

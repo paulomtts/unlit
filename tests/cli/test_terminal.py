@@ -81,10 +81,10 @@ WHEN = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("pretty, printed", [
-    pytest.param(False, '{"data":{"a":"caf\\u00e9","b":"/r","t":"2026-10-07 12:00:00+00:00"},"ok":true}\n', id="compact"),
+    pytest.param(False, '{"data":{"a":"caf\\u00e9","b":"/r","t":"2026-10-07T12:00:00+00:00"},"ok":true}\n', id="compact"),
     pytest.param(
         True,
-        '{\n  "data": {\n    "a": "caf\\u00e9",\n    "b": "/r",\n    "t": "2026-10-07 12:00:00+00:00"\n  },\n  "ok": true\n}\n',
+        '{\n  "data": {\n    "a": "caf\\u00e9",\n    "b": "/r",\n    "t": "2026-10-07T12:00:00+00:00"\n  },\n  "ok": true\n}\n',
         id="indented",
     ),
 ])
