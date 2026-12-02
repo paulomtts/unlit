@@ -1,0 +1,260 @@
+# The engine test map
+
+This folder lists every `am` test of the code a milestone brings over, each against the `unlit` test or table row
+that proves the same thing, or as `left` with the reason. A behaviour that no `unlit` test proves is a finding, not a
+footnote. The maintainer reads the map to land each milestone.
+
+- **Source.** `am` at commit `74cc2a0`.
+- **Layout.** There is one file per `am` test file, named after it (`tests/test_census.py` is `test_census.md`). Each
+  file has a `Source:` line (the `am` path and the card), `## Findings`, `## Where each class went` (or `name`),
+  `## Tests` (columns `am test | verdict | unlit test | note`), and sometimes `## Added` or, in `test_reducers.md`,
+  `## Carried from test_results.py`.
+- **Verdicts.**
+  - `moved`: the `unlit` test proves the same thing in the same shape, renamed at most.
+  - `reshaped`: the same thing is proved in another shape, for example as a row of a table test or as two tests.
+  - `carried`: the test comes over as it is, with its name and assertions kept.
+  - `left`: nothing in this milestone proves it. The note gives the reason and, if it has one, the milestone that
+    brings it.
+  - `added`: an `unlit` test with no `am` test behind it.
+- **Growth.** Milestone 1 wrote the rows below. Each of milestones 2 to 5 adds one file for each `am` test file it
+  brings over, plus its own section like the next one.
+
+## Milestone 1: the files mapped
+
+`Tests` counts the test functions in the `am` file, not lines, so a `def test_` inside a string is not counted.
+`Mapped` counts the rows whose verdict is not `left`. A `left` row that still names an `unlit` test proves the test
+only in part, so it counts as `Left`. Each `am` test counts once, even when its row names several `unlit` tests. The
+five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, as tests of `test_results.py`.
+`Added` counts the rows with the verdict `added`.
+
+| Map | `am` test file | Card | Tests | Mapped | Left | Added |
+|---|---|---|---|---|---|---|
+| [test_errors.md](test_errors.md) | `tests/test_errors.py` | `2ce44800` | 3 | 1 | 2 | 6 |
+| [test_stop.md](test_stop.md) | `tests/runtime/test_stop.py` | `2ce44800` | 9 | 9 | 0 | 2 |
+| [test_limits.md](test_limits.md) | `tests/harness/test_limits.py` | `2ce44800` | 3 | 1 | 2 | 1 |
+| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092` | 87 | 85 | 2 | 3 |
+| [test_census.md](test_census.md) | `tests/test_census.py` | `18f9fc75` | 77 | 74 | 3 | 4 |
+| [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
+| [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
+| [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09` | 10 | 0 | 10 | 0 |
+| [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09` | 10 | 0 | 10 | 0 |
+| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09` | 30 | 0 | 30 | 0 |
+| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
+| [test_reducers.md](test_reducers.md) | `tests/steps/test_reducers.py` | `c386b8bf` | 100 | 98 | 2 | 9 |
+| [test_loader.md](test_loader.md) | `tests/roles/test_loader.py` | `364e862b` | 37 | 37 | 0 | 0 |
+| [test_critic_briefs.md](test_critic_briefs.md) | `tests/roles/test_critic_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
+| [test_document_briefs.md](test_document_briefs.md) | `tests/roles/test_document_briefs.py` | `999747c8` | 4 | 4 | 0 | 0 |
+| [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
+| [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
+| [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c` | 87 | 82 | 5 | 0 |
+| **Total** | | | 652 | 585 | 67 | 40 |
+
+`test_declared.md`, `test_integrate.md` and `test_task.md` are `left` as a whole, for milestone 4. The code they test,
+`workflow/task.py` and `workflow/integrate.py`, comes over with the steps and the runtime.
+
+The brief maps (`test_critic_briefs.md`, `test_document_briefs.md`, `test_one_shot_briefs.md` and
+`test_reviewer_brief.md`) prove text that the role files carry.
+
+`test_loader.md` and `test_prompt.md` list their new tests as prose, with no `added` verdict, so the `Added` column
+does not count them.
+
+## Findings
+
+Each entry gives the finding in short, then the milestone that should close it, then a link to the full text. "None,
+by design" means the finding records a choice and leaves nothing to close.
+
+**test_census.md**
+
+1. `MilestoneNotFoundError`, `CensusOrderError`, `StoryNotFoundError` and `StoryBlockedError` reaching a command's
+   `ok: false` envelope through `cli.HANDLED` is not proved. `unlit` proves only that each is a `ValueError`.
+   Milestone 5. [test_census.md, Finding 1](test_census.md#findings)
+
+**test_dag.md**
+
+2. `DependencyCycleError` reaching a command's `ok: false` envelope is not proved. `am` did not prove it either.
+   Milestone 5. [test_dag.md, Finding 1](test_dag.md#findings)
+
+**test_models.md**
+
+3. A new `RunConfig` no longer picks up the CLI's `--max-limit-wait` by itself, because the context variable did not
+   come over. A config built without a value records `0.0`, and no test proves that the CLI default reaches a new run.
+   Milestone 5. [test_models.md, Finding 1](test_models.md#findings)
+
+**test_limits.md**
+
+4. `read_tail` has no `unlit` test. Milestone 3. [test_limits.md, Finding 1](test_limits.md#findings)
+
+**test_phases.md**
+
+5. `Workflow.validate()` takes `role_errors` from its caller and no longer loads roles. No test proves that a real
+   missing or broken bundle is refused, or that a `role_root` is honoured. Milestone 4.
+   [test_phases.md, Finding 1](test_phases.md#findings)
+6. `Workflow.validate()` takes `input_names` from its caller. `INPUT_NAMES` now exists, but no caller passes it yet,
+   so no test proves that the real resolver table is the one checked. Milestone 4.
+   [test_phases.md, Finding 2](test_phases.md#findings)
+
+**test_results.md**
+
+7. Closed by 03.1.4.3 (`c386b8bf`). The five tests showing that dumped results pass or fail the real gates are carried;
+   see [test_reducers.md, `## Carried from test_results.py`](test_reducers.md#carried-from-test_resultspy).
+   [test_results.md, Finding 1](test_results.md#findings)
+8. The class docstrings were rewritten to state the contract, so each model's JSON Schema `description` differs from
+   `am`'s, and no test pins the class descriptions. None, by design.
+   [test_results.md, Finding 2](test_results.md#findings)
+9. `resolve_result_model` lives in `application/logic/` with a type parameter, because `domain/` holds classes only.
+   None, by design. [test_results.md, Finding 3](test_results.md#findings)
+
+**test_reducers.md**
+
+10. The placeholder words cannot be reached at the shipped floor of 60. Deleting the placeholder half of the check
+    would fail no `unlit` test. None, by design (`unlit` does not rewrite a module's constants in a test).
+    [test_reducers.md, Finding 1](test_reducers.md#findings)
+11. An infinite count renders as `inf`, not `Infinity`. It is carried as it is and pinned. None, by design.
+    [test_reducers.md, Finding 2](test_reducers.md#findings)
+12. `review_blockers_gate` renders non-string blockers with Python `str`. It is carried as it is and pinned. None, by
+    design. [test_reducers.md, Finding 3](test_reducers.md#findings)
+13. The five tests that `test_results.md` left are carried here, and `test_results.md` now points to them. None,
+    because this records a carry. [test_reducers.md, Finding 4](test_reducers.md#findings)
+14. `review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration. It is carried as it
+    is and pinned. None, by design. [test_reducers.md, Finding 5](test_reducers.md#findings)
+
+**test_loader.md**
+
+15. The role files are 27 data files, not 29, and they were copied byte for byte. None, by design (see milestone-wide
+    finding 1). [test_loader.md, Finding 1](test_loader.md#findings)
+16. The entry points are renamed to methods of `PackagedRoleFiles`. None, by design.
+    [test_loader.md, Finding 2](test_loader.md#findings)
+17. `RoleFiles` has no use case yet, so its port test proves the fake and not the adapter. The map names no milestone:
+    whichever milestone first gives `RoleFiles` a use case closes it.
+    [test_loader.md, Finding 3](test_loader.md#findings)
+18. Packaging and byte identity are proved by a command (`uv build --wheel`, `diff -r`), not by a test. None, by
+    design. [test_loader.md, Finding 4](test_loader.md#findings)
+19. The loader's callers in `am` are not rows of this map. `prompt.py` and the brief tests came over with `d461183c`
+    and `999747c8`. `dispatch.py` and `workflow/phases.py`'s loading belong to milestone 4, and `harness/claude.py`
+    belongs to milestone 3. [test_loader.md, Finding 5](test_loader.md#findings)
+20. A missing file's `RoleBundleError` has no `__cause__`. None, by design.
+    [test_loader.md, Finding 6](test_loader.md#findings)
+
+**test_critic_briefs.md**
+
+21. No needle names a tool, and the bundles are unchanged. None, by design.
+    [test_critic_briefs.md, Finding 1](test_critic_briefs.md#findings)
+22. `VALIDATED_MARKER` is a literal in the test until `plan_check` comes over. Then the test should import it.
+    Milestone 4. [test_critic_briefs.md, Finding 2](test_critic_briefs.md#findings)
+23. The critics are told to fold fixes into the file, but their policy grants no `Edit` or `Write`. This is an open
+    point that is pinned, not resolved. The map names no milestone.
+    [test_critic_briefs.md, Finding 3](test_critic_briefs.md#findings)
+24. The policy test overlaps the loader's model test and is carried. None, by design.
+    [test_critic_briefs.md, Finding 4](test_critic_briefs.md#findings)
+
+**test_document_briefs.md**
+
+25. No needle names a tool, and the bundles are unchanged. None, by design.
+    [test_document_briefs.md, Finding 1](test_document_briefs.md#findings)
+
+**test_one_shot_briefs.md**
+
+26. No needle names a tool, and the bundles are unchanged. None, by design.
+    [test_one_shot_briefs.md, Finding 1](test_one_shot_briefs.md#findings)
+27. One `am` test is split in two, one per role, and a duplicated assertion is dropped. None, by design.
+    [test_one_shot_briefs.md, Finding 2](test_one_shot_briefs.md#findings)
+28. The helpers `normalised` and `rule_span` are public. None, by design.
+    [test_one_shot_briefs.md, Finding 3](test_one_shot_briefs.md#findings)
+
+**test_reviewer_brief.md**
+
+29. No needle names a tool, and the bundles are unchanged. None, by design.
+    [test_reviewer_brief.md, Finding 1](test_reviewer_brief.md#findings)
+30. One test is renamed so that its name does not name the tool. None, by design.
+    [test_reviewer_brief.md, Finding 2](test_reviewer_brief.md#findings)
+31. The policy test overlaps the loader's model test and is carried. None, by design.
+    [test_reviewer_brief.md, Finding 3](test_reviewer_brief.md#findings)
+32. Needle loops are list comprehensions that must come out empty. None, by design.
+    [test_reviewer_brief.md, Finding 4](test_reviewer_brief.md#findings)
+
+**test_prompt.md**
+
+33. No caller fills `repo_documents` from `RepoDocReader` yet, so no test proves the read and the formatting
+    together. Milestone 4. [test_prompt.md, Finding 1](test_prompt.md#findings)
+34. An unreadable document's `EngineError` has no `__cause__`. None, by design.
+    [test_prompt.md, Finding 2](test_prompt.md#findings)
+35. `RenderedPrompt.write` and its three tests are left, so no test proves that the prompt reaches disk. Milestone 4.
+    [test_prompt.md, Finding 3](test_prompt.md#findings)
+36. No test proves that the stem a caller passes to `expand_writes` is `task_stem(card)`. The map names no milestone:
+    the milestone that brings the caller closes it. [test_prompt.md, Finding 4](test_prompt.md#findings)
+37. `dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback` are left. Milestone 4.
+    [test_prompt.md, Finding 5](test_prompt.md#findings)
+38. That the real `review` phase declares `plan_hash` is left, together with `TASK`. Milestone 4.
+    [test_prompt.md, Finding 6](test_prompt.md#findings)
+39. "Composing a contract creates no file" is not a test. A reviewer reads `brief.py` to check it. None, by design.
+    [test_prompt.md, Finding 7](test_prompt.md#findings)
+40. No `pygents` import is held by `xarch check --strict`, not by a test. None, by design.
+    [test_prompt.md, Finding 8](test_prompt.md#findings)
+41. `compose_brief`'s `result_model` is typed as the `ResultSchema` protocol. None, by design.
+    [test_prompt.md, Finding 9](test_prompt.md#findings)
+42. No text that an agent sees changed. None, by design. [test_prompt.md, Finding 10](test_prompt.md#findings)
+43. The resolvers take `(phase, name, context)`, not a request record. None, by design.
+    [test_prompt.md, Finding 11](test_prompt.md#findings)
+44. Needle loops became rows or columns. None, by design. [test_prompt.md, Finding 12](test_prompt.md#findings)
+45. The closing paragraph records that `INPUT_NAMES` and the embedded result schemas now exist, which
+    `test_phases.md` Finding 2, `test_loader.md` Finding 5 and `test_results.md` Finding 2 were waiting for. None,
+    because this records a fact. [test_prompt.md, closing paragraph of Findings](test_prompt.md#findings)
+
+`test_errors.md`, `test_stop.md`, `test_declared.md`, `test_integrate.md` and `test_task.md` have no findings.
+
+### Milestone-wide findings
+
+1. The design says the role files are 29 data files (design l. 118). The `am` pin's `src/agent_manager/roles/bundles/`
+   holds 27 files, and `unlit` carries those 27 (`test_loader.md`, Finding 1).
+2. The design puts the board interface and its in-memory fake in milestone 1 (design l. 171, l. 155-158). This
+   milestone's tree declares no engine board port: that is card 03.1.2.1 (`41de951f`), which is not merged into this
+   tree, and its map (`test_fake_board.md`) is not in this folder. The milestone cannot land until that map is here and
+   has its row in the table above.
+3. The `am` meta tests (the last group of `## Not yet brought over`) have no milestone. The design's table (l. 142-148)
+   does not name them.
+
+Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
+
+## Not yet brought over
+
+The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
+(design l. 100-101) or, for the meta tests only, "none". Source paths are relative to the `am` pin's
+`src/agent_manager/`. A file milestone 1 brought over in part is listed under its owner with the part that is left.
+
+**Source files**
+
+| Owner | `am` source files |
+|---|---|
+| 2, `runstore` | `store/{backup,checkpoints,db,events,journal,leases,outbox,projects,queries,replay,writer}.py`, `control.py`, `paths.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
+| 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py` |
+| 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
+| 5, `runs` | `bases.py`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
+| not brought over | `export.py`, `migrate.py`, `store/legacy.py` (design l. 100-101) |
+
+Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
+`__version__` from the installed package metadata. That belongs to the package, not the engine, and its owner is
+none. The other `__init__.py` files (`harness/`, `roles/`, `runtime/`, `steps/`, `store/`, `workflow/`) are not
+listed. Milestone 1 brought over `census.py`, `dag.py`, `errors.py`, `runtime/errors.py`, `runtime/stop.py`,
+`results.py`, `steps/reducers.py`, `workflow/phases.py` and `roles/loader.py` in full, and `models.py`, `prompt.py`
+and `harness/limits.py` in part.
+
+**Test files**
+
+| Owner | `am` test files |
+|---|---|
+| 1, card 03.1.2.1 (`41de951f`) | `tests/test_fake_board.py` (its map lands with that card) |
+| 2 | `tests/store/test_{backup,checkpoints,contention,db,events,journal,leases,outbox,projects,queries,replay,writer}.py`, `tests/store/conftest.py` (helper), `tests/storehelpers.py` (helper), `tests/test_store.py`, `tests/test_control.py`, `tests/test_paths.py`, `tests/test_cli_backup.py`, `tests/test_cli_read_only.py`, `tests/eventlines.py` (helper) |
+| 3 | `tests/harness/test_{base,claude,claude_limits,launcher,registry}.py`, `tests/test_argv_guard.py`, `tests/test_detach.py`, `tests/test_locks.py`, `tests/lockhelpers.py` (helper) |
+| 4 | `tests/steps/test_{docs_commit,integrate,plan_check,rollup,stale_base,verify,worktree}.py`, `tests/runtime/test_{bridge,cancellation,checkpoint,compile,context,engine_registry,exactly_once,resume,state,stop_bridge,walk}.py`, `tests/runtime/conftest.py` (helper), `tests/test_dispatch.py`, `tests/test_engine.py`, `tests/test_integrate_workflow.py` |
+| 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py`, `tests/test_board.py` (reshaped into tests of the board adapters, design l. 159-160) |
+| 2 and 5, split by command | `tests/test_cli.py` (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
+| not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper) |
+| none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |
+
+The "none" row holds `am`'s meta tests: tests of its own documents and test tiers. The design's table (l. 142-148)
+names none of them. In this repository, the `xarch` guard and `docs/project/testing.md` cover the same ground. This
+README sets them aside as a judgement call (milestone-wide finding 3). `tests/conftest.py` also holds `am`'s fake
+board, and that half goes with card 03.1.2.1.
+
+The `am` pin's `tests/e2e/` is not listed. Milestone 0 carried it as recordings or left it as the paid harness
+(`tests/scenario/TEST_MAP.md`).

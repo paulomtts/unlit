@@ -1,0 +1,239 @@
+import dataclasses
+from datetime import timedelta
+
+import pytest
+from pydantic import BaseModel
+
+from unlit.modules.workflow.domain.errors import WorkflowError
+from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Goto, Retry, Step, Workflow
+
+LAUNCHER = timedelta(minutes=10)
+INPUTS = frozenset({"card", "explore", "branch"})
+
+
+def step_fn(worktree): return {"ok": True}
+def gate_ok(result): return None
+def other_gate(result): return None
+def other_step_fn(worktree): return {"ok": True}
+def other_when(state): return True
+
+
+def wf(*phases): return Workflow("t", tuple(phases))
+
+
+def agent(name, **kw):
+    kw.setdefault("role", "explorer")
+    kw.setdefault("inputs", ("card",))
+    kw.setdefault("result", None)
+    return AgentPhase(name, **kw)
+
+
+def check(workflow, *, role_errors=None):
+    workflow.validate(launcher_timeout=LAUNCHER, input_names=INPUTS, role_errors=role_errors or {})
+
+
+class ResultA(BaseModel):
+    ok: bool
+
+
+class ResultB(BaseModel):
+    ok: bool
+
+
+def test_the_launcher_margin_is_five_minutes():
+    assert LAUNCHER_MARGIN == timedelta(minutes=5)
+
+
+def test_defaults_match_the_declared_shape():
+    step = Step("a", step_fn)
+    assert (step.args, step.gates, step.best_effort, step.when, step.skip_to) == ({}, (), False, None, None)
+    assert Step("a", step_fn).args is not Step("b", step_fn).args
+    phase = agent("b")
+    assert phase.gates == () and phase.retry is None and phase.writes is None
+    assert phase.timeout == timedelta(minutes=30) and phase.on_fail is None
+    assert Goto("b").max_loops == 1
+    assert Retry(2, ("gate_failed",)).on == ("gate_failed",)
+
+
+@pytest.mark.parametrize("record, name, value", [
+    pytest.param(Step("a", step_fn), "name", "b", id="step"),
+    pytest.param(agent("a"), "timeout", timedelta(0), id="agent phase"),
+    pytest.param(wf(Step("a", step_fn)), "name", "u", id="workflow"),
+    pytest.param(Goto("a"), "max_loops", 2, id="goto"),
+    pytest.param(Retry(2, ("gate_failed",)), "max_attempts", 3, id="retry"),
+])
+def test_each_record_is_frozen(record, name, value):
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(record, name, value)
+
+
+def test_phase_names_and_lookup():
+    a, b = Step("a", step_fn), agent("b")
+    workflow = wf(a, b)
+    assert workflow.phase_names == ("a", "b")
+    assert workflow.phase("b") is b
+
+
+def test_unknown_phase_lookup_lists_known_names():
+    with pytest.raises(WorkflowError, match=r"no phase named 'zz'.*a, b") as info:
+        wf(Step("a", step_fn), agent("b")).phase("zz")
+    assert info.value.phase is None
+
+
+def test_a_valid_workflow_passes():
+    check(wf(Step("a", step_fn), agent("b"), agent("c", on_fail=Goto("b"))))
+
+
+@pytest.mark.parametrize("phases, role_errors, needle", [
+    pytest.param((Step("a", step_fn), Step("a", step_fn)), {}, "duplicate", id="duplicate"),
+    pytest.param((Step("a", step_fn, skip_to="a", when=gate_ok),), {}, "skip_to", id="skip_to to itself"),
+    pytest.param((Step("a", step_fn, when=gate_ok),), {}, "when", id="when without skip_to"),
+    pytest.param((Step("a", step_fn, skip_to="b"), Step("b", step_fn)), {}, "when", id="skip_to without when"),
+    pytest.param((agent("a", on_fail=Goto("b")), agent("b")), {}, "Goto", id="goto to a later phase"),
+    pytest.param((agent("a"), agent("b", on_fail=Goto("a", max_loops=0))), {}, "max_loops", id="goto with zero loops"),
+    pytest.param((agent("a", role="no_such_role"),), {"no_such_role": LookupError("no such role bundle")}, "role",
+                 id="role does not load"),
+    pytest.param((agent("a", inputs=("nonsense",)),), {}, "input", id="unknown input"),
+    pytest.param((agent("a", timeout=timedelta(minutes=10)),), {}, "timeout", id="timeout equal to the launcher"),
+    pytest.param((Step("a", step_fn), Step("b", step_fn, when=gate_ok, skip_to="a")), {}, "skip_to .* must name a later phase",
+                 id="skip_to to an earlier phase"),
+    pytest.param((Step("a", step_fn, when=gate_ok, skip_to="nowhere"),), {}, "skip_to .* must name a later phase",
+                 id="skip_to to an unknown phase"),
+    pytest.param((agent("a", on_fail=Goto("a")),), {}, "Goto .* must name an earlier phase", id="goto to itself"),
+    pytest.param((agent("a"), agent("b", on_fail=Goto("nowhere"))), {}, "Goto .* must name an earlier phase",
+                 id="goto to an unknown phase"),
+])
+def test_validate_refuses(phases, role_errors, needle):
+    with pytest.raises(WorkflowError, match=needle) as info:
+        check(wf(*phases), role_errors=role_errors)
+    assert info.value.phase is not None
+
+
+def test_duplicate_is_checked_before_any_other_rule():
+    with pytest.raises(WorkflowError, match="duplicate") as info:
+        check(wf(agent("a", role="no_such_role"), Step("a", step_fn)), role_errors={"no_such_role": LookupError("missing")})
+    assert info.value.phase == "a"
+
+
+def test_when_without_skip_to_names_both_fields():
+    with pytest.raises(WorkflowError, match=r"when.*skip_to") as info:
+        check(wf(Step("a", step_fn, when=gate_ok), Step("b", step_fn)))
+    assert info.value.phase == "a"
+
+
+def test_an_earlier_phase_name_is_a_valid_input():
+    check(wf(agent("explore"), agent("spec", inputs=("explore",))))
+
+
+def test_an_earlier_phase_name_outside_the_resolver_table_is_a_valid_input():
+    check(wf(agent("design"), agent("impl", inputs=("card", "design"))))
+
+
+def test_an_input_naming_a_later_or_same_phase_is_refused():
+    with pytest.raises(WorkflowError, match="input 'b' has no resolver and no earlier phase") as info:
+        check(wf(agent("a", inputs=("b",)), agent("b")))
+    assert info.value.phase == "a"
+    with pytest.raises(WorkflowError, match="input 'a'"):
+        check(wf(agent("a", inputs=("a",))))
+
+
+def test_a_role_that_does_not_load_is_refused_with_its_error_chained():
+    cause = LookupError("no bundle at roles/explorer")
+    with pytest.raises(WorkflowError) as info:
+        check(wf(agent("a")), role_errors={"explorer": cause})
+    assert str(info.value) == "phase 'a': role 'explorer' does not load: no bundle at roles/explorer"
+    assert info.value.phase == "a"
+    assert info.value.__cause__ is cause
+
+
+def test_a_role_absent_from_role_errors_counts_as_loading():
+    check(wf(agent("a"), agent("b", role="planner")), role_errors={"other_role": LookupError("x")})
+
+
+@pytest.mark.parametrize("phases, needle, at", [
+    pytest.param((agent("a", role="broken"), agent("b", inputs=("nonsense",))), "role 'broken'", "a",
+                 id="an earlier phase's role before a later phase's input"),
+    pytest.param((agent("a", role="broken", inputs=("nonsense",), timeout=LAUNCHER),), "role 'broken'", "a",
+                 id="role before input and timeout"),
+    pytest.param((agent("a", inputs=("nonsense",), timeout=LAUNCHER),), "input 'nonsense'", "a",
+                 id="input before timeout"),
+    pytest.param((agent("a", timeout=LAUNCHER, on_fail=Goto("b", max_loops=0)), agent("b")), "timeout", "a",
+                 id="timeout before on_fail"),
+])
+def test_the_first_fault_in_declared_order_is_reported(phases, needle, at):
+    with pytest.raises(WorkflowError, match=needle) as info:
+        check(wf(*phases), role_errors={"broken": LookupError("no bundle")})
+    assert info.value.phase == at
+
+
+def test_timeout_just_above_the_launcher_passes():
+    check(wf(agent("a", timeout=LAUNCHER + timedelta(seconds=1))))
+    with pytest.raises(WorkflowError, match="timeout .* must exceed the launcher timeout"):
+        check(wf(agent("a", timeout=LAUNCHER - timedelta(seconds=1))))
+
+
+def base_workflow():
+    return wf(Step("a", step_fn, gates=(gate_ok,)), agent("b"))
+
+
+def test_digest_is_stable():
+    assert base_workflow().digest() == base_workflow().digest()
+
+
+@pytest.mark.parametrize("changed", [
+    pytest.param(wf(agent("b"), Step("a", step_fn, gates=(gate_ok,))), id="reorder"),
+    pytest.param(wf(Step("a2", step_fn, gates=(gate_ok,)), agent("b")), id="rename"),
+    pytest.param(wf(Step("a", step_fn, gates=(other_gate,)), agent("b")), id="gate swap"),
+    pytest.param(wf(Step("a", step_fn, gates=(gate_ok,)), agent("b", retry=Retry(2, ("gate_failed",)))), id="retry"),
+    pytest.param(wf(Step("a", step_fn, gates=(gate_ok,)), agent("b", timeout=timedelta(minutes=31))), id="timeout"),
+    pytest.param(wf(Step("a", step_fn, gates=(gate_ok,)), agent("b", role="planner")), id="role"),
+    pytest.param(wf(Step("a", step_fn, gates=(gate_ok,)), agent("b", inputs=("card", "branch"))), id="inputs"),
+])
+def test_digest_is_sensitive(changed):
+    assert changed.digest() != base_workflow().digest()
+
+
+def test_digest_is_a_sha256_hex_string():
+    digest = wf(Step("a", step_fn)).digest()
+    assert len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+
+
+def test_digest_changes_when_skip_to_or_on_fail_is_retargeted():
+    def skipping(target):
+        return wf(Step("a", step_fn, when=gate_ok, skip_to=target), Step("b", step_fn), Step("c", step_fn))
+
+    assert skipping("b").digest() != skipping("c").digest()
+
+    def looping(target, max_loops=1):
+        return wf(agent("a"), agent("b"), agent("c", on_fail=Goto(target, max_loops=max_loops)))
+
+    assert looping("a").digest() != looping("b").digest()
+    assert looping("a").digest() != looping("a", max_loops=2).digest()
+
+
+def test_digest_ignores_args_order():
+    first = wf(Step("a", step_fn, args={"x": 1, "y": 2}))
+    second = wf(Step("a", step_fn, args={"y": 2, "x": 1}))
+    assert first.digest() == second.digest()
+    assert first.digest() != wf(Step("a", step_fn, args={"x": 1, "y": 3})).digest()
+
+
+@pytest.mark.parametrize("changed", [
+    pytest.param(Step("s", other_step_fn), id="run"),
+    pytest.param(Step("s", step_fn, best_effort=True), id="best_effort"),
+    pytest.param(Step("s", step_fn, when=other_when, skip_to="z"), id="when"),
+    pytest.param(Step("s", step_fn, gates=(gate_ok, other_gate)), id="gates"),
+])
+def test_digest_covers_every_step_field(changed):
+    base = Step("s", step_fn, when=gate_ok, skip_to="z") if changed.when else Step("s", step_fn)
+    tail = (agent("z"),)
+    assert wf(changed, *tail).digest() != wf(base, *tail).digest()
+
+
+@pytest.mark.parametrize("name, before, after", [
+    pytest.param("result", ResultA, ResultB, id="result"),
+    pytest.param("writes", None, "docs/plan.md", id="writes"),
+    pytest.param("gates", (gate_ok,), (other_gate,), id="gates"),
+])
+def test_digest_covers_every_agent_field(name, before, after):
+    assert wf(agent("a", **{name: before})).digest() != wf(agent("a", **{name: after})).digest()

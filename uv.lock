@@ -350,6 +350,7 @@ name = "unlit"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pydantic" },
     { name = "typer" },
 ]
 
@@ -361,7 +362,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "typer" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "typer" },
+]
 
 [package.metadata.requires-dev]
 dev = [
