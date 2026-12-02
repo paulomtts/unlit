@@ -702,6 +702,10 @@ close.
      [outside_proof.md, Finding 7](outside_proof.md#findings)
 166. No driven read holds `am`, `AM_X` or `am-key:`, so no rename beyond `as_unlit` was needed. None, by design.
      [outside_proof.md, Finding 8](outside_proof.md#findings)
+167. `read_only_uri` picks `immutable=1` after checking that no `-wal` or `-shm` exists, and a writer may start right
+    after the check, as in `am` (`store/db.py`, `_read_only_uri`), which is identical; `mode=ro` on a WAL file with
+    no sidecars would create them, so a reader would need write access to the data folder. Not changed. Milestone 5,
+    when a writer runs beside readers. [test_db.md, Finding 12](test_db.md#findings)
 
 ### Milestone-wide findings
 

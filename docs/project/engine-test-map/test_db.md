@@ -35,6 +35,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
     `read_snapshot` is used by the read side's adapters (`unlit/modules/runstore/adapters/db_*_reader.py`). No
     `bootstrap/` code builds `BusyRetry` or `DbRunStore`: `_runstore` (`unlit/bootstrap/app.py:251-343`) builds the
     read side only, and their first application user is the write side (`run`, `resume`). Milestone 5.
+12. `read_only_uri` picks `immutable=1` after checking that no `-wal` or `-shm` exists, and a writer may start right
+    after the check, as in `am` (`store/db.py`, `_read_only_uri`), which is identical; `mode=ro` on a WAL file with no
+    sidecars would create them, so a reader would need write access to the data folder. Not changed. Milestone 5, when
+    a writer runs beside readers.
+
+
 ## Where each name went
 
 | `am` name | `unlit` place |
