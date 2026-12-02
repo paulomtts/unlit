@@ -184,8 +184,8 @@ def _task_run(workflow: str, own: tuple[tuple[str, int], ...], others: tuple[tup
     def seed(connection: sqlite3.Connection) -> None:
         _insert_run(connection, "run-a", project_id=P, started_at=None, workflow=workflow)
         _insert_run(connection, "run-b", project_id=Q, started_at=None, workflow="task")
-        for card_id, position in own:
-            _subtask(connection, "run-a", "s-1", card_id, position=position)
+        for story, (card_id, position) in enumerate(own, start=1):
+            _subtask(connection, "run-a", f"s-{story}", card_id, position=position)
         for card_id, position in others:
             _subtask(connection, "run-b", "s-1", card_id, position=position)
 
