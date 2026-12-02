@@ -18,3 +18,22 @@ class StatusRefused:
 
 
 StatusResult = StatusShown | StatusRefused
+
+
+@dataclass(frozen=True)
+class RunsShown:
+    """The `runs` payload: `runs` (one entry per run, newest first), `as_of_seq` and `store_id`, its values keeping their
+    `Path` and `datetime` objects."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class RunsRefused:
+    """`runs` refused: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+RunsResult = RunsShown | RunsRefused

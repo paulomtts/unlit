@@ -1,0 +1,32 @@
+from collections.abc import Callable
+from pathlib import Path
+
+from unlit.kernel.time import Clock
+from unlit.modules.runstore.application.ports.processes import Processes
+from unlit.modules.runstore.application.ports.repo_folders import RepoFolders
+from unlit.modules.runstore.domain.errors import RepoDirError
+from unlit.modules.runstore.domain.lease_row import LeaseRow
+
+
+class RepoReadService[Reader]:
+    """What the read commands share: a `Reader` port, the repository folder check and the liveness of a lease."""
+
+    def __init__(self, reader: Reader, folders: RepoFolders, clock: Clock, processes: Processes) -> None:
+        self._reader = reader
+        self._folders = folders
+        self._clock = clock
+        self._processes = processes
+
+    def _root(self, given: Path) -> Path:
+        resolved, is_folder = self._folders.locate(given)
+        if not is_folder:
+            raise RepoDirError(given, resolved)
+        return resolved
+
+    def _liveness(self) -> Callable[[LeaseRow], bool]:
+        now, here = self._clock.now(), self._processes.host()
+
+        def is_live(lease: LeaseRow) -> bool:
+            return lease.is_live(now=now, here=here, pid_alive=lease.host == here and self._processes.alive(lease.pid))
+
+        return is_live

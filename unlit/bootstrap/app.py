@@ -54,12 +54,14 @@ from unlit.modules.projects.application.services.project_service import ProjectS
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
 from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
@@ -234,23 +236,43 @@ def _runstore(
 ) -> tuple[RunstoreController, SqliteClient]:
     db_path = StoreLayout(settings.data_dir).db_path
     run_store = SqliteClient(db_path, ())
+    database = RunsDatabase(db_path, ids)
+    queries = RunQueries(run_store)
+    events = DbEvents(run_store)
+    leases = DbLeases(run_store)
+    projects = DbProjects(run_store, files)
     status_reader = DbStatusReader(
-        database=RunsDatabase(db_path, ids),
-        queries=RunQueries(run_store),
-        events=DbEvents(run_store),
-        leases=DbLeases(run_store),
-        projects=DbProjects(run_store, files),
+        database=database,
+        queries=queries,
+        events=events,
+        leases=leases,
+        projects=projects,
         replay=RunReplay(),
     )
+    runs_reader = DbRunsReader(
+        database=database,
+        queries=queries,
+        events=events,
+        leases=leases,
+        projects=projects,
+    )
+    folders = LocalRepoFolders(files)
+    processes = LocalProcesses()
 
     status_service = StatusService(
         reader=status_reader,
-        folders=LocalRepoFolders(files),
+        folders=folders,
         clock=clock,
-        processes=LocalProcesses(),
+        processes=processes,
+    )
+    runs_service = RunsService(
+        reader=runs_reader,
+        folders=folders,
+        clock=clock,
+        processes=processes,
     )
 
-    return RunstoreController(status=status_service), run_store
+    return RunstoreController(status=status_service, runs=runs_service), run_store
 
 
 def _cli() -> Typer:
