@@ -1,11 +1,14 @@
 # Test map: `am` `tests/test_store.py`
 
-Source: `am` at `74cc2a0`, `tests/test_store.py`. Card `0eefeca7`.
+Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`.
 
 ## Findings
 
-1. The fence, the closed store and the writer thread are proved through `submit` (`S` 10, 26, 27, 44-46), not
-   through `record_*`, `save_checkpoint`, `enqueue_comment` or `rebuild_from_events`. Cards 03.2.4.2-03.2.5.1.
+1. The fence, the closed store and the writer thread are proved through `submit` (`S` 10, 26, 27, 44-46) and through
+   `record_*` (`S::test_a_record_of_a_store_that_lost_its_lease_writes_no_event_and_no_row`,
+   `S::test_a_record_on_a_closed_store_raises_and_appends_nothing`,
+   `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`), not yet through `save_checkpoint`,
+   `enqueue_comment` or `rebuild_from_events`. Cards 03.2.4.3-03.2.5.1.
 2. `:2105` spied `Store._conn.close`; `S::test_close_stops_the_writer_and_closes_both_connections` proves the writing
    connection is closed by the writer thread before it ends (the thread is joined, then the connection reports
    closed). None, by design.
@@ -23,6 +26,7 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Card `0eefeca7`.
 | `Store` and its methods | as in [test_writer.md](test_writer.md#where-each-name-went) |
 | `_writer_serves` | a following `submit` that returns |
 | `_SpyingConnection` | `S::test_close_stops_the_writer_and_closes_both_connections`'s closed-connection check |
+| `_run`, `_story`, `_subtask`, `_dispatch` | `_run`, `_STORY`, `_subtask`, `_attempt` in `S` |
 | `stores`, `_alive`, `_dead`, `_record_full_run`, `_record_one_subtask`, `_plant_raw_payload`, `_raw_sql` | left with their tests |
 
 ## Tests
@@ -35,13 +39,13 @@ checkpoints and comments through the store, L lease and control methods, B `load
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_a_resumed_store_continues_the_journal_sequence:103` | left | `S::test_open_registers_the_project_once_per_repo` | the writer half only; the rest is card 03.2.4.2's |
-| `test_record_run_writes_the_journal_line_and_the_row:142` | left |  | R; card 03.2.4.2 |
-| `test_record_story_subtask_phase_and_attempt_write_their_rows:163` | left |  | R; card 03.2.4.2 |
-| `test_a_failed_sqlite_write_leaves_neither_line_nor_event:244` | left | `S::test_a_failing_job_fails_only_its_own_caller` | the writer half only; the rest is card 03.2.4.2's |
-| `test_recording_a_node_again_updates_it_without_duplicating_or_reordering:264` | left |  | R; card 03.2.4.2 |
-| `test_run_status_transitions_replace_the_single_run_row:292` | left |  | R; card 03.2.4.2 |
-| `test_recording_a_run_writes_nothing_into_the_repo_directory:306` | left |  | R; card 03.2.4.2 |
+| `test_a_resumed_store_continues_the_journal_sequence:103` | reshaped | `S::test_a_reopened_store_numbers_from_the_events_table_and_leaves_a_journal_file_alone` | row `no-file`; `record_story` for the second `record_run`; an observer read for `eventlines.run_lines` |
+| `test_record_run_writes_the_journal_line_and_the_row:142` | reshaped | `S::test_record_run_and_the_other_records_write_their_rows` | the `runs` row read through an observer client, for `Store.connection` |
+| `test_record_story_subtask_phase_and_attempt_write_their_rows:163` | reshaped | `S::test_record_run_and_the_other_records_write_their_rows` | the rows read through an observer client, for `Store.connection` |
+| `test_a_failed_sqlite_write_leaves_neither_line_nor_event:244` | reshaped | `S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq` | a `RAISE(ABORT)` trigger for the replaced `_write_story_row`; observer reads for the reopened store |
+| `test_recording_a_node_again_updates_it_without_duplicating_or_reordering:264` | reshaped | `S::test_a_node_recorded_again_is_updated_in_place_in_its_first_position` | an observer read for `Store.connection` |
+| `test_run_status_transitions_replace_the_single_run_row:292` | reshaped | `S::test_run_status_transitions_replace_the_single_run_row` | observer reads for `Store.connection` and `eventlines.run_lines` |
+| `test_recording_a_run_writes_nothing_into_the_repo_directory:306` | reshaped | `S::test_every_record_returns_the_committed_line_and_writes_nothing_outside_the_database` | the repo folder is read empty after the five records |
 | `test_load_run_rebuilds_the_tree_in_recorded_order:389` | left |  | B; card 03.2.5.1 |
 | `test_load_run_returns_none_for_an_unknown_run:421` | left |  | B; card 03.2.5.1 |
 | `test_a_projection_lost_mid_run_is_rebuilt_from_its_events_without_its_journal_file:497` | left |  | B; card 03.2.5.1 |
@@ -61,7 +65,7 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_rebuilding_one_run_leaves_another_runs_rows_alone:847` | left |  | B; card 03.2.5.1 |
 | `test_a_status_transition_on_a_parent_keeps_the_children_recorded_before_it:874` | left |  | B; card 03.2.5.1 |
 | `test_rebuild_folds_events_in_run_seq_order_not_insert_order:916` | left |  | B; card 03.2.5.1 |
-| `test_recording_a_run_whose_id_is_not_the_stores_run_id_is_refused:932` | left |  | R; card 03.2.4.2 |
+| `test_recording_a_run_whose_id_is_not_the_stores_run_id_is_refused:932` | reshaped | `S::test_record_run_refuses_a_run_of_another_id_and_the_writer_serves_on` | the exact text; no event and no `runs` row |
 | `test_events_whose_run_upsert_names_another_run_raise:949` | left |  | B; card 03.2.5.1 |
 | `test_list_runs_returns_this_projects_runs_newest_first:998` | left |  | Q; card 03.2.5.1 |
 | `test_list_runs_on_a_project_with_no_runs_is_empty:1020` | left |  | Q; card 03.2.5.1 |
@@ -109,12 +113,12 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_load_run_reads_the_tree_from_a_bare_connection:1887` | left |  | B; card 03.2.5.1 |
 | `test_load_run_of_an_unknown_id_is_none_and_creates_no_run_directory:1917` | left |  | B; card 03.2.5.1 |
 | `test_run_config_reads_the_recorded_config_and_none_for_an_absent_run:1927` | left |  | Q; card 03.2.5.1 |
-| `test_every_record_inserts_its_event_and_writes_its_row_on_the_writer_thread:1992` | left | `S::test_every_job_runs_on_the_one_writer_thread` | the writer half only; the rest is card 03.2.4.2's |
+| `test_every_record_inserts_its_event_and_writes_its_row_on_the_writer_thread:1992` | reshaped | `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread` | the injected clock records the thread that read it, for the monkeypatched `store_events.insert` and row writers; the row half is `S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`'s atomicity |
 | `test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller:2047` | left | `S::test_every_job_runs_on_the_one_writer_thread`, `S::test_a_read_does_not_use_the_writer` | the writer half only; the rest is card 03.2.5.1's |
 | `test_close_closes_the_connection_after_the_writer_has_stopped:2105` | reshaped | `S::test_close_stops_the_writer_and_closes_both_connections` | the writing connection, taken from a job, reports closed once the writer thread has ended; the spy on `Store._conn.close` is not carried |
-| `test_a_failed_row_write_leaves_no_line_and_the_writer_serves_on:2118` | left | `S::test_a_failing_job_fails_only_its_own_caller` | the writer half only; the rest is card 03.2.4.2's |
-| `test_a_record_on_a_closed_store_raises_and_appends_nothing:2142` | left | `S::test_a_write_or_a_read_after_close_raises_programming_error` | the writer half only; the rest is card 03.2.4.2's |
-| `test_a_refused_record_run_leaves_the_writer_serving:2154` | left | `S::test_a_failing_job_fails_only_its_own_caller` | the writer half only; the rest is card 03.2.4.2's |
+| `test_a_failed_row_write_leaves_no_line_and_the_writer_serves_on:2118` | reshaped | `S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq` | a `RAISE(ABORT)` trigger for the replaced row writer; the next record is the writer serving on |
+| `test_a_record_on_a_closed_store_raises_and_appends_nothing:2142` | reshaped | `S::test_a_record_on_a_closed_store_raises_and_appends_nothing` | an observer read for `eventlines.run_lines`, a `runs` count for `load_run` |
+| `test_a_refused_record_run_leaves_the_writer_serving:2154` | reshaped | `S::test_record_run_refuses_a_run_of_another_id_and_the_writer_serves_on` | the next record is the writer serving on |
 | `test_a_failed_rebuild_leaves_the_writer_serving:2165` | left | `S::test_a_failing_job_fails_only_its_own_caller` | the writer half only; the rest is card 03.2.5.1's |
 | `test_recording_on_a_store_closed_by_another_thread_raises_and_starts_no_writer:2180` | reshaped | `S::test_a_write_from_another_thread_after_close_starts_no_writer` | `submit` for `record_run` |
 | `test_eight_threads_recording_through_one_store_agree_with_the_rebuilt_journal:2245` | left | `S::test_concurrent_submits_all_land` | the writer half only; the rest is card 03.2.5.1's |
@@ -226,7 +230,7 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_replay_events_of_its_own_run_returns_the_recorded_tree:5340` | left |  | B; card 03.2.5.1 |
 | `test_replay_events_writes_nothing:5352` | left |  | B; card 03.2.5.1 |
 | `test_replay_and_rebuild_of_its_own_run_skip_an_event_of_another_kind:5392` | left |  | B; card 03.2.5.1 |
-| `test_a_resumed_store_numbers_its_next_record_from_the_events_table:5409` | left | `S::test_open_registers_the_project_once_per_repo` | the writer half only; the rest is card 03.2.4.2's |
+| `test_a_resumed_store_numbers_its_next_record_from_the_events_table:5409` | reshaped | `S::test_a_reopened_store_numbers_from_the_events_table_and_leaves_a_journal_file_alone` | row `valid-file` |
 | `test_open_db_creates_the_board_comments_table:5454` | reshaped | `D::test_each_table_has_ams_columns_in_order` | row `board_comments` |
 | `test_the_board_comments_table_appears_on_an_existing_database:5466` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_a_board_comment_with_an_unknown_state_is_refused:5494` | reshaped | `D::test_check_constraints_refuse_unknown_values` | row `a comment state outside the three is refused` |
@@ -270,4 +274,4 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_open_db_for_reading_an_older_schema_still_reads_it:6518` | reshaped | `D::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing` | an older file is read; `D::test_open_reader_does_not_check_the_schema_version` is the reader's half; the `list_runs` and `load_run` reads are card 03.2.5.1's |
 | `test_run_config_harness_timeouts_survive_the_journal_round_trip:6549` | left |  | Q; card 03.2.5.1 |
 
-Counts: Tests 234, Mapped 21, Left 213, Added 0.
+Counts: Tests 234, Mapped 34, Left 200, Added 0.

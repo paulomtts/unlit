@@ -14,9 +14,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_events.py`. Card `3a2200ef`.
    `SqliteClient`, an event naming no `projects` row is refused (`T::test_insert_refuses_what_the_table_refuses`, row
    `a-project-with-no-row`); `am` stored it. No `am` caller does this: each resolves its project first. Flagged for the
    maintainer.
-4. No test proves `DbEvents` on the writer's connection, which is `DbRunStore`'s `SqliteClient` connection on the file
-   `RunsDatabase` opened (card `0eefeca7`). This joins `test_db.md` Finding 4. Card 03.2.4.2 (the first `DbEvents`
-   caller in the writer) and card 03.2.5.1 (`load_run`, `replay_events`).
+4. `DbEvents` on the writer's connection, `DbRunStore`'s `SqliteClient` connection on the file `RunsDatabase` opened,
+   is proved through `record_*` (card `fcd8d458`): the event is inserted inside the record's transaction, numbered
+   there, and rolled back with it (`tests/modules/runstore/adapters/test_db_run_store.py`:
+   `test_a_record_commits_its_event_and_its_row_together`, `test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`,
+   `test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`, `test_concurrent_record_calls_all_land`). This joins
+   `test_db.md` Finding 4. What remains is card 03.2.5.1's (`load_run`, `replay_events`).
 5. `journal_line` is `EventRow.journal_line`, a method, because `domain/` holds no top-level function
    (`parts.domain.holds`). Its mapping is unchanged (`D::test_journal_line_is_the_event_as_a_journal_line`). None, by
    design.

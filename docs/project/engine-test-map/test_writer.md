@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_writer.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
+Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8d458`.
 
 ## Findings
 
@@ -31,13 +31,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
    soak litmus sends a one-pass test elsewhere. `inherit_across_fork` and weak tracking are proved without a fork
    (`S::test_a_store_inherited_across_a_fork_is_inert`, `S::test_a_store_is_held_weakly`). `am:2513`'s
    `time.monotonic()` bound on `close` is dropped (no wall-clock assertion). Flagged for the maintainer.
-8. `_text`, `_log`, `_node_lines`, `_insert_event` and `_record` sit in `am:35-505` but have no caller until cards
-   03.2.4.2, 03.2.4.4 and 03.2.5.1. Those cards.
+8. `_log` and `_node_lines` sit in `am:35-505` but have no caller until cards 03.2.4.4 and 03.2.5.1. Those cards.
 9. The writer thread is named `unlit-store-writer-<run_id>`. None, by design.
 10. `open` takes `now` (the `projects` row's `created_at`) and `projects` (a `DbProjects` over the store's client)
     instead of reading the clock and resolving the path itself. None, by design.
 11. Seven source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
-12. 38 rows are `left` for cards 03.2.4.2, 03.2.4.4 and 03.2.5.1. Card 03.2.5.1.
+12. 26 rows are `left` for cards 03.2.4.4 and 03.2.5.1. Card 03.2.5.1.
 13. `DbRunStore` takes `leases` (`DbLeases`), `retry` (`BusyRetry`) and, in `open`, `projects` (`DbProjects`) as
     parameters, because `xarch` lets only `bootstrap/` build an adapter (`parts.adapters.holds.classes.built_by`);
     `retry` has no default. Both must work over the store's `client`. The first card whose application code opens the
@@ -46,14 +45,35 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
     per-process lock table is copied into the child and never updated there, so the child's `BEGIN IMMEDIATE` waits
     out its busy timeout and fails `database is locked`, even after the parent commits. The same holds in `am`. The
     forked-child test writes the child's own store to a second file. Flagged for the maintainer.
+15. `_insert_event` stamps the event with an injected `Clock` (`unlit.kernel.time.Clock`, `DbRunStore`'s `clock`), not
+    `datetime.now(timezone.utc)`; it is still read inside the job, so a busy re-run reads it again
+    (`S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`,
+    `S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`). Flagged for the maintainer.
+16. The five row writers (`am:571-745`) are a sibling adapter, `DbRunRows`
+    (`unlit/modules/runstore/adapters/db_run_rows.py`), with public `write_run`, `write_story`, `write_subtask`,
+    `write_phase` and `write_attempt`, built outside `DbRunStore` like `DbLeases`; `_text` is its private helper. The
+    SQL is `am`'s; `R` proves every column, the upsert and `position`. Flagged for the maintainer.
+17. `DbRunStore(client, database, leases, events, rows, clock, retry, run_id, project_id)` and
+    `DbRunStore.open(client, database, projects, leases, events, rows, clock, retry, repo_dir, run_id, now)` take
+    `events` (`DbEvents`), `rows` (`DbRunRows`) and `clock` after `leases`; `events` and `rows` work over the store's
+    `client`, so they join the job's transaction; `open` keeps `now` for the `projects` row. Flagged for the
+    maintainer.
+18. Failures `am` forced by monkeypatching private writers are forced through public input: a
+    `RAISE(ABORT)` trigger on `stories` makes the row write fail after the event insert
+    (`S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`), and a `DbEvents` subclass busy once after its
+    insert makes the job re-run (`S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`). Flagged for the
+    maintainer.
+19. `_record` (`am:472-504`) is not a function of its own: `guards.no-callbacks` refuses a call of a callable
+    parameter (`write_row(conn)`), so each `record_*` submits its own fenced job, which inserts the event, writes the
+    row and returns `event.journal_line()` in `am`'s order. Behaviour unchanged. Flagged for the maintainer.
 
 ## Where each name went
 
 | `am` name | `unlit` place |
 |---|---|
 | `Store` | `DbRunStore` in `unlit/modules/runstore/adapters/db_run_store.py` |
-| `Store.__init__(conn, run_id, project_id)` | `DbRunStore(client, database, leases, retry, run_id, project_id)` (Findings 4, 13) |
-| `Store.open(root, run_id)` | `DbRunStore.open(client, database, projects, leases, retry, repo_dir, run_id, now)` (Findings 10, 13) |
+| `Store.__init__(conn, run_id, project_id)` | `DbRunStore(client, database, leases, events, rows, clock, retry, run_id, project_id)` (Findings 4, 13, 17) |
+| `Store.open(root, run_id)` | `DbRunStore.open(client, database, projects, leases, events, rows, clock, retry, repo_dir, run_id, now)` (Findings 10, 13, 17) |
 | `store_db.open_db` | `RunsDatabase.open_db` |
 | `store_projects.resolve` | `DbProjects.register` |
 | `store_db.run_with_retry` | `BusyRetry.run` |
@@ -63,16 +83,23 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
 | `_submit`, `_read`, `_jobs.qsize()`, `_inherit_across_fork` | `submit`, `read`, `waiting`, `inherit_across_fork` (Finding 2) |
 | `_Job`, `_drain`, `_run_alone`, `_run_batch`, `_transact`, `_transact_batch`, `_check_fence`, `_open_reader`, `_STORES`, `_after_fork_in_child`, `_CLOSED`, `_FORKED` | private, in the same file |
 | `connection`, `_main_file` | not brought over (Findings 4, 5) |
-| `_text`, `_log`, `_node_lines`, `_insert_event`, `_record` | their cards (Finding 8) |
+| `_log`, `_node_lines` | their cards (Finding 8) |
+| `record_run`, `record_story`, `record_subtask`, `record_phase`, `record_attempt`, `_insert_event` | `DbRunStore`, same names |
+| `_record` | the fenced job each `record_*` submits (Finding 19) |
+| `_text`, `_write_run_row`, `_write_story_row`, `_write_subtask_row`, `_write_phase_row`, `_write_attempt_row` | `DbRunRows`: `_text`, `write_run`, `write_story`, `write_subtask`, `write_phase`, `write_attempt` (Finding 16) |
+| `datetime.now(timezone.utc)` in `_insert_event` | `clock.now()` (Finding 15) |
+| `store_events.insert`, `store_events.journal_line`, `store_events.read`, `store_events.run_lines`, `eventlines.run_lines` | `DbEvents.insert`, `EventRow.journal_line`, `DbEvents.read`, `DbEvents.run_lines` (read through an observer client in `S`) |
+| `eventlines.journal_file` | `StoreLayout(data_dir).journal_path` |
 | the `repo` fixture | `_store` and `_parts` in `S` |
 | `_Caller`, `_Gate`, `_wait_enqueued`, `_traced`, `_begins`, `_savepoints`, `_inserting`, `_coalesced`, `_enqueue_in_order`, `_wait_all`, `_busy`, `_insert_meta`, `_meta_keys`, `_writer_threads`, `_main_file_of` | test-local helpers of `S` (`_main_file_of` is `_main_file`) |
 | `RETRY_FIRST_PAUSE` monkeypatching | `_retry` in `S`: a `BusyRetry` whose clock never moves and whose sleep records the pause |
-| `_STORE_LEAVES`, `_WRITER_MAY_IMPORT`, `_imported_modules`, `_hits`, `_record_tree`, `_project_ids`, `_run`, `_attempt`, `_count`, `_events`, `_take_t1`, `_raise_*` | left with their tests, or reshaped into `S` (`_raise_*` kept as they are) |
+| `_STORE_LEAVES`, `_WRITER_MAY_IMPORT`, `_imported_modules`, `_hits`, `_record_tree`, `_project_ids`, `_take_t1`, `_raise_*` | left with their tests, or reshaped into `S` (`_raise_*` kept as they are) |
+| `_run`, `_attempt`, `_count`, `_events`, `_STORY`, `_SUBTASK`, `_PHASE` | test-local helpers of `S` (`_events` and `_count` read through an observer client); `S` adds `_lines`, `_row`, `_refuse`, `_allow`, `_record_all`, `_subtask`, `_journal_texts`, `_Ticks`, `_BusyAfterInsert` |
 | `_in_forked_child`, `FORK_DEADLINE` | `_in_forked_child`, `_fork` and `_exit_code` in `S`, bounded by `TIMEOUT` |
 
 ## Tests
 
-`S` is `tests/modules/runstore/adapters/test_db_run_store.py`.
+`S` is `tests/modules/runstore/adapters/test_db_run_store.py`; `R` is `tests/modules/runstore/adapters/test_db_run_rows.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -109,17 +136,17 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
 | `test_no_writer_thread_exists_until_the_first_write:897` | reshaped | `S::test_no_writer_thread_exists_until_the_first_write` | `read` and `submit` for `latest_checkpoint` and `beat` |
 | `test_a_write_from_inside_a_job_raises_instead_of_deadlocking:912` | left | | the guard through `beat`: card 03.2.4.4; `S::test_a_submit_from_inside_a_job_raises_instead_of_deadlocking` proves it through `submit` |
 | `test_after_commit_runs_on_the_writer_thread_before_the_next_job:924` | reshaped | `S::test_after_commit_runs_on_the_writer_thread_before_the_next_job` | `bind_lease` in an `after_commit` and a seeded lease row for `take_lease`; a fenced `submit` for `record_story` |
-| `test_store_open_creates_nothing_under_runs:968` | reshaped | `S::test_open_creates_nothing_but_the_database` | the `record_run` half is card 03.2.4.2's (`am:982`) |
-| `test_every_record_writes_no_journal_file_and_returns_the_committed_line:982` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_runs_existing_journal_file_is_left_byte_identical:1005` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_journal_path_that_is_a_directory_does_not_stop_a_record:1039` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_record_commits_its_event_and_its_row_together:1098` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_failed_row_write_leaves_no_event_and_consumes_no_run_seq:1123` | left | | `record_*`: card 03.2.4.2 |
-| `test_record_returns_the_line_numbered_by_the_events_table:1147` | left | | `record_*`: card 03.2.4.2 |
-| `test_each_run_numbers_its_own_events_from_one:1166` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_busy_re_run_of_a_record_writes_one_event_and_one_line:1183` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_canceled_status_is_stored_verbatim:1210` | left | | `record_*`: card 03.2.4.2 |
-| `test_a_legacy_cancelled_event_is_stored_verbatim:1223` | left | | `record_*`: card 03.2.4.2 |
+| `test_store_open_creates_nothing_under_runs:968` | reshaped | `S::test_open_creates_nothing_but_the_database` | the `record_run` half is `S::test_every_record_returns_the_committed_line_and_writes_nothing_outside_the_database` |
+| `test_every_record_writes_no_journal_file_and_returns_the_committed_line:982` | reshaped | `S::test_every_record_returns_the_committed_line_and_writes_nothing_outside_the_database` | observer reads (`DbEvents.run_lines`, `DbEvents.read`) for the read connection; the journal path from `StoreLayout`; also nothing beside `runs.db` and nothing in the repo |
+| `test_a_runs_existing_journal_file_is_left_byte_identical:1005` | reshaped | `S::test_a_reopened_store_numbers_from_the_events_table_and_leaves_a_journal_file_alone` | rows `valid-file`, `torn-middle-line`; `StoreLayout.journal_path` for `eventlines.journal_file` |
+| `test_a_journal_path_that_is_a_directory_does_not_stop_a_record:1039` | reshaped | `S::test_a_journal_path_that_is_a_directory_does_not_stop_a_record` | `StoreLayout.journal_path` for `eventlines.journal_file` |
+| `test_a_record_commits_its_event_and_its_row_together:1098` | reshaped | `S::test_a_record_commits_its_event_and_its_row_together` | rows `run`, `story`, `subtask`, `phase`, `attempt`; observer reads for the read connection |
+| `test_a_failed_row_write_leaves_no_event_and_consumes_no_run_seq:1123` | reshaped | `S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq` | a `RAISE(ABORT)` trigger on `stories` for the monkeypatched `_write_story_row` (Finding 18) |
+| `test_record_returns_the_line_numbered_by_the_events_table:1147` | reshaped | `S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread` | an injected clock for the wall clock, read on the writer thread (Finding 15) |
+| `test_each_run_numbers_its_own_events_from_one:1166` | moved | `S::test_each_run_numbers_its_own_events_from_one` | |
+| `test_a_busy_re_run_of_a_record_writes_one_event_and_one_line:1183` | reshaped | `S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row` | a `DbEvents` subclass busy once after its insert and `_retry`, for the patched `_write_run_row` and `RETRY_FIRST_PAUSE` (Finding 18) |
+| `test_a_canceled_status_is_stored_verbatim:1210` | reshaped | `S::test_a_canceled_status_is_stored_as_the_model_holds_it` | rows `canceled`, `legacy-spelling`; the `runs` row's status too |
+| `test_a_legacy_cancelled_event_is_stored_verbatim:1223` | reshaped | `S::test_a_legacy_cancelled_event_is_stored_verbatim` | `submit` and the store's own `DbEvents` for `_submit` and `store_events.insert` |
 | `test_coalesced_jobs_queued_together_commit_in_one_transaction:1301` | reshaped | `S::test_coalesced_jobs_queued_together_commit_in_one_transaction` | `_traced` sets the trace inside a job, for `Store.connection` |
 | `test_no_caller_in_a_batch_returns_before_the_commit:1322` | reshaped | `S::test_no_caller_in_a_batch_returns_before_the_commit` | the observation before the commit is `read` |
 | `test_a_job_that_cannot_batch_runs_alone_in_queue_order:1356` | reshaped | `S::test_a_job_that_cannot_batch_runs_alone_in_queue_order` | `submit` for `_submit` |
@@ -133,13 +160,13 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
 | `test_outcomes_come_from_the_batchs_final_attempt:1654` | reshaped | `S::test_outcomes_come_from_the_batchs_final_attempt` | an injected `_retry` |
 | `test_a_fenced_job_in_a_batch_is_fenced_in_its_own_savepoint:1687` | reshaped | `S::test_a_fenced_job_in_a_batch_is_fenced_in_its_own_savepoint` | `bind_lease` and a seeded lease row for `take_lease` |
 | `test_heartbeat_writes_waiting_together_share_one_transaction:1732` | left | | lease and control writes: card 03.2.4.4 |
-| `test_record_jobs_never_batch:1763` | left | | `record_*`: card 03.2.4.2 |
+| `test_record_jobs_never_batch:1763` | reshaped | `S::test_record_jobs_never_batch` | coalesced `submit`s for `beat` (card 03.2.4.4); no savepoint either |
 | `test_two_beats_in_one_batch_leave_the_later_heartbeat:1793` | left | | lease and control writes: card 03.2.4.4 |
 | `test_a_stale_token_heartbeat_in_a_batch_changes_nothing_and_fails_no_one:1814` | left | | lease and control writes: card 03.2.4.4 |
 | `test_heartbeats_racing_records_all_land:1847` | left | | lease and control writes: card 03.2.4.4 |
-| `test_a_lost_lease_writes_no_line_no_event_and_no_row:1881` | left | | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` proves the fence half; `take_lease` and `record_story`: card 03.2.4.4 |
+| `test_a_lost_lease_writes_no_line_no_event_and_no_row:1881` | left | | `S::test_a_record_of_a_store_that_lost_its_lease_writes_no_event_and_no_row` proves the record half and `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` the fence half; `take_lease`: card 03.2.4.4 |
 | `test_rebuild_from_events_is_one_transaction_without_a_token:1909` | left | | `rebuild_from_events`: card 03.2.5.1 |
-| `test_concurrent_record_calls_all_land:1929` | left | | `record_*`: card 03.2.4.2; `S::test_concurrent_submits_all_land` proves the writer half |
+| `test_concurrent_record_calls_all_land:1929` | moved | `S::test_concurrent_record_calls_all_land` | |
 | `test_a_busy_re_run_of_take_lease_still_claims_every_key:1953` | left | | lease and control writes: card 03.2.4.4 |
 | `test_an_after_commit_failure_reaches_the_caller_and_keeps_the_commit:1985` | reshaped | `S::test_an_after_commit_failure_reaches_the_caller_and_keeps_the_commit` | `submit(after_commit=...)` for the patched `bind_lease` |
 | `test_mark_control_handled_writes_one_control_handled_event_with_the_row:2097` | left | | lease and control writes: card 03.2.4.4 |
@@ -162,7 +189,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
 | `test_the_at_fork_hook_leaves_every_open_store_inert:2513` | reshaped | `S::test_a_store_inherited_across_a_fork_is_inert` | `inherit_across_fork` called directly, for the patched `_STORES`; rows `never-written`, `already-closed`; no wall-clock bound (Finding 7) |
 | `test_a_forked_child_never_waits_on_the_parents_writer:2584` | reshaped | `S::test_a_forked_child_never_waits_on_the_parents_writer` | a gate and a waiting caller, for the held `_state_lock`; in the default gate, not opt-in (Finding 7); the child's own store is a second file (Finding 14) |
 
-Counts: Tests 85, Mapped 39 (moved 3, reshaped 36), Left 46, Added 13.
+Counts: Tests 85, Mapped 51 (moved 5, reshaped 46), Left 34, Added 20.
 
 ## Added
 
@@ -184,6 +211,15 @@ Counts: Tests 85, Mapped 39 (moved 3, reshaped 36), Left 46, Added 13.
 - `S::test_a_base_exception_from_after_commit_reaches_its_caller_and_keeps_the_commit`.
 - `S::test_a_read_that_raises_leaves_the_store_readable`.
 - `S::test_close_behind_a_lone_coalesced_job_runs_it_then_stops`.
+- `S::test_a_record_of_a_store_that_lost_its_lease_writes_no_event_and_no_row`: the record half of `:1881`; no event,
+  no `stories` row.
+- `S::test_a_record_from_inside_a_job_raises_instead_of_deadlocking`: the `RuntimeError` names `record_story`.
+- `R::test_each_row_is_written_with_its_columns`: rows `run`, `story`, `subtask`, `phase`, `attempt`; every column.
+- `R::test_a_path_that_is_none_is_stored_as_null`: rows `worktree-path`, `attempt-paths`.
+- `R::test_writing_a_row_again_updates_it_and_keeps_its_position`: rows `story`, `subtask`, `phase`, `run`,
+  `attempt`; written again under another project, the `project_id` and `position` are kept.
+- `R::test_position_counts_only_the_rows_siblings`: rows `stories-per-run`, `subtasks-per-story`, `phases-per-card`.
+- `R::test_a_row_joins_the_callers_transaction`.
 
 `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` is mapped in `test_leases.md`,
 `S::test_a_write_from_another_thread_after_close_starts_no_writer` in `test_store.md`, and
