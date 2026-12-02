@@ -2,9 +2,12 @@
 
 import ast
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
+PROJECT = Path(__file__).parents[2]
+FROZEN = "tests/scenario/"
 HELPER_FILE = "tests/modules/runstore/wait.py"
 HELPER = "wait_until"
 
@@ -163,6 +166,17 @@ def _problems(files: dict[str, str]) -> list[str]:
     """Every offence of the scanned files, as sorted, distinct report lines `<key>:<line>: <message>`."""
     found = {(key, line, message) for key, source in files.items() for line, message in _file_offences(key, source)}
     return [f"{key}:{line}: {message}" for key, line, message in sorted(found)]
+
+
+def _scanned() -> dict[str, str]:
+    """Every `*.py` file under `tests/` but `tests/scenario/`, keyed by its path from the repository root."""
+    paths = ((path.relative_to(PROJECT).as_posix(), path) for path in (PROJECT / "tests").rglob("*.py"))
+    return {key: path.read_text() for key, path in paths if not key.startswith(FROZEN)}
+
+
+def test_no_test_asserts_on_the_wall_clock():
+    problems = _problems(_scanned())
+    assert problems == [], "\n".join(problems)
 
 
 _T = "tests/t.py"
