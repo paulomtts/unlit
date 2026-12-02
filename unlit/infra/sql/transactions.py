@@ -43,3 +43,14 @@ def read_snapshot(connection: sqlite3.Connection) -> Iterator[sqlite3.Connection
         yield connection
     finally:
         connection.rollback()
+
+
+def is_busy(error: sqlite3.OperationalError) -> bool:
+    """Whether `error` is SQLite reporting busy or locked, extended codes included.
+
+    `True` exactly when `error.sqlite_errorcode` is an `int` whose primary code (`& 0xFF`) is `SQLITE_BUSY` or
+    `SQLITE_LOCKED`, so `SQLITE_BUSY_SNAPSHOT`, `SQLITE_BUSY_TIMEOUT` and `SQLITE_LOCKED_SHAREDCACHE` are busy too. An
+    error with no code, or a `None` code, is not busy, whatever its message: the message is never read.
+    """
+    code = getattr(error, "sqlite_errorcode", None)
+    return isinstance(code, int) and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
