@@ -12,7 +12,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
 2. `replay` and `diverging` are pure, yet sit in `adapters/`: they build `runs`' records, and in `runstore` only
    `adapters/` may import another module's `contract/`. The adapter litmus says a business rule belongs in `domain/`;
    the design's alternative (design §6 l. 148, l. 150-152: run records that more than one module names go to
-   `kernel/`) would move `runs`' records and is the maintainer's call. Flagged for the maintainer.
+   `kernel/`) would move `runs`' records and is the maintainer's call. Milestone 2, the maintainer's call.
 3. No production code uses `RunReplay` yet (in `am` its callers are `store/writer.py`'s `rebuild_from_events` and
    `replay_events`, and `cli.py`'s `status`); it has no port, and the card that first uses it adds one. Card `599ac420` made `DbRunStore` its first user
    (`rebuild_from_events`, `replay_events`); no application code uses it, so still no port. None, by
@@ -33,7 +33,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
     pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
     line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every event
     of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
-    `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`.
+    `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`; see
+    [engine-deviations.md](../engine-deviations.md).
 
 ## Where each name went
 

@@ -7,8 +7,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli_backup.py`. Card `c9e05028`.
 1. `:49` patched `cli._utcnow` to a fixed time. Here three tests share that proof: `I::test_backup` proves the clock's
    `now` reaches the port, `R::test_the_default_target_is_stamped_under_backups` the exact stamp, and `X::test_backup`
    the name's shape through the real wiring, with no time assertion. None, by design.
-2. The help text differs from `am`'s as [test_backup.md](test_backup.md#findings) Finding 1 says. Flagged for the
-   maintainer there.
+2. The help text differs from `am`'s as [test_backup.md](test_backup.md#findings) Finding 1 says. Milestone 2, the
+   maintainer's call, as there.
 
 ## Where each name went
 

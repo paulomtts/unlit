@@ -8,6 +8,7 @@ Source: `am` at `74cc2a0`, `tests/test_models.py`, which tests `src/agent_manage
   `max_limit_wait_default` context variable (`am:models.py:185`), which is not brought over. Until milestone 5, a
   `RunConfig` built without a value records `0.0`. Milestone 5 must pass the flag's value when it builds the config
   (or restore the variable outside `domain/`). No `unlit` test proves the CLI default reaching a new run until then.
+  Milestone 5.
 
 ## Where each class went
 

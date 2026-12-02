@@ -12,7 +12,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_queries.py`. Cards `4f9f6e54`, `301
 2. `RunSummary.status` is typed by `RunStatus`, a copy of `runs`' `Status` in runstore's `domain/`, because `domain/`
    may not import another module's `contract/`. `Q::test_a_summary_reads_every_run_status_and_only_those` pins that the
    two hold the same values. Moving `Status` to `kernel/` (design §6 l. 148, l. 150-152) would remove the copy, and
-   joins [test_replay.md](test_replay.md) Finding 2. Flagged for the maintainer.
+   joins [test_replay.md](test_replay.md) Finding 2. Milestone 2, the maintainer's call.
 3. No production code uses `RunQueries` yet (in `am` its callers are `cli.py`'s `runs`, `status`, `pause`, `resume`,
    `reset` and `orchestrate.py`); it has no port, and the card that first uses it adds one. `RunLease` is never filled
    here; `cli.runs_for` fills it, with the `runs` read side. Card `599ac420` made `DbRunStore`, an adapter, its first

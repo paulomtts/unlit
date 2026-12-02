@@ -8,17 +8,17 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Cards `2e6e336b`, 
    with later cards. It has no port; the card that first uses it adds one. None, by design.
 2. `DbCheckpoints` takes the `SqliteClient`, not a connection, because an adapter must import an `infra/` client. It
    works on the calling thread's connection and joins the caller's transaction, as `DbLeases` does. Alone, a write is
-   rolled back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Flagged for the
-   maintainer.
+   rolled back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Milestone 2,
+   the maintainer's call.
 3. `SqliteClient` enforces `project_id REFERENCES projects(id)` on `checkpoints` and `checkpoint_floors`; `am` never
    did. A checkpoint naming no `projects` row is refused (`T::test_insert_checkpoint_refuses_a_project_with_no_row`);
-   `am` stored it. Flagged for the maintainer.
+   `am` stored it. Milestone 2, the maintainer's call.
 4. `am:278`'s comparison with `Store.latest_checkpoint`, `latest_turn_checkpoint`, `latest_open_checkpoint` and
    `checkpoint_cards`. Closed by card `8842d47a` (`S::test_the_store_readers_answer_as_the_adapters`).
 5. `latest_open_checkpoint`'s two canceled checks (the newest row's run, and the `NOT IN` filter), in both spellings,
    had no `am` test in this file (`am` never seeded `runs`); they are added
    (`T::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run`,
-   `T::test_latest_open_checkpoint_skips_rows_of_a_canceled_run`). None.
+   `T::test_latest_open_checkpoint_skips_rows_of_a_canceled_run`). None, by design.
 6. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
 
 ## Where each name went

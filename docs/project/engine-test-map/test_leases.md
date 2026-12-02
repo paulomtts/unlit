@@ -10,11 +10,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `0eef
    (`parts.adapters.imports.must`). It works on the calling thread's connection and joins the caller's transaction, as
    `DbEvents` does. `am`'s readers were free functions so a second process could read without a `Store`; in `unlit`
    that process builds its own `DbLeases`. Alone, a write is rolled back when the block it opens ends
-   (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Flagged for the maintainer.
+   (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Milestone 2, the maintainer's call.
 3. `SqliteClient` enforces `project_id REFERENCES projects(id)` on `run_leases`, `run_claims` and `run_controls`; `am`
    never did. A lease or a control request naming no `projects` row is refused
    (`T::test_take_lease_refuses_a_project_with_no_row`, `T::test_add_control_refuses_a_project_with_no_row`); `am`
-   stored it. No `am` caller does this. Flagged for the maintainer.
+   stored it. No `am` caller does this. Milestone 2, the maintainer's call.
 4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns, and `am:670`'s eighteen delegation
    ids, are proved by behaviour, not a spy. The checkpoint and outbox ids came with card `8842d47a`; the lease ids
    with card `ec1565e2` (`test_db_run_store.py::test_a_first_take_lease_writes_one_lease_acquired_event` through

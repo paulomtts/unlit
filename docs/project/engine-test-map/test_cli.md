@@ -19,7 +19,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 6. `MigrationRequiredError` rows are `left`: no legacy database exists in `unlit`. None, by design.
 7. No acceptance test shows a recorded run through the real wiring: no command writes `runs.db` until milestone 5, and
    an acceptance test may import only `bootstrap/`. The wiring is proved by `X::test_status` row `newer-runs-db`, the
-   success path by `R` and `I`. Story S6's outside proof closes it.
+   success path by `R` and `I`. Milestone 2, the maintainer's call: story S6's outside proof closes it.
 8. `am`'s "never opens a journal" (`:15446`, `:15467`) is "no file under the data folder is read or created" here
    (`R::test_reading_writes_nothing`): `unlit`'s store has no journal-file reader on this path. None, by design.
 9. `render`, `ok_envelope`, `error_envelope` and `resolve_repo_dir` come over with this card, so their unit tests
@@ -27,17 +27,17 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
    None, by design.
 10. The folder port's method is `locate`, not `resolve`: the profile bans a call to `.resolve()` by name in a test of
     `adapters/`, so `LocalRepoFolders.resolve` could not be tested. `RepoFolders.locate` has `resolve_repo_dir`'s behaviour.
-    Flagged for the maintainer.
+    Milestone 2, the maintainer's call.
 11. `--before`'s scoped refusal names `unlit runs` where `am` named `agent-manager runs` (design §5)
     (`RR::test_a_before_that_is_no_run_of_the_scope_is_unknown` row `another-projects-run`). None, by design.
 12. `runs` takes `now` once in `RunsService`, before the snapshot, where `am` took it inside the snapshot after the
     cursor. Under an injected clock this is the same instant, and one `now` still judges the whole listing
     (`IR::test_one_now_judges_the_whole_listing`). None, by design.
 13. `CliError` is defined in `runstore/domain/errors.py` and keeps `am`'s name, because the envelope's `type` is the class
-    name (`ER::test_cli_error_and_the_cursor_message`). Flagged for the maintainer.
+    name (`ER::test_cli_error_and_the_cursor_message`). Milestone 2, the maintainer's call.
 14. No acceptance test lists a recorded run through the real wiring, because no command writes `runs.db` until
     milestone 5. `XR::test_runs` proves the wiring on the empty and refusal paths, and `RR` and `IR` prove the listing.
-    Story S6's outside proof closes it, as it closes Finding 7.
+    Milestone 2, the maintainer's call: story S6's outside proof closes it, as it closes Finding 7.
 15. `events`' unknown-run text names `unlit runs --all-projects` where `am` named `agent-manager runs --all-projects`
     (design §5) (`RE::test_an_unknown_run_is_refused`). None, by design.
 16. `--project`'s `~` is expanded and the path resolved by `RepoFolders.locate` in `EventsService`, where `am` expanded it
@@ -49,21 +49,21 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     them, so the order seen is the same (`LE::test_check_events_request_refuses_in_am_s_order`). None, by design.
 18. No acceptance test lists a recorded event through the real wiring, because no command writes `runs.db` until
     milestone 5. `XE::test_events` proves the wiring on the empty and refusal paths, and `RE` and `IE` prove the
-    listing. Story S6's outside proof closes it, as it closes Findings 7 and 14.
+    listing. Milestone 2, the maintainer's call: story S6's outside proof closes it, as it closes Findings 7 and 14.
 19. `logs`' texts name `unlit status`/`unlit runs`, and its stderr prefix is `unlit logs:`, where `am` named
     `agent-manager` and `am` (design §5) (`IL::test_logs` rows `unknown-run`, `unknown-card`; `TL::test_stream_fail`).
     None, by design.
 20. A `LogsSelection` with neither an attempt row nor a step folder cannot be built (its `attempt` is always an `int`), so
     `am`'s two `CliError`s for it (`cli.py:2954`, `:3145`) are gone with the tests that built one by hand (`:7360`,
-    `:8235` row `no-attempt-key`). Flagged for the maintainer.
+    `:8235` row `no-attempt-key`). Milestone 2, the maintainer's call.
 21. The poll bound is the `Polls` port (`SleepingPolls(max_polls=…)`) instead of the module attributes
     `WATCH_MAX_POLLS`/`_watch_sleep`; `POLL_SECONDS` is still 0.25 (`PL::test_sleeping_polls`). None, by design.
 22. A closed pipe is proved by the lines iterator raising `BrokenPipeError` (`CL::test_logs_streams` rows
     `closed-pipe-after-hello`, `closed-pipe-on-end`), not by the write raising it, since no product function may be
     patched; both reach the same `except`. None, by design.
 23. No acceptance test shows a recorded attempt or a stream through the real wiring, because no command writes `runs.db`
-    until milestone 5. `XL::test_logs` proves the wiring on refusal paths; `RL`, `FL`, `IL`, `CL` prove the rest. Story
-    S6's outside proof closes it, as it closes Findings 7, 14 and 18.
+    until milestone 5. `XL::test_logs` proves the wiring on refusal paths; `RL`, `FL`, `IL`, `CL` prove the rest. Milestone
+    2, the maintainer's call: story S6's outside proof closes it, as it closes Findings 7, 14 and 18.
 24. `step_end_status`'s two tests were marked `milestone 5`; the function comes over with this card, so they are mapped
     (`LL::test_step_end_status`, `LL::test_step_end_status_refuses_an_attempt_no_longer_on_disk`). None, by design.
 25. `watch`'s "exactly one" text names `unlit watch`, and its stderr prefix is `unlit watch:`, where `am` named `am`
@@ -71,15 +71,14 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `broken`). None, by design.
 26. The hello keeps the key `am`. Its value is `unlit`'s installed version, handed to `WatchService` by `bootstrap/`
     (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
-    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. Flagged for the maintainer:
-    milestone 5's replay compares this value with `am`'s `0.2.0`, which the recordings hold unmasked.
+    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. Milestone 5: its replay compares this value with `am`'s `0.2.0`, which the recordings hold unmasked.
 27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`), and the reads `am` spied on
     (`store_events.read` `after_seq`, `store_events.head` count) are `FakeWatchReader`'s recorded calls
     (`IW::test_watch_follows`). None, by design.
 28. No acceptance test shows a recorded event or a stream through the real wiring, because no command writes `runs.db`
     until milestone 5, and an unbounded `--follow` never ends under `CliRunner`. `XW::test_watch` proves the wiring on
-    the empty, refusal and start-failure paths; `RW`, `IW` and `CW` prove the rest. Story S6's outside proof closes it,
-    as it closes Findings 7, 14, 18 and 23.
+    the empty, refusal and start-failure paths; `RW`, `IW` and `CW` prove the rest. Milestone 2, the maintainer's
+    call: story S6's outside proof closes it, as it closes Findings 7, 14, 18 and 23.
 29. `--project` is located by `RepoFolders.locate` in `WatchService` once, before the stream, where `am` expanded `~`
     once and let `lookup` resolve on every poll. The working folder does not change during a stream, so it is the same
     folder (`IW::test_watch` rows `project-located`, `project-not-a-folder-still-read`). None, by design.
@@ -91,9 +90,10 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     cases. Milestone 5, the maintainer's call.
 31. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
     control fields printed `.isoformat()` (`T`); milestone 0's recordings hold the space form for `status` tree
-    `started_at` and `ended_at` and `runs` `started_at` (3,593 values). Closed by commit `265c5ed`: every datetime
-    prints `.isoformat()`, proved by `test_runs_prints_a_started_at_in_iso_8601_with_a_t` and
-    `test_status_prints_a_tree_datetime_in_iso_8601_with_a_t`. A deliberate deviation from `am`; see
+    `started_at` and `ended_at` and `runs` `started_at` (3,593 values). Proved by
+    `test_runs_prints_a_started_at_in_iso_8601_with_a_t` and
+    `test_status_prints_a_tree_datetime_in_iso_8601_with_a_t`, a deliberate deviation from `am`. Closed by `265c5ed`:
+    every datetime prints `.isoformat()`; see
     [engine-deviations.md](../engine-deviations.md).
 
 ## Where each name went

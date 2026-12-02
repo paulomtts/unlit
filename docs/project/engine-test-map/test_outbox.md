@@ -7,19 +7,19 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Cards `2e6e336b`, `8842
 1. No production code uses `DbOutbox` yet: in `am` its callers are `store/writer.py` and `comments.py` (milestones 2
    and 5). It has no port; the card that first uses it adds one. None, by design.
 2. `DbOutbox` takes the `SqliteClient` and joins the caller's transaction, as `DbLeases` does; alone, a write is rolled
-   back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Flagged for the
-   maintainer.
+   back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Milestone 2, the
+   maintainer's call.
 3. `SqliteClient` enforces `board_comments.project_id`'s foreign key; `am` never did. A comment naming no `projects`
-   row is refused (`T::test_enqueue_comment_refuses_a_project_with_no_row`). Flagged for the maintainer.
+   row is refused (`T::test_enqueue_comment_refuses_a_project_with_no_row`). Milestone 2, the maintainer's call.
 4. `am:231`'s comparison with `Store.pending_comments`. Closed by card `8842d47a`
    (`S::test_the_store_readers_answer_as_the_adapters`).
 5. `am:258` passed a closed connection; with the `connection` keyword (card `8842d47a`) it is proved as written
    (`T::test_pending_comments_with_no_card_ids_never_queries_a_given_connection`), and without it as "never opens the
-   database" (`T::test_pending_comments_with_no_card_ids_never_opens_the_database`). None.
+   database" (`T::test_pending_comments_with_no_card_ids_never_opens_the_database`). None, by design.
 6. `mark_comment_posted` posts an `abandoned` row, and `record_comment_failure` keeps counting an `abandoned` or
    `posted` row, as in `am` (`T::test_record_comment_failure_on_an_abandoned_row_counts_on_and_it_stays_abandoned`,
    `T::test_mark_comment_posted_posts_an_abandoned_row`); whether a late post of an abandoned comment should win is
-   `comments.py`'s question (milestone 5). Flagged for the maintainer.
+   `comments.py`'s question (milestone 5). Milestone 5.
 7. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
 
 ## Where each name went
