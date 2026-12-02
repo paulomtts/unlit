@@ -235,6 +235,8 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 | [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54` | 27 | 22 | 5 | 17 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6` | 648 | 47 | 601 | 0 |
+| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6` | 32 | 12 | 20 | 0 |
 
 ### Milestone 2 findings
 
@@ -534,6 +536,32 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 116. A rebuild returns attempts in journal order, `load_run` by `n`. Flagged for the maintainer.
     [test_store.md, Finding 10](test_store.md#findings)
 
+**test_cli.md (card `67137ec6`)**
+
+117. The two refusal texts that named `agent-manager runs` name `unlit runs`. None, by design.
+    [test_cli.md, Finding 1](test_cli.md#findings)
+118. `DbStatusReader` hands the application `run.model_dump()`; the logic works over plain dicts. None, by design.
+    [test_cli.md, Finding 2](test_cli.md#findings)
+119. `now` is read once, before the snapshot. None, by design. [test_cli.md, Finding 3](test_cli.md#findings)
+120. Liveness reaches the adapter as a predicate. None, by design. [test_cli.md, Finding 4](test_cli.md#findings)
+121. The adapter catches `ValueError` for pydantic's `ValidationError`. None, by design.
+    [test_cli.md, Finding 5](test_cli.md#findings)
+122. `MigrationRequiredError` rows are left. None, by design. [test_cli.md, Finding 6](test_cli.md#findings)
+123. No acceptance test shows a recorded run through the real wiring. Story S6.
+    [test_cli.md, Finding 7](test_cli.md#findings)
+124. "Never opens a journal" is "no file under the data folder is read or created". None, by design.
+    [test_cli.md, Finding 8](test_cli.md#findings)
+125. `render`, `ok_envelope`, `error_envelope` and `resolve_repo_dir`'s tests are mapped with `status`. None, by
+    design. [test_cli.md, Finding 9](test_cli.md#findings)
+126. The folder port's method is `locate`, not `resolve`, because the profile bans a `.resolve()` call by name in a test
+    of `adapters/`. Flagged for the maintainer. [test_cli.md, Finding 10](test_cli.md#findings)
+
+**test_cli_read_only.md (card `67137ec6`)**
+
+127. `migrate`, the migration marker and `export` rows are left. None, by design.
+    [test_cli_read_only.md, Finding 1](test_cli_read_only.md#findings)
+128. As item 123. [test_cli_read_only.md, Finding 2](test_cli_read_only.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -544,7 +572,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
+| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`runs`, `events`, `watch`, `logs`, `backup`) |
 | 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
@@ -556,7 +584,9 @@ none. The other `__init__.py` files (`harness/`, `roles/`, `runtime/`, `steps/`,
 listed. Milestone 1 brought over `census.py`, `dag.py`, `errors.py`, `runtime/errors.py`, `runtime/stop.py`,
 `results.py`, `steps/reducers.py`, `workflow/phases.py` and `roles/loader.py` in full, and `models.py`, `prompt.py`
 and `harness/limits.py` in part. Milestone 2 brought over `store/projects.py` in full, `store/db.py` (all but the migration marker code, which is not
-brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), `store/events.py` in full, `store/leases.py` in full, `store/checkpoints.py` in full, `store/outbox.py` in full, `store/replay.py` in full, `store/queries.py` in full, `store/writer.py` in full but `connection` and `_main_file` (the row writers and `_text` in `DbRunRows`, `_delete_run` as `DbRunRows.delete_run`, `_record` inlined into each record's job), `control.py` in full (with `pid_alive` in `infra/`), and `paths.py`
+brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), `store/events.py` in full, `store/leases.py` in full, `store/checkpoints.py` in full, `store/outbox.py` in full, `store/replay.py` in full, `store/queries.py` in full, `store/writer.py` in full but `connection` and `_main_file` (the row writers and `_text` in `DbRunRows`, `_delete_run` as `DbRunRows.delete_run`, `_record` inlined into each record's job), `control.py` in full (with `pid_alive` in `infra/`), `cli.py`'s `status` (with `status_rows`, `status_payload`, `RUN_IDENTITY`, `control_view`,
+`_lease_fields`, `integrity_view`, `status_for`, `_project_run`, `render`, `ok_envelope`, `error_envelope`,
+`EXIT_ERROR`), `runs.py`'s `resolve_repo_dir`, `RepoDirError` and `UnknownRunError`, and `paths.py`
 in part.
 
 **Test files**
