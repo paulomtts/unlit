@@ -66,6 +66,7 @@ from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
+from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
@@ -301,6 +302,7 @@ def _runstore(
         reader=logs_reader,
         files=attempt_files,
         folders=folders,
+        polls=SleepingPolls(),
     )
 
     return (

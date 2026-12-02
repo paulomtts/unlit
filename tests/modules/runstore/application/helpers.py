@@ -4,6 +4,7 @@ from tests.fakes.fake_attempt_files import FakeAttemptFiles
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_events_reader import FakeEventsReader
 from tests.fakes.fake_logs_reader import FakeLogsReader
+from tests.fakes.fake_polls import FakePolls
 from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.fakes.fake_runs_reader import FakeRunsReader
@@ -28,6 +29,7 @@ def controller(
     events_reader: FakeEventsReader | None = None,
     logs_reader: FakeLogsReader | None = None,
     attempt_files: FakeAttemptFiles | None = None,
+    polls: FakePolls | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -44,5 +46,6 @@ def controller(
             reader=FakeLogsReader() if logs_reader is None else logs_reader,
             files=FakeAttemptFiles() if attempt_files is None else attempt_files,
             folders=folders,
+            polls=FakePolls() if polls is None else polls,
         ),
     )

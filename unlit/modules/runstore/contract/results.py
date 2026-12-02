@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 
@@ -73,4 +74,23 @@ class LogsRefused:
     message: str
 
 
-LogsResult = LogsShown | LogsRefused
+@dataclass(frozen=True)
+class LogsBroken:
+    """A refusal that ended a `logs --follow` stream after its hello: `kind` is the refusing error's class name,
+    `message` its text. Always the stream's last item."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class LogsFollowing:
+    """`logs --follow` accepted: `hello` is the first line; `lines` the rest, produced as they are iterated: chunks as
+    `{offset, text}`, then `{event: end, status}` once the attempt is over, or a `LogsBroken` last when a refusal ends
+    the stream. Ctrl-C and a closed pipe propagate out of the iteration unchanged."""
+
+    hello: dict[str, object]
+    lines: Iterator[dict[str, object] | LogsBroken]
+
+
+LogsResult = LogsShown | LogsFollowing | LogsRefused

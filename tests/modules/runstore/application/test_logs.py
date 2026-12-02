@@ -1,14 +1,18 @@
 """Use case: show one attempt's artifacts, or follow its stdout."""
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pytest
 
 from tests.fakes.fake_attempt_files import FakeAttemptFiles
 from tests.fakes.fake_logs_reader import FakeLogsReader
+from tests.fakes.fake_polls import FakePolls
 from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.modules.runstore.application.helpers import controller
-from unlit.modules.runstore.contract import LogsRefused, LogsShown, ShowLogs
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.contract import LogsBroken, LogsFollowing, LogsRefused, LogsResult, LogsShown, ShowLogs
+from unlit.modules.runstore.domain.errors import CliError, StoreBusyError, StoreSchemaError
 
 RUN, STORY, CARD = "run-a", "story-1", "card-1"
 REPO = Path("/w/repo")
@@ -110,6 +114,95 @@ def _show(**given: object) -> ShowLogs:
     return ShowLogs(**fields)
 
 
+def _follow(**given: object) -> ShowLogs:
+    """`_show(**given)` with `--follow`."""
+    return _show(follow=True, **given)
+
+
+OUT1, OUT2 = Path("/runs/implement.1/stdout.log"), Path("/runs/implement.2/stdout.log")
+STEP_OUT1, STEP_OUT2 = STEP1 / "stdout.log", STEP2 / "stdout.log"
+NO_CARD = {"id": RUN, "stories": [{"card_id": "story-0", "subtasks": [{"card_id": "card-0", "phases": []}]}]}
+ONLY_ATTEMPT_1 = _tree(SPEC, _phase("implement", "started", _attempt("implement", 1, "gate_failed")))
+COMPLETE = "first line\nsecond líne\n€uro\n"
+
+
+@dataclass
+class _World:
+    """The fakes one row drives; a poll's action or a read's hook may change them."""
+
+    reader: FakeLogsReader
+    files: FakeAttemptFiles
+    folders: FakeRepoFolders
+    polls: FakePolls
+
+
+Act = Callable[[_World], None]
+
+
+def _idle(world: _World) -> None:
+    return None
+
+
+def _append(path: Path, data: bytes) -> Act:
+    def act(world: _World) -> None:
+        world.files.logs[path] = world.files.logs.get(path, b"") + data
+    return act
+
+
+def _put(path: Path, data: bytes) -> Act:
+    def act(world: _World) -> None:
+        world.files.logs[path] = data
+    return act
+
+
+def _trees(*trees: dict[str, object] | None) -> Act:
+    def act(world: _World) -> None:
+        world.reader.trees = list(trees)
+    return act
+
+
+def _steps(found: dict[int, Path]) -> Act:
+    def act(world: _World) -> None:
+        world.files.steps = {(RUN, CARD, "verify"): found}
+    return act
+
+
+def _no_folder(world: _World) -> None:
+    world.folders.real = set()
+
+
+def _raise(error: BaseException) -> Act:
+    def act(world: _World) -> None:
+        raise error
+    return act
+
+
+def _both(*acts: Act) -> Act:
+    def act(world: _World) -> None:
+        for each in acts:
+            each(world)
+    return act
+
+
+def _on_read(number: int, act: Act) -> Callable[[_World, int], None]:
+    def hook(world: _World, count: int) -> None:
+        if count == number:
+            act(world)
+    return hook
+
+
+def _hello(path: Path, offset: int = 0) -> dict[str, object]:
+    return {"event": "logs", "schema": 1, "path": str(path), "offset": offset}
+
+
+def _chunk(offset: int, text: str) -> dict[str, object]:
+    return {"offset": offset, "text": text}
+
+
+def _end(status: str) -> dict[str, object]:
+    return {"event": "end", "status": status}
+
+
 @pytest.mark.parametrize("given, when, then", [
     pytest.param(
         {"texts": _texts("implement", 2, prompt="p2", result="r2", stdout="o2")}, _show(),
@@ -166,6 +259,27 @@ def _show(**given: object) -> ShowLogs:
     pytest.param({"raises": SCHEMA_ERROR}, _show(), LogsRefused("StoreSchemaError", str(SCHEMA_ERROR)), id="store-schema"),
     pytest.param({"raises": BUSY_ERROR}, _show(), LogsRefused("StoreBusyError", str(BUSY_ERROR)), id="store-busy"),
     pytest.param({"raises": RECORD_ERROR}, _show(), LogsRefused("ValueError", str(RECORD_ERROR)), id="validation"),
+    pytest.param({"trees": []}, _follow(), LogsRefused("UnknownRunError", UNKNOWN_RUN), id="follow-unknown-run"),
+    pytest.param({}, _follow(card="card-9"), LogsRefused("UnknownCardError", UNKNOWN_CARD), id="follow-unknown-card"),
+    pytest.param({}, _follow(phase="deploy"), LogsRefused("UnknownPhaseError", UNKNOWN_PHASE), id="follow-unknown-phase"),
+    pytest.param(
+        {}, _follow(phase="implement", attempt=7), LogsRefused("UnknownAttemptError", UNKNOWN_ATTEMPT), id="follow-unknown-attempt",
+    ),
+    pytest.param(
+        {"steps": {}}, _follow(phase="verify"), LogsRefused("UnknownAttemptError", STEP_NONE), id="follow-deterministic-none",
+    ),
+    pytest.param(
+        {"trees": [_tree_with(stdout=False)]}, _follow(),
+        LogsRefused(
+            "CliError",
+            "attempt 2 of phase 'implement' of card 'card-1' recorded no stdout path, so there is no file to follow",
+        ),
+        id="follow-no-stdout-path",
+    ),
+    pytest.param(
+        {"raises": NEVER_READ, "folders": ASKS_NOTHING}, _follow(since_offset=-1),
+        LogsRefused("CliError", "--since-offset must be 0 or more, got -1"), id="follow-since-offset-negative",
+    ),
 ])
 def test_logs(given, when, then):
     reader = FakeLogsReader(*given.get("trees", [TREE]), raises=given.get("raises"))
@@ -173,6 +287,222 @@ def test_logs(given, when, then):
     folders = given.get("folders") or FakeRepoFolders({}, {REPO})
     result = controller(logs_reader=reader, attempt_files=files, folders=folders).logs(when)
     assert result == then
+
+
+def _drained(result: LogsResult) -> LogsResult:
+    """`result` as it is, or for `LogsFollowing` the same with its lines drained into a list; a `KeyboardInterrupt`
+    raised while draining ends the list with the text `"KeyboardInterrupt"`."""
+    if not isinstance(result, LogsFollowing):
+        return result
+    lines: list[object] = []
+    try:
+        for line in result.lines:
+            lines.append(line)
+    except KeyboardInterrupt:
+        lines.append("KeyboardInterrupt")
+    return LogsFollowing(result.hello, lines)
+
+
+def _unhooked(world: _World, count: int) -> None:
+    return None
+
+
+def _world(given: dict[str, object]) -> _World:
+    """The fakes of one `--follow` row: the poll actions and the read hook, if any, run against the world itself."""
+    reader = FakeLogsReader(*given.get("trees", [TREE]))
+    files = FakeAttemptFiles(given.get("texts"), given.get("logs"), given.get("steps", STEPS))
+    world = _World(reader, files, FakeRepoFolders({}, {REPO}), FakePolls())
+    files.after_read = partial(given.get("after_read", _unhooked), world)
+    world.polls.actions = [partial(action, world) for action in given.get("actions", ())]
+    return world
+
+
+@pytest.mark.parametrize("given, when, then, waits", [
+    pytest.param(
+        {"logs": {OUT2: b"line one\nline two\n"}}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "line one\nline two\n")]), 1, id="hello-and-backlog",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"caf\xc3"}, "actions": [_append(OUT2, b"\xa9 ok\n"), _idle]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "caf"), _chunk(3, "é ok\n")]), 3, id="multibyte-not-split",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"stdout of implement.2\n"}}, _follow(since_offset=10),
+        LogsFollowing(_hello(OUT2, 10), [_chunk(10, "implement.2\n")]), 1, id="since-offset-resumes",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_append(OUT2, b"more\n"), _idle]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), _chunk(6, "more\n")]), 3, id="picks-up-appended",
+    ),
+    pytest.param(
+        {"actions": [_put(OUT2, b"late\n"), _idle]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "late\n")]), 3, id="waits-for-missing-file",
+    ),
+    pytest.param(
+        {"logs": {STEP_OUT2: b"verify 2\n"}}, _follow(phase="verify"),
+        LogsFollowing(_hello(STEP_OUT2), [_chunk(0, "verify 2\n")]), 1, id="deterministic-follows-stdout-log",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"short\n"}, "actions": [_idle]}, _follow(since_offset=50),
+        LogsFollowing(_hello(OUT2, 50), []), 2, id="since-offset-beyond-end-waits",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"0123456789"}, "actions": [_put(OUT2, b"012"), _idle]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "0123456789")]), 3, id="truncated-emits-nothing-new",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"ok\xff\n"}, "actions": [_append(OUT2, b"next\n")]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "ok�\n"), _chunk(4, "next\n")]), 2, id="invalid-bytes-keep-offsets",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_both(_append(OUT2, b"last words\n"), _trees(_tree_with("ok")))]},
+        _follow(), LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), _chunk(6, "last words\n"), _end("ok")]), 1,
+        id="ends-on-ok",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_both(_append(OUT2, b"last words\n"), _trees(_tree_with("schema_invalid")))]},
+        _follow(), LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), _chunk(6, "last words\n"), _end("schema_invalid")]), 1,
+        id="ends-on-schema_invalid",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_both(_append(OUT2, b"last words\n"), _trees(_tree_with("gate_failed")))]},
+        _follow(), LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), _chunk(6, "last words\n"), _end("gate_failed")]), 1,
+        id="ends-on-gate_failed",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_both(_append(OUT2, b"last words\n"), _trees(_tree_with("harness_error")))]},
+        _follow(), LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), _chunk(6, "last words\n"), _end("harness_error")]), 1,
+        id="ends-on-harness_error",
+    ),
+    pytest.param(
+        {
+            "logs": {OUT2: b"first\n"}, "actions": [_idle],
+            "after_read": _on_read(1, _both(_append(OUT2, b"last words\n"), _trees(_tree_with("ok")))),
+        },
+        _follow(since_offset=6),
+        LogsFollowing(_hello(OUT2, 6), [_chunk(6, "last words\n"), _end("ok")]), 1, id="status-before-read",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("gate_failed")], "logs": {OUT2: COMPLETE.encode()}}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, COMPLETE), _end("gate_failed")]), 0, id="complete-file-ends-without-waiting",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"x\n"}, "actions": [_idle, _idle]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "x\n")]), 3, id="started-never-ends-on-poll-bound",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("ok")]}, _follow(), LogsFollowing(_hello(OUT2), [_end("ok")]), 0, id="terminal-missing-file-ends",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("ok")], "logs": {OUT2: b"caf\xc3"}}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "caf"), _chunk(3, "�"), _end("ok")]), 0, id="terminal-flushes-partial-utf8",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("ok")], "logs": {OUT2: b"done\n"}}, _follow(since_offset=5),
+        LogsFollowing(_hello(OUT2, 5), [_end("ok")]), 0, id="since-offset-at-eof",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("ok")], "logs": {OUT2: b"done\n"}}, _follow(since_offset=50),
+        LogsFollowing(_hello(OUT2, 50), [_end("ok")]), 0, id="since-offset-past-eof",
+    ),
+    pytest.param(
+        {"trees": [_tree_with(verify="done")], "logs": {STEP_OUT2: b"v\n"}}, _follow(phase="verify"),
+        LogsFollowing(_hello(STEP_OUT2), [_chunk(0, "v\n"), _end("ok")]), 0, id="deterministic-latest-done",
+    ),
+    pytest.param(
+        {"trees": [_tree_with(verify="failed")], "logs": {STEP_OUT2: b"v\n"}}, _follow(phase="verify"),
+        LogsFollowing(_hello(STEP_OUT2), [_chunk(0, "v\n"), _end("gate_failed")]), 0, id="deterministic-latest-failed",
+    ),
+    pytest.param(
+        {"trees": [_tree_with(verify="started")], "logs": {STEP_OUT1: b"v\n"}}, _follow(phase="verify", attempt=1),
+        LogsFollowing(_hello(STEP_OUT1), [_chunk(0, "v\n"), _end("gate_failed")]), 0, id="deterministic-superseded",
+    ),
+    pytest.param(
+        {"trees": [_tree_with(verify="pending")], "logs": {STEP_OUT2: b"v\n"}}, _follow(phase="verify"),
+        LogsFollowing(_hello(STEP_OUT2), [_chunk(0, "v\n")]), 1, id="deterministic-latest-pending",
+    ),
+    pytest.param(
+        {"trees": [_tree_with(verify="started")], "logs": {STEP_OUT2: b"v\n"}}, _follow(phase="verify"),
+        LogsFollowing(_hello(STEP_OUT2), [_chunk(0, "v\n")]), 1, id="deterministic-latest-started",
+    ),
+    pytest.param(
+        {"logs": {OUT1: b"one\n"}}, _follow(phase="implement", attempt=1),
+        LogsFollowing(_hello(OUT1), [_chunk(0, "one\n"), _end("gate_failed")]), 0, id="followed-older-attempt",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("ok")], "logs": {OUT2: b"two\n"}}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "two\n"), _end("ok")]), 0, id="followed-latest-attempt",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_trees(None)]}, _follow(),
+        LogsFollowing(
+            _hello(OUT2),
+            [_chunk(0, "first\n"), LogsBroken("UnknownRunError", "run 'run-a' is not in the projection for /w/repo any more")],
+        ),
+        1, id="run-gone",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_trees(NO_CARD)]}, _follow(),
+        LogsFollowing(
+            _hello(OUT2), [_chunk(0, "first\n"), LogsBroken("UnknownCardError", "card 'card-1' is not in run 'run-a' any more")]
+        ),
+        1, id="card-gone",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_trees(_tree(SPEC))]}, _follow(),
+        LogsFollowing(
+            _hello(OUT2), [_chunk(0, "first\n"), LogsBroken("UnknownPhaseError", "card 'card-1' has no phase 'implement' any more")]
+        ),
+        1, id="phase-gone",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_trees(ONLY_ATTEMPT_1)]}, _follow(),
+        LogsFollowing(
+            _hello(OUT2),
+            [_chunk(0, "first\n"), LogsBroken("UnknownAttemptError", "phase 'implement' of card 'card-1' has no attempt 2 any more")],
+        ),
+        1, id="attempt-gone",
+    ),
+    pytest.param(
+        {"logs": {STEP_OUT2: b"first\n"}, "actions": [_steps({1: STEP1})]}, _follow(phase="verify"),
+        LogsFollowing(
+            _hello(STEP_OUT2),
+            [
+                _chunk(0, "first\n"),
+                LogsBroken("UnknownAttemptError", "phase 'verify' of card 'card-1' has no attempt 2 any more; recorded attempts: 1"),
+            ],
+        ),
+        1, id="step-folder-gone",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_no_folder]}, _follow(),
+        LogsFollowing(
+            _hello(OUT2),
+            [_chunk(0, "first\n"), LogsBroken("RepoDirError", "--repo-dir '/w/repo' is not a directory (resolved to /w/repo)")],
+        ),
+        1, id="repo-dir-gone",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_idle], "after_read": _on_read(2, _raise(CliError("the log went away")))},
+        _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), LogsBroken("CliError", "the log went away")]), 1, id="read-raises",
+    ),
+    pytest.param(
+        {"logs": {OUT2: b"first\n"}, "actions": [_raise(KeyboardInterrupt())]}, _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), "KeyboardInterrupt"]), 1, id="ctrl-c-in-a-wait",
+    ),
+    pytest.param(
+        {"trees": [_tree_with("ok")], "logs": {OUT2: b"first\n"}, "after_read": _on_read(2, _raise(KeyboardInterrupt()))},
+        _follow(),
+        LogsFollowing(_hello(OUT2), [_chunk(0, "first\n"), "KeyboardInterrupt"]), 0, id="ctrl-c-during-drain",
+    ),
+])
+def test_logs_follows(given, when, then, waits):
+    world = _world(given)
+    result = controller(
+        logs_reader=world.reader, attempt_files=world.files, folders=world.folders, polls=world.polls
+    ).logs(when)
+    assert (_drained(result), world.polls.waits) == (then, waits)
 
 
 def test_an_error_the_controller_does_not_handle_propagates():

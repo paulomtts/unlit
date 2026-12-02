@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
@@ -7,6 +9,8 @@ from unlit.modules.runstore.contract import (
     EventsResult,
     EventsShown,
     ListRuns,
+    LogsBroken,
+    LogsFollowing,
     LogsRefused,
     LogsResult,
     LogsShown,
@@ -64,7 +68,17 @@ class RunstoreController:
         try:
             if cmd.since_offset is not None and not cmd.follow:
                 raise CliError("--since-offset needs --follow: it resumes a stream, and without --follow there is no stream")
+            if cmd.follow:
+                hello, lines = self._logs.follow(cmd.run_id, cmd.card, cmd.phase, cmd.attempt, cmd.since_offset or 0, cmd.repo_dir)
+                return LogsFollowing(hello, _until_refused(lines))
             data = self._logs.show(cmd.run_id, cmd.card, cmd.phase, cmd.attempt, cmd.repo_dir)
         except _REFUSED as error:
             return LogsRefused(kind=type(error).__name__, message=str(error))
         return LogsShown(data)
+
+
+def _until_refused(lines: Iterator[dict[str, object]]) -> Iterator[dict[str, object] | LogsBroken]:
+    try:
+        yield from lines
+    except _REFUSED as error:
+        yield LogsBroken(kind=type(error).__name__, message=str(error))

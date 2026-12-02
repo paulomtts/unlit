@@ -3,6 +3,8 @@ from unlit.modules.runstore.contract.results import (
     EventsRefused,
     EventsResult,
     EventsShown,
+    LogsBroken,
+    LogsFollowing,
     LogsRefused,
     LogsResult,
     LogsShown,
@@ -29,6 +31,8 @@ __all__ = [
     "EventsResult",
     "ShowLogs",
     "LogsShown",
+    "LogsFollowing",
+    "LogsBroken",
     "LogsRefused",
     "LogsResult",
 ]
