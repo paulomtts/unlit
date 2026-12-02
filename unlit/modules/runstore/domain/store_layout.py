@@ -4,6 +4,12 @@ from pathlib import Path
 
 from unlit.modules.runstore.domain.journal import JOURNAL_NAME
 
+STDOUT_LOG = "stdout.log"
+"""A deterministic attempt's captured stdout, in its `<phase>.N` folder."""
+
+STDERR_LOG = "stderr.log"
+"""A deterministic attempt's captured stderr, in its `<phase>.N` folder."""
+
 
 @dataclass(frozen=True)
 class StoreLayout:

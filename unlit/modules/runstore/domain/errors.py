@@ -128,11 +128,11 @@ class UnknownRunError(RuntimeError):
 
     `run_id` `None` means the most recent run of `root`'s project was asked for and it has none. `root` is the resolved
     repository folder the lookup was scoped to, or `None` for a lookup by id across every project. With `cursor`,
-    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. The message
-    says which.
+    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. With `gone`
+    and a `root`, the run was found earlier and is not found any more. The message says which.
     """
 
-    def __init__(self, run_id: str | None, root: Path | None, *, cursor: bool = False) -> None:
+    def __init__(self, run_id: str | None, root: Path | None, *, cursor: bool = False, gone: bool = False) -> None:
         if cursor:
             message = (
                 f"--before {run_id!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous"
@@ -145,6 +145,8 @@ class UnknownRunError(RuntimeError):
             )
         elif root is None:
             message = f"run {run_id!r} is not in the projection (`unlit runs --all-projects` lists the ones that are)"
+        elif gone:
+            message = f"run {run_id!r} is not in the projection for {root} any more"
         else:
             message = f"run {run_id!r} is not in the projection for {root} (`unlit runs` lists the ones that are)"
         super().__init__(message)
@@ -163,3 +165,15 @@ class RepoDirError(RuntimeError):
 
 class CliError(RuntimeError):
     """A command's arguments were refused before anything was read."""
+
+
+class UnknownCardError(CliError):
+    """The run holds no subtask with that card id. The message names the card and the run."""
+
+
+class UnknownPhaseError(CliError):
+    """The card has no phase of that name. The message names the phases it has."""
+
+
+class UnknownAttemptError(CliError):
+    """The selected phase has no such attempt, or none at all. The message says which."""

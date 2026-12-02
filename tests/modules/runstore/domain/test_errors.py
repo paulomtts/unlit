@@ -16,6 +16,9 @@ from unlit.modules.runstore.domain.errors import (
     RepoDirError,
     StoreBusyError,
     StoreSchemaError,
+    UnknownAttemptError,
+    UnknownCardError,
+    UnknownPhaseError,
     UnknownRunError,
 )
 from unlit.modules.runstore.domain.lease_row import LeaseRow
@@ -188,3 +191,24 @@ def test_cli_error_and_the_cursor_message(before, root):
         before,
         root,
     )
+
+
+@pytest.mark.parametrize("error, kind, message", [
+    pytest.param(UnknownCardError("card 'c' is not in run 'r'"), "UnknownCardError", "card 'c' is not in run 'r'", id="card"),
+    pytest.param(UnknownPhaseError("card 'c' has no phase 'p'"), "UnknownPhaseError", "card 'c' has no phase 'p'", id="phase"),
+    pytest.param(
+        UnknownAttemptError("phase 'p' of card 'c' has no attempt 7"), "UnknownAttemptError", "phase 'p' of card 'c' has no attempt 7",
+        id="attempt",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", Path("/w/repo"), gone=True), "UnknownRunError",
+        "run 'run-a' is not in the projection for /w/repo any more", id="run-gone",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", None, gone=True), "UnknownRunError",
+        "run 'run-a' is not in the projection (`unlit runs --all-projects` lists the ones that are)", id="gone-without-a-root",
+    ),
+])
+def test_the_logs_errors(error, kind, message):
+    refused = isinstance(error, CliError) if kind != "UnknownRunError" else isinstance(error, RuntimeError)
+    assert (type(error).__name__, str(error), refused) == (kind, message, True)
