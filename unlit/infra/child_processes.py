@@ -1,10 +1,12 @@
 import os
+import signal
 import subprocess
 from pathlib import Path
 
 
 class ChildProcesses:
-    """Child processes of this one: each started as the leader of a session of its own and waited on with a timeout."""
+    """Child processes of this one: each started as the leader of a session of its own, waited on with a timeout, and
+    killed together with every process it started."""
 
     def start(self, argv: list[str], *, cwd: Path, stdout_path: Path) -> subprocess.Popen[bytes]:
         """Start `argv` in `cwd` as the leader of a new session and process group, with no shell.
@@ -26,3 +28,20 @@ class ChildProcesses:
             return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             return None
+
+    def kill_tree(self, process: subprocess.Popen[bytes]) -> None:
+        """SIGKILL `process`'s process group, so it and every process it started that stayed in its group die, then reap it.
+
+        When the group cannot be read (the process is gone) or is this process's own group, only `process.kill()` is
+        called: this process's own group is never signalled. `process.wait()` always runs afterwards, so no zombie is
+        left. A process that is already gone is not an error.
+        """
+        try:
+            group: int | None = os.getpgid(process.pid)
+        except (ProcessLookupError, PermissionError):
+            group = None
+        if group is not None and group != os.getpgid(0):
+            os.killpg(group, signal.SIGKILL)
+        else:
+            process.kill()
+        process.wait()

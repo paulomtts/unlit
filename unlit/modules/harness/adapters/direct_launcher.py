@@ -1,3 +1,4 @@
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,13 +20,16 @@ class DirectLauncher:
         cwd: Path,
         timeout: float,
         stdout_path: Path,
+        on_spawn: Callable[[subprocess.Popen[bytes]], None] | None = None,
     ) -> Outcome:
         """Run `argv` in `cwd` with stdin at EOF and stdout and stderr in `stdout_path`; end it after `timeout` seconds.
 
         Refused before anything is created, started or timed, in this order: an empty `argv` (`ValueError`), a `cwd`
         that is not an existing directory (`NotADirectoryError`), a `timeout` that is not positive, `nan` included
-        (`ValueError`). A missing executable raises `FileNotFoundError`. Otherwise the answer is an `Outcome`: a non-zero
-        exit is a value; when `timeout` passes first, `timed_out` is true and `exit_code` is `None`. `argv` is a copy
+        (`ValueError`). A missing executable raises `FileNotFoundError`. `on_spawn`, when given, is called once with the
+        live process before any wait; if it raises, the process and everything it started are killed and the error
+        propagates. Otherwise the answer is an `Outcome`: a non-zero exit is a value; when `timeout` passes, the
+        process and everything it started are killed, `timed_out` is true and `exit_code` is `None`. `argv` is a copy
         of the one given; `duration` is the second clock reading minus the first; the log stays on disk.
         """
         if not argv:
@@ -40,8 +44,16 @@ class DirectLauncher:
             raise ValueError(f"launcher timeout must be positive, got {timeout!r}")
         started = self._monotonic()
         process = self._processes.start(argv, cwd=cwd, stdout_path=stdout_path)
+        if on_spawn is not None:
+            try:
+                on_spawn(process)
+            except BaseException:
+                self._processes.kill_tree(process)
+                raise
         exit_code = self._processes.wait(process, timeout)
         timed_out = exit_code is None
+        if timed_out:
+            self._processes.kill_tree(process)
         return Outcome(
             argv=list(argv),
             exit_code=exit_code,

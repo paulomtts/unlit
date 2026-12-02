@@ -1,18 +1,44 @@
+import inspect
 import os
 import re
+import signal
 import sys
+import typing
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from unlit.infra.child_processes import ChildProcesses
 from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
+from unlit.modules.harness.domain.launcher import LauncherFn
 
 EMPTY_ARGV = "launcher argv is empty: there is no program to run"
 
 NOT_A_DIRECTORY = (
     "launcher cwd is not a directory: {cwd} -- the worktree step runs before any dispatch, so this is a bug above the"
     " launcher, not a harness failure"
+)
+
+PRINT_THEN_SIGNAL_THEN_SLEEP = (
+    "import os, sys, time\n"
+    "print('before the sleep', flush=True)\n"
+    "os.write(os.open(sys.argv[1], os.O_WRONLY), b'r')\n"
+    "time.sleep(30)\n"
+)
+
+GRANDCHILD = (
+    "import os, sys, time\n"
+    "ready = os.open(sys.argv[1], os.O_WRONLY)\n"
+    "os.write(ready, b'r')\n"
+    "time.sleep(30)\n"
+    "os.write(ready, b's')\n"
+)
+
+CHILD_WITH_A_GRANDCHILD = (
+    "import subprocess, sys, time\n"
+    f"subprocess.Popen([sys.executable, '-c', {GRANDCHILD!r}, sys.argv[1]])\n"
+    "time.sleep(30)\n"
 )
 
 
@@ -28,6 +54,21 @@ class Ticks:
             pytest.fail(f"the clock was read more than {self.reads} times")
         self.reads += 1
         return self._readings.pop(0)
+
+
+class RecordingProcess:
+    """Stands in for a child process with the given pid: `kill` and `wait` only record that they were called."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.killed = False
+        self.waited = False
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self) -> None:
+        self.waited = True
 
 
 def _launcher(ticks: Ticks | None = None) -> DirectLauncher:
@@ -50,6 +91,25 @@ def _a_file(root: Path) -> Path:
     path = root / "not-a-worktree.txt"
     path.write_text("")
     return path
+
+
+def _fifo(root: Path) -> Path:
+    path = root / "ready.fifo"
+    os.mkfifo(path)
+    return path
+
+
+def _read_the_ready_byte(fifo: Path, spawned: list) -> Callable[..., None]:
+    def hook(process) -> None:
+        spawned.append(process)
+        reader = os.open(fifo, os.O_RDONLY)
+        try:
+            ready = os.read(reader, 1)
+        finally:
+            os.close(reader)
+        assert ready == b"r"
+
+    return hook
 
 
 def test_a_successful_command_reports_exit_zero_and_captures_stdout(tmp_path):
@@ -184,3 +244,121 @@ def test_the_outcome_holds_a_copy_of_the_argv(tmp_path):
     argv.append("--changed-afterwards")
 
     assert (outcome.argv, outcome.argv is argv) == ([sys.executable, "-c", "pass"], False)
+
+
+def test_a_timeout_kills_the_child_and_returns_a_value(tmp_path):
+    log = tmp_path / "stdout.log"
+    fifo = _fifo(tmp_path)
+    spawned: list = []
+    ticks = Ticks(5.0, 5.25)
+
+    outcome = _launcher(ticks).run_direct(
+        _python(PRINT_THEN_SIGNAL_THEN_SLEEP, str(fifo)),
+        cwd=tmp_path, timeout=0.1, stdout_path=log, on_spawn=_read_the_ready_byte(fifo, spawned),
+    )
+
+    assert (outcome.timed_out, outcome.exit_code, outcome.duration, ticks.reads) == (True, None, 0.25, 2)
+    assert spawned[0].returncode == -signal.SIGKILL
+    assert "before the sleep" in log.read_text()
+
+
+def test_a_timeout_kills_the_processes_the_child_started(tmp_path):
+    fifo = _fifo(tmp_path)
+    readers: list[int] = []
+
+    def hold_the_reader(process) -> None:
+        readers.append(os.open(fifo, os.O_RDONLY))
+        assert os.read(readers[0], 1) == b"r"
+
+    try:
+        outcome = _launcher().run_direct(
+            _python(CHILD_WITH_A_GRANDCHILD, str(fifo)),
+            cwd=tmp_path, timeout=0.1, stdout_path=tmp_path / "stdout.log", on_spawn=hold_the_reader,
+        )
+        assert outcome.timed_out is True
+        assert os.read(readers[0], 1) == b""
+    finally:
+        for reader in readers:
+            os.close(reader)
+
+
+def test_kill_tree_never_signals_the_callers_own_process_group():
+    caller = RecordingProcess(os.getpid())
+
+    ChildProcesses().kill_tree(caller)
+
+    assert (caller.killed, caller.waited) == (True, True)
+
+
+def test_kill_tree_falls_back_to_the_process_when_its_group_is_gone(tmp_path):
+    processes = ChildProcesses()
+    finished = processes.start(_python("pass"), cwd=tmp_path, stdout_path=tmp_path / "stdout.log")
+    finished.wait()
+    gone = RecordingProcess(finished.pid)
+
+    processes.kill_tree(gone)
+
+    assert (gone.killed, gone.waited) == (True, True)
+
+
+def test_on_spawn_is_called_once_with_the_live_process(tmp_path):
+    fifo = _fifo(tmp_path)
+    seen = []
+
+    def hook(process) -> None:
+        seen.append((process, process.poll()))
+        os.close(os.open(fifo, os.O_WRONLY))
+
+    outcome = _launcher().run_direct(
+        _python("import sys; open(sys.argv[1], 'rb').read(); print('done')", str(fifo)),
+        cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log", on_spawn=hook,
+    )
+
+    assert len(seen) == 1
+    process, polled = seen[0]
+    assert (polled, process.args[0], process.returncode, outcome.exit_code) == (None, sys.executable, 0, 0)
+
+
+def test_passing_no_on_spawn_behaves_as_before(tmp_path):
+    log = tmp_path / "stdout.log"
+
+    outcome = _launcher().run_direct(_python("print('plain')"), cwd=tmp_path, timeout=30.0, stdout_path=log, on_spawn=None)
+
+    assert (outcome.exit_code, outcome.timed_out, "plain" in log.read_text()) == (0, False, True)
+
+
+@pytest.mark.parametrize("error", [
+    pytest.param(RuntimeError("hook broke"), id="an-exception"),
+    pytest.param(KeyboardInterrupt("hook broke"), id="a-keyboard-interrupt"),
+])
+def test_an_on_spawn_that_raises_kills_the_child_and_propagates(tmp_path, error):
+    spawned = []
+    ticks = Ticks(100.0)
+
+    def hook(process) -> None:
+        spawned.append(process)
+        raise error
+
+    with pytest.raises(type(error), match="hook broke"):
+        _launcher(ticks).run_direct(
+            _python("import time; time.sleep(30)"),
+            cwd=tmp_path, timeout=120.0, stdout_path=tmp_path / "stdout.log", on_spawn=hook,
+        )
+
+    assert (len(spawned), spawned[0].returncode, ticks.reads) == (1, -signal.SIGKILL, 1)
+
+
+def test_run_direct_satisfies_the_launcher_call_shape(tmp_path):
+    run_direct = inspect.signature(_launcher().run_direct)
+    shape = inspect.signature(LauncherFn.__call__)
+
+    run_direct.bind([sys.executable], cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log")
+
+    assert [(each.name, each.kind) for each in list(run_direct.parameters.values())[:4]] == [
+        (each.name, each.kind) for each in list(shape.parameters.values())[1:]
+    ]
+    assert run_direct.parameters["on_spawn"].default is None
+    hints = typing.get_type_hints(DirectLauncher.run_direct)
+    assert {name: hints[name] for name in ("argv", "cwd", "timeout", "stdout_path", "return")} == typing.get_type_hints(
+        LauncherFn.__call__
+    )
