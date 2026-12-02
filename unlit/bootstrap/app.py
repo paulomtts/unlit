@@ -14,6 +14,7 @@ from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
 from unlit.cli.commands import refs as refs_commands
+from unlit.cli.commands import runs as runs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
@@ -290,5 +291,6 @@ def _cli() -> Typer:
     cli.add_typer(tags_commands.app, name="tag")
     cli.add_typer(refs_commands.app, name="ref")
     status_commands.register(cli)
+    runs_commands.register(cli)
 
     return cli
