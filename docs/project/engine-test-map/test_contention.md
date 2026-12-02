@@ -7,8 +7,9 @@ Source: `am` at `74cc2a0`, `tests/store/test_contention.py`. Card `36516290`.
 1. The tests drive `BusyRetry` and a `BEGIN IMMEDIATE` write with raw SQL on `runs.db`'s tables, not `am`'s `Store`;
    what only the `Store` shows is not proved yet: the `run_seq` of each write, the mirrored event line (`line.seq`),
    the journal's node seqs (`eventlines.run_lines`), `load_run` after a retried write and `replay_events == load_run`
-   after a crash. Closed by the card that brings over `store/writer.py`, which re-runs these four cases through the
-   `Store`.
+   after a crash. The writer's connection is now `DbRunStore`'s `SqliteClient` connection on the file `RunsDatabase`
+   opened (card `0eefeca7`). Card 03.2.4.2 (the `record_*` writes, `run_seq` and the event line) and card 03.2.5.1
+   (`load_run`, `replay_events`) re-run these cases through the store.
 2. The soak tests are outside `uv run pytest -q` (`pyproject.toml` `norecursedirs`), as in `am` (design l. 203-204);
    they are run by hand with `uv run pytest tests/soak -q`. None, by design.
 3. `am` patched `BUSY_TIMEOUT_SECONDS` before `Store.open`; here the test sets the write connection's `PRAGMA

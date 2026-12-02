@@ -11,8 +11,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Card `2e6e336b`.
    maintainer.
 3. `SqliteClient` enforces `board_comments.project_id`'s foreign key; `am` never did. A comment naming no `projects`
    row is refused (`T::test_enqueue_comment_refuses_a_project_with_no_row`). Flagged for the maintainer.
-4. `am:231`'s comparison with `Store.pending_comments` is not proved: `Store` is not brought over. The card that
-   brings over `store/writer.py`.
+4. `am:231`'s comparison with `Store.pending_comments` is not proved: `Store` is not brought over. `DbRunStore` is brought over by card `0eefeca7` without it. Card 03.2.4.3.
 5. `am:258` passed a closed connection; `DbOutbox` opens its own, so "never queries" is proved as "never opens the
    database" (`T::test_pending_comments_with_no_card_ids_never_opens_the_database`). None, by design.
 6. `mark_comment_posted` posts an `abandoned` row, and `record_comment_failure` keeps counting an `abandoned` or

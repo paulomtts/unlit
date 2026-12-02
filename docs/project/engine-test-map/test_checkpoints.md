@@ -14,7 +14,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Card `2e6e336b`.
    did. A checkpoint naming no `projects` row is refused (`T::test_insert_checkpoint_refuses_a_project_with_no_row`);
    `am` stored it. Flagged for the maintainer.
 4. `am:278`'s comparison with `Store.latest_checkpoint`, `latest_turn_checkpoint`, `latest_open_checkpoint` and
-   `checkpoint_cards` is not proved: `Store` is not brought over. The card that brings over `store/writer.py`.
+   `checkpoint_cards` is not proved: `Store` is not brought over. `DbRunStore` is brought over by card `0eefeca7` without them. Card 03.2.4.3.
 5. `latest_open_checkpoint`'s two canceled checks (the newest row's run, and the `NOT IN` filter), in both spellings,
    had no `am` test in this file (`am` never seeded `runs`); they are added
    (`T::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run`,

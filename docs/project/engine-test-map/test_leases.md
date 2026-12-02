@@ -15,13 +15,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Card `67ce9cf4`.
    never did. A lease or a control request naming no `projects` row is refused
    (`T::test_take_lease_refuses_a_project_with_no_row`, `T::test_add_control_refuses_a_project_with_no_row`); `am`
    stored it. No `am` caller does this. Flagged for the maintainer.
-4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns, `am:670`'s eighteen delegation ids and
-   `am:710`'s fence read are not proved: `Store` is not brought over. The card that brings over `store/writer.py` (for
-   the `checkpoints.*` and `outbox.*` ids too, since the delegation lives in `Store`).
-5. `LeaseLostError` is not raised by any `unlit` code yet; its raiser is the writer's fence. That it escapes
-   `except Exception` and `BusyRetry.run` is proved (`E::test_the_lease_lost_error_is_no_exception`,
-   `test_busy_retry.py::test_run_lets_base_exceptions_through[LeaseLostError]`). The card that brings over
-   `store/writer.py`.
+4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns (card 03.2.4.4) and `am:670`'s
+   eighteen delegation ids (cards 03.2.4.3, 03.2.4.4) are not proved: those `Store` methods are not brought over yet.
+   Card 03.2.4.4.
+5. `LeaseLostError` is raised by `DbRunStore`'s fence. Closed by card `0eefeca7`
+   (`test_db_run_store.py::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`).
 6. `is_live` stays an injected callable; `am`'s `control.lease_is_live` comes with the card that brings over
    `control.py`. None, by design.
 7. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
@@ -69,7 +67,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Card `67ce9cf4`.
 | `test_add_control_numbers_requests_without_committing:487` | reshaped | `T::test_add_control_numbers_requests_without_committing` | |
 | `test_add_control_refuses_an_unknown_command:502` | reshaped | `T::test_add_control_refuses_an_unknown_command` | the message is matched: `CHECK constraint failed` |
 | `test_store_methods_call_the_leaf_through_the_module:670` | left | | eighteen ids (`leases.*`, `checkpoints.*`, `outbox.*`): a spy on a module attribute, which this repository's rules forbid (a test asserting how a collaborator was called); `Store` is not brought over (Finding 4) |
-| `test_fence_reads_the_lease_through_store_leases:710` | left | | the same spy; the fence is the writer card's (Finding 4) |
+| `test_fence_reads_the_lease_through_store_leases:710` | reshaped | `test_db_run_store.py::test_a_fenced_job_lands_while_its_token_holds_the_lease` | the fence reads `DbLeases.read_lease` inside the job's transaction, as `test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` and `test_the_fence_sees_an_earlier_batch_jobs_uncommitted_write` also show; the spy is not carried |
 | `test_the_same_claim_key_in_two_projects_does_not_clash:762` | moved | `T::test_the_same_claim_key_in_two_projects_does_not_clash` | |
 | `test_claim_conflicts_only_looks_within_its_project:776` | moved | `T::test_claim_conflicts_only_looks_within_its_project` | the three assertions as one list |
 | `test_a_claim_held_in_the_same_project_is_still_refused:794` | moved | `T::test_a_claim_held_in_the_same_project_is_still_refused` | |
