@@ -13,7 +13,7 @@ from contextlib import closing
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -31,6 +31,7 @@ from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
+from unlit.modules.runstore.domain.comment_row import COMMENT_ATTEMPTS, CommentRow
 from unlit.modules.runstore.domain.errors import RETRY_ATTEMPTS, LeaseLostError, StoreBusyError, StoreSchemaError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import JournalLine
@@ -2527,3 +2528,228 @@ def test_concurrent_saves_of_one_card_number_without_gaps(tmp_path):
     assert [caller.error for caller in callers] == [None] * 4
     assert sorted(seqs) == list(range(20))
     assert _count(tmp_path, "checkpoints") == 20
+
+
+def _enqueue(
+    store: DbRunStore,
+    key: str,
+    *,
+    card_id: str = "card-a",
+    run_id: str = RUN_A,
+    body: str = "body",
+    now: datetime | None = None,
+) -> bool:
+    return store.enqueue_comment(run_id=run_id, card_id=card_id, key=key, body=body, now=_at(0) if now is None else now)
+
+
+def _comment(tmp_path: Path, key: str, project_id: int | None = None) -> dict[str, Any] | None:
+    def query(connection: sqlite3.Connection) -> dict[str, Any] | None:
+        row = connection.execute(
+            "SELECT * FROM board_comments WHERE key = ? AND (? IS NULL OR project_id = ?)", (key, project_id, project_id)
+        ).fetchone()
+        return None if row is None else dict(row)
+
+    return _observe(tmp_path, query)
+
+
+def _keys(comments: list[CommentRow]) -> list[str]:
+    return [comment.key for comment in comments]
+
+
+def test_enqueue_comment_inserts_once_and_never_overwrites(tmp_path):
+    body = "## Done\n\nmerged `m12/x` — é\n"
+    store = _store(tmp_path)
+    try:
+        first = _enqueue(store, "k1", body=body, now=_at(1))
+        again = _enqueue(store, "k1", run_id=RUN_B, card_id="card-b", body="other", now=_at(2))
+        project_id = store.project_id
+    finally:
+        store.close()
+
+    assert (first, again) == (True, False)
+    assert _count(tmp_path, "board_comments") == 1
+    assert _comment(tmp_path, "k1") == {
+        "project_id": project_id,
+        "run_id": RUN_A,
+        "card_id": "card-a",
+        "key": "k1",
+        "body": body,
+        "state": "pending",
+        "comment_id": None,
+        "failed_attempts": 0,
+        "created_at": _at(1).isoformat(),
+        "posted_at": None,
+    }
+    assert _count(tmp_path, "events") == 0
+    assert not StoreLayout(tmp_path / "data").journal_path(RUN_A).exists()
+
+
+@pytest.mark.parametrize("body, refuse, allow", [
+    pytest.param(cast(str, None), lambda tmp_path: None, lambda tmp_path: None, id="no-body"),
+    pytest.param(
+        "body",
+        lambda tmp_path: _refuse(tmp_path, "board_comments"),
+        lambda tmp_path: _allow(tmp_path, "board_comments"),
+        id="refused-by-trigger",
+    ),
+])
+def test_a_refused_enqueue_writes_nothing_and_the_key_enqueues_later(tmp_path, body, refuse, allow):
+    store = _store(tmp_path)
+    try:
+        refuse(tmp_path)
+        with pytest.raises(sqlite3.IntegrityError):
+            _enqueue(store, "k1", body=body)
+        row = _comment(tmp_path, "k1")
+        served = store.submit(lambda connection: "served", operation="probe")
+        allow(tmp_path)
+        again = _enqueue(store, "k1")
+    finally:
+        store.close()
+
+    assert (row, served, again) == (None, "served", True)
+
+
+def test_pending_comments_filters_by_run_and_cards_oldest_first(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _enqueue(store, "k1", card_id="card-a", run_id=RUN_A, body="one", now=_at(2))
+        _enqueue(store, "k2", card_id="card-b", run_id=RUN_A, body="two", now=_at(1))
+        _enqueue(store, "k3", card_id="card-a", run_id=RUN_B, body="three", now=_at(0))
+        every = store.pending_comments()
+        found = [
+            _keys(store.pending_comments(run_id=RUN_A)),
+            _keys(store.pending_comments(card_ids=["card-a"])),
+            _keys(store.pending_comments(run_id=RUN_A, card_ids=["card-a"])),
+            _keys(store.pending_comments(card_ids=[])),
+            _keys(store.pending_comments(card_ids=iter(["card-b"]))),
+            _keys(store.pending_comments(run_id=RUN_B, card_ids=("card-never",))),
+        ]
+    finally:
+        store.close()
+
+    assert _keys(every) == ["k3", "k2", "k1"]
+    assert every[0] == CommentRow(
+        run_id=RUN_B, card_id="card-a", key="k3", body="three", state="pending", comment_id=None, failed_attempts=0
+    )
+    assert found == [["k2", "k1"], ["k3", "k1"], ["k1"], [], ["k2"], []]
+    with pytest.raises(FrozenInstanceError):
+        every[0].state = "posted"
+
+
+def test_pending_comments_breaks_a_created_at_tie_by_insertion_order(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _enqueue(store, "k-b", now=_at(5))
+        _enqueue(store, "k-a", now=_at(5))
+        _enqueue(store, "k-c", now=_at(5))
+        found = _keys(store.pending_comments(run_id=RUN_A))
+    finally:
+        store.close()
+
+    assert found == ["k-b", "k-a", "k-c"]
+
+
+def test_mark_comment_posted_moves_the_row_out_of_pending(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _enqueue(store, "k1", now=_at(0))
+        _enqueue(store, "k2", now=_at(1))
+        marked = store.mark_comment_posted("k1", "c-101", _at(3))
+        pending = _keys(store.pending_comments())
+    finally:
+        store.close()
+
+    row = _comment(tmp_path, "k1")
+    assert marked is None
+    assert (row["state"], row["comment_id"], row["posted_at"]) == ("posted", "c-101", _at(3).isoformat())
+    assert pending == ["k2"]
+
+
+def test_record_comment_failure_abandons_the_row_on_the_third_failure(tmp_path):
+    counts: list[int] = []
+    states: list[str] = []
+    store = _store(tmp_path)
+    try:
+        _enqueue(store, "k1")
+        for _ in range(COMMENT_ATTEMPTS):
+            counts.append(store.record_comment_failure("k1"))
+            states.append(_comment(tmp_path, "k1")["state"])
+        pending = store.pending_comments()
+    finally:
+        store.close()
+
+    assert COMMENT_ATTEMPTS == 3
+    assert counts == [1, 2, 3]
+    assert states == ["pending", "pending", "abandoned"]
+    assert pending == []
+
+
+def test_an_unknown_comment_key_is_left_alone(tmp_path):
+    store = _store(tmp_path)
+    try:
+        marked = store.mark_comment_posted("k-never", "c-1", _at(0))
+        failures = store.record_comment_failure("k-never")
+    finally:
+        store.close()
+
+    assert (marked, failures, _count(tmp_path, "board_comments")) == (None, 0, 0)
+
+
+def test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _enqueue(store, "k-posted", body="first")
+        store.mark_comment_posted("k-posted", "c-101", _at(1))
+        _enqueue(store, "k-gone", body="first")
+        for _ in range(COMMENT_ATTEMPTS):
+            store.record_comment_failure("k-gone")
+        replays = [
+            _enqueue(store, "k-posted", body="again", now=_at(5)),
+            _enqueue(store, "k-gone", body="again", now=_at(5)),
+        ]
+        pending = store.pending_comments()
+    finally:
+        store.close()
+
+    posted, gone = _comment(tmp_path, "k-posted"), _comment(tmp_path, "k-gone")
+    assert replays == [False, False]
+    assert (posted["state"], posted["body"], posted["comment_id"]) == ("posted", "first", "c-101")
+    assert (gone["state"], gone["body"], gone["failed_attempts"]) == ("abandoned", "first", COMMENT_ATTEMPTS)
+    assert pending == []
+
+
+def test_a_failure_on_a_posted_comment_never_abandons_it(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _enqueue(store, "k1")
+        store.mark_comment_posted("k1", "c-101", _at(1))
+        counts = [store.record_comment_failure("k1") for _ in range(COMMENT_ATTEMPTS)]
+    finally:
+        store.close()
+
+    row = _comment(tmp_path, "k1")
+    assert counts == [1, 2, 3]
+    assert (row["state"], row["comment_id"]) == ("posted", "c-101")
+
+
+def test_comment_writes_touch_only_this_stores_project(tmp_path):
+    other_repo = tmp_path / "other-repo"
+    other_repo.mkdir()
+    first = _store(tmp_path)
+    second = _open(tmp_path, other_repo, RUN_B)
+    try:
+        enqueued = [_enqueue(first, "k1"), _enqueue(second, "k1", run_id=RUN_B)]
+        first.mark_comment_posted("k1", "c-101", _at(1))
+        failures = first.record_comment_failure("k1")
+        pending = first.pending_comments()
+        ids = (first.project_id, second.project_id)
+    finally:
+        first.close()
+        second.close()
+
+    mine, theirs = _comment(tmp_path, "k1", ids[0]), _comment(tmp_path, "k1", ids[1])
+    assert ids[0] != ids[1]
+    assert (enqueued, failures) == ([True, True], 1)
+    assert (mine["state"], mine["comment_id"], mine["failed_attempts"]) == ("posted", "c-101", 1)
+    assert (theirs["state"], theirs["comment_id"], theirs["failed_attempts"]) == ("pending", None, 0)
+    assert pending == [CommentRow(RUN_B, "card-a", "k1", "body", "pending", None, 0)]

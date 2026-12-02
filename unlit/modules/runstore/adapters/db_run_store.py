@@ -3,7 +3,7 @@ import queue
 import sqlite3
 import threading
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -24,6 +24,7 @@ from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
+from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.errors import LeaseLostError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
@@ -420,6 +421,51 @@ class DbRunStore:
         """Every distinct `(card_id, workflow)` with a checkpoint under `run_id` (the argument, not this store's run), any
         reason, ordered by `card_id`, then `workflow`. Read on the read connection."""
         return self.read(lambda connection: self._checkpoints.checkpoint_cards(run_id, connection=connection))
+
+    def enqueue_comment(self, *, run_id: str, card_id: str, key: str, body: str, now: datetime) -> bool:
+        """Queue `body` for `card_id` of `run_id` under this store's project and `key`, once, as a `pending` row.
+
+        `run_id` is the argument, not this store's run. `True` when the row was inserted; `False` when this project
+        already had a row of `key`, in whatever state, which is left exactly as it was. Only the key collision is
+        ignored: a `None` body or any other refused value raises `sqlite3.IntegrityError` with nothing written. Raises as
+        `submit` does, `LeaseLostError` once the bound token lost the lease.
+        """
+
+        def job(connection: sqlite3.Connection) -> bool:
+            return self._outbox.enqueue_comment(
+                project_id=self._project_id, run_id=run_id, card_id=card_id, key=key, body=body, now=now
+            )
+
+        return self.submit(job, operation="enqueue_comment", fenced=True)
+
+    def mark_comment_posted(self, key: str, comment_id: str, now: datetime) -> None:
+        """Record that this project's comment `key` is on the board as `comment_id`, posted at `now`; it leaves
+        `pending_comments`. An unknown key changes nothing. Raises as `submit` does, `LeaseLostError` once the bound
+        token lost the lease."""
+
+        def job(connection: sqlite3.Connection) -> None:
+            self._outbox.mark_comment_posted(key, comment_id, now, project_id=self._project_id)
+
+        self.submit(job, operation="mark_comment_posted", fenced=True)
+
+    def record_comment_failure(self, key: str) -> int:
+        """Count one failed post of this project's comment `key` and return the new `failed_attempts`, 0 for an unknown
+        key. A `pending` row reaching `COMMENT_ATTEMPTS` becomes `abandoned`; a `posted` row stays `posted`. Raises as
+        `submit` does, `LeaseLostError` once the bound token lost the lease."""
+
+        def job(connection: sqlite3.Connection) -> int:
+            return self._outbox.record_comment_failure(key, project_id=self._project_id)
+
+        return self.submit(job, operation="record_comment_failure", fenced=True)
+
+    def pending_comments(self, run_id: str | None = None, card_ids: Iterable[str] | None = None) -> list[CommentRow]:
+        """Every `pending` comment of every project, oldest `created_at` first, then insertion order. Read on the read
+        connection.
+
+        Each given filter narrows and they are ANDed; `card_ids` matches across runs, is read once, and an empty one
+        matches nothing.
+        """
+        return self.read(lambda connection: self._outbox.pending_comments(run_id, card_ids, connection=connection))
 
     def _drain(self) -> None:
         try:
