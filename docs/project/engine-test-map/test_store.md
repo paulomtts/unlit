@@ -45,7 +45,8 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 11. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree that
     matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
     `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by
-    `S::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`.
+    `S::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`; see
+    [engine-deviations.md](../engine-deviations.md).
 
 ## Where each name went
 

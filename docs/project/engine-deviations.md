@@ -71,3 +71,68 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   (`test_an_unresolved_blockers_value_with_no_iteration_is_judged_as_one_blocker`). No recording holds such a value.
 - **Commit.** `31d6921`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A `COMMIT` that fails rolls back in `immediate`
+
+- **`am`.** `immediate` committed outside its `try`, so a `COMMIT` that failed (a deferred foreign key refused at
+  `COMMIT`) left the transaction open, and the writer's next job ran inside it.
+- **`unlit`.** `immediate` (`unlit/infra/sql/transactions.py`) commits inside its `try` and rolls back when the commit
+  fails, so the next job starts clean.
+- **Differs from.** `am` has no test of it; the `unlit` pin is
+  `tests/modules/runstore/adapters/test_runs_database.py::test_immediate_rolls_back_when_the_commit_itself_fails`. No
+  recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`).
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A heartbeat error other than `StoreBusyError` keeps the heartbeat beating
+
+- **`am`.** A heartbeat error other than `StoreBusyError` ended the heartbeat thread silently, and the lease went stale
+  under a live run.
+- **`unlit`.** `Lease` (`unlit/modules/runstore/adapters/live_control.py`) logs such an error as an error naming the
+  token and keeps beating; only a `LeaseLostError` ends the thread.
+- **Differs from.** A log line only; the `unlit` pin is
+  `tests/modules/runstore/adapters/test_live_control.py::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`.
+  No recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`; the `missed a
+  heartbeat` message of `store_busy_exit_3` is a `StoreBusyError`, which this does not change).
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay need expect nothing.
+
+## `LiveControl` runs every database call off the event loop thread
+
+- **`am`.** `apply_pending` and the close of the control window ran synchronously on the event loop, so a busy
+  database stalled the run's own tasks.
+- **`unlit`.** `LiveControl.watch` and `controlled` (`unlit/modules/runstore/adapters/live_control.py`) run every
+  database call in a worker thread (`apply_pending_off_loop`, `asyncio.to_thread`) and keep the order: request then mark
+  each row, watcher stopped, window closed, one final sweep; the `StopSignal` is still called on the loop.
+- **Differs from.** The `unlit` pin is
+  `tests/modules/runstore/adapters/test_live_control.py::test_controls_touch_the_database_off_the_event_loop_thread`.
+  The order of the steps is unchanged, so no recording holds an output that depends on it (searched
+  `tests/scenario/recordings/*.json`).
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay need expect nothing.
+
+## `replay` and `diverging` skip a line outside `NODE_KINDS`
+
+- **`am`.** `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt.
+- **`unlit`.** `replay` and `diverging` (`unlit/modules/runstore/adapters/run_replay.py`) skip a line outside
+  `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every event of a run gets
+  the same tree.
+- **Differs from.** `am`'s callers pass only `NODE_KINDS` lines, so no recording holds an output that depends on it
+  (searched `tests/scenario/recordings/*.json`); the `unlit` pins are
+  `tests/modules/runstore/adapters/test_run_replay.py::test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
+  `::test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`.
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay need expect nothing.
+
+## `DbRunStore.read` runs a read in one `read_snapshot`
+
+- **`am`.** `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree that
+  matched no committed state while the writer committed.
+- **`unlit`.** `DbRunStore.read` (`unlit/modules/runstore/adapters/db_run_store.py`) runs its query inside one
+  `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state.
+- **Differs from.** The `unlit` pin is
+  `tests/modules/runstore/adapters/test_db_run_store.py::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`.
+  No recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`): a recorded read never
+  raced a commit.
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay need expect nothing.

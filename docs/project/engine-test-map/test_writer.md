@@ -23,7 +23,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
    `immediate` commits inside it and rolls back, so the next job starts clean
    (`D::test_immediate_rolls_back_when_the_commit_itself_fails`, a deferred foreign key refused at `COMMIT`).
    `S::test_a_failure_outside_every_savepoint_fails_the_whole_batch` proves a failure outside every savepoint at
-   `RELEASE`. Closed.
+   `RELEASE`. Closed by `D::test_immediate_rolls_back_when_the_commit_itself_fails`; see
+   [engine-deviations.md](../engine-deviations.md).
 7. The at-fork hook is proved by `S::test_a_forked_child_never_waits_on_the_parents_writer`, which forks a real child
    inside the default gate (`uv run pytest -q`); `am` kept it opt-in (`e2e_fake`). It is not a soak test: the soak
    tier may import only `adapters/` and `bootstrap/`, a `DbRunStore` needs `SqliteClient` from `infra/`, and the

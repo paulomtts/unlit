@@ -443,7 +443,7 @@ close.
 62. No in-memory store can be built, so `am:851` and `_main_file` are left. Milestone 2, the maintainer's call.
     [test_writer.md, Finding 5](test_writer.md#findings)
 63. A failed `COMMIT` leaves its transaction open, as in `am`; `immediate` rolls back when its commit fails. Closed by
-    `test_immediate_rolls_back_when_the_commit_itself_fails`.
+    `test_immediate_rolls_back_when_the_commit_itself_fails`; see [engine-deviations.md](../engine-deviations.md).
     [test_writer.md, Finding 6](test_writer.md#findings)
 64. The at-fork hook is proved by a forked-child test in the default gate, not an opt-in soak test;
     `inherit_across_fork` and weak tracking are proved without a fork. Milestone 2, the maintainer's call.
@@ -712,13 +712,15 @@ close.
 168. In `am`, a heartbeat error other than `StoreBusyError` ended the heartbeat thread silently and the lease went
     stale under a live run; `Lease` now logs it as an error naming the token and keeps beating, and only a
     `LeaseLostError` ends the thread. Changes a log line only, no recorded output. Closed by
-    `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`. [test_control.md, Finding
+    `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`; see
+    [engine-deviations.md](../engine-deviations.md). [test_control.md, Finding
     11](test_control.md#findings)
 169. In `am`, `apply_pending` and the close of the window ran synchronously on the event loop, so a busy database
     stalled the run's own tasks. `LiveControl.watch` and `controlled` now run every database call in a worker thread
     (`apply_pending_off_loop`, `asyncio.to_thread`) and keep the order: request then mark each row, watcher stopped,
     window closed, one final sweep; the `StopSignal` is still called on the loop. Closed by
-    `L::test_controls_touch_the_database_off_the_event_loop_thread`. [test_control.md, Finding
+    `L::test_controls_touch_the_database_off_the_event_loop_thread`; see
+    [engine-deviations.md](../engine-deviations.md). [test_control.md, Finding
     12](test_control.md#findings)
 170. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
     (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
@@ -730,7 +732,8 @@ close.
     pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
     line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every
     event of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
-    `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`. [test_replay.md, Finding
+    `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`; see
+    [engine-deviations.md](../engine-deviations.md). [test_replay.md, Finding
     8](test_replay.md#findings)
 172. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
      control fields printed `.isoformat()` (`T`). Closed by commit `265c5ed`: every datetime prints `.isoformat()`. A
@@ -739,7 +742,8 @@ close.
 173. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree
     that matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
     `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by
-    `S::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`. [test_store.md, Finding
+    `S::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`; see
+    [engine-deviations.md](../engine-deviations.md). [test_store.md, Finding
     11](test_store.md#findings)
 
 ### Milestone-wide findings
