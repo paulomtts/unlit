@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from unlit.kernel.limits import LimitHit
+from unlit.modules.harness.domain.published import Isolation
 
 
 @dataclass(frozen=True)
@@ -16,3 +17,22 @@ class NoLimitReached:
 
 
 ReadLimitResult = LimitReached | NoLimitReached
+
+
+@dataclass(frozen=True)
+class IsolationResolved:
+    """The request resolved: `isolation` is the launcher mode the run uses and the warning to show, if any."""
+
+    isolation: Isolation
+
+
+@dataclass(frozen=True)
+class IsolationUnavailable:
+    """The isolation mode `mode` was asked for by name and cannot start on this host; `detail` is the failed probe's
+    reason, which starts with the probe's argv."""
+
+    mode: str
+    detail: str
+
+
+ResolveIsolationResult = IsolationResolved | IsolationUnavailable
