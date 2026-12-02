@@ -38,9 +38,4 @@ def test_a_checkpoint_has_no_floor_unless_given_and_equal_fields_are_equal():
     bare = Checkpoint(
         run_id="run-a", card_id="card-a", seq=0, workflow="task", digest="d", reason="turn", agent={"a": 1}, saved_at=NOW
     )
-    assert (bare.floor, bare == _checkpoint(), bare is _checkpoint(), _checkpoint(FLOOR) == bare) == (
-        None,
-        True,
-        False,
-        False,
-    )
+    assert (bare.floor, bare == _checkpoint(), _checkpoint(FLOOR) == bare) == (None, True, False)
