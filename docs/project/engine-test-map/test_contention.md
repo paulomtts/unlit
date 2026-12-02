@@ -18,15 +18,14 @@ Source: `am` at `74cc2a0`, `tests/store/test_contention.py`. Card `36516290`.
 3. `am` patched `BUSY_TIMEOUT_SECONDS` before `Store.open`; here the test sets the write connection's `PRAGMA
    busy_timeout`. `RunsDatabase`'s 30 s stays as it is; `am`'s note that 30 s leaves no room for a retry inside the
    10 s deadline carries over unchanged, for the parent story. Flagged for the maintainer.
-   Audit: the 30 s wait is real. A contended `BEGIN IMMEDIATE` blocks about 30 s inside SQLite, so `BusyRetry.run` sees
-   `elapsed >= deadline_seconds` after one try and raises `StoreBusyError` ('1 attempt(s) over 30.0 s'); the retry
-   budget never fires on lock contention, and the 30 s stall blocks the single writer thread, so a queued `beat` lands
-   late against `LEASE_STALE_SECONDS = 30`. Not fixed: `am` does the same, and the recording `store_busy_exit_3`
-   pins '1 attempt(s)' in its envelope and in the cleanup messages, so a shorter busy timeout would change recorded
-   output. The maintainer's call: a busy timeout of a few hundred ms, well below the lease stale window, fixes it
-   but changes the frozen recording `store_busy_exit_3` and the pin
-   `test_the_writer_waits_as_long_for_a_lock_as_runs_database`, so it is a deliberate deviation from `am`, not a
-   re-recording.
+   Audit: the 30 s wait was real. A contended `BEGIN IMMEDIATE` blocked about 30 s inside SQLite, so `BusyRetry.run`
+   saw `elapsed >= deadline_seconds` after one try and raised `StoreBusyError` ('1 attempt(s) over 30.0 s'); the retry
+   budget never fired on lock contention, and the 30 s stall blocked the single writer thread, so a queued `beat`
+   landed late against `LEASE_STALE_SECONDS = 30`. Closed by commit `78fa7bf`: the write connection's busy timeout is
+   `WRITER_BUSY_TIMEOUT_SECONDS = 0.25`, proved by `test_a_write_against_a_held_lock_is_tried_every_attempt_of_the_budget`,
+   `test_a_write_succeeds_when_the_lock_is_released_within_the_budget` and the renamed pin
+   `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`. A deliberate deviation from `am`
+   that differs from the recording `store_busy_exit_3`, listed in [engine-deviations.md](../engine-deviations.md).
 4. A soak test may import only `adapters/` and `bootstrap/` (`architecture/unlit/unlit.yaml:344`). So the write is
    the test's own `_write_story` (`BEGIN IMMEDIATE`, insert, commit, roll back on any error) instead of `immediate`;
    "busy" is `sqlite_errorcode == SQLITE_BUSY` instead of `is_busy`; `StoreBusyError` is checked by its class name and
