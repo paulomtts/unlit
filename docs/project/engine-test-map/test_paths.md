@@ -16,10 +16,12 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
    `am-<stamp>.db`. Milestone 0's `contract_backup.json` shows the `am` names; the milestone-2 outside proof (design
    l. 172) must map them. None, by design (design l. 112-116).
 4. `highest_attempt` creates the run's folder and counts a plain file as an attempt, while `recorded_attempts` does
-   neither. Carried as it is and pinned (`test_highest_attempt`, `test_highest_attempt_counts_a_plain_file_in_an_attempts_place`).
-   None, by design.
-5. A naive `now` given to `backup_path` is read as local time. Carried, not pinned: a test would depend on the
-   machine's zone. None, by design.
+   neither. Closed by `6e3be04`: `highest_attempt` now counts what `recorded_attempts` lists and creates nothing
+   (`test_highest_attempt`, `test_highest_attempt_does_not_count_a_plain_file_in_an_attempts_place`). A deviation from `am`,
+   in [engine-deviations.md](../engine-deviations.md).
+5. A naive `now` given to `backup_path` is read as local time. Closed by `a375939`: a naive `now` is read as UTC, proved under three
+   local zones (`test_a_naive_time_is_read_as_utc_in_any_local_zone`). A deviation from `am`, in
+   [engine-deviations.md](../engine-deviations.md).
 6. `data_dir()` has no `unlit` function: its environment half is `Settings`, its folder-making half is in each
    `LocalRunTree` method that creates. None, by design.
 
@@ -102,6 +104,6 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 | `test_default_backup_path_is_stamped_under_data_dir_backups:591` | reshaped | `tests/modules/runstore/adapters/test_local_run_tree.py::test_default_backup_path_creates_backups_but_not_the_file`, `tests/modules/runstore/domain/test_store_layout.py::test_the_backup_is_stamped_in_utc` | `unlit-<stamp>.db`, not `am-<stamp>.db` (Finding 3) |
 | `test_default_backup_path_stamps_in_utc:603` | reshaped | `tests/modules/runstore/domain/test_store_layout.py::test_the_backup_is_stamped_in_utc` | row "a time in another zone is stamped in UTC" |
 | — | added | `tests/kernel/logic/test_project_digest.py::test_the_digest_hashes_the_path_as_given` | pins Finding 1: the digest does not resolve |
-| — | added | `tests/modules/runstore/adapters/test_local_run_tree.py::test_highest_attempt_counts_a_plain_file_in_an_attempts_place` | pins Finding 4 |
+| — | added | `tests/modules/runstore/adapters/test_local_run_tree.py::test_highest_attempt_counts_a_plain_file_in_an_attempts_place` | pins Finding 4 as it was; since `6e3be04` it is `test_highest_attempt_does_not_count_a_plain_file_in_an_attempts_place` and pins the fix |
 | — | added | `tests/modules/runstore/adapters/test_local_run_tree.py::test_a_file_where_a_folder_must_be_raises_oserror` | rows 2-5: `default_backup_path`, `attempt_dir`, `highest_attempt` with a data folder that is a file, and `attempt_dir` with a card folder that is a file |
 | — | added | `tests/modules/runstore/adapters/test_local_run_tree.py::test_list_run_ids_is_empty_and_creates_nothing` | its second row, a data folder that is a file; also the second row of `test_reading_the_tree_creates_no_data_folder` |

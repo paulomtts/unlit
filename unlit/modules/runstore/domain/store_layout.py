@@ -42,6 +42,7 @@ class StoreLayout:
 
     def backup_path(self, now: datetime) -> Path:
         """The default backup file, `backups/unlit-<stamp>.db` in the data folder, where the stamp is `now` in UTC as
-        `YYYYMMDDTHHMMSSZ`; a naive `now` is read as local time."""
-        stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        `YYYYMMDDTHHMMSSZ`; a naive `now` is read as UTC."""
+        aware = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now
+        stamp = aware.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         return self.data_dir / "backups" / f"unlit-{stamp}.db"

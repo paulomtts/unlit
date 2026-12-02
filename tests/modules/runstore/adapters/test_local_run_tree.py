@@ -65,8 +65,6 @@ def test_run_dir_is_idempotent_and_keeps_what_is_inside(tmp_path: Path):
                  id="the backups folder cannot be made in a data folder that is a file"),
     pytest.param("data", lambda tree: tree.attempt_dir(RUN, CARD, "implement", 1),
                  id="an attempt folder cannot be made in a data folder that is a file"),
-    pytest.param("data", lambda tree: tree.highest_attempt(RUN, CARD, "implement"),
-                 id="counting attempts cannot make the run folder in a data folder that is a file"),
     pytest.param("data/runs/run-abc/abc123", lambda tree: tree.attempt_dir(RUN, CARD, "implement", 1),
                  id="an attempt folder cannot be made in a card folder that is a file"),
 ])
@@ -106,13 +104,18 @@ def test_highest_attempt(tmp_path: Path, built, phase, count, listing):
     data = tmp_path / "data"
     tree = _tree(data)
     _build(tree, built)
-    assert (tree.highest_attempt(RUN, CARD, phase), _state(_card(data)), (data / "runs" / RUN).is_dir()) == (count, listing, True)
+    assert (tree.highest_attempt(RUN, CARD, phase), _state(_card(data)), (data / "runs" / RUN).is_dir()) == (count, listing, bool(built))
 
 
-def test_highest_attempt_counts_a_plain_file_in_an_attempts_place(tmp_path: Path):
+def test_highest_attempt_does_not_count_a_plain_file_in_an_attempts_place(tmp_path: Path):
     data = tmp_path / "data"
-    _place(_card(data), ["implement.1"])
-    assert _tree(data).highest_attempt(RUN, CARD, "implement") == 1
+    tree = _tree(data)
+    tree.attempt_dir(RUN, CARD, "implement", 1)
+    _place(_card(data), ["implement.2"])
+    assert (tree.highest_attempt(RUN, CARD, "implement"), tree.recorded_attempts(RUN, CARD, "implement")) == (1, [1])
+    (_card(data) / "implement.1").rmdir()
+    (_card(data) / "implement.1").write_text("x")
+    assert tree.highest_attempt(RUN, CARD, "implement") == 0
 
 
 @pytest.mark.parametrize("built, plain, phase, expected", [
@@ -161,7 +164,8 @@ def test_reading_the_tree_creates_no_data_folder(tmp_path: Path, make: Callable[
     make(data)
     before = _state(data)
     tree = _tree(data)
-    assert (tree.recorded_attempts(RUN, CARD, "implement"), tree.list_run_ids(), _state(data)) == ([], [], before)
+    assert (tree.recorded_attempts(RUN, CARD, "implement"), tree.highest_attempt(RUN, CARD, "implement"),
+            tree.list_run_ids(), _state(data)) == ([], 0, [], before)
 
 
 def test_the_layout_names_paths_without_creating_anything(tmp_path: Path):

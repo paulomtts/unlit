@@ -3,7 +3,7 @@
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 
 def verification_gate(
@@ -289,17 +289,19 @@ def critic_blockers_gate(result: object) -> dict[str, str] | None:
 
 
 def review_blockers_gate(result: object) -> dict[str, str] | None:
-    """``None`` when the reviewer left nothing open, else a blocked verdict; a result that is not a mapping is a block."""
+    """``None`` when the reviewer left nothing open, else a blocked verdict; a result that is not a mapping is a block, and
+    a truthy ``unresolved_blockers`` that cannot be iterated is one blocker."""
     if not isinstance(result, Mapping):
         return {"blocked": "review", "detail": "the review stage returned nothing"}
-    blockers = list(_field(result, "unresolved_blockers") or [])
+    raw_blockers = _field(result, "unresolved_blockers") or []
+    blockers = list(raw_blockers) if isinstance(raw_blockers, Iterable) else [raw_blockers]
     if not blockers:
         return None
     return {
         "blocked": "review",
         "detail": (
             f"review left {len(blockers)} unresolved blocker(s): "
-            f"{'; '.join(map(str, blockers))}"
+            f"{'; '.join(map(_js_text, blockers))}"
         ),
     }
 
