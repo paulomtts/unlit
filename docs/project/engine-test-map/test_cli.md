@@ -95,7 +95,6 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `handled_at` and `requested_at` the `T` form. Not changed: the recorded output is the contract. Milestone 5, the
     maintainer's call, if one form is wanted.
 
-
 ## Where each name went
 
 | `am` name | `unlit` place |

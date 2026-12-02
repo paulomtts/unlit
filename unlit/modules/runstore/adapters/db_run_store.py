@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from unlit.infra.sql.client import SqliteClient
-from unlit.infra.sql.transactions import immediate, is_busy
+from unlit.infra.sql.transactions import immediate, is_busy, read_snapshot
 from unlit.kernel.logic.iso import iso
 from unlit.kernel.time import Clock
 from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
@@ -255,13 +255,15 @@ class DbRunStore:
         return job.future.result()
 
     def read[T](self, query: Callable[[sqlite3.Connection], T]) -> T:
-        """`query(read_connection)`, run on the calling thread.
+        """`query(read_connection)`, run on the calling thread inside one `read_snapshot`.
 
         Reads are serialised among themselves by a lock no write takes, so a read never waits for a job and sees only
-        committed rows. Raises as `read_connection` does.
+        committed rows; every statement of `query` sees the one state that was committed at its first read, whatever a
+        job commits meanwhile. Raises as `read_connection` does.
         """
         with self._reader_lock:
-            return query(self._open_reader())
+            with read_snapshot(self._open_reader()) as connection:
+                return query(connection)
 
     def bind_lease(self, token: str | None) -> None:
         """Fence this store's fenced writes to `token`, or stop fencing with `None`.

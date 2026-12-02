@@ -406,6 +406,23 @@ def test_no_writer_thread_exists_until_the_first_write(tmp_path):
     assert alive == [True]
 
 
+def test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile(tmp_path):
+    store = _store(tmp_path)
+
+    def read_around_a_commit(connection: sqlite3.Connection) -> tuple[list[str], list[str]]:
+        before = _meta_keys(connection, "snap-")
+        store.submit(_inserting("snap-1"), operation="snap")
+        return before, _meta_keys(connection, "snap-")
+
+    try:
+        within = store.read(read_around_a_commit)
+        after = store.read(lambda connection: _meta_keys(connection, "snap-"))
+    finally:
+        store.close()
+
+    assert (within, after) == (([], []), ["snap-1"])
+
+
 def test_jobs_run_in_the_order_they_were_submitted(tmp_path):
     store = _store(tmp_path)
     try:

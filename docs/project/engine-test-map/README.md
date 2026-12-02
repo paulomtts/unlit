@@ -734,6 +734,11 @@ close.
     tree `started_at` and `ended_at` and `runs` `started_at` are the space form (3,593 values), `acquired_at`,
     `handled_at` and `requested_at` the `T` form. Not changed: the recorded output is the contract. Milestone 5, the
     maintainer's call, if one form is wanted. [test_cli.md, Finding 31](test_cli.md#findings)
+173. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree
+    that matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
+    `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by
+    `S::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`. [test_store.md, Finding
+    11](test_store.md#findings)
 
 ### Milestone-wide findings
 
@@ -754,7 +759,6 @@ close.
    wiring: `tests/acceptance/test_{status,runs,events,logs,watch,backup}.py`.
 
 Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
-
 
 ## Not yet brought over
 

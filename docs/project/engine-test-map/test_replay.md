@@ -35,7 +35,6 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
     of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
     `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`.
 
-
 ## Where each name went
 
 | `am` name | `unlit` place |

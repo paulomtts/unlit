@@ -40,7 +40,6 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
     sidecars would create them, so a reader would need write access to the data folder. Not changed. Milestone 5, when
     a writer runs beside readers.
 
-
 ## Where each name went
 
 | `am` name | `unlit` place |

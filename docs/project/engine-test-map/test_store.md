@@ -42,6 +42,10 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
     five attempts per thread, each thread on a phase of its own. A rebuild returns the replayed tree, whose attempts are
     in journal order, while `load_run` lists them by `n`: the two differ when attempts of one phase are recorded out of
     `n` order, in `am` and here. Flagged for the maintainer.
+11. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree that
+    matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
+    `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by
+    `S::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`.
 
 ## Where each name went
 

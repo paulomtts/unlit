@@ -49,7 +49,6 @@ Source: `am` at `74cc2a0`, `tests/test_control.py`. Card `ec1565e2`.
     window closed, one final sweep; the `StopSignal` is still called on the loop. Closed by
     `L::test_controls_touch_the_database_off_the_event_loop_thread`.
 
-
 ## Where each name went
 
 | `am` name | `unlit` place |
