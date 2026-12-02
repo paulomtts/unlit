@@ -111,12 +111,12 @@ by design" means the finding records a choice and leaves nothing to close.
     [test_reducers.md, Finding 1](test_reducers.md#findings)
 11. An infinite count renders as `inf`, not `Infinity`. It is carried as it is and pinned. None, by design.
     [test_reducers.md, Finding 2](test_reducers.md#findings)
-12. `review_blockers_gate` renders non-string blockers with Python `str`. It is carried as it is and pinned. None, by
-    design. [test_reducers.md, Finding 3](test_reducers.md#findings)
+12. `review_blockers_gate` renders non-string blockers with Python `str`. Closed by `8e5f470`: it renders them
+    JSON-style like `critic_blockers_gate`; see [engine-deviations.md](../engine-deviations.md). [test_reducers.md, Finding 3](test_reducers.md#findings)
 13. The five tests that `test_results.md` left are carried here, and `test_results.md` now points to them. None,
     because this records a carry. [test_reducers.md, Finding 4](test_reducers.md#findings)
-14. `review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration. It is carried as it
-    is and pinned. None, by design. [test_reducers.md, Finding 5](test_reducers.md#findings)
+14. `review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration. Closed by
+    `31d6921`: it is one blocker and the gate blocks; see [engine-deviations.md](../engine-deviations.md). [test_reducers.md, Finding 5](test_reducers.md#findings)
 
 **test_loader.md**
 
@@ -278,9 +278,10 @@ close.
 3. The data folder is `unlit` and the default backup `backups/unlit-<stamp>.db`; milestone 0's recordings show the `am`
    names, which the outside proof keeps as the events hold them. None, by design.
    [test_paths.md, Finding 3](test_paths.md#findings)
-4. `highest_attempt` creates the run's folder and counts a plain file; `recorded_attempts` does neither. Carried and
-   pinned. None, by design. [test_paths.md, Finding 4](test_paths.md#findings)
-5. A naive `now` is read as local time; not pinned. None, by design. [test_paths.md, Finding 5](test_paths.md#findings)
+4. `highest_attempt` creates the run's folder and counts a plain file; `recorded_attempts` does neither. Closed by
+   `6e3be04`: both agree now; see [engine-deviations.md](../engine-deviations.md). [test_paths.md, Finding 4](test_paths.md#findings)
+5. A naive `now` is read as local time; Closed by `a375939`: it is read as UTC; see
+   [engine-deviations.md](../engine-deviations.md). [test_paths.md, Finding 5](test_paths.md#findings)
 6. `data_dir()` is split between `Settings` and `LocalRunTree`. None, by design.
    [test_paths.md, Finding 6](test_paths.md#findings)
 
