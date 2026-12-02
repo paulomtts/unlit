@@ -1,3 +1,6 @@
+from pathlib import Path
+
+
 class IsolationUnavailableError(ValueError):
     """An explicitly requested isolation mode cannot start on this host.
 
@@ -24,3 +27,21 @@ class RunFolderUnavailableError(Exception):
         self.kind = kind
         self.message = message
         super().__init__(f"{kind}: {message}")
+
+
+class LockTimeoutError(RuntimeError):
+    """A process lock was not obtained within the caller's wait.
+
+    `path` is the lock file and `timeout` the wait the caller asked for, in seconds; `str` is
+    `"timed out after <timeout>s waiting for the lock <path>"`.
+    """
+
+    def __init__(self, path: Path, timeout: float) -> None:
+        super().__init__(f"timed out after {timeout}s waiting for the lock {path}")
+        self.path = Path(path)
+        self.timeout = timeout
+
+
+class LockOrderError(RuntimeError):
+    """A thread holding one process lock asked for a different one; the message names the requested lock's path and the
+    sorted paths the thread holds."""
