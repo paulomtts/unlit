@@ -29,6 +29,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
    `test_db_run_store.py::test_rebuild_with_force_overwrites_a_foreign_value`). Closed by card `599ac420`.
 7. Four source-scan tests are left; `xarch check --strict` holds what they held, and the `cli.py` seam goes with the
    `status` read side. None, by design.
+8. In `am`, `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt; its callers
+    pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
+    line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every event
+    of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
+    `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`.
+
 
 ## Where each name went
 

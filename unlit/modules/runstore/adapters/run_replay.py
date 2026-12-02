@@ -3,7 +3,7 @@ from typing import Any
 
 from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 from unlit.modules.runstore.domain.errors import JournalError
-from unlit.modules.runstore.domain.journal import JournalLine
+from unlit.modules.runstore.domain.journal import NODE_KINDS, JournalLine
 from unlit.modules.runstore.domain.mismatch import Mismatch
 
 _RETIRED_ATTEMPT_KEYS: frozenset[str] = frozenset({"tokens_in", "tokens_out", "cost"})
@@ -88,10 +88,14 @@ def _line_node(line: JournalLine, node: Any) -> _NodeKey:
     return (line.story, line.card, line.phase, node.n)
 
 
+def _node_lines(lines: Iterable[JournalLine]) -> list[JournalLine]:
+    return [line for line in lines if line.event in NODE_KINDS]
+
+
 def _journaled_statuses(lines: list[JournalLine]) -> dict[_NodeKey, set[str]]:
     """Every status each node was ever journaled at, at any seq."""
     seen: dict[_NodeKey, set[str]] = {}
-    for line in sorted(lines, key=lambda item: item.seq):
+    for line in sorted(_node_lines(lines), key=lambda item: item.seq):
         payload = _current_attempt_payload(line.payload) if line.event == "attempt_upsert" else line.payload
         node: Any = _NODE_MODELS[line.event].model_validate(payload)
         seen.setdefault(_line_node(line, node), set()).add(node.status)
@@ -166,6 +170,9 @@ class RunReplay:
     def replay(self, lines: Iterable[JournalLine]) -> Run:
         """Fold `lines`, in ascending `seq` order whatever order they come in, back into the run tree.
 
+        A line whose event is not in `NODE_KINDS` is skipped before anything else: it never counts as a head, a node or
+        an attempt.
+
         A `run_upsert` is the run, and a later one replaces it keeping its stories; a story, subtask or phase line
         replaces the sibling with the same `card_id` (or `name`) in place, keeping its children, or is appended; an
         attempt line replaces the attempt with the same `n` whole, or is appended. Raises `JournalError` when a line
@@ -176,7 +183,7 @@ class RunReplay:
         """
         run: Run | None = None
 
-        for line in sorted(lines, key=lambda item: item.seq):
+        for line in sorted(_node_lines(lines), key=lambda item: item.seq):
             if line.event == "run_upsert":
                 fresh = Run.model_validate(line.payload)
                 run = fresh if run is None else fresh.model_copy(update={"stories": run.stories})
@@ -214,8 +221,8 @@ class RunReplay:
     def diverging(self, lines: Iterable[JournalLine], projection: Run) -> list[Mismatch]:
         """Every place `projection` disagrees with the tree `lines` replay to, in tree-walk order; `[]` when they agree.
 
-        `lines` is read once. `replay`'s errors (`JournalError`, `pydantic.ValidationError`) propagate unchanged. Only
-        `status` is compared, at every level, plus shape. Nodes are matched as `replay` matches them: the run by itself,
+        `lines` is read once; a line whose event is not in `NODE_KINDS` is skipped. `replay`'s errors (`JournalError`,
+        `pydantic.ValidationError`) propagate unchanged. Only `status` is compared, at every level, plus shape. Nodes are matched as `replay` matches them: the run by itself,
         a story by `card_id`, a subtask by its story and `card_id`, a phase by `name`, an attempt by `n`. A differing
         status is `stale` if any line ever recorded the projection's value for that node, else `foreign`; a child only
         the replayed tree has is one `stale` shape mismatch, a child only the projection has one `foreign` shape

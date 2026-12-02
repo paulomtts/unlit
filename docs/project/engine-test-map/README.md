@@ -723,6 +723,12 @@ close.
     envelope forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises
     `StoreBusyError` when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types
     to carry those two cases. Milestone 5, the maintainer's call. [test_cli.md, Finding 30](test_cli.md#findings)
+171. In `am`, `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt; its callers
+    pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
+    line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every
+    event of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
+    `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`. [test_replay.md, Finding
+    8](test_replay.md#findings)
 
 ### Milestone-wide findings
 

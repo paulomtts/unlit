@@ -130,6 +130,24 @@ def test_replay_folds_a_journaled_tree_back():
     assert RunReplay().replay(_lines_of(_tree())) == _tree()
 
 
+def _with_lease_facts(lines: list[JournalLine]) -> list[JournalLine]:
+    facts = [
+        _line(len(lines) + index, event, {"token": "t1"})
+        for index, event in enumerate(("lease_acquired", "control_handled"), start=1)
+    ]
+    return [facts[0], *lines, facts[1]]
+
+
+def test_replay_skips_the_events_that_are_not_nodes_of_the_tree():
+    lines = _with_lease_facts(_lines_of(_tree()))
+    assert RunReplay().replay(lines) == _tree()
+
+
+def test_diverging_skips_the_events_that_are_not_nodes_of_the_tree():
+    lines = _with_lease_facts(_lines_of(_tree()))
+    assert RunReplay().diverging(lines, _tree()) == []
+
+
 def test_replay_reads_lines_in_seq_order():
     lines = list(reversed(_lines_of(_tree())))
     assert RunReplay().replay(line for line in lines) == _tree()
