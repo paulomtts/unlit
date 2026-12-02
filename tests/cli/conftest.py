@@ -19,6 +19,7 @@ from unlit.cli.commands import runs as runs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
+from unlit.cli.commands import watch as watch_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
@@ -55,5 +56,6 @@ def client():
         runs_commands.register(cli)
         events_commands.register(cli)
         logs_commands.register(cli)
+        watch_commands.register(cli)
         return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore))
     return build
