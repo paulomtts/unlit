@@ -21,3 +21,11 @@ class UnsupportedLauncherError(RuntimeError):
         self.kind = kind
         self.reason = reason
         super().__init__(f"launcher {kind!r}: {reason}")
+
+
+class ProbeTimedOutError(TimeoutError):
+    """A probe did not end within `seconds`."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+        super().__init__(f"probe timed out after {seconds:g}s")
