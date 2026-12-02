@@ -160,11 +160,21 @@ def _offences(nodes: list[ast.AST], clocks: dict[str, str], tainted: frozenset[s
             yield node.lineno, _LOOP
 
 
+def _rebound(function: ast.FunctionDef | ast.AsyncFunctionDef, bindings: list[tuple[frozenset[str], ast.expr]]) -> frozenset[str]:
+    """The plain names a function takes as a parameter or binds as a local."""
+    arguments = function.args
+    parameters = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+    return frozenset(argument.arg for argument in parameters if argument is not None) | frozenset(
+        name for names, _ in bindings for name in names if "." not in name)
+
+
 def _scope_offences(scope: ast.AST, clocks: dict[str, str], inherited: frozenset[str],
                     exempt: list[ast.AST]) -> Iterator[tuple[int, str]]:
     """Every offence of a scope and of the functions nested in it, those in `exempt` and inside them left out."""
     nodes = _own(scope)
-    tainted = _taint(_bindings(nodes), clocks, inherited)
+    bindings = _bindings(nodes)
+    shadowed = _rebound(scope, bindings) if isinstance(scope, _FUNCTIONS) else frozenset()
+    tainted = _taint(bindings, clocks, frozenset(name for name in inherited if name.split(".")[0] not in shadowed))
     yield from _offences(nodes, clocks, tainted)
     for node in nodes:
         if isinstance(node, _FUNCTIONS) and not any(node is helper for helper in exempt):
@@ -255,6 +265,42 @@ _ENQUEUED = (
                       "        assert stamp > 0\n"},
                  [f"{_T}:5: {_READS}"],
                  id="a clock bound by a with target and asserted is reported"),
+    pytest.param({_T: "import time\n\ndef test_a():\n    deadline = time.monotonic() + 5\n\n"
+                      "    def check(deadline):\n        assert deadline.is_set()\n"},
+                 [],
+                 id="a nested parameter that shadows a tainted name is not reported"),
+    pytest.param({_T: "import time\n\ndef test_a(event):\n    deadline = time.monotonic() + 5\n\n"
+                      "    def check():\n        deadline = event\n        assert deadline.is_set()\n"},
+                 [],
+                 id="a nested local that shadows a tainted name is not reported"),
+    pytest.param({_T: "from datetime import UTC, datetime\n\ndef test_a():\n    before = datetime.now(UTC)\n"
+                      "    assert (datetime.now(UTC) - before).total_seconds() < 1\n"},
+                 [f"{_T}:5: {_READS}"],
+                 id="an assert on a datetime now difference is reported as reading the wall clock"),
+    pytest.param({_T: "import datetime as dt\n\ndef test_a(t):\n    assert dt.datetime.now() > t\n"},
+                 [f"{_T}:4: {_READS}"],
+                 id="now through an aliased datetime module is reported as reading the wall clock"),
+    pytest.param({_T: "from time import monotonic as clock\n\ndef test_a(deadline):\n    assert clock() < deadline\n"},
+                 [f"{_T}:4: {_READS}"],
+                 id="an aliased monotonic function is reported as reading the wall clock"),
+    pytest.param({_T: "import time as t\n\ndef test_a(deadline):\n    while t.monotonic() < deadline:\n        pass\n"},
+                 [f"{_T}:4: {_LOOP}"],
+                 id="a loop on an aliased time module is reported as a deadline loop"),
+    pytest.param({_T: _ENQUEUED},
+                 [f"{_T}:7: {_READS}"],
+                 id="the enqueued wait of today is reported once at its assert as reading the wall clock"),
+    pytest.param({_T: "import time\n\ndef test_a():\n" + _LOOP_BODY},
+                 [f"{_T}:5: {_LOOP}", f"{_T}:6: {_READS}"],
+                 id="a deadline loop in a test is reported as a deadline loop"),
+    pytest.param({_W: "import time\n\ndef wait_until():\n" + _LOOP_BODY},
+                 [],
+                 id="the loop inside wait_until of the helper file is not reported"),
+    pytest.param({_W: "import time\n\ndef wait_for():\n" + _LOOP_BODY},
+                 [f"{_W}:5: {_LOOP}", f"{_W}:6: {_READS}"],
+                 id="the loop inside another function of the helper file is reported"),
+    pytest.param({_T: "import time\n\ndef wait_until():\n" + _LOOP_BODY},
+                 [f"{_T}:5: {_LOOP}", f"{_T}:6: {_READS}"],
+                 id="the loop inside a wait_until of another file is reported"),
     pytest.param({_T: "import time\n\ndef test_a():\n    start = time.monotonic()\n\n    def check():\n"
                       "        assert start > 0\n"},
                  [f"{_T}:7: {_READS}"],
