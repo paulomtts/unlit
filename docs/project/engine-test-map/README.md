@@ -295,8 +295,8 @@ close.
 
 **test_db.md**
 
-10. `_ADDED_COLUMNS` is not brought over: a `runs.db` lacking `phases.detail` or `runs.milestone_id` would not gain
-    them. Milestone 2, the maintainer's call. [test_db.md, Finding 1](test_db.md#findings)
+10. `_ADDED_COLUMNS` is not brought over: a `runs.db` lacking `phases.detail` or `runs.milestone_id` is refused with
+    `StoreColumnsError` instead of gaining them. Closed by `open_db`'s column check. [test_db.md, Finding 1](test_db.md#findings)
 11. `RunsDatabase` is given the file; `open_db` has no `root`. None, by design.
     [test_db.md, Finding 2](test_db.md#findings)
 12. The WAL retry's clock and sleep are injected; the tests count pauses. None, by design.

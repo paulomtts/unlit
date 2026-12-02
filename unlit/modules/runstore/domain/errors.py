@@ -26,6 +26,22 @@ class StoreSchemaError(RuntimeError):
         self.found = found
 
 
+class StoreColumnsError(RuntimeError):
+    """The run database file `path` has a table that lacks columns of the current schema, named `missing` as
+    `table.column` in sorted order.
+
+    Raised before anything is written; the file is not stamped and not repaired. Never retried.
+    """
+
+    def __init__(self, path: Path, missing: list[str]) -> None:
+        super().__init__(
+            f"{path} lacks columns this unlit needs: {', '.join(missing)}. The file was not written by this unlit;"
+            " nothing has been changed"
+        )
+        self.path = path
+        self.missing = missing
+
+
 class StoreBusyError(RuntimeError):
     """A write stayed busy or locked through the whole retry budget: `budget_attempts` tries within `budget_seconds`
     (by default `RETRY_ATTEMPTS` within `RETRY_DEADLINE_SECONDS`), both named in the message.

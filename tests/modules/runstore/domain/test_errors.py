@@ -16,6 +16,7 @@ from unlit.modules.runstore.domain.errors import (
     ProjectionDivergedError,
     RepoDirError,
     StoreBusyError,
+    StoreColumnsError,
     StoreSchemaError,
     UnknownAttemptError,
     UnknownCardError,
@@ -28,6 +29,17 @@ from unlit.modules.runstore.domain.mismatch import Mismatch
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
 _HOLDER = LeaseRow(run_id="run-a", token="t0", pid=7, host="h2", acquired_at=NOW, heartbeat_at=NOW, accepting=True)
+
+
+def test_the_columns_error_names_the_file_and_every_missing_column():
+    error = StoreColumnsError(Path("/d/runs.db"), ["phases.detail", "runs.milestone_id"])
+    assert (str(error), error.path, error.missing, isinstance(error, RuntimeError)) == (
+        "/d/runs.db lacks columns this unlit needs: phases.detail, runs.milestone_id. The file was not written by this"
+        " unlit; nothing has been changed",
+        Path("/d/runs.db"),
+        ["phases.detail", "runs.milestone_id"],
+        True,
+    )
 
 
 def test_the_schema_error_names_the_file_both_versions_and_unlit():

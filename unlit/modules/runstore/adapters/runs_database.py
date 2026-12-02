@@ -20,7 +20,7 @@ from unlit.infra.sql.tables.run_projects import RUN_PROJECTS
 from unlit.infra.sql.tables.runs import RUNS
 from unlit.infra.sql.tables.stories import STORIES
 from unlit.infra.sql.tables.subtasks import SUBTASKS
-from unlit.modules.runstore.domain.errors import StoreSchemaError
+from unlit.modules.runstore.domain.errors import StoreColumnsError, StoreSchemaError
 
 BUSY_TIMEOUT_SECONDS = 30.0
 """How long a statement on `runs.db` waits for another connection's lock before `database is locked`."""
@@ -71,7 +71,8 @@ class RunsDatabase:
         `SCHEMA_VERSION` and a store id present, all committed; no transaction is open on return.
 
         The folder of `path` and its parents are created. A `user_version` above `SCHEMA_VERSION` closes the
-        connection and raises `StoreSchemaError` before anything is written, so the file's bytes are unchanged. The WAL
+        connection and raises `StoreSchemaError` before anything is written, so the file's bytes are unchanged; so does
+        a table already in the file that lacks a column of `SCHEMA`, with `StoreColumnsError`. The WAL
         switch is retried while another connection holds a lock, until `BUSY_TIMEOUT_SECONDS` have passed. A missing
         `STORE_ID_KEY` row is inserted with a fresh 32-character lowercase hex id; an existing one is never changed.
         Rows already in the file are kept. On any error after connecting, the connection is closed and the error raised
@@ -84,6 +85,9 @@ class RunsDatabase:
             found = connection.execute("PRAGMA user_version").fetchone()[0]
             if found > SCHEMA_VERSION:
                 raise StoreSchemaError(self._path, found, SCHEMA_VERSION)
+            missing = _missing_columns(connection)
+            if missing:
+                raise StoreColumnsError(self._path, missing)
             enable_wal(connection, BUSY_TIMEOUT_SECONDS, self._monotonic, self._sleep)
             for statement in SCHEMA:
                 connection.execute(statement)
@@ -106,7 +110,7 @@ class RunsDatabase:
         A `user_version` above `SCHEMA_VERSION`: `StoreSchemaError`, nothing created or changed. `SCHEMA_VERSION` with
         every table and column of `SCHEMA` present (extra ones allowed): a read-only connection that refuses any write.
         Anything older (unstamped, or a table or column missing): `open_db()`, which stamps the file and mints a store
-        id.
+        id, or raises `StoreColumnsError` when a table lacks a column.
         """
         if not self._path.exists():
             memory = sqlite3.connect(":memory:", check_same_thread=False)
@@ -173,3 +177,13 @@ def _current_columns() -> dict[str, set[str]]:
 def _has_current_schema(connection: sqlite3.Connection) -> bool:
     found = _table_columns(connection)
     return all(columns <= found.get(table, set()) for table, columns in _current_columns().items())
+
+
+def _missing_columns(connection: sqlite3.Connection) -> list[str]:
+    found = _table_columns(connection)
+    return sorted(
+        f"{table}.{column}"
+        for table, columns in _current_columns().items()
+        if table in found
+        for column in columns - found[table]
+    )

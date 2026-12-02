@@ -19,7 +19,7 @@ from unlit.modules.runstore.adapters.runs_database import (
     STORE_ID_KEY,
     RunsDatabase,
 )
-from unlit.modules.runstore.domain.errors import StoreSchemaError
+from unlit.modules.runstore.domain.errors import StoreColumnsError, StoreSchemaError
 
 RUN_ID = "run-2026-09-23-01"
 
@@ -929,13 +929,16 @@ def test_reading_while_a_writer_is_open_sees_its_later_commits(tmp_path: Path):
     assert (before, after) == (0, 1)
 
 
-def test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing(tmp_path: Path):
+@pytest.mark.parametrize("stamped", [True, False])
+def test_opening_a_file_missing_a_column_is_refused_and_changes_nothing(tmp_path: Path, stamped: bool):
     path = _path(tmp_path)
-    _write_current(path, stamped=True)
+    _write_current(path, stamped=stamped)
     _drop_column(path, "phases", "detail")
-    with closing(_db(path).open_db_for_reading()) as connection:
-        read, columns = RunsDatabase.store_id(connection), _columns(connection, "phases")
-    assert (read is not None, "detail" in columns, _store_id_rows(path)) == (True, False, [read])
+    before = (_listing(path.parent), _user_version(path))
+    for open_db in (_db(path).open_db, _db(path).open_db_for_reading):
+        with pytest.raises(StoreColumnsError, match=r"phases\.detail"):
+            open_db()
+    assert (_listing(path.parent), _user_version(path)) == before
 
 
 def test_writing_into_the_empty_projection_touches_no_file(tmp_path: Path):

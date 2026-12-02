@@ -6,9 +6,9 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 
 1. `_ADDED_COLUMNS` and `_add_missing_columns` are not brought over: every `runs.db` is created by `unlit` with
    `phases.detail` and `runs.milestone_id` already last, and no `am.db` is ever opened (migration not brought over).
-   A `runs.db` lacking them would not gain them (pinned by
-   `test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing`). Flagged for the
-   maintainer; none if accepted.
+   A `runs.db` lacking them is refused with `StoreColumnsError` before anything is written, stamped or not (pinned by
+   `test_opening_a_file_missing_a_column_is_refused_and_changes_nothing`). Closed by commit `fix: refuse a runs.db
+   that lacks columns`.
 2. `open_db` has no `root`: `RunsDatabase` is given the file. None, by design.
 3. The WAL retry's clock and sleep are injected into `RunsDatabase`, not read from module globals at call time; the
    WAL tests count pauses instead of timing them. None, by design.
@@ -50,7 +50,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 | `_table_columns`, `_current_columns`, `_has_current_schema` | private in `runs_database.py` |
 | `open_db_for_reading`, `open_reader` | `RunsDatabase.open_db_for_reading`, `RunsDatabase.open_reader` |
 | `uuid4().hex` | `RandomIds().new().hex` (`unlit/infra/ids.py`) |
-| `_ADDED_COLUMNS`, `_add_missing_columns` | left: Finding 1 |
+| `_ADDED_COLUMNS`, `_add_missing_columns` | replaced by a refusal: `StoreColumnsError` (Finding 1) |
 | `MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration` (as a name) | left: not brought over (design l. 100-101) |
 | `immediate`, `read_snapshot`, `is_busy` | `unlit/infra/sql/transactions.py` |
 | `run_with_retry`, `RETRY_FIRST_PAUSE`, `RETRY_PAUSE_CAP` | `unlit/modules/runstore/adapters/busy_retry.py`: `BusyRetry.run`, the budget, clock, sleep and draw given to `BusyRetry` (Finding 8); the two constants are its defaults |
@@ -153,7 +153,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 | — | added | `T::test_open_reader_on_a_missing_file_raises_and_creates_nothing` | |
 | — | added | `T::test_reading_a_file_that_is_not_sqlite_raises_and_changes_nothing` | |
 | — | added | `T::test_reading_while_a_writer_is_open_sees_its_later_commits` | `mode=ro` while sidecars exist |
-| — | added | `T::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing` | pins Finding 1 |
+| — | added | `T::test_opening_a_file_missing_a_column_is_refused_and_changes_nothing` | pins Finding 1 |
 | — | added | `T::test_writing_into_the_empty_projection_touches_no_file` | |
 | — | added | `T::test_open_reader_does_not_check_the_schema_version` | carried `am` behaviour |
 | — | added | `E::test_the_busy_error_names_the_budget_it_was_given` | the budget `StoreBusyError` is given (Finding 8) |

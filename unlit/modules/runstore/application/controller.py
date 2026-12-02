@@ -42,6 +42,7 @@ from unlit.modules.runstore.domain.errors import (
     CorruptJournalError,
     RepoDirError,
     StoreBusyError,
+    StoreColumnsError,
     StoreSchemaError,
     UnknownRunError,
 )
@@ -51,6 +52,7 @@ _REFUSED = (
     UnknownRunError,
     RepoDirError,
     StoreSchemaError,
+    StoreColumnsError,
     StoreBusyError,
     CorruptJournalError,
     BackupRefusedError,
