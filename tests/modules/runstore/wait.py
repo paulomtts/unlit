@@ -5,10 +5,8 @@ from collections.abc import Callable
 
 
 def wait_until(condition: Callable[[], bool], timeout: float, message: str) -> None:
-    """Return as soon as `condition()` holds; raise `AssertionError(message)` once `timeout` seconds pass first.
-
-    The condition is checked before the clock is read, so one already true returns at once, and the timeout only
-    expires on failure.
+    """Return as soon as `condition()` holds, at once when it already does; raise `AssertionError(message)` once `timeout`
+    seconds pass without it holding.
     """
     if condition():
         return
