@@ -1,3 +1,4 @@
+import errno
 import os
 import shutil
 import sqlite3
@@ -389,6 +390,30 @@ def test_a_target_created_while_copying_is_refused(tmp_path: Path):
     assert (refused.value.reason, refused.value.path, out.read_bytes(), _listing(out.parent)) == (
         "target_exists", out, b"intruder", ["copy.db"]
     )
+
+
+def _without_hard_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(source, destination, **options):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", refuse)
+
+
+def test_a_copy_on_a_filesystem_without_hard_links_still_lands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = _store(tmp_path, events=5)
+    out = _out_dir(tmp_path) / "copy.db"
+    _without_hard_links(monkeypatch)
+    _backups(tmp_path).take(out, NOW)
+    assert (_listing(out.parent), _integrity(out), _rows(out)) == (["copy.db"], "ok", _rows(store.path))
+
+
+def test_a_target_created_while_copying_is_refused_without_hard_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = _closed(tmp_path)
+    out = _out_dir(tmp_path) / "copy.db"
+    _without_hard_links(monkeypatch)
+    with pytest.raises(BackupRefusedError) as refused:
+        _backups(tmp_path, _IntrudingDatabase(store.path, out)).take(out, NOW)
+    assert (refused.value.reason, out.read_bytes(), _listing(out.parent)) == ("target_exists", b"intruder", ["copy.db"])
 
 
 def _set_aside(database: Path, aside: Path) -> None:
