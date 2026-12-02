@@ -53,7 +53,9 @@ class Lease:
     as a warning and not raised, so the block's exception propagates and the unreleased row goes stale; any other
     release error propagates. A lease taken over by another process releases nothing of the new holder's.
     `hand_off()` stops the heartbeat and unbinds the store but releases nothing, for `unlit run --detach`'s child to
-    adopt; the exit then does nothing.
+    adopt; the exit then does nothing. An entry that fails after the store is bound (the adopting beat, the thread
+    start) stops the heartbeat and unbinds the store; a taken lease also releases its claims and lease (a busy release
+    is logged), an adopted one releases nothing, for its parent handed them off.
     """
 
     def __init__(
@@ -98,16 +100,34 @@ class Lease:
                 claims=self._claims,
             )
             self.displaced = taken.displaced
+            self._start_heartbeat(release=True)
         else:
             self.token = self._adopt
             self._store.adopt_lease(self.token)
             self.displaced = None
-            self.beat()
-        self._handed_off = False
-        self._stopped.clear()
-        self._thread = threading.Thread(target=self._keep_beating, name=_HEARTBEAT_THREAD, daemon=True)
-        self._thread.start()
+            self._start_heartbeat(release=False, first_beat=True)
         return self
+
+    def _start_heartbeat(self, *, release: bool, first_beat: bool = False) -> None:
+        try:
+            if first_beat:
+                self.beat()
+            self._handed_off = False
+            self._stopped.clear()
+            thread = threading.Thread(target=self._keep_beating, name=_HEARTBEAT_THREAD, daemon=True)
+            thread.start()
+            self._thread = thread
+        except BaseException:
+            self._stop_heartbeat()
+            try:
+                if release:
+                    try:
+                        _logged_if_busy(lambda: self._store.release_claims(self.token), self.token)
+                    finally:
+                        _logged_if_busy(lambda: self._store.release_lease(self.token), self.token)
+            finally:
+                self._store.bind_lease(None)
+            raise
 
     def __exit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
