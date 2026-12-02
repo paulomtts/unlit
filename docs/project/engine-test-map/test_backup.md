@@ -8,7 +8,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_backup.py`. Card `c9e05028`.
    `unlit backup refused`; the `--out` help names `unlit-<UTC stamp>.db`; the command's docstring and the error's
    docstring name `runs.db` where `am` names `am.db`. A word-for-word `am` → `unlit` swap would name `unlit.db`, the
    board's database, which is not the file copied (design l. 144). `contract_backup.json` keeps `am`'s text, and story
-   S6's outside proof maps it. Flagged for the maintainer.
+   S6's outside proof maps it. Milestone 2, the maintainer's call.
 2. The default file is `backups/unlit-<stamp>.db` ([test_paths.md](test_paths.md#findings) Finding 3). None, by design.
 3. `:213`'s unmigrated machine has no `unlit` counterpart: no legacy database is brought over (design l. 100-101). The
    property it proves, that a backup never opens through `open_db` and so never refuses a schema, is
@@ -16,7 +16,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_backup.py`. Card `c9e05028`.
    design.
 4. `:359` proves `am`'s README procedure "Backing up and restoring `am.db`". `R::test_the_documented_restore_keeps_store_id_and_rolls_head_back`
    proves the same property on `runs.db`, but `unlit` has no written restore procedure yet, and none is in this card.
-   Flagged for the maintainer.
+   Milestone 2, the maintainer's call.
 5. `am` monkeypatched `store_db.open_reader` (`:159`, `:280`). Here a test-local `RunsDatabase` subclass, whose
    `open_reader` fails after one page or writes at the target first, is handed to the adapter. None, by design.
 

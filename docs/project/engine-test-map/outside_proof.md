@@ -24,17 +24,17 @@ gate for a read that is neither.
 1. **Story order across a resume.** `resume_killed_milestone`'s status, read after the run was killed and resumed,
    lists story `<uuid:5>` before `<uuid:4>`. The events give `<uuid:4>` first (`gseq` 104 before 161), and a
    projection rebuilt from them, `am`'s or `unlit`'s, keeps that order: `am`'s order came from rows its live run wrote
-   across the resume, which no event records. The read is not proved (`STORY_ORDER`). Flagged for the maintainer:
-   milestone 5's replay of the run itself is where `unlit`'s live order can be held to `am`'s.
+   across the resume, which no event records. The read is not proved (`STORY_ORDER`). Milestone 5: its replay of the
+   run itself is where `unlit`'s live order can be held to `am`'s.
 2. **The split proof.** No tier both loads through the store and runs the controller, so the proof is `L1` and `P1`
    chained through the recorded view, not one test (spec, Calls flagged 1). The last link, `{"ok": true, "data"}`
    and exit 0, is `engine_show`'s, proved by `tests/acceptance/test_{status,runs,events,logs}.py`; here it is checked
-   against the recordings only (`test_every_driven_read_was_printed_ok_with_exit_code_0`). Flagged for the
-   maintainer.
+   against the recordings only (`test_every_driven_read_was_printed_ok_with_exit_code_0`). Milestone 2, the
+   maintainer's call.
 3. **Rows that are not events.** A lease row (8 reads) and a control-request row (10 reads) are written beside the
    events, never rebuilt from them, so a read that shows one is not proved. A later card could write them through
-   `DbLeases` and give the controller a clock and processes that reproduce the recorded liveness. Flagged for the
-   maintainer.
+   `DbLeases` and give the controller a clock and processes that reproduce the recorded liveness. Milestone 2, the
+   maintainer's call.
 4. **Reads before the last event.** The `feed_*` family reads each run's status and events before the next run
    starts (34 reads). A store holding every event answers them with a later head, so they are not proved; the card
    proves the end-of-scenario reads. None, by design.
@@ -43,13 +43,13 @@ gate for a read that is neither.
    one instant. None, by design.
 6. **`contract_reset` is driven.** The spec expected its whole recording in `NOT_PROVED`; its runs' `gseq` interleave
    (`51..133` beside `87..130`) but together are exactly `1..133`, so one store holds them, and every read but one
-   (a control request) is proved. None.
+   (a control request) is proved. None, by design.
 7. **`am`'s data folder.** Attempt paths read `<tmp>/sandbox/data/agent-manager/...` because they come from the loaded
    events, so the store prints them as recorded and no rename is needed on the expected side
    ([test_paths.md, Finding 3](test_paths.md#findings)). An `unlit` run writes `data/unlit/...`; milestone 5's replay
    maps it. None, by design.
 8. **No rename beyond `as_unlit`.** No driven read holds `am`, `AM_X` or `am-key:`, so `as_unlit` changes nothing in
-   them, and no further rename was needed. None.
+   them, and no further rename was needed. None, by design.
 
 ## Proved
 

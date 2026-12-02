@@ -4,7 +4,7 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
 
 ## Findings
 
-1. Closed by 03.1.4.3 (`c386b8bf`). That a `ReviewResult` dump (by alias or plain) passes or blocks the real
+1. That a `ReviewResult` dump (by alias or plain) passes or blocks the real
    `review_gate`, and that an `ExploreResult` dump passes `exploration_output_gate` while an empty summary is stopped by
    it, is proved by
    `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate`
@@ -12,17 +12,17 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
    once left (`test_reducers.md`, `## Carried from test_results.py`). The dumped keys themselves are proved
    (`tests/modules/workflow/domain/test_results.py::test_a_plain_dump_names_every_field_in_snake_case`,
    `::test_a_review_dumped_by_alias_names_the_two_counts_in_camel_case`,
-   `::test_an_explore_result_dumped_by_alias_names_full_suite_in_camel_case`).
+   `::test_an_explore_result_dumped_by_alias_names_full_suite_in_camel_case`). Closed by card `c386b8bf` (03.1.4.3).
 2. The class docstrings are rewritten to the contract, so each model's JSON Schema `description` differs from `am`'s.
    The schema is embedded in an agent's prompt by `compose_brief`
    (`unlit/modules/workflow/application/logic/brief.py`, card `d461183c`; `test_prompt.md` row 63). The field names,
    types, `required` and the two `Verification` field descriptions are unchanged and tested; the class descriptions are
-   not pinned by a test.
+   not pinned by a test. None, by design.
 3. `resolve_result_model` lives in `unlit/modules/workflow/application/logic/result_model.py`, not beside the models.
    The profile's `domain/` part holds classes only, and `uv run xarch check --strict` fails on a top-level function
    there (`parts.domain.holds`). `application/logic/` may use no library, so the function is typed with a type
    parameter, `resolve_result_model[M](name: str, table: Mapping[str, M], *, phase: str) -> M`, instead of
-   `type[BaseModel]`. What it returns and raises, and its message, are unchanged.
+   `type[BaseModel]`. What it returns and raises, and its message, are unchanged. None, by design.
 
 ## Where each class went
 

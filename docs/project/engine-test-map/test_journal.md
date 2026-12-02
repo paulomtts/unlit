@@ -7,7 +7,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_journal.py`. Card `0a1acfbb`.
 1. No production code reads a journal file yet. `am` writes none any more (`am:store/journal.py:2-3`) and its only
    reader of one outside the tests is `migrate`'s `read_verbatim`, not brought over; `Journal` itself has no caller in
    `am:src`. `JournalFile` therefore has no port; the card that first uses it adds the port, and if no card does, the
-   parent story decides whether it stays. Flagged for the maintainer.
+   parent story decides whether it stays. Milestone 2, the maintainer's call.
 2. The users of the envelope (`store/events.py`'s `journal_line` and `run_lines`, `store/replay.py`,
    `store/writer.py`, the read side of `cli.py`, `dispatch.py`'s `JournalError`) come with later cards; until then the
    frozen line is proved only by `D` and `A`. The milestone's outside proof (a recording's events loaded and the read

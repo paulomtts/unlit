@@ -8,7 +8,8 @@ Card `999747c8`.
 ## Findings
 
 1. **No needle names a tool.** Nothing in this file expects `unlit`: no needle contains `am`, `brd`, `AM_`, `am-key` or
-   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). The bundles are unchanged.
+   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). None, by design: the bundles are
+   unchanged.
 
 ## Tests
 

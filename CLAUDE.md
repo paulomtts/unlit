@@ -1,0 +1,50 @@
+# unlit
+
+`unlit` is a dark software factory: a board and a run engine in one tool; command line `unlit`, alias `un`.
+The board is built (phase 02); the run engine is being ported from `am` and is not built yet.
+`AGENTS.md` carries the architecture instructions (`xarch where`, `xarch check --strict`, test shape); this file does
+not repeat them.
+
+## Gates
+
+```
+uv run pytest -q
+uv run ruff check
+uv run xarch check --strict
+```
+
+- `uv run pytest -q` does not collect `tests/scenario/` or `tests/soak/`; the scenarios run as their own CI job,
+  `scenario`.
+- Every card leaves all three green.
+
+## Rules for every card
+
+- No `#` comments in `unlit/` or `tests/`; tool directives (`# noqa`, `# type: ignore`, `# pragma:`) stay. The `xarch`
+  guard `no-comments` enforces it.
+- Docstrings state the contract only (what a caller can rely on), not history, implementation or a comparison with `am`.
+- `tests/scenario/` is frozen: its recordings stay as `am` made them. Never edit them.
+- The pinned `am` checkout (`/home/mtts/Code/agent-manager-pin`, commit `74cc2a0`) is read, never edited.
+- An obvious, fixable issue is fixed even when that deviates from `am` or a recording; each deviation gets a section in
+  `docs/project/engine-deviations.md`.
+- Never loosen the profile, a guard, a gate or an existing test.
+
+## The audit
+
+The audit has three axes, one folder each under `.claude/skills/audit/dimensions/`: domain-correctness, test-quality,
+parity.
+
+1. **Mechanical, every gate.** Three meta-tests in `tests/architecture/` run under `uv run pytest -q`, so on every card
+   and on the integrate branch:
+   - `test_map_rows_name_real_tests.py`: every row of `docs/project/engine-test-map/` whose verdict is not `left` names
+     tests that exist;
+   - `test_findings_name_their_closing.py`: every Findings entry of the test map ends with what closes it;
+   - `test_no_wall_clock.py`: no test outside `tests/scenario/` asserts on the wall clock; only `wait_until` in
+     `tests/modules/runstore/wait.py` waits on a deadline.
+2. **Judgment, when a run finishes.** When an `am` run goes `done`, the session that shepherds it runs `/audit` on the
+   run's integrate branch (the `branch` scope of `.claude/skills/audit/SKILL.md`), verifies the findings, fixes the
+   real ones, and reports before it offers the pull request. A fixed finding becomes a new test or scenario, so it
+   stays closed. `/audit` itself changes no code.
+   A workflow status of `clean` means every selected axis ran and every finding was resolved; `incomplete` (an axis
+   not audited or a finding not verified) is not a pass.
+3. **Not in place.** No CI step runs the audit on a pull request: it needs an API key and costs tokens. Revisit after a
+   few audit runs.
