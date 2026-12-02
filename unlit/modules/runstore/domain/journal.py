@@ -76,6 +76,6 @@ class JournalLine(BaseModel):
 
     @staticmethod
     def ts_text(ts: datetime) -> str:
-        """`ts` as a `JournalLine` writes it in JSON mode, e.g. `2026-10-07T05:48:08.123456Z`, a whole second with no
-        fraction; a `JournalLine` reads it back to `ts`."""
+        """`ts` as a `JournalLine` writes it in JSON mode, e.g. `2026-10-07T05:48:08.123456Z`, and a whole second with no
+        fraction, `2026-10-07T05:48:08Z`; a `JournalLine` reads it back to `ts`."""
         return _TS.dump_python(ts, mode="json")
