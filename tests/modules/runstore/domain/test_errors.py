@@ -21,7 +21,6 @@ NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 _HOLDER = LeaseRow(run_id="run-a", token="t0", pid=7, host="h2", acquired_at=NOW, heartbeat_at=NOW, accepting=True)
 
 
-
 def test_the_schema_error_names_the_file_both_versions_and_unlit():
     error = StoreSchemaError(Path("/d/runs.db"), 2, 1)
     assert (str(error), error.path, error.found, isinstance(error, RuntimeError)) == (
