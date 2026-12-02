@@ -5,9 +5,10 @@
 ## Refuses
 
 An `assert` in `tests/` (not `tests/scenario/`) that reads the wall clock (`time.monotonic()`, `time.time()`,
-`time.perf_counter()`, `datetime.now()` and their kin, directly or through a name set from one in the same function or
-an enclosing one) or compares an `elapsed`, `duration` or `*_seconds` value with a literal budget, and a `while` loop on
-the wall clock, anywhere outside `wait_until` in `tests/modules/runstore/wait.py`.
+`time.perf_counter()`, `datetime.now()` and their kin, directly or through a name or attribute (`self.start`) set from
+one by an assignment, a `for` target or a `with` target in the same function or an enclosing one) or caps an `elapsed`,
+`duration` or `*_seconds` value with a literal (`elapsed < 2`; a floor such as `duration > 0` is allowed), and a
+`while` loop on the wall clock, anywhere outside `wait_until` in `tests/modules/runstore/wait.py`.
 
 ## Why
 

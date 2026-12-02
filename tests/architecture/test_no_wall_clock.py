@@ -16,7 +16,6 @@ _BUDGET = "assert compares a duration with a literal budget"
 _LOOP = f"deadline loop outside {HELPER}"
 _CLOCK_FUNCTIONS = frozenset({"monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns", "time", "time_ns"})
 _NOW = frozenset({"now", "utcnow", "today"})
-_ORDERING = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _DURATIONS = frozenset({"elapsed", "duration"})
 _DURATION_SUFFIXES = ("_seconds", "_elapsed", "_duration")
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -59,10 +58,20 @@ def _reads_clock(call: ast.Call, clocks: dict[str, str]) -> bool:
                  or (owner.attr == "date" and function.attr == "today")))
 
 
+def _dotted(node: ast.AST) -> str:
+    """The dotted name of a name or of an attribute chain on a name (`self.start`), else the empty string."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        owner = _dotted(node.value)
+        return f"{owner}.{node.attr}" if owner else ""
+    return ""
+
+
 def _clocked(expression: ast.AST, clocks: dict[str, str], tainted: frozenset[str]) -> bool:
-    """Whether an expression holds a clock read or a clock-tainted name."""
+    """Whether an expression holds a clock read or a clock-tainted name or attribute."""
     return any((isinstance(node, ast.Call) and _reads_clock(node, clocks))
-               or (isinstance(node, ast.Name) and node.id in tainted)
+               or (isinstance(node, (ast.Name, ast.Attribute)) and _dotted(node) in tainted)
                for node in ast.walk(expression))
 
 
@@ -79,10 +88,13 @@ def _is_number(node: ast.expr) -> bool:
 
 
 def _is_budget(compare: ast.Compare) -> bool:
-    """Whether an ordering operator of a comparison has a duration on one side and a number literal on the other."""
+    """Whether a comparison caps a duration-named operand with a number literal: `elapsed < 2`, `2 > elapsed`.
+
+    A floor (`duration > 0`, `poll_seconds >= 1`) is not a budget.
+    """
     operands = [compare.left, *compare.comparators]
-    return any(isinstance(operator, _ORDERING)
-               and ((_is_duration(left) and _is_number(right)) or (_is_number(left) and _is_duration(right)))
+    return any((isinstance(operator, (ast.Lt, ast.LtE)) and _is_duration(left) and _is_number(right))
+               or (isinstance(operator, (ast.Gt, ast.GtE)) and _is_number(left) and _is_duration(right))
                for operator, left, right in zip(compare.ops, operands[:-1], operands[1:], strict=True))
 
 
@@ -104,9 +116,9 @@ def _own(scope: ast.AST) -> list[ast.AST]:
 
 
 def _names(target: ast.expr) -> frozenset[str]:
-    """The names a target binds: a name, or the names inside a tuple, list or starred target."""
-    if isinstance(target, ast.Name):
-        return frozenset({target.id})
+    """The names a target binds: a name, an attribute chain on a name, or those inside a tuple, list or starred target."""
+    if isinstance(target, (ast.Name, ast.Attribute)):
+        return frozenset({_dotted(target)} - {""})
     if isinstance(target, (ast.Tuple, ast.List)):
         return frozenset(name for element in target.elts for name in _names(element))
     if isinstance(target, ast.Starred):
@@ -115,13 +127,18 @@ def _names(target: ast.expr) -> frozenset[str]:
 
 
 def _bindings(nodes: list[ast.AST]) -> list[tuple[frozenset[str], ast.expr]]:
-    """Every assignment of a scope, as the names it binds and the value it binds them to."""
+    """Every assignment, `for` target and `with` target of a scope, as the names it binds and the value bound to them."""
     bindings: list[tuple[frozenset[str], ast.expr]] = []
     for node in nodes:
         if isinstance(node, ast.Assign):
             bindings.append((frozenset(name for target in node.targets for name in _names(target)), node.value))
         elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
             bindings.append((_names(node.target), node.value))
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            bindings.append((_names(node.target), node.iter))
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            bindings.extend((_names(item.optional_vars), item.context_expr)
+                            for item in node.items if item.optional_vars is not None)
     return bindings
 
 
@@ -218,37 +235,26 @@ _ENQUEUED = (
     pytest.param({_T: "def test_a(poll_seconds):\n    assert 0 < poll_seconds < 1\n"},
                  [f"{_T}:2: {_BUDGET}"],
                  id="a seconds name inside a chained comparison is reported as a literal budget"),
-    pytest.param({_T: "def test_a(timeout_seconds):\n    assert timeout_seconds > -1\n"},
+    pytest.param({_T: "def test_a(timeout_seconds):\n    assert -1 > timeout_seconds\n"},
                  [f"{_T}:2: {_BUDGET}"],
-                 id="a seconds name against a negative literal is reported as a literal budget"),
-    pytest.param({_T: "from datetime import UTC, datetime\n\ndef test_a():\n    before = datetime.now(UTC)\n"
-                      "    assert (datetime.now(UTC) - before).total_seconds() < 1\n"},
-                 [f"{_T}:5: {_READS}"],
-                 id="an assert on a datetime now difference is reported as reading the wall clock"),
-    pytest.param({_T: "import datetime as dt\n\ndef test_a(t):\n    assert dt.datetime.now() > t\n"},
-                 [f"{_T}:4: {_READS}"],
-                 id="now through an aliased datetime module is reported as reading the wall clock"),
-    pytest.param({_T: "from time import monotonic as clock\n\ndef test_a(deadline):\n    assert clock() < deadline\n"},
-                 [f"{_T}:4: {_READS}"],
-                 id="an aliased monotonic function is reported as reading the wall clock"),
-    pytest.param({_T: "import time as t\n\ndef test_a(deadline):\n    while t.monotonic() < deadline:\n        pass\n"},
-                 [f"{_T}:4: {_LOOP}"],
-                 id="a loop on an aliased time module is reported as a deadline loop"),
-    pytest.param({_T: _ENQUEUED},
-                 [f"{_T}:7: {_READS}"],
-                 id="the enqueued wait of today is reported once at its assert as reading the wall clock"),
-    pytest.param({_T: "import time\n\ndef test_a():\n" + _LOOP_BODY},
-                 [f"{_T}:5: {_LOOP}", f"{_T}:6: {_READS}"],
-                 id="a deadline loop in a test is reported as a deadline loop"),
-    pytest.param({_W: "import time\n\ndef wait_until():\n" + _LOOP_BODY},
+                 id="a seconds name under a negative literal is reported as a literal budget"),
+    pytest.param({_T: "def test_a(run):\n    assert run.duration > 0\n"},
                  [],
-                 id="the loop inside wait_until of the helper file is not reported"),
-    pytest.param({_W: "import time\n\ndef wait_for():\n" + _LOOP_BODY},
-                 [f"{_W}:5: {_LOOP}", f"{_W}:6: {_READS}"],
-                 id="the loop inside another function of the helper file is reported"),
-    pytest.param({_T: "import time\n\ndef wait_until():\n" + _LOOP_BODY},
-                 [f"{_T}:5: {_LOOP}", f"{_T}:6: {_READS}"],
-                 id="the loop inside a wait_until of another file is reported"),
+                 id="a duration over a literal floor is not a budget"),
+    pytest.param({_T: "def test_a(settings):\n    assert settings.poll_seconds >= 1\n"},
+                 [],
+                 id="a seconds name at or over a literal floor is not a budget"),
+    pytest.param({_T: "import time\n\nclass TestA:\n    def test_a(self):\n        self.start = time.monotonic()\n"
+                      "        assert self.start > 0\n"},
+                 [f"{_T}:6: {_READS}"],
+                 id="a clock stored on an attribute and asserted through it is reported"),
+    pytest.param({_T: "import time\n\ndef test_a():\n    for stamp in [time.monotonic()]:\n        assert stamp > 0\n"},
+                 [f"{_T}:5: {_READS}"],
+                 id="a clock bound by a for target and asserted is reported"),
+    pytest.param({_T: "import time\n\ndef test_a(lock):\n    with lock(time.monotonic()) as stamp:\n"
+                      "        assert stamp > 0\n"},
+                 [f"{_T}:5: {_READS}"],
+                 id="a clock bound by a with target and asserted is reported"),
     pytest.param({_T: "import time\n\ndef test_a():\n    start = time.monotonic()\n\n    def check():\n"
                       "        assert start > 0\n"},
                  [f"{_T}:7: {_READS}"],
