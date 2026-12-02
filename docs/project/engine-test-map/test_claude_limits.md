@@ -4,8 +4,10 @@ Source: `am` at `74cc2a0`, `tests/harness/test_claude_limits.py`. Card `54029bf4
 
 ## Findings
 
-1. That `ClaudeAdapter.limit_hit` reports a hit from a log and nothing from a clean or missing one has no `unlit` test
-   until the adapter comes over. Milestone 3 (card 03.3.1.2, `07d3f60d`).
+1. `ClaudeAdapter.limit_hit` is the `claude` adapter's `limit_hit(text, now)`, which takes the log's end as text: a hit
+   and a clean log are proved by `C::test_limit_hit_reports_a_hit_from_a_log_and_nothing_from_a_clean_one`, and a
+   missing log, which never reaches the adapter, by the `unreadable-log` row of `I::test_read_limit`. Closed by card
+   `07d3f60d`.
 
 ## Where each name went
 
@@ -18,7 +20,8 @@ Source: `am` at `74cc2a0`, `tests/harness/test_claude_limits.py`. Card `54029bf4
 ## Tests
 
 Abbreviations: `L` is `tests/modules/harness/application/logic/test_claude_limits.py`; `A` is
-`tests/modules/harness/adapters/test_local_log_tail.py`; `I` is `tests/modules/harness/application/test_read_limit.py`.
+`tests/modules/harness/adapters/test_local_log_tail.py`; `I` is `tests/modules/harness/application/test_read_limit.py`;
+`C` is `tests/modules/harness/application/logic/test_claude.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -31,7 +34,7 @@ Abbreviations: `L` is `tests/modules/harness/application/logic/test_claude_limit
 | `test_the_limit_line_among_other_output_is_found_and_the_last_one_wins:100` | moved | `L::test_the_limit_line_among_other_output_is_found_and_the_last_one_wins` | |
 | `test_read_limit_reads_only_the_tail_and_tolerates_a_missing_file:110` | reshaped | `A::test_the_tail_is_only_the_end`, `A::test_a_log_that_cannot_be_read_is_none`, `I::test_read_limit` | only the tail and a missing file are the adapter's; a hit, a clean log and an unreadable log are rows of the use case's table |
 | `test_a_limit_of_another_kind_is_reported_as_other:123` | moved | `L::test_a_limit_of_another_kind_is_reported_as_other` | |
-| `test_the_adapter_reports_a_hit_from_a_log_and_nothing_from_a_clean_one:130` | left | — | card 03.3.1.2 (`07d3f60d`): `ClaudeAdapter` comes over there (Finding 1) |
+| `test_the_adapter_reports_a_hit_from_a_log_and_nothing_from_a_clean_one:130` | reshaped | `C::test_limit_hit_reports_a_hit_from_a_log_and_nothing_from_a_clean_one`, `I::test_read_limit` | the adapter takes the log's end as text (a hit, a clean log, an empty one); a missing log is the `unreadable-log` row of the use case's table, answered `NoLimitReached()` before the adapter is asked; card `07d3f60d` (Finding 1) |
 
 ## Added
 
