@@ -92,8 +92,8 @@ Tests 27, mapped 22, left 5. Added 17.
 - `Q::test_progress_counts_done_of_total_at_each_level`: one table, `no-tree-rows`, `only-done-counts-toward-done`
   (Finding 1).
 - `Q::test_progress_current_is_the_started_phase_that_started_last`: one table, `started-last`,
-  `null-start-sorts-last`, `smaller-story-wins-a-tie`, `smaller-position-wins-a-tie`, `a-done-phase-is-never-current`,
-  `no-started-phase` (Finding 1).
+  `null-start-sorts-last`, `smaller-story-wins-a-tie`, `smaller-card-wins-a-tie-before-position`,
+  `smaller-position-wins-a-tie`, `a-done-phase-is-never-current`, `no-started-phase` (Finding 1).
 - `Q::test_progress_current_attempt_is_the_highest_n_or_none`: one table, `highest-n`, `no-attempt-row`,
   `another-phase`, `other-run` (Finding 1).
 - `Q::test_load_run_assembles_the_tree_in_position_order` (Finding 1).

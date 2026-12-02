@@ -589,6 +589,11 @@ def test_progress_counts_done_of_total_at_each_level(tmp_path, seed, expected):
             id="smaller-story-wins-a-tie",
         ),
         pytest.param(
+            (("s-1", "c-2", "spec", 1, "started", T1), ("s-1", "c-1", "plan", 2, "started", T1)),
+            ProgressCurrent(card="c-1", phase="plan", attempt=None),
+            id="smaller-card-wins-a-tie-before-position",
+        ),
+        pytest.param(
             (("s-1", "c-1", "spec", 1, "started", T1), ("s-1", "c-1", "plan", 2, "started", T1)),
             ProgressCurrent(card="c-1", phase="spec", attempt=None),
             id="smaller-position-wins-a-tie",
