@@ -51,6 +51,10 @@ question "Does unlit run audits?" is answered "No. Audits stay something the own
 roadmap." The audit milestone adds an audit suite and a rule that runs it when a milestone finishes. Status: open;
 reported in card AUD.2.2's result note, not edited there.
 
-Positive: a closing that is still true. `docs/project/engine-test-map/test_outbox.md`, Finding 1, says "No production
-code uses `DbOutbox` yet"; `grep -rn DbOutbox unlit` finds it only in `unlit/modules/runstore/adapters/`. Copy this:
-re-run the check a closing rests on before trusting it.
+Candidate: closings that later work overtook. `docs/project/engine-test-map/test_leases.md`, Finding 1, says "No
+production code uses `DbLeases` yet", but `unlit/bootstrap/app.py` builds a `DbLeases` for the read side, and
+`DbStatusReader`, `DbRunsReader` and `DbRunStore` each take one. `docs/project/engine-test-map/test_outbox.md`,
+Finding 1, says the same of `DbOutbox`, which `DbRunStore` (`unlit/modules/runstore/adapters/db_run_store.py`) now
+takes. A grep that finds a name only under `adapters/` does not settle it: an adapter is production code. Fix: each
+closing names the callers it has today, or is closed by the card that brought them. Status: open; reported in card
+AUD.2.2's result note, not edited there. Lesson: re-run the check a closing rests on before trusting it.
