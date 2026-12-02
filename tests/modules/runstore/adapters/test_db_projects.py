@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -159,3 +160,22 @@ def test_register_stores_a_folder_that_does_not_exist(tmp_path: Path):
         found = projects.lookup(gone)
         rows = _rows(connection)
     assert (found, rows, gone.exists()) == (project_id, [(project_id, _key(gone), NOW.isoformat())], False)
+
+
+@pytest.mark.parametrize("folder, expected", [
+    pytest.param("repo", 1, id="registered"),
+    pytest.param("stranger", None, id="unknown"),
+])
+def test_lookup_reads_through_a_given_connection(tmp_path: Path, folder, expected):
+    repo = _repo(tmp_path)
+    (tmp_path / "stranger").mkdir()
+    theirs = _client(tmp_path / "b" / "runs.db")
+    with theirs.connect() as connection:
+        DbProjects(theirs, LocalFiles()).register(repo, NOW)
+        connection.commit()
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = DbProjects(_client(tmp_path / "a" / "runs.db"), LocalFiles()).lookup(tmp_path / folder, connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)

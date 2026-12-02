@@ -9,8 +9,10 @@ Source: `am` at `74cc2a0`, `tests/store/test_contention.py`. Card `36516290`.
    re-run, after a failed row write and under concurrent callers (`tests/modules/runstore/adapters/test_db_run_store.py`:
    `test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`,
    `test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`, `test_concurrent_record_calls_all_land`).
-   `load_run` after a retried write and `replay_events == load_run` after a crash are not proved yet. Card 03.2.5.1
-   (`load_run`, `replay_events`).
+   `load_run` after a retried write and `replay_events == load_run` after a store is abandoned are proved by
+   `test_load_run_after_a_busy_re_run_holds_one_row_and_agrees_with_the_events` and
+   `test_replay_events_agrees_with_load_run_after_a_store_is_abandoned` (an abandoned store, `inherit_across_fork`
+   without `close`, stands for the crash). Closed by card `599ac420`.
 2. The soak tests are outside `uv run pytest -q` (`pyproject.toml` `norecursedirs`), as in `am` (design l. 203-204);
    they are run by hand with `uv run pytest tests/soak -q`. None, by design.
 3. `am` patched `BUSY_TIMEOUT_SECONDS` before `Store.open`; here the test sets the write connection's `PRAGMA

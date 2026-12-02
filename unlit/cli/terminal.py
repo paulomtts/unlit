@@ -1,4 +1,7 @@
 import json
+import os
+import sys
+from collections.abc import Mapping
 from typing import NoReturn
 
 import typer
@@ -36,3 +39,51 @@ def refuse(type: str, message: str, *, pretty: bool) -> NoReturn:
     else:
         typer.echo(json.dumps({"ok": False, "error": {"type": type, "message": message}}))
     raise typer.Exit(1)
+
+
+EXIT_ERROR = 3
+"""The exit code of an engine command that refused; `2` is Typer's usage error and `1` a board command's refusal."""
+
+
+def _engine_text(envelope: dict[str, object], pretty: bool) -> str:
+    if pretty:
+        return json.dumps(envelope, indent=2, sort_keys=True, default=str)
+    return json.dumps(envelope, separators=(",", ":"), sort_keys=True, default=str)
+
+
+def engine_show(data: object, *, pretty: bool) -> None:
+    """Show an engine command's answer: `{"ok": true, "data": data}` as one line of compact JSON with sorted keys, or
+    indented by 2 with `pretty`; a value JSON has no type for (a `Path`, a `datetime`) is printed as its `str()`."""
+    typer.echo(_engine_text({"ok": True, "data": data}, pretty))
+
+
+def engine_fail(kind: str, message: str, *, pretty: bool) -> NoReturn:
+    """Show an engine command's refusal, `{"ok": false, "error": {"type": kind, "message": message}}`, as
+    `engine_show` prints; then exit with `EXIT_ERROR`."""
+    typer.echo(_engine_text({"ok": False, "error": {"type": kind, "message": message}}, pretty))
+    raise typer.Exit(EXIT_ERROR)
+
+
+def stream_line(obj: Mapping[str, object]) -> None:
+    """Print one stream line: `obj` as one line of compact JSON with sorted keys, a value JSON has no type for printed as
+    its `str()`, flushed at once so a reader of a pipe gets it as it is written."""
+    typer.echo(_engine_text(dict(obj), False))
+
+
+def silence_stdout() -> None:
+    """Point the file descriptor behind `sys.stdout` at `/dev/null`, so the interpreter's own flush at exit raises no
+    second `BrokenPipeError` once the reader has closed the pipe. A stdout with no descriptor is left alone."""
+    try:
+        descriptor = sys.stdout.fileno()
+    except (OSError, ValueError):
+        return
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, descriptor)
+    os.close(devnull)
+
+
+def stream_fail(command: str, message: str) -> NoReturn:
+    """End a stream that can no longer print an envelope: `unlit <command>: <message>` on stderr, then exit with
+    `EXIT_ERROR`."""
+    typer.echo(f"unlit {command}: {message}", err=True)
+    raise typer.Exit(EXIT_ERROR)

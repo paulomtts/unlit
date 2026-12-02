@@ -8,21 +8,24 @@ Source: `am` at `74cc2a0`, `tests/store/test_queries.py`. Card `4f9f6e54`.
    `story_id`, `load_run`, `run_status`, `run_config` or most of `latest_run_id`: `am` proves those through `Store` in
    `tests/test_store.py`, which is not brought over. This card proves them directly (`Q`, the 14 added tests); the
    `test_store.py` rows belong to the card that brings over `store/writer.py` and its map. Flagged for the maintainer.
+   The `test_store.py` rows are mapped in [test_store.md](test_store.md) by card `599ac420`. Closed by card `599ac420`.
 2. `RunSummary.status` is typed by `RunStatus`, a copy of `runs`' `Status` in runstore's `domain/`, because `domain/`
    may not import another module's `contract/`. `Q::test_a_summary_reads_every_run_status_and_only_those` pins that the
    two hold the same values. Moving `Status` to `kernel/` (design §6 l. 148, l. 150-152) would remove the copy, and
    joins [test_replay.md](test_replay.md) Finding 2. Flagged for the maintainer.
 3. No production code uses `RunQueries` yet (in `am` its callers are `cli.py`'s `runs`, `status`, `pause`, `resume`,
    `reset` and `orchestrate.py`); it has no port, and the card that first uses it adds one. `RunLease` is never filled
-   here; `cli.runs_for` fills it, with the `runs` read side. None, by design.
+   here; `cli.runs_for` fills it, with the `runs` read side. Card `599ac420` made `DbRunStore`, an adapter, its first
+   user; no application code uses it, so still no port. None, by design.
 4. `SqliteClient` enforces `runs.project_id`'s foreign key, which `am`'s connections never did, so a run naming no
    `projects` row is reachable only with foreign keys off; the tests turn them off to pin that such a run is still
    listed with `project=None`. None, by design.
 5. `RunQueries` takes the `SqliteClient` and joins the caller's `connect()` block, where `am` took a connection; a
    caller listing and loading over one connection opens one block
-   (`Q::test_no_query_writes_or_leaves_a_transaction_open`). No test runs it on a `RunsDatabase` connection; this joins
-   the README's milestone 2 item 13 ([test_db.md](test_db.md) Finding 4), closed by the card that brings over
-   `store/writer.py`. None, by design.
+   (`Q::test_no_query_writes_or_leaves_a_transaction_open`). `load_run` runs on a `RunsDatabase` read connection
+   through `DbRunStore.load_run` (`test_db_run_store.py::test_load_run_returns_the_tree_the_records_wrote`,
+   `test_db_run_store.py::test_the_read_methods_do_not_use_the_writer` row `load_run`) and on any given connection
+   (`Q::test_load_run_reads_through_a_given_connection`). Closed by card `599ac420`.
 6. Five tests are left: three source scans, which `xarch check --strict` holds, and two patch seams of `Store`,
    `cli.py` and `orchestrate.py`, which go with those files. None, by design.
 
@@ -51,7 +54,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_queries.py`. Card `4f9f6e54`.
 | `test_the_store_package_does_not_re_export_query_names:64` | left | | `unlit` has no `store` package; `xarch check --strict` holds what each part may import (Finding 6) |
 | `test_queries_imports_only_the_stdlib_pydantic_and_models:71` | left | | a source scan; `xarch check --strict` holds the imports (no `pydantic` in the adapter, `runs` only through its `contract/`) (Finding 6) |
 | `test_no_caller_reaches_a_query_name_through_the_store_package:108` | left | | a source scan of `am`'s callers; no `unlit` caller exists yet (Findings 3, 6) |
-| `test_store_load_run_reads_through_the_queries_module:139` | left | | `Store.load_run` is `store/writer.py`, a later card of milestone 2; `unlit` tests do not patch module names (Finding 6) |
+| `test_store_load_run_reads_through_the_queries_module:139` | left | | `Store.load_run` is now `DbRunStore.load_run`, proved by behaviour in `test_db_run_store.py::test_load_run_returns_the_tree_the_records_wrote` and `test_db_run_store.py::test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller`; a patch seam, `unlit` tests do not patch module names (Finding 6) |
 | `test_callers_call_load_run_through_the_queries_module:159` | left | | guards `am`'s `cli.py`/`orchestrate.py` patch seam: milestones 2 (read side) and 5; `unlit` tests do not patch module names (Finding 6) |
 | `test_list_runs_lists_only_the_given_projects_runs:200` | moved | `Q::test_list_runs_lists_only_the_given_projects_runs` | |
 | `test_run_project_id_is_the_runs_project_or_none:218` | moved | `Q::test_run_project_id_is_the_runs_project_or_none` | |
@@ -75,7 +78,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_queries.py`. Card `4f9f6e54`.
 | `test_list_runs_paging_parameters_are_keyword_only_and_default_to_none:549` | reshaped | `Q::test_list_runs_takes_no_positional_argument` | calls, not signature inspection |
 | `test_all_projects_is_the_one_sentinel_instance:555` | moved | `C::test_all_projects_is_the_one_sentinel_instance` | |
 
-Tests 27, mapped 22, left 5. Added 17.
+Tests 27, mapped 22, left 5. Added 18.
 
 ## Added
 
@@ -108,3 +111,7 @@ Tests 27, mapped 22, left 5. Added 17.
   project with no runs (Finding 1).
 - `Q::test_no_query_writes_or_leaves_a_transaction_open`: inside a caller's block, outside any block, and joining an
   uncommitted write (Finding 5).
+- `Q::test_run_cursor_reads_through_a_given_connection`: the cursor and project id from a given connection, which is
+  left open and outside a transaction; the client's own file is never created (card `301fb10c`).
+- `Q::test_run_known_reads_through_a_given_connection`: rows `known-in-b`, `in-neither`; from a given connection, which
+  is left open and outside a transaction; the client's own file is never created (card `957604eb`).

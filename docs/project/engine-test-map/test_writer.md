@@ -1,11 +1,11 @@
 # Test map: `am` `tests/store/test_writer.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`.
+Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`, `599ac420`.
 
 ## Findings
 
 1. No application code uses `DbRunStore`, so it has no port; the card whose application code first uses it adds
-   `RunStore`. None, by design.
+   `RunStore`. `DbRunStore` uses `RunQueries` and `RunReplay` since card `599ac420`, adapters of its own module; still no application user and no port. None, by design.
 2. `submit`, `read`, `waiting` and `inherit_across_fork` are public (`am`: `_submit`, `_read`, `_jobs.qsize()`,
    `_inherit_across_fork`), so tests reach no private name; later cards' methods call `submit` and `read`. Flagged
    for the maintainer.
@@ -30,12 +30,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
    soak litmus sends a one-pass test elsewhere. `inherit_across_fork` and weak tracking are proved without a fork
    (`S::test_a_store_inherited_across_a_fork_is_inert`, `S::test_a_store_is_held_weakly`). `am:2513`'s
    `time.monotonic()` bound on `close` is dropped (no wall-clock assertion). Flagged for the maintainer.
-8. `_log` came with card `ec1565e2`, used by `_record_claim_conflict` (Finding 24); `_node_lines` sits in `am:35-505` but has no caller until card 03.2.5.1. Card 03.2.5.1.
+8. `_log` came with card `ec1565e2`, used by `_record_claim_conflict` (Finding 24); `_node_lines` is `DbRunStore._node_lines`, called by `replay_events` and `rebuild_from_events`. Closed by card `599ac420`.
 9. The writer thread is named `unlit-store-writer-<run_id>`. None, by design.
 10. `open` takes `now` (the `projects` row's `created_at`) and `projects` (a `DbProjects` over the store's client)
     instead of reading the clock and resolving the path itself. None, by design.
 11. Seven source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
-12. Three rows are `left` for card 03.2.5.1 (`:317`, `:806`, `:1909`). Card 03.2.5.1.
+12. Three rows were `left` for card 03.2.5.1 (`:317`, `:806`, `:1909`); card `599ac420` mapped them. Closed by card `599ac420`.
 13. `DbRunStore` takes `leases` (`DbLeases`), `retry` (`BusyRetry`) and, in `open`, `projects` (`DbProjects`) as
     parameters, because `xarch` lets only `bootstrap/` build an adapter (`parts.adapters.holds.classes.built_by`);
     `retry` has no default. Both must work over the store's `client`. The first card whose application code opens the
@@ -87,14 +87,23 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
     connection through `DbLeases.pending_controls(..., connection=)`. None, by design.
 24. `_record_claim_conflict`'s warning is on the logger `unlit.modules.runstore.adapters.db_run_store` (`am`:
     `agent_manager.store.writer`). None, by design.
+25. `DbEvents.run_lines` and `RunQueries.load_run` take a keyword-only `connection`, as the readers of Finding 20: the
+    store's `load_run` and `replay_events` pass the read connection, and the rebuild's reads join its job; without it
+    they read as before (`tests/modules/runstore/adapters/test_db_events.py::test_run_lines_reads_through_a_given_connection`,
+    `tests/modules/runstore/adapters/test_run_queries.py::test_load_run_reads_through_a_given_connection`). Flagged for
+    the maintainer.
+26. `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, queries, replay, clock, retry, run_id,
+    project_id)` and `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, queries,
+    replay, clock, retry, repo_dir, run_id, now)` take `queries` (`RunQueries`, over the store's `client`) and `replay`
+    (`RunReplay`) after `outbox`; only `bootstrap/` builds them. Flagged for the maintainer.
 
 ## Where each name went
 
 | `am` name | `unlit` place |
 |---|---|
 | `Store` | `DbRunStore` in `unlit/modules/runstore/adapters/db_run_store.py` |
-| `Store.__init__(conn, run_id, project_id)` | `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, clock, retry, run_id, project_id)` (Findings 4, 13, 17, 21) |
-| `Store.open(root, run_id)` | `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, clock, retry, repo_dir, run_id, now)` (Findings 10, 13, 17, 21) |
+| `Store.__init__(conn, run_id, project_id)` | `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, queries, replay, clock, retry, run_id, project_id)` (Findings 4, 13, 17, 21, 26) |
+| `Store.open(root, run_id)` | `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, queries, replay, clock, retry, repo_dir, run_id, now)` (Findings 10, 13, 17, 21, 26) |
 | `store_db.open_db` | `RunsDatabase.open_db` |
 | `store_projects.resolve` | `DbProjects.register` |
 | `store_db.run_with_retry` | `BusyRetry.run` |
@@ -105,7 +114,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `_Job`, `_drain`, `_run_alone`, `_run_batch`, `_transact`, `_transact_batch`, `_check_fence`, `_open_reader`, `_STORES`, `_after_fork_in_child`, `_CLOSED`, `_FORKED` | private, in the same file |
 | `connection`, `_main_file` | not brought over (Findings 4, 5) |
 | `_log` | `_log` in `unlit/modules/runstore/adapters/db_run_store.py` (Finding 24) |
-| `_node_lines` | card 03.2.5.1 (Finding 8) |
+| `_node_lines` | `DbRunStore._node_lines` (private; Finding 8) |
+| `load_run`, `rebuild_from_events`, `replay_events` | `DbRunStore`, same names |
+| `_delete_run` | `DbRunRows.delete_run` |
+| `store_queries.load_run` | `RunQueries.load_run(..., connection=)` (Finding 25) |
+| `store_replay.replay`, `store_replay.diverging` | `RunReplay.replay`, `RunReplay.diverging` |
 | `record_run`, `record_story`, `record_subtask`, `record_phase`, `record_attempt`, `_insert_event` | `DbRunStore`, same names |
 | `save_checkpoint`, `latest_checkpoint`, `latest_turn_checkpoint`, `latest_open_checkpoint`, `checkpoint_cards`, `enqueue_comment`, `mark_comment_posted`, `record_comment_failure`, `pending_comments` | `DbRunStore`, same names; the readers pass the read connection to `DbCheckpoints`/`DbOutbox` (Finding 20) |
 | `take_lease`, `_record_claim_conflict`, `release_claims`, `beat`, `close_window`, `release_lease`, `adopt_lease`, `set_lease_holder`, `pending_controls`, `mark_control_handled` | `DbRunStore`, same names; `pending_controls` passes the read connection to `DbLeases` (Finding 23) |
@@ -118,7 +131,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | the `repo` fixture | `_store` and `_parts` in `S` |
 | `_Caller`, `_Gate`, `_wait_enqueued`, `_traced`, `_begins`, `_savepoints`, `_inserting`, `_coalesced`, `_enqueue_in_order`, `_wait_all`, `_busy`, `_insert_meta`, `_meta_keys`, `_writer_threads`, `_main_file_of` | test-local helpers of `S` (`_main_file_of` is `_main_file`) |
 | `RETRY_FIRST_PAUSE` monkeypatching | `_retry` in `S`: a `BusyRetry` whose clock never moves and whose sleep records the pause |
-| `_STORE_LEAVES`, `_WRITER_MAY_IMPORT`, `_imported_modules`, `_hits`, `_record_tree`, `_project_ids`, `_take_t1`, `_raise_*` | left with their tests, or reshaped into `S` (`_raise_*` kept as they are) |
+| `_STORE_LEAVES`, `_WRITER_MAY_IMPORT`, `_imported_modules`, `_hits`, `_take_t1`, `_raise_*` | left with their tests, or reshaped into `S` (`_raise_*` kept as they are) |
+| `_record_tree`, `_project_ids` | `_record_tree` and `_project_ids` in `S` |
 | `_run`, `_attempt`, `_count`, `_events`, `_STORY`, `_SUBTASK`, `_PHASE` | test-local helpers of `S` (`_events` and `_count` read through an observer client); `S` adds `_lines`, `_row`, `_refuse`, `_allow`, `_record_all`, `_subtask`, `_journal_texts`, `_Ticks`, `_BusyAfterInsert` |
 | `_in_forked_child`, `FORK_DEADLINE` | `_in_forked_child`, `_fork` and `_exit_code` in `S`, bounded by `TIMEOUT` |
 
@@ -138,7 +152,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `test_store_open_resolves_the_project_once_per_repo:211` | reshaped | `S::test_open_registers_the_project_once_per_repo` | observed through a second client; also the store id and `user_version` (closes `test_db.md` Finding 4) |
 | `test_store_open_through_a_symlink_is_the_same_project:231` | reshaped | `S::test_open_through_a_symlink_is_the_same_project` | the count is read through a second client, not `Store.connection` |
 | `test_store_project_id_is_read_only_and_set_by_the_constructor:248` | moved | `S::test_project_id_and_run_id_are_set_by_the_constructor_and_read_only` | `run_id` too |
-| `test_every_row_the_store_writes_carries_its_project_id:317` | left | | needs every write method and `rebuild_from_events`: card 03.2.5.1 |
+| `test_every_row_the_store_writes_carries_its_project_id:317` | reshaped | `S::test_every_row_the_store_writes_carries_its_project_id` | another repo registered first; a floored checkpoint, a comment, a lease with a claim and a control; after a rebuild the tree tables still carry the store's id |
 | `test_every_job_runs_on_the_one_writer_thread:440` | reshaped | `S::test_every_job_runs_on_the_one_writer_thread` | `submit` for `_submit`; the thread is `unlit-store-writer-…` |
 | `test_jobs_run_in_the_order_they_were_enqueued:458` | reshaped | `S::test_jobs_run_in_the_order_they_were_submitted` | `waiting` for `_jobs.qsize()`; keys read with `read` |
 | `test_a_failing_job_fails_only_its_own_caller:482` | moved | `S::test_a_failing_job_fails_only_its_own_caller` | |
@@ -154,7 +168,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `test_a_read_does_not_wait_for_a_running_write:709` | reshaped | `S::test_a_read_does_not_wait_for_a_running_write`, `S::test_a_read_method_does_not_wait_for_a_running_write` | the second through `latest_checkpoint` and `pending_comments`, with SQL inserts in the held job for `insert_checkpoint` and `enqueue_comment` |
 | `test_a_read_sees_the_callers_own_completed_write:758` | reshaped | `S::test_a_read_sees_the_callers_own_completed_write` | `submit` and `read` for `save_checkpoint` and `latest_checkpoint` |
 | `test_reads_use_the_read_connection_and_writes_the_writing_connection:775` | reshaped | `S::test_the_read_connection_is_a_kept_read_only_connection_on_the_same_file` | the writing connection is read inside a job, for `Store.connection` |
-| `test_the_writer_is_not_used_by_reads:806` | left | | `S::test_a_read_does_not_use_the_writer` and `S::test_the_read_methods_do_not_use_the_writer` prove `read` and six of the seven (row `pending_controls` added by card `ec1565e2`); `load_run`: card 03.2.5.1 (card 03.2.5.1) |
+| `test_the_writer_is_not_used_by_reads:806` | reshaped | `S::test_a_read_does_not_use_the_writer`, `S::test_the_read_methods_do_not_use_the_writer`, `S::test_replay_events_reads_on_the_caller_while_a_write_runs` | rows of the seven readers, `load_run` added by card `599ac420`; `replay_events` by its own test |
 | `test_close_joins_the_writer_and_closes_both_connections:817` | reshaped | `S::test_close_stops_the_writer_and_closes_both_connections` | the writing connection, taken from a job, reports closed after `close` |
 | `test_a_write_or_read_after_close_raises_programming_error:840` | reshaped | `S::test_a_write_or_a_read_after_close_raises_programming_error` | rows `submit`, `read`, `read-connection`; the exact message; `_reader` is not read; `S::test_a_checkpoint_or_comment_call_after_close_raises_programming_error` for the checkpoint and comment methods |
 | `test_the_first_read_of_a_store_over_an_in_memory_connection_raises_value_error:851` | left | | no in-memory store can be built (Finding 5) |
@@ -190,7 +204,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `test_a_stale_token_heartbeat_in_a_batch_changes_nothing_and_fails_no_one:1814` | reshaped | `S::test_a_stale_token_heartbeat_in_a_batch_changes_nothing_and_fails_no_one` | the row read through an observer client |
 | `test_heartbeats_racing_records_all_land:1847` | reshaped | `S::test_heartbeats_racing_records_all_land` | events and lines read through an observer client |
 | `test_a_lost_lease_writes_no_line_no_event_and_no_row:1881` | reshaped | `S::test_a_lost_lease_writes_no_event_and_no_row` | the lease taken by `take_lease` and deleted by an observer; `S::test_a_record_of_a_store_that_lost_its_lease_writes_no_event_and_no_row` proves the record half with a seeded lease |
-| `test_rebuild_from_events_is_one_transaction_without_a_token:1909` | left | | `rebuild_from_events`: card 03.2.5.1 |
+| `test_rebuild_from_events_is_one_transaction_without_a_token:1909` | reshaped | `S::test_a_rebuild_failing_after_the_delete_leaves_every_row_as_it_was` | row `unbound`; `_FailingRows` for the patched `_write_story_row` |
 | `test_concurrent_record_calls_all_land:1929` | moved | `S::test_concurrent_record_calls_all_land` | |
 | `test_a_busy_re_run_of_take_lease_still_claims_every_key:1953` | reshaped | `S::test_a_busy_re_run_of_take_lease_commits_one_event_and_every_claim` | a `DbEvents` busy once after its insert, for the patched `take_lease`; the claims a generator |
 | `test_an_after_commit_failure_reaches_the_caller_and_keeps_the_commit:1985` | reshaped | `S::test_an_after_commit_failure_reaches_the_caller_and_keeps_the_commit` | `submit(after_commit=...)` for the patched `bind_lease` |
@@ -214,7 +228,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 | `test_the_at_fork_hook_leaves_every_open_store_inert:2513` | reshaped | `S::test_a_store_inherited_across_a_fork_is_inert` | `inherit_across_fork` called directly, for the patched `_STORES`; rows `never-written`, `already-closed`; no wall-clock bound (Finding 7) |
 | `test_a_forked_child_never_waits_on_the_parents_writer:2584` | reshaped | `S::test_a_forked_child_never_waits_on_the_parents_writer` | a gate and a waiting caller, for the held `_state_lock`; in the default gate, not opt-in (Finding 7); the child's own store is a second file (Finding 14) |
 
-Counts: Tests 85, Mapped 74 (moved 5, reshaped 69), Left 11, Added 28.
+Counts: Tests 85, Mapped 77 (moved 5, reshaped 72), Left 8, Added 32.
 
 ## Added
 
@@ -258,6 +272,13 @@ Counts: Tests 85, Mapped 74 (moved 5, reshaped 69), Left 11, Added 28.
   inside a job returns `[]` and does not deadlock; both rows read afterwards (Finding 23).
 - `S::test_take_lease_binds_the_store_after_the_commit_and_a_refusal_keeps_the_binding`: a fenced write lands after
   the take and is refused after a steal; a refused re-take leaves the binding to `t1`.
+- `E::test_run_lines_reads_through_a_given_connection` (`tests/modules/runstore/adapters/test_db_events.py`): the
+  given connection's lines, the client's file never created (Finding 25).
+- `Q::test_load_run_reads_through_a_given_connection` (`tests/modules/runstore/adapters/test_run_queries.py`): the same
+  for `load_run` (Finding 25).
+- `R::test_delete_run_deletes_only_that_runs_tree_rows`: another run's tree, the six row-only tables and `events`
+  unchanged; a second call is a no-op.
+- `R::test_delete_run_outside_a_committed_block_is_rolled_back`.
 
 `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` is mapped in `test_leases.md`,
 `S::test_a_write_from_another_thread_after_close_starts_no_writer` in `test_store.md`, and

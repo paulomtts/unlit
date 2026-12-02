@@ -19,7 +19,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_events.py`. Card `3a2200ef`.
    there, and rolled back with it (`tests/modules/runstore/adapters/test_db_run_store.py`:
    `test_a_record_commits_its_event_and_its_row_together`, `test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`,
    `test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`, `test_concurrent_record_calls_all_land`). This joins
-   `test_db.md` Finding 4. What remains is card 03.2.5.1's (`load_run`, `replay_events`).
+   `test_db.md` Finding 4. `load_run`
+   and `replay_events` on the store's read connection are proved by `test_load_run_returns_the_tree_the_records_wrote`
+   and `test_replay_events_reads_on_the_caller_while_a_write_runs`, and after a retry or an abandoned store by
+   `test_load_run_after_a_busy_re_run_holds_one_row_and_agrees_with_the_events` and
+   `test_replay_events_agrees_with_load_run_after_a_store_is_abandoned`. Closed by card `599ac420`.
 5. `journal_line` is `EventRow.journal_line`, a method, because `domain/` holds no top-level function
    (`parts.domain.holds`). Its mapping is unchanged (`D::test_journal_line_is_the_event_as_a_journal_line`). None, by
    design.
@@ -126,3 +130,5 @@ Source: `am` at `74cc2a0`, `tests/store/test_events.py`. Card `3a2200ef`.
   for a connection, so a client that never connected creates no file.
 - `T::test_run_lines_never_read_a_row_of_another_kind`: a lease row whose payload is not JSON does not stop
   `run_lines`; the kind is filtered in SQL before any payload is decoded.
+- `T::test_the_reads_run_through_a_given_connection`: rows `read`, `read_last`, `read_escalations`; the rows from a given
+  connection, which is left open and outside a transaction; the client's own file is never created (card `957604eb`).

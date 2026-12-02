@@ -17,17 +17,18 @@ class DbLeases:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
     block the call opens ends. A second process (`unlit pause`, `unlit status`) reads these rows through its own
-    `DbLeases`. `pending_controls` given `connection` runs its query on that connection instead: the client's connection
-    is not opened, and the given one is neither committed, rolled back nor closed.
+    `DbLeases`. `read_lease`, `held_claims`, `control_requests` and `pending_controls` given `connection` run their query on that
+    connection instead: the client's connection is not opened, and the given one is neither committed, rolled back nor
+    closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
         self._store = store
 
-    def read_lease(self, run_id: str) -> LeaseRow | None:
-        """The lease row of `run_id`, or `None` if no process holds one. Read-only."""
-        with self._store.connect() as connection:
-            row = connection.execute("SELECT * FROM run_leases WHERE run_id = ?", (run_id,)).fetchone()
+    def read_lease(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> LeaseRow | None:
+        """The lease row of `run_id`, or `None` if no process holds one. Read-only; on `connection` when given."""
+        with self._reading(connection) as reading:
+            row = reading.execute("SELECT * FROM run_leases WHERE run_id = ?", (run_id,)).fetchone()
         return None if row is None else _lease_from_row(row)
 
     def read_leases(self) -> list[LeaseRow]:
@@ -65,24 +66,27 @@ class DbLeases:
                 conflicts.append((key, lease))
         return conflicts
 
-    def held_claims(self, run_id: str, token: str) -> list[ClaimRow]:
-        """Every claim `run_id` holds under `token`, in key order. Read-only."""
-        with self._store.connect() as connection:
-            rows = connection.execute(
+    def held_claims(self, run_id: str, token: str, *, connection: sqlite3.Connection | None = None) -> list[ClaimRow]:
+        """Every claim `run_id` holds under `token`, in key order. Read-only; on `connection` when given."""
+        with self._reading(connection) as reading:
+            rows = reading.execute(
                 "SELECT * FROM run_claims WHERE run_id = ? AND token = ? ORDER BY key", (run_id, token)
             ).fetchall()
         return [_claim_from_row(row) for row in rows]
 
-    def control_requests(self, run_id: str, *, lease: str | None = None) -> list[ControlRow]:
+    def control_requests(
+        self, run_id: str, *, lease: str | None = None, connection: sqlite3.Connection | None = None
+    ) -> list[ControlRow]:
         """Every control request of `run_id` in `seq` order, handled or not.
 
-        With `lease=None` every lease's rows are returned; otherwise only the rows addressed to that token. Read-only.
+        With `lease=None` every lease's rows are returned; otherwise only the rows addressed to that token. Read-only; on
+        `connection` when given.
         """
-        with self._store.connect() as connection:
+        with self._reading(connection) as reading:
             if lease is None:
-                rows = connection.execute("SELECT * FROM run_controls WHERE run_id = ? ORDER BY seq", (run_id,)).fetchall()
+                rows = reading.execute("SELECT * FROM run_controls WHERE run_id = ? ORDER BY seq", (run_id,)).fetchall()
             else:
-                rows = connection.execute(
+                rows = reading.execute(
                     "SELECT * FROM run_controls WHERE run_id = ? AND lease = ? ORDER BY seq", (run_id, lease)
                 ).fetchall()
         return [_control_from_row(row) for row in rows]

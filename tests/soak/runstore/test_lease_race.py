@@ -29,6 +29,8 @@ _TAKER = textwrap.dedent(
     from unlit.modules.runstore.adapters.db_projects import DbProjects
     from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
     from unlit.modules.runstore.adapters.db_run_store import DbRunStore
+    from unlit.modules.runstore.adapters.run_queries import RunQueries
+    from unlit.modules.runstore.adapters.run_replay import RunReplay
     from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
     from unlit.modules.runstore.domain.errors import LeaseHeldError
 
@@ -37,7 +39,8 @@ _TAKER = textwrap.dedent(
     clock = SystemClock()
     store = DbRunStore.open(
         client, RunsDatabase(path, RandomIds()), DbProjects(client, LocalFiles()), DbLeases(client), DbEvents(client),
-        DbRunRows(client), DbCheckpoints(client), DbOutbox(client), clock, BusyRetry(), repo, run_id, clock.now(),
+        DbRunRows(client), DbCheckpoints(client), DbOutbox(client), RunQueries(client), RunReplay(), clock, BusyRetry(), repo, run_id,
+        clock.now(),
     )
     try:
         if mode == "plant":

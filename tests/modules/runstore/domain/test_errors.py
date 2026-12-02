@@ -5,15 +5,22 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.runstore.domain.errors import (
+    BackupRefusedError,
     ClaimHeldError,
+    CliError,
     CorruptJournalError,
     JournalError,
     LeaseHeldError,
     LeaseLostError,
     MissingJournalError,
     ProjectionDivergedError,
+    RepoDirError,
     StoreBusyError,
     StoreSchemaError,
+    UnknownAttemptError,
+    UnknownCardError,
+    UnknownPhaseError,
+    UnknownRunError,
 )
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.mismatch import Mismatch
@@ -138,4 +145,82 @@ def test_the_projection_diverged_error_keeps_its_run_and_mismatches_and_is_no_jo
         True,
         True,
         False,
+    )
+
+
+@pytest.mark.parametrize("error, message", [
+    pytest.param(
+        UnknownRunError(None, Path("/w/repo")),
+        "no run has been recorded for /w/repo, so there is no most recent run to report on; pass a run id or start one"
+        " with `run --card`",
+        id="no-latest",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", Path("/w/repo")),
+        "run 'run-a' is not in the projection for /w/repo (`unlit runs` lists the ones that are)",
+        id="scoped",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", None),
+        "run 'run-a' is not in the projection (`unlit runs --all-projects` lists the ones that are)",
+        id="machine-wide",
+    ),
+    pytest.param(
+        RepoDirError(Path("~/x"), Path("/home/u/x")),
+        "--repo-dir '~/x' is not a directory (resolved to /home/u/x)",
+        id="repo-dir",
+    ),
+])
+def test_unknown_run_and_repo_dir_messages(error, message):
+    assert (str(error), isinstance(error, RuntimeError)) == (message, True)
+
+
+@pytest.mark.parametrize("before, root", [
+    pytest.param("no-such-thing", None, id="a-word"),
+    pytest.param("no-such-thing", Path("/w/repo"), id="a-word-with-a-root"),
+    pytest.param("", None, id="empty"),
+    pytest.param("", Path("/w/repo"), id="empty-with-a-root"),
+])
+def test_cli_error_and_the_cursor_message(before, root):
+    refused = CliError("--before requires --limit")
+    error = UnknownRunError(before, root, cursor=True)
+    assert (type(refused).__name__, str(refused), isinstance(refused, RuntimeError)) == (
+        "CliError", "--before requires --limit", True
+    )
+    assert (str(error), error.run_id, error.root) == (
+        f"--before {before!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous page)",
+        before,
+        root,
+    )
+
+
+@pytest.mark.parametrize("error, kind, base, message", [
+    pytest.param(UnknownCardError("card 'c' is not in run 'r'"), "UnknownCardError", CliError, "card 'c' is not in run 'r'", id="card"),
+    pytest.param(UnknownPhaseError("card 'c' has no phase 'p'"), "UnknownPhaseError", CliError, "card 'c' has no phase 'p'", id="phase"),
+    pytest.param(
+        UnknownAttemptError("phase 'p' of card 'c' has no attempt 7"), "UnknownAttemptError", CliError,
+        "phase 'p' of card 'c' has no attempt 7", id="attempt",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", Path("/w/repo"), gone=True), "UnknownRunError", RuntimeError,
+        "run 'run-a' is not in the projection for /w/repo any more", id="run-gone",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", None, gone=True), "UnknownRunError", RuntimeError,
+        "run 'run-a' is not in the projection (`unlit runs --all-projects` lists the ones that are)", id="gone-without-a-root",
+    ),
+])
+def test_the_logs_errors(error, kind, base, message):
+    assert (type(error).__name__, str(error), isinstance(error, base)) == (kind, message, True)
+
+
+@pytest.mark.parametrize("reason, path", [
+    pytest.param("no_database", Path("/d/unlit/runs.db"), id="no-database"),
+    pytest.param("target_exists", Path("/w/copy.db"), id="target-exists"),
+    pytest.param("no_target_dir", Path("/w/missing/copy.db"), id="no-target-dir"),
+])
+def test_backup_refused_names_its_reason_and_path(reason, path):
+    error = BackupRefusedError(reason, path)
+    assert (str(error), error.reason, error.path, isinstance(error, RuntimeError)) == (
+        f"unlit backup refused ({reason}): {path}; nothing has been written", reason, path, True
     )

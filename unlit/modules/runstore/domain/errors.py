@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.mismatch import Mismatch
@@ -121,3 +122,76 @@ class ProjectionDivergedError(RuntimeError):
         """`"run"` for the run, else its non-`None` coordinates as `key=value`, joined by one space."""
         parts = [f"{key}={value}" for key, value in node.items() if value is not None]
         return " ".join(parts) if parts else "run"
+
+
+class UnknownRunError(RuntimeError):
+    """A run the projection does not hold was asked for.
+
+    `run_id` `None` means the most recent run of `root`'s project was asked for and it has none. `root` is the resolved
+    repository folder the lookup was scoped to, or `None` for a lookup by id across every project. With `cursor`,
+    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. With `gone`
+    and a `root`, the run was found earlier and is not found any more. The message says which.
+    """
+
+    def __init__(self, run_id: str | None, root: Path | None, *, cursor: bool = False, gone: bool = False) -> None:
+        if cursor:
+            message = (
+                f"--before {run_id!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous"
+                " page)"
+            )
+        elif run_id is None:
+            message = (
+                f"no run has been recorded for {root}, so there is no most recent run to report on; pass a run id or start"
+                " one with `run --card`"
+            )
+        elif root is None:
+            message = f"run {run_id!r} is not in the projection (`unlit runs --all-projects` lists the ones that are)"
+        elif gone:
+            message = f"run {run_id!r} is not in the projection for {root} any more"
+        else:
+            message = f"run {run_id!r} is not in the projection for {root} (`unlit runs` lists the ones that are)"
+        super().__init__(message)
+        self.run_id = run_id
+        self.root = root
+
+
+class RepoDirError(RuntimeError):
+    """`--repo-dir` names no folder: `given` as typed, `resolved` what it resolved to."""
+
+    def __init__(self, given: Path, resolved: Path) -> None:
+        super().__init__(f"--repo-dir {str(given)!r} is not a directory (resolved to {resolved})")
+        self.given = given
+        self.resolved = resolved
+
+
+class CliError(RuntimeError):
+    """A command's arguments were refused before anything was read."""
+
+
+class UnknownCardError(CliError):
+    """The run holds no subtask with that card id. The message names the card and the run."""
+
+
+class UnknownPhaseError(CliError):
+    """The card has no phase of that name. The message names the phases it has."""
+
+
+class UnknownAttemptError(CliError):
+    """The selected phase has no such attempt, or none at all. The message says which."""
+
+
+BackupRefusal = Literal["no_database", "target_exists", "no_target_dir"]
+"""Which check refused a backup."""
+
+
+class BackupRefusedError(RuntimeError):
+    """A backup will not write the copy; nothing has been written.
+
+    `reason` names the check that refused, `path` the file it is about: the `runs.db` path for `no_database`, the target
+    otherwise.
+    """
+
+    def __init__(self, reason: BackupRefusal, path: Path) -> None:
+        super().__init__(f"unlit backup refused ({reason}): {path}; nothing has been written")
+        self.reason = reason
+        self.path = path

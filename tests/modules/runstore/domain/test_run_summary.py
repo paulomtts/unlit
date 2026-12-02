@@ -108,3 +108,41 @@ def test_progress_current_is_required():
     with pytest.raises(ValueError, match="Field required"):
         RunProgress.model_validate({"stories": _COUNT, "subtasks": _COUNT})
     assert RunProgress.model_validate({"stories": _COUNT, "subtasks": _COUNT, "current": None}).current is None
+
+
+@pytest.mark.parametrize(
+    "model, names",
+    [
+        pytest.param(RunLease, ["live", "pid", "host", "heartbeat_at", "accepting"], id="lease"),
+        pytest.param(RunProgress, ["stories", "subtasks", "current"], id="progress"),
+        pytest.param(ProgressCount, ["done", "total"], id="count"),
+        pytest.param(ProgressCurrent, ["card", "phase", "attempt"], id="current"),
+    ],
+)
+def test_each_nested_summary_model_has_exactly_its_fields(model, names):
+    assert list(model.model_fields) == names
+
+
+@pytest.mark.parametrize(
+    "lease, loc, kind",
+    [
+        pytest.param({**_LEASE, "acquired_at": "2026-10-07T11:59:00+00:00"}, ("lease", "acquired_at"), "extra_forbidden", id="unknown-key"),
+        pytest.param(
+            {key: value for key, value in _LEASE.items() if key != "accepting"}, ("lease", "accepting"), "missing", id="missing-key"
+        ),
+    ],
+)
+def test_a_summary_names_the_lease_key_it_refuses(lease, loc, kind):
+    with pytest.raises(ValueError, match="validation error") as caught:
+        RunSummary.model_validate({**_IDENTITY, "lease": lease})
+    (error,) = caught.value.errors()
+    assert (error["loc"], error["type"]) == (loc, kind)
+
+
+def test_a_summary_dumps_its_lease_and_progress_as_plain_dicts_and_takes_nulls():
+    lease = {**_LEASE, "pid": None, "host": None, "heartbeat_at": None}
+    progress = {"stories": _COUNT, "subtasks": _COUNT, "current": {"card": "c-1", "phase": "spec", "attempt": 2}}
+    dumped = RunSummary.model_validate({**_IDENTITY, "lease": lease, "progress": progress}).model_dump()
+    no_current = RunSummary.model_validate({**_IDENTITY, "progress": {**progress, "current": None}}).progress
+    no_attempt = RunSummary.model_validate({**_IDENTITY, "progress": {**progress, "current": _CURRENT}}).progress
+    assert (dumped["lease"], dumped["progress"], no_current.current, no_attempt.current.attempt) == (lease, progress, None, None)

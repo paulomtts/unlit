@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from unlit.infra.sql.client import SqliteClient
@@ -15,6 +16,8 @@ class DbEvents:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
     block the call opens ends. The table's DDL and the triggers that refuse an update or a delete make it append-only.
+    `read`, `read_last`, `read_escalations`, `head` and `run_lines` given `connection` run their query on that connection
+    instead: the client's connection is not opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -60,12 +63,18 @@ class DbEvents:
         return _event_from_row(row)
 
     def read(
-        self, *, after_seq: int = 0, limit: int | None = None, run_id: str | None = None, project_id: int | None = None
+        self,
+        *,
+        after_seq: int = 0,
+        limit: int | None = None,
+        run_id: str | None = None,
+        project_id: int | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> list[EventRow]:
         """The rows with `seq > after_seq`, ascending by `seq`, at most `limit` of them.
 
         `run_id` and `project_id`, when given, narrow the result and are ANDed; with neither, every project's rows.
-        `limit=None` means no limit; a `limit` below 1 raises `ValueError`. Read-only.
+        `limit=None` means no limit; a `limit` below 1 raises `ValueError`. Read-only; on `connection` when given.
         """
         _check_limit(limit)
         clauses, params = _narrowed(["seq > ?"], [after_seq], run_id, project_id)
@@ -73,8 +82,8 @@ class DbEvents:
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
-        with self._store.connect() as connection:
-            return [_event_from_row(row) for row in connection.execute(sql, params).fetchall()]
+        with self._reading(connection) as reading:
+            return [_event_from_row(row) for row in reading.execute(sql, params).fetchall()]
 
     def read_last(
         self,
@@ -83,13 +92,14 @@ class DbEvents:
         before_seq: int | None = None,
         run_id: str | None = None,
         project_id: int | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> list[EventRow]:
         """The `limit` rows with the largest `seq` below `before_seq`, returned ascending by `seq`.
 
         `before_seq=None` means no bound; a `before_seq` of 1 or less yields `[]`. `run_id` and `project_id`, when
         given, narrow the rows before the limit counts them and are ANDed. `limit=None` means every row; a `limit` below
         1 raises `ValueError`. A caller pages backwards by passing the first `seq` of a page as the next `before_seq`.
-        Read-only.
+        Read-only; on `connection` when given.
         """
         _check_limit(limit)
         bound = ([], []) if before_seq is None else (["seq < ?"], [before_seq])
@@ -101,12 +111,17 @@ class DbEvents:
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
-        with self._store.connect() as connection:
-            rows = connection.execute(sql, params).fetchall()
+        with self._reading(connection) as reading:
+            rows = reading.execute(sql, params).fetchall()
         return [_event_from_row(row) for row in reversed(rows)]
 
     def read_escalations(
-        self, *, after_seq: int = 0, limit: int | None = None, project_id: int | None = None
+        self,
+        *,
+        after_seq: int = 0,
+        limit: int | None = None,
+        project_id: int | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> list[EventRow]:
         """The escalation events with `seq > after_seq`, ascending by `seq`, at most `limit` of them.
 
@@ -115,7 +130,7 @@ class DbEvents:
         matching is case-sensitive, and a payload that is not JSON is never a match (it is skipped, not an error). Every
         matching row is returned, so a run recorded twice while escalated yields two rows. `project_id`, when given,
         narrows the rows before the limit counts them; with none, every project's. `limit=None` means no limit; a
-        `limit` below 1 raises `ValueError`. Read-only.
+        `limit` below 1 raises `ValueError`. Read-only; on `connection` when given.
         """
         _check_limit(limit)
         clauses, params = _narrowed(
@@ -132,13 +147,13 @@ class DbEvents:
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
-        with self._store.connect() as connection:
-            return [_event_from_row(row) for row in connection.execute(sql, params).fetchall()]
+        with self._reading(connection) as reading:
+            return [_event_from_row(row) for row in reading.execute(sql, params).fetchall()]
 
-    def head(self) -> int:
-        """The largest `seq` in `events`, or 0 when it has no rows. Read-only."""
-        with self._store.connect() as connection:
-            return connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
+    def head(self, *, connection: sqlite3.Connection | None = None) -> int:
+        """The largest `seq` in `events`, or 0 when it has no rows. Read-only; on `connection` when given."""
+        with self._reading(connection) as reading:
+            return reading.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
 
     def run_ids(self) -> list[str]:
         """Every distinct `run_id` in `events`, ascending, over every kind and every project; `[]` when the table has no
@@ -160,17 +175,17 @@ class DbEvents:
             rows = connection.execute("SELECT * FROM events WHERE run_id = ? ORDER BY run_seq", (run_id,)).fetchall()
         return [_event_from_row(row) for row in rows]
 
-    def run_lines(self, run_id: str) -> list[JournalLine]:
+    def run_lines(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> list[JournalLine]:
         """`run_id`'s events whose kind is in `NODE_KINDS`, as journal lines (`EventRow.journal_line`), ascending by
         `run_seq`.
 
         A row of any other kind is skipped; another run's rows are never read. `[]` when the run has no such row. A row
         whose payload is not JSON raises `JournalError` naming the run and the row's `run_seq`; a row
-        `EventRow.journal_line` refuses raises pydantic's `ValidationError`. Read-only.
+        `EventRow.journal_line` refuses raises pydantic's `ValidationError`. Read-only; on `connection` when given.
         """
         kinds = sorted(NODE_KINDS)
-        with self._store.connect() as connection:
-            rows = connection.execute(
+        with self._reading(connection) as reading:
+            rows = reading.execute(
                 f"SELECT * FROM events WHERE run_id = ? AND kind IN ({', '.join('?' for _ in kinds)}) ORDER BY run_seq",
                 (run_id, *kinds),
             ).fetchall()
@@ -184,6 +199,9 @@ class DbEvents:
                 ) from error
             lines.append(event.journal_line())
         return lines
+
+    def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
+        return self._store.connect() if connection is None else nullcontext(connection)
 
 
 def _check_limit(limit: int | None) -> None:

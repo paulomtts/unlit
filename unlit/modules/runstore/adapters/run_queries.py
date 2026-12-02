@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -33,7 +34,10 @@ class RunQueries:
 
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that block and
     sees what the block sees; a caller lists runs and loads one over one connection by opening one block. No method
-    writes, commits, rolls back or begins a transaction. SQLite errors propagate unchanged.
+    writes, commits, rolls back or begins a transaction. SQLite errors propagate unchanged. `list_runs`,
+    `latest_run_id`, `run_project_id`, `run_known`, `run_cursor` and `load_run` given `connection` run their queries on
+    that connection instead: the client's connection is not opened, and the given one is neither committed, rolled back
+    nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -45,6 +49,7 @@ class RunQueries:
         project_id: int | None | AllProjects,
         limit: int | None = None,
         before: RunCursor | datetime | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> list[RunSummary]:
         """The runs of project `project_id`, newest first, each as a `RunSummary`.
 
@@ -108,60 +113,61 @@ class RunQueries:
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
-        with self._store.connect() as connection:
-            rows = connection.execute(sql, params).fetchall()
-            return [_summary(connection, row) for row in rows]
+        with self._reading(connection) as reading:
+            rows = reading.execute(sql, params).fetchall()
+            return [_summary(reading, row) for row in rows]
 
-    def latest_run_id(self, *, project_id: int | None) -> str | None:
+    def latest_run_id(self, *, project_id: int | None, connection: sqlite3.Connection | None = None) -> str | None:
         """The id of the first run `list_runs(project_id=project_id)` lists, or `None` when it lists none.
 
-        Scoped exactly as `list_runs`: `None` gives `None`, and a newer run of another project is never returned.
+        Scoped exactly as `list_runs`: `None` gives `None`, and a newer run of another project is never returned. On
+        `connection` when given.
         """
-        summaries = self.list_runs(project_id=project_id)
+        summaries = self.list_runs(project_id=project_id, connection=connection)
         return summaries[0].id if summaries else None
 
-    def run_project_id(self, run_id: str) -> int | None:
-        """`runs.project_id` of `run_id`, or `None` when the run has no `runs` row."""
-        with self._store.connect() as connection:
-            row = connection.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+    def run_project_id(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> int | None:
+        """`runs.project_id` of `run_id`, or `None` when the run has no `runs` row. On `connection` when given."""
+        with self._reading(connection) as reading:
+            row = reading.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
         return None if row is None else row["project_id"]
 
-    def run_known(self, run_id: str) -> bool:
+    def run_known(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> bool:
         """Whether `run_id` has an `events` row, of any kind and any project, or a `runs` row.
 
         Lease and claim events can precede the run's `runs` row, and a `runs` row can exist without events: either makes
-        the run known. The one definition of a run looked up by id alone.
+        the run known. The one definition of a run looked up by id alone. On `connection` when given.
         """
-        with self._store.connect() as connection:
-            row = connection.execute(
+        with self._reading(connection) as reading:
+            row = reading.execute(
                 "SELECT EXISTS (SELECT 1 FROM events WHERE run_id = ?) OR EXISTS (SELECT 1 FROM runs WHERE id = ?)",
                 (run_id, run_id),
             ).fetchone()
         return bool(row[0])
 
-    def run_cursor(self, run_id: str) -> tuple[RunCursor, int] | None:
+    def run_cursor(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> tuple[RunCursor, int] | None:
         """`run_id` as a `list_runs` `before` cursor, with its `runs.project_id`, or `None` when the run has no `runs` row.
 
         The cursor holds the stored `started_at` text, so the keyset compares exactly the value the listing sorted. The
-        project id lets a caller scoped to one repository refuse a run of another project.
+        project id lets a caller scoped to one repository refuse a run of another project. On `connection` when given.
         """
-        with self._store.connect() as connection:
-            row = connection.execute("SELECT started_at, id, project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+        with self._reading(connection) as reading:
+            row = reading.execute("SELECT started_at, id, project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             return None
         return RunCursor(started_at=row["started_at"], id=row["id"]), row["project_id"]
 
-    def load_run(self, run_id: str) -> Run | None:
+    def load_run(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> Run | None:
         """One run's tree as a `Run`, or `None` when the run has no `runs` row.
 
         The run's `stories` are its `stories` rows in `position` order; each story's `subtasks` the rows of that run and
         story in `position` order; each subtask's `phases` the rows of that run, story and card in `position` order;
         each phase's `attempts` the rows of that run, story, card and phase in `n` order. Rows of other runs are never
         read into the tree. Every value goes through the records' validators, so a projection that drifted from them
-        raises `ValidationError`; the legacy status `cancelled` reads `canceled`.
+        raises `ValidationError`; the legacy status `cancelled` reads `canceled`. On `connection` when given.
         """
-        with self._store.connect() as connection:
-            row = connection.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        with self._reading(connection) as reading:
+            row = reading.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
             if row is None:
                 return None
             run = Run(
@@ -175,10 +181,10 @@ class RunQueries:
                 config=json.loads(row["config"]),
                 milestone_id=row["milestone_id"],
             )
-            for story_row in connection.execute(
+            for story_row in reading.execute(
                 "SELECT * FROM stories WHERE run_id = ? ORDER BY position", (run_id,)
             ).fetchall():
-                run.stories.append(_story_run(connection, run_id, story_row))
+                run.stories.append(_story_run(reading, run_id, story_row))
             return run
 
     def run_status(self, run_id: str) -> str | None:
@@ -197,6 +203,9 @@ class RunQueries:
         with self._store.connect() as connection:
             row = connection.execute("SELECT config FROM runs WHERE id = ?", (run_id,)).fetchone()
         return None if row is None else RunConfig.model_validate_json(row["config"])
+
+    def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
+        return self._store.connect() if connection is None else nullcontext(connection)
 
 
 def _progress_count(connection: sqlite3.Connection, table: Literal["stories", "subtasks"], run_id: str) -> ProgressCount:
