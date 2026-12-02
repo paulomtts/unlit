@@ -10,3 +10,4 @@ def main() -> None:
         app.cli(obj=app)
     finally:
         app.store.close()
+        app.run_store.close()

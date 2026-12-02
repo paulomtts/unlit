@@ -15,10 +15,12 @@ from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
 from unlit.cli.commands import refs as refs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
+from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.infra.clock import SystemClock
 from unlit.infra.files import LocalFiles
 from unlit.infra.ids import RandomIds
+from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.adapters.db_board_loader import DbBoardLoader
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
@@ -49,6 +51,17 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.runstore.adapters.db_events import DbEvents
+from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
+from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
+from unlit.modules.runstore.adapters.run_queries import RunQueries
+from unlit.modules.runstore.adapters.run_replay import RunReplay
+from unlit.modules.runstore.adapters.runs_database import RunsDatabase
+from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 
 @dataclass
@@ -60,6 +73,8 @@ class App:
     board: BoardController
     settings: Settings
     store: SqliteClient
+    runstore: RunstoreController
+    run_store: SqliteClient
 
 
 def build_app(settings: Settings) -> App:
@@ -71,6 +86,7 @@ def build_app(settings: Settings) -> App:
     profile = _profile(files=files)
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids)
     cli = _cli()
 
     return App(
@@ -81,6 +97,8 @@ def build_app(settings: Settings) -> App:
         board=board,
         settings=settings,
         store=store,
+        runstore=runstore,
+        run_store=run_store,
     )
 
 
@@ -211,6 +229,30 @@ def _board(
     )
 
 
+def _runstore(
+    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds
+) -> tuple[RunstoreController, SqliteClient]:
+    db_path = StoreLayout(settings.data_dir).db_path
+    run_store = SqliteClient(db_path, ())
+    status_reader = DbStatusReader(
+        database=RunsDatabase(db_path, ids),
+        queries=RunQueries(run_store),
+        events=DbEvents(run_store),
+        leases=DbLeases(run_store),
+        projects=DbProjects(run_store, files),
+        replay=RunReplay(),
+    )
+
+    status_service = StatusService(
+        reader=status_reader,
+        folders=LocalRepoFolders(files),
+        clock=clock,
+        processes=LocalProcesses(),
+    )
+
+    return RunstoreController(status=status_service), run_store
+
+
 def _cli() -> Typer:
     cli = Typer(name="unlit")
 
@@ -225,5 +267,6 @@ def _cli() -> Typer:
     cli.add_typer(documents_commands.app, name="doc")
     cli.add_typer(tags_commands.app, name="tag")
     cli.add_typer(refs_commands.app, name="ref")
+    status_commands.register(cli)
 
     return cli
