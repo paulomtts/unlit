@@ -2962,6 +2962,7 @@ def test_a_store_that_only_read_starts_no_writer(tmp_path):
     pytest.param(lambda store: store.mark_control_handled(0, NOW), id="mark_control_handled"),
     pytest.param(lambda store: store.load_run(RUN_A), id="load_run"),
     pytest.param(lambda store: store.replay_events(RUN_A), id="replay_events"),
+    pytest.param(lambda store: store.rebuild_from_events(RUN_A), id="rebuild_from_events"),
 ])
 def test_a_checkpoint_or_comment_call_after_close_raises_programming_error(tmp_path, call):
     store = _store(tmp_path)
@@ -2988,6 +2989,7 @@ def test_a_checkpoint_or_comment_call_after_close_raises_programming_error(tmp_p
     pytest.param("adopt_lease", lambda store: store.adopt_lease("t1"), id="adopt_lease"),
     pytest.param("set_lease_holder", lambda store: store.set_lease_holder("t1", pid=2, host="h2"), id="set_lease_holder"),
     pytest.param("mark_control_handled", lambda store: store.mark_control_handled(0, NOW), id="mark_control_handled"),
+    pytest.param("rebuild_from_events", lambda store: store.rebuild_from_events(RUN_A), id="rebuild_from_events"),
 ])
 def test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking(tmp_path, name, write):
     store = _store(tmp_path)
@@ -4086,6 +4088,15 @@ def test_load_run_of_a_run_with_no_row_is_none_and_writes_nothing(tmp_path):
 
 @pytest.mark.parametrize("call, run_id, plant", [
     pytest.param(
+        lambda store, run_id: store.rebuild_from_events(run_id), "run-never-started", lambda tmp_path: None, id="rebuild-no-events"
+    ),
+    pytest.param(
+        lambda store, run_id: store.rebuild_from_events(run_id),
+        RUN_B,
+        lambda tmp_path: _plant(tmp_path, "lease_acquired", {"token": "t1", "pid": 1, "host": "h", "claims": []}, run_id=RUN_B),
+        id="rebuild-only-a-lease-event",
+    ),
+    pytest.param(
         lambda store, run_id: store.replay_events(run_id), "run-never-started", lambda tmp_path: None, id="replay-no-events"
     ),
     pytest.param(
@@ -4153,3 +4164,507 @@ def test_replay_events_of_another_run_writes_nothing(tmp_path):
     assert replayed == (other_tree, tree)
     assert after == (tables, files)
     assert StoreLayout(tmp_path / "data").run_path(RUN_A).exists() is False
+
+
+def _failed_phase(store: DbRunStore, repo: Path, detail: str = "gate failed: 2 tests") -> None:
+    store.record_run(_run(repo))
+    store.record_story(_STORY)
+    store.record_subtask("story-a", _subtask("card-a"))
+    store.record_phase("story-a", "card-a", _PHASE.model_copy(update={"status": "failed", "detail": detail}))
+
+
+@pytest.mark.parametrize("record, read, expected", [
+    pytest.param(lambda store, repo: store.record_run(_run(repo, status="stopped")), lambda run: run.status, "stopped", id="stopped-run"),
+    pytest.param(
+        _failed_phase, lambda run: run.stories[0].subtasks[0].phases[0].detail, "gate failed: 2 tests", id="failed-phase-detail"
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_run(repo).model_copy(update={"milestone_id": "m-42"})),
+        lambda run: run.milestone_id,
+        "m-42",
+        id="milestone-id",
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_configured(repo, story_id="story-7")),
+        lambda run: run.config.story_id,
+        "story-7",
+        id="config-story-id",
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_configured(repo, verify=["uv run pytest -q"], allow_no_verification=True)),
+        lambda run: (run.config.verify, run.config.allow_no_verification),
+        (["uv run pytest -q"], True),
+        id="config-verify-and-opt-out",
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_configured(repo, harness_timeout=600.0, harness_timeouts={"implement": 1200.0})),
+        lambda run: (run.config.harness_timeout, run.config.harness_timeouts),
+        (600.0, {"implement": 1200.0}),
+        id="harness-timeouts",
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_run(repo, status="cancelled")), lambda run: run.status, "canceled", id="legacy-cancelled"
+    ),
+])
+def test_a_recorded_value_round_trips_through_load_run_and_a_rebuild(tmp_path, record, read, expected):
+    store = _store(tmp_path)
+    try:
+        record(store, tmp_path / "repo")
+        loaded = store.load_run(RUN_A)
+        _wipe_tree(tmp_path)
+        rebuilt = store.rebuild_from_events(RUN_A)
+        reloaded = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert (read(loaded), read(rebuilt)) == (expected, expected)
+    assert reloaded == rebuilt
+
+
+@pytest.mark.parametrize("first, second, read, expected", [
+    pytest.param(
+        lambda store, repo: _failed_phase(store, repo, "first detail"),
+        lambda store, repo: store.record_phase(
+            "story-a", "card-a", _PHASE.model_copy(update={"status": "failed", "detail": "second detail"})
+        ),
+        lambda run: [phase.detail for phase in run.stories[0].subtasks[0].phases],
+        ["second detail"],
+        id="phase-detail",
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_run(repo).model_copy(update={"milestone_id": "m-1"})),
+        lambda store, repo: store.record_run(_run(repo).model_copy(update={"milestone_id": "m-2"})),
+        lambda run: run.milestone_id,
+        "m-2",
+        id="milestone-id",
+    ),
+])
+def test_recording_a_node_again_overwrites_it_in_load_run(tmp_path, first, second, read, expected):
+    store = _store(tmp_path)
+    try:
+        first(store, tmp_path / "repo")
+        second(store, tmp_path / "repo")
+        loaded = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert read(loaded) == expected
+
+
+_FULL_CONFIG: dict[str, Any] = {"story_id": "story-7", "verify": ["uv run pytest -q", "uv run ruff check"], "allow_no_verification": True}
+
+
+def _full_run(repo: Path) -> Run:
+    return _configured(repo, **_FULL_CONFIG).model_copy(update={"milestone_id": "m-7"})
+
+
+def _head_without(repo: Path, *keys: str) -> dict[str, Any]:
+    """`_full_run(repo)`'s `run_upsert` payload with each key removed: `milestone_id` from the run, any other from its
+    config."""
+    payload = _full_run(repo).model_dump(mode="json", exclude={"stories"})
+    for key in keys:
+        (payload if key == "milestone_id" else payload["config"]).pop(key)
+    return payload
+
+
+def _strip_config(tmp_path: Path, *keys: str) -> None:
+    def strip(connection: sqlite3.Connection) -> None:
+        for key in keys:
+            connection.execute("UPDATE runs SET config = json_remove(config, ?) WHERE id = ?", (f"$.{key}", RUN_A))
+        connection.commit()
+
+    _observe(tmp_path, strip)
+
+
+def _row_without(*keys: str) -> Callable[[DbRunStore, Path], Run | None]:
+    def prepare(store: DbRunStore, tmp_path: Path) -> Run | None:
+        store.record_run(_full_run(tmp_path / "repo"))
+        _strip_config(tmp_path, *keys)
+        return store.load_run(RUN_A)
+
+    return prepare
+
+
+def _event_without(*keys: str) -> Callable[[DbRunStore, Path], Run | None]:
+    def prepare(store: DbRunStore, tmp_path: Path) -> Run | None:
+        _plant(tmp_path, "run_upsert", _head_without(tmp_path / "repo", *keys))
+        return store.rebuild_from_events(RUN_A)
+
+    return prepare
+
+
+@pytest.mark.parametrize("prepare, read, expected", [
+    pytest.param(_row_without("story_id"), lambda run: run.config.story_id, None, id="row-without-story-id"),
+    pytest.param(
+        _row_without("verify", "allow_no_verification"),
+        lambda run: (run.config.verify, run.config.allow_no_verification),
+        ([], False),
+        id="row-without-verify",
+    ),
+    pytest.param(_event_without("story_id"), lambda run: run.config.story_id, None, id="event-without-story-id"),
+    pytest.param(
+        _event_without("verify", "allow_no_verification"),
+        lambda run: (run.config.verify, run.config.allow_no_verification),
+        ([], False),
+        id="event-without-verify-or-opt-out",
+    ),
+    pytest.param(_event_without("milestone_id"), lambda run: run.milestone_id, None, id="event-without-milestone-id"),
+])
+def test_a_row_or_event_from_before_a_field_reads_its_default(tmp_path, prepare, read, expected):
+    store = _store(tmp_path)
+    try:
+        prepared = prepare(store, tmp_path)
+        loaded = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert (read(prepared), read(loaded)) == (expected, expected)
+
+
+def test_a_runs_head_event_names_its_story_and_milestone_once(tmp_path):
+    repo = tmp_path / "repo"
+    store = _store(tmp_path)
+    try:
+        store.record_run(_configured(repo, story_id="story-a").model_copy(update={"milestone_id": "m-1"}))
+        store.record_story(_STORY)
+        store.record_subtask("story-a", _subtask("card-a"))
+    finally:
+        store.close()
+    other = _store(tmp_path, RUN_B)
+    try:
+        other.record_run(_run(repo, RUN_B).model_copy(update={"milestone_id": "m-2"}))
+        other.record_story(_STORY)
+        story_run, milestone_run = other.replay_events(RUN_A), other.replay_events(RUN_B)
+    finally:
+        other.close()
+
+    carriers = [
+        line.event
+        for run_id in (RUN_A, RUN_B)
+        for line in _lines(tmp_path, run_id)
+        if "milestone_id" in line.payload or "config" in line.payload
+    ]
+    assert carriers == ["run_upsert", "run_upsert"]
+    assert (story_run.milestone_id, story_run.config.story_id, milestone_run.milestone_id, milestone_run.config.story_id) == (
+        "m-1",
+        "story-a",
+        "m-2",
+        None,
+    )
+
+
+def test_a_wiped_projection_is_rebuilt_from_the_events_alone(tmp_path):
+    def attempt_row(connection: sqlite3.Connection) -> tuple:
+        return tuple(connection.execute("SELECT status, exit_code, duration FROM attempts WHERE n = 2").fetchone())
+
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        store.record_story(_STORY.model_copy(update={"status": "done"}))
+        store.record_subtask("story-a", _subtask("card-b", "done"))
+        store.record_phase("story-a", "card-b", _PHASE.model_copy(update={"status": "done"}))
+        before = store.load_run(RUN_A)
+        _wipe_tree(tmp_path)
+        gone = store.load_run(RUN_A)
+        rebuilt = store.rebuild_from_events(RUN_A)
+        after = store.load_run(RUN_A)
+        row = _observe(tmp_path, attempt_row)
+    finally:
+        store.close()
+
+    story = rebuilt.stories[0]
+    started = story.subtasks[0].phases[1].attempts[1]
+    assert gone is None
+    assert rebuilt == before == after
+    assert (story.status, [subtask.status for subtask in story.subtasks]) == ("done", ["started", "done"])
+    assert [phase.name for phase in story.subtasks[0].phases] == ["plan", "implement"]
+    assert (started.status, started.exit_code, started.duration) == ("started", None, None)
+    assert row == ("started", None, None)
+
+
+def test_a_journal_file_line_no_event_holds_is_not_rebuilt(tmp_path):
+    repo = tmp_path / "repo"
+    run = _run(repo)
+    store = _store(tmp_path)
+    journal = StoreLayout(tmp_path / "data").journal_path(RUN_A)
+    journal.parent.mkdir(parents=True)
+    texts = [
+        JournalLine(
+            seq=1, ts=NOW, run_id=RUN_A, event="run_upsert", payload=run.model_dump(mode="json", exclude={"stories"})
+        ).model_dump_json(),
+        JournalLine(
+            seq=2, ts=NOW, run_id=RUN_A, event="story_upsert", story="story-a", payload=_STORY.model_dump(mode="json", exclude={"subtasks"})
+        ).model_dump_json(),
+    ]
+    journal.write_text("\n".join(texts) + "\n", encoding="utf-8")
+    written = journal.read_bytes()
+    try:
+        store.record_run(run)
+        rebuilt = store.rebuild_from_events(RUN_A)
+    finally:
+        store.close()
+
+    assert (rebuilt.stories, _count(tmp_path, "stories")) == ([], 0)
+    assert journal.read_bytes() == written
+
+
+def test_rebuilding_another_run_rewrites_only_that_run(tmp_path):
+    repo = tmp_path / "repo"
+    other = _store(tmp_path, RUN_B)
+    try:
+        other.record_run(_run(repo, RUN_B))
+        other.record_story(_STORY)
+    finally:
+        other.close()
+
+    def drop_stories(connection: sqlite3.Connection) -> None:
+        connection.execute("DELETE FROM stories WHERE run_id = ?", (RUN_B,))
+        connection.commit()
+
+    store = _store(tmp_path)
+    try:
+        tree = _record_tree(store, repo)
+        _observe(tmp_path, drop_stories)
+        rebuilt = store.rebuild_from_events(RUN_B)
+        loaded = (store.load_run(RUN_B), store.load_run(RUN_A))
+    finally:
+        store.close()
+
+    expected = _run(repo, RUN_B).model_copy(update={"stories": [_STORY]})
+    assert (rebuilt, loaded) == (expected, (expected, tree))
+
+
+def test_rebuilding_twice_changes_nothing_and_duplicates_nothing(tmp_path):
+    store = _store(tmp_path)
+    try:
+        tree = _record_tree(store, tmp_path / "repo")
+        first = store.rebuild_from_events(RUN_A)
+        first_load = store.load_run(RUN_A)
+        second = store.rebuild_from_events(RUN_A)
+        second_load = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert first == first_load == second == second_load == tree
+    assert {table: _count(tmp_path, table) for table in _TREE_TABLES} == {
+        "attempts": 2,
+        "phases": 3,
+        "subtasks": 2,
+        "stories": 1,
+        "runs": 1,
+    }
+
+
+def test_rebuild_writes_a_row_an_event_holds_and_the_projection_lacks(tmp_path):
+    extra = StoryRun(card_id="story-b", title="Second", level=1, status="pending")
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        _plant(tmp_path, "story_upsert", extra.model_dump(mode="json", exclude={"subtasks"}), story="story-b")
+        rebuilt = store.rebuild_from_events(RUN_A)
+        loaded = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert [story.card_id for story in rebuilt.stories] == ["story-a", "story-b"]
+    assert (loaded, _count(tmp_path, "stories")) == (rebuilt, 2)
+
+
+def test_rebuild_folds_events_in_run_seq_order_not_insert_order(tmp_path):
+    repo = tmp_path / "repo"
+    story = _STORY.model_dump(mode="json", exclude={"subtasks"})
+    store = _store(tmp_path)
+    try:
+        _plant(tmp_path, "run_upsert", _run(repo).model_dump(mode="json", exclude={"stories"}), run_seq=1)
+        _plant(tmp_path, "story_upsert", {**story, "status": "done"}, run_seq=3, story="story-a")
+        _plant(tmp_path, "story_upsert", {**story, "status": "started"}, run_seq=2, story="story-a")
+        rebuilt = store.rebuild_from_events(RUN_A)
+    finally:
+        store.close()
+
+    assert [story.status for story in rebuilt.stories] == ["done"]
+
+
+def _unknown_payload_key(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    _plant(tmp_path, "story_upsert", {**_STORY.model_dump(mode="json", exclude={"subtasks"}), "bogus": 1}, story="story-a")
+    return RUN_A, "bogus"
+
+
+def _other_unknown_attempt_key(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    payload = {**_attempt(repo, 3).model_dump(mode="json"), "tokens_in": None, "tokens_out": None, "cost": None, "gpu_seconds": 1}
+    _plant(tmp_path, "attempt_upsert", payload, story="story-a", card="card-a", phase="implement", attempt=3)
+    return RUN_A, "gpu_seconds"
+
+
+def _invalid_status(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    _plant(tmp_path, "story_upsert", {**_STORY.model_dump(mode="json", exclude={"subtasks"}), "status": "exploded"}, story="story-a")
+    return RUN_A, "exploded"
+
+
+def _missing_head(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    _plant(tmp_path, "story_upsert", _STORY.model_dump(mode="json", exclude={"subtasks"}), run_id=RUN_B, story="story-a")
+    return RUN_B, "no run_upsert preceded it"
+
+
+def _unknown_parent(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    _plant(
+        tmp_path, "subtask_upsert", _subtask("card-z").model_dump(mode="json", exclude={"phases"}), story="story-zz", card="card-z"
+    )
+    return RUN_A, "names story 'story-zz'"
+
+
+def _run_upsert_of_another_run(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    _plant(tmp_path, "run_upsert", _run(repo).model_dump(mode="json", exclude={"stories"}), run_id=RUN_B)
+    return RUN_B, f"journal of run {RUN_B!r} has a run_upsert naming run {RUN_A!r}: refusing to key its projection under two ids"
+
+
+def _payload_not_json(tmp_path: Path, repo: Path) -> tuple[str, str]:
+    _set_status(tmp_path, RUN_A, "canceled")
+    run_seq = _plant_raw(tmp_path, "story_upsert", "{not json")
+    return RUN_A, f"event run_seq {run_seq} of run {RUN_A!r} has a payload that is not JSON"
+
+
+@pytest.mark.parametrize("plant, error, absent", [
+    pytest.param(_unknown_payload_key, ValueError, (), id="unknown-payload-key"),
+    pytest.param(_other_unknown_attempt_key, ValueError, ("tokens_in", "tokens_out", "cost"), id="other-unknown-attempt-key"),
+    pytest.param(_invalid_status, ValueError, (), id="invalid-status"),
+    pytest.param(_missing_head, JournalError, (), id="missing-head"),
+    pytest.param(_unknown_parent, JournalError, (), id="unknown-parent"),
+    pytest.param(_run_upsert_of_another_run, JournalError, (), id="run-upsert-of-another-run"),
+    pytest.param(_payload_not_json, JournalError, (), id="payload-not-json"),
+])
+def test_a_journal_the_records_refuse_raises_out_of_rebuild_and_writes_nothing(tmp_path, plant, error, absent):
+    repo = tmp_path / "repo"
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, repo)
+        run_id, fragment = plant(tmp_path, repo)
+        tables = _tables(tmp_path)
+        with pytest.raises(error, match=re.escape(fragment)) as caught:
+            store.rebuild_from_events(run_id)
+        after = _tables(tmp_path)
+        served = _serves(store)
+    finally:
+        store.close()
+
+    assert [word for word in absent if word in str(caught.value)] == []
+    assert (after, served) == (tables, True)
+
+
+def test_retired_usage_keys_are_shed_only_from_attempt_lines(tmp_path):
+    repo = tmp_path / "repo"
+    retired = {"tokens_in": 10, "tokens_out": 20, "cost": 0.5}
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, repo)
+        _plant(
+            tmp_path,
+            "attempt_upsert",
+            {**_attempt(repo, 3).model_dump(mode="json"), **retired},
+            story="story-a",
+            card="card-a",
+            phase="implement",
+            attempt=3,
+        )
+        rebuilt = store.rebuild_from_events(RUN_A)
+        attempts = _count(tmp_path, "attempts")
+        columns = _observe(tmp_path, lambda connection: [column[1] for column in connection.execute("PRAGMA table_info(attempts)")])
+        _plant(tmp_path, "story_upsert", {**_STORY.model_dump(mode="json", exclude={"subtasks"}), "cost": 0.5}, story="story-a")
+        with pytest.raises(ValueError, match="cost"):
+            store.rebuild_from_events(RUN_A)
+    finally:
+        store.close()
+
+    assert [attempt.n for attempt in rebuilt.stories[0].subtasks[0].phases[1].attempts] == [1, 2, 3]
+    assert attempts == 3
+    assert set(retired) & set(columns) == set()
+
+
+def test_replay_and_rebuild_skip_events_of_another_kind(tmp_path):
+    repo = tmp_path / "repo"
+    lease = {"token": "t0", "pid": 1, "host": "h", "claims": []}
+    other = _store(tmp_path, RUN_B)
+    try:
+        _plant(tmp_path, "lease_acquired", lease, run_id=RUN_B, run_seq=1)
+        other_tree = _record_tree(other, repo)
+        _plant(tmp_path, "future_upsert", {"anything": True}, run_id=RUN_B)
+    finally:
+        other.close()
+    store = _store(tmp_path)
+    try:
+        tree = _record_tree(store, repo)
+        _plant(tmp_path, "lease_acquired", lease)
+        _plant(tmp_path, "future_upsert", {"anything": True})
+        found = (
+            store.replay_events(RUN_B),
+            store.replay_events(RUN_A),
+            store.rebuild_from_events(RUN_A),
+            store.load_run(RUN_A),
+        )
+    finally:
+        store.close()
+
+    assert [event.kind for event in _events(tmp_path, RUN_B)][:2] == ["lease_acquired", "run_upsert"]
+    assert found == (other_tree, tree, tree, tree)
+
+
+def test_a_rebuild_leaves_the_row_only_tables_and_the_events_alone(tmp_path):
+    kept = ("checkpoints", "checkpoint_floors", "run_controls", "run_leases", "run_claims", "board_comments", "events")
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        saved = _save(store, floor=FLOOR)
+        _enqueue(store, "k1")
+        _take(store, claims=["k-claim"])
+        _plant_control(tmp_path)
+        before = _tables(tmp_path)
+        store.rebuild_from_events(RUN_A)
+        after = _tables(tmp_path)
+        latest = store.latest_checkpoint("card-a")
+    finally:
+        store.close()
+
+    assert all(before[table] for table in kept)
+    assert {table: after[table] for table in kept} == {table: before[table] for table in kept}
+    assert after == before
+    assert (latest, latest.floor) == (saved, FLOOR)
+
+
+def test_rebuild_over_a_legacy_journal_writes_canceled_and_still_agrees(tmp_path):
+    repo = tmp_path / "repo"
+
+    def statuses(connection: sqlite3.Connection) -> list[str]:
+        return [row[0] for table in ("runs", "stories", "subtasks") for row in connection.execute(f"SELECT status FROM {table}")]
+
+    store = _store(tmp_path)
+    try:
+        _plant(tmp_path, "run_upsert", {**_run(repo).model_dump(mode="json", exclude={"stories"}), "status": "cancelled"})
+        _plant(tmp_path, "story_upsert", {**_STORY.model_dump(mode="json", exclude={"subtasks"}), "status": "cancelled"}, story="story-a")
+        _plant(
+            tmp_path,
+            "subtask_upsert",
+            {**_subtask("card-a").model_dump(mode="json", exclude={"phases"}), "status": "cancelled"},
+            story="story-a",
+            card="card-a",
+        )
+        first = store.rebuild_from_events(RUN_A)
+        stored = _observe(tmp_path, statuses)
+        second = store.rebuild_from_events(RUN_A)
+    finally:
+        store.close()
+
+    assert stored == ["canceled"] * 3
+    assert (first.status, first.stories[0].status, first.stories[0].subtasks[0].status) == ("canceled",) * 3
+    assert second == first
+
+
+def test_a_run_recorded_only_through_the_store_diverges_nowhere(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        store.record_story(_STORY.model_copy(update={"status": "done"}))
+        projection = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert RunReplay().diverging(_lines(tmp_path), projection) == []

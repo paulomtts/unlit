@@ -99,6 +99,11 @@ class DbRunStore:
     `load_run` and `replay_events` read any run, this store's or another's, on the calling thread and the read
     connection, as the checkpoint readers do: they never wait for a job, never start the writer, and write nothing, in
     the database or beside it.
+
+    `rebuild_from_events` replaces a run's five tree tables with the tree its node events replay to, as one fenced job
+    that never batches: the events read, the delete and every row write share its one transaction, and every row it
+    writes carries this store's `project_id`. The row-only tables and `events` are never touched, and no `run_seq` is
+    spent.
     """
 
     def __init__(
@@ -506,6 +511,55 @@ class DbRunStore:
         propagate unchanged. Raises as `read` does.
         """
         return self._replay.replay(self.read(lambda connection: self._node_lines(run_id, connection)))
+
+    def rebuild_from_events(self, run_id: str) -> Run:
+        """Replace `run_id`'s `runs`, `stories`, `subtasks`, `phases` and `attempts` rows with the tree its node events
+        replay to, and return that tree.
+
+        Any run, this store's or another's; every row written carries this store's `project_id`. One fenced job that
+        never batches: the events are read and replayed and the rows deleted and rewritten in its one transaction, so a
+        raise anywhere leaves every row as it was. A run with no node event raises `JournalError` naming it; a
+        `run_upsert` naming another run raises `JournalError` naming both. `DbEvents.run_lines`' and `RunReplay.replay`'s
+        errors propagate unchanged. The row-only tables and `events` are never touched, no `run_seq` is spent and no file
+        is read. Raises as `submit` does, `LeaseLostError` once the bound token lost the lease.
+        """
+
+        def job(connection: sqlite3.Connection) -> Run:
+            lines = self._node_lines(run_id, connection)
+            run = self._replay.replay(lines)
+            if run.id != run_id:
+                raise JournalError(
+                    f"journal of run {run_id!r} has a run_upsert naming run {run.id!r}: refusing to key its projection"
+                    " under two ids"
+                )
+            self._rows.delete_run(run_id)
+            self._rows.write_run(project_id=self._project_id, run_id=run_id, run=run)
+            for story in run.stories:
+                self._rows.write_story(project_id=self._project_id, run_id=run_id, story=story)
+                for subtask in story.subtasks:
+                    self._rows.write_subtask(
+                        project_id=self._project_id, run_id=run_id, story_id=story.card_id, subtask=subtask
+                    )
+                    for phase in subtask.phases:
+                        self._rows.write_phase(
+                            project_id=self._project_id,
+                            run_id=run_id,
+                            story_id=story.card_id,
+                            card_id=subtask.card_id,
+                            phase=phase,
+                        )
+                        for attempt in phase.attempts:
+                            self._rows.write_attempt(
+                                project_id=self._project_id,
+                                run_id=run_id,
+                                story_id=story.card_id,
+                                card_id=subtask.card_id,
+                                phase_name=phase.name,
+                                attempt=attempt,
+                            )
+            return run
+
+        return self.submit(job, operation="rebuild_from_events", fenced=True)
 
     def take_lease(
         self,
