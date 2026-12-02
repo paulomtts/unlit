@@ -1,4 +1,4 @@
-from unlit.modules.harness.domain.errors import IsolationUnavailableError
+from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError
 
 
 def test_isolation_unavailable_names_the_mode_the_probe_and_the_way_out():
@@ -15,3 +15,8 @@ def test_isolation_unavailable_names_the_mode_the_probe_and_the_way_out():
         "isolation bwrap is unavailable: bwrap --bind / / --new-session true exited 1"
         " — pass --isolation none to run without it"
     )
+
+
+def test_run_folder_unavailable_names_the_kind_and_the_message():
+    error = RunFolderUnavailableError("FileExistsError", "x")
+    assert (error.kind, error.message, str(error), isinstance(error, OSError)) == ("FileExistsError", "x", "FileExistsError: x", False)

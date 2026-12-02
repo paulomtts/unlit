@@ -12,3 +12,15 @@ class IsolationUnavailableError(ValueError):
             f"isolation {mode} is unavailable: {detail}"
             " — pass --isolation none to run without it"
         )
+
+
+class RunFolderUnavailableError(Exception):
+    """The run's folder or the boards folder cannot be had.
+
+    `kind` is the class name of the error that refused it, `message` that error's text; `str` is `"<kind>: <message>"`.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(f"{kind}: {message}")
