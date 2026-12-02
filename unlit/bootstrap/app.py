@@ -1,4 +1,5 @@
 import importlib.metadata
+import sys
 from dataclasses import dataclass
 
 from typer import Typer
@@ -48,6 +49,9 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
+from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
+from unlit.modules.harness.application.controller import HarnessController
+from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -93,6 +97,7 @@ class App:
     store: SqliteClient
     runstore: RunstoreController
     run_store: SqliteClient
+    harness: HarnessController
 
 
 def build_app(settings: Settings) -> App:
@@ -106,6 +111,7 @@ def build_app(settings: Settings) -> App:
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
+    harness = _harness()
     cli = _cli()
 
     return App(
@@ -118,6 +124,7 @@ def build_app(settings: Settings) -> App:
         store=store,
         runstore=runstore,
         run_store=run_store,
+        harness=harness,
     )
 
 
@@ -341,6 +348,14 @@ def _runstore(
         ),
         run_store,
     )
+
+
+def _harness() -> HarnessController:
+    reexec = InterpreterReexec(sys.executable)
+
+    reexec_neutral_service = ReexecNeutralService(reexec)
+
+    return HarnessController(reexec_neutral=reexec_neutral_service)
 
 
 def _cli() -> Typer:
