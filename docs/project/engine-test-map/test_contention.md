@@ -23,8 +23,10 @@ Source: `am` at `74cc2a0`, `tests/store/test_contention.py`. Card `36516290`.
    budget never fires on lock contention, and the 30 s stall blocks the single writer thread, so a queued `beat` lands
    late against `LEASE_STALE_SECONDS = 30`. Not fixed: `am` does the same, and the recording `store_busy_exit_3`
    pins '1 attempt(s)' in its envelope and in the cleanup messages, so a shorter busy timeout would change recorded
-   output. Closed by Milestone 5, which re-records the scenarios: set the busy timeout to a few hundred ms, well
-   below the lease stale window, and re-pin `store_busy_exit_3` and `test_the_writer_waits_as_long_for_a_lock_as_runs_database`.
+   output. The maintainer's call: a busy timeout of a few hundred ms, well below the lease stale window, fixes it
+   but changes the frozen recording `store_busy_exit_3` and the pin
+   `test_the_writer_waits_as_long_for_a_lock_as_runs_database`, so it is a deliberate deviation from `am`, not a
+   re-recording.
 4. A soak test may import only `adapters/` and `bootstrap/` (`architecture/unlit/unlit.yaml:344`). So the write is
    the test's own `_write_story` (`BEGIN IMMEDIATE`, insert, commit, roll back on any error) instead of `immediate`;
    "busy" is `sqlite_errorcode == SQLITE_BUSY` instead of `is_busy`; `StoreBusyError` is checked by its class name and
