@@ -99,7 +99,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Card `0eefeca7`.
 | `test_close_lets_already_enqueued_jobs_finish:628` | reshaped | `S::test_close_lets_already_submitted_jobs_finish` | `waiting` for `_jobs.qsize()` |
 | `test_close_from_inside_a_job_raises:659` | reshaped | `S::test_close_from_inside_a_job_raises` | `submit` for `_submit` |
 | `test_a_write_racing_close_either_lands_or_raises_programming_error:671` | reshaped | `S::test_a_write_racing_close_either_lands_or_raises_programming_error` | `submit` for `_submit` |
-| `test_a_read_does_not_wait_for_a_running_write:709` | reshaped | `S::test_a_read_does_not_wait_for_a_running_write` | `read` of `meta` keys for `latest_checkpoint` and `pending_comments` (cards 03.2.4.3) |
+| `test_a_read_does_not_wait_for_a_running_write:709` | reshaped | `S::test_a_read_does_not_wait_for_a_running_write` | `read` of `meta` keys for `latest_checkpoint` and `pending_comments` (card 03.2.4.3) |
 | `test_a_read_sees_the_callers_own_completed_write:758` | reshaped | `S::test_a_read_sees_the_callers_own_completed_write` | `submit` and `read` for `save_checkpoint` and `latest_checkpoint` |
 | `test_reads_use_the_read_connection_and_writes_the_writing_connection:775` | reshaped | `S::test_the_read_connection_is_a_kept_read_only_connection_on_the_same_file` | the writing connection is read inside a job, for `Store.connection` |
 | `test_the_writer_is_not_used_by_reads:806` | left | | `S::test_a_read_does_not_use_the_writer` proves the `read` half; the seven read methods: cards 03.2.4.3, 03.2.4.4, 03.2.5.1 (card 03.2.5.1) |
