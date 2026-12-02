@@ -234,9 +234,9 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_store.md](test_store.md) | `tests/test_store.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`, `599ac420` | 234 | 222 | 12 | 0 |
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
-| [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54` | 27 | 22 | 5 | 17 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6` | 648 | 47 | 601 | 0 |
-| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6` | 32 | 12 | 20 | 0 |
+| [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c` | 27 | 22 | 5 | 18 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c` | 648 | 80 | 568 | 0 |
+| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c` | 32 | 21 | 11 | 0 |
 
 ### Milestone 2 findings
 
@@ -562,6 +562,20 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     [test_cli_read_only.md, Finding 1](test_cli_read_only.md#findings)
 128. As item 123. [test_cli_read_only.md, Finding 2](test_cli_read_only.md#findings)
 
+**test_cli.md (card `301fb10c`)**
+
+129. `--before`'s scoped refusal names `unlit runs`. None, by design. [test_cli.md, Finding 11](test_cli.md#findings)
+130. `runs` reads `now` once in the service, before the snapshot. None, by design.
+    [test_cli.md, Finding 12](test_cli.md#findings)
+131. `CliError` is defined in `runstore` with `am`'s class name, because the envelope's `type` is the class name.
+    Flagged for the maintainer. [test_cli.md, Finding 13](test_cli.md#findings)
+132. No acceptance test lists a recorded run through the real wiring. Story S6.
+    [test_cli.md, Finding 14](test_cli.md#findings)
+
+**test_cli_read_only.md (card `301fb10c`)**
+
+133. As item 132. [test_cli_read_only.md, Finding 3](test_cli_read_only.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -572,7 +586,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`runs`, `events`, `watch`, `logs`, `backup`) |
+| 2, `runstore` | `store/backup.py`, the read side of `cli.py` (`events`, `watch`, `logs`, `backup`) |
 | 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |

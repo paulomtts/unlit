@@ -78,7 +78,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_queries.py`. Card `4f9f6e54`.
 | `test_list_runs_paging_parameters_are_keyword_only_and_default_to_none:549` | reshaped | `Q::test_list_runs_takes_no_positional_argument` | calls, not signature inspection |
 | `test_all_projects_is_the_one_sentinel_instance:555` | moved | `C::test_all_projects_is_the_one_sentinel_instance` | |
 
-Tests 27, mapped 22, left 5. Added 17.
+Tests 27, mapped 22, left 5. Added 18.
 
 ## Added
 
@@ -111,3 +111,5 @@ Tests 27, mapped 22, left 5. Added 17.
   project with no runs (Finding 1).
 - `Q::test_no_query_writes_or_leaves_a_transaction_open`: inside a caller's block, outside any block, and joining an
   uncommitted write (Finding 5).
+- `Q::test_run_cursor_reads_through_a_given_connection`: the cursor and project id from a given connection, which is
+  left open and outside a transaction; the client's own file is never created (card `301fb10c`).

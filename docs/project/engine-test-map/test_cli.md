@@ -28,6 +28,16 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 10. The folder port's method is `locate`, not `resolve`: the profile bans a call to `.resolve()` by name in a test of
     `adapters/`, so `LocalRepoFolders.resolve` could not be tested. `RepoFolders.locate` has `resolve_repo_dir`'s behaviour.
     Flagged for the maintainer.
+11. `--before`'s scoped refusal names `unlit runs` where `am` named `agent-manager runs` (design §5)
+    (`RR::test_a_before_that_is_no_run_of_the_scope_is_unknown` row `another-projects-run`). None, by design.
+12. `runs` takes `now` once in `RunsService`, before the snapshot, where `am` took it inside the snapshot after the
+    cursor. Under an injected clock this is the same instant, and one `now` still judges the whole listing
+    (`IR::test_one_now_judges_the_whole_listing`). None, by design.
+13. `CliError` is defined in `runstore/domain/errors.py` and keeps `am`'s name, because the envelope's `type` is the class
+    name (`ER::test_cli_error_and_the_cursor_message`). Flagged for the maintainer.
+14. No acceptance test lists a recorded run through the real wiring, because no command writes `runs.db` until
+    milestone 5. `XR::test_runs` proves the wiring on the empty and refusal paths, and `RR` and `IR` prove the listing.
+    Story S6's outside proof closes it, as it closes Finding 7.
 
 ## Where each name went
 
@@ -42,6 +52,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 | `render`, `ok_envelope`, `error_envelope`, `EXIT_ERROR` | `engine_show`, `engine_fail`, `EXIT_ERROR` in `unlit/cli/terminal.py` |
 | `HANDLED` (for `status`) | `RunstoreController.status`'s refused errors |
 | `status` (the command) | `unlit/cli/commands/status.py` |
+| `runs_for` | `RunsService.runs` + `DbRunsReader.read` + `runs_payload` (`application/logic/runs.py`) |
+| `_runs_before` | `DbRunsReader` (the cursor: a run id of the scope, then `datetime.fromisoformat`) |
+| `HANDLED` (for `runs`) | `RunstoreController.runs`'s refused errors (`CliError` added) |
+| `runs` (the command) | `unlit/cli/commands/runs.py` |
+| `CliError` | `unlit/modules/runstore/domain/errors.py` |
 
 ## Tests
 
@@ -49,7 +64,10 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 `R` is `tests/modules/runstore/adapters/test_db_status_reader.py`; `I` is `tests/modules/runstore/application/test_status.py`;
 `C` is `tests/cli/commands/test_status.py`; `T` is `tests/cli/test_terminal.py`; `X` is `tests/acceptance/test_status.py`;
 `F` is `tests/modules/runstore/adapters/test_local_repo_folders.py`; `ER` is `tests/modules/runstore/domain/test_errors.py`;
-`D` is `tests/modules/runstore/adapters/test_runs_database.py`.
+`D` is `tests/modules/runstore/adapters/test_runs_database.py`. For `runs`: `LR` is
+`tests/modules/runstore/application/logic/test_runs.py`; `RR` is `tests/modules/runstore/adapters/test_db_runs_reader.py`;
+`IR` is `tests/modules/runstore/application/test_runs.py`; `CR` is `tests/cli/commands/test_runs.py`; `XR` is
+`tests/acceptance/test_runs.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -215,41 +233,41 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 | `test_status_error_paths_are_unchanged_and_close_the_snapshot:4840` | reshaped | `R::test_the_connection_is_closed_on_every_path`, `X::test_status` | every error output is `{"ok", "error"}` only |
 | `test_status_of_a_run_that_died_before_its_first_phase_is_ok_with_no_rows:4874` | reshaped | `L::test_status_rows_follow_the_tree`, `I::test_status` | row `no-phases`; row `died-before-first-phase` |
 | `test_pretty_renders_through_the_cli:4906` | reshaped | `X::test_status`, `C::test_status_renders_the_controllers_answer` | row `pretty`; row `shown-pretty` |
-| `test_runs_lists_the_projects_history_newest_first:4927` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_entries_carry_the_project_id_and_its_repo_dir:4956` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_on_a_project_that_has_never_been_run_is_ok_and_empty:4972` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_agrees_with_status_about_the_most_recent_run:4982` | left | `R::test_the_default_run_is_the_projects_most_recent` | the status half; the `runs` half: card 03.2.5.3 |
-| `test_runs_shows_a_card_runs_card_id_and_a_null_milestone_id:5031` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_shows_a_milestone_runs_milestone_id_and_a_null_card_id:5043` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_shows_a_story_runs_story_id_its_milestone_id_and_no_card_id:5067` | left | | `runs`: card 03.2.5.3 |
+| `test_runs_lists_the_projects_history_newest_first:4927` | reshaped | `RR::test_a_projects_runs_newest_first_with_progress_and_project`, `IR::test_runs` | the order and the stored fields; row `project-listing` |
+| `test_runs_entries_carry_the_project_id_and_its_repo_dir:4956` | reshaped | `RR::test_a_projects_runs_newest_first_with_progress_and_project` | `project` is `RunProject(id, repo_dir)` beside the run's own `repo_dir` |
+| `test_runs_on_a_project_that_has_never_been_run_is_ok_and_empty:4972` | reshaped | `IR::test_runs`, `XR::test_runs`, `RR::test_a_folder_lists_only_its_projects_runs` | row `empty-project`; row `empty-project`; row `stranger-folder` |
+| `test_runs_agrees_with_status_about_the_most_recent_run:4982` | reshaped | `R::test_the_default_run_is_the_projects_most_recent`, `IR::test_the_first_run_listed_is_the_one_status_defaults_to` | the status half; the `runs` half: the first entry is the run `status` defaults to, through one controller |
+| `test_runs_shows_a_card_runs_card_id_and_a_null_milestone_id:5031` | reshaped | `LR::test_entries_have_exactly_their_keys` | row `card-run` |
+| `test_runs_shows_a_milestone_runs_milestone_id_and_a_null_card_id:5043` | reshaped | `LR::test_entries_have_exactly_their_keys` | row `milestone-run` |
+| `test_runs_shows_a_story_runs_story_id_its_milestone_id_and_no_card_id:5067` | reshaped | `LR::test_entries_have_exactly_their_keys` | row `story-run` |
 | `test_status_on_a_story_run_shows_its_story_id_and_no_config:5089` | reshaped | `L::test_the_header_is_the_runs_identity_plus_story_id`, `I::test_status` | rows `story-run` |
 | `test_am_status_shows_a_recorded_isolation_warning:5109` | reshaped | `L::test_warnings_list_a_recorded_isolation_warning_or_are_empty`, `I::test_status` | row `recorded`; row `isolation-warning` |
-| `test_runs_entries_have_exactly_the_old_keys_plus_milestone_id_card_id_story_id_lease_and_progress:5124` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_never_shows_state_ahead_of_as_of_seq:5184` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_reads_every_lease_inside_the_snapshot:5211` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_pages_by_last_run_id_through_equal_start_times:5276` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_limit_beyond_the_listing_returns_it_all_and_the_next_page_is_empty:5291` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_before_without_limit_is_refused_before_the_database_is_opened:5305` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_limit_below_one_is_refused:5328` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_before_neither_a_run_id_nor_a_timestamp_is_an_unknown_run:5346` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_before_a_timestamp_lists_runs_started_strictly_before_it:5370` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_reads_the_before_cursor_inside_the_snapshot:5383` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_before_a_run_on_a_repo_with_no_project_is_unknown:5415` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_store_id_is_the_meta_store_id:5434` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_store_id_is_stable:5452` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_store_id_differs_across_databases:5469` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_reads_store_id_inside_the_snapshot:5482` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_store_id_on_an_empty_listing:5509` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_shows_a_live_lease:5548` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_shows_a_dead_lease_with_its_fields_still_filled:5586` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_shows_a_null_lease_for_a_run_with_no_lease_row:5608` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_lease_is_status_control_lease_without_acquired_at:5623` | left | `L::test_lease_fields_are_the_lease_without_acquired_at` | the status half; the `runs` half: card 03.2.5.3 |
-| `test_runs_lease_has_exactly_the_five_keys_plain_and_pretty:5646` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_attaches_each_runs_own_lease_and_reads_the_clock_once:5669` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_progress_has_exactly_its_keys_plain_and_pretty:5750` | left | | `runs`: card 03.2.5.3 |
-| `test_runs_shows_a_fixture_runs_progress:5785` | left | | `runs`: card 03.2.5.3 |
-| `test_a_missing_repo_dir_is_an_envelope_for_both_read_commands:5826` | left | `I::test_status`, `X::test_status` | the status half (rows `repo-dir-missing`); the `runs` half: card 03.2.5.3 |
-| `test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands:5839` | left | `I::test_status`, `X::test_status` | the status half (rows `repo-dir-is-a-file`); the `runs` half: card 03.2.5.3 |
+| `test_runs_entries_have_exactly_the_old_keys_plus_milestone_id_card_id_story_id_lease_and_progress:5124` | reshaped | `LR::test_entries_have_exactly_their_keys` | the 13 keys, in order |
+| `test_runs_never_shows_state_ahead_of_as_of_seq:5184` | reshaped | `RR::test_nothing_committed_after_the_head_is_seen` | a `DbEvents` subclass commits once after `head` |
+| `test_runs_reads_every_lease_inside_the_snapshot:5211` | reshaped | `RR::test_every_lease_is_read_inside_the_snapshot` | a `RunQueries` subclass commits once after `list_runs` |
+| `test_runs_pages_by_last_run_id_through_equal_start_times:5276` | reshaped | `RR::test_paging` | row `by-last-run-id-through-equal-start-times` |
+| `test_runs_limit_beyond_the_listing_returns_it_all_and_the_next_page_is_empty:5291` | reshaped | `RR::test_paging` | rows `limit-beyond-the-listing`, `the-page-after-the-last-run-is-empty` |
+| `test_runs_before_without_limit_is_refused_before_the_database_is_opened:5305` | reshaped | `IR::test_runs`, `XR::test_runs` | rows `before-without-limit`: the reader is never asked; nothing is created |
+| `test_runs_limit_below_one_is_refused:5328` | reshaped | `IR::test_runs`, `XR::test_runs` | rows `limit-zero`, `limit-negative`; row `limit-zero` |
+| `test_runs_before_neither_a_run_id_nor_a_timestamp_is_an_unknown_run:5346` | reshaped | `RR::test_a_before_that_is_no_run_of_the_scope_is_unknown`, `IR::test_runs`, `XR::test_runs` | rows `neither-id-nor-timestamp`, `empty-string`; row `unknown-cursor`; row `before-not-a-cursor` |
+| `test_runs_before_a_timestamp_lists_runs_started_strictly_before_it:5370` | reshaped | `RR::test_paging` | rows `timestamp-z`, `timestamp-offset`, `timestamp-naive`, `timestamp-date` |
+| `test_runs_reads_the_before_cursor_inside_the_snapshot:5383` | reshaped | `RR::test_the_before_cursor_is_read_inside_the_snapshot` | |
+| `test_runs_before_a_run_on_a_repo_with_no_project_is_unknown:5415` | reshaped | `RR::test_a_before_that_is_no_run_of_the_scope_is_unknown` | row `folder-with-no-project` |
+| `test_runs_store_id_is_the_meta_store_id:5434` | reshaped | `RR::test_store_id` | row `is-the-meta-value` |
+| `test_runs_store_id_is_stable:5452` | reshaped | `RR::test_store_id` | row `stable` |
+| `test_runs_store_id_differs_across_databases:5469` | reshaped | `RR::test_store_id` | row `differs-across-files` |
+| `test_runs_reads_store_id_inside_the_snapshot:5482` | reshaped | `RR::test_store_id_is_read_inside_the_transaction_of_the_one_connection` | |
+| `test_runs_store_id_on_an_empty_listing:5509` | reshaped | `RR::test_store_id` | row `on-an-empty-listing` |
+| `test_runs_shows_a_live_lease:5548` | reshaped | `IR::test_runs` | rows `live-lease-fresh-here`, `live-lease-boundary-30s`, `live-lease-other-host-unprobed`, `live-lease-not-accepting` |
+| `test_runs_shows_a_dead_lease_with_its_fields_still_filled:5586` | reshaped | `IR::test_runs`, `LR::test_an_entry_is_the_summary_with_its_lease`, `RR::test_each_run_gets_its_own_lease_and_is_live_is_asked_once_per_lease` | rows `dead-lease-stale`, `dead-lease-dead-pid-here`; row `dead-lease-fields-still-filled`; the predicate's answer is shown |
+| `test_runs_shows_a_null_lease_for_a_run_with_no_lease_row:5608` | reshaped | `LR::test_an_entry_is_the_summary_with_its_lease`, `RR::test_each_run_gets_its_own_lease_and_is_live_is_asked_once_per_lease` | row `no-lease`; a run with no lease row, never asked about |
+| `test_runs_lease_is_status_control_lease_without_acquired_at:5623` | reshaped | `L::test_lease_fields_are_the_lease_without_acquired_at`, `LR::test_an_entry_is_the_summary_with_its_lease` | the status half; the `runs` half: rows `live-lease`, `dead-lease-fields-still-filled` |
+| `test_runs_lease_has_exactly_the_five_keys_plain_and_pretty:5646` | reshaped | `LR::test_entries_have_exactly_their_keys`, `XR::test_runs` | the five keys; `--pretty` is the same JSON indented (row `pretty`) |
+| `test_runs_attaches_each_runs_own_lease_and_reads_the_clock_once:5669` | reshaped | `RR::test_each_run_gets_its_own_lease_and_is_live_is_asked_once_per_lease`, `IR::test_one_now_judges_the_whole_listing`, `IR::test_runs` | each run its own lease; the clock read once; row `one-now-for-the-listing` |
+| `test_runs_progress_has_exactly_its_keys_plain_and_pretty:5750` | reshaped | `LR::test_entries_have_exactly_their_keys`, `XR::test_runs` | `progress`' keys and `int` counts; row `pretty` |
+| `test_runs_shows_a_fixture_runs_progress:5785` | reshaped | `RR::test_a_projects_runs_newest_first_with_progress_and_project` | in flight, finished, bare |
+| `test_a_missing_repo_dir_is_an_envelope_for_both_read_commands:5826` | reshaped | `I::test_status`, `X::test_status`, `IR::test_runs`, `XR::test_runs` | rows `repo-dir-missing` in each |
+| `test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands:5839` | reshaped | `I::test_status`, `X::test_status`, `IR::test_runs`, `XR::test_runs` | rows `repo-dir-is-a-file` in each |
 | `test_events_returns_the_runs_lines_in_gseq_order_with_head:5934` | left | | `events`: card 03.2.5.4 |
 | `test_events_line_is_the_journal_line_plus_gseq:5965` | left | | `events`: card 03.2.5.4 |
 | `test_events_includes_every_event_kind:5984` | left | | `events`: card 03.2.5.4 |
@@ -467,7 +485,7 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 | `test_a_resume_refuses_a_claimed_card_before_opening_the_store:11981` | left | | `run`: milestone 5 |
 | `test_a_resume_that_loses_the_lease_race_is_run_is_live_and_writes_nothing:12007` | left | | `run`: milestone 5 |
 | `test_status_lists_the_claims_of_the_live_lease:12044` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
-| `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing` | the status half; the `runs` half: card 03.2.5.3; `logs`: card 03.2.5.5; the dry run: milestone 5 |
+| `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing` | the status and `runs` halves; `logs`: card 03.2.5.5; the dry run: milestone 5 |
 | `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | left | | `run`: milestone 5 |
 | `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | left | | `run`: milestone 5 |
 | `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | left | | `run`: milestone 5; `pause`: milestone 5 |
@@ -581,7 +599,7 @@ Abbreviations: `L` is `tests/modules/runstore/application/logic/test_status.py`;
 | `test_an_event_of_another_kind_is_skipped_by_the_check:15537` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `other-kind-skipped` |
 | `test_a_live_lease_is_not_checked_and_a_stale_one_is:15562` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
 | `test_a_live_lease_never_reads_the_events:15577` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `live`: a `DbEvents` subclass whose `run_lines` raises is never reached |
-| `test_a_detached_card_run_prints_one_envelope_and_leaves_the_lease_to_the_child:15597` | left | | `events`: card 03.2.5.4; `runs`: card 03.2.5.3; `run`: milestone 5 |
+| `test_a_detached_card_run_prints_one_envelope_and_leaves_the_lease_to_the_child:15597` | left | | the listing it reads is `RR::test_a_projects_runs_newest_first_with_progress_and_project`'s; the detached run: milestone 5; `events`: card 03.2.5.4 |
 | `test_detach_honours_pretty:15636` | left | | `run`: milestone 5 |
 | `test_the_detached_card_child_reports_the_foreground_payload_then_releases:15651` | left | | `run`: milestone 5 |
 | `test_a_parentless_card_is_refused_the_same_with_or_without_detach:15691` | left | | `run`: milestone 5 |
