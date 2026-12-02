@@ -7,9 +7,11 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 1. `project_digest` no longer resolves its argument: its callers must pass a resolved path (for example from
    `LocalFiles.real_path`). No `unlit` caller exists yet, so no test proves that a caller resolves first. Closed by
    milestone 3 (`harness` lock paths) and milestone 5 (board-run logs).
-2. No `unlit` code yet builds `StoreLayout(settings.data_dir)`, so no test proves that `runs.db` lands beside
-   `unlit.db` in the built app. Closed by the milestone-2 card that first opens `runs.db` (the `store/db.py` card);
-   carried to [test_db.md](test_db.md) Finding 5.
+2. `_runstore` in `unlit/bootstrap/app.py:251-343` builds `StoreLayout(settings.data_dir)` and opens `runs.db`
+   there, the folder where `unlit.db` is opened (`app.py:103`). `tests/acceptance/test_status.py::test_status` row
+   `newer-runs-db` seeds `data/unlit/runs.db` and the built app refuses that very file, so `runs.db` beside
+   `unlit.db` is proved through the real wiring. Closed by card `67137ec6`; the same as
+   [test_db.md](test_db.md) Finding 5.
 3. The data folder is `unlit`, not `agent-manager`, and the default backup is `backups/unlit-<stamp>.db`, not
    `am-<stamp>.db`. Milestone 0's `contract_backup.json` shows the `am` names; the milestone-2 outside proof (design
    l. 172) must map them. None, by design (design l. 112-116).

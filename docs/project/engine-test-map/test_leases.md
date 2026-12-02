@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_leases.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `8842d47a`, `ec1565e2`.
+Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `0eefeca7`, `8842d47a`, `ec1565e2`.
 
 ## Findings
 
