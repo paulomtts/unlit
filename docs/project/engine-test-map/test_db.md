@@ -27,9 +27,9 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
    (keyword arguments defaulting to `RETRY_ATTEMPTS` and `RETRY_DEADLINE_SECONDS`), so its message still names the
    budget in force. None, by design.
 9. Closed by card 03.2.2.3 (`67ce9cf4`): `R::test_run_lets_base_exceptions_through` has the `LeaseLostError` row.
-10. `iso` lives in `kernel/logic/`. Its first production caller is `DbLeases` (card `67ce9cf4`); its other callers
-    (`store/projects.py`, `store/checkpoints.py`, `store/writer.py`, the CLI's read side) come with later cards. None,
-    by design.
+10. `iso` lives in `kernel/logic/`. Its production callers are `DbLeases` (card `67ce9cf4`), `DbCheckpoints` and
+    `DbOutbox` (card `2e6e336b`); its other callers (`store/projects.py`, `store/writer.py`, the CLI's read side) come
+    with later cards. None, by design.
 11. Nothing in the app calls `BusyRetry`, `immediate` or `read_snapshot` yet; the writer card (`store/writer.py`) is
     the first user and the one that builds `BusyRetry` in `bootstrap/`. None, by design.
 
