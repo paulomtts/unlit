@@ -331,12 +331,10 @@ close.
     [test_contention.md, Finding 1](test_contention.md#findings)
 22. The soak tests are outside `uv run pytest -q`; they are run with `uv run pytest tests/soak -q`. None, by design.
     [test_contention.md, Finding 2](test_contention.md#findings)
-23. The test sets the write connection's `PRAGMA busy_timeout`; `RunsDatabase`'s 30 s busy wait against the retry's
-    10 s deadline is kept as `am` had it: a contended write waits about 30 s in SQLite and raises `StoreBusyError`
-    after one attempt, the retry budget never fires, and the stalled writer thread can make a `beat` land late against
-    `LEASE_STALE_SECONDS`. The recording `store_busy_exit_3` pins that '1 attempt(s)' output. The maintainer's call:
-    a busy timeout of a few hundred ms fixes it but changes the frozen recording, so it is a deliberate deviation from
-    `am`, not a re-recording.
+23. The test sets the write connection's `PRAGMA busy_timeout`. Closed by commit `78fa7bf`: the writer's busy timeout
+    is 250 ms, so the retry budget fires on lock contention (`am` waited about 30 s in SQLite and raised
+    `StoreBusyError` after one attempt). A deliberate deviation from `am` that differs from the recording
+    `store_busy_exit_3`; see [engine-deviations.md](../engine-deviations.md).
     [test_contention.md, Finding 3](test_contention.md#findings)
 24. A soak test may import only `adapters/` and `bootstrap/`, so the soak file writes its own `BEGIN IMMEDIATE` job and
     busy check; `immediate` and `is_busy` are proved by the unit tests. Milestone 2, the maintainer's call.
@@ -733,11 +731,10 @@ close.
     event of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
     `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`. [test_replay.md, Finding
     8](test_replay.md#findings)
-172. The envelope prints a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
-    control fields print `.isoformat()` (`T`). This is `am`'s output, and milestone 0's recordings hold it: `status`
-    tree `started_at` and `ended_at` and `runs` `started_at` are the space form (3,593 values), `acquired_at`,
-    `handled_at` and `requested_at` the `T` form. Not changed: the recorded output is the contract. Milestone 5, the
-    maintainer's call, if one form is wanted. [test_cli.md, Finding 31](test_cli.md#findings)
+172. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
+     control fields printed `.isoformat()` (`T`). Closed by commit `265c5ed`: every datetime prints `.isoformat()`. A
+     deliberate deviation from `am` that differs from the recordings' `status` tree `started_at` and `ended_at` and
+     `runs` `started_at` (the space form); see [engine-deviations.md](../engine-deviations.md). [test_cli.md, Finding 31](test_cli.md#findings)
 173. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree
     that matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
     `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by

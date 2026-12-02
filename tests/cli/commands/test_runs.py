@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
@@ -21,12 +22,12 @@ def _refused(cmd: ListRuns) -> RunsRefused:
 @pytest.mark.parametrize("answer, args, code, printed", [
     pytest.param(
         _echo, ["runs"], 0,
-        '{"data":{"all_projects":false,"at":"2026-10-07 12:00:00+00:00","before":null,"limit":null,"repo_dir":"."},"ok":true}\n',
+        '{"data":{"all_projects":false,"at":"2026-10-07T12:00:00+00:00","before":null,"limit":null,"repo_dir":"."},"ok":true}\n',
         id="shown",
     ),
     pytest.param(
         _echo, ["runs", "--pretty"], 0,
-        '{\n  "data": {\n    "all_projects": false,\n    "at": "2026-10-07 12:00:00+00:00",\n    "before": null,\n'
+        '{\n  "data": {\n    "all_projects": false,\n    "at": "2026-10-07T12:00:00+00:00",\n    "before": null,\n'
         '    "limit": null,\n    "repo_dir": "."\n  },\n  "ok": true\n}\n',
         id="shown-pretty",
     ),
@@ -42,7 +43,7 @@ def _refused(cmd: ListRuns) -> RunsRefused:
     ),
     pytest.param(
         _echo, ["runs", "--repo-dir", "~/x", "--all-projects", "--limit", "2", "--before", "run-a"], 0,
-        '{"data":{"all_projects":true,"at":"2026-10-07 12:00:00+00:00","before":"run-a","limit":2,"repo_dir":"~/x"},"ok":true}\n',
+        '{"data":{"all_projects":true,"at":"2026-10-07T12:00:00+00:00","before":"run-a","limit":2,"repo_dir":"~/x"},"ok":true}\n',
         id="options-reach-the-controller",
     ),
 ])
@@ -55,3 +56,9 @@ def test_a_limit_that_is_no_integer_is_a_usage_error(client):
     runstore = Mock()
     result = client(runstore=runstore)(["runs", "--limit", "many"])
     assert (result.exit_code, runstore.runs.called) == (2, False)
+
+
+def test_runs_prints_a_started_at_in_iso_8601_with_a_t(client):
+    shown = RunsShown({"runs": [{"id": "run-a", "status": "started", "started_at": WHEN}]})
+    result = client(runstore=Mock(runs=lambda cmd: shown))(["runs"])
+    assert (result.exit_code, json.loads(result.stdout)["data"]["runs"][0]["started_at"]) == (0, "2026-10-07T12:00:00+00:00")

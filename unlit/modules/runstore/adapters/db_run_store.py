@@ -26,7 +26,7 @@ from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
-from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
+from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.errors import (
@@ -39,6 +39,10 @@ from unlit.modules.runstore.domain.errors import (
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow, LeaseTake
+
+WRITER_BUSY_TIMEOUT_SECONDS = 0.25
+"""How long one `BEGIN IMMEDIATE` of the writer connection waits inside SQLite for another connection's lock; far below
+`RETRY_DEADLINE_SECONDS` and the lease stale window, so `BusyRetry`'s tries and pauses do the waiting."""
 
 _CLOSED = "Cannot operate on a closed database."
 """The message of the `sqlite3.ProgrammingError` a closed store raises, as a closed `sqlite3.Connection` words it."""
@@ -146,7 +150,7 @@ class DbRunStore:
         self._writer: threading.Thread | None = None
         self._state_lock = threading.Lock()
         self._closed = False
-        self._waits_long = False
+        self._busy_timeout_set = False
         self._reader: sqlite3.Connection | None = None
         self._reader_lock = threading.Lock()
         self._forked = False
@@ -784,9 +788,9 @@ class DbRunStore:
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
         with self._client.connect() as connection:
-            if not self._waits_long:
-                connection.execute(f"PRAGMA busy_timeout = {round(BUSY_TIMEOUT_SECONDS * 1000)}")
-                self._waits_long = True
+            if not self._busy_timeout_set:
+                connection.execute(f"PRAGMA busy_timeout = {round(WRITER_BUSY_TIMEOUT_SECONDS * 1000)}")
+                self._busy_timeout_set = True
             with immediate(connection):
                 yield connection
 
