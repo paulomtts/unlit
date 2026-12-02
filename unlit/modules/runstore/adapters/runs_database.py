@@ -1,7 +1,8 @@
 import functools
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from unlit.infra.ids import RandomIds
@@ -20,7 +21,8 @@ from unlit.infra.sql.tables.run_projects import RUN_PROJECTS
 from unlit.infra.sql.tables.runs import RUNS
 from unlit.infra.sql.tables.stories import STORIES
 from unlit.infra.sql.tables.subtasks import SUBTASKS
-from unlit.modules.runstore.domain.errors import StoreColumnsError, StoreSchemaError
+from unlit.infra.sql.transactions import is_busy, read_snapshot
+from unlit.modules.runstore.domain.errors import StoreBusyError, StoreColumnsError, StoreReadError, StoreSchemaError
 
 BUSY_TIMEOUT_SECONDS = 30.0
 """How long a statement on `runs.db` waits for another connection's lock before `database is locked`."""
@@ -134,6 +136,28 @@ class RunsDatabase:
             return connection
         connection.close()
         return self.open_db()
+
+    @contextmanager
+    def reading(self) -> Iterator[sqlite3.Connection]:
+        """One `open_db_for_reading()` connection inside one `read_snapshot`, closed on every exit; yields it.
+
+        A `sqlite3.OperationalError` raised while opening or reading becomes `StoreBusyError` when `is_busy`, naming
+        the `BUSY_TIMEOUT_SECONDS` wait it followed, and `StoreReadError` otherwise, with the database's text and
+        the error as `__cause__`. Every other error propagates unchanged.
+        """
+        try:
+            connection = self.open_db_for_reading()
+            try:
+                with read_snapshot(connection):
+                    yield connection
+            finally:
+                connection.close()
+        except sqlite3.OperationalError as error:
+            if is_busy(error):
+                raise StoreBusyError(
+                    "read", 1, BUSY_TIMEOUT_SECONDS, budget_attempts=1, budget_seconds=BUSY_TIMEOUT_SECONDS
+                ) from error
+            raise StoreReadError(str(error)) from error
 
     def open_reader(self) -> sqlite3.Connection:
         """A read-only connection on the existing file `path`, which another connection may be writing.

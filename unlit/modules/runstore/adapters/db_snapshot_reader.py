@@ -1,7 +1,6 @@
 import sqlite3
 from collections.abc import Callable
 
-from unlit.infra.sql.transactions import read_snapshot
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.run_queries import RunQueries
@@ -19,9 +18,5 @@ class DbSnapshotReader:
         self._projects = projects
 
     def _snapshot[T](self, read: Callable[[sqlite3.Connection], T]) -> T:
-        connection = self._database.open_db_for_reading()
-        try:
-            with read_snapshot(connection):
-                return read(connection)
-        finally:
-            connection.close()
+        with self._database.reading() as connection:
+            return read(connection)

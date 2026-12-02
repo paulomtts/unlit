@@ -19,7 +19,7 @@ from unlit.modules.runstore.adapters.runs_database import (
     STORE_ID_KEY,
     RunsDatabase,
 )
-from unlit.modules.runstore.domain.errors import StoreColumnsError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import StoreBusyError, StoreColumnsError, StoreReadError, StoreSchemaError
 
 RUN_ID = "run-2026-09-23-01"
 
@@ -957,6 +957,49 @@ def test_open_reader_does_not_check_the_schema_version(tmp_path: Path):
     with closing(_db(path).open_reader()) as reader:
         seen = (reader.execute("PRAGMA user_version").fetchone()[0], _count(reader, "sentinel"))
     assert seen == (SCHEMA_VERSION + 1, 0)
+
+
+def _operational_error(message: str, code: int | None) -> sqlite3.OperationalError:
+    error = sqlite3.OperationalError(message)
+    error.sqlite_errorcode = code
+    return error
+
+
+def _raise_while_reading(database: RunsDatabase, error: BaseException, seen: list[sqlite3.Connection]) -> None:
+    with database.reading() as connection:
+        seen.append(connection)
+        raise error
+
+
+@pytest.mark.parametrize(
+    "raised, expected",
+    [
+        pytest.param(_operational_error("database is locked", sqlite3.SQLITE_BUSY), StoreBusyError, id="busy"),
+        pytest.param(_operational_error("database table is locked", sqlite3.SQLITE_LOCKED), StoreBusyError, id="locked"),
+        pytest.param(_operational_error("disk I/O error", sqlite3.SQLITE_IOERR), StoreReadError, id="other"),
+    ],
+)
+def test_reading_turns_an_operational_error_into_a_store_error(tmp_path: Path, raised, expected):
+    with pytest.raises(expected) as caught:
+        _raise_while_reading(_db(_path(tmp_path)), raised, [])
+    assert (caught.value.__cause__ is raised, "disk I/O error" in str(caught.value)) == (True, expected is StoreReadError)
+
+
+def test_reading_turns_an_error_while_opening_into_a_store_error(tmp_path: Path):
+    class Unopenable(RunsDatabase):
+        def open_db_for_reading(self) -> sqlite3.Connection:
+            raise _operational_error("unable to open database file", sqlite3.SQLITE_CANTOPEN)
+
+    with pytest.raises(StoreReadError, match="unable to open database file"):
+        _raise_while_reading(Unopenable(_path(tmp_path), RandomIds()), ValueError("unreached"), [])
+
+
+def test_reading_closes_its_connection_and_lets_other_errors_through(tmp_path: Path):
+    seen: list[sqlite3.Connection] = []
+    with pytest.raises(ValueError, match="boom"):
+        _raise_while_reading(_db(_path(tmp_path)), ValueError("boom"), seen)
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        seen[0].execute("SELECT 1")
 
 
 def test_immediate_holds_the_write_lock_from_begin(tmp_path: Path):

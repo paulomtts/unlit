@@ -2,7 +2,6 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
-from unlit.infra.sql.transactions import read_snapshot
 from unlit.modules.runs.contract import Run
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_leases import DbLeases
@@ -51,12 +50,8 @@ class DbStatusReader:
         replaying them is an `unreadable` check. Any other error propagates unchanged, a record's `ValueError` from
         loading the run among them.
         """
-        connection = self._database.open_db_for_reading()
-        try:
-            with read_snapshot(connection):
-                return self._read(connection, run_id, project, is_live)
-        finally:
-            connection.close()
+        with self._database.reading() as connection:
+            return self._read(connection, run_id, project, is_live)
 
     def _read(
         self, connection: sqlite3.Connection, run_id: str | None, project: Path | None, is_live: Callable[[LeaseRow], bool]

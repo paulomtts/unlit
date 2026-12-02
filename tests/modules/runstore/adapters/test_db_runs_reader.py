@@ -23,7 +23,7 @@ from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
-from unlit.modules.runstore.domain.errors import StoreSchemaError, UnknownRunError
+from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError, UnknownRunError
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.run_cursor import AllProjects, RunCursor
 from unlit.modules.runstore.domain.run_summary import ProgressCount, ProgressCurrent, RunProgress, RunProject, RunSummary
@@ -389,6 +389,18 @@ def test_a_newer_schema_is_refused_and_left_alone(tmp_path):
     with pytest.raises(StoreSchemaError, match=re.escape(str(_db(tmp_path)))):
         _reader(tmp_path).read(None, None, None, _dead)
     assert _db(tmp_path).read_bytes() == before
+
+
+def test_a_busy_database_is_a_store_busy_error_not_a_raw_sqlite_error(tmp_path):
+    class Busy(RunsDatabase):
+        def open_db_for_reading(self) -> sqlite3.Connection:
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise error
+
+    reader = _reader(tmp_path, database=Busy(_db(tmp_path), RandomIds()))
+    with pytest.raises(StoreBusyError):
+        reader.read(None, None, None, _dead)
 
 
 def _is_the_meta_value(root: Path) -> tuple[object, object]:

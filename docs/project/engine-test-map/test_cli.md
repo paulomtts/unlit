@@ -83,6 +83,13 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 29. `--project` is located by `RepoFolders.locate` in `WatchService` once, before the stream, where `am` expanded `~`
     once and let `lookup` resolve on every poll. The working folder does not change during a stream, so it is the same
     folder (`IW::test_watch` rows `project-located`, `project-not-a-folder-still-read`). None, by design.
+30. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
+    (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
+    module's own error types would turn those envelopes into tracebacks or rename their kind, which the frozen envelope
+    forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises `StoreBusyError`
+    when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types to carry those two
+    cases. Milestone 5, the maintainer's call.
+
 
 ## Where each name went
 

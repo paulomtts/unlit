@@ -1,7 +1,6 @@
 import sqlite3
 from pathlib import Path
 
-from unlit.infra.sql.transactions import read_snapshot
 from unlit.modules.runstore.adapters.db_snapshot_reader import DbSnapshotReader
 from unlit.modules.runstore.domain.errors import UnknownRunError
 from unlit.modules.runstore.domain.events_read import EventsRead
@@ -26,12 +25,8 @@ class DbEventsReader(DbSnapshotReader):
         below it (all with no `limit`); else the first `limit` rows above `after_seq` (0 when `None`). No row is above
         the head, and no other run's row is read.
         """
-        connection = self._database.open_db_for_reading()
-        try:
-            with read_snapshot(connection):
-                return self._run(connection, run_id, after_seq, limit, tail, before_seq)
-        finally:
-            connection.close()
+        with self._database.reading() as connection:
+            return self._run(connection, run_id, after_seq, limit, tail, before_seq)
 
     def read_escalations(self, project: Path | None, after_seq: int | None, limit: int | None) -> EventsRead:
         """Every run's escalation events (`DbEvents.read_escalations`), or `project`'s only, the first `limit` above
@@ -40,12 +35,8 @@ class DbEventsReader(DbSnapshotReader):
         `project` is looked up by `DbProjects.lookup`, so every spelling of one folder matches; one with no `projects`
         row reads as no row, with the head still read.
         """
-        connection = self._database.open_db_for_reading()
-        try:
-            with read_snapshot(connection):
-                return self._escalations(connection, project, after_seq, limit)
-        finally:
-            connection.close()
+        with self._database.reading() as connection:
+            return self._escalations(connection, project, after_seq, limit)
 
     def _run(
         self,

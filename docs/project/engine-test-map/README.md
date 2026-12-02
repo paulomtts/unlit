@@ -717,6 +717,12 @@ close.
     window closed, one final sweep; the `StopSignal` is still called on the loop. Closed by
     `L::test_controls_touch_the_database_off_the_event_loop_thread`. [test_control.md, Finding
     12](test_control.md#findings)
+170. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
+    (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
+    module's own error types would turn those envelopes into tracebacks or rename their kind, which the frozen
+    envelope forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises
+    `StoreBusyError` when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types
+    to carry those two cases. Milestone 5, the maintainer's call. [test_cli.md, Finding 30](test_cli.md#findings)
 
 ### Milestone-wide findings
 

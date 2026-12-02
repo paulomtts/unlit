@@ -68,6 +68,11 @@ class StoreBusyError(RuntimeError):
         self.elapsed = elapsed
 
 
+class StoreReadError(RuntimeError):
+    """The database refused a read for a reason that is neither a busy lock nor a schema mismatch; the message is the
+    database's own text. Never retried."""
+
+
 class JournalError(RuntimeError):
     """The journal could not be read as an append-only log of this run."""
 

@@ -3,7 +3,6 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from unlit.infra.sql.transactions import read_snapshot
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_projects import DbProjects
@@ -50,12 +49,8 @@ class DbRunsReader:
         the runs started strictly before it; one that is neither raises the cursor `UnknownRunError`. `is_live` is asked
         once per lease row, and never for a run without one. Any other error propagates unchanged.
         """
-        connection = self._database.open_db_for_reading()
-        try:
-            with read_snapshot(connection):
-                return self._read(connection, project, limit, before, is_live)
-        finally:
-            connection.close()
+        with self._database.reading() as connection:
+            return self._read(connection, project, limit, before, is_live)
 
     def _read(
         self,
