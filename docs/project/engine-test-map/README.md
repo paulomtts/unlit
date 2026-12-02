@@ -729,6 +729,11 @@ close.
     event of a run gets the same tree. Closed by `test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
     `test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`. [test_replay.md, Finding
     8](test_replay.md#findings)
+172. The envelope prints a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
+    control fields print `.isoformat()` (`T`). This is `am`'s output, and milestone 0's recordings hold it: `status`
+    tree `started_at` and `ended_at` and `runs` `started_at` are the space form (3,593 values), `acquired_at`,
+    `handled_at` and `requested_at` the `T` form. Not changed: the recorded output is the contract. Milestone 5, the
+    maintainer's call, if one form is wanted. [test_cli.md, Finding 31](test_cli.md#findings)
 
 ### Milestone-wide findings
 
