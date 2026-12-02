@@ -1,12 +1,25 @@
+import dataclasses
+from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from unlit.modules.runstore.domain.errors import (
+    ClaimHeldError,
     CorruptJournalError,
     JournalError,
+    LeaseHeldError,
+    LeaseLostError,
     MissingJournalError,
     StoreBusyError,
     StoreSchemaError,
 )
+from unlit.modules.runstore.domain.lease_row import LeaseRow
+
+NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
+
+_HOLDER = LeaseRow(run_id="run-a", token="t0", pid=7, host="h2", acquired_at=NOW, heartbeat_at=NOW, accepting=True)
+
 
 
 def test_the_schema_error_names_the_file_both_versions_and_unlit():
@@ -40,3 +53,49 @@ def test_the_busy_error_names_the_budget_it_was_given():
 def test_the_journal_errors_are_runtime_errors():
     assert (issubclass(JournalError, RuntimeError), issubclass(MissingJournalError, JournalError),
             issubclass(CorruptJournalError, JournalError)) == (True, True, True)
+
+
+def _swallowing(error: BaseException) -> None:
+    try:
+        raise error
+    except Exception:
+        return
+
+
+def test_the_lease_held_error_names_the_run_and_its_holder():
+    error = LeaseHeldError(_HOLDER)
+    assert (str(error), error.holder, isinstance(error, RuntimeError)) == (
+        "run 'run-a' is held by a live lease (pid 7 on h2)",
+        _HOLDER,
+        True,
+    )
+
+
+def test_the_claim_held_error_names_the_key_the_run_and_its_holder():
+    error = ClaimHeldError("card:k", _HOLDER)
+    assert (str(error), error.key, error.holder, isinstance(error, RuntimeError)) == (
+        "'card:k' is claimed by run 'run-a', whose lease is live (pid 7 on h2)",
+        "card:k",
+        _HOLDER,
+        True,
+    )
+
+
+@pytest.mark.parametrize("holder, who", [
+    pytest.param(None, "no process holds it now", id="no-holder"),
+    pytest.param(dataclasses.replace(_HOLDER, pid=9, host="h9"), "pid 9 on h9 holds it now", id="a-holder"),
+])
+def test_the_lease_lost_error_names_who_holds_the_run_now(holder: LeaseRow | None, who: str):
+    error = LeaseLostError("run-a", holder)
+    assert (str(error), error.run_id, error.holder) == (f"this process lost the lease of run 'run-a': {who}", "run-a", holder)
+
+
+def test_the_lease_lost_error_is_no_exception():
+    error = LeaseLostError("run-a", None)
+    with pytest.raises(LeaseLostError) as caught:
+        _swallowing(error)
+    assert (issubclass(LeaseLostError, BaseException), issubclass(LeaseLostError, Exception), caught.value is error) == (
+        True,
+        False,
+        True,
+    )
