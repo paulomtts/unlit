@@ -1,3 +1,4 @@
+import logging
 import os
 import queue
 import sqlite3
@@ -13,6 +14,7 @@ from typing import Any
 
 from unlit.infra.sql.client import SqliteClient
 from unlit.infra.sql.transactions import immediate, is_busy
+from unlit.kernel.logic.iso import iso
 from unlit.kernel.time import Clock
 from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
@@ -25,15 +27,18 @@ from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.comment_row import CommentRow
-from unlit.modules.runstore.domain.errors import LeaseLostError
+from unlit.modules.runstore.domain.errors import ClaimHeldError, LeaseHeldError, LeaseLostError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
+from unlit.modules.runstore.domain.lease_row import LeaseRow, LeaseTake
 
 _CLOSED = "Cannot operate on a closed database."
 """The message of the `sqlite3.ProgrammingError` a closed store raises, as a closed `sqlite3.Connection` words it."""
 
 _FORKED = "this Store was inherited across a fork; the child process must open a Store of its own"
 """The message of the `sqlite3.ProgrammingError` a store inherited by a forked child raises."""
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -466,6 +471,82 @@ class DbRunStore:
         matches nothing.
         """
         return self.read(lambda connection: self._outbox.pending_comments(run_id, card_ids, connection=connection))
+
+    def take_lease(
+        self,
+        *,
+        token: str,
+        pid: int,
+        host: str,
+        now: datetime,
+        is_live: Callable[[LeaseRow], bool],
+        claims: Iterable[str] = (),
+    ) -> LeaseTake:
+        """Take this run's lease under `token`, with every key of `claims`, in one transaction, and bind the store to it.
+
+        `claims` is read once, before the job, so a busy re-run claims every key. A live lease of this run under another
+        token (by `is_live`) raises `LeaseHeldError`; then the first key, in the order given, that another run of this
+        project holds under a live lease raises `ClaimHeldError`; only then are the lease (window open, acquired and
+        beating at `now`) and every claim upserted and one live event inserted: `lease_acquired`, with the claim keys in
+        the order given, when nothing was displaced; `lease_taken_over`, naming the displaced row's pid, host and
+        heartbeat, otherwise, even under the same token. The event spends a `run_seq` and is no node line. Any raise
+        rolls all of it back, spends no `run_seq` and leaves the bound token as it was; on success the store is bound to
+        `token` after the commit and before any other job runs. Unfenced. A refusal is then recorded as one
+        `claim_conflict` event by a job of its own, and the same exception object is raised; an `Exception` from that
+        job is logged as a warning naming the run and the failure, and the refusal is still raised. Raises as `submit`
+        does.
+        """
+        keys = tuple(claims)
+
+        def job(connection: sqlite3.Connection) -> LeaseTake:
+            taken = self._leases.take_lease(
+                self._run_id,
+                project_id=self._project_id,
+                token=token,
+                pid=pid,
+                host=host,
+                now=now,
+                is_live=is_live,
+                claims=keys,
+            )
+            displaced = taken.displaced
+            if displaced is None:
+                self._insert_event("lease_acquired", {"token": token, "pid": pid, "host": host, "claims": list(keys)})
+            else:
+                self._insert_event(
+                    "lease_taken_over",
+                    {
+                        "token": token,
+                        "pid": pid,
+                        "host": host,
+                        "displaced": {
+                            "pid": displaced.pid,
+                            "host": displaced.host,
+                            "heartbeat_at": iso(displaced.heartbeat_at),
+                        },
+                    },
+                )
+            return taken
+
+        try:
+            return self.submit(job, operation="take_lease", after_commit=lambda: self.bind_lease(token))
+        except (LeaseHeldError, ClaimHeldError) as refusal:
+            self._record_claim_conflict(refusal)
+            raise
+
+    def _record_claim_conflict(self, refusal: LeaseHeldError | ClaimHeldError) -> None:
+        key = refusal.key if isinstance(refusal, ClaimHeldError) else None
+        holder = refusal.holder
+        payload = {"key": key, "holder_run": holder.run_id, "holder_pid": holder.pid, "holder_host": holder.host}
+        try:
+            self.submit(lambda connection: self._insert_event("claim_conflict", payload), operation="claim_conflict")
+        except Exception as failure:
+            _log.warning(
+                "run %s: take_lease was refused but its claim_conflict event was not recorded: %s",
+                self._run_id,
+                failure,
+                exc_info=True,
+            )
 
     def _drain(self) -> None:
         try:

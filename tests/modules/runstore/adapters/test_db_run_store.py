@@ -1,5 +1,6 @@
 import gc
 import json
+import logging
 import os
 import re
 import signal
@@ -8,7 +9,7 @@ import threading
 import time
 import warnings
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime, timedelta
@@ -32,10 +33,17 @@ from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.comment_row import COMMENT_ATTEMPTS, CommentRow
-from unlit.modules.runstore.domain.errors import RETRY_ATTEMPTS, LeaseLostError, StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import (
+    RETRY_ATTEMPTS,
+    ClaimHeldError,
+    LeaseHeldError,
+    LeaseLostError,
+    StoreBusyError,
+    StoreSchemaError,
+)
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import JournalLine
-from unlit.modules.runstore.domain.lease_row import LeaseRow
+from unlit.modules.runstore.domain.lease_row import LeaseRow, LeaseTake
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 RUN_A, RUN_B = "run-2026-10-07-01", "run-2026-10-07-02"
@@ -90,6 +98,7 @@ def _open(
     clock: _Ticks | None = None,
     events: Callable[[SqliteClient], DbEvents] = DbEvents,
     checkpoints: Callable[[SqliteClient], DbCheckpoints] = DbCheckpoints,
+    leases: Callable[[SqliteClient], DbLeases] = DbLeases,
 ) -> DbRunStore:
     client, database = _parts(tmp_path)
     retry = BusyRetry() if retry is None else retry
@@ -98,7 +107,7 @@ def _open(
         client,
         database,
         DbProjects(client, LocalFiles()),
-        DbLeases(client),
+        leases(client),
         events(client),
         DbRunRows(client),
         checkpoints(client),
@@ -119,10 +128,11 @@ def _store(
     clock: _Ticks | None = None,
     events: Callable[[SqliteClient], DbEvents] = DbEvents,
     checkpoints: Callable[[SqliteClient], DbCheckpoints] = DbCheckpoints,
+    leases: Callable[[SqliteClient], DbLeases] = DbLeases,
 ) -> DbRunStore:
     repo = tmp_path / "repo"
     repo.mkdir(parents=True, exist_ok=True)
-    return _open(tmp_path, repo, run_id, retry, clock=clock, events=events, checkpoints=checkpoints)
+    return _open(tmp_path, repo, run_id, retry, clock=clock, events=events, checkpoints=checkpoints, leases=leases)
 
 
 def _observe[T](tmp_path: Path, query: Callable[[sqlite3.Connection], T]) -> T:
@@ -3005,3 +3015,295 @@ def test_the_store_readers_answer_as_the_adapters(tmp_path):
     assert ours == theirs
     assert (ours[0].reason, ours[1].reason, ours[3], ours[4]) == ("escalated", "turn", None, None)
     assert (ours[5], _keys(ours[6]), _keys(ours[8])) == ([("card-b", "task")], ["k3", "k1", "k2"], ["k2"])
+
+
+_NO_COORDINATES = (None, None, None, None)
+
+
+def _take(
+    store: DbRunStore,
+    token: str = "t1",
+    *,
+    pid: int = 1,
+    host: str = "h",
+    now: datetime = NOW,
+    live: bool = True,
+    claims: Iterable[str] = (),
+) -> LeaseTake:
+    return store.take_lease(token=token, pid=pid, host=host, now=now, is_live=lambda row: live, claims=claims)
+
+
+def _leases[T](tmp_path: Path, read: Callable[[DbLeases], T]) -> T:
+    observer = _parts(tmp_path)[0]
+    try:
+        return read(DbLeases(observer))
+    finally:
+        observer.close()
+
+
+def _lease(tmp_path: Path, run_id: str = RUN_A) -> LeaseRow | None:
+    return _leases(tmp_path, lambda leases: leases.read_lease(run_id))
+
+
+def _claims(tmp_path: Path) -> list[tuple[str, str]]:
+    return _observe(
+        tmp_path, lambda connection: [tuple(row) for row in connection.execute("SELECT key, run_id FROM run_claims ORDER BY key")]
+    )
+
+
+def _plant_holder(tmp_path: Path, *, token: str = "t0", pid: int = 7, host: str = "other-box") -> None:
+    def plant(connection: sqlite3.Connection) -> None:
+        project_id = connection.execute("SELECT MIN(id) FROM projects").fetchone()[0]
+        connection.execute(
+            "INSERT INTO run_leases (project_id, run_id, token, pid, host, acquired_at, heartbeat_at, accepting)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+            (project_id, RUN_A, token, pid, host, NOW.isoformat(), NOW.isoformat()),
+        )
+        connection.commit()
+
+    _observe(tmp_path, plant)
+
+
+class _FailingEvents(DbEvents):
+    """`DbEvents` whose insert of an event of `kind` raises `error`; every other kind is inserted."""
+
+    def __init__(self, store: SqliteClient, kind: str, error: BaseException) -> None:
+        super().__init__(store)
+        self._kind = kind
+        self._error = error
+
+    def insert(self, **fields: Any) -> EventRow:
+        if fields["kind"] == self._kind:
+            raise self._error
+        return super().insert(**fields)
+
+
+class _RecordingLeases(DbLeases):
+    """`DbLeases` that keeps every exception its `take_lease` raised, then raises it."""
+
+    def __init__(self, store: SqliteClient) -> None:
+        super().__init__(store)
+        self.raised: list[BaseException] = []
+
+    def take_lease(self, run_id: str, **fields: Any) -> LeaseTake:
+        try:
+            return super().take_lease(run_id, **fields)
+        except BaseException as error:
+            self.raised.append(error)
+            raise
+
+
+def _recording(made: list[_RecordingLeases]) -> Callable[[SqliteClient], DbLeases]:
+    def build(client: SqliteClient) -> DbLeases:
+        leases = _RecordingLeases(client)
+        made.append(leases)
+        return leases
+
+    return build
+
+
+def test_a_first_take_lease_writes_one_lease_acquired_event(tmp_path):
+    ticks = _Ticks()
+    store = _store(tmp_path, clock=ticks)
+    try:
+        taken = _take(store, claims=["card:b", "card:a"])
+        project_id = store.project_id
+    finally:
+        store.close()
+
+    (event,) = _events(tmp_path)
+    assert taken.displaced is None
+    assert (event.kind, event.source, event.project_id, event.schema, event.run_seq) == ("lease_acquired", "live", project_id, 1, 1)
+    assert (event.story_id, event.card_id, event.phase, event.attempt) == _NO_COORDINATES
+    assert event.payload == {"token": "t1", "pid": 1, "host": "h", "claims": ["card:b", "card:a"]}
+    assert event.ts == JournalLine.ts_text(ticks.readings[0])
+    assert ticks.threads == [f"unlit-store-writer-{RUN_A}"]
+
+
+def test_a_take_lease_with_no_claims_records_an_empty_claims_list(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+    finally:
+        store.close()
+
+    (event,) = _events(tmp_path)
+    assert event.payload["claims"] == []
+
+
+def test_a_take_over_a_dead_holder_writes_lease_taken_over_naming_it(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _plant_holder(tmp_path)
+        taken = _take(store, now=_at(1), live=False, claims=["card:a"])
+    finally:
+        store.close()
+
+    (event,) = _events(tmp_path)
+    assert taken.displaced is not None and taken.displaced.token == "t0"
+    assert (event.kind, event.run_seq) == ("lease_taken_over", 1)
+    assert (event.story_id, event.card_id, event.phase, event.attempt) == _NO_COORDINATES
+    assert event.payload == {
+        "token": "t1",
+        "pid": 1,
+        "host": "h",
+        "displaced": {"pid": 7, "host": "other-box", "heartbeat_at": NOW.isoformat()},
+    }
+
+
+def test_a_re_take_under_the_same_token_writes_lease_taken_over(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        taken = _take(store, pid=2, host="h2", now=_at(1))
+    finally:
+        store.close()
+
+    events = _events(tmp_path)
+    assert taken.displaced is not None and taken.displaced.token == "t1"
+    assert [(event.kind, event.run_seq) for event in events] == [("lease_acquired", 1), ("lease_taken_over", 2)]
+    assert events[1].payload == {
+        "token": "t1",
+        "pid": 2,
+        "host": "h2",
+        "displaced": {"pid": 1, "host": "h", "heartbeat_at": NOW.isoformat()},
+    }
+
+
+def test_a_failed_lease_event_rolls_the_take_back_and_leaves_the_store_unbound(tmp_path):
+    store = _store(
+        tmp_path,
+        events=lambda client: _FailingEvents(client, "lease_acquired", sqlite3.OperationalError("disk I/O error")),
+    )
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+            _take(store, claims=["card:a"])
+        state = (_lease(tmp_path), _claims(tmp_path), _events(tmp_path))
+        line = store.record_run(_run(tmp_path / "repo"))
+    finally:
+        store.close()
+
+    assert state == (None, [], [])
+    assert line.seq == 1
+
+
+def test_a_busy_re_run_of_take_lease_commits_one_event_and_every_claim(tmp_path):
+    pauses: list[float] = []
+    calls: list[int] = []
+    store = _store(tmp_path, retry=_retry(pauses), events=lambda client: _BusyAfterInsert(client, calls))
+    try:
+        _take(store, claims=(key for key in ["card:a", "card:b"]))
+    finally:
+        store.close()
+
+    events = _events(tmp_path)
+    assert (len(calls), len(pauses)) == (2, 1)
+    assert [(event.kind, event.run_seq) for event in events] == [("lease_acquired", 1)]
+    assert events[0].payload["claims"] == ["card:a", "card:b"]
+    assert _claims(tmp_path) == [("card:a", RUN_A), ("card:b", RUN_A)]
+
+
+def test_a_lease_event_takes_a_run_seq_but_is_no_node_line(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        line = store.record_run(_run(tmp_path / "repo"))
+    finally:
+        store.close()
+
+    assert [(event.kind, event.run_seq) for event in _events(tmp_path)] == [("lease_acquired", 1), ("run_upsert", 2)]
+    assert line.seq == 2
+    assert _lines(tmp_path) == [line]
+
+
+def test_a_take_refused_by_a_live_lease_records_one_claim_conflict(tmp_path):
+    made: list[_RecordingLeases] = []
+    store = _store(tmp_path, leases=_recording(made))
+    try:
+        _plant_holder(tmp_path)
+        with pytest.raises(LeaseHeldError) as caught:
+            _take(store, claims=["card:a"])
+        project_id = store.project_id
+    finally:
+        store.close()
+
+    (event,) = _events(tmp_path)
+    lease = _lease(tmp_path)
+    assert len(made[0].raised) == 1 and caught.value is made[0].raised[0]
+    assert lease is not None and (lease.token, lease.pid, lease.host) == ("t0", 7, "other-box")
+    assert _claims(tmp_path) == []
+    assert (event.kind, event.source, event.project_id, event.schema, event.run_seq) == ("claim_conflict", "live", project_id, 1, 1)
+    assert (event.story_id, event.card_id, event.phase, event.attempt) == _NO_COORDINATES
+    assert event.payload == {"key": None, "holder_run": RUN_A, "holder_pid": 7, "holder_host": "other-box"}
+
+
+def test_a_take_refused_by_a_held_claim_records_its_key_and_holder(tmp_path):
+    other, store = _store(tmp_path, RUN_B), _store(tmp_path)
+    try:
+        _take(other, "tb", pid=2, host="h2", claims=["card:a"])
+        with pytest.raises(ClaimHeldError) as caught:
+            _take(store, claims=["card:z", "card:a"])
+    finally:
+        store.close()
+        other.close()
+
+    (event,) = _events(tmp_path)
+    assert caught.value.key == "card:a"
+    assert _lease(tmp_path) is None
+    assert _claims(tmp_path) == [("card:a", RUN_B)]
+    assert event.kind == "claim_conflict"
+    assert event.payload == {"key": "card:a", "holder_run": RUN_B, "holder_pid": 2, "holder_host": "h2"}
+
+
+def test_a_failed_claim_conflict_write_is_logged_and_the_refusal_still_raised(tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger="unlit.modules.runstore.adapters.db_run_store")
+    made: list[_RecordingLeases] = []
+    store = _store(
+        tmp_path,
+        leases=_recording(made),
+        events=lambda client: _FailingEvents(client, "claim_conflict", sqlite3.OperationalError("disk I/O error")),
+    )
+    try:
+        _plant_holder(tmp_path)
+        with pytest.raises(LeaseHeldError) as caught:
+            _take(store)
+    finally:
+        store.close()
+
+    warnings = [record for record in caplog.records if record.name == "unlit.modules.runstore.adapters.db_run_store"]
+    assert caught.value is made[0].raised[0]
+    assert _events(tmp_path) == []
+    (warning,) = warnings
+    assert warning.levelno == logging.WARNING
+    assert RUN_A in warning.getMessage() and "disk I/O error" in warning.getMessage()
+    assert warning.exc_info is not None and isinstance(warning.exc_info[1], sqlite3.OperationalError)
+
+
+def test_a_base_exception_from_the_claim_conflict_job_propagates(tmp_path):
+    store = _store(tmp_path, events=lambda client: _FailingEvents(client, "claim_conflict", KeyboardInterrupt()))
+    try:
+        _plant_holder(tmp_path)
+        with pytest.raises(KeyboardInterrupt):
+            _take(store)
+    finally:
+        store.close()
+
+    assert _events(tmp_path) == []
+
+
+def test_take_lease_binds_the_store_after_the_commit_and_a_refusal_keeps_the_binding(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        with pytest.raises(LeaseHeldError):
+            _take(store, "t2")
+        landed = store.submit(_inserting("landed"), operation="landed", fenced=True)
+        _steal(tmp_path, "t3")
+        with pytest.raises(LeaseLostError) as caught:
+            store.submit(_inserting("fenced"), operation="fenced", fenced=True)
+    finally:
+        store.close()
+
+    assert landed == "landed"
+    assert caught.value.holder is not None and caught.value.holder.token == "t3"
+    assert _observe(tmp_path, lambda connection: _meta_keys(connection, "fenced")) == []
