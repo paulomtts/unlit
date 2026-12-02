@@ -6,6 +6,7 @@ from typer import Typer
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.settings import Settings
 from unlit.cli import root
+from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
@@ -361,5 +362,6 @@ def _cli() -> Typer:
     events_commands.register(cli)
     logs_commands.register(cli)
     watch_commands.register(cli)
+    backup_commands.register(cli)
 
     return cli

@@ -5,6 +5,7 @@ from typer import Typer
 from typer.testing import CliRunner
 
 from unlit.cli import root
+from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
@@ -57,5 +58,6 @@ def client():
         events_commands.register(cli)
         logs_commands.register(cli)
         watch_commands.register(cli)
+        backup_commands.register(cli)
         return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore))
     return build
