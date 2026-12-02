@@ -21,10 +21,14 @@ the checks, audits, verifies and bundles. Nothing here changes code.
 
 | What the user gave | Scope | Range | Head |
 |---|---|---|---|
-| nothing, "this diff", "my branch", a base ref | `diff` | `<base>...HEAD`, base `main` unless named | `HEAD` |
+| nothing, "this diff", "my branch", a base ref | `diff` | `<base>...HEAD`, base per the rule below | `HEAD` |
 | a PR number or URL | `pr` | merged: `<sha>^1 <sha>`, `<sha>` from `mergeCommit`; open: `origin/<baseRefName>...origin/<headRefName>` after `git fetch origin <baseRefName> <headRefName>` | merged: `<sha>`; open: `origin/<headRefName>` |
-| a branch name, e.g. `m032-integrate` or `aud/base-9fc7ec85` | `branch` | `<base>...<branch>`, base `main` unless named | `<branch>` |
+| a branch name, e.g. `m032-integrate` or `aud/base-9fc7ec85` | `branch` | `<base>...<branch>`, base per the rule below | `<branch>` |
 | a module (`board`, `harness`, `profile`, `projects`, `runs`, `runstore`, `workflow`) or a top-level part (`bootstrap`, `cli`, `infra`, `kernel`) | `module` | none | `HEAD` |
+
+Base for `diff` and `branch`: the one the user named; else the `baseRefName` of the branch's open pull request
+(`gh pr view <branch> --json baseRefName`, the current branch for `diff`); else `main`. Pass it as `base`, so the report
+label states the base used.
 
 For a PR, read `gh pr view <n> --json state,mergeCommit,baseRefName,headRefName`. A merged PR's `<sha>` must resolve
 locally; if it does not, `git fetch origin <baseRefName>` first.
@@ -67,7 +71,7 @@ Workflow({ name: "audit", args: {
   root: "/tmp/.../audit",    // the detached worktree from step 2, absolute
   head: "<ref or sha>",      // what root is checked out at, for the label and the diff
   range: "main...HEAD",      // diff, pr, branch only
-  base: "main",              // diff and branch only, for the label
+  base: "main",              // diff and branch only, the base used; it labels the report
   branch: "m032-integrate",  // branch only, for the label
   pr: 41,                    // pr only, for the label
   module: "runs",            // module only
@@ -81,13 +85,13 @@ Workflow({ name: "audit", args: {
 Relay the workflow's `report`: findings grouped by axis, most severe first, each with its citation. Say plainly that
 no code was changed. If the result lists axes under `unaudited`, say those axes were not audited.
 
-Then check the audit tree: if `git -C "$root" status --porcelain` prints anything, an agent left an edit there; say
-so and list the files. Remove the tree with `git worktree remove --force "$root"` in every case, including when the
-Workflow call errors (report the error first).
-
 `status` is `clean` only when every selected axis ran and every finding was resolved (confirmed or refuted).
 `incomplete` (an axis in `unaudited` or a finding in `unverified`) is not a pass: say which. `selection-failed` means
 the check selection returned nothing usable; say so, never report it as nothing to audit.
+
+Then check the audit tree: if `git -C "$root" status --porcelain` prints anything, an agent left an edit there; say
+so and list the files. Remove the tree with `git worktree remove --force "$root"` in every case, including when the
+Workflow call errors (report the error first).
 
 Fixing a finding is a separate step that the maintainer or the shepherding session chooses; a fixed finding becomes
 a test or a scenario, so it stays closed.
