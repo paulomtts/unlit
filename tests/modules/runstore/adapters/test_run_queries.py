@@ -805,3 +805,14 @@ def test_each_reader_reads_through_a_given_connection(tmp_path, read, expected):
         found = read(RunQueries(_client(tmp_path / "a")), given)
         after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
     assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)
+
+
+def test_run_cursor_reads_through_a_given_connection(tmp_path):
+    theirs = _client(tmp_path / "b")
+    _seed(theirs, _a_run_with_a_tree)
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = RunQueries(_client(tmp_path / "a")).run_cursor("run-b", connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert (found, after, (tmp_path / "a").exists()) == ((RunCursor(started_at=T2, id="run-b"), Q), (False, 1), False)

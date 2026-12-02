@@ -35,8 +35,8 @@ class RunQueries:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that block and
     sees what the block sees; a caller lists runs and loads one over one connection by opening one block. No method
     writes, commits, rolls back or begins a transaction. SQLite errors propagate unchanged. `list_runs`,
-    `latest_run_id`, `run_project_id` and `load_run` given `connection` run their queries on that connection instead: the
-    client's connection is not opened, and the given one is neither committed, rolled back nor closed.
+    `latest_run_id`, `run_project_id`, `run_cursor` and `load_run` given `connection` run their queries on that connection
+    instead: the client's connection is not opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -144,14 +144,14 @@ class RunQueries:
             ).fetchone()
         return bool(row[0])
 
-    def run_cursor(self, run_id: str) -> tuple[RunCursor, int] | None:
+    def run_cursor(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> tuple[RunCursor, int] | None:
         """`run_id` as a `list_runs` `before` cursor, with its `runs.project_id`, or `None` when the run has no `runs` row.
 
         The cursor holds the stored `started_at` text, so the keyset compares exactly the value the listing sorted. The
-        project id lets a caller scoped to one repository refuse a run of another project.
+        project id lets a caller scoped to one repository refuse a run of another project. On `connection` when given.
         """
-        with self._store.connect() as connection:
-            row = connection.execute("SELECT started_at, id, project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+        with self._reading(connection) as reading:
+            row = reading.execute("SELECT started_at, id, project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             return None
         return RunCursor(started_at=row["started_at"], id=row["id"]), row["project_id"]

@@ -127,12 +127,18 @@ class UnknownRunError(RuntimeError):
     """A run the projection does not hold was asked for.
 
     `run_id` `None` means the most recent run of `root`'s project was asked for and it has none. `root` is the resolved
-    repository folder the lookup was scoped to, or `None` for a lookup by id across every project. The message says
-    which.
+    repository folder the lookup was scoped to, or `None` for a lookup by id across every project. With `cursor`,
+    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. The message
+    says which.
     """
 
-    def __init__(self, run_id: str | None, root: Path | None) -> None:
-        if run_id is None:
+    def __init__(self, run_id: str | None, root: Path | None, *, cursor: bool = False) -> None:
+        if cursor:
+            message = (
+                f"--before {run_id!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous"
+                " page)"
+            )
+        elif run_id is None:
             message = (
                 f"no run has been recorded for {root}, so there is no most recent run to report on; pass a run id or start"
                 " one with `run --card`"
@@ -153,3 +159,7 @@ class RepoDirError(RuntimeError):
         super().__init__(f"--repo-dir {str(given)!r} is not a directory (resolved to {resolved})")
         self.given = given
         self.resolved = resolved
+
+
+class CliError(RuntimeError):
+    """A command's arguments were refused before anything was read."""

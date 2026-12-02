@@ -6,6 +6,7 @@ import pytest
 
 from unlit.modules.runstore.domain.errors import (
     ClaimHeldError,
+    CliError,
     CorruptJournalError,
     JournalError,
     LeaseHeldError,
@@ -168,3 +169,22 @@ def test_the_projection_diverged_error_keeps_its_run_and_mismatches_and_is_no_jo
 ])
 def test_unknown_run_and_repo_dir_messages(error, message):
     assert (str(error), isinstance(error, RuntimeError)) == (message, True)
+
+
+@pytest.mark.parametrize("before, root", [
+    pytest.param("no-such-thing", None, id="a-word"),
+    pytest.param("no-such-thing", Path("/w/repo"), id="a-word-with-a-root"),
+    pytest.param("", None, id="empty"),
+    pytest.param("", Path("/w/repo"), id="empty-with-a-root"),
+])
+def test_cli_error_and_the_cursor_message(before, root):
+    refused = CliError("--before requires --limit")
+    error = UnknownRunError(before, root, cursor=True)
+    assert (type(refused).__name__, str(refused), isinstance(refused, RuntimeError)) == (
+        "CliError", "--before requires --limit", True
+    )
+    assert (str(error), error.run_id, error.root) == (
+        f"--before {before!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous page)",
+        before,
+        root,
+    )
