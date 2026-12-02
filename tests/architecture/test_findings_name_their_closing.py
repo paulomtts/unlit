@@ -8,15 +8,17 @@ import pytest
 PROJECT = Path(__file__).parents[2]
 MAPS = "docs/project/engine-test-map"
 
-_SECTION = re.compile(r"## (?:Findings|Milestone \d+: findings)")
+_SECTION = re.compile(r"## (?:Findings|Milestone \d+: findings)(?: \(.*\))?")
 _ENTRY = re.compile(r"\d+\. |- ")
 _SENTENCE_END = re.compile(r"(?<=[.!?])(?:\*\*)?\s+(?=[A-Z`*])")
+_LINKS = re.compile(r"(?<=\.)(?:\s+\[[^\]]+\]\([^)\s]+\))+\.?\s*$")
+_ENDS = r"(?=$|[.,:;]| \()"
 _CLOSING = re.compile(
-    r"Closed by card `[0-9a-f]{8}`"
-    r"|Closed by .*\]\([^)\s]*engine-deviations\.md(?:#[^)\s]*)?\)"
-    r"|Milestones? [345](?!\d)"
-    r"|Milestone \d+, the maintainer's call"
-    r"|None, by design"
+    r"Closed by card `[0-9a-f]{8}`" + _ENDS + ".*"
+    r"|Closed by .*\]\([^)\s]*engine-deviations\.md(?:#[^)\s]*)?\)\.?"
+    r"|Milestones? [345](?: and [345])*" + _ENDS + ".*"
+    r"|Milestone \d+, the maintainer's call" + _ENDS + ".*"
+    r"|None, by design" + _ENDS + ".*"
 )
 
 
@@ -51,8 +53,8 @@ def _entries(section: list[tuple[int, str]]) -> list[tuple[int, str]]:
 
 
 def _closes(text: str) -> bool:
-    """Whether an entry's last sentence is a closing statement."""
-    return _CLOSING.match(_SENTENCE_END.split(text)[-1]) is not None
+    """Whether an entry's last sentence, less the links after it, is a closing statement and nothing else."""
+    return _CLOSING.fullmatch(_LINKS.sub("", _SENTENCE_END.split(text)[-1])) is not None
 
 
 def _map_problems(name: str, text: str) -> list[str]:
@@ -95,6 +97,22 @@ _AT_3 = [f"{MAPS}/m.md:3: finding names no closing"]
                  id="two later milestones pass"),
     pytest.param({"m.md": _F + "1. A gap. Milestone 5, when a writer runs beside readers.\n"}, [],
                  id="a later milestone followed by when it closes passes"),
+    pytest.param({"m.md": _F + "1. A gap. Milestone 4 will not fix this.\n"}, _AT_3,
+                 id="a milestone closing that is the start of a longer sentence is reported"),
+    pytest.param({"m.md": _F + "1. A gap. Closed by card `67137ec6` is pending.\n"}, _AT_3,
+                 id="a card closing that is the start of a longer sentence is reported"),
+    pytest.param({"m.md": _F + "1. A gap. Milestone 2, the maintainer's call is open.\n"}, _AT_3,
+                 id="the maintainer's call that is the start of a longer sentence is reported"),
+    pytest.param({"m.md": _F + "1. A gap. None, by design chosen later.\n"}, _AT_3,
+                 id="none by design that is the start of a longer sentence is reported"),
+    pytest.param({"m.md": _F + "1. A gap. Milestone 4: the loader brings it.\n"}, [],
+                 id="a milestone closing followed by a colon and its reason passes"),
+    pytest.param({"m.md": "## Findings (continued)\n\n1. A gap.\n"}, _AT_3,
+                 id="an entry under a findings heading with a parenthesis is read"),
+    pytest.param({"m.md": "## Findings (continued)\n\n1. A gap. Milestone 4.\n"}, [],
+                 id="a closed entry under a findings heading with a parenthesis passes"),
+    pytest.param({"m.md": "## Findings of the loader\n\n1. A gap.\n"}, [f"{MAPS}/m.md: no Findings section"],
+                 id="a heading that only starts with findings is not a findings section"),
     pytest.param({"m.md": _F + "1. A gap. Milestone 2.\n"}, _AT_3,
                  id="milestone 2 alone is reported"),
     pytest.param({"m.md": _F + "1. A gap. Milestone 50.\n2. A gap. Milestone 2, as in am.\n"},

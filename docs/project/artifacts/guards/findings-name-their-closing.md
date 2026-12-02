@@ -5,9 +5,19 @@
 ## Refuses
 
 A findings entry of a map under `docs/project/engine-test-map/` (a numbered or `- ` item of a `## Findings` or
-`## Milestone N: findings` section, `### Milestone-wide findings` included) whose last sentence is none of the five
-closings: ``Closed by card `<id>` ``, `Closed by ...` with a link to `engine-deviations.md`, `Milestone 3`, `4` or `5`
-(or `Milestones ...`), `Milestone N, the maintainer's call`, or `None, by design`; and a map with no findings section.
+`## Milestone N: findings` section, each heading optionally followed by a parenthesis, `### Milestone-wide findings`
+included) whose last sentence is none of the five closings: ``Closed by card `<id>` ``, `Closed by ...` ending in a link
+to `engine-deviations.md`, `Milestone 3`, `4` or `5` (or `Milestones 3 and 5`), `Milestone N, the maintainer's call`,
+or `None, by design`; and a map with no findings section. The closing must open the last sentence and end at the end of
+it or at a `.`, `,`, `:`, `;` or ` (`, so `Milestone 4 will not fix this.` is refused; links to other maps may follow
+it.
+
+## Limit
+
+``Closed by card `<id>` `` is checked for its shape (eight hex digits), not for the card's existence. A test cannot
+check it deterministically: the `Card` column of `engine-test-map/README.md` names only the card that built each map,
+not every card a finding cites, and CI checks out one commit, so `git log` cannot list the cards. The reviewer of a
+map checks each card id against the board.
 
 ## Why
 
