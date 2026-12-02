@@ -687,6 +687,48 @@ def test_an_adopting_lease_refuses_a_token_that_no_longer_holds_the_run(tmp_path
     assert (_all_claims(tmp_path), _heartbeat_threads()) == ([("card:a", RUN_A, "someone-else")], [])
 
 
+def test_an_adopting_lease_whose_first_beat_is_busy_unbinds_the_store_and_keeps_the_handed_off_lease(tmp_path):
+    store = _store(tmp_path)
+    try:
+        with _lease(store, claims=["card:a"]) as first:
+            token = first.hand_off()
+    finally:
+        store.close()
+    child = _store(tmp_path, leases=_busy_leases([], beat=ALWAYS))
+    try:
+        with pytest.raises(StoreBusyError), _lease(child, adopt=token):
+            pytest.fail("entered a lease whose first beat was busy")
+        row, held, threads = _read_lease(tmp_path), _held(tmp_path, token), _heartbeat_threads()
+        unbound = _unbound(tmp_path, child)
+    finally:
+        child.close()
+
+    assert row is not None and row.token == token
+    assert (held, threads, unbound) == (["card:a"], [], True)
+
+
+def test_a_lease_whose_heartbeat_thread_cannot_start_releases_what_it_took_and_unbinds_the_store(tmp_path, monkeypatch):
+    real = threading.Thread
+
+    class Refusing(real):
+        def start(self) -> None:
+            if self.name == HEARTBEAT_THREAD:
+                raise RuntimeError("can't start new thread")
+            super().start()
+
+    monkeypatch.setattr(threading, "Thread", Refusing)
+    store = _store(tmp_path)
+    try:
+        with pytest.raises(RuntimeError, match="can't start new thread"), _lease(store, claims=["card:a"]):
+            pytest.fail("entered a lease whose heartbeat could not start")
+        row, claims, threads = _read_lease(tmp_path), _all_claims(tmp_path), _heartbeat_threads()
+        unbound = _unbound(tmp_path, store)
+    finally:
+        store.close()
+
+    assert (row, claims, threads, unbound) == (None, [], [], True)
+
+
 def test_a_lease_on_the_local_processes_records_this_host_and_pid(tmp_path):
     store = _store(tmp_path)
     try:

@@ -266,6 +266,27 @@ def test_list_runs_lists_only_the_given_projects_runs(tmp_path):
     ) == (["run-mine"], ["run-theirs"], [], "run-mine", None)
 
 
+def _statements_of_latest_run_id(folder: Path, runs: int) -> tuple[int, str | None]:
+    def seed(connection):
+        for n in range(runs):
+            _insert_run(connection, f"run-{n:03}", project_id=P, started_at=f"2026-10-01T09:{n:02}:00+00:00")
+
+    queries = _seeded(folder, seed)
+    statements: list[str] = []
+    with _client(folder).connect() as connection:
+        connection.set_trace_callback(statements.append)
+        latest = queries.latest_run_id(project_id=P, connection=connection)
+    return len(statements), latest
+
+
+def test_latest_run_id_costs_the_same_queries_for_one_run_and_for_many(tmp_path):
+    one, latest_of_one = _statements_of_latest_run_id(tmp_path / "one", 1)
+    many, latest_of_many = _statements_of_latest_run_id(tmp_path / "many", 12)
+
+    assert (latest_of_one, latest_of_many) == ("run-000", "run-011")
+    assert many == one
+
+
 def test_run_project_id_is_the_runs_project_or_none(tmp_path):
     def seed(connection):
         _insert_run(connection, "run-mine", project_id=P, started_at=T1)

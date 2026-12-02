@@ -332,7 +332,11 @@ close.
 22. The soak tests are outside `uv run pytest -q`; they are run with `uv run pytest tests/soak -q`. None, by design.
     [test_contention.md, Finding 2](test_contention.md#findings)
 23. The test sets the write connection's `PRAGMA busy_timeout`; `RunsDatabase`'s 30 s busy wait against the retry's
-    10 s deadline is kept as `am` had it. Milestone 2, the maintainer's call.
+    10 s deadline is kept as `am` had it: a contended write waits about 30 s in SQLite and raises `StoreBusyError`
+    after one attempt, the retry budget never fires, and the stalled writer thread can make a `beat` land late against
+    `LEASE_STALE_SECONDS`. The recording `store_busy_exit_3` pins that '1 attempt(s)' output. The maintainer's call:
+    a busy timeout of a few hundred ms fixes it but changes the frozen recording, so it is a deliberate deviation from
+    `am`, not a re-recording.
     [test_contention.md, Finding 3](test_contention.md#findings)
 24. A soak test may import only `adapters/` and `bootstrap/`, so the soak file writes its own `BEGIN IMMEDIATE` job and
     busy check; `immediate` and `is_busy` are proved by the unit tests. Milestone 2, the maintainer's call.

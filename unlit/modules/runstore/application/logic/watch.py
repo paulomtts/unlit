@@ -66,9 +66,9 @@ def start_cursor(head: int, from_now: bool, since_seq: int | None) -> tuple[int,
 
 
 def watch_hello(version: str, start: WatchStart, cursor_reset: bool, runs_dir: Path) -> dict[str, object]:
-    """The first line of `watch --follow`, under `schema` 2, with exactly these seven keys in this order: `event`,
-    `schema`, `am` (the installed version), `head` and `store_id` (as the start read them), `cursor_reset`, and
-    `runs_dir` as text."""
+    """The first line of `watch --follow`, under `schema` 2, with exactly these seven keys: `event`, `schema`,
+    `am` (the installed version), `head` and `store_id` (as the start read them), `cursor_reset`, and `runs_dir` as
+    text. The order of the dict is no contract: the line is printed with its keys sorted."""
     return {
         "event": "watch",
         "schema": 2,

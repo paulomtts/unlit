@@ -120,10 +120,10 @@ class RunQueries:
     def latest_run_id(self, *, project_id: int | None, connection: sqlite3.Connection | None = None) -> str | None:
         """The id of the first run `list_runs(project_id=project_id)` lists, or `None` when it lists none.
 
-        Scoped exactly as `list_runs`: `None` gives `None`, and a newer run of another project is never returned. On
-        `connection` when given.
+        Scoped exactly as `list_runs`: `None` gives `None`, and a newer run of another project is never returned. Only
+        that first row is read, however many runs there are. On `connection` when given.
         """
-        summaries = self.list_runs(project_id=project_id, connection=connection)
+        summaries = self.list_runs(project_id=project_id, limit=1, connection=connection)
         return summaries[0].id if summaries else None
 
     def run_project_id(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> int | None:
