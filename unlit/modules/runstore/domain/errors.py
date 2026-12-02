@@ -46,3 +46,15 @@ class StoreBusyError(RuntimeError):
         self.operation = operation
         self.attempts = attempts
         self.elapsed = elapsed
+
+
+class JournalError(RuntimeError):
+    """The journal could not be read as an append-only log of this run."""
+
+
+class MissingJournalError(JournalError):
+    """There is no journal file for this run: a missing run, not an empty one."""
+
+
+class CorruptJournalError(JournalError):
+    """A journal line is not JSON. Names the file and the 1-based line number."""

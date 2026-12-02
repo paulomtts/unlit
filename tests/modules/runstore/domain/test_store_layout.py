@@ -12,6 +12,8 @@ LAYOUT = StoreLayout(Path("/d"))
     pytest.param(LAYOUT.db_path, Path("/d/runs.db"), id="the database is runs.db in the data folder"),
     pytest.param(LAYOUT.runs_path, Path("/d/runs"), id="the run tree is runs in the data folder"),
     pytest.param(LAYOUT.run_path("run-abc"), Path("/d/runs/run-abc"), id="a run is the run tree's folder named by its id"),
+    pytest.param(LAYOUT.journal_path("run-abc"), Path("/d/runs/run-abc/journal.jsonl"),
+                 id="the journal is journal.jsonl in the run's folder"),
     pytest.param(LAYOUT.attempt_path("run-abc", "abc123", "implement", 2), Path("/d/runs/run-abc/abc123/implement.2"),
                  id="an attempt is phase dot number in the card's folder in the run's folder"),
     pytest.param(LAYOUT.attempt_path("run-abc", "abc123", "verify", 2), Path("/d/runs/run-abc/abc123/verify.2"),

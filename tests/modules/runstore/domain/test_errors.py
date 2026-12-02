@@ -1,6 +1,12 @@
 from pathlib import Path
 
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import (
+    CorruptJournalError,
+    JournalError,
+    MissingJournalError,
+    StoreBusyError,
+    StoreSchemaError,
+)
 
 
 def test_the_schema_error_names_the_file_both_versions_and_unlit():
@@ -29,3 +35,8 @@ def test_the_busy_error_names_the_operation_and_the_budget():
 def test_the_busy_error_names_the_budget_it_was_given():
     error = StoreBusyError("beat", 2, 0.1, budget_attempts=2, budget_seconds=10.0)
     assert str(error).endswith("(retry budget: 2 attempts within 10 s)")
+
+
+def test_the_journal_errors_are_runtime_errors():
+    assert (issubclass(JournalError, RuntimeError), issubclass(MissingJournalError, JournalError),
+            issubclass(CorruptJournalError, JournalError)) == (True, True, True)
