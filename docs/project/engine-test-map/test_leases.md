@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_leases.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `8842d47a`.
+Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `8842d47a`, `ec1565e2`.
 
 ## Findings
 
@@ -15,16 +15,20 @@ Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `8842
    never did. A lease or a control request naming no `projects` row is refused
    (`T::test_take_lease_refuses_a_project_with_no_row`, `T::test_add_control_refuses_a_project_with_no_row`); `am`
    stored it. No `am` caller does this. Flagged for the maintainer.
-4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns, and the lease ids among `am:670`'s
-   eighteen delegation ids, are not proved: those `Store` methods are not brought over yet. The checkpoint and outbox
-   ids of `am:670` are brought over by card `8842d47a`, and their read half is proved by behaviour, not a spy
-   (`test_db_run_store.py::test_a_read_method_does_not_wait_for_a_running_write`,
-   `::test_a_read_method_inside_a_job_sees_only_committed_rows`, `::test_the_read_methods_do_not_use_the_writer`);
-   the row stays `left`, a spy being what this repository's rules forbid. Card 03.2.4.4.
+4. `am:431`'s check that `Store.pending_controls` returns what the leaf returns, and `am:670`'s eighteen delegation
+   ids, are proved by behaviour, not a spy. The checkpoint and outbox ids came with card `8842d47a`; the lease ids
+   with card `ec1565e2` (`test_db_run_store.py::test_a_first_take_lease_writes_one_lease_acquired_event` through
+   `::test_the_new_owner_continues_the_sequence`), and `pending_controls`' read through the read connection
+   (`test_db_run_store.py::test_the_read_methods_do_not_use_the_writer`, row `pending_controls`,
+   `::test_pending_controls_sees_only_committed_requests`, and
+   `T::test_pending_controls_reads_through_a_given_connection`). The row stays `left`, a spy being what this
+   repository's rules forbid. Closed by card `ec1565e2`.
 5. `LeaseLostError` is raised by `DbRunStore`'s fence. Closed by card `0eefeca7`
    (`test_db_run_store.py::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`).
-6. `is_live` stays an injected callable; `am`'s `control.lease_is_live` comes with the card that brings over
-   `control.py`. None, by design.
+6. `is_live` stays an injected callable of `DbLeases.take_lease`; `am`'s `control.lease_is_live` is
+   `LeaseRow.is_live`, wired by `Lease` (`test_live_control.py::test_a_lease_takes_over_a_holder_that_is_stale_at_its_own_clock`,
+   `::test_a_lease_refuses_a_live_holder_and_leaves_no_trace`,
+   `::test_a_lease_refuses_a_same_host_holder_only_while_its_pid_lives`). Closed by card `ec1565e2`.
 7. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
 
 ## Where each name went
@@ -101,3 +105,5 @@ Source: `am` at `74cc2a0`, `tests/store/test_leases.py`. Cards `67ce9cf4`, `8842
 - `T::test_add_control_numbers_on_from_the_highest_seq_of_its_run`: `seq` is per run.
 - `T::test_a_rolled_back_control_request_frees_its_seq`.
 - `T::test_add_control_refuses_a_project_with_no_row`: Finding 3.
+- `T::test_pending_controls_reads_through_a_given_connection`: given a connection on another file, the rows are that
+  file's; the client's file is never created; the connection is left out of a transaction (Finding 4).

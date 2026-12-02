@@ -227,11 +227,12 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_contention.md](test_contention.md) | `tests/store/test_contention.py` | `36516290` | 6 | 6 | 0 | 0 |
 | [test_journal.md](test_journal.md) | `tests/store/test_journal.py` | `0a1acfbb` | 39 | 21 | 18 | 10 |
 | [test_events.md](test_events.md) | `tests/store/test_events.py` | `3a2200ef` | 67 | 64 | 3 | 6 |
-| [test_leases.md](test_leases.md) | `tests/store/test_leases.py` | `67ce9cf4`, `0eefeca7`, `8842d47a` | 28 | 22 | 6 | 20 |
+| [test_leases.md](test_leases.md) | `tests/store/test_leases.py` | `67ce9cf4`, `0eefeca7`, `8842d47a`, `ec1565e2` | 28 | 22 | 6 | 21 |
 | [test_checkpoints.md](test_checkpoints.md) | `tests/store/test_checkpoints.py` | `2e6e336b`, `8842d47a` | 9 | 4 | 5 | 16 |
 | [test_outbox.md](test_outbox.md) | `tests/store/test_outbox.py` | `2e6e336b`, `8842d47a` | 14 | 9 | 5 | 10 |
-| [test_writer.md](test_writer.md) | `tests/store/test_writer.py` | `0eefeca7`, `fcd8d458`, `8842d47a` | 85 | 51 | 34 | 26 |
-| [test_store.md](test_store.md) | `tests/test_store.py` | `0eefeca7`, `fcd8d458`, `8842d47a` | 234 | 72 | 162 | 0 |
+| [test_writer.md](test_writer.md) | `tests/store/test_writer.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2` | 85 | 74 | 11 | 28 |
+| [test_store.md](test_store.md) | `tests/test_store.py` | `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2` | 234 | 92 | 142 | 0 |
+| [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 
 ### Milestone 2 findings
 
@@ -340,12 +341,11 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 40. `SqliteClient` enforces the `project_id` foreign key of `run_leases`, `run_claims` and `run_controls`, which `am`
     never did: a lease or a control request naming no `projects` row is refused. Flagged for the maintainer.
     [test_leases.md, Finding 3](test_leases.md#findings)
-41. `Store`'s `pending_controls` comparison and the lease ids among its eighteen delegations are left; the checkpoint
-    and outbox ids are proved by behaviour (card `8842d47a`), and the fence read through `DbRunStore`. Card 03.2.4.4.
+41. `Store`'s `pending_controls` comparison and the lease ids among its eighteen delegations are proved by behaviour through `DbRunStore` (card `ec1565e2`), as the checkpoint and outbox ids were (card `8842d47a`). Closed by card `ec1565e2`.
     [test_leases.md, Finding 4](test_leases.md#findings)
 42. `LeaseLostError` is raised by `DbRunStore`'s fence. Closed by card `0eefeca7`.
     [test_leases.md, Finding 5](test_leases.md#findings)
-43. `is_live` stays injected; `control.lease_is_live` comes with `control.py`. None, by design.
+43. `is_live` stays injected in `DbLeases`; `control.lease_is_live` is `LeaseRow.is_live`, wired by `Lease`. Closed by card `ec1565e2`.
     [test_leases.md, Finding 6](test_leases.md#findings)
 44. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
     [test_leases.md, Finding 7](test_leases.md#findings)
@@ -400,7 +400,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     [test_writer.md, Finding 6](test_writer.md#findings)
 64. The at-fork hook is proved by a forked-child test in the default gate, not an opt-in soak test; `inherit_across_fork` and weak tracking are proved without a fork. Flagged for the maintainer.
     [test_writer.md, Finding 7](test_writer.md#findings)
-65. `_log` and `_node_lines` have no caller until cards 03.2.4.4 and 03.2.5.1. Those cards.
+65. `_log` came with card `ec1565e2`; `_node_lines` has no caller until card 03.2.5.1. Card 03.2.5.1.
     [test_writer.md, Finding 8](test_writer.md#findings)
 66. The writer thread is named `unlit-store-writer-<run_id>`. None, by design.
     [test_writer.md, Finding 9](test_writer.md#findings)
@@ -408,7 +408,7 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     [test_writer.md, Finding 10](test_writer.md#findings)
 68. Seven source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
     [test_writer.md, Finding 11](test_writer.md#findings)
-69. 26 rows are `left` for cards 03.2.4.4 and 03.2.5.1. Card 03.2.5.1.
+69. Three rows are `left` for card 03.2.5.1. Card 03.2.5.1.
     [test_writer.md, Finding 12](test_writer.md#findings)
 70. `DbRunStore` takes `leases`, `retry` and, in `open`, `projects` as parameters, because only `bootstrap/` may build an adapter; `retry` has no default. Flagged for the maintainer.
     [test_writer.md, Finding 13](test_writer.md#findings)
@@ -442,6 +442,36 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 83. No `store/db.py`, `leases.py` or `checkpoints.py` test is wholly unproved; four are proved in part, their `store/queries.py` reads being card 03.2.5.1's. Card 03.2.5.1.
     [test_store.md, Finding 4](test_store.md#findings)
 
+**test_writer.md (card `ec1565e2`)**
+
+84. The lease methods are unfenced, as in `am`: a stale token writes nothing, silently. None, by design.
+    [test_writer.md, Finding 23](test_writer.md#findings)
+85. `_record_claim_conflict` warns on `unlit.modules.runstore.adapters.db_run_store`. None, by design.
+    [test_writer.md, Finding 24](test_writer.md#findings)
+
+**test_control.md**
+
+86. The live control is an adapter, not a service; the `runs` module reaches it through a port its card adds. Flagged
+    for the maintainer. [test_control.md, Finding 1](test_control.md#findings)
+87. No port; the process probe is `LocalProcesses` in `infra/` (an adapter must reach `infra/` or a `contract/`), proved
+    through `Lease`. Flagged for the maintainer. [test_control.md, Finding 2](test_control.md#findings)
+88. `lease_is_live` is `LeaseRow.is_live`; `Lease` asks the probe first, also for another host's row. Flagged for the
+    maintainer. [test_control.md, Finding 3](test_control.md#findings)
+89. `clock`, `ids` and `processes` are required, never defaulted to the real ones. Flagged for the maintainer.
+    [test_control.md, Finding 4](test_control.md#findings)
+90. `DbLeases.pending_controls` takes a keyword-only `connection`. Flagged for the maintainer.
+    [test_control.md, Finding 5](test_control.md#findings)
+91. `apply_pending`, `watch`, `controlled` are methods of `LiveControl` (`parts.adapters.holds`). Flagged for the
+    maintainer. [test_control.md, Finding 6](test_control.md#findings)
+92. `card_claim`, `branch_claim` are static methods of `ClaimRow` (`parts.domain.holds`). Flagged for the maintainer.
+    [test_control.md, Finding 7](test_control.md#findings)
+93. `am`'s proxies are reshaped into `DbLeases` and `DbRunStore` subclasses through the real retry; `threading.excepthook`
+    is the one hook replaced. Flagged for the maintainer. [test_control.md, Finding 8](test_control.md#findings)
+94. `:356`'s no-`sqlite3` scan is left; no rule pins it. Flagged for the maintainer.
+    [test_control.md, Finding 9](test_control.md#findings)
+95. The heartbeat thread and the logger are named for `unlit`. None, by design.
+    [test_control.md, Finding 10](test_control.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -452,7 +482,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 2, `runstore` | `store/{backup,queries,replay,writer}.py`, `control.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
+| 2, `runstore` | `store/{backup,queries,replay,writer}.py`, the read side of `cli.py` (`status`, `runs`, `events`, `watch`, `logs`, `backup`) |
 | 3, `harness` | `harness/{base,claude,claude_limits,launcher,registry}.py`, the rest of `harness/limits.py` (`read_tail`, `TAIL_BYTES`), `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
@@ -464,7 +494,7 @@ none. The other `__init__.py` files (`harness/`, `roles/`, `runtime/`, `steps/`,
 listed. Milestone 1 brought over `census.py`, `dag.py`, `errors.py`, `runtime/errors.py`, `runtime/stop.py`,
 `results.py`, `steps/reducers.py`, `workflow/phases.py` and `roles/loader.py` in full, and `models.py`, `prompt.py`
 and `harness/limits.py` in part. Milestone 2 brought over `store/projects.py` in full, `store/db.py` (all but the migration marker code, which is not
-brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), `store/events.py` in full, `store/leases.py` in full, `store/checkpoints.py` in full, `store/outbox.py` in full, `store/writer.py` in part (the writer core, `:35-505` less `_log`, `_node_lines`, `_main_file` and `connection`, plus `bind_lease`, the at-fork hook, and the record methods with their row writers, `:506-748`, the row writers and `_text` in `DbRunRows`, `_record` inlined into each record's job, and the checkpoint and comment methods, `:764-940`), and `paths.py`
+brought over), `store/journal.py` (all but its verbatim reader, which is not brought over), `store/events.py` in full, `store/leases.py` in full, `store/checkpoints.py` in full, `store/outbox.py` in full, `store/writer.py` in part (the writer core, `:35-505` less `_log`, `_node_lines`, `_main_file` and `connection`, plus `bind_lease`, the at-fork hook, and the record methods with their row writers, `:506-748`, the row writers and `_text` in `DbRunRows`, `_record` inlined into each record's job, the checkpoint and comment methods, `:764-940`, and the lease and control methods with `_log`, `:930-1160`), `control.py` in full (with `pid_alive` in `infra/`), and `paths.py`
 in part.
 
 **Test files**
@@ -472,7 +502,7 @@ in part.
 | Owner | `am` test files |
 |---|---|
 | 1, card 03.1.2.1 (`41de951f`) | `tests/test_fake_board.py` (its map lands with that card) |
-| 2 | `tests/store/test_{backup,queries,replay,writer}.py`, `tests/store/conftest.py` (helper), `tests/storehelpers.py` (helper; in part: its holder is reshaped in [test_contention.md](test_contention.md)), `tests/test_store.py`, `tests/test_control.py`, `tests/test_cli_backup.py`, `tests/test_cli_read_only.py`, `tests/eventlines.py` (helper) |
+| 2 | `tests/store/test_{backup,queries,replay,writer}.py`, `tests/store/conftest.py` (helper), `tests/storehelpers.py` (helper; in part: its holder is reshaped in [test_contention.md](test_contention.md)), `tests/test_store.py`, `tests/test_cli_backup.py`, `tests/test_cli_read_only.py`, `tests/eventlines.py` (helper) |
 | 3 | `tests/harness/test_{base,claude,claude_limits,launcher,registry}.py`, `tests/test_argv_guard.py`, `tests/test_detach.py`, `tests/test_locks.py`, `tests/lockhelpers.py` (helper) |
 | 4 | `tests/steps/test_{docs_commit,integrate,plan_check,rollup,stale_base,verify,worktree}.py`, `tests/runtime/test_{bridge,cancellation,checkpoint,compile,context,engine_registry,exactly_once,resume,state,stop_bridge,walk}.py`, `tests/runtime/conftest.py` (helper), `tests/test_dispatch.py`, `tests/test_engine.py`, `tests/test_integrate_workflow.py` |
 | 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py`, `tests/test_board.py` (reshaped into tests of the board adapters, design l. 159-160) |

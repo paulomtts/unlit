@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_store.py`
 
-Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, `8842d47a`.
+Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, `8842d47a`, `ec1565e2`.
 
 ## Findings
 
@@ -31,7 +31,9 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `_SpyingConnection` | `S::test_close_stops_the_writer_and_closes_both_connections`'s closed-connection check |
 | `_run`, `_story`, `_subtask`, `_dispatch` | `_run`, `_STORY`, `_subtask`, `_attempt` in `S` |
 | `_at`, `_save_checkpoint`, `_save_floored`, `FLOOR`, `_checkpoint_in_run`, `_run_with_status`, `CANCEL_SPELLINGS`, `_enqueue`, `_comment_row` | `_at`, `_save` (with `floor`), `FLOOR`, `_save_in` (with `status`; a status `Run` would rewrite is set by an observer `UPDATE`), the spelling rows of `S::test_latest_open_checkpoint_and_canceled_runs`, `_enqueue`, `_comment` in `S` |
-| `stores`, `_alive`, `_dead`, `_record_full_run`, `_record_one_subtask`, `_plant_raw_payload`, `_raw_sql` | left with their tests |
+| `stores`, `_alive`, `_dead` | `_store` and `_take`'s `live` in `S` |
+| `_plant_lease`, `_taker`, `_TAKER` | the `plant` and race modes of `_TAKER` in `tests/soak/runstore/test_lease_race.py` |
+| `_record_full_run`, `_record_one_subtask`, `_plant_raw_payload`, `_raw_sql` | left with their tests |
 
 ## Tests
 
@@ -174,13 +176,13 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_latest_open_checkpoint_skips_a_done_row_of_its_workflow_when_another_is_newest:3690` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `skips-a-done-row-of-its-workflow-when-another-is-newest` |
 | `test_checkpoint_cards_lists_this_runs_distinct_pairs_in_order:3706` | reshaped | `S::test_checkpoint_cards_lists_the_named_runs_distinct_pairs_in_order` | the counts read through an observer client |
 | `test_the_control_tables_appear_on_an_existing_database:3745` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
-| `test_a_lease_is_touched_only_through_its_own_token:3801` | left |  | L; card 03.2.4.4 |
-| `test_set_lease_holder_moves_pid_and_host_only_for_its_own_token:3845` | left |  | L; card 03.2.4.4 |
-| `test_adopt_lease_binds_the_held_token_and_numbers_after_the_last_line:3864` | left |  | L; card 03.2.4.4 |
-| `test_adopt_lease_refuses_a_token_that_does_not_hold_the_run:3890` | left |  | L; card 03.2.4.4 |
-| `test_reacquiring_a_lease_replaces_the_old_token_and_other_runs_are_untouched:3909` | left |  | L; card 03.2.4.4 |
-| `test_a_request_from_another_connection_is_pending_for_its_lease_only:3944` | left |  | L; card 03.2.4.4 |
-| `test_control_seqs_are_numbered_and_handled_per_run:3984` | left |  | L; card 03.2.4.4 |
+| `test_a_lease_is_touched_only_through_its_own_token:3801` | reshaped | `S::test_a_lease_is_touched_only_through_its_own_token` | rows read through an observer client; `st.connection.in_transaction` has no counterpart (the writing connection never leaves its thread) |
+| `test_set_lease_holder_moves_pid_and_host_only_for_its_own_token:3845` | reshaped | `S::test_set_lease_holder_moves_pid_and_host_only_for_its_own_token` | the row read through an observer client |
+| `test_adopt_lease_binds_the_held_token_and_numbers_after_the_last_line:3864` | reshaped | `S::test_adopt_lease_binds_the_held_token_and_numbers_after_the_last_line` | |
+| `test_adopt_lease_refuses_a_token_that_does_not_hold_the_run:3890` | reshaped | `S::test_adopt_lease_refuses_a_token_that_does_not_hold_the_run` | |
+| `test_reacquiring_a_lease_replaces_the_old_token_and_other_runs_are_untouched:3909` | reshaped | `S::test_reacquiring_a_lease_replaces_the_old_token_and_other_runs_are_untouched` | the count read through an observer client |
+| `test_a_request_from_another_connection_is_pending_for_its_lease_only:3944` | reshaped | `S::test_a_request_from_another_connection_is_pending_for_its_lease_only` | requests planted through an observer `DbLeases.add_control` |
+| `test_control_seqs_are_numbered_and_handled_per_run:3984` | reshaped | `S::test_control_requests_are_handled_per_run` | requests planted through an observer `DbLeases.add_control` |
 | `test_immediate_rolls_back_on_error:4010` | reshaped | `D::test_immediate_rolls_back_and_reraises_on_error` | a row is inserted and an error raised inside `immediate`; the freed seq is `T::test_a_rolled_back_control_request_frees_its_seq` |
 | `test_an_unknown_command_is_refused_by_the_check:4033` | moved | `T::test_add_control_refuses_an_unknown_command` | `DbLeases.add_control`; the check refuses `explode`, not `resume` |
 | `test_immediate_commits_an_implicit_transaction_first:4049` | moved | `D::test_immediate_commits_an_open_implicit_transaction_first` | the rows are `projects` rows, not `runs` and `run_controls` |
@@ -198,14 +200,14 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_lease_errors_name_their_holder_and_a_lost_lease_is_not_an_exception:4429` | reshaped | `E::test_the_lease_held_error_names_the_run_and_its_holder`, `E::test_the_claim_held_error_names_the_key_the_run_and_its_holder`, `E::test_the_lease_lost_error_is_no_exception`, `H::test_the_rows_are_frozen` | the errors and the frozen `LeaseTake` |
 | `test_claim_conflicts_is_read_only_and_ignores_the_runs_own:4460` | reshaped | `T::test_claim_conflicts_only_looks_within_its_project`, `T::test_claim_conflicts_skip_a_claim_whose_token_left_its_runs_lease_without_asking_is_live`, `T::test_claim_conflicts_skip_a_dead_lease` | the run's own claims are ignored (`run_id`), a moved token is skipped without asking `is_live`, a dead lease is skipped, nothing is written |
 | `test_held_claims_lists_one_tokens_keys_in_key_order:4495` | reshaped | `T::test_held_claims_are_this_runs_claims_under_this_token_by_key`, `H::test_the_rows_are_frozen` | `ClaimRow` is frozen |
-| `test_take_lease_refuses_a_live_foreign_lease:4532` | left |  | L; card 03.2.4.4 |
-| `test_take_lease_takes_over_a_dead_lease:4549` | left |  | L; card 03.2.4.4 |
-| `test_claims_are_all_or_nothing:4575` | left |  | L; card 03.2.4.4 |
-| `test_a_claim_under_a_dead_lease_is_overwritten:4599` | left |  | L; card 03.2.4.4 |
-| `test_a_resume_rewrites_its_own_runs_claims:4617` | left |  | L; card 03.2.4.4 |
-| `test_release_claims_deletes_only_its_own_tokens_rows:4635` | left |  | L; card 03.2.4.4 |
-| `test_the_new_owner_continues_the_sequence:4656` | left | `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` | the writer half only; the rest is card 03.2.4.4's |
-| `test_two_processes_taking_one_dead_lease_leave_exactly_one_owner:4716` | left |  | L; card 03.2.4.4 |
+| `test_take_lease_refuses_a_live_foreign_lease:4532` | reshaped | `S::test_take_lease_refuses_a_live_foreign_lease` | `_alive` and `_dead` are `_take`'s `live` |
+| `test_take_lease_takes_over_a_dead_lease:4549` | reshaped | `S::test_take_lease_takes_over_a_dead_lease` | |
+| `test_claims_are_all_or_nothing:4575` | reshaped | `S::test_claims_are_all_or_nothing` | claims read through an observer client |
+| `test_a_claim_under_a_dead_lease_is_overwritten:4599` | reshaped | `S::test_a_claim_under_a_dead_lease_is_overwritten` | |
+| `test_a_resume_rewrites_its_own_runs_claims:4617` | reshaped | `S::test_a_resume_rewrites_its_own_runs_claims` | |
+| `test_release_claims_deletes_only_its_own_tokens_rows:4635` | reshaped | `S::test_release_claims_deletes_only_its_own_tokens_rows` | the stale claim planted through an observer client |
+| `test_the_new_owner_continues_the_sequence:4656` | reshaped | `S::test_the_new_owner_continues_the_sequence`, `S::test_a_fenced_job_lands_while_its_token_holds_the_lease` | lines read through an observer client |
+| `test_two_processes_taking_one_dead_lease_leave_exactly_one_owner:4716` | reshaped | `tests/soak/runstore/test_lease_race.py::test_two_processes_taking_one_dead_lease_leave_exactly_one_owner` | soak tier, as `am`'s `soak` mark; 20 attempts as rows; the dead `t0` planted by a child (`plant` mode) |
 | `test_the_lease_race_parametrization_runs_all_twenty_attempts_in_soak:4754` | left |  | the soak-mark check: this repository's tiers hold it |
 | `test_a_taken_over_store_writes_nothing:4765` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the writer half only; the rest is card 03.2.5.1's |
 | `test_an_unbound_store_writes_as_before:4815` | left | `S::test_an_unfenced_job_or_an_unbound_store_writes_whatever_the_lease` | the writer half only; the rest is card 03.2.5.1's |
@@ -218,8 +220,8 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_a_zero_floor_is_accepted:5047` | reshaped | `S::test_a_floor_is_saved_with_its_checkpoint_and_nothing_else_is_written` | row `zero-floor` |
 | `test_a_negative_floor_is_refused_and_writes_nothing:5059` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `negative-floor` |
 | `test_an_unknown_reason_with_a_floor_writes_no_floor_row:5077` | reshaped | `S::test_a_refused_checkpoint_writes_nothing_and_spends_no_seq` | row `unknown-reason-with-floor` |
-| `test_a_refused_floor_under_a_held_lease_writes_nothing_and_keeps_the_lease:5091` | left | `S::test_a_refused_floor_under_a_held_lease_keeps_the_lease` | the store half is `S::test_a_refused_floor_under_a_held_lease_keeps_the_lease` (a seeded lease and `bind_lease`); `take_lease`: card 03.2.4.4 |
-| `test_a_taken_over_store_saves_neither_row_with_a_floor:5110` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the store half is the second, rows `save_checkpoint`, `save_checkpoint-with-floor` (`_steal` and a bound token for a second store's `take_lease`); `take_lease`: card 03.2.4.4 |
+| `test_a_refused_floor_under_a_held_lease_writes_nothing_and_keeps_the_lease:5091` | reshaped | `S::test_a_refused_floor_under_a_held_lease_keeps_the_lease`, `S::test_a_refused_floor_under_a_lease_taken_by_take_lease_keeps_the_lease` | a seeded lease and `bind_lease`, then a lease taken by `take_lease` |
+| `test_a_taken_over_store_saves_neither_row_with_a_floor:5110` | reshaped | `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_fenced_write_of_a_store_taken_over_by_take_lease_raises_and_writes_nothing` | rows `save_checkpoint`, `save_checkpoint-with-floor` of each |
 | `test_every_reader_returns_the_saved_floor:5125` | reshaped | `S::test_every_reader_returns_the_saved_floor_or_none` | row `floored` |
 | `test_every_reader_returns_no_floor_for_a_floorless_row:5141` | reshaped | `S::test_every_reader_returns_the_saved_floor_or_none` | row `floorless` |
 | `test_floored_and_floorless_rows_of_one_card_read_back_per_seq:5158` | moved | `S::test_floored_and_floorless_rows_of_one_card_read_back_per_seq` | |
@@ -239,8 +241,8 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_the_board_comments_table_appears_on_an_existing_database:5466` | left |  | migrates an existing `am` database; migration is not brought over (design l. 100-101) |
 | `test_a_board_comment_with_an_unknown_state_is_refused:5494` | reshaped | `D::test_check_constraints_refuse_unknown_values` | row `a comment state outside the three is refused` |
 | `test_enqueue_comment_inserts_once_and_never_overwrites:5533` | reshaped | `S::test_enqueue_comment_inserts_once_and_never_overwrites` | the row read through an observer client; `StoreLayout.journal_path` for `eventlines.journal_file`; also no event |
-| `test_an_enqueue_under_a_lost_lease_raises_and_writes_nothing:5569` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the store half is the second, row `enqueue_comment`; `take_lease`: card 03.2.4.4 |
-| `test_a_refused_enqueue_rolls_back_and_writes_nothing:5588` | left | `S::test_a_failing_job_fails_only_its_own_caller`, `S::test_a_refused_enqueue_writes_nothing_and_the_key_enqueues_later` | the store half is the second, row `refused-by-trigger`; `take_lease`: card 03.2.4.4 |
+| `test_an_enqueue_under_a_lost_lease_raises_and_writes_nothing:5569` | reshaped | `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_fenced_write_of_a_store_taken_over_by_take_lease_raises_and_writes_nothing` | row `enqueue_comment` of each |
+| `test_a_refused_enqueue_rolls_back_and_writes_nothing:5588` | reshaped | `S::test_a_refused_enqueue_writes_nothing_and_the_key_enqueues_later`, `S::test_a_refused_enqueue_under_a_taken_lease_writes_nothing` | row `refused-by-trigger`, then under a lease taken by `take_lease` |
 | `test_an_enqueue_with_no_body_is_refused_not_ignored:5614` | reshaped | `S::test_a_refused_enqueue_writes_nothing_and_the_key_enqueues_later` | row `no-body`; a following `submit` for `in_transaction` |
 | `test_pending_comments_filters_by_run_and_cards_oldest_first:5627` | moved | `S::test_pending_comments_filters_by_run_and_cards_oldest_first` | |
 | `test_pending_comments_breaks_a_created_at_tie_by_insertion_order:5668` | moved | `S::test_pending_comments_breaks_a_created_at_tie_by_insertion_order` | |
@@ -249,7 +251,7 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_an_unknown_comment_key_is_left_alone:5724` | reshaped | `S::test_an_unknown_comment_key_is_left_alone` | the count read through an observer client |
 | `test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment:5739` | reshaped | `S::test_a_replayed_enqueue_never_revives_a_posted_or_abandoned_comment` | the rows read through an observer client |
 | `test_a_failure_on_a_posted_comment_never_abandons_it:5775` | reshaped | `S::test_a_failure_on_a_posted_comment_never_abandons_it` | the row read through an observer client; the counts are asserted too |
-| `test_a_taken_over_store_neither_marks_nor_fails_a_comment:5791` | left | `S::test_a_fenced_job_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing` | the store half is the second, rows `mark_comment_posted`, `record_comment_failure`; `take_lease`: card 03.2.4.4 |
+| `test_a_taken_over_store_neither_marks_nor_fails_a_comment:5791` | reshaped | `S::test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing`, `S::test_every_fenced_write_of_a_store_taken_over_by_take_lease_raises_and_writes_nothing` | rows `mark_comment_posted`, `record_comment_failure` of each |
 | `test_diverging_finds_nothing_in_a_run_recorded_only_through_the_store:5862` | left |  | diverging; card 03.2.5.1 |
 | `test_diverging_reports_the_2026_10_03_incident_as_a_foreign_run_status:5887` | left |  | diverging; card 03.2.5.1 |
 | `test_diverging_treats_spellings_as_equal:5912` | left |  | diverging; card 03.2.5.1 |
@@ -278,4 +280,4 @@ checkpoints and comments through the store, L lease and control methods, B `load
 | `test_open_db_for_reading_an_older_schema_still_reads_it:6518` | reshaped | `D::test_reading_a_file_missing_a_column_falls_through_to_open_db_and_leaves_the_column_missing` | an older file is read; `D::test_open_reader_does_not_check_the_schema_version` is the reader's half; the `list_runs` and `load_run` reads are card 03.2.5.1's |
 | `test_run_config_harness_timeouts_survive_the_journal_round_trip:6549` | left |  | Q; card 03.2.5.1 |
 
-Counts: Tests 234, Mapped 72, Left 162, Added 0.
+Counts: Tests 234, Mapped 92, Left 142, Added 0.
