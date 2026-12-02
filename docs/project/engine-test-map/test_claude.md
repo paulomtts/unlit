@@ -29,7 +29,7 @@ Abbreviations: `C` is `tests/modules/harness/application/logic/test_claude.py`; 
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_the_adapter_satisfies_the_protocol_structurally:42` | reshaped | `C::test_the_adapter_satisfies_both_protocols_structurally` | the adapter is the module `claude`: it has every member of `HarnessAdapter` and of `LimitReporting` (`typing.get_protocol_members`), and as a module it inherits from no class |
+| `test_the_adapter_satisfies_the_protocol_structurally:42` | reshaped | `C::test_the_adapter_satisfies_both_protocols_structurally` | the adapter is the module `claude`: it has every member of `HarnessAdapter` and of `LimitReporting` (`typing.get_protocol_members`), and its `build_command` and `limit_hit` take the Protocols' parameters with the Protocols' types; as a module it inherits from no class |
 | `test_the_name_is_the_one_key_routing_and_policy_both_use:54` | reshaped | `C::test_the_name_is_the_one_key_routing_and_policy_both_use`, `R::test_the_default_table_holds_the_claude_adapter_under_its_own_name`, `W::test_every_shipped_bundle_pins_its_claude_model` | the name is `"claude"` and is the registry's key; that the `coder` bundle pins `default_model.claude == "sonnet"` is `workflow`'s test, since `harness` cannot read `workflow`'s role files |
 | `test_capabilities_is_a_frozenset_of_non_empty_strings:65` | moved | `C::test_capabilities_is_a_frozenset_of_non_empty_strings` | |
 | `test_build_command_returns_the_whole_expected_argv:87` | moved | `C::test_build_command_returns_the_whole_expected_argv` | |

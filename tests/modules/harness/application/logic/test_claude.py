@@ -1,6 +1,6 @@
 import dataclasses
+import inspect
 import re
-import types
 import typing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,9 +36,10 @@ def test_the_adapter_satisfies_both_protocols_structurally():
 
     for member in members:
         assert hasattr(claude, member), member
-    assert isinstance(claude, types.ModuleType)
-    assert callable(claude.build_command)
-    assert callable(claude.limit_hit)
+    assert list(inspect.signature(claude.build_command).parameters) == ["d"]
+    assert typing.get_type_hints(claude.build_command) == typing.get_type_hints(HarnessAdapter.build_command)
+    assert list(inspect.signature(claude.limit_hit).parameters) == ["text", "now"]
+    assert typing.get_type_hints(claude.limit_hit) == typing.get_type_hints(LimitReporting.limit_hit)
 
 
 def test_the_name_is_the_one_key_routing_and_policy_both_use():
