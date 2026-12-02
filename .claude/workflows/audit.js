@@ -18,11 +18,23 @@ const SELECT_SCHEMA = {
         type: 'object',
         properties: {
           dimension: { type: 'string', description: 'axis folder name under .claude/skills/audit/dimensions/' },
-          checks: { type: 'array', items: { type: 'string' }, description: 'check ids of that axis (e.g. TQ1) whose scopes and applies-to match the files' },
+          checks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'check id of that axis, e.g. TQ1' },
+                appliesTo: { type: 'string', description: 'the check\'s applies-to value, copied verbatim from the frontmatter' },
+              },
+              required: ['id', 'appliesTo'],
+            },
+            description: 'checks of that axis whose scopes and applies-to match the files',
+          },
         },
         required: ['dimension', 'checks'],
       },
     },
+    reason: { type: 'string', description: 'required when selections is empty: why no check applies' },
   },
   required: ['selections'],
 }
@@ -86,6 +98,52 @@ const CLOSING = 'No file was changed; fixing is a separate step.'
 
 const nonEmpty = value => typeof value === 'string' && value.trim() !== ''
 
+const splitGlobs = text => {
+  const parts = []
+  let depth = 0
+  let current = ''
+  for (const ch of text) {
+    if (ch === '{') depth++
+    if (ch === '}') depth--
+    if (ch === ',' && depth === 0) {
+      parts.push(current)
+      current = ''
+    } else current += ch
+  }
+  parts.push(current)
+  return parts.map(part => part.trim()).filter(part => part !== '')
+}
+
+const globToRegExp = glob => {
+  let out = ''
+  let depth = 0
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i]
+    if (ch === '*' && glob[i + 1] === '*') {
+      i++
+      if (glob[i + 1] === '/') {
+        i++
+        out += '(?:.*/)?'
+      } else out += '.*'
+    } else if (ch === '*') out += '[^/]*'
+    else if (ch === '?') out += '[^/]'
+    else if (ch === '{') {
+      depth++
+      out += '(?:'
+    } else if (ch === '}' && depth > 0) {
+      depth--
+      out += ')'
+    } else if (ch === ',' && depth > 0) out += '|'
+    else out += ch.replace(/[.+^$()|[\]\\{}]/g, '\\$&')
+  }
+  return new RegExp(`^${out}$`)
+}
+
+const matchesAny = (appliesTo, paths) => {
+  const patterns = splitGlobs(appliesTo).map(globToRegExp)
+  return paths.some(path => patterns.some(pattern => pattern.test(path)))
+}
+
 const params = typeof args === 'string' ? JSON.parse(args) : (args || {})
 const scope = params.scope || 'diff'
 if (!SCOPES.includes(scope)) {
@@ -134,25 +192,38 @@ const selected = await agent(
   'Never skip a judgment check for having a guard: its guard holds only a pre-filter, and the rest is still audited. ' +
   'uv.lock selects nothing.\n\n' +
   'Return the selected check ids grouped by axis (the folder name), leaving out an axis with none. ' +
-  'If nothing matches, return an empty list.\n\n' +
+  'Copy each selected check\'s applies-to verbatim into appliesTo. ' +
+  'If nothing matches, return an empty selections list and say why in reason.\n\n' +
   `Files (${label}):\n${files.join('\n')}`,
   { phase: 'Select', label: 'select', effort: 'low', schema: SELECT_SCHEMA },
 )
 
+if (!selected || !Array.isArray(selected.selections)
+  || (!selected.selections.length && !nonEmpty(selected.reason))) {
+  log(`${label}: the select agent returned no usable selection`)
+  return { scope, label, status: 'selection-failed', findings: [] }
+}
+
 const checksFor = new Map()
-for (const selection of (selected?.selections || [])) {
+for (const selection of selected.selections) {
   if (!selection || typeof selection.dimension !== 'string' || !/^[a-z][a-z-]*$/.test(selection.dimension)) continue
   const ids = (Array.isArray(selection.checks) ? selection.checks : [])
-    .filter(id => typeof id === 'string' && /^[A-Z]+[0-9]+$/.test(id))
+    .filter(check => check && typeof check.id === 'string' && /^[A-Z]+[0-9]+$/.test(check.id)
+      && nonEmpty(check.appliesTo) && matchesAny(check.appliesTo, files))
+    .map(check => check.id)
   if (!ids.length) continue
   const known = checksFor.get(selection.dimension) || []
   checksFor.set(selection.dimension, [...known, ...ids.filter(id => !known.includes(id))])
 }
 const picks = [...checksFor].map(([dimension, checks]) => ({ dimension, checks }))
 
-if (!picks.length) {
-  log(`${label}: no audit check applies to these files`)
+if (!picks.length && !selected.selections.length) {
+  log(`${label}: no audit check applies to these files (${selected.reason})`)
   return { scope, label, status: 'no-audit-applies', findings: [] }
+}
+if (!picks.length) {
+  log(`${label}: none of the selected checks has an applies-to that matches a file`)
+  return { scope, label, status: 'selection-failed', findings: [] }
 }
 log(`Selected: ${picks.map(p => `${p.dimension}[${p.checks.join(',')}]`).join(', ')}`)
 
