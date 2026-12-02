@@ -46,7 +46,8 @@ class Lease:
     `LeaseLostError`), `displaced` is `None`, and one beat runs at once. Either way one daemon thread named
     `unlit-lease-heartbeat` then beats every `heartbeat` seconds, waiting on a `threading.Event`, never `time.sleep`; a
     beat that raises `StoreBusyError` is logged as a warning naming the token, and the next beat tries again; any other
-    error ends the thread. Exiting stops and joins the thread, releases this token's claims, then this token's lease,
+    `Exception` is logged as an error naming the token, and the next beat tries again; a `LeaseLostError`, being a
+    `BaseException`, ends the thread. Exiting stops and joins the thread, releases this token's claims, then this token's lease,
     and unbinds the store whatever happens. On a clean exit a release error propagates, the lease release still
     attempted after a failed claims release. When the block raised, a `StoreBusyError` from either release is logged
     as a warning and not raised, so the block's exception propagates and the unreleased row goes stale; any other
@@ -156,6 +157,8 @@ class Lease:
                 self.beat()
             except StoreBusyError as error:
                 _log.warning("lease %s missed a heartbeat: %s", self.token, error)
+            except Exception as error:
+                _log.error("lease %s heartbeat failed: %r", self.token, error)
 
 
 class LiveControl:

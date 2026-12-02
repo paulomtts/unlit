@@ -34,12 +34,16 @@ Source: `am` at `74cc2a0`, `tests/test_control.py`. Card `ec1565e2`.
 8. `am`'s `Wrapped` proxies are reshaped: a busy or broken write goes through a `DbLeases` subclass and the real
    `BusyRetry` (`_BusyLeases`), or a `DbRunStore` subclass overrides one method and calls `super()`; an order is
    proved by what a collaborator sees when it is called (the lease row still in place when claims are released, the
-   `accepting` each poll sees), not by a list of calls. `threading.excepthook` is the one hook replaced, through
-   `monkeypatch`. Flagged for the maintainer.
+   `accepting` each poll sees), not by a list of calls. No hook is replaced. Flagged for the maintainer.
 9. `:356`'s check that `control.py` imports no `sqlite3` is left: no rule pins it. `live_control.py` imports none.
    Flagged for the maintainer.
 10. The heartbeat thread is `unlit-lease-heartbeat`; the warnings are on `unlit.modules.runstore.adapters.live_control`
     (`am`: `agent_manager.control`). None, by design.
+11. In `am`, a heartbeat error other than `StoreBusyError` ended the heartbeat thread silently and the lease went stale
+    under a live run; `Lease` now logs it as an error naming the token and keeps beating, and only a `LeaseLostError`
+    ends the thread. Changes a log line only, no recorded output. Closed by
+    `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`.
+
 
 ## Where each name went
 
@@ -84,7 +88,7 @@ Source: `am` at `74cc2a0`, `tests/test_control.py`. Card `ec1565e2`.
 | `test_lease_heartbeat_thread_beats_and_stops_on_exit:421` | reshaped | `L::test_the_heartbeat_thread_beats_and_stops_on_exit` | a `DbRunStore` subclass for `Wrapped` |
 | `test_lease_heartbeat_survives_a_store_busy_error:444` | reshaped | `L::test_a_missed_heartbeat_is_logged_and_the_next_beat_moves_it` | `_BusyLeases` through the real retry; the thread alive after the busy beats |
 | `test_a_missed_heartbeat_is_logged_and_the_next_beat_moves_it:466` | reshaped | `L::test_a_missed_heartbeat_is_logged_and_the_next_beat_moves_it` | `_BusyLeases` with `2 * RETRY_ATTEMPTS` busy calls for the patched `beat` |
-| `test_lease_heartbeat_ends_on_a_raw_operational_error:499` | reshaped | `L::test_a_raw_error_ends_the_heartbeat_thread` | a raw `disk I/O error`, which the real retry does not retry, for `database is locked`, which it would; `threading.excepthook` through `monkeypatch` (Finding 8) |
+| `test_lease_heartbeat_ends_on_a_raw_operational_error:499` | reshaped | `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat` | a raw `disk I/O error`, which the real retry does not retry, for `database is locked`, which it would; `unlit` logs it and keeps beating where `am` ended the thread (Finding 8) |
 | `test_a_lease_fences_its_store_only_while_it_is_held:527` | reshaped | `L::test_a_lease_fences_its_store_only_while_it_is_held` | the takeover by an observer `UPDATE`; a fenced `submit` for `record_run` |
 | `test_a_lease_takes_its_claims_and_displaces_nothing_on_a_fresh_run:555` | reshaped | `L::test_a_lease_takes_its_claims_and_displaces_nothing_on_a_fresh_run` | |
 | `test_a_lease_takes_over_a_holder_that_is_stale_at_its_own_clock:568` | reshaped | `L::test_a_lease_takes_over_a_holder_that_is_stale_at_its_own_clock` | |

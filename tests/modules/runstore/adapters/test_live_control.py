@@ -415,35 +415,33 @@ def test_a_missed_heartbeat_is_logged_and_the_next_beat_moves_it(tmp_path, caplo
     assert all("beat: the database stayed busy" in record.getMessage() for record in warnings)
 
 
-def test_a_raw_error_ends_the_heartbeat_thread(tmp_path, monkeypatch):
+def test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat(tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger=LOGGER)
     broken = sqlite3.OperationalError("disk I/O error")
-    hooked = threading.Event()
-    seen: list[tuple[BaseException | None, threading.Thread | None]] = []
+    moved = threading.Event()
+    failures: list[int] = []
 
-    def record(args: threading.ExceptHookArgs) -> None:
-        seen.append((args.exc_value, args.thread))
-        hooked.set()
+    class Flaky(DbRunStore):
+        def beat(self, token: str, now: datetime) -> None:
+            if not failures:
+                failures.append(1)
+                raise broken
+            super().beat(token, now)
+            moved.set()
 
-    class Broken(DbLeases):
-        def beat(self, run_id: str, token: str, now: datetime) -> None:
-            raise broken
-
-    monkeypatch.setattr(threading, "excepthook", record)
-    store = _store(tmp_path, leases=Broken)
+    store = _store(tmp_path, cls=Flaky)
     try:
-        with _lease(store, heartbeat=0.001):
-            assert hooked.wait(TIMEOUT)
-            [(error, thread)] = seen
-            assert thread is not None
-            thread.join(TIMEOUT)
-            ended = not thread.is_alive()
+        with _lease(store, heartbeat=0.001, clock=_clock(step=1)) as lease:
+            assert moved.wait(TIMEOUT)
+            alive = _heartbeat_threads()[0].is_alive()
+            row = _read_lease(tmp_path)
     finally:
         store.close()
 
-    assert error is broken
-    assert thread.name == HEARTBEAT_THREAD
-    assert ended is True
-    assert _heartbeat_threads() == []
+    [record] = [record for record in caplog.records if record.name == LOGGER and record.levelno >= logging.WARNING]
+    assert alive is True
+    assert row is not None and row.heartbeat_at > row.acquired_at
+    assert lease.token in record.getMessage() and "disk I/O error" in record.getMessage()
 
 
 def test_a_lease_fences_its_store_only_while_it_is_held(tmp_path):

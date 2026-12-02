@@ -530,7 +530,7 @@ close.
 100. `card_claim`, `branch_claim` are static methods of `ClaimRow` (`parts.domain.holds`). Milestone 2, the
      maintainer's call. [test_control.md, Finding 7](test_control.md#findings)
 101. `am`'s proxies are reshaped into `DbLeases` and `DbRunStore` subclasses through the real retry;
-     `threading.excepthook` is the one hook replaced. Milestone 2, the maintainer's call.
+     No hook is replaced. Milestone 2, the maintainer's call.
      [test_control.md, Finding 8](test_control.md#findings)
 102. `:356`'s no-`sqlite3` scan is left; no rule pins it. Milestone 2, the maintainer's call.
      [test_control.md, Finding 9](test_control.md#findings)
@@ -706,6 +706,11 @@ close.
     after the check, as in `am` (`store/db.py`, `_read_only_uri`), which is identical; `mode=ro` on a WAL file with
     no sidecars would create them, so a reader would need write access to the data folder. Not changed. Milestone 5,
     when a writer runs beside readers. [test_db.md, Finding 12](test_db.md#findings)
+168. In `am`, a heartbeat error other than `StoreBusyError` ended the heartbeat thread silently and the lease went
+    stale under a live run; `Lease` now logs it as an error naming the token and keeps beating, and only a
+    `LeaseLostError` ends the thread. Changes a log line only, no recorded output. Closed by
+    `L::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`. [test_control.md, Finding
+    11](test_control.md#findings)
 
 ### Milestone-wide findings
 
