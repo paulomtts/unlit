@@ -23,16 +23,25 @@ class StoreSchemaError(RuntimeError):
 
 
 class StoreBusyError(RuntimeError):
-    """A write stayed busy or locked through the whole retry budget (`RETRY_ATTEMPTS` within `RETRY_DEADLINE_SECONDS`).
+    """A write stayed busy or locked through the whole retry budget: `budget_attempts` tries within `budget_seconds`
+    (by default `RETRY_ATTEMPTS` within `RETRY_DEADLINE_SECONDS`), both named in the message.
 
     `operation` names the write, `attempts` the tries made, `elapsed` the seconds since the first one began. Never
     retried itself.
     """
 
-    def __init__(self, operation: str, attempts: int, elapsed: float) -> None:
+    def __init__(
+        self,
+        operation: str,
+        attempts: int,
+        elapsed: float,
+        *,
+        budget_attempts: int = RETRY_ATTEMPTS,
+        budget_seconds: float = RETRY_DEADLINE_SECONDS,
+    ) -> None:
         super().__init__(
             f"{operation}: the database stayed busy or locked through {attempts} attempt(s) over {elapsed:.1f} s"
-            f" (retry budget: {RETRY_ATTEMPTS} attempts within {RETRY_DEADLINE_SECONDS:g} s)"
+            f" (retry budget: {budget_attempts} attempts within {budget_seconds:g} s)"
         )
         self.operation = operation
         self.attempts = attempts

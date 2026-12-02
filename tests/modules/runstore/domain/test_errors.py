@@ -24,3 +24,8 @@ def test_the_busy_error_names_the_operation_and_the_budget():
         10.24,
         True,
     )
+
+
+def test_the_busy_error_names_the_budget_it_was_given():
+    error = StoreBusyError("beat", 2, 0.1, budget_attempts=2, budget_seconds=10.0)
+    assert str(error).endswith("(retry budget: 2 attempts within 10 s)")
