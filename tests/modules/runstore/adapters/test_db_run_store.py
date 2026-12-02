@@ -2753,3 +2753,255 @@ def test_comment_writes_touch_only_this_stores_project(tmp_path):
     assert (mine["state"], mine["comment_id"], mine["failed_attempts"]) == ("posted", "c-101", 1)
     assert (theirs["state"], theirs["comment_id"], theirs["failed_attempts"]) == ("pending", None, 0)
     assert pending == [CommentRow(RUN_B, "card-a", "k1", "body", "pending", None, 0)]
+
+
+def _state(tmp_path: Path, key: str) -> tuple | None:
+    row = _comment(tmp_path, key)
+    return None if row is None else (row["state"], row["comment_id"], row["failed_attempts"], row["posted_at"])
+
+
+def _insert_checkpoint_and_comment(connection: sqlite3.Connection, project_id: int) -> None:
+    connection.execute(
+        "INSERT INTO checkpoints (project_id, run_id, card_id, seq, workflow, digest, reason, agent, saved_at)"
+        " VALUES (?, ?, 'card-a', 0, 'task', 'sha256:aaa', 'turn', '{}', ?)",
+        (project_id, RUN_A, NOW.isoformat()),
+    )
+    connection.execute(
+        "INSERT INTO board_comments (project_id, run_id, card_id, key, body, state, failed_attempts, created_at)"
+        " VALUES (?, ?, 'card-a', 'k1', 'body', 'pending', 0, ?)",
+        (project_id, RUN_A, NOW.isoformat()),
+    )
+
+
+def _reads(store: DbRunStore) -> tuple[Checkpoint | None, list[str]]:
+    return store.latest_checkpoint("card-a"), _keys(store.pending_comments())
+
+
+@pytest.mark.parametrize("prepare, write, comment", [
+    pytest.param(lambda store: None, lambda store: _save(store), None, id="save_checkpoint"),
+    pytest.param(lambda store: None, lambda store: _save(store, floor=FLOOR), None, id="save_checkpoint-with-floor"),
+    pytest.param(lambda store: None, lambda store: _enqueue(store, "k1"), None, id="enqueue_comment"),
+    pytest.param(
+        lambda store: _enqueue(store, "k1"),
+        lambda store: store.mark_comment_posted("k1", "c-101", _at(2)),
+        ("pending", None, 0, None),
+        id="mark_comment_posted",
+    ),
+    pytest.param(
+        lambda store: _enqueue(store, "k1"),
+        lambda store: store.record_comment_failure("k1"),
+        ("pending", None, 0, None),
+        id="record_comment_failure",
+    ),
+])
+def test_every_checkpoint_and_comment_write_of_a_store_that_lost_its_lease_raises_and_writes_nothing(
+    tmp_path, prepare, write, comment
+):
+    store = _store(tmp_path)
+    try:
+        _seed_lease(tmp_path, "t1", store.project_id)
+        store.bind_lease("t1")
+        prepare(store)
+        _steal(tmp_path, "t2")
+        with pytest.raises(LeaseLostError) as caught:
+            write(store)
+    finally:
+        store.close()
+
+    assert (caught.value.run_id, caught.value.holder.token) == (RUN_A, "t2")
+    assert (_count(tmp_path, "checkpoints"), _count(tmp_path, "checkpoint_floors"), _state(tmp_path, "k1")) == (0, 0, comment)
+
+
+def test_a_refused_floor_under_a_held_lease_keeps_the_lease(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _seed_lease(tmp_path, "t1", store.project_id)
+        store.bind_lease("t1")
+        with pytest.raises(sqlite3.IntegrityError):
+            _save(store, floor=replace(FLOOR, floor=-1))
+        counts = (_count(tmp_path, "checkpoints"), _count(tmp_path, "checkpoint_floors"))
+        token = _observe(
+            tmp_path, lambda connection: connection.execute("SELECT token FROM run_leases WHERE run_id = ?", (RUN_A,)).fetchone()[0]
+        )
+        saved = _save(store, floor=FLOOR)
+    finally:
+        store.close()
+
+    assert (counts, token) == ((0, 0), "t1")
+    assert (saved.seq, saved.floor) == (0, FLOOR)
+    assert _count(tmp_path, "checkpoint_floors") == 1
+
+
+def test_a_read_method_does_not_wait_for_a_running_write(tmp_path):
+    inserted, release = threading.Event(), threading.Event()
+    store = _store(tmp_path)
+
+    def held_open(connection: sqlite3.Connection) -> None:
+        _insert_checkpoint_and_comment(connection, store.project_id)
+        inserted.set()
+        assert release.wait(TIMEOUT)
+
+    try:
+        writing = _Caller(store.submit, held_open, operation="held_open")
+        assert inserted.wait(TIMEOUT)
+        during = _Caller(_reads, store).wait()
+        release.set()
+        writing.wait()
+        latest, after = _reads(store)
+    finally:
+        release.set()
+        store.close()
+
+    assert (during.value, during.error) == ((None, []), None)
+    assert writing.error is None
+    assert (latest.seq, after) == (0, ["k1"])
+
+
+def test_a_read_method_inside_a_job_sees_only_committed_rows(tmp_path):
+    store = _store(tmp_path)
+
+    def insert_then_read(connection: sqlite3.Connection) -> tuple[Checkpoint | None, list[str]]:
+        _insert_checkpoint_and_comment(connection, store.project_id)
+        return _reads(store)
+
+    try:
+        inside = _Caller(store.submit, insert_then_read, operation="insert_then_read").wait()
+        latest, after = _reads(store)
+    finally:
+        store.close()
+
+    assert (inside.value, inside.error) == ((None, []), None)
+    assert (latest.seq, after) == (0, ["k1"])
+
+
+@pytest.mark.parametrize("read, answer", [
+    pytest.param(lambda store: store.latest_checkpoint("card-a"), None, id="latest_checkpoint"),
+    pytest.param(lambda store: store.latest_turn_checkpoint("card-a"), None, id="latest_turn_checkpoint"),
+    pytest.param(lambda store: store.latest_open_checkpoint("card-a", "task"), None, id="latest_open_checkpoint"),
+    pytest.param(lambda store: store.checkpoint_cards(RUN_A), [], id="checkpoint_cards"),
+    pytest.param(lambda store: store.pending_comments(), [], id="pending_comments"),
+])
+def test_the_read_methods_do_not_use_the_writer(tmp_path, read, answer):
+    store = _store(tmp_path)
+    try:
+        with _Gate(store):
+            call = _Caller(read, store).wait()
+    finally:
+        store.close()
+
+    assert (call.value, call.error) == (answer, None)
+
+
+def test_a_store_that_only_read_starts_no_writer(tmp_path):
+    store = _store(tmp_path)
+    try:
+        answers = (
+            store.latest_checkpoint("card-a"),
+            store.latest_turn_checkpoint("card-a"),
+            store.latest_open_checkpoint("card-a", "task"),
+            store.checkpoint_cards(RUN_A),
+            store.pending_comments(),
+        )
+        writers = _writer_threads(RUN_A)
+    finally:
+        store.close()
+
+    assert answers == (None, None, None, [], [])
+    assert writers == []
+
+
+@pytest.mark.parametrize("call", [
+    pytest.param(lambda store: _save(store), id="save_checkpoint"),
+    pytest.param(lambda store: _enqueue(store, "k1"), id="enqueue_comment"),
+    pytest.param(lambda store: store.mark_comment_posted("k1", "c-101", _at(1)), id="mark_comment_posted"),
+    pytest.param(lambda store: store.record_comment_failure("k1"), id="record_comment_failure"),
+    pytest.param(lambda store: store.latest_checkpoint("card-a"), id="latest_checkpoint"),
+    pytest.param(lambda store: store.latest_turn_checkpoint("card-a"), id="latest_turn_checkpoint"),
+    pytest.param(lambda store: store.latest_open_checkpoint("card-a", "task"), id="latest_open_checkpoint"),
+    pytest.param(lambda store: store.checkpoint_cards(RUN_A), id="checkpoint_cards"),
+    pytest.param(lambda store: store.pending_comments(), id="pending_comments"),
+    pytest.param(lambda store: store.pending_comments(card_ids=[]), id="pending_comments-no-cards"),
+])
+def test_a_checkpoint_or_comment_call_after_close_raises_programming_error(tmp_path, call):
+    store = _store(tmp_path)
+    store.close()
+
+    with pytest.raises(sqlite3.ProgrammingError) as caught:
+        call(store)
+
+    assert str(caught.value) == "Cannot operate on a closed database."
+    assert _writer_threads(RUN_A) == []
+    assert (_count(tmp_path, "checkpoints"), _count(tmp_path, "board_comments")) == (0, 0)
+
+
+@pytest.mark.parametrize("name, write", [
+    pytest.param("save_checkpoint", lambda store: _save(store), id="save_checkpoint"),
+    pytest.param("enqueue_comment", lambda store: _enqueue(store, "k1"), id="enqueue_comment"),
+    pytest.param("mark_comment_posted", lambda store: store.mark_comment_posted("k1", "c-101", _at(1)), id="mark_comment_posted"),
+    pytest.param("record_comment_failure", lambda store: store.record_comment_failure("k1"), id="record_comment_failure"),
+])
+def test_a_checkpoint_or_comment_write_from_inside_a_job_raises_instead_of_deadlocking(tmp_path, name, write):
+    store = _store(tmp_path)
+    try:
+        call = _Caller(store.submit, lambda connection: write(store), operation="outer").wait()
+    finally:
+        store.close()
+
+    assert isinstance(call.error, RuntimeError)
+    assert str(call.error).startswith(f"{name}: ")
+
+
+def test_the_store_readers_answer_as_the_adapters(tmp_path):
+    other = _store(tmp_path, RUN_B)
+    try:
+        _save(other, "card-b", reason="done", saved_at=_at(1))
+    finally:
+        other.close()
+
+    store = _store(tmp_path)
+    try:
+        _save(store, "card-a", reason="turn", saved_at=_at(0))
+        _save(store, "card-a", reason="escalated", saved_at=_at(1))
+        _enqueue(store, "k1", now=_at(0))
+        _enqueue(store, "k2", run_id=RUN_B, card_id="card-b", now=_at(0))
+        _enqueue(store, "k3", now=_at(-1))
+        _enqueue(store, "k4", now=_at(-2))
+        store.mark_comment_posted("k4", "c-4", _at(0))
+        ours = (
+            store.latest_checkpoint("card-a"),
+            store.latest_turn_checkpoint("card-a"),
+            store.latest_open_checkpoint("card-a", "task"),
+            store.latest_open_checkpoint("card-a", "other"),
+            store.latest_open_checkpoint("card-b", "task"),
+            store.checkpoint_cards(RUN_B),
+            store.pending_comments(),
+            store.pending_comments(run_id=RUN_A),
+            store.pending_comments(card_ids=["card-b"]),
+            store.pending_comments(run_id=RUN_A, card_ids=["card-b"]),
+            store.pending_comments(card_ids=[]),
+        )
+    finally:
+        store.close()
+
+    observer = _parts(tmp_path)[0]
+    try:
+        checkpoints, outbox = DbCheckpoints(observer), DbOutbox(observer)
+        theirs = (
+            checkpoints.latest_checkpoint(RUN_A, "card-a"),
+            checkpoints.latest_turn_checkpoint(RUN_A, "card-a"),
+            checkpoints.latest_open_checkpoint("card-a", "task"),
+            checkpoints.latest_open_checkpoint("card-a", "other"),
+            checkpoints.latest_open_checkpoint("card-b", "task"),
+            checkpoints.checkpoint_cards(RUN_B),
+            outbox.pending_comments(),
+            outbox.pending_comments(run_id=RUN_A),
+            outbox.pending_comments(card_ids=["card-b"]),
+            outbox.pending_comments(run_id=RUN_A, card_ids=["card-b"]),
+            outbox.pending_comments(card_ids=[]),
+        )
+    finally:
+        observer.close()
+
+    assert ours == theirs
+    assert (ours[0].reason, ours[1].reason, ours[3], ours[4]) == ("escalated", "turn", None, None)
+    assert (ours[5], _keys(ours[6]), _keys(ours[8])) == ([("card-b", "task")], ["k3", "k1", "k2"], ["k2"])
