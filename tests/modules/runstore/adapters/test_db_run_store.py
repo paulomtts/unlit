@@ -4808,3 +4808,354 @@ def test_an_unloadable_projection_refuses_a_rebuild_and_force_repairs_it(tmp_pat
 
     assert after == tables
     assert (forced.status, loaded.status) == ("started", "started")
+
+
+class _FailingRows(DbRunRows):
+    """`DbRunRows` whose first `write_story` after a `delete_run` raises `error`; every other write lands."""
+
+    def __init__(self, store: SqliteClient, error: BaseException) -> None:
+        super().__init__(store)
+        self._error = error
+        self._deleted = False
+
+    def delete_run(self, run_id: str) -> None:
+        super().delete_run(run_id)
+        self._deleted = True
+
+    def write_story(self, **fields: Any) -> None:
+        if self._deleted:
+            self._deleted = False
+            raise self._error
+        super().write_story(**fields)
+
+
+def _here() -> str:
+    return threading.current_thread().name
+
+
+class _NotingEvents(DbEvents):
+    """`DbEvents` noting `("run_lines", thread)` on each `run_lines`."""
+
+    def __init__(self, store: SqliteClient, notes: list[tuple[str, str]]) -> None:
+        super().__init__(store)
+        self._notes = notes
+
+    def run_lines(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> list[JournalLine]:
+        self._notes.append(("run_lines", _here()))
+        return super().run_lines(run_id, connection=connection)
+
+
+class _NotingQueries(RunQueries):
+    """`RunQueries` noting `("load_run", thread)` on each `load_run`."""
+
+    def __init__(self, store: SqliteClient, notes: list[tuple[str, str]]) -> None:
+        super().__init__(store)
+        self._notes = notes
+
+    def load_run(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> Run | None:
+        self._notes.append(("load_run", _here()))
+        return super().load_run(run_id, connection=connection)
+
+
+class _NotingRows(DbRunRows):
+    """`DbRunRows` noting `("delete_run", thread)` and `("write_attempt", thread)`."""
+
+    def __init__(self, store: SqliteClient, notes: list[tuple[str, str]]) -> None:
+        super().__init__(store)
+        self._notes = notes
+
+    def delete_run(self, run_id: str) -> None:
+        self._notes.append(("delete_run", _here()))
+        super().delete_run(run_id)
+
+    def write_attempt(self, **fields: Any) -> None:
+        self._notes.append(("write_attempt", _here()))
+        super().write_attempt(**fields)
+
+
+def _bound_and_refusing_stories(store: DbRunStore, tmp_path: Path) -> None:
+    _take(store)
+    _refuse(tmp_path, "stories")
+
+
+@pytest.mark.parametrize("rows, prepare, cleanup, error, match", [
+    pytest.param(
+        lambda client: _FailingRows(client, RuntimeError("the rewrite fails after the delete")),
+        lambda store, tmp_path: None,
+        lambda tmp_path: None,
+        RuntimeError,
+        "the rewrite fails after the delete",
+        id="unbound",
+    ),
+    pytest.param(
+        DbRunRows,
+        _bound_and_refusing_stories,
+        lambda tmp_path: _allow(tmp_path, "stories"),
+        sqlite3.IntegrityError,
+        "stories refused",
+        id="bound",
+    ),
+])
+def test_a_rebuild_failing_after_the_delete_leaves_every_row_as_it_was(tmp_path, rows, prepare, cleanup, error, match):
+    store = _store(tmp_path, rows=rows)
+    try:
+        tree = _record_tree(store, tmp_path / "repo")
+        prepare(store, tmp_path)
+        tables = _tables(tmp_path)
+        with pytest.raises(error, match=match):
+            store.rebuild_from_events(RUN_A)
+        after = (store.load_run(RUN_A), _tables(tmp_path), store.read_connection.in_transaction)
+        cleanup(tmp_path)
+        served = _serves(store)
+    finally:
+        store.close()
+
+    assert after == (tree, tables, False)
+    assert served is True
+
+
+def test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller(tmp_path):
+    notes: list[tuple[str, str]] = []
+    store = _store(
+        tmp_path,
+        events=lambda client: _NotingEvents(client, notes),
+        queries=lambda client: _NotingQueries(client, notes),
+        rows=lambda client: _NotingRows(client, notes),
+    )
+    try:
+        _record_tree(store, tmp_path / "repo")
+        notes.clear()
+        rebuilt = store.rebuild_from_events(RUN_A)
+        loaded = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    writer, caller = f"unlit-store-writer-{RUN_A}", _here()
+    assert notes == [
+        ("run_lines", writer),
+        ("load_run", writer),
+        ("delete_run", writer),
+        ("write_attempt", writer),
+        ("write_attempt", writer),
+        ("load_run", caller),
+    ]
+    assert rebuilt == loaded
+
+
+@pytest.mark.parametrize("rebuilt", [
+    pytest.param(RUN_A, id="own-run"),
+    pytest.param(RUN_B, id="another-run"),
+])
+def test_a_store_that_lost_its_lease_rebuilds_nothing(tmp_path, rebuilt):
+    notes: list[tuple[str, str]] = []
+    store = _store(tmp_path, events=lambda client: _NotingEvents(client, notes))
+    try:
+        _record_tree(store, tmp_path / "repo")
+        _take(store, "t1")
+        _steal(tmp_path, "t2")
+        tables = _tables(tmp_path)
+        notes.clear()
+        with pytest.raises(LeaseLostError) as caught:
+            store.rebuild_from_events(rebuilt)
+        after = _tables(tmp_path)
+    finally:
+        store.close()
+
+    assert (caught.value.run_id, caught.value.holder.token) == (RUN_A, "t2")
+    assert (notes, after) == ([], tables)
+
+
+@pytest.mark.parametrize("prepare", [
+    pytest.param(lambda store, tmp_path: _seed_lease(tmp_path, "t9", store.project_id), id="unbound-beside-a-live-lease"),
+    pytest.param(lambda store, tmp_path: _take(store), id="bound-holding-the-lease"),
+])
+def test_a_rebuild_lands_inside_or_without_a_fence(tmp_path, prepare):
+    store = _store(tmp_path)
+    try:
+        tree = _record_tree(store, tmp_path / "repo")
+        prepare(store, tmp_path)
+        lease = _lease(tmp_path)
+        _wipe_tree(tmp_path)
+        rebuilt = store.rebuild_from_events(RUN_A)
+        seen = _loaded(tmp_path)
+        lease_after = _lease(tmp_path)
+    finally:
+        store.close()
+
+    assert rebuilt == seen == tree
+    assert lease is not None
+    assert lease_after == lease
+
+
+def test_a_bound_store_refusing_a_rebuild_keeps_its_lease_and_serves_on(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _record_tree(store, tmp_path / "repo")
+        _take(store)
+        _set_status(tmp_path, RUN_A, "canceled")
+        lease = _lease(tmp_path)
+        with pytest.raises(ProjectionDivergedError):
+            store.rebuild_from_events(RUN_A)
+        after = (store.read_connection.in_transaction, _lease(tmp_path))
+        served = _serves(store)
+    finally:
+        store.close()
+
+    assert after == (False, lease)
+    assert served is True
+
+
+def _record_attempts(store: DbRunStore, repo: Path, phase_name: str) -> None:
+    for n in range(1, 6):
+        store.record_attempt("story-a", "card-a", phase_name, _attempt(repo, n))
+
+
+def test_eight_threads_recording_agree_with_the_rebuilt_tree(tmp_path):
+    repo = tmp_path / "repo"
+    phases = [f"phase-{thread}" for thread in range(8)]
+    store = _store(tmp_path)
+    try:
+        store.record_run(_run(repo))
+        store.record_story(_STORY)
+        store.record_subtask("story-a", _subtask("card-a"))
+        for name in phases:
+            store.record_phase("story-a", "card-a", _PHASE.model_copy(update={"name": name}))
+        callers = [_Caller(_record_attempts, store, repo, name) for name in phases]
+        _wait_all(callers)
+        before = store.load_run(RUN_A)
+        rebuilt = store.rebuild_from_events(RUN_A)
+        after = store.load_run(RUN_A)
+    finally:
+        store.close()
+
+    assert [caller.error for caller in callers] == [None] * 8
+    assert before == rebuilt == after
+    assert sum(len(phase.attempts) for phase in after.stories[0].subtasks[0].phases) == 40
+
+
+def test_load_run_after_a_busy_re_run_holds_one_row_and_agrees_with_the_events(tmp_path):
+    calls: list[int] = []
+    store = _store(tmp_path, retry=_retry([]), events=lambda client: _BusyAfterInsert(client, calls))
+    try:
+        store.record_run(_run(tmp_path / "repo"))
+        store.record_story(_STORY)
+        loaded = store.load_run(RUN_A)
+        replayed = store.replay_events(RUN_A)
+    finally:
+        store.close()
+
+    assert len(calls) == 3
+    assert (_count(tmp_path, "runs"), [story.card_id for story in loaded.stories]) == (1, ["story-a"])
+    assert replayed == loaded
+
+
+def test_replay_events_agrees_with_load_run_after_a_store_is_abandoned(tmp_path):
+    abandoned = _store(tmp_path, RUN_C)
+    _record_tree(abandoned, tmp_path / "repo")
+    _refuse(tmp_path, "stories")
+    with pytest.raises(sqlite3.IntegrityError, match="stories refused"):
+        abandoned.record_story(_STORY.model_copy(update={"card_id": "story-z"}))
+    abandoned.inherit_across_fork()
+    _allow(tmp_path, "stories")
+    store = _store(tmp_path)
+    try:
+        replayed, loaded = store.replay_events(RUN_C), store.load_run(RUN_C)
+    finally:
+        store.close()
+
+    assert replayed == loaded
+    assert [story.card_id for story in loaded.stories] == ["story-a"]
+
+
+_PROJECT_TABLES = {
+    "runs",
+    "stories",
+    "subtasks",
+    "phases",
+    "attempts",
+    "checkpoints",
+    "checkpoint_floors",
+    "run_controls",
+    "run_leases",
+    "run_claims",
+    "board_comments",
+    "events",
+}
+
+
+def _project_ids(tmp_path: Path) -> dict[str, list[int]]:
+    """Each table with a `project_id` column and at least one row, with its distinct `project_id`s, ascending."""
+
+    def query(connection: sqlite3.Connection) -> dict[str, list[int]]:
+        names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        found: dict[str, list[int]] = {}
+        for name in names:
+            if "project_id" in [column[1] for column in connection.execute(f"PRAGMA table_info({name})")]:
+                ids = [row[0] for row in connection.execute(f"SELECT DISTINCT project_id FROM {name} ORDER BY project_id")]
+                if ids:
+                    found[name] = ids
+        return found
+
+    return _observe(tmp_path, query)
+
+
+def test_every_row_the_store_writes_carries_its_project_id(tmp_path):
+    other_repo = tmp_path / "other"
+    other_repo.mkdir()
+    _open(tmp_path, other_repo, RUN_B).close()
+    store = _store(tmp_path)
+
+    def plant_control(connection: sqlite3.Connection) -> None:
+        _insert_request(connection, store.project_id, 0, "t1")
+        connection.commit()
+
+    try:
+        _record_tree(store, tmp_path / "repo")
+        _save(store, floor=FLOOR)
+        _enqueue(store, "k1")
+        _take(store, claims=["k-claim"])
+        _observe(tmp_path, plant_control)
+        before = _project_ids(tmp_path)
+        store.rebuild_from_events(RUN_A)
+        after = _project_ids(tmp_path)
+        own = store.project_id
+    finally:
+        store.close()
+
+    other = _observe(tmp_path, lambda connection: connection.execute("SELECT MIN(id) FROM projects").fetchone()[0])
+    assert set(before) == _PROJECT_TABLES
+    assert before == {table: [own] for table in _PROJECT_TABLES}
+    assert other != own
+    assert after == before
+
+
+def test_rebuilding_a_run_of_another_project_writes_this_stores_project_id(tmp_path):
+    other_repo = tmp_path / "other"
+    other_repo.mkdir()
+    other = _open(tmp_path, other_repo, RUN_B)
+    try:
+        other.record_run(_run(other_repo, RUN_B))
+        other.record_story(_STORY)
+        theirs = other.project_id
+    finally:
+        other.close()
+
+    def run_b_projects(connection: sqlite3.Connection) -> list[int]:
+        return [
+            row[0]
+            for row in connection.execute(
+                "SELECT project_id FROM runs WHERE id = ? UNION ALL SELECT project_id FROM stories WHERE run_id = ?", (RUN_B, RUN_B)
+            )
+        ]
+
+    store = _store(tmp_path)
+    try:
+        before = _observe(tmp_path, run_b_projects)
+        store.rebuild_from_events(RUN_B)
+        after = _observe(tmp_path, run_b_projects)
+        own = store.project_id
+    finally:
+        store.close()
+
+    assert (before, after) == ([theirs, theirs], [own, own])
+    assert own != theirs
