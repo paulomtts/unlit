@@ -136,3 +136,41 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   raced a commit.
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
+
+## `Detach` opens the log before it forks
+
+- **`am`.** `fork_detacher(body, log)` assumes `log` exists. When it does not, the child's redirect fails (the log is
+  opened `O_WRONLY|O_APPEND`, without `O_CREAT`), its traceback goes to the parent's inherited stderr instead of a
+  log, and it exits 1 without running the body; a log whose mode changed after it was created is used as it is.
+- **`unlit`.** `HarnessController.detach` (`DetachService.detach`) first opens the log as a run log is opened (created
+  when missing, content kept, mode exactly 0600), then forks; when that open fails, nothing is forked and the result
+  is `DetachRefused`.
+- **Differs from.** No recording and no `am` test: every `am` caller created the log first, and its fork tests `touch`
+  it. The `unlit` pins are
+  `tests/modules/harness/application/test_detach.py::test_detach_result[detached]` and `[refused-open]`.
+- **Commit.** `90f014c`.
+- **Milestone 5.** The replay need expect nothing: every recorded detached run created its log before the fork.
+
+## A failed fork closes the go pipe
+
+- **`am`.** When `os.fork` raises (`EAGAIN`, `ENOMEM`), the pipe's read and write ends stay open in the parent: two
+  descriptors leak per failed detach.
+- **`unlit`.** `fork_session` (`unlit/infra/process_fork.py`) closes both ends and lets the `OSError` propagate; the
+  controller returns `DetachRefused`.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_failed_fork_leaves_no_pipe_end_open`.
+- **Commit.** `161cb5d`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a failed fork.
+
+## A detached child's output comes before its traceback
+
+- **`am`.** When the body raises, `_child` prints the traceback to stderr (line-buffered) before it flushes stdout. When
+  stdout is block-buffered, as it is when the process did not start on a terminal, the body's last output lands in
+  the log after the traceback.
+- **`unlit`.** The child flushes stdout before it prints the traceback, so the log holds the body's output, then the
+  traceback, whatever the buffering.
+- **Differs from.** No recording and no `am` test (`am`'s test asserts only that the traceback is in the log). The
+  `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_child_whose_body_raises_leaves_its_traceback_in_the_log`.
+- **Commit.** `161cb5d`.
+- **Milestone 5.** The replay need expect nothing: the recordings do not hold a detached child's log.
