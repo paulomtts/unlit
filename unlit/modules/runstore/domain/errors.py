@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from unlit.modules.runstore.domain.lease_row import LeaseRow
+from unlit.modules.runstore.domain.mismatch import Mismatch
 
 RETRY_ATTEMPTS = 5
 """The most times a busy write is tried before `StoreBusyError`."""
@@ -93,3 +94,30 @@ class LeaseLostError(BaseException):
         super().__init__(f"this process lost the lease of run {run_id!r}: {who}")
         self.run_id = run_id
         self.holder = holder
+
+
+class ProjectionDivergedError(RuntimeError):
+    """The projection holds values no event of the run recorded; raised before anything is deleted.
+
+    Not a `JournalError`: the events are fine. `run_id` is the run; `mismatches` holds only the foreign ones, in
+    tree-walk order.
+    """
+
+    def __init__(self, run_id: str, mismatches: list[Mismatch]) -> None:
+        details = "; ".join(
+            f"{self._describe_node(mismatch.node)} {mismatch.field or 'shape'}:"
+            f" journal {mismatch.journal!r}, projection {mismatch.projection!r}"
+            for mismatch in mismatches
+        )
+        super().__init__(
+            f"projection of run {run_id!r} holds values its events never recorded: {details}. Nothing was changed;"
+            " rebuild_from_events(..., force=True) overwrites them."
+        )
+        self.run_id = run_id
+        self.mismatches = mismatches
+
+    @staticmethod
+    def _describe_node(node: dict[str, str | int | None]) -> str:
+        """`"run"` for the run, else its non-`None` coordinates as `key=value`, joined by one space."""
+        parts = [f"{key}={value}" for key, value in node.items() if value is not None]
+        return " ".join(parts) if parts else "run"
