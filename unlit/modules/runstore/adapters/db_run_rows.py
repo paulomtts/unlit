@@ -10,12 +10,12 @@ class DbRunRows:
     """The `runs`, `stories`, `subtasks`, `phases` and `attempts` rows of the run database: one row per node of a run's
     tree.
 
-    Every method writes one row as an upsert keyed by the node's coordinates: a node written again is updated in place,
-    keeping its `project_id` and, for a story, a subtask or a phase, the `position` it was first given, which is the
-    count of its siblings at that first insert. Timestamps are stored as ISO-8601 text, `config` and `dispatch` as JSON
-    with sorted keys, paths as text; a `None` is stored as NULL. Every method works on the calling thread's connection,
-    so inside a caller's `connect()` block it joins that transaction; none begins, commits or rolls back one. SQLite's
-    errors propagate unchanged.
+    Every `write_*` method writes one row as an upsert keyed by the node's coordinates: a node written again is updated
+    in place, keeping its `project_id` and, for a story, a subtask or a phase, the `position` it was first given, which
+    is the count of its siblings at that first insert. `delete_run` deletes a whole run's tree. Timestamps are stored as
+    ISO-8601 text, `config` and `dispatch` as JSON with sorted keys, paths as text; a `None` is stored as NULL. Every
+    method works on the calling thread's connection, so inside a caller's `connect()` block it joins that transaction;
+    none begins, commits or rolls back one. SQLite's errors propagate unchanged.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -184,6 +184,16 @@ class DbRunRows:
                     "dispatch": json.dumps(attempt.dispatch.model_dump(mode="json"), sort_keys=True),
                 },
             )
+
+    def delete_run(self, run_id: str) -> None:
+        """Delete every `attempts`, `phases`, `subtasks` and `stories` row of `run_id`, then its `runs` row, in that
+        order. Another run's rows and every other table are never touched; a run with no rows is a no-op."""
+        with self._store.connect() as connection:
+            connection.execute("DELETE FROM attempts WHERE run_id = ?", (run_id,))
+            connection.execute("DELETE FROM phases WHERE run_id = ?", (run_id,))
+            connection.execute("DELETE FROM subtasks WHERE run_id = ?", (run_id,))
+            connection.execute("DELETE FROM stories WHERE run_id = ?", (run_id,))
+            connection.execute("DELETE FROM runs WHERE id = ?", (run_id,))
 
 
 def _text(value: Path | None) -> str | None:

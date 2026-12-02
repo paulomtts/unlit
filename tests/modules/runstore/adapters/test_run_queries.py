@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import get_args
@@ -726,6 +726,18 @@ def test_load_run_is_none_for_an_unknown_run(tmp_path):
     fresh = RunQueries(_client(tmp_path / "fresh"))
     seeded = _seeded(tmp_path / "seeded", _a_run_with_a_tree)
     assert (fresh.load_run("run-a"), seeded.load_run("no-such-run")) == (None, None)
+
+def test_load_run_reads_through_a_given_connection(tmp_path):
+    expected = _seeded(tmp_path / "c", _a_run_with_a_tree).load_run("run-a")
+    theirs = _client(tmp_path / "b")
+    _seed(theirs, _a_run_with_a_tree)
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = RunQueries(_client(tmp_path / "a")).load_run("run-a", connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert expected is not None
+    assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)
 
 
 @pytest.mark.parametrize(

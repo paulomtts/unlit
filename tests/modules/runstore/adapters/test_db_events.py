@@ -2,6 +2,7 @@ import json
 import sqlite3
 import types
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -658,3 +659,19 @@ def test_the_reads_open_no_transaction(tmp_path: Path, call: Callable[[DbEvents]
         call(events)
         after = connection.in_transaction
     assert (before, after) == (False, False)
+
+
+def test_run_lines_reads_through_a_given_connection(tmp_path: Path):
+    theirs = _client(tmp_path / "b" / "runs.db")
+    with theirs.connect() as connection:
+        _projects(connection)
+        _raw_insert(connection, P, run_seq=1)
+        _raw_insert(connection, P, run_seq=2, kind="lease_acquired", payload='{"token": "t1"}')
+        connection.commit()
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        lines = DbEvents(_client(tmp_path / "a" / "runs.db")).run_lines("run-a", connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert [(line.seq, line.event, line.payload) for line in lines] == [(1, "run_upsert", {"id": "run-a"})]
+    assert (after, (tmp_path / "a").exists()) == ((False, 1), False)

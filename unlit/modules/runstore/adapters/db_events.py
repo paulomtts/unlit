@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from unlit.infra.sql.client import SqliteClient
@@ -15,6 +16,8 @@ class DbEvents:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
     block the call opens ends. The table's DDL and the triggers that refuse an update or a delete make it append-only.
+    `run_lines` given `connection` runs its query on that connection instead: the client's connection is not opened, and
+    the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -160,17 +163,17 @@ class DbEvents:
             rows = connection.execute("SELECT * FROM events WHERE run_id = ? ORDER BY run_seq", (run_id,)).fetchall()
         return [_event_from_row(row) for row in rows]
 
-    def run_lines(self, run_id: str) -> list[JournalLine]:
+    def run_lines(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> list[JournalLine]:
         """`run_id`'s events whose kind is in `NODE_KINDS`, as journal lines (`EventRow.journal_line`), ascending by
         `run_seq`.
 
         A row of any other kind is skipped; another run's rows are never read. `[]` when the run has no such row. A row
         whose payload is not JSON raises `JournalError` naming the run and the row's `run_seq`; a row
-        `EventRow.journal_line` refuses raises pydantic's `ValidationError`. Read-only.
+        `EventRow.journal_line` refuses raises pydantic's `ValidationError`. Read-only; on `connection` when given.
         """
         kinds = sorted(NODE_KINDS)
-        with self._store.connect() as connection:
-            rows = connection.execute(
+        with self._reading(connection) as reading:
+            rows = reading.execute(
                 f"SELECT * FROM events WHERE run_id = ? AND kind IN ({', '.join('?' for _ in kinds)}) ORDER BY run_seq",
                 (run_id, *kinds),
             ).fetchall()
@@ -184,6 +187,9 @@ class DbEvents:
                 ) from error
             lines.append(event.journal_line())
         return lines
+
+    def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
+        return self._store.connect() if connection is None else nullcontext(connection)
 
 
 def _check_limit(limit: int | None) -> None:
