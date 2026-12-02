@@ -70,7 +70,9 @@ from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
+from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
@@ -322,9 +324,20 @@ def _runstore(
         version=version,
         runs_dir=layout.runs_path,
     )
+    backup_service = BackupService(
+        backups=SqliteBackups(database=database, layout=layout, tree=LocalRunTree(layout, files), files=files),
+        clock=clock,
+    )
 
     return (
-        RunstoreController(status=status_service, runs=runs_service, events=events_service, logs=logs_service, watch=watch_service),
+        RunstoreController(
+            status=status_service,
+            runs=runs_service,
+            events=events_service,
+            logs=logs_service,
+            watch=watch_service,
+            backup=backup_service,
+        ),
         run_store,
     )
 

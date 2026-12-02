@@ -132,3 +132,21 @@ class WatchFollowing:
 
 
 WatchResult = WatchShown | WatchFollowing | WatchRefused
+
+
+@dataclass(frozen=True)
+class BackupTaken:
+    """The `backup` payload: `path`, the copy's absolute path as text, and `size_bytes`, its size; nothing else."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class BackupRefused:
+    """`backup` refused and wrote nothing: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+BackupResult = BackupTaken | BackupRefused

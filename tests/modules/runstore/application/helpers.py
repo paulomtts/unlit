@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from tests.fakes.fake_attempt_files import FakeAttemptFiles
+from tests.fakes.fake_backups import FakeBackups
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_events_reader import FakeEventsReader
 from tests.fakes.fake_logs_reader import FakeLogsReader
@@ -12,6 +13,7 @@ from tests.fakes.fake_runs_reader import FakeRunsReader
 from tests.fakes.fake_status_reader import FakeStatusReader
 from tests.fakes.fake_watch_reader import FakeWatchReader
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
@@ -39,6 +41,7 @@ def controller(
     polls: FakePolls | None = None,
     watch_reader: FakeWatchReader | None = None,
     watch_polls: FakePolls | None = None,
+    backups: FakeBackups | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -64,4 +67,5 @@ def controller(
             version=VERSION,
             runs_dir=RUNS_DIR,
         ),
+        backup=BackupService(backups=FakeBackups() if backups is None else backups, clock=clock),
     )

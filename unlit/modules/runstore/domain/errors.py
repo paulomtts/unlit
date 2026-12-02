@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.mismatch import Mismatch
@@ -177,3 +178,20 @@ class UnknownPhaseError(CliError):
 
 class UnknownAttemptError(CliError):
     """The selected phase has no such attempt, or none at all. The message says which."""
+
+
+BackupRefusal = Literal["no_database", "target_exists", "no_target_dir"]
+"""Which check refused a backup."""
+
+
+class BackupRefusedError(RuntimeError):
+    """A backup will not write the copy; nothing has been written.
+
+    `reason` names the check that refused, `path` the file it is about: the `runs.db` path for `no_database`, the target
+    otherwise.
+    """
+
+    def __init__(self, reason: BackupRefusal, path: Path) -> None:
+        super().__init__(f"unlit backup refused ({reason}): {path}; nothing has been written")
+        self.reason = reason
+        self.path = path

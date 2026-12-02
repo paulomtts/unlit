@@ -82,3 +82,8 @@ class LocalFiles:
     def expand_user(self, path: Path) -> Path:
         """`path` with a leading `~` or `~user` replaced by that user's home folder; any other path as it is."""
         return path.expanduser()
+
+    def absolute(self, path: Path) -> Path:
+        """`path` made absolute against the current folder, its symlinks not followed and its `..` kept; an absolute
+        path is returned as it is. Nothing is read or created."""
+        return path.absolute()

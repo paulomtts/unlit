@@ -67,3 +67,10 @@ class WatchEvents:
     follow: bool
     since_seq: int | None
     from_now: bool
+
+
+@dataclass(frozen=True)
+class TakeBackup:
+    """Copy the run database to the new file `out`, as typed; `None` means "not given": the default backup file."""
+
+    out: Path | None

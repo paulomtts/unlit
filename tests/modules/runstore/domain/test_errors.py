@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.runstore.domain.errors import (
+    BackupRefusedError,
     ClaimHeldError,
     CliError,
     CorruptJournalError,
@@ -211,3 +212,15 @@ def test_cli_error_and_the_cursor_message(before, root):
 ])
 def test_the_logs_errors(error, kind, base, message):
     assert (type(error).__name__, str(error), isinstance(error, base)) == (kind, message, True)
+
+
+@pytest.mark.parametrize("reason, path", [
+    pytest.param("no_database", Path("/d/unlit/runs.db"), id="no-database"),
+    pytest.param("target_exists", Path("/w/copy.db"), id="target-exists"),
+    pytest.param("no_target_dir", Path("/w/missing/copy.db"), id="no-target-dir"),
+])
+def test_backup_refused_names_its_reason_and_path(reason, path):
+    error = BackupRefusedError(reason, path)
+    assert (str(error), error.reason, error.path, isinstance(error, RuntimeError)) == (
+        f"unlit backup refused ({reason}): {path}; nothing has been written", reason, path, True
+    )

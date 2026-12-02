@@ -1,11 +1,15 @@
 from collections.abc import Callable, Iterator
 
+from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.contract import (
+    BackupRefused,
+    BackupResult,
+    BackupTaken,
     EventsRefused,
     EventsResult,
     EventsShown,
@@ -24,6 +28,7 @@ from unlit.modules.runstore.contract import (
     StatusRefused,
     StatusResult,
     StatusShown,
+    TakeBackup,
     WatchBroken,
     WatchEvents,
     WatchFollowing,
@@ -32,6 +37,7 @@ from unlit.modules.runstore.contract import (
     WatchShown,
 )
 from unlit.modules.runstore.domain.errors import (
+    BackupRefusedError,
     CliError,
     CorruptJournalError,
     RepoDirError,
@@ -40,18 +46,34 @@ from unlit.modules.runstore.domain.errors import (
     UnknownRunError,
 )
 
-_REFUSED = (CliError, UnknownRunError, RepoDirError, StoreSchemaError, StoreBusyError, CorruptJournalError, ValueError)
+_REFUSED = (
+    CliError,
+    UnknownRunError,
+    RepoDirError,
+    StoreSchemaError,
+    StoreBusyError,
+    CorruptJournalError,
+    BackupRefusedError,
+    ValueError,
+)
 
 
 class RunstoreController:
     def __init__(
-        self, status: StatusService, runs: RunsService, events: EventsService, logs: LogsService, watch: WatchService
+        self,
+        status: StatusService,
+        runs: RunsService,
+        events: EventsService,
+        logs: LogsService,
+        watch: WatchService,
+        backup: BackupService,
     ) -> None:
         self._status = status
         self._runs = runs
         self._events = events
         self._logs = logs
         self._watch = watch
+        self._backup = backup
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -95,6 +117,13 @@ class RunstoreController:
         except _REFUSED as error:
             return WatchRefused(kind=type(error).__name__, message=str(error))
         return WatchShown(data)
+
+    def backup(self, cmd: TakeBackup) -> BackupResult:
+        try:
+            data = self._backup.backup(cmd.out)
+        except _REFUSED as error:
+            return BackupRefused(kind=type(error).__name__, message=str(error))
+        return BackupTaken(data)
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:

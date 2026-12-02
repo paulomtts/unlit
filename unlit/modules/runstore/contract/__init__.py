@@ -1,5 +1,8 @@
-from unlit.modules.runstore.contract.commands import ListRuns, ShowEvents, ShowLogs, ShowStatus, WatchEvents
+from unlit.modules.runstore.contract.commands import ListRuns, ShowEvents, ShowLogs, ShowStatus, TakeBackup, WatchEvents
 from unlit.modules.runstore.contract.results import (
+    BackupRefused,
+    BackupResult,
+    BackupTaken,
     EventsRefused,
     EventsResult,
     EventsShown,
@@ -46,4 +49,8 @@ __all__ = [
     "WatchBroken",
     "WatchRefused",
     "WatchResult",
+    "TakeBackup",
+    "BackupTaken",
+    "BackupRefused",
+    "BackupResult",
 ]
