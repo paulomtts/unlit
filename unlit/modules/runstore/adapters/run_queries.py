@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from unlit.infra.sql.client import SqliteClient
+from unlit.kernel.logic.canceled import canonical_status
+from unlit.modules.runs.contract import Attempt, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runstore.domain.run_cursor import AllProjects, RunCursor
 from unlit.modules.runstore.domain.run_summary import ProgressCount, ProgressCurrent, RunProgress, RunProject, RunSummary
 
@@ -149,6 +151,53 @@ class RunQueries:
             return None
         return RunCursor(started_at=row["started_at"], id=row["id"]), row["project_id"]
 
+    def load_run(self, run_id: str) -> Run | None:
+        """One run's tree as a `Run`, or `None` when the run has no `runs` row.
+
+        The run's `stories` are its `stories` rows in `position` order; each story's `subtasks` the rows of that run and
+        story in `position` order; each subtask's `phases` the rows of that run, story and card in `position` order;
+        each phase's `attempts` the rows of that run, story, card and phase in `n` order. Rows of other runs are never
+        read into the tree. Every value goes through the records' validators, so a projection that drifted from them
+        raises `ValidationError`; the legacy status `cancelled` reads `canceled`.
+        """
+        with self._store.connect() as connection:
+            row = connection.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if row is None:
+                return None
+            run = Run(
+                id=row["id"],
+                workflow=row["workflow"],
+                repo_dir=row["repo_dir"],
+                base_branch=row["base_branch"],
+                branch_prefix=row["branch_prefix"],
+                status=row["status"],
+                started_at=row["started_at"],
+                config=json.loads(row["config"]),
+                milestone_id=row["milestone_id"],
+            )
+            for story_row in connection.execute(
+                "SELECT * FROM stories WHERE run_id = ? ORDER BY position", (run_id,)
+            ).fetchall():
+                run.stories.append(_story_run(connection, run_id, story_row))
+            return run
+
+    def run_status(self, run_id: str) -> str | None:
+        """`runs.status` of `run_id`, or `None` when the run has no `runs` row.
+
+        The legacy spelling `cancelled` is returned as `canceled`; any other stored value is returned as stored,
+        unvalidated.
+        """
+        with self._store.connect() as connection:
+            row = connection.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return None if row is None else canonical_status(row["status"])
+
+    def run_config(self, run_id: str) -> RunConfig | None:
+        """`runs.config` of `run_id` as a validated `RunConfig`, or `None` when the run has no `runs` row. A config the
+        record refuses raises `ValidationError`."""
+        with self._store.connect() as connection:
+            row = connection.execute("SELECT config FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return None if row is None else RunConfig.model_validate_json(row["config"])
+
 
 def _progress_count(connection: sqlite3.Connection, table: Literal["stories", "subtasks"], run_id: str) -> ProgressCount:
     row = connection.execute(
@@ -177,4 +226,65 @@ def _summary(connection: sqlite3.Connection, row: sqlite3.Row) -> RunSummary:
             "progress": _run_progress(connection, fields["id"]),
             "project": None if project_key is None else RunProject(id=project_key, repo_dir=project_repo_dir),
         }
+    )
+
+
+def _story_run(connection: sqlite3.Connection, run_id: str, row: sqlite3.Row) -> StoryRun:
+    story = StoryRun(
+        card_id=row["card_id"],
+        title=row["title"],
+        level=row["level"],
+        status=row["status"],
+        tip_branch=row["tip_branch"],
+    )
+    for subtask_row in connection.execute(
+        "SELECT * FROM subtasks WHERE run_id = ? AND story_id = ? ORDER BY position", (run_id, story.card_id)
+    ).fetchall():
+        story.subtasks.append(_subtask_run(connection, run_id, story.card_id, subtask_row))
+    return story
+
+
+def _subtask_run(connection: sqlite3.Connection, run_id: str, story_id: str, row: sqlite3.Row) -> SubtaskRun:
+    subtask = SubtaskRun(
+        card_id=row["card_id"],
+        branch=row["branch"],
+        base_branch=row["base_branch"],
+        status=row["status"],
+        worktree_path=row["worktree_path"],
+    )
+    for phase_row in connection.execute(
+        "SELECT * FROM phases WHERE run_id = ? AND story_id = ? AND card_id = ? ORDER BY position",
+        (run_id, story_id, subtask.card_id),
+    ).fetchall():
+        subtask.phases.append(_phase_run(connection, run_id, story_id, subtask.card_id, phase_row))
+    return subtask
+
+
+def _phase_run(connection: sqlite3.Connection, run_id: str, story_id: str, card_id: str, row: sqlite3.Row) -> PhaseRun:
+    phase = PhaseRun(
+        name=row["name"],
+        kind=row["kind"],
+        status=row["status"],
+        started_at=row["started_at"],
+        ended_at=row["ended_at"],
+        detail=row["detail"],
+    )
+    for attempt_row in connection.execute(
+        "SELECT * FROM attempts WHERE run_id = ? AND story_id = ? AND card_id = ? AND phase = ? ORDER BY n",
+        (run_id, story_id, card_id, phase.name),
+    ).fetchall():
+        phase.attempts.append(_attempt(attempt_row))
+    return phase
+
+
+def _attempt(row: sqlite3.Row) -> Attempt:
+    return Attempt(
+        n=row["n"],
+        dispatch=json.loads(row["dispatch"]),
+        status=row["status"],
+        exit_code=row["exit_code"],
+        duration=row["duration"],
+        prompt_path=row["prompt_path"],
+        result_path=row["result_path"],
+        stdout_path=row["stdout_path"],
     )

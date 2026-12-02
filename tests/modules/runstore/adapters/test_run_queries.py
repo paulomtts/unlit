@@ -9,7 +9,7 @@ from typing import get_args
 import pytest
 
 from unlit.infra.sql.client import Migration, SqliteClient
-from unlit.modules.runs.contract import Status
+from unlit.modules.runs.contract import Attempt, Dispatch, PhaseRun, Run, RunConfig, Status, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.runs_database import SCHEMA
 from unlit.modules.runstore.domain.run_cursor import ALL_PROJECTS, AllProjects, RunCursor
@@ -224,12 +224,30 @@ def _in_flight(phases: tuple[Phase, ...], attempts: tuple[tuple[str, str, int], 
 
 _SPEC_STARTED: tuple[Phase, ...] = (("s-1", "c-1", "spec", 1, "started", T1),)
 
+
+_NO_MODEL = json.dumps({"harness": "claude", "role": "r", "cwd": "/w", "prompt_path": "/p", "result_path": "/r"})
+
+
+def _drifted(*, story_status: str = "pending", dispatch: str = _DISPATCH, config: str = "{}", run_status: str = "started") -> Seed:
+    def seed(connection: sqlite3.Connection) -> None:
+        _insert_run(connection, "run-a", project_id=P, started_at=None, status=run_status, config=config)
+        _story(connection, "run-a", "s-1", position=1, status=story_status)
+        _subtask(connection, "run-a", "s-1", "c-1", position=1)
+        _phase(connection, "run-a", "s-1", "c-1", "spec", position=1)
+        _attempt(connection, "run-a", "s-1", "c-1", "spec", 1, dispatch=dispatch)
+
+    return seed
+
+
 _EVERY_QUERY: list[Callable[[RunQueries], object]] = [
     lambda queries: queries.list_runs(project_id=ALL_PROJECTS),
     lambda queries: queries.latest_run_id(project_id=P),
     lambda queries: queries.run_cursor("run-a"),
     lambda queries: queries.run_project_id("run-a"),
     lambda queries: queries.run_known("run-a"),
+    lambda queries: queries.load_run("run-a"),
+    lambda queries: queries.run_status("run-a"),
+    lambda queries: queries.run_config("run-a"),
 ]
 
 
@@ -650,3 +668,106 @@ def test_no_query_writes_or_leaves_a_transaction_open(tmp_path):
         (True, P, True),
         False,
     )
+
+
+def test_load_run_assembles_the_tree_in_position_order(tmp_path):
+    dispatch = Dispatch(harness="claude", model="m", role="r", cwd=Path("/w"), prompt_path=Path("/p"), result_path=Path("/r"))
+    started = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
+    expected = Run(
+        id="run-a",
+        workflow="milestone",
+        repo_dir=Path("/runs-repo"),
+        base_branch="main",
+        branch_prefix="m1/",
+        status="started",
+        started_at=started,
+        config=RunConfig(),
+        milestone_id="m-1",
+        stories=[
+            StoryRun(
+                card_id="s-1",
+                title="T",
+                level=0,
+                status="started",
+                subtasks=[
+                    SubtaskRun(
+                        card_id="c-1",
+                        branch="b",
+                        base_branch="main",
+                        status="started",
+                        phases=[
+                            PhaseRun(
+                                name="spec",
+                                kind="agent",
+                                status="started",
+                                started_at=started,
+                                attempts=[
+                                    Attempt(n=1, dispatch=dispatch, status="gate_failed"),
+                                    Attempt(n=2, dispatch=dispatch, status="ok"),
+                                ],
+                            ),
+                            PhaseRun(name="plan", kind="agent", status="pending"),
+                        ],
+                    )
+                ],
+            ),
+            StoryRun(card_id="s-2", title="T", level=0, status="pending"),
+        ],
+    )
+    assert _seeded(tmp_path, _a_run_with_a_tree).load_run("run-a") == expected
+
+
+def test_load_run_is_none_for_an_unknown_run(tmp_path):
+    fresh = RunQueries(_client(tmp_path / "fresh"))
+    seeded = _seeded(tmp_path / "seeded", _a_run_with_a_tree)
+    assert (fresh.load_run("run-a"), seeded.load_run("no-such-run")) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "seed, outcome, expected",
+    [
+        pytest.param(_drifted(story_status="bogus"), pytest.raises(ValueError, match="validation error"), None, id="story-status"),
+        pytest.param(_drifted(dispatch=_NO_MODEL), pytest.raises(ValueError, match="validation error"), None, id="dispatch-without-model"),
+        pytest.param(_drifted(config='{"nope": 1}'), pytest.raises(ValueError, match="validation error"), None, id="config-unknown-key"),
+        pytest.param(_drifted(run_status="cancelled"), nullcontext(), "canceled", id="legacy-cancelled"),
+    ],
+)
+def test_load_run_refuses_a_drifted_projection(tmp_path, seed, outcome, expected):
+    queries = _seeded(tmp_path, seed)
+    with outcome:
+        assert queries.load_run("run-a").status == expected
+
+
+@pytest.mark.parametrize(
+    "stored, run_id, expected",
+    [
+        pytest.param("done", "run-a", "done", id="done"),
+        pytest.param("cancelled", "run-a", "canceled", id="legacy-cancelled"),
+        pytest.param("bogus", "run-a", "bogus", id="unvalidated"),
+        pytest.param("done", "no-such-run", None, id="unknown-run"),
+    ],
+)
+def test_run_status_is_the_stored_status_with_the_legacy_spelling_read(tmp_path, stored, run_id, expected):
+    queries = _seeded(tmp_path, lambda connection: _insert_run(connection, "run-a", project_id=P, started_at=None, status=stored))
+    assert queries.run_status(run_id) == expected
+
+
+@pytest.mark.parametrize(
+    "config, run_id, outcome, expected",
+    [
+        pytest.param(
+            '{"launcher": "bwrap", "story_id": "s-1"}',
+            "run-a",
+            nullcontext(),
+            RunConfig(launcher="bwrap", story_id="s-1"),
+            id="recorded",
+        ),
+        pytest.param("{}", "run-a", nullcontext(), RunConfig(), id="defaults"),
+        pytest.param('{"nope": 1}', "run-a", pytest.raises(ValueError, match="validation error"), None, id="unknown-key"),
+        pytest.param("{}", "no-such-run", nullcontext(), None, id="unknown-run"),
+    ],
+)
+def test_run_config_is_the_validated_config_or_none(tmp_path, config, run_id, outcome, expected):
+    queries = _seeded(tmp_path, lambda connection: _insert_run(connection, "run-a", project_id=P, started_at=None, config=config))
+    with outcome:
+        assert queries.run_config(run_id) == expected
