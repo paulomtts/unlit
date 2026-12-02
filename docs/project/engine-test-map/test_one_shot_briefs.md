@@ -7,13 +7,15 @@ foreground, never background one and wait for a notification), as one list item 
 ## Findings
 
 1. **No needle names a tool.** Nothing in this file expects `unlit`: no needle contains `am`, `brd`, `AM_`, `am-key` or
-   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). The bundles are unchanged.
+   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). None, by design: the bundles are
+   unchanged.
 2. **A split and a dropped duplicate.** `am`'s `test_one_shot_rule_sits_in_the_opening_list` branched on the role, so it
    is two tests, one per role. `am`'s `test_one_shot_rule_is_harness_neutral` also repeated, per role, the assertion of
    `test_one_shot_rule_is_in_the_brief`; that half is already proved by `O::test_the_one_shot_rule_is_in_the_brief` and
    is not duplicated. The other half (the rule names no harness tool) needs no role, so its rows are the tool names.
+   None, by design.
 3. **The helpers are public.** `am`'s `_normalised` and `_rule_span` are the module-level `normalised` and `rule_span`
-   of `O`, with `rule_span`'s assertion messages unchanged.
+   of `O`, with `rule_span`'s assertion messages unchanged. None, by design.
 
 ## Tests
 

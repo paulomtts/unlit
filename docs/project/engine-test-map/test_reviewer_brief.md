@@ -7,13 +7,14 @@ of the `coder` bundle (never edit the plan file). Card `999747c8`.
 ## Findings
 
 1. **No needle names a tool.** Nothing in this file expects `unlit`: no needle contains `am`, `brd`, `AM_`, `am-key` or
-   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). The bundles are unchanged.
+   `agent-manager`, and the bundles name no tool (`test_loader.md` Finding 1). None, by design: the bundles are
+   unchanged.
 2. **A renamed test.** `am`'s `test_reviewer_brief_uses_agent_managers_inputs_and_result_fields` names the tool; it is
-   `test_the_reviewer_brief_uses_the_engines_inputs_and_result_fields`.
+   `test_the_reviewer_brief_uses_the_engines_inputs_and_result_fields`. None, by design.
 3. **The policy test overlaps** `A::test_every_shipped_bundle_pins_its_claude_model`, which pins only the model. This one
-   also pins the tools, the attempts and the capabilities, so it is carried, not left.
+   also pins the tools, the attempts and the capabilities, so it is carried, not left. None, by design.
 4. **Needle loops are list comprehensions that must be empty** (`CONTRACT`, `THREE_COMMANDS`, `INPUTS`, `LEFTOVERS`), so a
-   failure lists every needle that drifted, not only the first.
+   failure lists every needle that drifted, not only the first. None, by design.
 
 ## Tests
 

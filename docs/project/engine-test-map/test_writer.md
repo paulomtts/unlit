@@ -7,29 +7,30 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 1. No application code uses `DbRunStore`, so it has no port; the card whose application code first uses it adds
    `RunStore`. `DbRunStore` uses `RunQueries` and `RunReplay` since card `599ac420`, adapters of its own module; still no application user and no port. None, by design.
 2. `submit`, `read`, `waiting` and `inherit_across_fork` are public (`am`: `_submit`, `_read`, `_jobs.qsize()`,
-   `_inherit_across_fork`), so tests reach no private name; later cards' methods call `submit` and `read`. Flagged
-   for the maintainer.
+   `_inherit_across_fork`), so tests reach no private name; later cards' methods call `submit` and `read`. Milestone
+   2, the maintainer's call.
 3. `bind_lease` came with card `0eefeca7`, because the fence cannot be proved without a bound token; the other lease methods came with card `ec1565e2` (Finding 23). Closed by card `ec1565e2`.
 4. The writing connection is the store's `SqliteClient` connection on the writer thread, so a `Db*` adapter called in
    a job joins its transaction (`S::test_a_db_adapter_called_in_a_job_joins_its_transaction`); `am`'s `connection`
    property is not brought over, because that connection may not leave its thread. Its busy wait is set to
    `RunsDatabase`'s 30 s (`S::test_the_writer_waits_as_long_for_a_lock_as_runs_database`); `SqliteClient` turns
-   foreign keys on, which `am`'s connection did not (`test_leases.md` and `test_events.md` Finding 3). Flagged for the
-   maintainer.
+   foreign keys on, which `am`'s connection did not (`test_leases.md` and `test_events.md` Finding 3). Milestone 2,
+   the maintainer's call.
 5. `read_connection` opens `RunsDatabase.open_reader()` on the store's file; a store over an in-memory database cannot
-   be built, so `am:851`'s `ValueError` has nothing to prove, and `_main_file` is not brought over. Flagged for the
-   maintainer.
+   be built, so `am:851`'s `ValueError` has nothing to prove, and `_main_file` is not brought over. Milestone 2, the
+   maintainer's call.
 6. A `COMMIT` that fails left the transaction open in `am`, because `immediate` committed outside its `try`; here
    `immediate` commits inside it and rolls back, so the next job starts clean
    (`D::test_immediate_rolls_back_when_the_commit_itself_fails`, a deferred foreign key refused at `COMMIT`).
    `S::test_a_failure_outside_every_savepoint_fails_the_whole_batch` proves a failure outside every savepoint at
-   `RELEASE`. Closed.
+   `RELEASE`. Closed by `D::test_immediate_rolls_back_when_the_commit_itself_fails`; see
+   [engine-deviations.md](../engine-deviations.md).
 7. The at-fork hook is proved by `S::test_a_forked_child_never_waits_on_the_parents_writer`, which forks a real child
    inside the default gate (`uv run pytest -q`); `am` kept it opt-in (`e2e_fake`). It is not a soak test: the soak
    tier may import only `adapters/` and `bootstrap/`, a `DbRunStore` needs `SqliteClient` from `infra/`, and the
    soak litmus sends a one-pass test elsewhere. `inherit_across_fork` and weak tracking are proved without a fork
    (`S::test_a_store_inherited_across_a_fork_is_inert`, `S::test_a_store_is_held_weakly`). `am:2513`'s
-   `time.monotonic()` bound on `close` is dropped (no wall-clock assertion). Flagged for the maintainer.
+   `time.monotonic()` bound on `close` is dropped (no wall-clock assertion). Milestone 2, the maintainer's call.
 8. `_log` came with card `ec1565e2`, used by `_record_claim_conflict` (Finding 24); `_node_lines` is `DbRunStore._node_lines`, called by `replay_events` and `rebuild_from_events`. Closed by card `599ac420`.
 9. The writer thread is named `unlit-store-writer-<run_id>`. None, by design.
 10. `open` takes `now` (the `projects` row's `created_at`) and `projects` (a `DbProjects` over the store's client)
@@ -39,47 +40,47 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 13. `DbRunStore` takes `leases` (`DbLeases`), `retry` (`BusyRetry`) and, in `open`, `projects` (`DbProjects`) as
     parameters, because `xarch` lets only `bootstrap/` build an adapter (`parts.adapters.holds.classes.built_by`);
     `retry` has no default. Both must work over the store's `client`. The first card whose application code opens the
-    store builds them in `bootstrap/`. Flagged for the maintainer.
+    store builds them in `bootstrap/`. Milestone 5.
 14. A child forked while the parent's writer is inside a transaction can never write the parent's `runs.db`: SQLite's
     per-process lock table is copied into the child and never updated there, so the child's `BEGIN IMMEDIATE` waits
     out its busy timeout and fails `database is locked`, even after the parent commits. The same holds in `am`. The
-    forked-child test writes the child's own store to a second file. Flagged for the maintainer.
+    forked-child test writes the child's own store to a second file. Milestone 2, the maintainer's call.
 15. `_insert_event` stamps the event with an injected `Clock` (`unlit.kernel.time.Clock`, `DbRunStore`'s `clock`), not
     `datetime.now(timezone.utc)`; it is still read inside the job, so a busy re-run reads it again
     (`S::test_a_record_stamps_its_event_with_the_clock_read_on_the_writer_thread`,
-    `S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`). Flagged for the maintainer.
+    `S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`). Milestone 2, the maintainer's call.
 16. The five row writers (`am:571-745`) are a sibling adapter, `DbRunRows`
     (`unlit/modules/runstore/adapters/db_run_rows.py`), with public `write_run`, `write_story`, `write_subtask`,
     `write_phase` and `write_attempt`, built outside `DbRunStore` like `DbLeases`; `_text` is its private helper. The
-    SQL is `am`'s; `R` proves every column, the upsert and `position`. Flagged for the maintainer.
+    SQL is `am`'s; `R` proves every column, the upsert and `position`. Milestone 2, the maintainer's call.
 17. `DbRunStore(client, database, leases, events, rows, clock, retry, run_id, project_id)` and
     `DbRunStore.open(client, database, projects, leases, events, rows, clock, retry, repo_dir, run_id, now)` take
     `events` (`DbEvents`), `rows` (`DbRunRows`) and `clock` after `leases`; `events` and `rows` work over the store's
-    `client`, so they join the job's transaction; `open` keeps `now` for the `projects` row. Flagged for the
-    maintainer.
+    `client`, so they join the job's transaction; `open` keeps `now` for the `projects` row. Milestone 2, the
+    maintainer's call.
 18. Failures `am` forced by monkeypatching private writers are forced through public input: a
     `RAISE(ABORT)` trigger on `stories` makes the row write fail after the event insert
     (`S::test_a_failed_row_write_leaves_no_event_and_spends_no_run_seq`), and a `DbEvents` subclass busy once after its
-    insert makes the job re-run (`S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`). Flagged for the
-    maintainer.
+    insert makes the job re-run (`S::test_a_busy_re_run_of_a_record_writes_one_event_and_one_row`). Milestone 2, the
+    maintainer's call.
 19. `_record` (`am:472-504`) is not a function of its own: `guards.no-callbacks` refuses a call of a callable
     parameter (`write_row(conn)`), so each `record_*` submits its own fenced job, which inserts the event, writes the
-    row and returns `event.journal_line()` in `am`'s order. Behaviour unchanged. Flagged for the maintainer.
+    row and returns `event.journal_line()` in `am`'s order. Behaviour unchanged. Milestone 2, the maintainer's call.
 20. The five readers of `DbCheckpoints` and `DbOutbox` take a keyword-only `connection`: given, the query runs on it
     and the client's connection is not opened. `am`'s readers took a connection; `unlit`'s take the `SqliteClient`
     (card `2e6e336b`), whose connection is the calling thread's writable one, and from inside a job the job's own. The
     store's readers pass the read connection; without the keyword every existing caller reads as before
     (`tests/modules/runstore/adapters/test_db_checkpoints.py::test_the_readers_read_through_a_given_connection`,
     `tests/modules/runstore/adapters/test_db_outbox.py::test_pending_comments_reads_through_a_given_connection`).
-    Flagged for the maintainer.
+    Milestone 2, the maintainer's call.
 21. `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, clock, retry, run_id, project_id)` and
     `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, clock, retry, repo_dir,
     run_id, now)` take `checkpoints` (`DbCheckpoints`) and `outbox` (`DbOutbox`) after `rows`, both over the store's
-    `client`, so a checkpoint or comment write joins the job's transaction. Flagged for the maintainer.
+    `client`, so a checkpoint or comment write joins the job's transaction. Milestone 2, the maintainer's call.
 22. `am:670`'s read delegations (`tests/store/test_leases.py`) are proved by behaviour, not a spy: a read during a held
     write sees nothing (`S::test_a_read_method_does_not_wait_for_a_running_write`), a read inside a job sees only
     committed rows (`S::test_a_read_method_inside_a_job_sees_only_committed_rows`), reads never wait on the writer
-    (`S::test_the_read_methods_do_not_use_the_writer`). Flagged for the maintainer.
+    (`S::test_the_read_methods_do_not_use_the_writer`). Milestone 2, the maintainer's call.
 23. The lease methods (`take_lease`, `release_claims`, `beat`, `close_window`, `release_lease`, `adopt_lease`,
     `set_lease_holder`, `mark_control_handled`) are unfenced, as in `am`: a token that lost the lease beats, closes and
     releases nothing, silently (`S::test_a_lease_is_touched_only_through_its_own_token`,
@@ -90,12 +91,12 @@ Source: `am` at `74cc2a0`, `tests/store/test_writer.py`. Cards `0eefeca7`, `fcd8
 25. `DbEvents.run_lines` and `RunQueries.load_run` take a keyword-only `connection`, as the readers of Finding 20: the
     store's `load_run` and `replay_events` pass the read connection, and the rebuild's reads join its job; without it
     they read as before (`tests/modules/runstore/adapters/test_db_events.py::test_run_lines_reads_through_a_given_connection`,
-    `tests/modules/runstore/adapters/test_run_queries.py::test_load_run_reads_through_a_given_connection`). Flagged for
-    the maintainer.
+    `tests/modules/runstore/adapters/test_run_queries.py::test_load_run_reads_through_a_given_connection`). Milestone
+    2, the maintainer's call.
 26. `DbRunStore(client, database, leases, events, rows, checkpoints, outbox, queries, replay, clock, retry, run_id,
     project_id)` and `DbRunStore.open(client, database, projects, leases, events, rows, checkpoints, outbox, queries,
     replay, clock, retry, repo_dir, run_id, now)` take `queries` (`RunQueries`, over the store's `client`) and `replay`
-    (`RunReplay`) after `outbox`; only `bootstrap/` builds them. Flagged for the maintainer.
+    (`RunReplay`) after `outbox`; only `bootstrap/` builds them. Milestone 2, the maintainer's call.
 
 ## Where each name went
 

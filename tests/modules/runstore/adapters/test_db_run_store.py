@@ -6,7 +6,6 @@ import re
 import signal
 import sqlite3
 import threading
-import time
 import warnings
 import weakref
 from collections.abc import Callable, Iterable
@@ -18,6 +17,7 @@ from typing import Any, cast
 
 import pytest
 
+from tests.modules.runstore.wait import wait_until
 from unlit.infra.files import LocalFiles
 from unlit.infra.ids import RandomIds
 from unlit.infra.sql.client import Migration, SqliteClient
@@ -264,10 +264,7 @@ class _Gate:
 
 
 def _wait_enqueued(store: DbRunStore, count: int) -> None:
-    deadline = time.monotonic() + TIMEOUT
-    while store.waiting < count:
-        assert time.monotonic() < deadline, f"{count} job(s) were never enqueued"
-        time.sleep(0.001)
+    wait_until(lambda: store.waiting >= count, TIMEOUT, f"{count} job(s) were never enqueued")
 
 
 def _wait_all(callers: list[_Caller]) -> None:

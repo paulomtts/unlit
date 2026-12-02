@@ -21,17 +21,17 @@ Source: `am` at `74cc2a0`, `tests/store/test_contention.py`. Card `36516290`.
    Audit: the 30 s wait was real. A contended `BEGIN IMMEDIATE` blocked about 30 s inside SQLite, so `BusyRetry.run`
    saw `elapsed >= deadline_seconds` after one try and raised `StoreBusyError` ('1 attempt(s) over 30.0 s'); the retry
    budget never fired on lock contention, and the 30 s stall blocked the single writer thread, so a queued `beat`
-   landed late against `LEASE_STALE_SECONDS = 30`. Closed by commit `78fa7bf`: the write connection's busy timeout is
+   landed late against `LEASE_STALE_SECONDS = 30`. Closed by `78fa7bf`: the write connection's busy timeout is
    `WRITER_BUSY_TIMEOUT_SECONDS = 0.25`, proved by `test_a_write_against_a_held_lock_is_tried_every_attempt_of_the_budget`,
    `test_a_write_succeeds_when_the_lock_is_released_within_the_budget` and the renamed pin
-   `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`. A deliberate deviation from `am`
-   that differs from the recording `store_busy_exit_3`, listed in [engine-deviations.md](../engine-deviations.md).
+   `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`, a deliberate deviation from `am`
+   that differs from the recording `store_busy_exit_3`; see [engine-deviations.md](../engine-deviations.md).
 4. A soak test may import only `adapters/` and `bootstrap/` (`architecture/unlit/unlit.yaml:344`). So the write is
    the test's own `_write_story` (`BEGIN IMMEDIATE`, insert, commit, roll back on any error) instead of `immediate`;
    "busy" is `sqlite_errorcode == SQLITE_BUSY` instead of `is_busy`; `StoreBusyError` is checked by its class name and
    attributes; `RunsDatabase` gets a local id source. `immediate` and `is_busy` themselves are proved by
-   `test_runs_database.py` and `test_busy_retry.py` ([test_db.md](test_db.md)). Flagged for the maintainer; none if
-   accepted.
+   `test_runs_database.py` and `test_busy_retry.py` ([test_db.md](test_db.md)). Milestone 2, the maintainer's call;
+   none if accepted.
 
 ## Where each name went
 

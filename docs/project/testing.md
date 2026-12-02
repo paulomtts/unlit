@@ -308,6 +308,7 @@ The tier says where a test goes. This section says how one is written: where its
 | `controller(...)` | `tests/modules/<module>/application/helpers.py` | assembles the real controller and service around fakes, each built from the starting state it is given: a row's `given`, or its keyword arguments; a port the test does not name starts empty |
 | `client` | `tests/cli/conftest.py` | a fixture that builds the entry point around the fake controller it is given |
 | fakes | `tests/fakes/` | one per port (section 6) |
+| `wait_until(...)` | `tests/modules/runstore/wait.py` | the one wall-clock wait of the tests: polls a condition until it holds, fails with a message after a timeout that only expires on failure; any other wait uses a `join` or `Event.wait`, and no test asserts on elapsed time (`tests/architecture/test_no_wall_clock.py`) |
 
 ```python
 # tests/modules/documents/builders.py

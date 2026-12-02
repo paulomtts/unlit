@@ -9,11 +9,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_events.py`. Cards `3a2200ef`, `9576
 2. `DbEvents` takes the `SqliteClient`, not a connection, because an adapter must import an `infra/` client
    (`parts.adapters.imports.must`). It works on the calling thread's connection and joins the caller's transaction, as
    `DbProjects` does; alone, an insert is rolled back when the block it opens ends
-   (`T::test_an_insert_outside_a_callers_block_leaves_no_row`). Flagged for the maintainer.
+   (`T::test_an_insert_outside_a_callers_block_leaves_no_row`). Milestone 2, the maintainer's call.
 3. `SqliteClient` turns foreign keys on; `am`'s `open_db` (and `RunsDatabase`) never did. Through `DbEvents` on a
    `SqliteClient`, an event naming no `projects` row is refused (`T::test_insert_refuses_what_the_table_refuses`, row
-   `a-project-with-no-row`); `am` stored it. No `am` caller does this: each resolves its project first. Flagged for the
-   maintainer.
+   `a-project-with-no-row`); `am` stored it. No `am` caller does this: each resolves its project first. Milestone 2,
+   the maintainer's call.
 4. `DbEvents` on the writer's connection, `DbRunStore`'s `SqliteClient` connection on the file `RunsDatabase` opened,
    is proved through `record_*` (card `fcd8d458`): the event is inserted inside the record's transaction, numbered
    there, and rolled back with it (`tests/modules/runstore/adapters/test_db_run_store.py`:
