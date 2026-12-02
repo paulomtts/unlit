@@ -1,6 +1,8 @@
+import os
 import queue
 import sqlite3
 import threading
+import weakref
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager
@@ -56,7 +58,9 @@ class DbRunStore:
     caller. The calling thread blocks until its job's transaction has committed or given up and gets the job's result
     or exception. Once a token is bound,
     every fenced job first checks, inside its transaction, that the token still holds the run's lease. Reads run on the
-    calling thread, on a separate read-only connection: they see only committed rows and never wait for a write.
+    calling thread, on a separate read-only connection: they see only committed rows and never wait for a write. A
+    store inherited by a forked child process is inert: every write and read raises `sqlite3.ProgrammingError`, and
+    `close` touches neither connection, so the child opens a store of its own.
     """
 
     def __init__(
@@ -83,6 +87,7 @@ class DbRunStore:
         self._reader: sqlite3.Connection | None = None
         self._reader_lock = threading.Lock()
         self._forked = False
+        _STORES.add(self)
 
     @classmethod
     def open(
@@ -217,6 +222,23 @@ class DbRunStore:
             if self._reader is not None:
                 self._reader.close()
 
+    def inherit_across_fork(self) -> None:
+        """In a forked child, leave this store inert; a closed store is left as it is.
+
+        The job queue, the writer handle and both locks are replaced, so nothing waits on a thread that did not survive
+        the fork or on a lock one of the parent's threads held. The store then counts as closed, as an inherited one:
+        every write and read raises `sqlite3.ProgrammingError` naming the fork, and `close` returns without touching
+        either connection, which belong to the parent.
+        """
+        if self._closed:
+            return
+        self._jobs = queue.SimpleQueue()
+        self._writer = None
+        self._state_lock = threading.Lock()
+        self._reader_lock = threading.Lock()
+        self._forked = True
+        self._closed = True
+
     def _drain(self) -> None:
         try:
             held: list[_Job | None] = []
@@ -312,3 +334,15 @@ class DbRunStore:
         if self._reader is None:
             self._reader = self._database.open_reader()
         return self._reader
+
+
+_STORES: "weakref.WeakSet[DbRunStore]" = weakref.WeakSet()
+"""Every `DbRunStore` constructed in this process, held weakly for the at-fork hook."""
+
+
+def _after_fork_in_child() -> None:
+    for store in list(_STORES):
+        store.inherit_across_fork()
+
+
+os.register_at_fork(after_in_child=_after_fork_in_child)

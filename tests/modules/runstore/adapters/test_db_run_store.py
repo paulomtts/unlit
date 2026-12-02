@@ -1,7 +1,12 @@
+import gc
+import os
 import re
+import signal
 import sqlite3
 import threading
 import time
+import warnings
+import weakref
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
@@ -1251,3 +1256,115 @@ def test_the_fence_sees_an_earlier_batch_jobs_uncommitted_write(tmp_path):
     assert fenced.error.holder is None
     assert keys == []
     assert leases == 0
+
+
+def _answers(connection: sqlite3.Connection) -> bool:
+    try:
+        return connection.execute("SELECT 1").fetchone()[0] == 1
+    except sqlite3.ProgrammingError:
+        return False
+
+
+def test_a_store_is_held_weakly(tmp_path):
+    store = _store(tmp_path)
+    store.close()
+    gone = weakref.ref(store)
+    del store
+    gc.collect()
+
+    assert gone() is None
+
+
+@pytest.mark.parametrize("prepare, message, reader_answers", [
+    pytest.param(lambda store: None, "inherited across a fork", True, id="never-written"),
+    pytest.param(lambda store: store.close(), "closed database", False, id="already-closed"),
+])
+def test_a_store_inherited_across_a_fork_is_inert(tmp_path, prepare, message, reader_answers):
+    store = _store(tmp_path)
+    reader = store.read_connection
+    try:
+        prepare(store)
+        store.inherit_across_fork()
+        with pytest.raises(sqlite3.ProgrammingError, match=message):
+            store.submit(_inserting("inherited"), operation="inherited")
+        with pytest.raises(sqlite3.ProgrammingError, match=message):
+            store.read(lambda connection: None)
+        with pytest.raises(sqlite3.ProgrammingError, match=message):
+            store.read_connection
+        store.close()
+        answers = _answers(reader)
+    finally:
+        reader.close()
+
+    assert answers is reader_answers
+    assert _writer_threads(RUN_A) == []
+
+
+def _in_forked_child(inherited: DbRunStore, own_path: Path) -> int:
+    """What the child does with the parent's store, then with one of its own; 0 when all held."""
+    try:
+        inherited.submit(_inserting("inherited"), operation="inherited")
+    except sqlite3.ProgrammingError as error:
+        if "inherited across a fork" not in str(error):
+            return 3
+    else:
+        return 2
+    try:
+        inherited.read(lambda connection: _meta_keys(connection, "parent"))
+    except sqlite3.ProgrammingError:
+        pass
+    else:
+        return 4
+    inherited.close()
+    own = _store(own_path, RUN_B)
+    try:
+        own.submit(_inserting("child"), operation="child")
+    finally:
+        own.close()
+    return 0
+
+
+def _fork(child: Callable[[], int]) -> int:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            code = child()
+        finally:
+            os._exit(code)
+    return pid
+
+
+def _exit_code(pid: int) -> int:
+    statuses: list[int] = []
+    waiter = threading.Thread(target=lambda: statuses.append(os.waitpid(pid, 0)[1]), daemon=True)
+    waiter.start()
+    waiter.join(TIMEOUT)
+    if waiter.is_alive():
+        os.kill(pid, signal.SIGKILL)
+        waiter.join(TIMEOUT)
+        pytest.fail(f"the forked child {pid} did not exit within {TIMEOUT} s")
+    return os.waitstatus_to_exitcode(statuses[0])
+
+
+def test_a_forked_child_never_waits_on_the_parents_writer(tmp_path):
+    parent = _store(tmp_path)
+    gate = _Gate(parent)
+    try:
+        waiting = _Caller(parent.submit, _inserting("parent"), operation="parent")
+        _wait_enqueued(parent, 1)
+        pid = _fork(lambda: _in_forked_child(parent, tmp_path / "child"))
+        gate.release()
+        code = _exit_code(pid)
+        waiting.wait()
+        seen = parent.read(lambda connection: _meta_keys(connection, "parent"))
+    finally:
+        gate.release()
+        parent.close()
+
+    assert code == 0
+    assert (waiting.value, waiting.error) == ("parent", None)
+    assert seen == ["parent"]
+    assert _observe(tmp_path / "child", lambda connection: _meta_keys(connection, "child")) == ["child"]
