@@ -853,10 +853,13 @@ def test_immediate_commits_an_open_implicit_transaction_first(tmp_path: Path):
     assert (opened, seen) == (True, ["/first", "/second"])
 
 
-def test_immediate_rolls_back_and_reraises_on_error(tmp_path: Path):
-    error = ValueError("boom")
+@pytest.mark.parametrize("error", [
+    pytest.param(ValueError("boom"), id="an exception is rolled back and re-raised"),
+    pytest.param(KeyboardInterrupt("boom"), id="a base exception is rolled back and re-raised"),
+])
+def test_immediate_rolls_back_and_reraises_on_error(tmp_path: Path, error: BaseException):
     with closing(_db(_path(tmp_path)).open_db()) as connection:
-        with pytest.raises(ValueError, match="boom") as caught:
+        with pytest.raises(type(error), match="boom") as caught:
             _insert_then_raise(connection, error)
         seen = (_count(connection, "projects"), connection.in_transaction)
     assert (caught.value is error, seen) == (True, (0, False))
