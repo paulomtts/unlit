@@ -601,14 +601,55 @@ def test_concurrent_submits_all_land(tmp_path):
     assert sorted(keys) == sorted(f"many-{worker}-{i}" for worker in range(4) for i in range(10))
 
 
-def test_the_writer_waits_as_long_for_a_lock_as_runs_database(tmp_path):
+def test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting(tmp_path):
     store = _store(tmp_path)
     try:
         timeout = store.submit(lambda connection: connection.execute("PRAGMA busy_timeout").fetchone()[0], operation="timeout")
     finally:
         store.close()
 
-    assert timeout == 30000
+    assert timeout == 250
+
+
+def _holding_the_write_lock(tmp_path: Path) -> sqlite3.Connection:
+    holder = sqlite3.connect(tmp_path / "data" / "runs.db", isolation_level=None, timeout=0, check_same_thread=False)
+    holder.execute("BEGIN IMMEDIATE")
+    return holder
+
+
+def test_a_write_against_a_held_lock_is_tried_every_attempt_of_the_budget(tmp_path):
+    pauses: list[float] = []
+    store = _store(tmp_path, retry=BusyRetry(sleep=pauses.append))
+    holder = _holding_the_write_lock(tmp_path)
+    try:
+        with pytest.raises(StoreBusyError) as raised:
+            store.submit(_inserting("held"), operation="held")
+    finally:
+        holder.close()
+        store.close()
+
+    assert (len(pauses), f"{RETRY_ATTEMPTS} attempt(s)" in str(raised.value)) == (RETRY_ATTEMPTS - 1, True)
+
+
+def test_a_write_succeeds_when_the_lock_is_released_within_the_budget(tmp_path):
+    holder = None
+    pauses: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 2 and holder is not None:
+            holder.execute("ROLLBACK")
+
+    store = _store(tmp_path, retry=BusyRetry(sleep=sleep))
+    holder = _holding_the_write_lock(tmp_path)
+    try:
+        store.submit(_inserting("held"), operation="held")
+        stored = store.read(lambda connection: _meta_keys(connection, "held"))
+    finally:
+        holder.close()
+        store.close()
+
+    assert (len(pauses), stored) == (2, ["held"])
 
 
 def test_a_db_adapter_called_in_a_job_joins_its_transaction(tmp_path):
