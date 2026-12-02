@@ -727,6 +727,7 @@ def test_load_run_is_none_for_an_unknown_run(tmp_path):
     seeded = _seeded(tmp_path / "seeded", _a_run_with_a_tree)
     assert (fresh.load_run("run-a"), seeded.load_run("no-such-run")) == (None, None)
 
+
 def test_load_run_reads_through_a_given_connection(tmp_path):
     expected = _seeded(tmp_path / "c", _a_run_with_a_tree).load_run("run-a")
     theirs = _client(tmp_path / "b")
