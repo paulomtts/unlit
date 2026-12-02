@@ -10,6 +10,7 @@ import warnings
 import weakref
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -21,12 +22,15 @@ from unlit.infra.ids import RandomIds
 from unlit.infra.sql.client import Migration, SqliteClient
 from unlit.modules.runs.contract import Attempt, Dispatch, HarnessAssignment, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
+from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
+from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.errors import RETRY_ATTEMPTS, LeaseLostError, StoreBusyError, StoreSchemaError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import JournalLine
@@ -84,6 +88,7 @@ def _open(
     *,
     clock: _Ticks | None = None,
     events: Callable[[SqliteClient], DbEvents] = DbEvents,
+    checkpoints: Callable[[SqliteClient], DbCheckpoints] = DbCheckpoints,
 ) -> DbRunStore:
     client, database = _parts(tmp_path)
     retry = BusyRetry() if retry is None else retry
@@ -95,6 +100,8 @@ def _open(
         DbLeases(client),
         events(client),
         DbRunRows(client),
+        checkpoints(client),
+        DbOutbox(client),
         clock,
         retry,
         repo,
@@ -110,10 +117,11 @@ def _store(
     *,
     clock: _Ticks | None = None,
     events: Callable[[SqliteClient], DbEvents] = DbEvents,
+    checkpoints: Callable[[SqliteClient], DbCheckpoints] = DbCheckpoints,
 ) -> DbRunStore:
     repo = tmp_path / "repo"
     repo.mkdir(parents=True, exist_ok=True)
-    return _open(tmp_path, repo, run_id, retry, clock=clock, events=events)
+    return _open(tmp_path, repo, run_id, retry, clock=clock, events=events, checkpoints=checkpoints)
 
 
 def _observe[T](tmp_path: Path, query: Callable[[sqlite3.Connection], T]) -> T:
@@ -280,7 +288,19 @@ def test_open_through_a_symlink_is_the_same_project(tmp_path):
 
 def test_project_id_and_run_id_are_set_by_the_constructor_and_read_only(tmp_path):
     client, database = _parts(tmp_path)
-    store = DbRunStore(client, database, DbLeases(client), DbEvents(client), DbRunRows(client), _Ticks(), BusyRetry(), RUN_A, 7)
+    store = DbRunStore(
+        client,
+        database,
+        DbLeases(client),
+        DbEvents(client),
+        DbRunRows(client),
+        DbCheckpoints(client),
+        DbOutbox(client),
+        _Ticks(),
+        BusyRetry(),
+        RUN_A,
+        7,
+    )
     try:
         identity = (store.project_id, store.run_id)
         with pytest.raises(AttributeError):
@@ -560,6 +580,8 @@ def test_a_db_adapter_called_in_a_job_joins_its_transaction(tmp_path):
         leases,
         DbEvents(client),
         DbRunRows(client),
+        DbCheckpoints(client),
+        DbOutbox(client),
         _Ticks(),
         BusyRetry(),
         repo,
@@ -1824,6 +1846,8 @@ def test_a_legacy_cancelled_event_is_stored_verbatim(tmp_path):
         DbLeases(client),
         events,
         DbRunRows(client),
+        DbCheckpoints(client),
+        DbOutbox(client),
         _Ticks(),
         BusyRetry(),
         repo,
@@ -1962,3 +1986,544 @@ def test_a_record_from_inside_a_job_raises_instead_of_deadlocking(tmp_path):
 
     assert isinstance(call.error, RuntimeError)
     assert str(call.error).startswith("record_story: ")
+
+
+FLOOR = TurnFloor(phase="implement", loop=2, source_run=RUN_B, floor=3)
+
+_MODEL_STATUSES = frozenset({"pending", "started", "done", "failed", "escalated", "stopped", "canceled"})
+"""The run statuses `Run` stores as given; any other is set by an observer `UPDATE`."""
+
+
+def _at(i: int) -> datetime:
+    return NOW + timedelta(minutes=i)
+
+
+def _save(
+    store: DbRunStore,
+    card_id: str = "card-a",
+    *,
+    reason: str = "turn",
+    workflow: str = "task",
+    digest: str = "sha256:aaa",
+    agent: dict | None = None,
+    saved_at: datetime | None = None,
+    floor: TurnFloor | None = None,
+) -> Checkpoint:
+    return store.save_checkpoint(
+        card_id,
+        workflow=workflow,
+        digest=digest,
+        reason=reason,
+        agent={"turn": 0} if agent is None else agent,
+        saved_at=_at(0) if saved_at is None else saved_at,
+        floor=floor,
+    )
+
+
+def _set_status(tmp_path: Path, run_id: str, status: str) -> None:
+    def update(connection: sqlite3.Connection) -> None:
+        connection.execute("UPDATE runs SET status = ? WHERE id = ?", (status, run_id))
+        connection.commit()
+
+    _observe(tmp_path, update)
+
+
+def _save_in(
+    tmp_path: Path,
+    run_id: str,
+    card_id: str,
+    *,
+    reason: str,
+    saved_at: datetime,
+    workflow: str = "task",
+    status: str | None = None,
+    floor: TurnFloor | None = None,
+) -> Checkpoint:
+    store = _store(tmp_path, run_id)
+    try:
+        if status in _MODEL_STATUSES:
+            store.record_run(_run(tmp_path / "repo", run_id, status))
+        elif status is not None:
+            store.record_run(_run(tmp_path / "repo", run_id))
+            _set_status(tmp_path, run_id, status)
+        return _save(store, card_id, reason=reason, workflow=workflow, saved_at=saved_at, floor=floor)
+    finally:
+        store.close()
+
+
+def _floors(tmp_path: Path) -> list[tuple]:
+    return _observe(tmp_path, lambda connection: [tuple(row) for row in connection.execute(
+        "SELECT run_id, card_id, seq, phase, loop, source_run, floor FROM checkpoint_floors ORDER BY run_id, card_id, seq"
+    )])
+
+
+class _BusyAfterInsertCheckpoint(DbCheckpoints):
+    """`DbCheckpoints` whose first insert lands and then raises SQLite busy; every insert appends to `calls`."""
+
+    def __init__(self, store: SqliteClient, calls: list[int]) -> None:
+        super().__init__(store)
+        self.calls = calls
+
+    def insert_checkpoint(self, run_id: str, card_id: str, **fields: Any) -> Checkpoint:
+        saved = super().insert_checkpoint(run_id, card_id, **fields)
+        self.calls.append(1)
+        if len(self.calls) == 1:
+            raise _busy()
+        return saved
+
+
+def test_save_checkpoint_numbers_each_cards_rows_from_zero(tmp_path):
+    store = _store(tmp_path)
+    try:
+        seqs = [_save(store, "card-a", saved_at=_at(i)).seq for i in range(3)]
+        other = _save(store, "card-b", saved_at=_at(3))
+    finally:
+        store.close()
+
+    rows = _observe(tmp_path, lambda connection: [tuple(row) for row in connection.execute(
+        "SELECT run_id, card_id, seq FROM checkpoints ORDER BY card_id, seq"
+    )])
+    assert seqs == [0, 1, 2]
+    assert (other.seq, other.run_id) == (0, RUN_A)
+    assert rows == [(RUN_A, "card-a", 0), (RUN_A, "card-a", 1), (RUN_A, "card-a", 2), (RUN_A, "card-b", 0)]
+
+
+def test_latest_checkpoint_is_the_highest_seq_of_this_stores_run(tmp_path):
+    other = _store(tmp_path, RUN_B)
+    try:
+        for i in range(5):
+            _save(other, "card-a", digest="sha256:other", saved_at=_at(i))
+    finally:
+        other.close()
+
+    store = _store(tmp_path)
+    try:
+        _save(store, "card-a", reason="turn", saved_at=_at(10))
+        newest = _save(store, "card-a", reason="parked", saved_at=_at(11))
+        latest = store.latest_checkpoint("card-a")
+        unknown = store.latest_checkpoint("card-never-saved")
+    finally:
+        store.close()
+
+    assert latest == newest
+    assert (latest.run_id, latest.seq, latest.reason, latest.digest, latest.saved_at) == (
+        RUN_A,
+        1,
+        "parked",
+        "sha256:aaa",
+        _at(11),
+    )
+    assert unknown is None
+
+
+def test_latest_turn_checkpoint_is_the_newest_turn_row_of_this_stores_run(tmp_path):
+    other = _store(tmp_path, RUN_B)
+    try:
+        _save(other, "card-a", reason="turn", saved_at=_at(20))
+    finally:
+        other.close()
+
+    store = _store(tmp_path)
+    try:
+        _save(store, "card-a", reason="turn", saved_at=_at(0))
+        wanted = _save(store, "card-a", reason="turn", agent={"turn": 1}, saved_at=_at(1))
+        _save(store, "card-a", reason="escalated", saved_at=_at(2))
+        _save(store, "card-b", reason="parked", saved_at=_at(3))
+        found = (
+            store.latest_turn_checkpoint("card-a"),
+            store.latest_turn_checkpoint("card-b"),
+            store.latest_turn_checkpoint("card-never-saved"),
+        )
+    finally:
+        store.close()
+
+    assert found == (wanted, None, None)
+    assert (wanted.run_id, wanted.seq) == (RUN_A, 1)
+
+
+@pytest.mark.parametrize("kept, refused, error", [
+    pytest.param(0, {"reason": "bogus"}, sqlite3.IntegrityError, id="unknown-reason"),
+    pytest.param(0, {"agent": {"when": NOW}}, TypeError, id="agent-not-json"),
+    pytest.param(
+        1, {"floor": replace(FLOOR, floor=-1), "saved_at": NOW + timedelta(minutes=1)}, sqlite3.IntegrityError, id="negative-floor"
+    ),
+    pytest.param(0, {"reason": "bogus", "floor": FLOOR}, sqlite3.IntegrityError, id="unknown-reason-with-floor"),
+])
+def test_a_refused_checkpoint_writes_nothing_and_spends_no_seq(tmp_path, kept, refused, error):
+    store = _store(tmp_path)
+    try:
+        saved = [_save(store) for _ in range(kept)]
+        with pytest.raises(error):
+            _save(store, **refused)
+        counts = (_count(tmp_path, "checkpoints"), _count(tmp_path, "checkpoint_floors"))
+        latest = store.latest_checkpoint("card-a")
+        served = store.submit(lambda connection: "served", operation="probe")
+        following = _save(store, saved_at=_at(2)).seq
+    finally:
+        store.close()
+
+    assert counts == (kept, 0)
+    assert latest == (saved or [None])[-1]
+    assert (served, following) == ("served", kept)
+
+
+def test_a_checkpoints_agent_round_trips_byte_equal(tmp_path):
+    agent = {"zeta": [3, {"b": 2, "a": 1}], "alpha": {"nested": {"y": None, "x": "é"}}, "count": 7}
+    expected = json.dumps(agent, sort_keys=True)
+    store = _store(tmp_path)
+    try:
+        saved = _save(store, agent=agent)
+        read = store.latest_checkpoint("card-a")
+    finally:
+        store.close()
+
+    stored = _observe(tmp_path, lambda connection: connection.execute("SELECT agent FROM checkpoints").fetchone()[0])
+    assert stored == expected
+    assert (read, read.agent) == (saved, json.loads(expected))
+    agent["count"] = 8
+    assert saved.agent["count"] == 7
+    with pytest.raises(FrozenInstanceError):
+        saved.seq = 9
+
+
+@pytest.mark.parametrize("floor", [
+    pytest.param(FLOOR, id="floor"),
+    pytest.param(replace(FLOOR, floor=0), id="zero-floor"),
+])
+def test_a_floor_is_saved_with_its_checkpoint_and_nothing_else_is_written(tmp_path, floor):
+    store = _store(tmp_path)
+    try:
+        saved = _save(store, floor=floor)
+        plain = _save(store, saved_at=_at(1))
+    finally:
+        store.close()
+
+    names = sorted(path.name for path in (tmp_path / "data").iterdir())
+    assert (saved.seq, saved.floor, plain.seq, plain.floor) == (0, floor, 1, None)
+    assert _floors(tmp_path) == [(RUN_A, "card-a", 0, "implement", 2, RUN_B, floor.floor)]
+    assert _count(tmp_path, "events") == 0
+    assert not StoreLayout(tmp_path / "data").journal_path(RUN_A).exists()
+    assert all(name.startswith("runs.db") for name in names)
+
+
+def _parked_then_integrate(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "turn": _save_in(tmp_path, RUN_B, "card-a", reason="turn", saved_at=_at(0)),
+        "parked": _save_in(tmp_path, RUN_B, "card-a", reason="parked", saved_at=_at(1)),
+        "integrate": _save_in(tmp_path, RUN_B, "card-a", reason="turn", workflow="integrate", saved_at=_at(2)),
+    }
+
+
+def _done_newest(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "turn": _save_in(tmp_path, RUN_B, "card-a", reason="turn", saved_at=_at(0)),
+        "parked": _save_in(tmp_path, RUN_B, "card-a", reason="parked", saved_at=_at(1)),
+        "done": _save_in(tmp_path, RUN_A, "card-a", reason="done", saved_at=_at(2)),
+    }
+
+
+def _done_of_another_workflow_newest(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "parked": _save_in(tmp_path, RUN_B, "card-a", reason="parked", saved_at=_at(0)),
+        "done": _save_in(tmp_path, RUN_A, "card-a", reason="done", workflow="integrate", saved_at=_at(1)),
+    }
+
+
+def _reopened_after_done(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "done": _save_in(tmp_path, RUN_B, "card-a", reason="done", saved_at=_at(0)),
+        "reopened": _save_in(tmp_path, RUN_A, "card-a", reason="turn", saved_at=_at(1)),
+    }
+
+
+def _escalated(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "turn": _save_in(tmp_path, RUN_A, "card-a", reason="turn", saved_at=_at(0)),
+        "escalated": _save_in(tmp_path, RUN_A, "card-a", reason="escalated", saved_at=_at(1)),
+    }
+
+
+def _tie_then_parked(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "turn": _save_in(tmp_path, RUN_A, "card-a", reason="turn", saved_at=_at(5)),
+        "parked": _save_in(tmp_path, RUN_A, "card-a", reason="parked", saved_at=_at(5)),
+    }
+
+
+def _tie_then_done(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "parked": _save_in(tmp_path, RUN_A, "card-a", reason="parked", saved_at=_at(5)),
+        "done": _save_in(tmp_path, RUN_A, "card-a", reason="done", saved_at=_at(5)),
+    }
+
+
+def _done_under_an_open_newest(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "opened": _save_in(tmp_path, RUN_A, "card-a", reason="turn", saved_at=_at(0)),
+        "done": _save_in(tmp_path, RUN_A, "card-a", reason="done", saved_at=_at(1)),
+        "integrate": _save_in(tmp_path, RUN_A, "card-a", reason="turn", workflow="integrate", saved_at=_at(2)),
+    }
+
+
+def _floored_parked(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {"parked": _save_in(tmp_path, RUN_B, "card-a", reason="parked", saved_at=_at(0), floor=FLOOR)}
+
+
+@pytest.mark.parametrize("seed, card_id, workflow, found", [
+    pytest.param(_parked_then_integrate, "card-a", "task", "parked", id="an-older-runs-parked-row"),
+    pytest.param(_parked_then_integrate, "card-a", "never-ran", None, id="a-workflow-that-never-ran"),
+    pytest.param(_parked_then_integrate, "card-never-saved", "task", None, id="an-unsaved-card"),
+    pytest.param(_done_newest, "card-a", "task", None, id="the-newest-row-is-done"),
+    pytest.param(_done_of_another_workflow_newest, "card-a", "task", None, id="a-done-row-of-another-workflow-is-newest"),
+    pytest.param(_reopened_after_done, "card-a", "task", "reopened", id="a-later-run-after-an-earlier-done"),
+    pytest.param(_escalated, "card-a", "task", "escalated", id="an-escalated-row"),
+    pytest.param(_tie_then_parked, "card-a", "task", "parked", id="a-saved-at-tie-broken-by-seq"),
+    pytest.param(_tie_then_done, "card-a", "task", None, id="a-saved-at-tie-ending-done"),
+    pytest.param(
+        _done_under_an_open_newest, "card-a", "task", "opened", id="skips-a-done-row-of-its-workflow-when-another-is-newest"
+    ),
+    pytest.param(_floored_parked, "card-a", "task", "parked", id="an-older-runs-floor"),
+])
+def test_latest_open_checkpoint_across_runs(tmp_path, seed, card_id, workflow, found):
+    seeded = seed(tmp_path)
+    store = _store(tmp_path, "run-r9")
+    try:
+        answer = (store.latest_open_checkpoint(card_id, workflow), store.latest_checkpoint(card_id))
+    finally:
+        store.close()
+
+    assert answer == (seeded.get(found), None)
+
+
+def _cancelled_and_unrelated(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "live": _save_in(tmp_path, "run-r1", "c1", reason="parked", saved_at=_at(0), status="stopped"),
+        "canceled": _save_in(tmp_path, "run-r2", "c1", reason="parked", saved_at=_at(1), status="cancelled"),
+        "unrelated": _save_in(tmp_path, "run-r3", "c2", reason="parked", saved_at=_at(0), status="stopped"),
+    }
+
+
+def _closed_by(status: str) -> Callable[[Path], dict[str, Checkpoint]]:
+    def seed(tmp_path: Path) -> dict[str, Checkpoint]:
+        return {
+            "live": _save_in(tmp_path, "run-r1", "c1", reason="parked", saved_at=_at(0), status="stopped"),
+            "canceled": _save_in(tmp_path, "run-r2", "c1", reason="parked", saved_at=_at(1), status=status),
+        }
+
+    return seed
+
+
+def _filtered_by(status: str) -> Callable[[Path], dict[str, Checkpoint]]:
+    def seed(tmp_path: Path) -> dict[str, Checkpoint]:
+        return {
+            "older": _save_in(tmp_path, "run-r3", "c3", reason="turn", saved_at=_at(0), status="stopped"),
+            "canceled": _save_in(tmp_path, "run-r4", "c3", reason="parked", saved_at=_at(1), status=status),
+            "integrate": _save_in(
+                tmp_path, "run-r5", "c3", reason="turn", workflow="integrate", saved_at=_at(2), status="stopped"
+            ),
+        }
+
+    return seed
+
+
+def _unrecorded(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {"unrecorded": _save_in(tmp_path, "run-r7", "c4", reason="parked", saved_at=_at(0))}
+
+
+def _both_spellings_closing(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "live": _save_in(tmp_path, "run-r1", "c1", reason="parked", saved_at=_at(0), status="stopped"),
+        "legacy": _save_in(tmp_path, "run-r2", "c1", reason="parked", saved_at=_at(1), status="cancelled"),
+        "canceled": _save_in(tmp_path, "run-r3", "c1", reason="parked", saved_at=_at(2), status="canceled"),
+    }
+
+
+def _both_spellings_filtering(tmp_path: Path) -> dict[str, Checkpoint]:
+    return {
+        "older": _save_in(tmp_path, "run-r4", "c3", reason="turn", saved_at=_at(0), status="stopped"),
+        "legacy": _save_in(tmp_path, "run-r5", "c3", reason="parked", saved_at=_at(1), status="cancelled"),
+        "canceled": _save_in(tmp_path, "run-r6", "c3", reason="parked", saved_at=_at(2), status="canceled"),
+        "integrate": _save_in(tmp_path, "run-r7", "c3", reason="turn", workflow="integrate", saved_at=_at(3), status="stopped"),
+    }
+
+
+def _only_in_a_run_of(status: str) -> Callable[[Path], dict[str, Checkpoint]]:
+    def seed(tmp_path: Path) -> dict[str, Checkpoint]:
+        return {"parked": _save_in(tmp_path, "run-r1", "c1", reason="parked", saved_at=_at(0), status=status)}
+
+    return seed
+
+
+def _newest_in_a_run_of(status: str) -> Callable[[Path], dict[str, Checkpoint]]:
+    def seed(tmp_path: Path) -> dict[str, Checkpoint]:
+        return {
+            "turn": _save_in(tmp_path, "run-r1", "c1", reason="turn", saved_at=_at(0), status="stopped"),
+            "parked": _save_in(tmp_path, "run-r2", "c1", reason="parked", saved_at=_at(1), status=status),
+        }
+
+    return seed
+
+
+@pytest.mark.parametrize("seed, card_id, found", [
+    pytest.param(_cancelled_and_unrelated, "c1", None, id="a-canceled-runs-row-closes-the-card"),
+    pytest.param(_cancelled_and_unrelated, "c2", "unrelated", id="an-unrelated-card-is-found"),
+    pytest.param(_filtered_by("cancelled"), "c3", "older", id="a-canceled-runs-row-is-skipped-when-not-newest"),
+    pytest.param(_closed_by("canceled"), "c1", None, id="closes-in-either-spelling-canceled"),
+    pytest.param(_closed_by("cancelled"), "c1", None, id="closes-in-either-spelling-cancelled"),
+    pytest.param(_filtered_by("canceled"), "c3", "older", id="filters-in-either-spelling-canceled"),
+    pytest.param(_filtered_by("cancelled"), "c3", "older", id="filters-in-either-spelling-cancelled"),
+    pytest.param(_unrecorded, "c4", "unrecorded", id="a-run-with-no-runs-row-is-not-canceled"),
+    pytest.param(_both_spellings_closing, "c1", None, id="both-spellings-present-closes"),
+    pytest.param(_both_spellings_filtering, "c3", "older", id="both-spellings-present-filters"),
+    pytest.param(_only_in_a_run_of("Canceled"), "c1", "parked", id="a-near-miss-status-is-not-canceled-capitalised"),
+    pytest.param(_only_in_a_run_of("CANCELLED"), "c1", "parked", id="a-near-miss-status-is-not-canceled-upper-case"),
+    pytest.param(_only_in_a_run_of(" canceled"), "c1", "parked", id="a-near-miss-status-is-not-canceled-leading-space"),
+    pytest.param(_only_in_a_run_of("canceled "), "c1", "parked", id="a-near-miss-status-is-not-canceled-trailing-space"),
+    pytest.param(_newest_in_a_run_of("stopped"), "c1", "parked", id="any-other-status-is-open-stopped"),
+    pytest.param(_newest_in_a_run_of("started"), "c1", "parked", id="any-other-status-is-open-started"),
+    pytest.param(_newest_in_a_run_of("failed"), "c1", "parked", id="any-other-status-is-open-failed"),
+    pytest.param(_newest_in_a_run_of("escalated"), "c1", "parked", id="any-other-status-is-open-escalated"),
+    pytest.param(_newest_in_a_run_of("done"), "c1", "parked", id="any-other-status-is-open-done"),
+    pytest.param(_newest_in_a_run_of("pending"), "c1", "parked", id="any-other-status-is-open-pending"),
+])
+def test_latest_open_checkpoint_and_canceled_runs(tmp_path, seed, card_id, found):
+    seeded = seed(tmp_path)
+    store = _store(tmp_path, "run-r9")
+    try:
+        answer = store.latest_open_checkpoint(card_id, "task")
+    finally:
+        store.close()
+
+    assert answer == seeded.get(found)
+
+
+def test_checkpoint_cards_lists_the_named_runs_distinct_pairs_in_order(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _save(store, "card-b", saved_at=_at(0))
+        _save(store, "card-a", saved_at=_at(1))
+        _save(store, "card-a", reason="parked", saved_at=_at(2))
+        _save(store, "card-a", reason="done", saved_at=_at(3))
+        _save(store, "card-a", workflow="integrate", saved_at=_at(4))
+    finally:
+        store.close()
+
+    other = _store(tmp_path, RUN_B)
+    try:
+        _save(other, "card-c", saved_at=_at(5))
+        _save(other, "card-a", reason="parked", workflow="bases", saved_at=_at(6))
+        before = _count(tmp_path, "checkpoints")
+        found = (other.checkpoint_cards(RUN_A), other.checkpoint_cards(RUN_B), other.checkpoint_cards("run-never-saved"))
+        after = _count(tmp_path, "checkpoints")
+    finally:
+        other.close()
+
+    assert found == (
+        [("card-a", "integrate"), ("card-a", "task"), ("card-b", "task")],
+        [("card-a", "bases"), ("card-c", "task")],
+        [],
+    )
+    assert before == after == 7
+
+
+@pytest.mark.parametrize("floor", [
+    pytest.param(FLOOR, id="floored"),
+    pytest.param(None, id="floorless"),
+])
+def test_every_reader_returns_the_saved_floor_or_none(tmp_path, floor):
+    store = _store(tmp_path)
+    try:
+        saved = _save(store, floor=floor)
+        reads = [
+            store.latest_checkpoint("card-a"),
+            store.latest_turn_checkpoint("card-a"),
+            store.latest_open_checkpoint("card-a", "task"),
+        ]
+    finally:
+        store.close()
+
+    assert reads == [saved] * 3
+    assert [read.floor for read in reads] == [floor] * 3
+
+
+def test_floored_and_floorless_rows_of_one_card_read_back_per_seq(tmp_path):
+    other_floor = TurnFloor(phase="review", loop=0, source_run=RUN_A, floor=0)
+    store = _store(tmp_path)
+    try:
+        _save(store, floor=FLOOR, saved_at=_at(0))
+        first = store.latest_checkpoint("card-a").floor
+        plain = _save(store, saved_at=_at(1))
+        second = store.latest_checkpoint("card-a").floor
+        parked = _save(store, reason="parked", floor=other_floor, saved_at=_at(2))
+        reads = (
+            store.latest_checkpoint("card-a"),
+            store.latest_turn_checkpoint("card-a"),
+            store.latest_open_checkpoint("card-a", "task"),
+        )
+    finally:
+        store.close()
+
+    assert (first, second) == (FLOOR, None)
+    assert reads == (parked, plain, parked)
+    assert tuple(read.floor for read in reads) == (other_floor, None, other_floor)
+
+
+def test_a_floor_never_attaches_to_another_runs_or_cards_row(tmp_path):
+    old = _store(tmp_path, RUN_B)
+    try:
+        old_saved = _save(old, "card-a", floor=FLOOR, saved_at=_at(0))
+    finally:
+        old.close()
+
+    store = _store(tmp_path)
+    try:
+        floored_b = _save(store, "card-b", floor=FLOOR, saved_at=_at(0))
+        own = _save(store, "card-a", saved_at=_at(1))
+        reads = (
+            store.latest_checkpoint("card-a"),
+            store.latest_turn_checkpoint("card-a"),
+            store.latest_open_checkpoint("card-a", "task"),
+        )
+        b = store.latest_checkpoint("card-b")
+    finally:
+        store.close()
+
+    assert (own.seq, old_saved.seq, floored_b.seq) == (0, 0, 0)
+    assert reads == (own, own, own)
+    assert [read.floor for read in reads] == [None] * 3
+    assert (b, b.floor) == (floored_b, FLOOR)
+
+
+def test_a_busy_re_run_of_save_checkpoint_writes_one_row(tmp_path):
+    pauses: list[float] = []
+    calls: list[int] = []
+    store = _store(tmp_path, retry=_retry(pauses), checkpoints=lambda client: _BusyAfterInsertCheckpoint(client, calls))
+    try:
+        saved = _save(store, floor=FLOOR)
+    finally:
+        store.close()
+
+    assert (saved.seq, saved.floor) == (0, FLOOR)
+    assert (len(calls), len(pauses)) == (2, 1)
+    assert (_count(tmp_path, "checkpoints"), _count(tmp_path, "checkpoint_floors")) == (1, 1)
+
+
+def test_concurrent_saves_of_one_card_number_without_gaps(tmp_path):
+    store = _store(tmp_path)
+    start = threading.Barrier(4)
+    seqs: list[int] = []
+
+    def save_five(worker: int) -> None:
+        start.wait(TIMEOUT)
+        for i in range(5):
+            seqs.append(_save(store, saved_at=_at(worker * 5 + i)).seq)
+
+    try:
+        callers = [_Caller(save_five, worker) for worker in range(4)]
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    assert [caller.error for caller in callers] == [None] * 4
+    assert sorted(seqs) == list(range(20))
+    assert _count(tmp_path, "checkpoints") == 20

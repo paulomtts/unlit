@@ -16,11 +16,14 @@ from unlit.infra.sql.transactions import immediate, is_busy
 from unlit.kernel.time import Clock
 from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
+from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
+from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.errors import LeaseLostError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
@@ -73,6 +76,11 @@ class DbRunStore:
     node's row, committed together; it returns the committed event as a journal line. A busy re-run reads the clock
     again and returns the committed attempt's line. Whatever the event insert or the row write raises reaches the caller
     unchanged, with neither committed and no `run_seq` spent. Nothing is written or read outside the database.
+
+    Checkpoints and queued board comments are rows only. `save_checkpoint` and the three comment writers are each one
+    fenced job that never batches and writes no event, so no `run_seq` is spent; whatever the row write raises reaches
+    the caller with nothing committed. Their readers run on the calling thread on the read connection, as `read` does:
+    they never wait for a job, never start the writer, and from inside a job see only what was committed.
     """
 
     def __init__(
@@ -82,6 +90,8 @@ class DbRunStore:
         leases: DbLeases,
         events: DbEvents,
         rows: DbRunRows,
+        checkpoints: DbCheckpoints,
+        outbox: DbOutbox,
         clock: Clock,
         retry: BusyRetry,
         run_id: str,
@@ -92,6 +102,8 @@ class DbRunStore:
         self._leases = leases
         self._events = events
         self._rows = rows
+        self._checkpoints = checkpoints
+        self._outbox = outbox
         self._clock = clock
         self._retry = retry
         self._run_id = run_id
@@ -116,6 +128,8 @@ class DbRunStore:
         leases: DbLeases,
         events: DbEvents,
         rows: DbRunRows,
+        checkpoints: DbCheckpoints,
+        outbox: DbOutbox,
         clock: Clock,
         retry: BusyRetry,
         repo_dir: Path,
@@ -124,11 +138,11 @@ class DbRunStore:
     ) -> "DbRunStore":
         """A store of `run_id` bound to `repo_dir`'s `projects` row, inserted with `now` when there is none.
 
-        `client` and `database` name the same file, and `projects`, `leases`, `events` and `rows` work over `client`;
-        `clock` stamps every recorded event. The file is created, stamped and given a store id first; a file stamped by
-        a newer `unlit` raises `StoreSchemaError` with its bytes unchanged. The row is committed before the store exists,
-        so every run of one project shares one id, and spellings of one folder share one row. No connection is left
-        open, whatever happens, and nothing is created beside the database file.
+        `client` and `database` name the same file, and `projects`, `leases`, `events`, `rows`, `checkpoints` and
+        `outbox` work over `client`; `clock` stamps every recorded event. The file is created, stamped and given a store
+        id first; a file stamped by a newer `unlit` raises `StoreSchemaError` with its bytes unchanged. The row is
+        committed before the store exists, so every run of one project shares one id, and spellings of one folder share
+        one row. No connection is left open, whatever happens, and nothing is created beside the database file.
         """
         database.open_db().close()
         try:
@@ -137,7 +151,7 @@ class DbRunStore:
                 connection.commit()
         finally:
             client.close()
-        return cls(client, database, leases, events, rows, clock, retry, run_id, project_id)
+        return cls(client, database, leases, events, rows, checkpoints, outbox, clock, retry, run_id, project_id)
 
     @property
     def project_id(self) -> int:
@@ -342,6 +356,70 @@ class DbRunStore:
             return event.journal_line()
 
         return self.submit(job, operation="record_attempt", fenced=True)
+
+    def save_checkpoint(
+        self,
+        card_id: str,
+        *,
+        workflow: str,
+        digest: str,
+        reason: str,
+        agent: dict,
+        saved_at: datetime,
+        floor: TurnFloor | None = None,
+    ) -> Checkpoint:
+        """Save the next checkpoint of `card_id` in this store's run, and its floor if given, and return it.
+
+        `seq` is 0 for the card's first row in the run and one past the highest after that, read and written in the
+        job's one transaction, so concurrent saves of one card get distinct, gapless seqs, and a busy re-run leaves only
+        the committed attempt's rows. `agent` is encoded first: a value JSON cannot encode raises `TypeError`; an unknown
+        `reason` or a negative floor raises `sqlite3.IntegrityError`; either way nothing is written and no seq is spent.
+        The returned `agent` is the decoded stored text. Raises as `submit` does, `LeaseLostError` once the bound token
+        lost the lease.
+        """
+
+        def job(connection: sqlite3.Connection) -> Checkpoint:
+            return self._checkpoints.insert_checkpoint(
+                self._run_id,
+                card_id,
+                project_id=self._project_id,
+                workflow=workflow,
+                digest=digest,
+                reason=reason,
+                agent=agent,
+                saved_at=saved_at,
+                floor=floor,
+            )
+
+        return self.submit(job, operation="save_checkpoint", fenced=True)
+
+    def latest_checkpoint(self, card_id: str) -> Checkpoint | None:
+        """The highest-`seq` checkpoint of `card_id` in this store's run, any reason, with its floor, or `None`. Read on
+        the read connection."""
+        return self.read(lambda connection: self._checkpoints.latest_checkpoint(self._run_id, card_id, connection=connection))
+
+    def latest_turn_checkpoint(self, card_id: str) -> Checkpoint | None:
+        """The highest-`seq` `turn` checkpoint of `card_id` in this store's run, or `None`. Read on the read connection."""
+        return self.read(
+            lambda connection: self._checkpoints.latest_turn_checkpoint(self._run_id, card_id, connection=connection)
+        )
+
+    def latest_open_checkpoint(self, card_id: str, workflow: str) -> Checkpoint | None:
+        """The newest open checkpoint of `card_id` for `workflow`, across every run, or `None`. Read on the read
+        connection.
+
+        `None` when the card's newest row (any run, any workflow; latest `saved_at`, then highest `seq`) is `done` or
+        belongs to a run whose status is exactly `canceled` or `cancelled`; else the newest `turn`/`parked`/`escalated`
+        row of `workflow` outside such a run. A run with no `runs` row is not canceled.
+        """
+        return self.read(
+            lambda connection: self._checkpoints.latest_open_checkpoint(card_id, workflow, connection=connection)
+        )
+
+    def checkpoint_cards(self, run_id: str) -> list[tuple[str, str]]:
+        """Every distinct `(card_id, workflow)` with a checkpoint under `run_id` (the argument, not this store's run), any
+        reason, ordered by `card_id`, then `workflow`. Read on the read connection."""
+        return self.read(lambda connection: self._checkpoints.checkpoint_cards(run_id, connection=connection))
 
     def _drain(self) -> None:
         try:
