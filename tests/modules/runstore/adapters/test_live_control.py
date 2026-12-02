@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import re
@@ -6,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from pathlib import Path
@@ -18,6 +19,7 @@ from unlit.infra.files import LocalFiles
 from unlit.infra.ids import RandomIds
 from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import Migration, SqliteClient
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_events import DbEvents
@@ -26,7 +28,7 @@ from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
-from unlit.modules.runstore.adapters.live_control import CONTROL_POLL_SECONDS, HEARTBEAT_SECONDS, Lease
+from unlit.modules.runstore.adapters.live_control import CONTROL_POLL_SECONDS, HEARTBEAT_SECONDS, Lease, LiveControl
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
 from unlit.modules.runstore.domain.errors import (
     RETRY_ATTEMPTS,
@@ -714,3 +716,315 @@ def test_a_lease_on_the_local_processes_judges_a_same_host_holder_by_its_pid(tmp
         store.close()
 
     assert result == outcome
+
+
+async def _within[T](awaitable: Awaitable[T]) -> T:
+    return await asyncio.wait_for(awaitable, TIMEOUT)
+
+
+async def _until(predicate: Callable[[], bool]) -> None:
+    async with asyncio.timeout(TIMEOUT):
+        while not predicate():
+            await asyncio.sleep(0)
+
+
+async def _blocked_forever(started: asyncio.Event, cancelled: list[bool]) -> str:
+    started.set()
+    try:
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        cancelled.append(True)
+        raise
+    return "unreachable"
+
+
+async def _failing() -> str:
+    raise ValueError("work failed")
+
+
+def test_apply_pending_requests_each_row_in_order_and_marks_it_handled(tmp_path):
+    stop, agent = StopSignal(), FakeAgent()
+    stop.register(agent)
+    store = _store(tmp_path)
+    try:
+        with _lease(store) as lease:
+            for command in ("pause", "pause", "cancel"):
+                _send(tmp_path, lease.token, command)
+            control = LiveControl(store, stop, clock=_clock(7))
+            applied = control.apply_pending(lease.token)
+            again = control.apply_pending(lease.token)
+    finally:
+        store.close()
+
+    assert [(row.seq, row.command) for row in applied] == [(0, "pause"), (1, "pause"), (2, "cancel")]
+    assert (stop.requested, stop.primary, agent.paused, again) == ("cancel", None, 3, [])
+    assert [row.handled_at for row in _requests(tmp_path)] == [_at(7)] * 3
+    assert _handled(tmp_path) == [
+        {"command": "pause", "control_seq": 0, "handled_at": _at(7).isoformat()},
+        {"command": "pause", "control_seq": 1, "handled_at": _at(7).isoformat()},
+        {"command": "cancel", "control_seq": 2, "handled_at": _at(7).isoformat()},
+    ]
+
+
+def test_a_request_under_an_old_lease_token_is_never_applied(tmp_path):
+    stop = StopSignal()
+    store = _store(tmp_path)
+    try:
+        with _lease(store) as old:
+            pass
+        _send(tmp_path, old.token, "cancel")
+        with _lease(store) as lease:
+            applied = LiveControl(store, stop, clock=_clock()).apply_pending(lease.token)
+    finally:
+        store.close()
+
+    assert (applied, stop.requested, stop.triggered) == ([], None, False)
+    assert [(row.lease, row.handled_at) for row in _requests(tmp_path)] == [(old.token, None)]
+
+
+def test_watch_swallows_store_busy_and_keeps_polling(tmp_path):
+    calls: list[int] = []
+
+    class Busy(DbRunStore):
+        def pending_controls(self, token: str) -> list[ControlRow]:
+            calls.append(1)
+            if len(calls) <= 2:
+                raise StoreBusyError("pending_controls", 5, 10.0)
+            return super().pending_controls(token)
+
+    async def scenario(store: DbRunStore) -> tuple[str | None, bool]:
+        stop = StopSignal()
+        task = asyncio.create_task(LiveControl(store, stop, clock=_clock(), interval=0).watch("t1"))
+        try:
+            await _until(lambda: stop.requested == "pause")
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return stop.requested, task.cancelled()
+
+    store = _store(tmp_path, cls=Busy)
+    try:
+        _send(tmp_path, "t1", "pause")
+        outcome = asyncio.run(scenario(store))
+    finally:
+        store.close()
+
+    assert outcome == ("pause", True)
+    assert len(calls) >= 3
+
+
+@pytest.mark.parametrize("error", [
+    pytest.param(RuntimeError("not a lock"), id="runtime-error"),
+    pytest.param(sqlite3.OperationalError("database is locked"), id="raw-operational-error"),
+])
+def test_watch_ends_on_any_other_error(tmp_path, error):
+    class Broken(DbRunStore):
+        def pending_controls(self, token: str) -> list[ControlRow]:
+            raise error
+
+    store = _store(tmp_path, cls=Broken)
+    try:
+        with pytest.raises(type(error)) as caught:
+            asyncio.run(_within(LiveControl(store, StopSignal(), clock=_clock(), interval=0).watch("t1")))
+    finally:
+        store.close()
+
+    assert caught.value is error
+
+
+def test_controlled_returns_the_works_result_and_applies_a_request_sent_mid_run(tmp_path):
+    stop, agent = StopSignal(), FakeAgent()
+    stop.register(agent)
+    store = _store(tmp_path)
+
+    async def work(token: str) -> str:
+        _send(tmp_path, token, "pause")
+        await _until(lambda: stop.requested == "pause")
+        return "done"
+
+    try:
+        with _lease(store) as lease:
+            control = LiveControl(store, stop, clock=_clock(), interval=0)
+            result = asyncio.run(_within(control.controlled(work(lease.token), lease=lease)))
+    finally:
+        store.close()
+
+    assert (result, stop.primary) == ("done", None)
+    assert agent.paused >= 1
+    assert [row.handled_at is not None for row in _requests(tmp_path)] == [True]
+
+
+def test_controlled_cancels_the_work_and_re_raises_when_the_watcher_crashes(tmp_path):
+    cancelled: list[bool] = []
+    started: list[asyncio.Event] = []
+    exploded: list[bool] = []
+
+    class Exploding(DbRunStore):
+        def pending_controls(self, token: str) -> list[ControlRow]:
+            if started and started[0].is_set() and not exploded:
+                exploded.append(True)
+                raise RuntimeError("boom")
+            return super().pending_controls(token)
+
+    async def scenario(store: DbRunStore, lease: Lease) -> str:
+        started.append(asyncio.Event())
+        control = LiveControl(store, StopSignal(), clock=_clock(), interval=0)
+        return await _within(control.controlled(_blocked_forever(started[0], cancelled), lease=lease))
+
+    store = _store(tmp_path, cls=Exploding)
+    try:
+        with _lease(store) as lease, pytest.raises(RuntimeError, match="boom"):
+            asyncio.run(scenario(store, lease))
+    finally:
+        store.close()
+
+    assert (cancelled, exploded) == ([True], [True])
+
+
+def test_controlled_closes_the_window_then_sweeps_once_on_exit(tmp_path):
+    accepting: list[bool] = []
+
+    class Recording(DbRunStore):
+        def pending_controls(self, token: str) -> list[ControlRow]:
+            row = _read_lease(tmp_path)
+            accepting.append(row is not None and row.accepting)
+            return super().pending_controls(token)
+
+    stop = StopSignal()
+    store = _store(tmp_path, cls=Recording)
+
+    async def work(token: str) -> str:
+        await _until(lambda: len(accepting) >= 1)
+        _send(tmp_path, token, "pause")
+        return "done"
+
+    try:
+        with _lease(store) as lease:
+            control = LiveControl(store, stop, clock=_clock(), interval=3600)
+            result = asyncio.run(_within(control.controlled(work(lease.token), lease=lease)))
+            row = _read_lease(tmp_path)
+    finally:
+        store.close()
+
+    assert (result, accepting, stop.requested) == ("done", [True, False], "pause")
+    assert row is not None and row.accepting is False
+    assert [request.handled_at is not None for request in _requests(tmp_path)] == [True]
+
+
+def test_controlled_cancels_the_work_on_an_exception_and_always_stops_the_watcher(tmp_path):
+    stop = StopSignal()
+    cancelled: list[bool] = []
+    store = _store(tmp_path)
+
+    async def scenario(lease: Lease) -> tuple[bool, bool, bool, bool]:
+        before = asyncio.all_tasks()
+        started = asyncio.Event()
+        control = LiveControl(store, stop, clock=_clock(), interval=0)
+        outer = asyncio.create_task(control.controlled(_blocked_forever(started, cancelled), lease=lease))
+        await _within(started.wait())
+        _send(tmp_path, lease.token, "cancel")
+        outer.cancel()
+        try:
+            await outer
+        except asyncio.CancelledError:
+            outer_cancelled = True
+        else:
+            outer_cancelled = False
+        none_left_after_cancel = asyncio.all_tasks() == before
+        try:
+            await _within(control.controlled(_failing(), lease=lease))
+        except ValueError as error:
+            failed = str(error) == "work failed"
+        else:
+            failed = False
+        return outer_cancelled, none_left_after_cancel, failed, asyncio.all_tasks() == before
+
+    try:
+        with _lease(store) as lease:
+            outcome = asyncio.run(scenario(lease))
+            row = _read_lease(tmp_path)
+    finally:
+        store.close()
+
+    assert outcome == (True, True, True, True)
+    assert (cancelled, stop.requested) == ([True], "cancel")
+    assert row is not None and row.accepting is False
+
+
+def test_busy_cleanup_after_a_failed_work_is_logged_not_raised(tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    calls: list[str] = []
+    store = _store(tmp_path, leases=_busy_leases(calls, close_window=ALWAYS, mark_control_handled=ALWAYS))
+    try:
+        with _lease(store) as lease:
+            _send(tmp_path, lease.token, "pause")
+            control = LiveControl(store, StopSignal(), clock=_clock(), interval=3600)
+            with pytest.raises(ValueError, match="work failed"):
+                asyncio.run(_within(control.controlled(_failing(), lease=lease)))
+    finally:
+        store.close()
+
+    warnings = _warnings(caplog)
+    assert len(warnings) == 2
+    assert all(lease.token in record.getMessage() for record in warnings)
+    assert "close_window: the database stayed busy" in warnings[0].getMessage()
+    assert "mark_control_handled: the database stayed busy" in warnings[1].getMessage()
+    assert calls[-1] == "mark_control_handled"
+    assert calls.index("close_window") < len(calls) - RETRY_ATTEMPTS
+
+
+def test_busy_cleanup_never_replaces_a_cancellation(tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    calls: list[str] = []
+    cancelled: list[bool] = []
+    store = _store(tmp_path, leases=_busy_leases(calls, close_window=ALWAYS, mark_control_handled=ALWAYS))
+
+    async def scenario(lease: Lease) -> bool:
+        started = asyncio.Event()
+        control = LiveControl(store, StopSignal(), clock=_clock(), interval=3600)
+        outer = asyncio.create_task(control.controlled(_blocked_forever(started, cancelled), lease=lease))
+        await _within(started.wait())
+        outer.cancel()
+        try:
+            await outer
+        except asyncio.CancelledError:
+            return True
+        return False
+
+    try:
+        with _lease(store) as lease:
+            _send(tmp_path, lease.token, "cancel")
+            outer_cancelled = asyncio.run(scenario(lease))
+    finally:
+        store.close()
+
+    assert (outer_cancelled, cancelled, len(_warnings(caplog))) == (True, [True], 2)
+    assert "close_window" in calls and calls[-1] == "mark_control_handled"
+
+
+def test_a_busy_final_sweep_after_the_work_returned_still_raises(tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    polled: list[int] = []
+
+    class Polled(DbRunStore):
+        def pending_controls(self, token: str) -> list[ControlRow]:
+            polled.append(1)
+            return super().pending_controls(token)
+
+    store = _store(tmp_path, leases=_busy_leases([], mark_control_handled=ALWAYS), cls=Polled)
+
+    async def work(token: str) -> str:
+        await _until(lambda: len(polled) >= 1)
+        _send(tmp_path, token, "pause")
+        return "done"
+
+    try:
+        with _lease(store) as lease:
+            control = LiveControl(store, StopSignal(), clock=_clock(), interval=3600)
+            with pytest.raises(StoreBusyError) as caught:
+                asyncio.run(_within(control.controlled(work(lease.token), lease=lease)))
+    finally:
+        store.close()
+
+    assert caught.value.operation == "mark_control_handled"
+    assert _warnings(caplog) == []

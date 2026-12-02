@@ -1,14 +1,16 @@
+import asyncio
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
-from typing import Protocol
+from typing import NoReturn, Protocol, cast
 
 from unlit.kernel.identifiers import IdSource
+from unlit.kernel.stop import Command, StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.domain.errors import StoreBusyError
-from unlit.modules.runstore.domain.lease_row import LeaseRow
+from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow
 
 CONTROL_POLL_SECONDS = 1.0
 """How often, in seconds, a watcher looks for new control requests."""
@@ -154,6 +156,81 @@ class Lease:
                 self.beat()
             except StoreBusyError as error:
                 _log.warning("lease %s missed a heartbeat: %s", self.token, error)
+
+
+class LiveControl:
+    """Turns a held lease's control requests into `StopSignal.request` calls, on the run's event loop.
+
+    `store` reads the requests and marks them handled, `stop` is the run's signal, `clock` stamps each `handled_at`, and
+    `watch` polls every `interval` seconds. Only requests addressed to the given token are read, so one sent to an
+    earlier life of the run never reaches this one. A control never cancels the work it watches: it parks the run
+    through `stop`.
+    """
+
+    def __init__(self, store: DbRunStore, stop: StopSignal, *, clock: Clock, interval: float = CONTROL_POLL_SECONDS) -> None:
+        self._store = store
+        self._stop = stop
+        self._clock = clock
+        self._interval = interval
+
+    def apply_pending(self, token: str) -> list[ControlRow]:
+        """Apply the unhandled requests addressed to `token`, in `seq` order, and mark each handled; return them.
+
+        Each row is requested of `stop` first, then marked handled at the clock's reading.
+        """
+        applied: list[ControlRow] = []
+        for row in self._store.pending_controls(token):
+            self._stop.request(cast(Command, row.command))
+            self._store.mark_control_handled(row.seq, self._clock.now())
+            applied.append(row)
+        return applied
+
+    async def watch(self, token: str) -> NoReturn:
+        """Apply the requests addressed to `token`, then sleep `interval` seconds, forever.
+
+        A `StoreBusyError` is swallowed and the next tick tries again; any other error ends the watcher.
+        """
+        while True:
+            try:
+                self.apply_pending(token)
+            except StoreBusyError:
+                pass
+            await asyncio.sleep(self._interval)
+
+    async def controlled[T](self, work: Awaitable[T], *, lease: Lease) -> T:
+        """Run `work` with `watch(lease.token)` beside it and return `work`'s result.
+
+        `work` is cancelled only when the watcher crashes (its error re-raised) or on any other exception, this task's
+        cancellation included. On every exit the watcher is cancelled and awaited, then `lease.close_window()`, then one
+        final `apply_pending` sweep, in that order, so no request is accepted after the sweep. When `work` returned, an
+        error of the close or the sweep propagates. Otherwise a `StoreBusyError` of either is logged as a warning naming
+        the token and not raised, the sweep still attempted after a busy close, and the original error or the
+        cancellation propagates. No task is left behind.
+        """
+        work_task = asyncio.ensure_future(work)
+        watcher = asyncio.create_task(self.watch(lease.token))
+        returned = False
+        try:
+            done, _ = await asyncio.wait({work_task, watcher}, return_when=asyncio.FIRST_COMPLETED)
+            if work_task in done:
+                result = work_task.result()
+                returned = True
+                return result
+            watcher.result()
+            raise RuntimeError("the control watcher stopped without an error")
+        except BaseException:
+            work_task.cancel()
+            await asyncio.gather(work_task, return_exceptions=True)
+            raise
+        finally:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+            if returned:
+                lease.close_window()
+                self.apply_pending(lease.token)
+            else:
+                _logged_if_busy(lease.close_window, lease.token)
+                _logged_if_busy(lambda: self.apply_pending(lease.token), lease.token)
 
 
 def _logged_if_busy(write: Callable[[], object], token: str) -> None:
