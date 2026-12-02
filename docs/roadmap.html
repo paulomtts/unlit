@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 39,
+  "draft": 41,
   "updated": "2026-12-01",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-11-30",
     "note": "Phases 01 and 02 are done and on `main` in the private GitHub repository; CI passes, and six clean-ups after phase 02 are on `main` too. Phase 03 is designed and the owner approved `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md` on 11-30: the run engine is brought over largely as it is, re-housed in four modules (`runs`, `workflow`, `harness`, `runstore`), in six milestones each landed by the owner. Milestone 0 writes no engine code: it records what `am` does, and every later milestone is checked against those recordings.",
-    "resume": "Milestone 0 of phase 03 (pin `am`, item 3.0) is on `main` (pull request 13). Next: cut milestone 1 on the board, with smaller cards than milestone 0 had (two of its cards ran out of planning time), and start its run."
+    "resume": "Milestone 1 of phase 03 (inner rings) is finished and integrated, run `20261201T134403Z-89d3590c`, prefix `m031`: 5 stories, 10 cards. It brought the pure parts of the engine into the rings: shared records, planning and ordering, the workflow model, result models and gates, role files and prompts (parts of item 3.1), with 19 test maps in `docs/project/engine-test-map/`. The board interface (item 3.7) was taken out: the dead-code guard refuses a port with no consumer, so it lands with its first user in milestone 4. Next: the owner lands the milestone 1 pull request, then milestone 2."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -49,13 +49,13 @@
      "done_when": "The `e2e_fake` scenarios of `am` pass against `unlit`, with the board reached through the interface and its fake.",
      "items": [
        {"id": "3.0", "title": "Pin `am`: record what the engine does, before any engine code", "size": "L", "state": "done", "source": "milestone 0 of the phase 03 design, run by `am` from `main` since 11-30 (prefix `m030`): `am`'s end-to-end tests are re-expressed as command-level scenarios, each recorded twice against a clean checkout of `am` at commit 74cc2a0 and kept only if both passes agree. The run finished on 12-01: 13 of 13 cards, integrated on the local branch `m030-integrate` (96 commits). 70 scenario recordings and 2 seam recordings; every one of `am`'s 190 end-to-end tests has a row in `tests/scenario/TEST_MAP.md`, whose `Findings` section lists what no recording captures. On the integrated branch 3353 tests pass, `ruff` and `xarch check --strict` are clean, the 2234 scenario tests pass without `am`, and a full re-recording from the pinned `am` (48 minutes for the scenarios, 3 for the seams) changed no committed file. Landed on `main` on 12-01 through pull request 13, squashed, after CI passed including the new `scenario` job. Two cards were done by hand after their planner hit the 30-minute limit. The board's scale test was removed on the way (pull request 12): its time budgets failed under machine load", "decision": "Q6", "link": "`docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`"},
-       {"id": "3.1", "depends": ["3.7"], "title": "Workflow model and engine", "size": "L", "state": "not_started", "decision": "Q6"},
+       {"id": "3.1", "depends": ["3.7"], "title": "Workflow model and engine", "size": "L", "state": "in_progress", "decision": "Q6"},
        {"id": "3.2", "title": "Harness launcher and isolation", "size": "M", "state": "not_started", "decision": "Q6"},
        {"id": "3.3", "title": "Worktrees, verify and integrate steps", "size": "L", "state": "not_started", "source": "final verification moving inside the engine is deferred to its own item after phase 03 (owner, 2026-11-30): it would change what a milestone run records while the engine is being checked against `am`", "decision": "Q6"},
        {"id": "3.4", "title": "Run store, events and watch", "size": "L", "state": "not_started", "decision": "Q6"},
        {"id": "3.5", "depends": ["3.1", "3.2", "3.3", "3.4"], "title": "Run commands read the profile; flags override", "size": "M", "state": "not_started"},
        {"id": "3.6", "title": "The project's own xarch profile, when a test needs a tier `cli` lacks", "size": "M", "state": "done", "source": "landed on 11-30 through pull request 10: three tiers (`git`, `scenario`, `soak`); `pygents` and `grafo` allowed in adapters only, each fenced to one module; `pydantic` fenced to the engine's domains and the kernel. Owner's choices: a `git` test may import adapters and the domain, a `soak` test adapters and `bootstrap/`; was 1.2", "decision": "Q6"},
-       {"id": "3.7", "title": "Board interface and in-memory fake, from the board contract", "size": "S", "state": "not_started", "source": "moved from 1.5: the code lands with its first user", "decision": "Q6"}
+       {"id": "3.7", "title": "Board interface and in-memory fake, from the board contract", "size": "S", "state": "not_started", "source": "moved from 1.5: the code lands with its first user, the status rollup of milestone 4", "decision": "Q6"}
      ]},
     {"id": "04", "name": "Switch over", "depends": ["02", "03"], "critical": true, "sub": "old tools retire",
      "done_when": "One real milestone is driven end to end by `unlit`, and the skills and hooks no longer call `brd` or `am`.",
