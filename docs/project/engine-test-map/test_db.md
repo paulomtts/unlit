@@ -15,9 +15,10 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 4. `DbProjects` runs on a `SqliteClient` (with `Migration(1, RUN_PROJECTS)` in its tests), while `runs.db` is opened
    by `RunsDatabase`. Closed by card `0eefeca7`: `DbRunStore.open` registers through `DbProjects` on the file
    `RunsDatabase.open_db` created and stamped (`test_db_run_store.py::test_open_registers_the_project_once_per_repo`).
-5. No `bootstrap/` code builds `RunsDatabase(StoreLayout(settings.data_dir).db_path, ...)`: no test proves `runs.db`
-   is opened beside `unlit.db` in the built app. Carries `test_paths.md` Finding 2 forward; closed by the first card
-   whose application code opens the store.
+5. `_runstore` in `unlit/bootstrap/app.py:251-343` builds `RunsDatabase(StoreLayout(settings.data_dir).db_path,
+   ids)`, in the folder where `unlit.db` is opened (`app.py:103`). `tests/acceptance/test_status.py::test_status` row
+   `newer-runs-db` seeds `data/unlit/runs.db` and the built app refuses that file by name, so `runs.db` is proved to
+   be opened beside `unlit.db`. Carries `test_paths.md` Finding 2 forward. Closed by card `67137ec6`.
 6. `StoreBusyError` is raised by `BusyRetry.run` (`R::test_run_gives_up_after_the_attempt_budget`, soak
    `test_a_foreign_hold_ends_in_exactly_one_write[past-the-budget]`). Closed by card 03.2.1.3 (`36516290`).
 7. `StoreSchemaError` takes the known version as an argument (`domain/` cannot import the adapter's
@@ -30,9 +31,10 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 10. `iso` lives in `kernel/logic/`. Its production callers are `DbLeases` (card `67ce9cf4`), `DbCheckpoints` and
     `DbOutbox` (card `2e6e336b`); its other callers (`store/projects.py`, `store/writer.py`, the CLI's read side) come
     with later cards. None, by design.
-11. `BusyRetry` and `immediate` are used by `DbRunStore` (card `0eefeca7`), which takes the `BusyRetry` it is given;
-    `read_snapshot` still has no user, and no `bootstrap/` code builds `BusyRetry` yet: the first card whose
-    application code opens the store. None, by design.
+11. `BusyRetry` and `immediate` are used by `DbRunStore` (card `0eefeca7`), which takes the `BusyRetry` it is given.
+    `read_snapshot` is used by the read side's adapters (`unlit/modules/runstore/adapters/db_*_reader.py`). No
+    `bootstrap/` code builds `BusyRetry` or `DbRunStore`: `_runstore` (`unlit/bootstrap/app.py:251-343`) builds the
+    read side only, and their first application user is the write side (`run`, `resume`). Milestone 5.
 ## Where each name went
 
 | `am` name | `unlit` place |

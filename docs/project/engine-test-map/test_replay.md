@@ -55,7 +55,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
 | `test_the_store_package_does_not_re_export_replay_names:67` | left | | `unlit` has no `store` package; nothing re-exports these names, and `xarch check --strict` holds what each part may import (Finding 7) |
 | `test_replay_imports_only_the_stdlib_pydantic_models_and_the_journal:75` | left | | a source scan of imports; `xarch check --strict` holds the adapter's imports (no `pydantic`, `runs` only through its `contract/`) (Finding 7) |
 | `test_no_caller_reaches_a_replay_name_through_the_store_package:116` | left | | a source scan of `am`'s callers; no `unlit` caller exists yet (Findings 3, 7) |
-| `test_status_integrity_calls_diverging_through_the_replay_module:143` | left | | guards `am`'s `cli.py` patch seam; the `status` read side is a later card, and `unlit` tests do not patch module names (Finding 7) |
+| `test_status_integrity_calls_diverging_through_the_replay_module:143` | left | | guards `am`'s `cli.py` patch seam; `unlit` tests do not patch module names (Finding 7) |
 
 ## Added
 

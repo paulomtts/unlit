@@ -250,7 +250,7 @@ Source: `am` at `74cc2a0`, `tests/test_store.py`. Cards `0eefeca7`, `fcd8d458`, 
 | `test_a_floor_never_attaches_to_another_runs_or_cards_row:5180` | moved | `S::test_a_floor_never_attaches_to_another_runs_or_cards_row` | |
 | `test_latest_open_checkpoint_returns_an_older_runs_floor:5207` | reshaped | `S::test_latest_open_checkpoint_across_runs` | row `an-older-runs-floor` |
 | `test_a_rebuild_keeps_checkpoint_floors:5224` | reshaped | `S::test_a_rebuild_leaves_the_row_only_tables_and_the_events_alone` |  |
-| `test_checkpoint_from_row_without_floor_columns_has_no_floor:5243` | left |  | `_checkpoint_from_row` without floor columns: private, dropped by card `2e6e336b` |
+| `test_checkpoint_from_row_without_floor_columns_has_no_floor:5243` | left |  | `_checkpoint_from_row` is private; its behaviour, a row with no floor reads as `floor=None`, is proved by `tests/modules/runstore/adapters/test_db_checkpoints.py::test_latest_checkpoint_carries_its_floor` and `S::test_floored_and_floorless_rows_of_one_card_read_back_per_seq`; every `unlit` checkpoint reader selects the floor columns, so no row lacks them |
 | `test_replay_events_of_another_run_reads_its_events_with_its_journal_file_gone:5264` | reshaped | `S::test_replay_events_of_another_run_writes_nothing` | no journal file to remove: none is ever written |
 | `test_replay_events_of_a_run_with_no_events_raises:5288` | reshaped | `S::test_a_run_with_no_node_event_cannot_be_rebuilt_or_replayed` | row `replay-no-events` |
 | `test_replay_events_of_its_own_run_sees_a_record_that_just_returned:5303` | reshaped | `S::test_a_read_sees_the_callers_own_completed_write`, `S::test_replay_events_reads_on_the_caller_while_a_write_runs` |  |
