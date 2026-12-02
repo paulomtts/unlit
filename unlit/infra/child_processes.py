@@ -45,3 +45,21 @@ class ChildProcesses:
         else:
             process.kill()
         process.wait()
+
+    def run_silently(self, argv: list[str], *, timeout: float) -> int:
+        """Run `argv` to its end in `/`, as the leader of a new session, with no shell and stdin, stdout and stderr all
+        on the null device, and return its exit code, negative when a signal ended it.
+
+        `OSError` (a missing executable is `FileNotFoundError`) propagates. When `timeout` seconds pass first, the child
+        is killed and `subprocess.TimeoutExpired` is raised.
+        """
+        return subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd="/",
+            start_new_session=True,
+            timeout=timeout,
+            check=False,
+        ).returncode
