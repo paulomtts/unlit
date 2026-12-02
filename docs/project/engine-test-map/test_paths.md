@@ -19,8 +19,8 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
    neither. Closed by `6e3be04`: `highest_attempt` now counts what `recorded_attempts` lists and creates nothing
    (`test_highest_attempt`, `test_highest_attempt_does_not_count_a_plain_file_in_an_attempts_place`). A deviation from `am`,
    in [engine-deviations.md](../engine-deviations.md).
-5. A naive `now` given to `backup_path` is read as local time. Closed by `a375939`: a naive `now` is read as UTC, proved under three
-   local zones (`test_a_naive_time_is_read_as_utc_in_any_local_zone`). A deviation from `am`, in
+5. A naive `now` given to `backup_path` is read as local time. A naive `now` is read as UTC under three local zones
+   (`test_a_naive_time_is_read_as_utc_in_any_local_zone`). Closed by `a375939`: it is read as UTC; see
    [engine-deviations.md](../engine-deviations.md).
 6. `data_dir()` has no `unlit` function: its environment half is `Settings`, its folder-making half is in each
    `LocalRunTree` method that creates. None, by design.

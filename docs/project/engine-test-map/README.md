@@ -95,9 +95,9 @@ by design" means the finding records a choice and leaves nothing to close.
 
 **test_results.md**
 
-7. Closed by 03.1.4.3 (`c386b8bf`). The five tests showing that dumped results pass or fail the real gates are carried;
+7. The five tests showing that dumped results pass or fail the real gates are carried;
    see [test_reducers.md, `## Carried from test_results.py`](test_reducers.md#carried-from-test_resultspy).
-   [test_results.md, Finding 1](test_results.md#findings)
+   Closed by card `c386b8bf` (03.1.4.3). [test_results.md, Finding 1](test_results.md#findings)
 8. The class docstrings were rewritten to state the contract, so each model's JSON Schema `description` differs from
    `am`'s, and no test pins the class descriptions. None, by design.
    [test_results.md, Finding 2](test_results.md#findings)
@@ -113,8 +113,8 @@ by design" means the finding records a choice and leaves nothing to close.
     [test_reducers.md, Finding 2](test_reducers.md#findings)
 12. `review_blockers_gate` renders non-string blockers with Python `str`. Closed by `8e5f470`: it renders them
     JSON-style like `critic_blockers_gate`; see [engine-deviations.md](../engine-deviations.md). [test_reducers.md, Finding 3](test_reducers.md#findings)
-13. The five tests that `test_results.md` left are carried here, and `test_results.md` now points to them. None,
-    because this records a carry. [test_reducers.md, Finding 4](test_reducers.md#findings)
+13. The five tests that `test_results.md` left are carried here, and `test_results.md` now points to them. None, by
+    design: this records a carry. [test_reducers.md, Finding 4](test_reducers.md#findings)
 14. `review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration. Closed by
     `31d6921`: it is one blocker and the gate blocks; see [engine-deviations.md](../engine-deviations.md). [test_reducers.md, Finding 5](test_reducers.md#findings)
 
@@ -124,14 +124,14 @@ by design" means the finding records a choice and leaves nothing to close.
     finding 1). [test_loader.md, Finding 1](test_loader.md#findings)
 16. The entry points are renamed to methods of `PackagedRoleFiles`. None, by design.
     [test_loader.md, Finding 2](test_loader.md#findings)
-17. `RoleFiles` has no use case yet, so its port test proves the fake and not the adapter. The map names no milestone:
-    whichever milestone first gives `RoleFiles` a use case closes it.
+17. `RoleFiles` has no use case yet, so its port test proves the fake and not the adapter. Milestone 1, the
+    maintainer's call: whichever milestone first gives `RoleFiles` a use case closes it.
     [test_loader.md, Finding 3](test_loader.md#findings)
 18. Packaging and byte identity are proved by a command (`uv build --wheel`, `diff -r`), not by a test. None, by
     design. [test_loader.md, Finding 4](test_loader.md#findings)
 19. The loader's callers in `am` are not rows of this map. `prompt.py` and the brief tests came over with `d461183c`
     and `999747c8`. `dispatch.py` and `workflow/phases.py`'s loading belong to milestone 4, and `harness/claude.py`
-    belongs to milestone 3. [test_loader.md, Finding 5](test_loader.md#findings)
+    belongs to milestone 3. Milestones 3 and 4. [test_loader.md, Finding 5](test_loader.md#findings)
 20. A missing file's `RoleBundleError` has no `__cause__`. None, by design.
     [test_loader.md, Finding 6](test_loader.md#findings)
 
@@ -142,7 +142,7 @@ by design" means the finding records a choice and leaves nothing to close.
 22. `VALIDATED_MARKER` is a literal in the test until `plan_check` comes over. Then the test should import it.
     Milestone 4. [test_critic_briefs.md, Finding 2](test_critic_briefs.md#findings)
 23. The critics are told to fold fixes into the file, but their policy grants no `Edit` or `Write`. This is an open
-    point that is pinned, not resolved. The map names no milestone.
+    point that is pinned, not resolved. Milestone 1, the maintainer's call.
     [test_critic_briefs.md, Finding 3](test_critic_briefs.md#findings)
 24. The policy test overlaps the loader's model test and is carried. None, by design.
     [test_critic_briefs.md, Finding 4](test_critic_briefs.md#findings)
@@ -180,8 +180,8 @@ by design" means the finding records a choice and leaves nothing to close.
     [test_prompt.md, Finding 2](test_prompt.md#findings)
 35. `RenderedPrompt.write` and its three tests are left, so no test proves that the prompt reaches disk. Milestone 4.
     [test_prompt.md, Finding 3](test_prompt.md#findings)
-36. No test proves that the stem a caller passes to `expand_writes` is `task_stem(card)`. The map names no milestone:
-    the milestone that brings the caller closes it. [test_prompt.md, Finding 4](test_prompt.md#findings)
+36. No test proves that the stem a caller passes to `expand_writes` is `task_stem(card)`. Milestone 1, the
+    maintainer's call: the milestone that brings the caller closes it. [test_prompt.md, Finding 4](test_prompt.md#findings)
 37. `dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback` are left. Milestone 4.
     [test_prompt.md, Finding 5](test_prompt.md#findings)
 38. That the real `review` phase declares `plan_hash` is left, together with `TASK`. Milestone 4.
@@ -197,21 +197,21 @@ by design" means the finding records a choice and leaves nothing to close.
     [test_prompt.md, Finding 11](test_prompt.md#findings)
 44. Needle loops became rows or columns. None, by design. [test_prompt.md, Finding 12](test_prompt.md#findings)
 45. The closing paragraph records that `INPUT_NAMES` and the embedded result schemas now exist, which
-    `test_phases.md` Finding 2, `test_loader.md` Finding 5 and `test_results.md` Finding 2 were waiting for. None,
-    because this records a fact. [test_prompt.md, closing paragraph of Findings](test_prompt.md#findings)
+    `test_phases.md` Finding 2, `test_loader.md` Finding 5 and `test_results.md` Finding 2 were waiting for. None, by
+    design: this records a fact. [test_prompt.md, closing paragraph of Findings](test_prompt.md#findings)
 
 `test_errors.md`, `test_stop.md`, `test_declared.md`, `test_integrate.md` and `test_task.md` have no findings.
 
 ### Milestone-wide findings
 
 1. The design says the role files are 29 data files (design l. 118). The `am` pin's `src/agent_manager/roles/bundles/`
-   holds 27 files, and `unlit` carries those 27 (`test_loader.md`, Finding 1).
+   holds 27 files, and `unlit` carries those 27 (`test_loader.md`, Finding 1). None, by design.
 2. The design puts the board interface and its in-memory fake in milestone 1 (design l. 171, l. 155-158). This
    milestone's tree declares no engine board port: that is card 03.1.2.1 (`41de951f`), which is not merged into this
    tree, and its map (`test_fake_board.md`) is not in this folder. The milestone cannot land until that map is here and
-   has its row in the table above.
+   has its row in the table above. Milestone 1, the maintainer's call.
 3. The `am` meta tests (the last group of `## Not yet brought over`) have no milestone. The design's table (l. 142-148)
-   does not name them.
+   does not name them. Milestone 1, the maintainer's call.
 
 Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
 
@@ -280,7 +280,7 @@ close.
    [test_paths.md, Finding 3](test_paths.md#findings)
 4. `highest_attempt` creates the run's folder and counts a plain file; `recorded_attempts` does neither. Closed by
    `6e3be04`: both agree now; see [engine-deviations.md](../engine-deviations.md). [test_paths.md, Finding 4](test_paths.md#findings)
-5. A naive `now` is read as local time; Closed by `a375939`: it is read as UTC; see
+5. A naive `now` is read as local time. Closed by `a375939`: it is read as UTC; see
    [engine-deviations.md](../engine-deviations.md). [test_paths.md, Finding 5](test_paths.md#findings)
 6. `data_dir()` is split between `Settings` and `LocalRunTree`. None, by design.
    [test_paths.md, Finding 6](test_paths.md#findings)
@@ -297,7 +297,7 @@ close.
 **test_db.md**
 
 10. `_ADDED_COLUMNS` is not brought over: a `runs.db` lacking `phases.detail` or `runs.milestone_id` is refused with
-    `StoreColumnsError` instead of gaining them. Closed by `open_db`'s column check. [test_db.md, Finding 1](test_db.md#findings)
+    `StoreColumnsError` instead of gaining them. None, by design: `open_db`'s column check refuses it. [test_db.md, Finding 1](test_db.md#findings)
 11. `RunsDatabase` is given the file; `open_db` has no `root`. None, by design.
     [test_db.md, Finding 2](test_db.md#findings)
 12. The WAL retry's clock and sleep are injected; the tests count pauses. None, by design.
@@ -332,9 +332,9 @@ close.
     [test_contention.md, Finding 1](test_contention.md#findings)
 22. The soak tests are outside `uv run pytest -q`; they are run with `uv run pytest tests/soak -q`. None, by design.
     [test_contention.md, Finding 2](test_contention.md#findings)
-23. The test sets the write connection's `PRAGMA busy_timeout`. Closed by commit `78fa7bf`: the writer's busy timeout
+23. The test sets the write connection's `PRAGMA busy_timeout`. Closed by `78fa7bf`: the writer's busy timeout
     is 250 ms, so the retry budget fires on lock contention (`am` waited about 30 s in SQLite and raised
-    `StoreBusyError` after one attempt). A deliberate deviation from `am` that differs from the recording
+    `StoreBusyError` after one attempt), a deliberate deviation from `am` that differs from the recording
     `store_busy_exit_3`; see [engine-deviations.md](../engine-deviations.md).
     [test_contention.md, Finding 3](test_contention.md#findings)
 24. A soak test may import only `adapters/` and `bootstrap/`, so the soak file writes its own `BEGIN IMMEDIATE` job and
@@ -736,9 +736,9 @@ close.
     [engine-deviations.md](../engine-deviations.md). [test_replay.md, Finding
     8](test_replay.md#findings)
 172. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
-     control fields printed `.isoformat()` (`T`). Closed by commit `265c5ed`: every datetime prints `.isoformat()`. A
-     deliberate deviation from `am` that differs from the recordings' `status` tree `started_at` and `ended_at` and
-     `runs` `started_at` (the space form); see [engine-deviations.md](../engine-deviations.md). [test_cli.md, Finding 31](test_cli.md#findings)
+     control fields printed `.isoformat()` (`T`). A deliberate deviation from `am` that differs from the recordings'
+     `status` tree `started_at` and `ended_at` and `runs` `started_at` (the space form). Closed by `265c5ed`: every
+     datetime prints `.isoformat()`; see [engine-deviations.md](../engine-deviations.md). [test_cli.md, Finding 31](test_cli.md#findings)
 173. In `am`, `Store.read` ran multi-statement reads on an autocommit connection, so `load_run` could return a tree
     that matched no committed state while the writer committed. `DbRunStore.read` now runs its query inside one
     `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state. Closed by
@@ -753,16 +753,16 @@ close.
    `SqliteBackups` and the six services; it builds no `DbRunStore`, `BusyRetry`, `DbRunRows`, `DbCheckpoints`,
    `DbOutbox`, `LiveControl` or `JournalFile`. The store's write side, its writer thread, its leases, checkpoints,
    outbox and control requests are proved by adapter tests only (`tests/modules/runstore/adapters/`), and reach the
-   running app with the write commands, in milestone 5.
+   running app with the write commands, in milestone 5. Milestone 5.
 2. Design l. 144 gives `runstore` `store/*` except `legacy`. `store/db.py`'s migration marker code and
    `store/journal.py`'s verbatim reader are not brought over either, because they serve `migrate` (design l. 100-101),
-   nor are `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4
-   and 5).
+   nor are `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4 and
+   5). None, by design.
 3. Design l. 172 asks for a first outside proof in which a recording's events are loaded into the new store and the
    read commands' output is compared with what `am` printed. Card `f2717cab` does it in two tests chained through the
    recorded view, not one ([outside_proof.md](outside_proof.md#findings) Finding 2), and its driven reads cover
    `status`, `runs`, `events` and `logs`, none of `watch`. Every command of l. 172 has an acceptance test through the
-   wiring: `tests/acceptance/test_{status,runs,events,logs,watch,backup}.py`.
+   wiring: `tests/acceptance/test_{status,runs,events,logs,watch,backup}.py`. Milestone 2, the maintainer's call.
 
 Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
 

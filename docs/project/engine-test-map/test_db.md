@@ -7,8 +7,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 1. `_ADDED_COLUMNS` and `_add_missing_columns` are not brought over: every `runs.db` is created by `unlit` with
    `phases.detail` and `runs.milestone_id` already last, and no `am.db` is ever opened (migration not brought over).
    A `runs.db` lacking them is refused with `StoreColumnsError` before anything is written, stamped or not (pinned by
-   `test_opening_a_file_missing_a_column_is_refused_and_changes_nothing`). Closed by commit `fix: refuse a runs.db
-   that lacks columns`.
+   `test_opening_a_file_missing_a_column_is_refused_and_changes_nothing`). None, by design: commit `fix: refuse a
+   runs.db that lacks columns` brought the refusal.
 2. `open_db` has no `root`: `RunsDatabase` is given the file. None, by design.
 3. The WAL retry's clock and sleep are injected into `RunsDatabase`, not read from module globals at call time; the
    WAL tests count pauses instead of timing them. None, by design.

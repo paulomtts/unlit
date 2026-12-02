@@ -13,7 +13,8 @@ alone, its read-only policy, and that no generic `critic` bundle is left. Card `
    constant; the milestone that brings `plan_check` should make the test import it.
 3. **The critics' read-only policy is an open point, pinned, not resolved.** The briefs say "fold every CONFIRMED fix"
    into the file, yet the policy grants no `Edit` or `Write`. `am` pinned the policy as the deleted generic critic's;
-   `unlit` never had that bundle, so the test is named for what it proves (`test_a_critic_may_only_read`).
+   `unlit` never had that bundle, so the test is named for what it proves (`test_a_critic_may_only_read`). Milestone
+   1, the maintainer's call.
 4. **The policy test overlaps** `A::test_every_shipped_bundle_pins_its_claude_model`, which pins only the model. This one
    also pins the tools, the attempts, the capabilities and the empty methodology, so it is carried, not left.
 

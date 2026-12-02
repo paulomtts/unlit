@@ -18,7 +18,8 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
    test proves the prompt reaches disk, overwrites an earlier attempt's, or refuses a missing folder.
 4. **`expand_writes` takes the stem.** No `unlit` test proves the stem a caller passes is `task_stem(card)`
    (`am:dag.py`); that function is `task_stem` in `unlit/modules/runs/application/logic/task_branch.py` (card
-   `1608463b`), and no caller passes it yet. The milestone that brings the caller proves it.
+   `1608463b`), and no caller passes it yet. Milestone 1, the maintainer's call: the milestone that brings the caller
+   proves it.
 5. **`dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback`** (rows 43, 78) are left for milestone 4.
 6. **The real `review` phase declares `plan_hash`** (row 87) is left for milestone 4, with `TASK`.
 7. **"Composing a contract creates no file"** (row 72) is not a test: a unit test may touch no file. `brief.py` is in

@@ -19,7 +19,7 @@ Source: `am` at `74cc2a0`, `tests/steps/test_reducers.py`, which tests `src/agen
    `am`, in [engine-deviations.md](../engine-deviations.md).
 4. **The five tests 03.1.4.2's map left for this card** are carried (`## Carried from test_results.py` below).
    `docs/project/engine-test-map/test_results.md`'s five rows name the same tests and its Finding 1 is closed (card
-   `bc54c9b2`); the five count once, as tests of `test_results.py`.
+   `bc54c9b2`); the five count once, as tests of `test_results.py`. None, by design.
 5. **`review_blockers_gate` raises `TypeError` on a truthy `unresolved_blockers` with no iteration** (`5`, `True`),
    unlike every other gate on content. Closed by `31d6921`: such a value is one blocker and the gate blocks, pinned by
    `G::test_an_unresolved_blockers_value_with_no_iteration_is_judged_as_one_blocker`; `am` has no test of it. A deviation

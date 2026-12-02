@@ -14,7 +14,8 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
    `PackagedRoleFiles(files, root).names()`, `load_role(name, root=)` → `PackagedRoleFiles(files, root).load(name)`.
 3. **The port's test proves the fake, not the adapter.** `RoleFiles` has no use case yet; its integration-tier test
    (`tests/modules/workflow/application/ports/test_role_files.py`) exists so `FakeRoleFiles` is named (`dead-code`)
-   and answers as the port promises. The adapter's behaviour is proved by `A` below.
+   and answers as the port promises. The adapter's behaviour is proved by `A` below. Milestone 1, the maintainer's
+   call.
 4. **Packaging and byte identity are proved by a command, not a test**: `uv build --wheel` lists the 27 files under
    `unlit/modules/workflow/adapters/bundles/`, and `diff -r` against `am`'s `roles/bundles/` prints nothing. Building a
    wheel is no tier's subject, and no test may read the `am` checkout. `A::test_the_packaged_bundles_are_the_twenty_seven_files_of_am`
@@ -22,6 +23,7 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
 5. **Callers left for other cards**: `am:prompt.py`, `am:dispatch.py`, `am:workflow/phases.py:103` and their tests
    (`am:tests/test_prompt.py`, `am:tests/roles/test_{critic,document,one_shot,reviewer}_briefs.py`,
    `am:tests/harness/test_claude.py:59`) use the loader but are not this card's; they are not rows of this map.
+   Milestones 3 and 4.
 6. **A missing file's `RoleBundleError` has no `__cause__`.** `unlit.infra.files.LocalFiles.read_text` turns
    `FileNotFoundError` into `None`, so `file is missing` is raised without the original exception chained; in `am` it
    was chained. Reason, role and path are unchanged; no `am` test looked at the cause.

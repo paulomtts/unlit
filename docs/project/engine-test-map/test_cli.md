@@ -91,9 +91,10 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     cases. Milestone 5, the maintainer's call.
 31. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
     control fields printed `.isoformat()` (`T`); milestone 0's recordings hold the space form for `status` tree
-    `started_at` and `ended_at` and `runs` `started_at` (3,593 values). Closed by commit `265c5ed`: every datetime
-    prints `.isoformat()`, proved by `test_runs_prints_a_started_at_in_iso_8601_with_a_t` and
-    `test_status_prints_a_tree_datetime_in_iso_8601_with_a_t`. A deliberate deviation from `am`; see
+    `started_at` and `ended_at` and `runs` `started_at` (3,593 values). Proved by
+    `test_runs_prints_a_started_at_in_iso_8601_with_a_t` and
+    `test_status_prints_a_tree_datetime_in_iso_8601_with_a_t`, a deliberate deviation from `am`. Closed by `265c5ed`:
+    every datetime prints `.isoformat()`; see
     [engine-deviations.md](../engine-deviations.md).
 
 ## Where each name went
