@@ -11,6 +11,11 @@ class LocalRepoFolders:
 
     def locate(self, path: Path) -> tuple[Path, bool]:
         """`path` with `~` expanded, made absolute against the current folder, its symlinks followed and its `..`
-        collapsed, and whether a folder exists there; a file, or nothing, is `False`."""
-        resolved = self._files.real_path(self._files.expand_user(path))
+        collapsed, and whether a folder exists there; a file, or nothing, is `False`. A `~user` that names no user is not
+        expanded: it stays as typed, a name under the current folder, and is no folder."""
+        try:
+            expanded = self._files.expand_user(path)
+        except RuntimeError:
+            expanded = path
+        resolved = self._files.real_path(expanded)
         return resolved, self._files.is_folder(resolved)

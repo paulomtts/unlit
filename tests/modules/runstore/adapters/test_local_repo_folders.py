@@ -46,6 +46,11 @@ def _file(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, bool]
     return tmp / "f", tmp / "f", False
 
 
+def _unknown_user(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, bool]:
+    monkeypatch.chdir(tmp)
+    return Path("~no-such-user-unlit/x"), tmp / "~no-such-user-unlit" / "x", False
+
+
 @pytest.mark.parametrize("case", [
     pytest.param(_absolute, id="absolute"),
     pytest.param(_relative, id="relative"),
@@ -54,6 +59,7 @@ def _file(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, bool]
     pytest.param(_symlink, id="symlink"),
     pytest.param(_missing, id="missing"),
     pytest.param(_file, id="file"),
+    pytest.param(_unknown_user, id="unknown-user"),
 ])
 def test_locate_names_the_real_folder_and_whether_it_is_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: Case):
     given, real, is_folder = case(tmp_path, monkeypatch)
