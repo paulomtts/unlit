@@ -235,8 +235,8 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 | [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c`, `957604eb` | 27 | 22 | 5 | 19 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8` | 648 | 175 | 473 | 0 |
-| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8` | 32 | 24 | 8 | 0 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 648 | 231 | 417 | 0 |
+| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 26 | 6 | 0 |
 
 ### Milestone 2 findings
 
@@ -609,6 +609,24 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 **test_cli_read_only.md (card `d47a4cd8`)**
 
 145. As item 143. [test_cli_read_only.md, Finding 5](test_cli_read_only.md#findings)
+
+
+**test_cli.md (card `81e48b56`)**
+
+146. `watch`'s "exactly one" text names `unlit watch`; its stderr prefix is `unlit watch:`. None, by design.
+    [test_cli.md, Finding 25](test_cli.md#findings)
+147. The hello keeps the key `am`, its value `unlit`'s installed version. Flagged for the maintainer.
+    [test_cli.md, Finding 26](test_cli.md#findings)
+148. The polls are counted through `Polls`; the reads `am` spied on are `FakeWatchReader`'s recorded calls. None, by
+    design. [test_cli.md, Finding 27](test_cli.md#findings)
+149. No acceptance test shows a recorded event or a stream through the real wiring. Story S6.
+    [test_cli.md, Finding 28](test_cli.md#findings)
+150. `--project` is located once, before the stream. None, by design.
+    [test_cli.md, Finding 29](test_cli.md#findings)
+
+**test_cli_read_only.md (card `81e48b56`)**
+
+151. As item 149. [test_cli_read_only.md, Finding 6](test_cli_read_only.md#findings)
 
 ## Not yet brought over
 

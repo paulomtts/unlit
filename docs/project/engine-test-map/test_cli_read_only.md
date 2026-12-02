@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli_read_only.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`.
+Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`.
 
 ## Findings
 
@@ -11,6 +11,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli_read_only.py`. Cards `67137ec6`, `301
 4. No acceptance test lists a recorded event through the real wiring; see [test_cli.md, Finding 18](test_cli.md#findings).
 5. No acceptance test shows a recorded attempt or a stream through the real wiring; see
    [test_cli.md, Finding 23](test_cli.md#findings).
+6. No acceptance test shows a watch stream through the real wiring; see
+   [test_cli.md, Finding 28](test_cli.md#findings).
 
 ## Where each name went
 
@@ -27,8 +29,8 @@ Abbreviations: as in [test_cli.md](test_cli.md#tests).
 | `test_status_without_a_run_id_on_an_unknown_repo_refuses_and_creates_nothing:120` | reshaped | `X::test_status`, `R::test_with_no_database_nothing_is_created` | row `no-run-in-project`; row `latest` |
 | `test_runs_and_status_on_a_database_without_a_store_id_report_null_and_write_nothing:148` | reshaped | `R::test_a_database_without_a_store_id_reads_none_and_is_not_written`, `RR::test_a_database_without_a_store_id_reads_none_and_is_not_written` | the status half; the `runs` half |
 | `test_logs_on_an_unknown_repo_refuses_and_creates_nothing:174` | reshaped | `XL::test_logs`, `RL::test_with_no_database_nothing_is_created` | rows `unknown-run`, `unknown-run-phase`, `unknown-run-follow` (an existing folder; the scoped text); nothing created |
-| `test_watch_of_an_unknown_run_refuses_and_creates_nothing:186` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_all_creates_nothing:193` | left | | `watch`: card 03.2.5.6 |
+| `test_watch_of_an_unknown_run_refuses_and_creates_nothing:186` | reshaped | `XW::test_watch`, `RW::test_with_no_database_nothing_is_created` | rows `unknown-run`, `unknown-run-follow`; rows `check-run`, `read-run` |
+| `test_watch_all_creates_nothing:193` | reshaped | `XW::test_watch`, `RW::test_with_no_database_nothing_is_created` | rows `all-empty`, `all-projects-empty`; rows `read-all`, `poll-all`, `start` |
 | `test_a_milestone_dry_run_on_an_unknown_repo_creates_nothing:200` | left | | `run`: milestone 5 |
 | `test_readers_see_a_run_while_a_writer_holds_a_write_transaction:227` | reshaped | `R::test_a_writer_holding_a_write_transaction_does_not_hide_the_run`, `RR::test_a_writer_holding_a_write_transaction_does_not_hide_the_runs` | the status half; the `runs` half |
 | `test_a_writer_still_creates_the_projection:251` | reshaped | `D::test_open_db_creates_runs_db_in_wal_mode_and_no_projects_folder` | the writer's `open_db` creates the file |

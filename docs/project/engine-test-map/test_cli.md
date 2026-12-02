@@ -66,6 +66,23 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
     S6's outside proof closes it, as it closes Findings 7, 14 and 18.
 24. `step_end_status`'s two tests were marked `milestone 5`; the function comes over with this card, so they are mapped
     (`LL::test_step_end_status`, `LL::test_step_end_status_refuses_an_attempt_no_longer_on_disk`). None, by design.
+25. `watch`'s "exactly one" text names `unlit watch`, and its stderr prefix is `unlit watch:`, where `am` named `am`
+    (design §5) (`LW::test_check_watch_request_refuses_in_am_s_order` row `nothing`, `CW::test_watch_streams` row
+    `broken`). None, by design.
+26. The hello keeps the key `am`. Its value is `unlit`'s installed version, handed to `WatchService` by `bootstrap/`
+    (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
+    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. Flagged for the maintainer:
+    milestone 5's replay compares this value with `am`'s `0.2.0`, which the recordings hold unmasked.
+27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`), and the reads `am` spied on
+    (`store_events.read` `after_seq`, `store_events.head` count) are `FakeWatchReader`'s recorded calls
+    (`IW::test_watch_follows`). None, by design.
+28. No acceptance test shows a recorded event or a stream through the real wiring, because no command writes `runs.db`
+    until milestone 5, and an unbounded `--follow` never ends under `CliRunner`. `XW::test_watch` proves the wiring on
+    the empty, refusal and start-failure paths; `RW`, `IW` and `CW` prove the rest. Story S6's outside proof closes it,
+    as it closes Findings 7, 14, 18 and 23.
+29. `--project` is located by `RepoFolders.locate` in `WatchService` once, before the stream, where `am` expanded `~`
+    once and let `lookup` resolve on every poll. The working folder does not change during a stream, so it is the same
+    folder (`IW::test_watch` rows `project-located`, `project-not-a-folder-still-read`). None, by design.
 
 ## Where each name went
 
@@ -103,6 +120,16 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Card `67137ec6`.
 | `verify_step.STDOUT_LOG`, `STDERR_LOG` | `STDOUT_LOG`, `STDERR_LOG` in `unlit/modules/runstore/domain/store_layout.py` |
 | `HANDLED` (for `logs`) | `RunstoreController.logs`'s refused errors, before the stream and as its `LogsBroken` |
 | `logs` (the command) | `unlit/cli/commands/logs.py` |
+| `_check_watch_form`, `watch_for`'s value and `--from-now` checks | `check_watch_request` in `application/logic/watch.py` |
+| `_watch_hello` | `watch_hello` in `application/logic/watch.py` |
+| `_stream_watch`'s start choice | `start_cursor` in `application/logic/watch.py` |
+| `_poll_watch`'s filter and `_event_line` | `watch_lines` in `application/logic/watch.py` |
+| `_WatchCursor`, `_follow_watch`, `_stream_watch` | `WatchService.follow` and its stream |
+| `watch_for` | `WatchService.show` |
+| `_watch_start`, `_poll_watch`'s read, `_refuse_unknown_run` (for `watch`) | `DbWatchReader` (`start`, `poll`, `read`, `check_run`), behind `WatchReader` |
+| `HANDLED` (for `watch`) | `RunstoreController.watch`'s refused errors, before the stream and as its `WatchBroken` |
+| `watch` (the command) | `unlit/cli/commands/watch.py` |
+| `_stream_watch`'s stderr line | `stream_fail("watch", …)` |
 
 ## Tests
 
@@ -122,6 +149,10 @@ For `logs`: `DL` is `tests/modules/runstore/domain/test_errors.py`; `LL` is
 `FL` is `tests/modules/runstore/adapters/test_local_attempt_files.py`; `PL` is
 `tests/modules/runstore/adapters/test_sleeping_polls.py`; `IL` is `tests/modules/runstore/application/test_logs.py`;
 `TL` is `tests/cli/test_terminal.py`; `CL` is `tests/cli/commands/test_logs.py`; `XL` is `tests/acceptance/test_logs.py`.
+
+For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `RW` is
+`tests/modules/runstore/adapters/test_db_watch_reader.py`; `IW` is `tests/modules/runstore/application/test_watch.py`;
+`CW` is `tests/cli/commands/test_watch.py`; `XW` is `tests/acceptance/test_watch.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -391,31 +422,31 @@ For `logs`: `DL` is `tests/modules/runstore/domain/test_errors.py`; `LL` is
 | `test_logs_follow_streams_backlog_with_offsets:7487` | reshaped | `IL::test_logs_follows` | row `hello-and-backlog` |
 | `test_logs_follow_multibyte_not_split:7503` | reshaped | `IL::test_logs_follows` | row `multibyte-not-split` |
 | `test_logs_follow_since_offset_resumes:7528` | reshaped | `IL::test_logs_follows` | row `since-offset-resumes` |
-| `test_logs_follow_picks_up_appended_data:7541` | left | `IL::test_logs_follows`, `PL::test_sleeping_polls` | `logs` half: row `picks-up-appended` (two waits, no repeat, no `end`); `watch`: card 03.2.5.6 |
+| `test_logs_follow_picks_up_appended_data:7541` | reshaped | `IL::test_logs_follows`, `PL::test_sleeping_polls` | `logs` half: row `picks-up-appended` (two waits, no repeat, no `end`); no `watch` half: the test drives `logs` only |
 | `test_logs_follow_waits_for_missing_file:7565` | reshaped | `IL::test_logs_follows` | row `waits-for-missing-file` |
 | `test_logs_follow_deterministic_phase_follows_stdout_log:7591` | reshaped | `IL::test_logs_follows` | row `deterministic-follows-stdout-log` |
-| `test_logs_follow_writes_nothing:7605` | left | `RL::test_reading_writes_nothing`, `FL::test_read_bytes`, `FL::test_step_attempts` | `logs` half: nothing created; `watch`: card 03.2.5.6 |
+| `test_logs_follow_writes_nothing:7605` | reshaped | `RL::test_reading_writes_nothing`, `FL::test_read_bytes`, `FL::test_step_attempts` | `logs` half: nothing created; no `watch` half: the test drives `logs` only |
 | `test_logs_follow_since_offset_beyond_end_waits:7647` | reshaped | `IL::test_logs_follows` | row `since-offset-beyond-end-waits` |
 | `test_logs_follow_truncated_file_emits_nothing_new:7675` | reshaped | `IL::test_logs_follows` | row `truncated-emits-nothing-new` |
 | `test_logs_follow_invalid_bytes_keep_byte_offsets:7700` | reshaped | `IL::test_logs_follows` | row `invalid-bytes-keep-offsets` |
 | `test_logs_follow_refusals:7783` | reshaped | `IL::test_logs`, `XL::test_logs` | rows `since-offset-without-follow-0`, `since-offset-without-follow-negative`, `follow-since-offset-negative`, `follow-deterministic-none`, `follow-no-stdout-path`; rows `since-offset-without-follow`, `since-offset-negative` |
 | `test_logs_follow_ctrl_c_exits_zero:7808` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `ctrl-c`; row `ctrl-c-in-a-wait` |
-| `test_logs_follow_closed_pipe_exits_zero_quietly:7824` | left | `CL::test_logs_streams` | `logs` half: row `closed-pipe-after-hello` (Finding 22); `watch`: card 03.2.5.6 |
+| `test_logs_follow_closed_pipe_exits_zero_quietly:7824` | reshaped | `CL::test_logs_streams` | `logs` half: row `closed-pipe-after-hello` (Finding 22); no `watch` half: the test drives `logs` only |
 | `test_logs_follow_mid_stream_error_goes_to_stderr:7845` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `broken`; row `read-raises` |
 | `test_step_end_status:7903` | moved | `LL::test_step_end_status` | the nine rows and ids (Finding 24) |
 | `test_step_end_status_refuses_an_attempt_no_longer_on_disk:7912` | moved | `LL::test_step_end_status_refuses_an_attempt_no_longer_on_disk` | both rows (Finding 24) |
-| `test_logs_follow_ends_on_terminal_status:7980` | left | `IL::test_logs_follows` | `logs` half: rows `ends-on-ok`, `ends-on-schema_invalid`, `ends-on-gate_failed`, `ends-on-harness_error`; `watch`: card 03.2.5.6 |
-| `test_logs_follow_checks_status_before_the_read_it_applies_to:8008` | left | `IL::test_logs_follows` | `logs` half: row `status-before-read`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_ends_on_terminal_status:7980` | reshaped | `IL::test_logs_follows` | `logs` half: rows `ends-on-ok`, `ends-on-schema_invalid`, `ends-on-gate_failed`, `ends-on-harness_error`; no `watch` half: the test drives `logs` only |
+| `test_logs_follow_checks_status_before_the_read_it_applies_to:8008` | reshaped | `IL::test_logs_follows` | `logs` half: row `status-before-read`; no `watch` half: the test drives `logs` only |
 | `test_logs_follow_already_complete_file_ends_without_waiting:8050` | reshaped | `IL::test_logs_follows`, `CL::test_logs_streams` | row `complete-file-ends-without-waiting` (zero waits); row `pretty-changes-no-stream-byte` |
-| `test_logs_follow_started_attempt_never_ends_on_poll_bound:8072` | left | `IL::test_logs_follows` | `logs` half: row `started-never-ends-on-poll-bound`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_started_attempt_never_ends_on_poll_bound:8072` | reshaped | `IL::test_logs_follows` | `logs` half: row `started-never-ends-on-poll-bound`; no `watch` half: the test drives `logs` only |
 | `test_logs_follow_terminal_missing_file_ends:8090` | reshaped | `IL::test_logs_follows` | row `terminal-missing-file-ends` |
 | `test_logs_follow_terminal_flushes_partial_utf8_tail:8104` | reshaped | `IL::test_logs_follows` | row `terminal-flushes-partial-utf8` |
 | `test_logs_follow_since_offset_at_eof_on_terminal_attempt:8123` | reshaped | `IL::test_logs_follows` | rows `since-offset-at-eof`, `since-offset-past-eof` |
-| `test_logs_follow_deterministic_phase_end_status:8152` | left | `IL::test_logs_follows` | `logs` half: rows `deterministic-latest-done`, `deterministic-latest-failed`, `deterministic-superseded`, `deterministic-latest-pending`, `deterministic-latest-started`; `watch`: card 03.2.5.6 |
-| `test_logs_follow_relookup_lost_attempt_errors:8180` | left | `IL::test_logs_follows` | `logs` half: row `run-gone`; `watch`: card 03.2.5.6 |
+| `test_logs_follow_deterministic_phase_end_status:8152` | reshaped | `IL::test_logs_follows` | `logs` half: rows `deterministic-latest-done`, `deterministic-latest-failed`, `deterministic-superseded`, `deterministic-latest-pending`, `deterministic-latest-started`; no `watch` half: the test drives `logs` only |
+| `test_logs_follow_relookup_lost_attempt_errors:8180` | reshaped | `IL::test_logs_follows` | `logs` half: row `run-gone`; no `watch` half: the test drives `logs` only |
 | `test_logs_end_status_refuses_what_it_can_no_longer_find:8235` | reshaped | `IL::test_logs_follows`, `LL::test_attempt_end_status` | rows `run-gone`, `card-gone`, `phase-gone`, `attempt-gone`, `step-folder-gone`, `repo-dir-gone`; row `gone`; row `no-attempt-key` cannot be built (Finding 20) |
 | `test_logs_follow_ends_with_the_followed_attempts_own_status:8258` | reshaped | `IL::test_logs_follows`, `LL::test_attempt_end_status` | rows `followed-older-attempt`, `followed-latest-attempt`; row `keyed-by-n-not-latest` |
-| `test_logs_follow_closed_pipe_on_end_exits_zero_quietly:8276` | left | `CL::test_logs_streams` | `logs` half: row `closed-pipe-on-end` (Finding 22); `watch`: card 03.2.5.6 |
+| `test_logs_follow_closed_pipe_on_end_exits_zero_quietly:8276` | reshaped | `CL::test_logs_streams` | `logs` half: row `closed-pipe-on-end` (Finding 22); no `watch` half: the test drives `logs` only |
 | `test_logs_follow_ctrl_c_during_drain_exits_zero:8298` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `ctrl-c`; row `ctrl-c-during-drain` |
 | `test_resume_of_an_unknown_run_is_an_envelope:8418` | left | | `resume`: milestone 5 |
 | `test_resume_of_a_run_with_nothing_in_flight_is_an_envelope:8431` | left | | `resume`: milestone 5 |
@@ -546,55 +577,55 @@ For `logs`: `DL` is `tests/modules/runstore/domain/test_errors.py`; `LL` is
 | `test_a_paused_card_run_leaves_no_comment:12199` | left | | `run`: milestone 5; `pause`: milestone 5 |
 | `test_a_card_cancel_that_meets_an_escalation_comments_the_escalation:12214` | left | | `run`: milestone 5; `pause`: milestone 5 |
 | `test_a_card_comment_the_board_refuses_is_a_warning_and_changes_nothing_else:12233` | left | | `run`: milestone 5 |
-| `test_watch_single_run_lines_are_journal_lines_plus_gseq:12327` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_since_filters_each_runs_own_seq:12358` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_refuses_a_negative_since:12386` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_unknown_run_refuses_and_creates_nothing:12395` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_known_run_with_no_events_is_empty:12407` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_run_known_only_by_lease_events_is_listed:12423` | left | | `watch`: card 03.2.5.6 |
-| `test_events_watch_and_export_serve_a_run_with_no_journal_file:12434` | left | | the `events` half: `RE::test_a_run_with_no_journal_file_is_served_from_the_database`; `export`: not brought over; `watch`: card 03.2.5.6 |
-| `test_watch_path_like_run_ids_are_unknown_runs:12459` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_all_and_all_projects_read_every_project_in_gseq_order:12472` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_project_reads_only_that_projects_runs:12497` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_project_matches_relative_and_symlinked_spellings:12519` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_all_with_no_database_returns_empty_and_creates_nothing:12541` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_reads_past_a_writer_holding_a_write_transaction:12551` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_selector_refusals:12590` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_hello_is_schema_2:12657` | left | | `watch`: card 03.2.5.6 |
+| `test_watch_single_run_lines_are_journal_lines_plus_gseq:12327` | reshaped | `RW::test_read`, `LW::test_watch_lines`, `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer` | row `one-run`; row `since-zero-keeps-every-row`, `LW::test_a_lines_keys_are_the_journal_lines_then_gseq`; row `run`; row `shown-pretty` |
+| `test_watch_since_filters_each_runs_own_seq:12358` | reshaped | `LW::test_watch_lines`, `IW::test_watch` | row `since-filters-each-runs-own-seq`; row `since` |
+| `test_watch_refuses_a_negative_since:12386` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | row `since-negative`; rows `since-negative`, `since-negative-follow` |
+| `test_watch_unknown_run_refuses_and_creates_nothing:12395` | reshaped | `RW::test_check_run`, `RW::test_with_no_database_nothing_is_created`, `IW::test_watch`, `XW::test_watch` | row `unknown`; rows `check-run`, `read-run`; row `unknown-run`; row `unknown-run` |
+| `test_watch_known_run_with_no_events_is_empty:12407` | reshaped | `RW::test_check_run`, `IW::test_watch` | row `known-by-runs-row-only`; row `empty` |
+| `test_watch_run_known_only_by_lease_events_is_listed:12423` | reshaped | `RW::test_check_run` | row `known-by-lease-events` |
+| `test_events_watch_and_export_serve_a_run_with_no_journal_file:12434` | left | `RE::test_a_run_with_no_journal_file_is_served_from_the_database`, `RW::test_a_run_with_no_journal_file_is_served_from_the_database` | the `events` half: `RE::test_a_run_with_no_journal_file_is_served_from_the_database`; `export`: not brought over; `watch` half: `RW::test_a_run_with_no_journal_file_is_served_from_the_database` |
+| `test_watch_path_like_run_ids_are_unknown_runs:12459` | reshaped | `RW::test_check_run`, `XW::test_watch` | rows `dotdot-escape`, `slash`, `dot`, `dotdot`, `empty` (a bad journal above `runs/` is never read); row `path-like-run` |
+| `test_watch_all_and_all_projects_read_every_project_in_gseq_order:12472` | reshaped | `RW::test_read`, `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer` | row `every-project-in-gseq-order`; row `all`; rows `arguments-all`, `arguments-all-projects`, `arguments-both` |
+| `test_watch_project_reads_only_that_projects_runs:12497` | reshaped | `RW::test_read`, `IW::test_watch` | rows `one-project`, `project-unknown`; row `project-located` |
+| `test_watch_project_matches_relative_and_symlinked_spellings:12519` | reshaped | `RW::test_read`, `IW::test_watch`, `XW::test_watch` | rows `one-project-dotdot-spelling`, `project-missing`; rows `project-located`, `project-not-a-folder-still-read` (Finding 29); row `project-missing` |
+| `test_watch_all_with_no_database_returns_empty_and_creates_nothing:12541` | reshaped | `RW::test_with_no_database_nothing_is_created`, `XW::test_watch` | rows `read-all`, `read-project`, `poll-all`, `poll-project`; rows `all-empty`, `all-projects-empty`, `project-empty` |
+| `test_watch_reads_past_a_writer_holding_a_write_transaction:12551` | reshaped | `RW::test_reads_past_a_writer_holding_a_write_transaction` | rows `read`, `poll` |
+| `test_watch_selector_refusals:12590` | moved | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | the 11 rows, `run-project` to `since-alone`; the refused rows `project-with-run`, `project-with-all`, `exactly-one-*` and their `-follow` rows |
+| `test_watch_hello_is_schema_2:12657` | reshaped | `LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` | rows `recorded`, `no-database-keeps-store-id-none`; rows `hello-*` |
 | `test_logs_hello_stays_schema_1:12701` | moved | `LL::test_logs_hello_stays_schema_1` | |
-| `test_watch_schema_2_replays_legacy_cancelled_unchanged:12707` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_hello_line_shape:12726` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_refusal_prints_envelope_and_no_stream:12755` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_observes_an_event_inserted_after_start:12812` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_one_cursor_across_runs:12838` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_since_filtered_rows_advance_the_cursor:12872` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_all_picks_up_a_database_created_later:12927` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_project_picks_up_a_project_that_appears_later:12954` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_mid_stream_error_ends_with_stderr_line:12989` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_ctrl_c_exits_zero_quietly:13018` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_closed_pipe_exits_zero_quietly:13036` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_closed_pipe_points_stdout_at_devnull:13056` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_hello_on_an_empty_machine:13071` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_from_now_hello_head_is_where_the_stream_starts:13088` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_start_read_failure_is_an_envelope:13130` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_one_shot_has_no_hello_fields:13158` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_silence_stdout_leaves_a_descriptorless_stdout_alone:13167` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_from_now_refused_with_since:13235` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_from_now_refused_without_follow:13262` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_from_now_keeps_existing_refusals_and_since_zero:13274` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_from_now_skips_backlog:13312` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_all_from_now_emits_runs_created_later_in_full:13361` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_from_now_on_an_empty_machine_emits_every_later_event:13399` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_since_seq_one_shot_resumes_after_gseq:13435` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_from_now_refused_with_since_seq:13481` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_since_seq_negative_refused:13507` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_since_seq_refusal_order:13523` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_since_seq_resumes_then_follows_without_repeat:13555` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_since_seq_above_head_resets_the_cursor:13606` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_since_seq_reset_respects_selector_and_since:13652` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_hello_store_id_tells_a_replaced_database:13696` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_since_seq_and_since_both_filter:13729` | left | | `watch`: card 03.2.5.6 |
-| `test_watch_follow_since_seq_project_created_later:13769` | left | | `watch`: card 03.2.5.6 |
+| `test_watch_schema_2_replays_legacy_cancelled_unchanged:12707` | reshaped | `LW::test_watch_lines`, `IW::test_watch_follows` | row `legacy-cancelled-unchanged`; row `legacy-cancelled-unchanged` |
+| `test_watch_follow_hello_line_shape:12726` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams` | rows `hello-run`, `hello-all`, `hello-project`; rows `hello-then-lines`, `pretty-changes-no-stream-byte` |
+| `test_watch_follow_refusal_prints_envelope_and_no_stream:12755` | reshaped | `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer`, `XW::test_watch` | the `-follow` refused rows; row `refused-pretty`; rows `unknown-run-follow`, `since-negative-follow` |
+| `test_watch_follow_observes_an_event_inserted_after_start:12812` | reshaped | `IW::test_watch_follows` | row `backlog-then-new` (Finding 27) |
+| `test_watch_follow_one_cursor_across_runs:12838` | reshaped | `IW::test_watch_follows` | row `one-cursor-across-runs` |
+| `test_watch_follow_since_filtered_rows_advance_the_cursor:12872` | reshaped | `IW::test_watch_follows` | rows `filtered-rows-advance-cursor`, `filtered-quiet`: the polls' `after_seq` are the reader's recorded calls (Finding 27) |
+| `test_watch_follow_all_picks_up_a_database_created_later:12927` | reshaped | `IW::test_watch_follows`, `RW::test_poll_reads_a_database_created_later` | row `database-created-later` |
+| `test_watch_follow_project_picks_up_a_project_that_appears_later:12954` | reshaped | `IW::test_watch_follows`, `RW::test_poll` | row `project-appears-later`; rows `project-not-yet-recorded`, `project-found`, `project-id-kept` |
+| `test_watch_follow_mid_stream_error_ends_with_stderr_line:12989` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams`, `RW::test_an_undecodable_row_raises` | rows `mid-stream-error`, `validation-mid-poll`, `busy-mid-stream`; row `broken`; rows `read`, `poll` |
+| `test_watch_follow_ctrl_c_exits_zero_quietly:13018` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams` | row `ctrl-c-in-a-wait`; row `ctrl-c` |
+| `test_watch_follow_closed_pipe_exits_zero_quietly:13036` | reshaped | `CW::test_watch_streams` | row `closed-pipe-after-hello` (Finding 22) |
+| `test_watch_follow_closed_pipe_points_stdout_at_devnull:13056` | reshaped | `TL::test_silence_stdout` | row `a-pipe` (landed with card `d47a4cd8`; no new test) |
+| `test_watch_follow_hello_on_an_empty_machine:13071` | reshaped | `IW::test_watch_follows`, `RW::test_start_reads_head_and_store_id`, `LW::test_start_cursor` | row `empty-machine`; row `no-database`; row `no-since-seq` |
+| `test_watch_follow_from_now_hello_head_is_where_the_stream_starts:13088` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | row `from-now-starts-at-head` (`start` asked once, no backlog poll); row `from-now` |
+| `test_watch_follow_start_read_failure_is_an_envelope:13130` | reshaped | `RW::test_a_newer_schema_is_refused_and_left_alone`, `IW::test_watch`, `XW::test_watch` | rows `check-run`, `read`, `start`, `poll`; rows `store-schema`, `store-schema-on-start`, `store-schema-on-start-all`; rows `newer-runs-db`, `newer-runs-db-follow` |
+| `test_watch_one_shot_has_no_hello_fields:13158` | reshaped | `IW::test_watch` | row `no-hello-fields` |
+| `test_watch_follow_silence_stdout_leaves_a_descriptorless_stdout_alone:13167` | reshaped | `TL::test_silence_stdout` | row `no-descriptor` (landed with card `d47a4cd8`; no new test) |
+| `test_watch_from_now_refused_with_since:13235` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer` | rows `from-now-since-0`, `from-now-since-2`, `from-now-since-and-no-follow`; rows `from-now-with-since`, `from-now-with-since-follow`; row `refused-pretty` |
+| `test_watch_from_now_refused_without_follow:13262` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch`, `XW::test_watch` | rows `from-now-without-follow`, `-all`, `-project`; row `from-now-without-follow`; row `from-now-without-follow` |
+| `test_watch_from_now_keeps_existing_refusals_and_since_zero:13274` | reshaped | `LW::test_check_watch_request_accepts`, `IW::test_watch` | row `since-zero-without-from-now`; rows `unknown-run-follow-from-now`, `exactly-one-run-and-all`, `project-with-run`, `since-zero` |
+| `test_watch_follow_from_now_skips_backlog:13312` | reshaped | `IW::test_watch_follows` | row `from-now-skips-backlog` |
+| `test_watch_follow_all_from_now_emits_runs_created_later_in_full:13361` | reshaped | `IW::test_watch_follows` | row `all-from-now-runs-created-later` |
+| `test_watch_follow_from_now_on_an_empty_machine_emits_every_later_event:13399` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | row `from-now-empty-machine`; row `empty-machine-from-now` |
+| `test_watch_since_seq_one_shot_resumes_after_gseq:13435` | reshaped | `RW::test_read`, `IW::test_watch` | rows `after-seq`, `after-seq-at-head`, `after-seq-above-head`; rows `since-seq`, `since-seq-zero`, `unknown-run-follow` |
+| `test_watch_from_now_refused_with_since_seq:13481` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | rows `from-now-since-seq-0`, `from-now-since-seq-2`; rows `from-now-with-since-seq`, `from-now-with-since-seq-follow` |
+| `test_watch_since_seq_negative_refused:13507` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch`, `CW::test_a_usage_error_never_reaches_the_controller`, `XW::test_watch_usage_errors` | row `since-seq-negative`; rows `since-seq-negative`, `since-seq-negative-follow`; row `since-seq-not-an-integer`; row `since-seq-not-an-integer` |
+| `test_watch_since_seq_refusal_order:13523` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order` | rows `since-before-since-seq`, `since-seq-before-from-now`, `from-now-since-before-since-seq`, `from-now-since-seq-before-no-follow`, `form-first` |
+| `test_watch_follow_since_seq_resumes_then_follows_without_repeat:13555` | reshaped | `IW::test_watch_follows` | rows `since-seq-resumes-run`, `since-seq-resumes-all`, `since-seq-resumes-project` |
+| `test_watch_follow_since_seq_above_head_resets_the_cursor:13606` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | rows `since-seq-at-head-no-reset`, `since-seq-above-head-resets`; rows `since-seq-at-head`, `since-seq-above-head` |
+| `test_watch_follow_since_seq_reset_respects_selector_and_since:13652` | reshaped | `IW::test_watch_follows` | rows `reset-keeps-filters`, `reset-keeps-project` |
+| `test_watch_follow_hello_store_id_tells_a_replaced_database:13696` | reshaped | `IW::test_watch_follows` | row `store-id-tells-replaced-database` |
+| `test_watch_since_seq_and_since_both_filter:13729` | reshaped | `IW::test_watch_follows`, `IW::test_watch` | row `since-and-since-seq-both-filter`; row `since-and-since-seq` |
+| `test_watch_follow_since_seq_project_created_later:13769` | reshaped | `IW::test_watch_follows` | row `since-seq-project-created-later` |
 | `test_preflight_card_refuses_a_parentless_card_and_creates_no_run_directory:13845` | left | | `run`: milestone 5 |
 | `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | left | | `run`: milestone 5 |
 | `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | left | | `run`: milestone 5 |
