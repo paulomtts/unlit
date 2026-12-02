@@ -5,34 +5,42 @@ from typer import Typer
 from typer.testing import CliRunner
 
 from unlit.cli import root
+from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
+from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
+from unlit.cli.commands import logs as logs_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
 from unlit.cli.commands import refs as refs_commands
+from unlit.cli.commands import runs as runs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
+from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
+from unlit.cli.commands import watch as watch_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
+from unlit.modules.runstore.application.controller import RunstoreController
 
 
 class _Obj:
     def __init__(self, version: str, profile: ProfileController | None, projects: ProjectsController | None,
-                 board: BoardController | None) -> None:
+                 board: BoardController | None, runstore: RunstoreController | None) -> None:
         self.version = version
         self.profile = profile
         self.projects = projects
         self.board = board
+        self.runstore = runstore
 
 
 @pytest.fixture
 def client():
     def build(profile: ProfileController | None = None, version: str = "0.0.0", projects: ProjectsController | None = None,
-              board: BoardController | None = None):
+              board: BoardController | None = None, runstore: RunstoreController | None = None):
         cli = Typer()
         root.register(cli)
         cli.add_typer(profile_commands.app, name="profile")
@@ -45,5 +53,11 @@ def client():
         cli.add_typer(documents_commands.app, name="doc")
         cli.add_typer(tags_commands.app, name="tag")
         cli.add_typer(refs_commands.app, name="ref")
-        return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board))
+        status_commands.register(cli)
+        runs_commands.register(cli)
+        events_commands.register(cli)
+        logs_commands.register(cli)
+        watch_commands.register(cli)
+        backup_commands.register(cli)
+        return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore))
     return build

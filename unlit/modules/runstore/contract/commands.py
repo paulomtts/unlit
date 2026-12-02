@@ -1,0 +1,76 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class ShowStatus:
+    """Show one run: `run_id`, or the most recent run of `repo_dir`. `repo_dir` as typed; `None` with a `run_id` looks
+    the run up across every project, and with no `run_id` means the current folder."""
+
+    run_id: str | None
+    repo_dir: Path | None
+
+
+@dataclass(frozen=True)
+class ListRuns:
+    """List `repo_dir`'s runs, or every project's with `all_projects` (then `repo_dir` is ignored), newest first.
+    `repo_dir` as typed. `limit` keeps at most that many; `before` (which needs `limit`) starts the page after a run id,
+    or before an ISO 8601 timestamp."""
+
+    repo_dir: Path
+    all_projects: bool
+    limit: int | None
+    before: str | None
+
+
+@dataclass(frozen=True)
+class ShowEvents:
+    """List `run_id`'s events in one window, or with `escalations` every run's escalation events (`project`'s only when
+    given, as typed), with the machine-wide head. `None` means "not given": `after_seq` pages forward from a `gseq`,
+    `limit` keeps at most that many, `tail` keeps the run's last ones, `before_seq` pages backwards."""
+
+    run_id: str | None
+    escalations: bool
+    project: Path | None
+    after_seq: int | None
+    limit: int | None
+    tail: int | None
+    before_seq: int | None
+
+
+@dataclass(frozen=True)
+class ShowLogs:
+    """Show one attempt of `card` in run `run_id`, as the repository `repo_dir` (as typed) recorded it. `phase` and
+    `attempt` `None` mean the defaults: the last phase with attempts, the highest attempt. With `follow`, stream the
+    attempt's stdout from `since_offset` bytes; `since_offset` `None` means not given, which streams from 0."""
+
+    run_id: str
+    card: str
+    phase: str | None
+    attempt: int | None
+    follow: bool
+    since_offset: int | None
+    repo_dir: Path
+
+
+@dataclass(frozen=True)
+class WatchEvents:
+    """Read the events of `run_id`, of every run of every project with `all_runs` (`--all` or `--all-projects`), or of
+    the repository `project` (as typed), in `gseq` order. `None` means "not given": `since` keeps the rows whose per-run
+    seq is above it, `since_seq` those whose `gseq` is above it. With `follow`, stream them, the backlog first unless
+    `from_now`."""
+
+    run_id: str | None
+    all_runs: bool
+    project: Path | None
+    since: int | None
+    follow: bool
+    since_seq: int | None
+    from_now: bool
+
+
+@dataclass(frozen=True)
+class TakeBackup:
+    """Copy the run database to the new file `out`, as typed; `None` means "not given": the default backup file."""
+
+    out: Path | None

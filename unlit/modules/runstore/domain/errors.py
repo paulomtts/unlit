@@ -1,0 +1,218 @@
+from pathlib import Path
+from typing import Literal
+
+from unlit.modules.runstore.domain.lease_row import LeaseRow
+from unlit.modules.runstore.domain.mismatch import Mismatch
+
+RETRY_ATTEMPTS = 5
+"""The most times a busy write is tried before `StoreBusyError`."""
+
+RETRY_DEADLINE_SECONDS = 10.0
+"""No retry of a busy write starts once this many seconds have passed since its first attempt began."""
+
+
+class StoreSchemaError(RuntimeError):
+    """The run database's `PRAGMA user_version` is `found`, above the `known` version this build can open.
+
+    Raised before anything is written: the file was written by a newer `unlit`. Never retried. `path` is the file.
+    """
+
+    def __init__(self, path: Path, found: int, known: int) -> None:
+        super().__init__(
+            f"{path} has schema version {found}, but this unlit only knows schema version {known}: this unlit is older"
+            " than the database. Upgrade unlit; nothing has been changed"
+        )
+        self.path = path
+        self.found = found
+
+
+class StoreColumnsError(RuntimeError):
+    """The run database file `path` has a table that lacks columns of the current schema, named `missing` as
+    `table.column` in sorted order.
+
+    Raised before anything is written; the file is not stamped and not repaired. Never retried.
+    """
+
+    def __init__(self, path: Path, missing: list[str]) -> None:
+        super().__init__(
+            f"{path} lacks columns this unlit needs: {', '.join(missing)}. The file was not written by this unlit;"
+            " nothing has been changed"
+        )
+        self.path = path
+        self.missing = missing
+
+
+class StoreBusyError(RuntimeError):
+    """A write stayed busy or locked through the whole retry budget: `budget_attempts` tries within `budget_seconds`
+    (by default `RETRY_ATTEMPTS` within `RETRY_DEADLINE_SECONDS`), both named in the message.
+
+    `operation` names the write, `attempts` the tries made, `elapsed` the seconds since the first one began. Never
+    retried itself.
+    """
+
+    def __init__(
+        self,
+        operation: str,
+        attempts: int,
+        elapsed: float,
+        *,
+        budget_attempts: int = RETRY_ATTEMPTS,
+        budget_seconds: float = RETRY_DEADLINE_SECONDS,
+    ) -> None:
+        super().__init__(
+            f"{operation}: the database stayed busy or locked through {attempts} attempt(s) over {elapsed:.1f} s"
+            f" (retry budget: {budget_attempts} attempts within {budget_seconds:g} s)"
+        )
+        self.operation = operation
+        self.attempts = attempts
+        self.elapsed = elapsed
+
+
+class StoreReadError(RuntimeError):
+    """The database refused a read for a reason that is neither a busy lock nor a schema mismatch; the message is the
+    database's own text. Never retried."""
+
+
+class JournalError(RuntimeError):
+    """The journal could not be read as an append-only log of this run."""
+
+
+class MissingJournalError(JournalError):
+    """There is no journal file for this run: a missing run, not an empty one."""
+
+
+class CorruptJournalError(JournalError):
+    """A journal line is not JSON. Names the file and the 1-based line number."""
+
+
+class LeaseHeldError(RuntimeError):
+    """Another process holds this run's lease and it is live. `holder` is that lease row."""
+
+    def __init__(self, holder: LeaseRow) -> None:
+        super().__init__(f"run {holder.run_id!r} is held by a live lease (pid {holder.pid} on {holder.host})")
+        self.holder = holder
+
+
+class ClaimHeldError(RuntimeError):
+    """The claim key `key` belongs to another run whose lease is live. `holder` is that run's lease row."""
+
+    def __init__(self, key: str, holder: LeaseRow) -> None:
+        super().__init__(
+            f"{key!r} is claimed by run {holder.run_id!r}, whose lease is live (pid {holder.pid} on {holder.host})"
+        )
+        self.key = key
+        self.holder = holder
+
+
+class LeaseLostError(BaseException):
+    """A bound store's lease was taken over or deleted: it must write nothing.
+
+    A `BaseException`, not an `Exception`, so no `except Exception` can swallow it and carry on writing a run this
+    process no longer owns. `holder` is the lease row now in place, or `None` if there is none.
+    """
+
+    def __init__(self, run_id: str, holder: LeaseRow | None) -> None:
+        who = "no process holds it now" if holder is None else f"pid {holder.pid} on {holder.host} holds it now"
+        super().__init__(f"this process lost the lease of run {run_id!r}: {who}")
+        self.run_id = run_id
+        self.holder = holder
+
+
+class ProjectionDivergedError(RuntimeError):
+    """The projection holds values no event of the run recorded; raised before anything is deleted.
+
+    Not a `JournalError`: the events are fine. `run_id` is the run; `mismatches` holds only the foreign ones, in
+    tree-walk order.
+    """
+
+    def __init__(self, run_id: str, mismatches: list[Mismatch]) -> None:
+        details = "; ".join(
+            f"{self._describe_node(mismatch.node)} {mismatch.field or 'shape'}:"
+            f" journal {mismatch.journal!r}, projection {mismatch.projection!r}"
+            for mismatch in mismatches
+        )
+        super().__init__(
+            f"projection of run {run_id!r} holds values its events never recorded: {details}. Nothing was changed;"
+            " rebuild_from_events(..., force=True) overwrites them."
+        )
+        self.run_id = run_id
+        self.mismatches = mismatches
+
+    @staticmethod
+    def _describe_node(node: dict[str, str | int | None]) -> str:
+        """`"run"` for the run, else its non-`None` coordinates as `key=value`, joined by one space."""
+        parts = [f"{key}={value}" for key, value in node.items() if value is not None]
+        return " ".join(parts) if parts else "run"
+
+
+class UnknownRunError(RuntimeError):
+    """A run the projection does not hold was asked for.
+
+    `run_id` `None` means the most recent run of `root`'s project was asked for and it has none. `root` is the resolved
+    repository folder the lookup was scoped to, or `None` for a lookup by id across every project. With `cursor`,
+    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. With `gone`
+    and a `root`, the run was found earlier and is not found any more. The message says which.
+    """
+
+    def __init__(self, run_id: str | None, root: Path | None, *, cursor: bool = False, gone: bool = False) -> None:
+        if cursor:
+            message = (
+                f"--before {run_id!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous"
+                " page)"
+            )
+        elif run_id is None:
+            message = (
+                f"no run has been recorded for {root}, so there is no most recent run to report on; pass a run id or start"
+                " one with `run --card`"
+            )
+        elif root is None:
+            message = f"run {run_id!r} is not in the projection (`unlit runs --all-projects` lists the ones that are)"
+        elif gone:
+            message = f"run {run_id!r} is not in the projection for {root} any more"
+        else:
+            message = f"run {run_id!r} is not in the projection for {root} (`unlit runs` lists the ones that are)"
+        super().__init__(message)
+        self.run_id = run_id
+        self.root = root
+
+
+class RepoDirError(RuntimeError):
+    """`--repo-dir` names no folder: `given` as typed, `resolved` what it resolved to."""
+
+    def __init__(self, given: Path, resolved: Path) -> None:
+        super().__init__(f"--repo-dir {str(given)!r} is not a directory (resolved to {resolved})")
+        self.given = given
+        self.resolved = resolved
+
+
+class CliError(RuntimeError):
+    """A command's arguments were refused before anything was read."""
+
+
+class UnknownCardError(CliError):
+    """The run holds no subtask with that card id. The message names the card and the run."""
+
+
+class UnknownPhaseError(CliError):
+    """The card has no phase of that name. The message names the phases it has."""
+
+
+class UnknownAttemptError(CliError):
+    """The selected phase has no such attempt, or none at all. The message says which."""
+
+
+BackupRefusal = Literal["no_database", "target_exists", "no_target_dir"]
+"""Which check refused a backup."""
+
+
+class BackupRefusedError(RuntimeError):
+    """A backup will not write the copy; nothing has been written.
+
+    `reason` names the check that refused, `path` the file it is about: the `runs.db` path for `no_database`, the target
+    otherwise.
+    """
+
+    def __init__(self, reason: BackupRefusal, path: Path) -> None:
+        super().__init__(f"unlit backup refused ({reason}): {path}; nothing has been written")
+        self.reason = reason
+        self.path = path
