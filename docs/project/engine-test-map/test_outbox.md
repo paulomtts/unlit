@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_outbox.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Card `2e6e336b`.
+Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Cards `2e6e336b`, `8842d47a`.
 
 ## Findings
 
@@ -11,10 +11,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Card `2e6e336b`.
    maintainer.
 3. `SqliteClient` enforces `board_comments.project_id`'s foreign key; `am` never did. A comment naming no `projects`
    row is refused (`T::test_enqueue_comment_refuses_a_project_with_no_row`). Flagged for the maintainer.
-4. `am:231`'s comparison with `Store.pending_comments` is not proved: `Store` is not brought over. The card that
-   brings over `store/writer.py`.
-5. `am:258` passed a closed connection; `DbOutbox` opens its own, so "never queries" is proved as "never opens the
-   database" (`T::test_pending_comments_with_no_card_ids_never_opens_the_database`). None, by design.
+4. `am:231`'s comparison with `Store.pending_comments`. Closed by card `8842d47a`
+   (`S::test_the_store_readers_answer_as_the_adapters`).
+5. `am:258` passed a closed connection; with the `connection` keyword (card `8842d47a`) it is proved as written
+   (`T::test_pending_comments_with_no_card_ids_never_queries_a_given_connection`), and without it as "never opens the
+   database" (`T::test_pending_comments_with_no_card_ids_never_opens_the_database`). None.
 6. `mark_comment_posted` posts an `abandoned` row, and `record_comment_failure` keeps counting an `abandoned` or
    `posted` row, as in `am` (`T::test_record_comment_failure_on_an_abandoned_row_counts_on_and_it_stays_abandoned`,
    `T::test_mark_comment_posted_posts_an_abandoned_row`); whether a late post of an abandoned comment should win is
@@ -37,7 +38,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Card `2e6e336b`.
 
 ## Tests
 
-`D` is `tests/modules/runstore/domain/test_comment_row.py`, `T` is `tests/modules/runstore/adapters/test_db_outbox.py`.
+`D` is `tests/modules/runstore/domain/test_comment_row.py`, `T` is `tests/modules/runstore/adapters/test_db_outbox.py`,
+`S` is `tests/modules/runstore/adapters/test_db_run_store.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -48,8 +50,8 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Card `2e6e336b`.
 | `test_no_caller_reaches_an_outbox_name_through_the_store_package:133` | left | | a source scan of `am`'s callers; `unlit` has no `store` package (Finding 7) |
 | `test_enqueue_comment_queues_a_key_once_without_committing:182` | reshaped | `T::test_enqueue_comment_queues_a_key_once_without_committing` | the observer is a second `DbOutbox` on the file; the writer runs inside one `connect()` block |
 | `test_enqueue_comment_with_no_body_raises_and_leaves_nothing_once_rolled_back:217` | reshaped | `T::test_enqueue_comment_with_no_body_raises_and_leaves_nothing_once_rolled_back` | the message is matched: `NOT NULL constraint failed` |
-| `test_pending_comments_filters_and_orders_like_the_store:231` | reshaped | `T::test_pending_comments_filters_and_orders` | one table: `no-filter`, `by-run`, `by-card`, `both-anded`, `no-cards`; the `Store` half is left (Finding 4) |
-| `test_pending_comments_with_no_card_ids_never_queries:258` | reshaped | `T::test_pending_comments_with_no_card_ids_never_opens_the_database` | a never-connected client whose folder stays absent stands for `am`'s closed connection (Finding 5) |
+| `test_pending_comments_filters_and_orders_like_the_store:231` | reshaped | `T::test_pending_comments_filters_and_orders`, `S::test_the_store_readers_answer_as_the_adapters` | one table: `no-filter`, `by-run`, `by-card`, `both-anded`, `no-cards`; the `Store` half is `S`'s, over the same rows (Finding 4) |
+| `test_pending_comments_with_no_card_ids_never_queries:258` | reshaped | `T::test_pending_comments_with_no_card_ids_never_opens_the_database`, `T::test_pending_comments_with_no_card_ids_never_queries_a_given_connection` | the second is `am`'s closed connection as written; the first, a never-connected client whose folder stays absent (Finding 5) |
 | `test_mark_comment_posted_records_the_board_id_without_committing:265` | reshaped | `T::test_mark_comment_posted_records_the_board_id_without_committing` | `am`'s `# unknown key` call stays, uncommented |
 | `test_record_comment_failure_counts_abandons_at_the_cap_and_keeps_posted_rows:279` | reshaped | `T::test_record_comment_failure_counts_abandons_at_the_cap_and_keeps_posted_rows` | also: `pending_comments()` no longer lists the abandoned key |
 | `test_the_same_comment_key_in_two_projects_queues_twice:320` | moved | `T::test_the_same_comment_key_in_two_projects_queues_twice` | |
@@ -67,3 +69,5 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Card `2e6e336b`.
 - `T::test_a_write_outside_a_callers_block_leaves_no_row`: alone, a write is rolled back (Finding 2).
 - `T::test_enqueuing_a_posted_key_again_leaves_it_posted`: a replay's enqueue of a posted key is a no-op.
 - `T::test_pending_comments_lists_a_row_once_when_its_card_is_named_twice`.
+- `T::test_pending_comments_reads_through_a_given_connection`: the given connection answers, the client's file is
+  never created, and the given connection is left with no transaction open.

@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import datetime
 
@@ -16,7 +17,8 @@ class DbLeases:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
     block the call opens ends. A second process (`unlit pause`, `unlit status`) reads these rows through its own
-    `DbLeases`.
+    `DbLeases`. `pending_controls` given `connection` runs its query on that connection instead: the client's connection
+    is not opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -183,10 +185,12 @@ class DbLeases:
                 "UPDATE run_leases SET pid = ?, host = ? WHERE run_id = ? AND token = ?", (pid, host, run_id, token)
             )
 
-    def pending_controls(self, run_id: str, token: str) -> list[ControlRow]:
-        """`run_id`'s unhandled requests addressed to `token`, in `seq` order. Read-only."""
-        with self._store.connect() as connection:
-            rows = connection.execute(
+    def pending_controls(
+        self, run_id: str, token: str, *, connection: sqlite3.Connection | None = None
+    ) -> list[ControlRow]:
+        """`run_id`'s unhandled requests addressed to `token`, in `seq` order. Read-only; on `connection` when given."""
+        with self._reading(connection) as reading:
+            rows = reading.execute(
                 "SELECT * FROM run_controls WHERE run_id = ? AND lease = ? AND handled_at IS NULL ORDER BY seq",
                 (run_id, token),
             ).fetchall()
@@ -206,6 +210,9 @@ class DbLeases:
                 "UPDATE run_controls SET handled_at = ? WHERE run_id = ? AND seq = ?", (iso(now), run_id, seq)
             )
         return replace(_control_from_row(row), handled_at=now)
+
+    def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
+        return self._store.connect() if connection is None else nullcontext(connection)
 
 
 def _lease_from_row(row: sqlite3.Row) -> LeaseRow:
