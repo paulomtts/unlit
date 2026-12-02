@@ -21,3 +21,20 @@ class ListRuns:
     all_projects: bool
     limit: int | None
     before: str | None
+
+
+
+
+@dataclass(frozen=True)
+class ShowEvents:
+    """List `run_id`'s events in one window, or with `escalations` every run's escalation events (`project`'s only when
+    given, as typed), with the machine-wide head. `None` means "not given": `after_seq` pages forward from a `gseq`,
+    `limit` keeps at most that many, `tail` keeps the run's last ones, `before_seq` pages backwards."""
+
+    run_id: str | None
+    escalations: bool
+    project: Path | None
+    after_seq: int | None
+    limit: int | None
+    tail: int | None
+    before_seq: int | None

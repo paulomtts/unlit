@@ -53,6 +53,7 @@ from unlit.modules.projects.adapters.local_document_backups import LocalDocument
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.modules.runstore.adapters.db_events import DbEvents
+from unlit.modules.runstore.adapters.db_events_reader import DbEventsReader
 from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
@@ -62,6 +63,7 @@ from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
@@ -257,6 +259,12 @@ def _runstore(
         leases=leases,
         projects=projects,
     )
+    events_reader = DbEventsReader(
+        database=database,
+        queries=queries,
+        events=events,
+        projects=projects,
+    )
     folders = LocalRepoFolders(files)
     processes = LocalProcesses()
 
@@ -272,8 +280,12 @@ def _runstore(
         clock=clock,
         processes=processes,
     )
+    events_service = EventsService(
+        reader=events_reader,
+        folders=folders,
+    )
 
-    return RunstoreController(status=status_service, runs=runs_service), run_store
+    return RunstoreController(status=status_service, runs=runs_service, events=events_service), run_store
 
 
 def _cli() -> Typer:

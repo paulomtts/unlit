@@ -1,10 +1,15 @@
+from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.contract import (
+    EventsRefused,
+    EventsResult,
+    EventsShown,
     ListRuns,
     RunsRefused,
     RunsResult,
     RunsShown,
+    ShowEvents,
     ShowStatus,
     StatusRefused,
     StatusResult,
@@ -23,9 +28,10 @@ _REFUSED = (CliError, UnknownRunError, RepoDirError, StoreSchemaError, StoreBusy
 
 
 class RunstoreController:
-    def __init__(self, status: StatusService, runs: RunsService) -> None:
+    def __init__(self, status: StatusService, runs: RunsService, events: EventsService) -> None:
         self._status = status
         self._runs = runs
+        self._events = events
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -40,3 +46,12 @@ class RunstoreController:
         except _REFUSED as error:
             return RunsRefused(kind=type(error).__name__, message=str(error))
         return RunsShown(data)
+
+    def events(self, cmd: ShowEvents) -> EventsResult:
+        try:
+            data = self._events.events(
+                cmd.run_id, cmd.escalations, cmd.project, cmd.after_seq, cmd.limit, cmd.tail, cmd.before_seq
+            )
+        except _REFUSED as error:
+            return EventsRefused(kind=type(error).__name__, message=str(error))
+        return EventsShown(data)

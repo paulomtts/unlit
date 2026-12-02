@@ -37,3 +37,23 @@ class RunsRefused:
 
 
 RunsResult = RunsShown | RunsRefused
+
+
+
+
+@dataclass(frozen=True)
+class EventsShown:
+    """The `events` payload: `events` (one line per event, ascending by `gseq`) and `head`, the machine-wide head."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class EventsRefused:
+    """`events` refused: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+EventsResult = EventsShown | EventsRefused
