@@ -126,6 +126,28 @@ def test_a_zero_or_negative_budget_tries_the_flock_once(budget: float):
     assert (caught.value.timeout, flocks.tries, clock.pauses, flocks.closed) == (budget, 1, [], [STUB_FD])
 
 
+@pytest.mark.parametrize("budget", [0, -1])
+def test_a_zero_or_negative_budget_does_not_wait_for_another_thread(tmp_path: Path, budget: float):
+    lock = ProcessLock(tmp_path / "board.lock")
+    outcome: list[object] = []
+
+    def contend() -> None:
+        try:
+            lock.acquire(timeout=budget)
+        except LockTimeoutError as error:
+            outcome.append(error.timeout)
+        else:
+            lock.release()
+            outcome.append("acquired")
+
+    with lock:
+        worker = threading.Thread(target=contend, daemon=True)
+        worker.start()
+        worker.join(HANG_GUARD)
+        assert not worker.is_alive()
+    assert outcome == [budget]
+
+
 def test_release_by_a_thread_that_does_not_hold_it_is_refused(tmp_path: Path):
     lock = ProcessLock(tmp_path / "board.lock")
     with pytest.raises(RuntimeError):
