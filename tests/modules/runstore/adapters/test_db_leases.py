@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Callable, Iterable
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -619,3 +620,20 @@ def test_take_lease_and_add_control_write_project_id(tmp_path: Path):
         connection.commit()
         ids = [_project_ids(seen, table) for table in ("run_leases", "run_claims", "run_controls")]
     assert ids == [[Q], [Q, Q], [Q]]
+
+
+def test_pending_controls_reads_through_a_given_connection(tmp_path: Path):
+    theirs = _client(tmp_path / "b" / "runs.db")
+    with theirs.connect() as connection:
+        _projects(connection)
+        _seed_control(connection, 0)
+        _seed_control(connection, 1, handled_at=NOW)
+        _seed_control(connection, 2)
+        _seed_control(connection, 3, lease="t0")
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        rows = DbLeases(_client(tmp_path / "a" / "runs.db")).pending_controls(RUN, "t1", connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert [(row.seq, row.lease) for row in rows] == [(0, "t1"), (2, "t1")]
+    assert (after, (tmp_path / "a").exists()) == ((False, 1), False)

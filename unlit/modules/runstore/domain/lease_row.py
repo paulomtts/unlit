@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+LEASE_STALE_SECONDS = 30.0
+"""A lease whose heartbeat is older than this many seconds is dead."""
+
 
 @dataclass(frozen=True)
 class LeaseRow:
@@ -18,6 +21,17 @@ class LeaseRow:
     heartbeat_at: datetime
     accepting: bool
 
+    def is_live(self, *, now: datetime, here: str, pid_alive: bool, stale_after: float = LEASE_STALE_SECONDS) -> bool:
+        """Whether this lease still holds its run at `now`, judged on the machine named `here`.
+
+        `False` when the heartbeat is more than `stale_after` seconds before `now` (exactly `stale_after` is live).
+        Otherwise `True` for a row of another host, and `pid_alive` for a row of `here`: `pid_alive` is the caller's
+        answer about this row's pid on `here`, ignored for a row of another host.
+        """
+        if (now - self.heartbeat_at).total_seconds() > stale_after:
+            return False
+        return self.host != here or pid_alive
+
 
 @dataclass(frozen=True)
 class ClaimRow:
@@ -31,6 +45,16 @@ class ClaimRow:
     run_id: str
     token: str
     claimed_at: datetime
+
+    @staticmethod
+    def card_claim(card_id: str) -> str:
+        """The key that says a run is driving card `card_id`: `card:<card_id>`."""
+        return f"card:{card_id}"
+
+    @staticmethod
+    def branch_claim(branch: str) -> str:
+        """The key that says a run owns git branch `branch`: `branch:<branch>`."""
+        return f"branch:{branch}"
 
 
 @dataclass(frozen=True)
