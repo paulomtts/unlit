@@ -138,7 +138,7 @@ def _attempt(
 
 def _a_run_with_a_tree(connection: sqlite3.Connection) -> None:
     _insert_run(connection, "run-a", project_id=P, started_at=T1, milestone_id="m-1")
-    _story(connection, "run-a", "s-2", position=2)
+    _story(connection, "run-a", "s-0", position=2)
     _story(connection, "run-a", "s-1", position=1, status="started")
     _subtask(connection, "run-a", "s-1", "c-1", position=1, status="started")
     _phase(connection, "run-a", "s-1", "c-1", "plan", position=2)
@@ -711,7 +711,7 @@ def test_load_run_assembles_the_tree_in_position_order(tmp_path):
                     )
                 ],
             ),
-            StoryRun(card_id="s-2", title="T", level=0, status="pending"),
+            StoryRun(card_id="s-0", title="T", level=0, status="pending"),
         ],
     )
     assert _seeded(tmp_path, _a_run_with_a_tree).load_run("run-a") == expected
