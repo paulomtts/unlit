@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 
 from unlit.infra.sql.client import SqliteClient
@@ -20,7 +21,8 @@ class DbCheckpoints:
 
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
-    block the call opens ends.
+    block the call opens ends. A reader given `connection` runs its query on that connection instead: the client's
+    connection is not opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -75,16 +77,23 @@ class DbCheckpoints:
             floor=floor,
         )
 
-    def latest_checkpoint(self, run_id: str, card_id: str) -> Checkpoint | None:
-        """The highest-`seq` checkpoint of `card_id` in `run_id`, any reason, or `None`. Read-only."""
-        return self._latest(run_id, card_id, "")
+    def latest_checkpoint(self, run_id: str, card_id: str, *, connection: sqlite3.Connection | None = None) -> Checkpoint | None:
+        """The highest-`seq` checkpoint of `card_id` in `run_id`, any reason, or `None`. Read-only; on `connection` when
+        given."""
+        return self._latest(run_id, card_id, "", connection)
 
-    def latest_turn_checkpoint(self, run_id: str, card_id: str) -> Checkpoint | None:
-        """The highest-`seq` `turn` checkpoint of `card_id` in `run_id`, or `None`. Read-only."""
-        return self._latest(run_id, card_id, " AND c.reason = 'turn'")
+    def latest_turn_checkpoint(
+        self, run_id: str, card_id: str, *, connection: sqlite3.Connection | None = None
+    ) -> Checkpoint | None:
+        """The highest-`seq` `turn` checkpoint of `card_id` in `run_id`, or `None`. Read-only; on `connection` when
+        given."""
+        return self._latest(run_id, card_id, " AND c.reason = 'turn'", connection)
 
-    def latest_open_checkpoint(self, card_id: str, workflow: str) -> Checkpoint | None:
-        """The newest open checkpoint of `card_id` for `workflow`, across every run, or `None`. Read-only.
+    def latest_open_checkpoint(
+        self, card_id: str, workflow: str, *, connection: sqlite3.Connection | None = None
+    ) -> Checkpoint | None:
+        """The newest open checkpoint of `card_id` for `workflow`, across every run, or `None`. Read-only; on
+        `connection` when given.
 
         The card's newest row in any run and any workflow decides first: if it is `done`, or it belongs to a run canceled
         in either spelling, the card is closed and this returns `None`. Otherwise it is the newest
@@ -92,15 +101,15 @@ class DbCheckpoints:
         `None`. "Newest" is the latest `saved_at`, then the highest `seq`; a checkpoint whose run has no `runs` row is
         not canceled.
         """
-        with self._store.connect() as connection:
-            newest = connection.execute(
+        with self._reading(connection) as reading:
+            newest = reading.execute(
                 "SELECT c.reason, r.status FROM checkpoints c LEFT JOIN runs r ON r.id = c.run_id"
                 " WHERE c.card_id = ? ORDER BY c.saved_at DESC, c.seq DESC LIMIT 1",
                 (card_id,),
             ).fetchone()
             if newest is None or newest["reason"] == "done" or is_canceled(newest["status"]):
                 return None
-            row = connection.execute(
+            row = reading.execute(
                 _CHECKPOINT_SELECT + " WHERE c.card_id = ? AND c.workflow = ? AND c.reason IN ('turn', 'parked', 'escalated')"
                 " AND c.run_id NOT IN (SELECT id FROM runs WHERE status IN (?, ?))"
                 " ORDER BY c.saved_at DESC, c.seq DESC LIMIT 1",
@@ -108,18 +117,23 @@ class DbCheckpoints:
             ).fetchone()
         return None if row is None else _checkpoint_from_row(row)
 
-    def checkpoint_cards(self, run_id: str) -> list[tuple[str, str]]:
+    def checkpoint_cards(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> list[tuple[str, str]]:
         """Every distinct `(card_id, workflow)` with a checkpoint row under `run_id`, any `reason` (`done` included),
-        ordered by `card_id`, then `workflow`. Read-only."""
-        with self._store.connect() as connection:
-            rows = connection.execute(
+        ordered by `card_id`, then `workflow`. Read-only; on `connection` when given."""
+        with self._reading(connection) as reading:
+            rows = reading.execute(
                 "SELECT DISTINCT card_id, workflow FROM checkpoints WHERE run_id = ? ORDER BY card_id, workflow", (run_id,)
             ).fetchall()
         return [(row["card_id"], row["workflow"]) for row in rows]
 
-    def _latest(self, run_id: str, card_id: str, narrowing: str) -> Checkpoint | None:
-        with self._store.connect() as connection:
-            row = connection.execute(
+    def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
+        return self._store.connect() if connection is None else nullcontext(connection)
+
+    def _latest(
+        self, run_id: str, card_id: str, narrowing: str, connection: sqlite3.Connection | None
+    ) -> Checkpoint | None:
+        with self._reading(connection) as reading:
+            row = reading.execute(
                 _CHECKPOINT_SELECT + " WHERE c.run_id = ? AND c.card_id = ?" + narrowing + " ORDER BY c.seq DESC LIMIT 1",
                 (run_id, card_id),
             ).fetchone()

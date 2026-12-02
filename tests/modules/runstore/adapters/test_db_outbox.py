@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -306,3 +307,27 @@ def test_pending_comments_lists_a_row_once_when_its_card_is_named_twice(tmp_path
         _enqueue(outbox, connection, "k1")
         found = [row.key for row in outbox.pending_comments(card_ids=["card-a", "card-a"])]
     assert found == ["k1"]
+
+
+def test_pending_comments_reads_through_a_given_connection(tmp_path: Path):
+    theirs_client = _client(tmp_path / "b" / "runs.db")
+    theirs = DbOutbox(theirs_client)
+    with theirs_client.connect() as connection:
+        _projects(connection)
+        _enqueue(theirs, connection, "k1")
+        _enqueue(theirs, connection, "k2", run_id=OTHER, card_id="card-b", now=LATER)
+        expected = theirs.pending_comments(run_id=RUN)
+    theirs_client.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = DbOutbox(_client(tmp_path / "a" / "runs.db")).pending_comments(run_id=RUN, connection=given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert found == expected == [CommentRow(RUN, "card-a", "k1", "body k1", "pending", None, 0)]
+    assert (after, (tmp_path / "a").exists()) == ((False, 1), False)
+
+
+def test_pending_comments_with_no_card_ids_never_queries_a_given_connection(tmp_path: Path):
+    given = sqlite3.connect(tmp_path / "given.db")
+    given.close()
+    found = DbOutbox(_client(tmp_path / "absent" / "runs.db")).pending_comments(card_ids=[], connection=given)
+    assert (found, (tmp_path / "absent").exists()) == ([], False)

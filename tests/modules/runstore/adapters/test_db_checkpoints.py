@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -368,3 +369,42 @@ def test_a_saved_at_with_an_offset_and_a_nested_agent_read_back_as_saved(tmp_pat
         connection.commit()
         found = checkpoints.latest_checkpoint(RUN, "card-a")
     assert (found.saved_at, found.saved_at.utcoffset(), found.agent) == (saved_at, timedelta(hours=2), agent)
+
+
+_READERS = [
+    pytest.param(
+        lambda checkpoints, connection: checkpoints.latest_checkpoint(RUN, "card-a", connection=connection),
+        id="latest_checkpoint",
+    ),
+    pytest.param(
+        lambda checkpoints, connection: checkpoints.latest_turn_checkpoint(RUN, "card-a", connection=connection),
+        id="latest_turn_checkpoint",
+    ),
+    pytest.param(
+        lambda checkpoints, connection: checkpoints.latest_open_checkpoint("card-a", "task", connection=connection),
+        id="latest_open_checkpoint",
+    ),
+    pytest.param(
+        lambda checkpoints, connection: checkpoints.checkpoint_cards(RUN, connection=connection),
+        id="checkpoint_cards",
+    ),
+]
+
+
+@pytest.mark.parametrize("read", _READERS)
+def test_the_readers_read_through_a_given_connection(tmp_path: Path, read):
+    theirs_client = _client(tmp_path / "b" / "runs.db")
+    theirs = DbCheckpoints(theirs_client)
+    with theirs_client.connect() as connection:
+        _projects(connection)
+        _save(theirs, connection, RUN, "card-a", reason="turn", saved_at=NOW)
+        _save(theirs, connection, RUN, "card-a", reason="parked", saved_at=LATER, floor=FLOOR)
+        expected = read(theirs, None)
+    theirs_client.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = read(DbCheckpoints(_client(tmp_path / "a" / "runs.db")), given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert found == expected
+    assert expected not in (None, [])
+    assert (after, (tmp_path / "a").exists()) == ((False, 1), False)

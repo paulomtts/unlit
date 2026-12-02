@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Iterable
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 
 from unlit.infra.sql.client import SqliteClient
@@ -13,7 +14,8 @@ class DbOutbox:
 
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
-    block the call opens ends.
+    block the call opens ends. `pending_comments` given `connection` runs its query on that connection instead: the
+    client's connection is not opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -35,11 +37,17 @@ class DbOutbox:
             )
         return cursor.rowcount == 1
 
-    def pending_comments(self, run_id: str | None = None, card_ids: Iterable[str] | None = None) -> list[CommentRow]:
-        """Every `pending` row, oldest `created_at` first, then insertion order. Read-only.
+    def pending_comments(
+        self,
+        run_id: str | None = None,
+        card_ids: Iterable[str] | None = None,
+        *,
+        connection: sqlite3.Connection | None = None,
+    ) -> list[CommentRow]:
+        """Every `pending` row, oldest `created_at` first, then insertion order. Read-only; on `connection` when given.
 
         Each given filter narrows the result and they are ANDed; with neither, every pending row of every run and project
-        is returned. `card_ids` is read once; an empty `card_ids` matches nothing and opens no connection.
+        is returned. `card_ids` is read once; an empty `card_ids` matches nothing and runs no query, on any connection.
         """
         clauses = ["state = 'pending'"]
         params: list[str] = []
@@ -52,8 +60,8 @@ class DbOutbox:
                 return []
             clauses.append(f"card_id IN ({', '.join('?' for _ in cards)})")
             params.extend(cards)
-        with self._store.connect() as connection:
-            rows = connection.execute(
+        with self._reading(connection) as reading:
+            rows = reading.execute(
                 "SELECT * FROM board_comments WHERE " + " AND ".join(clauses) + " ORDER BY created_at, rowid", params
             ).fetchall()
         return [_comment_from_row(row) for row in rows]
@@ -85,6 +93,9 @@ class DbOutbox:
                 "SELECT failed_attempts FROM board_comments WHERE project_id = ? AND key = ?", (project_id, key)
             ).fetchone()
         return 0 if row is None else row["failed_attempts"]
+
+    def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
+        return self._store.connect() if connection is None else nullcontext(connection)
 
 
 def _comment_from_row(row: sqlite3.Row) -> CommentRow:
