@@ -9,6 +9,7 @@ from unlit.cli import root
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
+from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
@@ -304,5 +305,6 @@ def _cli() -> Typer:
     cli.add_typer(refs_commands.app, name="ref")
     status_commands.register(cli)
     runs_commands.register(cli)
+    events_commands.register(cli)
 
     return cli
