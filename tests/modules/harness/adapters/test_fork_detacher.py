@@ -5,6 +5,7 @@ with objects that do not write to those fds. A child is reaped with a blocking `
 aborted or killed, so it always exits.
 """
 import errno
+import io
 import os
 import signal
 import sys
@@ -64,6 +65,7 @@ def test_an_aborted_child_exits_without_running_its_body(tmp_path: Path, monkeyp
 
 def test_a_child_whose_body_raises_leaves_its_traceback_in_the_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _real_std_streams(monkeypatch)
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BufferedWriter(io.FileIO(1, "w", closefd=False)), encoding="utf-8"))
     log = _log(tmp_path)
 
     def body() -> None:
