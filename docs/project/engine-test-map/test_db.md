@@ -1,6 +1,6 @@
 # Test map: `am` `tests/store/test_db.py`
 
-Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Card `37cf6efa`.
+Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516290`.
 
 ## Findings
 
@@ -18,11 +18,22 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Card `37cf6efa`.
 5. No `bootstrap/` code builds `RunsDatabase(StoreLayout(settings.data_dir).db_path, ...)`: no test proves `runs.db`
    is opened beside `unlit.db` in the built app. Carries `test_paths.md` Finding 2 forward; closed by the first card
    whose application code opens the store.
-6. `StoreBusyError` is raised by nothing in this card; only its message is proved
-   (`tests/modules/runstore/domain/test_errors.py::test_the_busy_error_names_the_operation_and_the_budget`). Closed
-   by card 03.2.1.3 (`36516290`).
+6. `StoreBusyError` is raised by `BusyRetry.run` (`R::test_run_gives_up_after_the_attempt_budget`, soak
+   `test_a_foreign_hold_ends_in_exactly_one_write[past-the-budget]`). Closed by card 03.2.1.3 (`36516290`).
 7. `StoreSchemaError` takes the known version as an argument (`domain/` cannot import the adapter's
    `SCHEMA_VERSION`); the message is `am`'s with `am` → `unlit`. None, by design.
+8. The retry budget (`attempts`, `deadline_seconds`, `first_pause`, `pause_cap`) and the clock, sleep and random draw
+   are given to `BusyRetry`, not read from module globals at call time; `StoreBusyError` takes the budget it names
+   (keyword arguments defaulting to `RETRY_ATTEMPTS` and `RETRY_DEADLINE_SECONDS`), so its message still names the
+   budget in force. None, by design.
+9. The `LeaseLostError` row of `test_run_with_retry_lets_lease_lost_and_other_base_exceptions_through` is left:
+   `LeaseLostError` is not brought over yet. `run` lets every non-busy exception through (R rows 12-13), so it would
+   pass; the leases card (`store/leases.py`) adds that row.
+10. `iso` lives in `kernel/logic/` and no production code calls it yet; its callers (`store/projects.py`,
+    `store/leases.py`, `store/checkpoints.py`, `store/writer.py`, the CLI's read side) come with later cards. None, by
+    design.
+11. Nothing in the app calls `BusyRetry`, `immediate` or `read_snapshot` yet; the writer card (`store/writer.py`) is
+    the first user and the one that builds `BusyRetry` in `bootstrap/`. None, by design.
 
 ## Where each name went
 
@@ -41,18 +52,21 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Card `37cf6efa`.
 | `uuid4().hex` | `RandomIds().new().hex` (`unlit/infra/ids.py`) |
 | `_ADDED_COLUMNS`, `_add_missing_columns` | left: Finding 1 |
 | `MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration` (as a name) | left: not brought over (design l. 100-101) |
-| `RETRY_FIRST_PAUSE`, `RETRY_PAUSE_CAP`, `immediate`, `read_snapshot`, `is_busy`, `run_with_retry`, `iso` | left for card 03.2.1.3 (`36516290`) |
+| `immediate`, `read_snapshot`, `is_busy` | `unlit/infra/sql/transactions.py` |
+| `run_with_retry`, `RETRY_FIRST_PAUSE`, `RETRY_PAUSE_CAP` | `unlit/modules/runstore/adapters/busy_retry.py`: `BusyRetry.run`, the budget, clock, sleep and draw given to `BusyRetry` (Finding 8); the two constants are its defaults |
+| `iso` | `unlit/kernel/logic/iso.py` |
 
 ## Tests
 
 `T` is `tests/modules/runstore/adapters/test_runs_database.py`; `E` is
-`tests/modules/runstore/domain/test_errors.py`.
+`tests/modules/runstore/domain/test_errors.py`; `R` is `tests/modules/runstore/adapters/test_busy_retry.py`; `K` is
+`tests/kernel/logic/test_iso.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_db_is_a_leaf_module_of_the_store_package:196` | left | | source scan; layout is held by `xarch check --strict` |
 | `test_the_store_package_does_not_re_export_db_names:225` | left | | source scan; held by `xarch check --strict` |
-| `test_iso_is_the_column_encoding_of_a_timestamp:229` | left | | card 03.2.1.3 |
+| `test_iso_is_the_column_encoding_of_a_timestamp:229` | reshaped | `K::test_iso_is_the_column_encoding_of_a_timestamp` | the `__module__` and `_iso` source checks are held by `xarch check --strict` |
 | `test_db_imports_only_the_stdlib_and_paths:238` | left | | source scan; imports are held by `xarch check --strict` |
 | `test_the_wal_deadline_is_read_from_db_at_call_time:263` | left | | patches a module global; `unlit` injects the clock (`T::test_open_db_gives_up_at_the_deadline_with_the_lock_error` covers the deadline). Finding 3 |
 | `test_no_caller_reaches_a_db_name_through_the_store_package:290` | left | | source scan; held by `xarch check --strict` |
@@ -68,7 +82,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Card `37cf6efa`.
 | `test_open_db_creates_the_projects_table:479` | reshaped | `T::test_each_table_has_ams_columns_in_order`, `T::test_the_projects_and_meta_columns_keep_their_types` | |
 | `test_projects_repo_dir_is_unique:491` | moved | `T::test_projects_repo_dir_is_unique` | |
 | `test_reopening_an_existing_db_keeps_its_rows:506` | moved | `T::test_reopening_keeps_the_rows` | |
-| `test_immediate_holds_the_write_lock_from_begin:526` | left | | card 03.2.1.3 |
+| `test_immediate_holds_the_write_lock_from_begin:526` | moved | `T::test_immediate_holds_the_write_lock_from_begin` | |
 | `test_every_project_table_has_a_not_null_project_id_first:543` | moved | `T::test_every_project_table_has_a_not_null_project_id_first` | |
 | `test_a_row_without_project_id_is_refused:558` | moved | `T::test_a_row_without_project_id_is_refused` | |
 | `test_claims_and_comments_are_keyed_by_project_and_key:576` | moved | `T::test_claims_and_comments_are_keyed_by_project_and_key` | |
@@ -106,29 +120,29 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Card `37cf6efa`.
 | `test_migration_marker_reads_the_value_and_changes_nothing:1132` | left | | as above |
 | `test_open_db_for_migration_creates_the_full_schema_on_an_unmigrated_machine:1142` | left | | `open_db_for_migration` is not brought over; its body is `RunsDatabase.open_db` |
 | `test_open_db_for_migration_refuses_a_newer_db_and_leaves_it_untouched:1166` | left | | as above |
-| `test_run_with_retry_returns_the_jobs_value_without_sleeping:1208` | left | | card 03.2.1.3 |
-| `test_run_with_retry_retries_busy_then_returns:1221` | left | | card 03.2.1.3 |
-| `test_run_with_retry_retries_locked_and_extended_busy_codes:1242` | left | | card 03.2.1.3 |
-| `test_run_with_retry_gives_up_after_the_attempt_budget:1258` | left | | card 03.2.1.3 |
-| `test_run_with_retry_stops_at_the_deadline_before_the_attempt_budget:1284` | left | | card 03.2.1.3 |
-| `test_run_with_retry_clamps_the_pause_to_the_time_left:1303` | left | | card 03.2.1.3 |
-| `test_run_with_retry_backoff_doubles_is_jittered_and_capped:1321` | left | | card 03.2.1.3 |
-| `test_run_with_retry_reads_the_budget_at_call_time:1341` | left | | card 03.2.1.3 |
-| `test_run_with_retry_does_not_retry_other_errors:1420` | left | | card 03.2.1.3 |
-| `test_run_with_retry_lets_lease_lost_and_other_base_exceptions_through:1448` | left | | card 03.2.1.3 |
-| `test_run_with_retry_lets_an_interrupt_during_a_pause_through:1466` | left | | card 03.2.1.3 |
-| `test_run_with_retry_with_no_time_left_raises_after_one_attempt_without_sleeping:1486` | left | | card 03.2.1.3 |
-| `test_run_with_retry_returns_a_falsy_value_unchanged:1506` | left | | card 03.2.1.3 |
-| `test_run_with_retry_reruns_an_immediate_write_refused_by_a_real_lock:1519` | left | | card 03.2.1.3 |
+| `test_run_with_retry_returns_the_jobs_value_without_sleeping:1208` | moved | `R::test_run_returns_the_jobs_value_without_sleeping` | |
+| `test_run_with_retry_retries_busy_then_returns:1221` | moved | `R::test_run_retries_busy_then_returns` | |
+| `test_run_with_retry_retries_locked_and_extended_busy_codes:1242` | moved | `R::test_run_retries_locked_and_extended_busy_codes` | |
+| `test_run_with_retry_gives_up_after_the_attempt_budget:1258` | moved | `R::test_run_gives_up_after_the_attempt_budget` | |
+| `test_run_with_retry_stops_at_the_deadline_before_the_attempt_budget:1284` | moved | `R::test_run_stops_at_the_deadline_before_the_attempt_budget` | |
+| `test_run_with_retry_clamps_the_pause_to_the_time_left:1303` | moved | `R::test_run_clamps_the_pause_to_the_time_left` | |
+| `test_run_with_retry_backoff_doubles_is_jittered_and_capped:1321` | reshaped | `R::test_run_backoff_doubles_is_jittered_and_capped` | `attempts=8, deadline_seconds=100.0` given to `BusyRetry`, not patched (Finding 8) |
+| `test_run_with_retry_reads_the_budget_at_call_time:1341` | reshaped | `R::test_run_uses_the_budget_it_was_given` | `attempts=2` given, not patched (Finding 8) |
+| `test_run_with_retry_does_not_retry_other_errors:1420` | reshaped | `R::test_run_does_not_retry_other_errors` | `StoreSchemaError` takes `known` |
+| `test_run_with_retry_lets_lease_lost_and_other_base_exceptions_through:1448` | reshaped | `R::test_run_lets_base_exceptions_through` | the `LeaseLostError` row is left (Finding 9) |
+| `test_run_with_retry_lets_an_interrupt_during_a_pause_through:1466` | moved | `R::test_run_lets_an_interrupt_during_a_pause_through` | |
+| `test_run_with_retry_with_no_time_left_raises_after_one_attempt_without_sleeping:1486` | reshaped | `R::test_run_with_no_time_left_raises_after_one_attempt_without_sleeping` | `deadline_seconds=0.0` given, not patched (Finding 8) |
+| `test_run_with_retry_returns_a_falsy_value_unchanged:1506` | moved | `R::test_run_returns_a_falsy_value_unchanged` | |
+| `test_run_with_retry_reruns_an_immediate_write_refused_by_a_real_lock:1519` | moved | `R::test_run_reruns_an_immediate_write_refused_by_a_real_lock` | |
 | `test_open_reader_is_read_only_and_sees_committed_rows:1549` | moved | `T::test_open_reader_is_read_only_and_sees_only_committed_rows` | |
-| `test_read_snapshot_leaves_no_transaction_open:1604` | left | | card 03.2.1.3 |
-| `test_read_snapshot_hides_a_commit_made_after_its_first_read:1621` | left | | card 03.2.1.3 |
-| `test_read_snapshot_sees_a_commit_made_before_its_first_read:1638` | left | | card 03.2.1.3 |
-| `test_without_read_snapshot_a_later_statement_sees_a_concurrent_commit:1650` | left | | card 03.2.1.3 |
-| `test_read_snapshot_rolls_back_and_reraises_on_error:1665` | left | | card 03.2.1.3 |
-| `test_read_snapshot_refuses_an_open_transaction:1681` | left | | card 03.2.1.3 |
-| `test_read_snapshot_on_the_in_memory_projection:1708` | left | | card 03.2.1.3 |
-| `test_read_snapshot_on_an_immutable_connection:1720` | left | | card 03.2.1.3 |
+| `test_read_snapshot_leaves_no_transaction_open:1604` | reshaped | `T::test_read_snapshot_leaves_no_transaction_open` | `_head` on `events` instead of `store_events.head` |
+| `test_read_snapshot_hides_a_commit_made_after_its_first_read:1621` | reshaped | `T::test_read_snapshot_hides_a_commit_made_after_its_first_read` | as above |
+| `test_read_snapshot_sees_a_commit_made_before_its_first_read:1638` | reshaped | `T::test_read_snapshot_sees_a_commit_made_before_its_first_read` | as above |
+| `test_without_read_snapshot_a_later_statement_sees_a_concurrent_commit:1650` | reshaped | `T::test_without_read_snapshot_a_later_statement_sees_a_concurrent_commit` | as above; the negative control |
+| `test_read_snapshot_rolls_back_and_reraises_on_error:1665` | reshaped | `T::test_read_snapshot_rolls_back_and_reraises_on_error` | as above |
+| `test_read_snapshot_refuses_an_open_transaction:1681` | reshaped | `T::test_read_snapshot_refuses_an_open_transaction` | as above |
+| `test_read_snapshot_on_the_in_memory_projection:1708` | reshaped | `T::test_read_snapshot_on_the_in_memory_projection` | as above |
+| `test_read_snapshot_on_an_immutable_connection:1720` | reshaped | `T::test_read_snapshot_on_an_immutable_connection` | as above |
 | — | added | `E::test_the_busy_error_names_the_operation_and_the_budget` | pins Finding 6's message |
 | — | added | `T::test_a_file_where_the_data_folder_must_be_raises_oserror` | |
 | — | added | `T::test_events_are_append_only` | the two triggers |
@@ -143,3 +157,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Card `37cf6efa`.
 | — | added | `T::test_writing_into_the_empty_projection_touches_no_file` | |
 | — | added | `T::test_open_reader_does_not_check_the_schema_version` | carried `am` behaviour |
 ````
+| — | added | `E::test_the_busy_error_names_the_budget_it_was_given` | the budget `StoreBusyError` is given (Finding 8) |
+| — | added | `R::test_is_busy_reads_only_the_primary_code` | `am` proves it only through `run_with_retry` |
+| — | added | `T::test_immediate_commits_an_open_implicit_transaction_first` | |
+| — | added | `T::test_immediate_rolls_back_and_reraises_on_error` | |
+| — | added | `T::test_a_connection_refused_by_immediate_is_left_ready_for_the_next_write` | what re-running a job on one connection relies on |
+| — | added | `T::test_an_sqlite_error_inside_read_snapshot_leaves_the_connection_reading` | |
+| — | added | `R::test_one_busy_retry_runs_each_write_on_a_fresh_budget` | one `BusyRetry` serves many writes |
+| — | added | `R::test_a_single_attempt_budget_raises_on_the_first_busy_without_a_pause` | |
