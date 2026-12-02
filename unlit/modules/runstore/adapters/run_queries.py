@@ -34,9 +34,9 @@ class RunQueries:
 
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that block and
     sees what the block sees; a caller lists runs and loads one over one connection by opening one block. No method
-    writes, commits, rolls back or begins a transaction. SQLite errors propagate unchanged. `load_run` given
-    `connection` runs its queries on that connection instead: the client's connection is not opened, and the given one
-    is neither committed, rolled back nor closed.
+    writes, commits, rolls back or begins a transaction. SQLite errors propagate unchanged. `list_runs`,
+    `latest_run_id`, `run_project_id` and `load_run` given `connection` run their queries on that connection instead: the
+    client's connection is not opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -48,6 +48,7 @@ class RunQueries:
         project_id: int | None | AllProjects,
         limit: int | None = None,
         before: RunCursor | datetime | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> list[RunSummary]:
         """The runs of project `project_id`, newest first, each as a `RunSummary`.
 
@@ -111,22 +112,23 @@ class RunQueries:
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
-        with self._store.connect() as connection:
-            rows = connection.execute(sql, params).fetchall()
-            return [_summary(connection, row) for row in rows]
+        with self._reading(connection) as reading:
+            rows = reading.execute(sql, params).fetchall()
+            return [_summary(reading, row) for row in rows]
 
-    def latest_run_id(self, *, project_id: int | None) -> str | None:
+    def latest_run_id(self, *, project_id: int | None, connection: sqlite3.Connection | None = None) -> str | None:
         """The id of the first run `list_runs(project_id=project_id)` lists, or `None` when it lists none.
 
-        Scoped exactly as `list_runs`: `None` gives `None`, and a newer run of another project is never returned.
+        Scoped exactly as `list_runs`: `None` gives `None`, and a newer run of another project is never returned. On
+        `connection` when given.
         """
-        summaries = self.list_runs(project_id=project_id)
+        summaries = self.list_runs(project_id=project_id, connection=connection)
         return summaries[0].id if summaries else None
 
-    def run_project_id(self, run_id: str) -> int | None:
-        """`runs.project_id` of `run_id`, or `None` when the run has no `runs` row."""
-        with self._store.connect() as connection:
-            row = connection.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+    def run_project_id(self, run_id: str, *, connection: sqlite3.Connection | None = None) -> int | None:
+        """`runs.project_id` of `run_id`, or `None` when the run has no `runs` row. On `connection` when given."""
+        with self._reading(connection) as reading:
+            row = reading.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
         return None if row is None else row["project_id"]
 
     def run_known(self, run_id: str) -> bool:

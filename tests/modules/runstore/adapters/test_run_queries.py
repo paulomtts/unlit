@@ -789,3 +789,19 @@ def test_run_config_is_the_validated_config_or_none(tmp_path, config, run_id, ou
     queries = _seeded(tmp_path, lambda connection: _insert_run(connection, "run-a", project_id=P, started_at=None, config=config))
     with outcome:
         assert queries.run_config(run_id) == expected
+
+
+@pytest.mark.parametrize("read, expected", [
+    pytest.param(lambda queries, given: _ids(queries.list_runs(project_id=P, connection=given)), ["run-a"], id="list_runs"),
+    pytest.param(lambda queries, given: queries.latest_run_id(project_id=Q, connection=given), "run-b", id="latest_run_id"),
+    pytest.param(lambda queries, given: queries.run_project_id("run-b", connection=given), Q, id="run_project_id"),
+])
+def test_each_reader_reads_through_a_given_connection(tmp_path, read, expected):
+    theirs = _client(tmp_path / "b")
+    _seed(theirs, _a_run_with_a_tree)
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = read(RunQueries(_client(tmp_path / "a")), given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)

@@ -16,8 +16,8 @@ class DbEvents:
     Every method works on the calling thread's connection, so inside a caller's `connect()` block it joins that
     transaction; none commits, rolls back or begins one. Called outside a caller's block, a write is rolled back when the
     block the call opens ends. The table's DDL and the triggers that refuse an update or a delete make it append-only.
-    `run_lines` given `connection` runs its query on that connection instead: the client's connection is not opened, and
-    the given one is neither committed, rolled back nor closed.
+    `head` and `run_lines` given `connection` run their query on that connection instead: the client's connection is not
+    opened, and the given one is neither committed, rolled back nor closed.
     """
 
     def __init__(self, store: SqliteClient) -> None:
@@ -138,10 +138,10 @@ class DbEvents:
         with self._store.connect() as connection:
             return [_event_from_row(row) for row in connection.execute(sql, params).fetchall()]
 
-    def head(self) -> int:
-        """The largest `seq` in `events`, or 0 when it has no rows. Read-only."""
-        with self._store.connect() as connection:
-            return connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
+    def head(self, *, connection: sqlite3.Connection | None = None) -> int:
+        """The largest `seq` in `events`, or 0 when it has no rows. Read-only; on `connection` when given."""
+        with self._reading(connection) as reading:
+            return reading.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
 
     def run_ids(self) -> list[str]:
         """Every distinct `run_id` in `events`, ascending, over every kind and every project; `[]` when the table has no

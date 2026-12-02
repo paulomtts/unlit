@@ -637,3 +637,38 @@ def test_pending_controls_reads_through_a_given_connection(tmp_path: Path):
         after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
     assert [(row.seq, row.lease) for row in rows] == [(0, "t1"), (2, "t1")]
     assert (after, (tmp_path / "a").exists()) == ((False, 1), False)
+
+
+@pytest.mark.parametrize("read, expected", [
+    pytest.param(
+        lambda leases, given: leases.read_lease(RUN, connection=given),
+        LeaseRow(run_id=RUN, token="t1", pid=1, host="h", acquired_at=NOW, heartbeat_at=NOW, accepting=True),
+        id="read_lease",
+    ),
+    pytest.param(
+        lambda leases, given: [claim.key for claim in leases.held_claims(RUN, "t1", connection=given)],
+        ["branch:b-1", "card:c-1"],
+        id="held_claims",
+    ),
+    pytest.param(
+        lambda leases, given: [(row.seq, row.lease) for row in leases.control_requests(RUN, connection=given)],
+        [(0, "t1"), (1, "t0")],
+        id="control_requests",
+    ),
+])
+def test_each_reader_reads_through_a_given_connection(tmp_path: Path, read, expected):
+    theirs = _client(tmp_path / "b" / "runs.db")
+    with theirs.connect() as connection:
+        _projects(connection)
+        _seed_lease(connection)
+        _seed_claim(connection, "card:c-1", RUN, "t1")
+        _seed_claim(connection, "branch:b-1", RUN, "t1")
+        _seed_claim(connection, "card:old", RUN, "t0")
+        _seed_control(connection, 0)
+        _seed_control(connection, 1, lease="t0", handled_at=NOW)
+    theirs.close()
+    with closing(sqlite3.connect(tmp_path / "b" / "runs.db")) as given:
+        given.row_factory = sqlite3.Row
+        found = read(DbLeases(_client(tmp_path / "a" / "runs.db")), given)
+        after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
+    assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)
