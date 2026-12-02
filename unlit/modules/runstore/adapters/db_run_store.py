@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from unlit.infra.sql.client import SqliteClient
-from unlit.infra.sql.transactions import immediate
+from unlit.infra.sql.transactions import immediate, is_busy
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_projects import DbProjects
@@ -40,13 +40,21 @@ class _Job:
     coalesce: bool = False
     future: Future = field(default_factory=Future)
 
+    @property
+    def batches(self) -> bool:
+        """Whether the job may share a transaction: `coalesce` and no `after_commit`, so `after_commit` still runs
+        before the next job starts."""
+        return self.coalesce and self.after_commit is None
+
 
 class DbRunStore:
     """Every write to a run's rows in the run database, as a job on one writer thread, under the lease fence.
 
     Every write is one job on the store's single writer thread, run in the order it was submitted, inside a
-    `BEGIN IMMEDIATE` transaction that is re-run from its start while SQLite is busy. The calling thread blocks until
-    its job's transaction has committed or given up and gets the job's result or exception. Once a token is bound,
+    `BEGIN IMMEDIATE` transaction that is re-run from its start while SQLite is busy. Jobs that may batch and wait in
+    the queue together share one transaction, each inside a savepoint of its own, so one that raises fails only its own
+    caller. The calling thread blocks until its job's transaction has committed or given up and gets the job's result
+    or exception. Once a token is bound,
     every fenced job first checks, inside its transaction, that the token still holds the run's lease. Reads run on the
     calling thread, on a separate read-only connection: they see only committed rows and never wait for a write.
     """
@@ -211,8 +219,25 @@ class DbRunStore:
 
     def _drain(self) -> None:
         try:
-            while (job := self._jobs.get()) is not None:
-                self._run_alone(job)
+            held: list[_Job | None] = []
+            while (job := held.pop() if held else self._jobs.get()) is not None:
+                if not job.batches:
+                    self._run_alone(job)
+                    continue
+                batch = [job]
+                while not held:
+                    try:
+                        waiting = self._jobs.get_nowait()
+                    except queue.Empty:
+                        break
+                    if waiting is not None and waiting.batches:
+                        batch.append(waiting)
+                    else:
+                        held.append(waiting)
+                if len(batch) == 1:
+                    self._run_alone(job)
+                else:
+                    self._run_batch(batch)
         finally:
             self._client.close()
 
@@ -225,6 +250,20 @@ class DbRunStore:
             job.future.set_exception(error)
         else:
             job.future.set_result(result)
+
+    def _run_batch(self, batch: list[_Job]) -> None:
+        operation = "+".join(dict.fromkeys(job.operation for job in batch))
+        try:
+            outcomes = self._retry.run(lambda: self._transact_batch(batch), operation=operation)
+        except BaseException as error:
+            for job in batch:
+                job.future.set_exception(error)
+            return
+        for job, (value, error) in zip(batch, outcomes, strict=True):
+            if error is None:
+                job.future.set_result(value)
+            else:
+                job.future.set_exception(error)
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -239,6 +278,26 @@ class DbRunStore:
         with self._transaction() as connection:
             self._check_fence(job)
             return job.body(connection)
+
+    def _transact_batch(self, batch: list[_Job]) -> list[tuple[Any, BaseException | None]]:
+        outcomes: list[tuple[Any, BaseException | None]] = []
+        with self._transaction() as connection:
+            for n, job in enumerate(batch):
+                savepoint = f"job_{n}"
+                connection.execute(f"SAVEPOINT {savepoint}")
+                try:
+                    self._check_fence(job)
+                    value = job.body(connection)
+                except BaseException as error:
+                    if isinstance(error, sqlite3.OperationalError) and is_busy(error):
+                        raise
+                    connection.execute(f"ROLLBACK TO {savepoint}")
+                    connection.execute(f"RELEASE {savepoint}")
+                    outcomes.append((None, error))
+                else:
+                    outcomes.append((value, None))
+                    connection.execute(f"RELEASE {savepoint}")
+        return outcomes
 
     def _check_fence(self, job: _Job) -> None:
         token = self._token

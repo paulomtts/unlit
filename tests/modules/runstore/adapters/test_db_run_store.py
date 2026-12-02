@@ -839,3 +839,415 @@ def test_an_unfenced_job_or_an_unbound_store_writes_whatever_the_lease(tmp_path,
 
     assert value == "free"
     assert _observe(tmp_path, lambda connection: _meta_keys(connection, "free")) == ["free"]
+
+
+def _traced(store: DbRunStore) -> list[str]:
+    statements: list[str] = []
+    store.submit(lambda connection: connection.set_trace_callback(statements.append), operation="trace")
+    return statements
+
+
+def _begins(statements: list[str]) -> int:
+    return sum(1 for statement in statements if statement == "BEGIN IMMEDIATE")
+
+
+def _savepoints(statements: list[str]) -> int:
+    return sum(1 for statement in statements if statement.startswith("SAVEPOINT"))
+
+
+def _coalesced(store: DbRunStore, body: Callable[[sqlite3.Connection], object], operation: str = "batch") -> Callable[[], object]:
+    return lambda: store.submit(body, operation=operation, coalesce=True)
+
+
+def _enqueue_in_order(store: DbRunStore, calls: list[Callable[[], object]]) -> list[_Caller]:
+    callers: list[_Caller] = []
+    for call in calls:
+        callers.append(_Caller(call))
+        _wait_enqueued(store, len(callers))
+    return callers
+
+
+def test_coalesced_jobs_queued_together_commit_in_one_transaction(tmp_path):
+    store = _store(tmp_path)
+    statements = _traced(store)
+    try:
+        with _Gate(store):
+            callers = _enqueue_in_order(store, [_coalesced(store, _inserting(f"batch-{n}")) for n in range(3)])
+        _wait_all(callers)
+        keys = store.read(lambda connection: _meta_keys(connection, "batch-"))
+    finally:
+        store.close()
+
+    assert [(caller.value, caller.error) for caller in callers] == [(f"batch-{n}", None) for n in range(3)]
+    assert keys == ["batch-0", "batch-1", "batch-2"]
+    assert _begins(statements) == 2
+    assert _savepoints(statements) == 3
+
+
+def test_no_caller_in_a_batch_returns_before_the_commit(tmp_path):
+    b_entered, b_released = threading.Event(), threading.Event()
+
+    def job_b(connection: sqlite3.Connection) -> str:
+        _insert_meta(connection, "batch-b")
+        b_entered.set()
+        assert b_released.wait(TIMEOUT), "job B was never released"
+        return "batch-b"
+
+    store = _store(tmp_path)
+    try:
+        with _Gate(store):
+            a, b = _enqueue_in_order(store, [_coalesced(store, _inserting("batch-a")), _coalesced(store, job_b)])
+        assert b_entered.wait(TIMEOUT), "job B never started"
+        a.thread.join(0.05)
+        a_still_waiting = a.thread.is_alive()
+        seen_before_commit = store.read(lambda connection: _meta_keys(connection, "batch-"))
+        b_released.set()
+        _wait_all([a, b])
+        keys = store.read(lambda connection: _meta_keys(connection, "batch-"))
+    finally:
+        b_released.set()
+        store.close()
+
+    assert a_still_waiting
+    assert seen_before_commit == []
+    assert (a.value, a.error) == ("batch-a", None)
+    assert (b.value, b.error) == ("batch-b", None)
+    assert keys == ["batch-a", "batch-b"]
+
+
+def test_a_job_that_cannot_batch_runs_alone_in_queue_order(tmp_path):
+    store = _store(tmp_path)
+    statements = _traced(store)
+    try:
+        with _Gate(store):
+            callers = _enqueue_in_order(store, [
+                _coalesced(store, _inserting("order-c1")),
+                _coalesced(store, _inserting("order-c2")),
+                lambda: store.submit(_inserting("order-p"), operation="plain"),
+                _coalesced(store, _inserting("order-c3")),
+            ])
+        _wait_all(callers)
+        keys = store.read(lambda connection: _meta_keys(connection, "order-"))
+    finally:
+        store.close()
+
+    assert [caller.error for caller in callers] == [None] * 4
+    assert keys == ["order-c1", "order-c2", "order-p", "order-c3"]
+    assert _begins(statements) == 4
+
+
+def test_a_coalesced_job_with_after_commit_runs_alone(tmp_path):
+    order: list[str] = []
+
+    def first(connection: sqlite3.Connection) -> str:
+        order.append("body 1")
+        return "one"
+
+    def second(connection: sqlite3.Connection) -> str:
+        order.append("body 2")
+        return "two"
+
+    store = _store(tmp_path)
+    statements = _traced(store)
+    try:
+        with _Gate(store):
+            callers = _enqueue_in_order(store, [
+                lambda: store.submit(first, operation="first", coalesce=True, after_commit=lambda: order.append("after_commit 1")),
+                _coalesced(store, second),
+            ])
+        _wait_all(callers)
+    finally:
+        store.close()
+
+    assert [(caller.value, caller.error) for caller in callers] == [("one", None), ("two", None)]
+    assert order == ["body 1", "after_commit 1", "body 2"]
+    assert _begins(statements) == 3
+
+
+def test_close_finishes_a_queued_batch_then_stops(tmp_path):
+    store = _store(tmp_path)
+    gate = _Gate(store)
+    try:
+        callers = _enqueue_in_order(store, [_coalesced(store, _inserting(f"closing-{n}")) for n in range(3)])
+        closer = _Caller(store.close)
+        _wait_enqueued(store, 4)
+        gate.release()
+        _wait_all([closer, *callers])
+    finally:
+        gate.release()
+        store.close()
+
+    assert [(caller.value, caller.error) for caller in callers] == [(f"closing-{n}", None) for n in range(3)]
+    assert closer.error is None
+    assert _observe(tmp_path, lambda connection: _meta_keys(connection, "closing-")) == ["closing-0", "closing-1", "closing-2"]
+    assert _writer_threads(RUN_A) == []
+
+
+def test_close_behind_a_lone_coalesced_job_runs_it_then_stops(tmp_path):
+    store = _store(tmp_path)
+    gate = _Gate(store)
+    try:
+        (lone,) = _enqueue_in_order(store, [_coalesced(store, _inserting("lone"))])
+        closer = _Caller(store.close)
+        _wait_enqueued(store, 2)
+        gate.release()
+        _wait_all([closer, lone])
+    finally:
+        gate.release()
+        store.close()
+
+    assert (lone.value, lone.error) == ("lone", None)
+    assert closer.error is None
+    assert _observe(tmp_path, lambda connection: _meta_keys(connection, "lone")) == ["lone"]
+    assert _writer_threads(RUN_A) == []
+
+
+def test_a_batch_busy_past_the_budget_fails_every_caller(tmp_path):
+    calls: list[int] = []
+
+    def always_busy(connection: sqlite3.Connection) -> None:
+        calls.append(1)
+        _insert_meta(connection, "budget-b")
+        raise _busy()
+
+    store = _store(tmp_path, retry=_retry([]))
+    try:
+        with _Gate(store):
+            a, b = _enqueue_in_order(store, [
+                _coalesced(store, _inserting("budget-a"), operation="op_a"),
+                _coalesced(store, always_busy, operation="op_b"),
+            ])
+        _wait_all([a, b])
+        after = store.submit(_inserting("budget-after"), operation="after")
+        keys = store.read(lambda connection: _meta_keys(connection, "budget-"))
+    finally:
+        store.close()
+
+    assert isinstance(a.error, StoreBusyError)
+    assert b.error is a.error
+    assert a.error.operation == "op_a+op_b"
+    assert a.error.attempts == RETRY_ATTEMPTS
+    assert len(calls) == RETRY_ATTEMPTS
+    assert keys == ["budget-after"]
+    assert after == "budget-after"
+
+
+def test_a_failure_outside_every_savepoint_fails_the_whole_batch(tmp_path):
+    def job_b(connection: sqlite3.Connection) -> str:
+        _insert_meta(connection, "whole-b")
+        connection.execute("ROLLBACK")
+        return "whole-b"
+
+    store = _store(tmp_path)
+    try:
+        with _Gate(store):
+            a, b = _enqueue_in_order(store, [_coalesced(store, _inserting("whole-a")), _coalesced(store, job_b)])
+        _wait_all([a, b])
+        after = store.submit(_inserting("whole-after"), operation="after")
+        keys = store.read(lambda connection: _meta_keys(connection, "whole-"))
+    finally:
+        store.close()
+
+    assert isinstance(a.error, sqlite3.OperationalError)
+    assert "no such savepoint" in str(a.error)
+    assert b.error is a.error
+    assert keys == ["whole-after"]
+    assert after == "whole-after"
+
+
+def _raise_value_error(connection: sqlite3.Connection, raised: list[BaseException]) -> None:
+    error = ValueError("job B refuses")
+    raised.append(error)
+    raise error
+
+
+def _raise_integrity_error(connection: sqlite3.Connection, raised: list[BaseException]) -> None:
+    try:
+        _insert_meta(connection, "batch-b")
+    except sqlite3.IntegrityError as error:
+        raised.append(error)
+        raise
+
+
+def _raise_operational_error(connection: sqlite3.Connection, raised: list[BaseException]) -> None:
+    try:
+        connection.execute("SELECT * FROM no_such_table")
+    except sqlite3.OperationalError as error:
+        raised.append(error)
+        raise
+
+
+@pytest.mark.parametrize("fail", [
+    pytest.param(_raise_value_error, id="value-error"),
+    pytest.param(_raise_integrity_error, id="integrity-error"),
+    pytest.param(_raise_operational_error, id="operational-error"),
+])
+def test_a_job_raising_in_a_batch_fails_only_its_own_caller(tmp_path, fail):
+    raised: list[BaseException] = []
+
+    def job_b(connection: sqlite3.Connection) -> None:
+        _insert_meta(connection, "batch-b")
+        fail(connection, raised)
+
+    store = _store(tmp_path)
+    statements = _traced(store)
+    try:
+        with _Gate(store):
+            a, b, c = _enqueue_in_order(store, [
+                _coalesced(store, _inserting("batch-a")),
+                _coalesced(store, job_b),
+                _coalesced(store, _inserting("batch-c")),
+            ])
+        _wait_all([a, b, c])
+        keys = store.read(lambda connection: _meta_keys(connection, "batch-"))
+    finally:
+        store.close()
+
+    assert len(raised) == 1
+    assert b.error is raised[0]
+    assert (a.value, a.error) == ("batch-a", None)
+    assert (c.value, c.error) == ("batch-c", None)
+    assert keys == ["batch-a", "batch-c"]
+    assert _begins(statements) == 2
+
+
+@pytest.mark.parametrize("error", [
+    pytest.param(LeaseLostError(RUN_A, None), id="lease-lost"),
+    pytest.param(KeyboardInterrupt(), id="keyboard-interrupt"),
+])
+def test_a_base_exception_in_a_batch_reaches_only_its_caller(tmp_path, error):
+    def job_b(connection: sqlite3.Connection) -> None:
+        _insert_meta(connection, "batch-b")
+        raise error
+
+    store = _store(tmp_path)
+    try:
+        with _Gate(store):
+            a, b, c = _enqueue_in_order(store, [
+                _coalesced(store, _inserting("batch-a")),
+                _coalesced(store, job_b),
+                _coalesced(store, _inserting("batch-c")),
+            ])
+        _wait_all([a, b, c])
+        after = store.submit(lambda connection: "still serving", operation="after")
+        keys = store.read(lambda connection: _meta_keys(connection, "batch-"))
+    finally:
+        store.close()
+
+    assert b.error is error
+    assert (a.value, a.error) == ("batch-a", None)
+    assert (c.value, c.error) == ("batch-c", None)
+    assert keys == ["batch-a", "batch-c"]
+    assert after == "still serving"
+
+
+def test_a_busy_job_re_runs_the_whole_batch(tmp_path):
+    a_calls: list[int] = []
+    b_calls: list[int] = []
+
+    def job_a(connection: sqlite3.Connection) -> str:
+        a_calls.append(len(a_calls) + 1)
+        _insert_meta(connection, "rerun-a")
+        return f"a{len(a_calls)}"
+
+    def job_b(connection: sqlite3.Connection) -> str:
+        b_calls.append(len(b_calls) + 1)
+        _insert_meta(connection, "rerun-b")
+        if len(b_calls) == 1:
+            raise _busy()
+        return f"b{len(b_calls)}"
+
+    store = _store(tmp_path, retry=_retry([]))
+    statements = _traced(store)
+    try:
+        with _Gate(store):
+            a, b = _enqueue_in_order(store, [_coalesced(store, job_a), _coalesced(store, job_b)])
+        _wait_all([a, b])
+        keys = store.read(lambda connection: _meta_keys(connection, "rerun-"))
+    finally:
+        store.close()
+
+    assert a_calls == [1, 2]
+    assert b_calls == [1, 2]
+    assert (a.value, a.error) == ("a2", None)
+    assert (b.value, b.error) == ("b2", None)
+    assert keys == ["rerun-a", "rerun-b"]
+    assert _begins(statements) == 3
+
+
+def test_outcomes_come_from_the_batchs_final_attempt(tmp_path):
+    a_calls: list[int] = []
+    b_calls: list[int] = []
+
+    def job_a(connection: sqlite3.Connection) -> str:
+        a_calls.append(1)
+        _insert_meta(connection, "final-a")
+        if len(a_calls) == 1:
+            raise ValueError("attempt 1 only")
+        return "a2"
+
+    def job_b(connection: sqlite3.Connection) -> str:
+        b_calls.append(1)
+        _insert_meta(connection, "final-b")
+        if len(b_calls) == 1:
+            raise _busy()
+        return "b2"
+
+    store = _store(tmp_path, retry=_retry([]))
+    try:
+        with _Gate(store):
+            a, b = _enqueue_in_order(store, [_coalesced(store, job_a), _coalesced(store, job_b)])
+        _wait_all([a, b])
+        keys = store.read(lambda connection: _meta_keys(connection, "final-"))
+    finally:
+        store.close()
+
+    assert (a.value, a.error) == ("a2", None)
+    assert (b.value, b.error) == ("b2", None)
+    assert keys == ["final-a", "final-b"]
+
+
+def test_a_fenced_job_in_a_batch_is_fenced_in_its_own_savepoint(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _seed_lease(tmp_path, "t1", store.project_id)
+        store.bind_lease("t1")
+        _steal(tmp_path)
+        with _Gate(store):
+            a, b, c = _enqueue_in_order(store, [
+                _coalesced(store, _inserting("fence-a")),
+                lambda: store.submit(_inserting("fence-b"), operation="fenced", fenced=True, coalesce=True),
+                _coalesced(store, _inserting("fence-c")),
+            ])
+        _wait_all([a, b, c])
+        keys = store.read(lambda connection: _meta_keys(connection, "fence-"))
+    finally:
+        store.close()
+
+    assert isinstance(b.error, LeaseLostError)
+    assert (a.value, a.error) == ("fence-a", None)
+    assert (c.value, c.error) == ("fence-c", None)
+    assert keys == ["fence-a", "fence-c"]
+
+
+def test_the_fence_sees_an_earlier_batch_jobs_uncommitted_write(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _seed_lease(tmp_path, "t1", store.project_id)
+        store.bind_lease("t1")
+        with _Gate(store):
+            deleting, fenced = _enqueue_in_order(store, [
+                _coalesced(store, _deleting_lease, operation="steal"),
+                lambda: store.submit(_inserting("after-steal"), operation="fenced", fenced=True, coalesce=True),
+            ])
+        _wait_all([deleting, fenced])
+        keys = store.read(lambda connection: _meta_keys(connection, "after-steal"))
+        leases = store.read(lambda connection: connection.execute("SELECT COUNT(*) FROM run_leases").fetchone()[0])
+    finally:
+        store.close()
+
+    assert deleting.error is None
+    assert isinstance(fenced.error, LeaseLostError)
+    assert fenced.error.holder is None
+    assert keys == []
+    assert leases == 0
