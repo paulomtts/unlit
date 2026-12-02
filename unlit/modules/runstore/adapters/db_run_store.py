@@ -24,10 +24,12 @@ from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
+from unlit.modules.runstore.adapters.run_queries import RunQueries
+from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import BUSY_TIMEOUT_SECONDS, RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint, TurnFloor
 from unlit.modules.runstore.domain.comment_row import CommentRow
-from unlit.modules.runstore.domain.errors import ClaimHeldError, LeaseHeldError, LeaseLostError
+from unlit.modules.runstore.domain.errors import ClaimHeldError, JournalError, LeaseHeldError, LeaseLostError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.journal import EventKind, JournalLine
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow, LeaseTake
@@ -93,6 +95,10 @@ class DbRunStore:
     `take_lease` and `mark_control_handled` insert their live event in the same transaction; it spends a `run_seq` and
     is no node line. `beat`, `close_window` and `set_lease_holder` may share a transaction with each other.
     `pending_controls` reads on the read connection.
+
+    `load_run` and `replay_events` read any run, this store's or another's, on the calling thread and the read
+    connection, as the checkpoint readers do: they never wait for a job, never start the writer, and write nothing, in
+    the database or beside it.
     """
 
     def __init__(
@@ -104,6 +110,8 @@ class DbRunStore:
         rows: DbRunRows,
         checkpoints: DbCheckpoints,
         outbox: DbOutbox,
+        queries: RunQueries,
+        replay: RunReplay,
         clock: Clock,
         retry: BusyRetry,
         run_id: str,
@@ -116,6 +124,8 @@ class DbRunStore:
         self._rows = rows
         self._checkpoints = checkpoints
         self._outbox = outbox
+        self._queries = queries
+        self._replay = replay
         self._clock = clock
         self._retry = retry
         self._run_id = run_id
@@ -142,6 +152,8 @@ class DbRunStore:
         rows: DbRunRows,
         checkpoints: DbCheckpoints,
         outbox: DbOutbox,
+        queries: RunQueries,
+        replay: RunReplay,
         clock: Clock,
         retry: BusyRetry,
         repo_dir: Path,
@@ -150,11 +162,12 @@ class DbRunStore:
     ) -> "DbRunStore":
         """A store of `run_id` bound to `repo_dir`'s `projects` row, inserted with `now` when there is none.
 
-        `client` and `database` name the same file, and `projects`, `leases`, `events`, `rows`, `checkpoints` and
-        `outbox` work over `client`; `clock` stamps every recorded event. The file is created, stamped and given a store
-        id first; a file stamped by a newer `unlit` raises `StoreSchemaError` with its bytes unchanged. The row is
-        committed before the store exists, so every run of one project shares one id, and spellings of one folder share
-        one row. No connection is left open, whatever happens, and nothing is created beside the database file.
+        `client` and `database` name the same file, and `projects`, `leases`, `events`, `rows`, `checkpoints`, `outbox`
+        and `queries` work over `client`; `replay` folds a run's journal lines; `clock` stamps every recorded event. The
+        file is created, stamped and given a store id first; a file stamped by a newer `unlit` raises `StoreSchemaError`
+        with its bytes unchanged. The row is committed before the store exists, so every run of one project shares one
+        id, and spellings of one folder share one row. No connection is left open, whatever happens, and nothing is
+        created beside the database file.
         """
         database.open_db().close()
         try:
@@ -163,7 +176,9 @@ class DbRunStore:
                 connection.commit()
         finally:
             client.close()
-        return cls(client, database, leases, events, rows, checkpoints, outbox, clock, retry, run_id, project_id)
+        return cls(
+            client, database, leases, events, rows, checkpoints, outbox, queries, replay, clock, retry, run_id, project_id
+        )
 
     @property
     def project_id(self) -> int:
@@ -478,6 +493,20 @@ class DbRunStore:
         """
         return self.read(lambda connection: self._outbox.pending_comments(run_id, card_ids, connection=connection))
 
+    def load_run(self, run_id: str) -> Run | None:
+        """`run_id`'s tree as the projection holds it, as `RunQueries.load_run` assembles it, or `None` when the run has
+        no `runs` row. Any run, this store's or another's. Read on the read connection."""
+        return self.read(lambda connection: self._queries.load_run(run_id, connection=connection))
+
+    def replay_events(self, run_id: str) -> Run:
+        """The tree `run_id`'s node events replay to, writing nothing. Any run, this store's or another's.
+
+        Read on the read connection: only committed events are seen, and events of any other kind are skipped. A run
+        with no node event raises `JournalError` naming it; `DbEvents.run_lines`' and `RunReplay.replay`'s own errors
+        propagate unchanged. Raises as `read` does.
+        """
+        return self._replay.replay(self.read(lambda connection: self._node_lines(run_id, connection)))
+
     def take_lease(
         self,
         *,
@@ -743,6 +772,12 @@ class DbRunStore:
             phase=phase,
             attempt=attempt,
         )
+
+    def _node_lines(self, run_id: str, connection: sqlite3.Connection) -> list[JournalLine]:
+        lines = self._events.run_lines(run_id, connection=connection)
+        if not lines:
+            raise JournalError(f"run {run_id!r} has no events to replay")
+        return lines
 
     def _open_reader(self) -> sqlite3.Connection:
         if self._closed:
