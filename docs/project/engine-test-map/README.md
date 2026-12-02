@@ -210,28 +210,7 @@ by design" means the finding records a choice and leaves nothing to close.
    milestone's tree declares no engine board port: that is card 03.1.2.1 (`41de951f`), which is not merged into this
    tree, and its map (`test_fake_board.md`) is not in this folder. The milestone cannot land until that map is here and
    has its row in the table above.
-3. The `am` meta tests (the last group of `**test_writer.md (card `599ac420`)**
-
-109. `DbEvents.run_lines` and `RunQueries.load_run` take a keyword-only `connection`. Flagged for the maintainer.
-    [test_writer.md, Finding 25](test_writer.md#findings)
-110. `DbRunStore` and `open` take `queries` and `replay` after `outbox`. Flagged for the maintainer.
-    [test_writer.md, Finding 26](test_writer.md#findings)
-
-**test_store.md (card `599ac420`)**
-
-111. `_delete_run` is `DbRunRows.delete_run`, so `DbRunStore` holds no projection SQL. Flagged for the maintainer.
-    [test_store.md, Finding 5](test_store.md#findings)
-112. The store's two new parameters, as item 110. Flagged for the maintainer.
-    [test_store.md, Finding 6](test_store.md#findings)
-113. `am`'s spies and saboteur are collaborator subclasses handed to the store. None, by design.
-    [test_store.md, Finding 7](test_store.md#findings)
-114. `:519`'s journal file is the `StoreLayout` path. None, by design. [test_store.md, Finding 8](test_store.md#findings)
-115. "Creates no run directory" is `_files` unchanged under `tmp_path`. None, by design.
-    [test_store.md, Finding 9](test_store.md#findings)
-116. A rebuild returns attempts in journal order, `load_run` by `n`. Flagged for the maintainer.
-    [test_store.md, Finding 10](test_store.md#findings)
-
-## Not yet brought over`) have no milestone. The design's table (l. 142-148)
+3. The `am` meta tests (the last group of `## Not yet brought over`) have no milestone. The design's table (l. 142-148)
    does not name them.
 
 Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
@@ -533,6 +512,27 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
     `RunsDatabase` read connection through `DbRunStore` and on any given connection. Closed by card `599ac420`. [test_queries.md, Finding 5](test_queries.md#findings)
 108. Five tests are left: three source scans, which `xarch check --strict` holds, and two patch seams, which go with
     `store/writer.py`, `cli.py` and `orchestrate.py`. None, by design. [test_queries.md, Finding 6](test_queries.md#findings)
+
+**test_writer.md (card `599ac420`)**
+
+109. `DbEvents.run_lines` and `RunQueries.load_run` take a keyword-only `connection`. Flagged for the maintainer.
+    [test_writer.md, Finding 25](test_writer.md#findings)
+110. `DbRunStore` and `open` take `queries` and `replay` after `outbox`. Flagged for the maintainer.
+    [test_writer.md, Finding 26](test_writer.md#findings)
+
+**test_store.md (card `599ac420`)**
+
+111. `_delete_run` is `DbRunRows.delete_run`, so `DbRunStore` holds no projection SQL. Flagged for the maintainer.
+    [test_store.md, Finding 5](test_store.md#findings)
+112. The store's two new parameters, as item 110. Flagged for the maintainer.
+    [test_store.md, Finding 6](test_store.md#findings)
+113. `am`'s spies and saboteur are collaborator subclasses handed to the store. None, by design.
+    [test_store.md, Finding 7](test_store.md#findings)
+114. `:519`'s journal file is the `StoreLayout` path. None, by design. [test_store.md, Finding 8](test_store.md#findings)
+115. "Creates no run directory" is `_files` unchanged under `tmp_path`. None, by design.
+    [test_store.md, Finding 9](test_store.md#findings)
+116. A rebuild returns attempts in journal order, `load_run` by `n`. Flagged for the maintainer.
+    [test_store.md, Finding 10](test_store.md#findings)
 
 ## Not yet brought over
 
