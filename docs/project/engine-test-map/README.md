@@ -239,6 +239,10 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 | [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 26 | 6 | 0 |
 | [test_backup.md](test_backup.md) | `tests/store/test_backup.py` | `c9e05028` | 17 | 17 | 0 | 4 |
 | [test_cli_backup.md](test_cli_backup.md) | `tests/test_cli_backup.py` | `c9e05028` | 5 | 5 | 0 | 0 |
+| [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
+
+The `outside_proof.md` row counts reads, not tests: it maps no `am` test file, so `Tests` is `—`; `Mapped` is its 309
+driven reads and `Left` its 81 reads not proved (69 `NOT_PROVED` entries).
 
 ### Milestone 2 findings
 
@@ -646,6 +650,19 @@ Counted as in milestone 1. Later milestone-2 cards add their rows to this table.
 157. The patched `cli._utcnow` is the `Clock` port; three tests share the stamp's proof. None, by design.
     [test_cli_backup.md, Finding 1](test_cli_backup.md#findings)
 158. As item 152. [test_cli_backup.md, Finding 2](test_cli_backup.md#findings)
+
+**outside_proof.md (card `f2717cab`)**
+
+159. `resume_killed_milestone`'s story order across a resume came from rows `am`'s live run wrote, not from events, so
+     the read is not proved. Flagged for the maintainer. [outside_proof.md, Finding 1](outside_proof.md#findings)
+160. The outside proof is two tests chained through the recorded view, not one. Flagged for the maintainer.
+     [outside_proof.md, Finding 2](outside_proof.md#findings)
+161. A read that shows a lease or a control request is not proved: neither row is an event. Flagged for the
+     maintainer. [outside_proof.md, Finding 3](outside_proof.md#findings)
+162. Reads made before a scenario's last event, and lane-form listings of two runs, are not proved. None, by design.
+     [outside_proof.md, Findings 4 and 5](outside_proof.md#findings)
+163. The attempt paths keep `am`'s data folder, as the events hold it. None, by design.
+     [outside_proof.md, Finding 7](outside_proof.md#findings)
 
 ## Not yet brought over
 
