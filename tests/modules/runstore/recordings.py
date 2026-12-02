@@ -13,6 +13,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from unlit.modules.runstore.domain.event_row import EventRow
+from unlit.modules.runstore.domain.events_read import EventsRead
+from unlit.modules.runstore.domain.mismatch import Mismatch
+from unlit.modules.runstore.domain.run_summary import RunSummary
+from unlit.modules.runstore.domain.runs_read import RunsEntry, RunsRead
+from unlit.modules.runstore.domain.status_read import EventCheck, StatusRead
+
 RECORDINGS = Path(__file__).parents[2] / "scenario" / "recordings"
 """The folder of the recordings; `seams/` below it is not read."""
 
@@ -393,3 +400,171 @@ def driven_reads() -> list[Read]:
 def driven_scenarios() -> list[str]:
     """Every recording with at least one driven read, sorted."""
     return list(dict.fromkeys(read.scenario for read in driven_reads()))
+
+
+@dataclass(frozen=True)
+class Question:
+    """What a read asked, from its `argv` with the masks undone."""
+
+    command: str
+    run: str | None
+    card: str | None
+    repo_dir: Path | None
+    all_projects: bool
+    phase: str | None
+    attempt: int | None
+
+
+OPTIONS = {"--repo-dir": 1, "--phase": 1, "--attempt": 1, "--all-projects": 0}
+"""Each option a recorded read passes, with the number of values it takes."""
+
+ARGUMENTS = {"status": 1, "runs": 0, "events": 1, "logs": 2}
+"""The most positional arguments each read command takes."""
+
+
+def question(argv: list[str]) -> Question:
+    """The question `argv` asks: `status [RUN] --repo-dir R`, `runs --repo-dir R` or `runs --all-projects`, `events
+    RUN`, `logs RUN CARD --repo-dir R [--phase P] [--attempt N]`. An option outside `OPTIONS`, or one argument too many,
+    raises `ValueError` naming it, so nothing is dropped."""
+    command, *rest = argv
+    options: dict[str, str | None] = {}
+    positional: list[str] = []
+    index = 0
+    while index < len(rest):
+        word = rest[index]
+        if word.startswith("--") and word not in OPTIONS:
+            raise ValueError(f"unknown option {word!r} in {argv!r}")
+        if word in OPTIONS:
+            options[word] = rest[index + 1] if OPTIONS[word] else None
+            index += 1 + OPTIONS[word]
+        else:
+            positional.append(word)
+            index += 1
+    if len(positional) > ARGUMENTS[command]:
+        raise ValueError(f"unexpected argument {positional[ARGUMENTS[command]]!r} in {argv!r}")
+    repo, attempt = options.get("--repo-dir"), options.get("--attempt")
+    return Question(
+        command=command,
+        run=positional[0] if positional and command != "runs" else None,
+        card=positional[1] if command == "logs" else None,
+        repo_dir=None if repo is None else Path(repo),
+        all_projects="--all-projects" in options,
+        phase=options.get("--phase"),
+        attempt=None if attempt is None else int(attempt),
+    )
+
+
+NOT_PRINTED = {"project_id": 0, "schema": 1, "source": "live"}
+"""The fields of an `EventRow` that `events` never prints, so no recording holds them: the recorded view sets them to
+these values, and neither test `L1` nor `P1` compares them."""
+
+
+def status_view(data: dict[str, Any]) -> StatusRead:
+    """The `StatusRead` that `status_payload` prints `data` (masks undone) from: the run's tree as `status` reads it (the
+    run's fields but `story_id`, `stories`, and a `config` of `story_id` and `isolation_warning`), no lease, no claim,
+    no request, and the event check `integrity` names."""
+    run = data["run"]
+    warnings = data["warnings"]
+    if len(warnings) > 1:
+        raise ValueError(f"a status shows one warning at most, got {warnings!r}")
+    tree = {key: value for key, value in run.items() if key != "story_id"}
+    tree["stories"] = data["stories"]
+    tree["config"] = {"story_id": run["story_id"], "isolation_warning": warnings[0] if warnings else None}
+    return StatusRead(
+        as_of_seq=data["as_of_seq"], store_id=data["store_id"], run_id=run["id"], tree=tree, events=_check(data["integrity"])
+    )
+
+
+UNCHECKED = {"lease is live": "live", "no events": "no_events"}
+"""The `EventCheck` state of each reason an unchecked `integrity` gives, but `events unreadable: ...`."""
+
+
+def _check(integrity: dict[str, Any]) -> EventCheck:
+    if integrity["checked"]:
+        return EventCheck("compared", mismatches=tuple(Mismatch(**mismatch) for mismatch in integrity["mismatches"]))
+    reason = integrity["reason"]
+    if reason.startswith("events unreadable: "):
+        return EventCheck("unreadable", error=reason.removeprefix("events unreadable: "))
+    return EventCheck(UNCHECKED[reason])
+
+
+def runs_view(data: dict[str, Any]) -> RunsRead:
+    """The `RunsRead` that `runs_payload` prints `data` (masks undone) from: each entry's summary without its `lease`,
+    and no lease row."""
+    entries = tuple(
+        RunsEntry(RunSummary.model_validate({key: value for key, value in entry.items() if key != "lease"}), None, False)
+        for entry in data["runs"]
+    )
+    return RunsRead(as_of_seq=data["as_of_seq"], store_id=data["store_id"], entries=entries)
+
+
+def events_view(data: dict[str, Any]) -> EventsRead:
+    """The `EventsRead` that `events_payload` prints `data` (masks undone) from: one row per line, its `seq` the line's
+    `gseq` and its `run_seq` the line's `seq`, and the fields no line holds set to `NOT_PRINTED`."""
+    rows = tuple(
+        EventRow(
+            seq=line["gseq"],
+            run_id=line["run_id"],
+            run_seq=line["seq"],
+            ts=line["ts"],
+            kind=line["event"],
+            story_id=line["story"],
+            card_id=line["card"],
+            phase=line["phase"],
+            attempt=line["attempt"],
+            payload=line["payload"],
+            **NOT_PRINTED,
+        )
+        for line in data["events"]
+    )
+    return EventsRead(head=data["head"], rows=rows)
+
+
+ATTEMPT_PATHS = ("prompt_path", "result_path", "stdout_path")
+"""The attempt fields `logs` reads as paths."""
+
+
+@dataclass(frozen=True)
+class LogsView:
+    """What `logs` prints from: the run's `tree` as far as `logs` reads it (only `stories`, as the run's status read
+    printed them, each attempt's `ATTEMPT_PATHS` as `Path`s), the `texts` of the present artifacts by path, and for a
+    deterministic phase the `steps`, `{(run, card, phase): {n: folder}}`."""
+
+    tree: dict[str, Any]
+    texts: dict[Path, str]
+    steps: dict[tuple[str, str, str], dict[int, Path]]
+
+
+def logs_view(status: dict[str, Any], data: dict[str, Any]) -> LogsView:
+    """The `LogsView` of the `logs` `data` (masks undone) whose run's status read printed `status` (masks undone). The
+    read is of a deterministic phase when it shows no status and no prompt path: its attempt's folder is then the folder
+    of its `stdout` artifact."""
+    stories = [
+        {
+            **story,
+            "subtasks": [
+                {
+                    **subtask,
+                    "phases": [
+                        {**phase, "attempts": [_with_paths(attempt) for attempt in phase["attempts"]]}
+                        for phase in subtask["phases"]
+                    ],
+                }
+                for subtask in story["subtasks"]
+            ],
+        }
+        for story in status["stories"]
+    ]
+    artifacts = data["artifacts"]
+    texts = {Path(item["path"]): item["text"] for item in artifacts.values() if item["present"]}
+    deterministic = data["status"] is None and artifacts["prompt"]["path"] is None
+    steps = (
+        {(data["run_id"], data["card"], data["phase"]): {data["attempt"]: Path(artifacts["stdout"]["path"]).parent}}
+        if deterministic
+        else {}
+    )
+    return LogsView(tree={"stories": stories}, texts=texts, steps=steps)
+
+
+def _with_paths(attempt: dict[str, Any]) -> dict[str, Any]:
+    return {key: Path(value) if key in ATTEMPT_PATHS and value is not None else value for key, value in attempt.items()}
