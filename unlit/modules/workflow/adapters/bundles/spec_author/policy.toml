@@ -3,4 +3,4 @@ max_attempts = 2
 required_capabilities = []
 
 [default_model]
-claude = "opus"
+claude = "fable"
