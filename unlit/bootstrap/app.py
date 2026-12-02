@@ -49,8 +49,12 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
+from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
 from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
+from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
+from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
 from unlit.modules.harness.application.controller import HarnessController
+from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
@@ -112,7 +116,7 @@ def build_app(settings: Settings) -> App:
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
-    harness = _harness()
+    harness = _harness(runstore=runstore)
     cli = _cli()
 
     return App(
@@ -353,12 +357,16 @@ def _runstore(
     )
 
 
-def _harness() -> HarnessController:
+def _harness(*, runstore: RunstoreController) -> HarnessController:
     reexec = InterpreterReexec(sys.executable)
+    run_folders = RunstoreRunFolders(runstore)
+    detach_files = LocalDetachFiles()
+    detacher = ForkDetacher()
 
     reexec_neutral_service = ReexecNeutralService(reexec)
+    detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
 
-    return HarnessController(reexec_neutral=reexec_neutral_service)
+    return HarnessController(reexec_neutral=reexec_neutral_service, detach=detach_service)
 
 
 def _cli() -> Typer:

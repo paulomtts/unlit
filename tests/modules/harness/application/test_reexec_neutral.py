@@ -1,11 +1,16 @@
 """Use case: re-exec this process with no verification text in its argv."""
+from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
 
+from tests.fakes.fake_detacher import FakeDetacher
+from tests.fakes.fake_run_folders import FakeRunFolders
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.logic.argv_guard import FROM_ENV_FLAG, VERIFY_ENV
+from unlit.modules.harness.application.ports.detach_files import DetachFiles
 from unlit.modules.harness.application.ports.reexec import Reexec
+from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import ArgvLeftAlone, ArgvVisible, ReexecNeutral
 
@@ -19,7 +24,10 @@ class Execed(Exception):
 
 
 def _controller(reexec: Reexec) -> HarnessController:
-    return HarnessController(reexec_neutral=ReexecNeutralService(reexec))
+    return HarnessController(
+        reexec_neutral=ReexecNeutralService(reexec),
+        detach=DetachService(folders=FakeRunFolders(Path("/d")), files=Mock(spec=DetachFiles), detacher=FakeDetacher()),
+    )
 
 
 @pytest.mark.parametrize("given, when, then, calls", [
