@@ -778,7 +778,8 @@ Counted as in milestone 2 (the rules above milestone 2's table): `Added` counts 
 | [test_base.md](test_base.md) | `tests/harness/test_base.py` | `07d3f60d` | 9 | 8 | 1 | 1 |
 | [test_claude.md](test_claude.md) | `tests/harness/test_claude.py` | `07d3f60d` | 17 | 13 | 4 | 2 |
 | [test_registry.md](test_registry.md) | `tests/harness/test_registry.py` | `07d3f60d` | 3 | 3 | 0 | 0 |
-| **Total** | | | 39 | 34 | 5 | 8 |
+| [test_launcher.md](test_launcher.md) | `tests/harness/test_launcher.py` | `6d5a7649` | 61 | 18 | 43 | 4 |
+| **Total** | | | 100 | 52 | 48 | 12 |
 
 ## Milestone 3: findings
 
@@ -790,6 +791,12 @@ Each entry gives the finding in short, then what closes it, then a link to the f
    `tests/modules/harness/application/logic/test_claude.py`, and a missing log by `test_read_limit`'s `unreadable-log`
    row. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
 
+**test_launcher.md**
+
+1. `kill_tree`'s `PermissionError` branch has no test: Linux's `getpgid` does not refuse a pid of the same user; the
+   `ProcessLookupError` branch, which takes the same path, is proved. None, by design.
+   [test_launcher.md, Finding 1](test_launcher.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -800,7 +807,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 3, `harness` | `harness/launcher.py`, `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
+| 3, `harness` | `harness/launcher.py` from `BWRAP_PREFIX` (l. 183) on, `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
 | 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
 | not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
@@ -835,7 +842,8 @@ Milestone 2 brought over:
 - `runs.py`'s `resolve_repo_dir`, `RepoDirError` and `UnknownRunError`, and `paths.py` in part.
 
 Milestone 3 brought over: `harness/claude_limits.py`, `harness/base.py`, `harness/claude.py` and `harness/registry.py`
-in full, and `harness/limits.py`'s `read_tail` and `TAIL_BYTES` (so `harness/limits.py` is now brought over in full).
+in full, `harness/limits.py`'s `read_tail` and `TAIL_BYTES` (so `harness/limits.py` is now brought over in full), and
+`harness/launcher.py` up to `run_direct` (l. 1-181), without the alias `_kill_tree`.
 
 **Test files**
 
