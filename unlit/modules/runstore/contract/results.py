@@ -55,3 +55,22 @@ class EventsRefused:
 
 
 EventsResult = EventsShown | EventsRefused
+
+
+@dataclass(frozen=True)
+class LogsShown:
+    """The `logs` payload: `run_id`, `story_id`, `card`, `phase`, `attempt`, `status`, `exit_code` and `artifacts` (each
+    of `prompt`, `result`, `stdout`, `stderr` as `{path, present, text}`), paths kept as `Path` objects."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class LogsRefused:
+    """`logs` refused: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+LogsResult = LogsShown | LogsRefused

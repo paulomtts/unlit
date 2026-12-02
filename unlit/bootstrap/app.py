@@ -56,15 +56,19 @@ from unlit.modules.projects.application.services.project_service import ProjectS
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_events_reader import DbEventsReader
 from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_logs_reader import DbLogsReader
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
+from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFiles
 from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
+from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
@@ -238,7 +242,8 @@ def _board(
 def _runstore(
     *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds
 ) -> tuple[RunstoreController, SqliteClient]:
-    db_path = StoreLayout(settings.data_dir).db_path
+    layout = StoreLayout(settings.data_dir)
+    db_path = layout.db_path
     run_store = SqliteClient(db_path, ())
     database = RunsDatabase(db_path, ids)
     queries = RunQueries(run_store)
@@ -266,6 +271,12 @@ def _runstore(
         events=events,
         projects=projects,
     )
+    logs_reader = DbLogsReader(
+        database=database,
+        queries=queries,
+        projects=projects,
+    )
+    attempt_files = LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout)
     folders = LocalRepoFolders(files)
     processes = LocalProcesses()
 
@@ -286,7 +297,16 @@ def _runstore(
         folders=folders,
     )
 
-    return RunstoreController(status=status_service, runs=runs_service, events=events_service), run_store
+    logs_service = LogsService(
+        reader=logs_reader,
+        files=attempt_files,
+        folders=folders,
+    )
+
+    return (
+        RunstoreController(status=status_service, runs=runs_service, events=events_service, logs=logs_service),
+        run_store,
+    )
 
 
 def _cli() -> Typer:

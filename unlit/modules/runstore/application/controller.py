@@ -1,4 +1,5 @@
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.contract import (
@@ -6,10 +7,14 @@ from unlit.modules.runstore.contract import (
     EventsResult,
     EventsShown,
     ListRuns,
+    LogsRefused,
+    LogsResult,
+    LogsShown,
     RunsRefused,
     RunsResult,
     RunsShown,
     ShowEvents,
+    ShowLogs,
     ShowStatus,
     StatusRefused,
     StatusResult,
@@ -28,10 +33,11 @@ _REFUSED = (CliError, UnknownRunError, RepoDirError, StoreSchemaError, StoreBusy
 
 
 class RunstoreController:
-    def __init__(self, status: StatusService, runs: RunsService, events: EventsService) -> None:
+    def __init__(self, status: StatusService, runs: RunsService, events: EventsService, logs: LogsService) -> None:
         self._status = status
         self._runs = runs
         self._events = events
+        self._logs = logs
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -53,3 +59,12 @@ class RunstoreController:
         except _REFUSED as error:
             return EventsRefused(kind=type(error).__name__, message=str(error))
         return EventsShown(data)
+
+    def logs(self, cmd: ShowLogs) -> LogsResult:
+        try:
+            if cmd.since_offset is not None and not cmd.follow:
+                raise CliError("--since-offset needs --follow: it resumes a stream, and without --follow there is no stream")
+            data = self._logs.show(cmd.run_id, cmd.card, cmd.phase, cmd.attempt, cmd.repo_dir)
+        except _REFUSED as error:
+            return LogsRefused(kind=type(error).__name__, message=str(error))
+        return LogsShown(data)

@@ -36,3 +36,18 @@ class ShowEvents:
     limit: int | None
     tail: int | None
     before_seq: int | None
+
+
+@dataclass(frozen=True)
+class ShowLogs:
+    """Show one attempt of `card` in run `run_id`, as the repository `repo_dir` (as typed) recorded it. `phase` and
+    `attempt` `None` mean the defaults: the last phase with attempts, the highest attempt. With `follow`, stream the
+    attempt's stdout from `since_offset` bytes; `since_offset` `None` means not given, which streams from 0."""
+
+    run_id: str
+    card: str
+    phase: str | None
+    attempt: int | None
+    follow: bool
+    since_offset: int | None
+    repo_dir: Path

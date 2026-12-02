@@ -1,13 +1,16 @@
 from datetime import UTC, datetime
 
+from tests.fakes.fake_attempt_files import FakeAttemptFiles
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_events_reader import FakeEventsReader
+from tests.fakes.fake_logs_reader import FakeLogsReader
 from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.fakes.fake_runs_reader import FakeRunsReader
 from tests.fakes.fake_status_reader import FakeStatusReader
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 
@@ -23,6 +26,8 @@ def controller(
     runs_reader: FakeRunsReader | None = None,
     clock: FakeClock | None = None,
     events_reader: FakeEventsReader | None = None,
+    logs_reader: FakeLogsReader | None = None,
+    attempt_files: FakeAttemptFiles | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -35,4 +40,9 @@ def controller(
             reader=FakeRunsReader() if runs_reader is None else runs_reader, folders=folders, clock=clock, processes=processes
         ),
         events=EventsService(reader=FakeEventsReader() if events_reader is None else events_reader, folders=folders),
+        logs=LogsService(
+            reader=FakeLogsReader() if logs_reader is None else logs_reader,
+            files=FakeAttemptFiles() if attempt_files is None else attempt_files,
+            folders=folders,
+        ),
     )
