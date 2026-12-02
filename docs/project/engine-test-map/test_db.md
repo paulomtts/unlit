@@ -26,12 +26,10 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
    are given to `BusyRetry`, not read from module globals at call time; `StoreBusyError` takes the budget it names
    (keyword arguments defaulting to `RETRY_ATTEMPTS` and `RETRY_DEADLINE_SECONDS`), so its message still names the
    budget in force. None, by design.
-9. The `LeaseLostError` row of `test_run_with_retry_lets_lease_lost_and_other_base_exceptions_through` is left:
-   `LeaseLostError` is not brought over yet. `run` lets every non-busy exception through (R rows 12-13), so it would
-   pass; the leases card (`store/leases.py`) adds that row.
-10. `iso` lives in `kernel/logic/` and no production code calls it yet; its callers (`store/projects.py`,
-    `store/leases.py`, `store/checkpoints.py`, `store/writer.py`, the CLI's read side) come with later cards. None, by
-    design.
+9. Closed by card 03.2.2.3 (`67ce9cf4`): `R::test_run_lets_base_exceptions_through` has the `LeaseLostError` row.
+10. `iso` lives in `kernel/logic/`. Its first production caller is `DbLeases` (card `67ce9cf4`); its other callers
+    (`store/projects.py`, `store/checkpoints.py`, `store/writer.py`, the CLI's read side) come with later cards. None,
+    by design.
 11. Nothing in the app calls `BusyRetry`, `immediate` or `read_snapshot` yet; the writer card (`store/writer.py`) is
     the first user and the one that builds `BusyRetry` in `bootstrap/`. None, by design.
 
@@ -129,7 +127,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 | `test_run_with_retry_backoff_doubles_is_jittered_and_capped:1321` | reshaped | `R::test_run_backoff_doubles_is_jittered_and_capped` | `attempts=8, deadline_seconds=100.0` given to `BusyRetry`, not patched (Finding 8) |
 | `test_run_with_retry_reads_the_budget_at_call_time:1341` | reshaped | `R::test_run_uses_the_budget_it_was_given` | `attempts=2` given, not patched (Finding 8) |
 | `test_run_with_retry_does_not_retry_other_errors:1420` | reshaped | `R::test_run_does_not_retry_other_errors` | `StoreSchemaError` takes `known` |
-| `test_run_with_retry_lets_lease_lost_and_other_base_exceptions_through:1448` | reshaped | `R::test_run_lets_base_exceptions_through` | the `LeaseLostError` row is left (Finding 9) |
+| `test_run_with_retry_lets_lease_lost_and_other_base_exceptions_through:1448` | reshaped | `R::test_run_lets_base_exceptions_through` | every row, `LeaseLostError` included (Finding 9) |
 | `test_run_with_retry_lets_an_interrupt_during_a_pause_through:1466` | moved | `R::test_run_lets_an_interrupt_during_a_pause_through` | |
 | `test_run_with_retry_with_no_time_left_raises_after_one_attempt_without_sleeping:1486` | reshaped | `R::test_run_with_no_time_left_raises_after_one_attempt_without_sleeping` | `deadline_seconds=0.0` given, not patched (Finding 8) |
 | `test_run_with_retry_returns_a_falsy_value_unchanged:1506` | moved | `R::test_run_returns_a_falsy_value_unchanged` | |
