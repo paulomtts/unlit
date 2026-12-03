@@ -8,7 +8,10 @@ import pytest
 from tests.fakes.fake_agent_launcher import FakeAgentLauncher
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_dispatch_files import FakeDispatchFiles
+from tests.fakes.fake_recorded_runs import FakeRecordedRuns
 from tests.fakes.fake_role_files import FakeRoleFiles
+from tests.fakes.fake_sleeper import FakeSleeper
+from tests.fakes.fake_stop_check import FakeStopCheck
 from unlit.kernel.limits import LimitHit
 from unlit.modules.workflow.application.logic.brief import (
     FEEDBACK_HEADING,
@@ -201,19 +204,27 @@ class Rig:
     launcher: FakeAgentLauncher
     journal: Mock
     disk: FakeDispatchFiles
+    clock: FakeClock
+    sleeper: FakeSleeper
+    stop: FakeStopCheck
+    recorded: FakeRecordedRuns
 
 
 def a_rig(results=(VALID,), ends=(CLEAN,), *, role=EXPLORER, folders=(), files=None, names=None, settings=SETTINGS,
-          phase_error=None, attempt_error=None) -> Rig:
+          phase_error=None, attempt_error=None, clock=None, sleeper=None, stop=None, recorded=None) -> Rig:
     disk = FakeDispatchFiles(folders, files)
     launcher = FakeAgentLauncher(disk, results, ends, names)
     journal = Mock(spec=PhaseJournal)
     journal.record_phase.side_effect = phase_error
     journal.record_attempt.side_effect = attempt_error
+    clock = FakeClock(NOW) if clock is None else clock
+    sleeper = FakeSleeper(clock) if sleeper is None else sleeper
+    stop = FakeStopCheck() if stop is None else stop
+    recorded = FakeRecordedRuns({}) if recorded is None else recorded
     agent = AgentRunnerService(roles=FakeRoleFiles({"explorer": role}), launcher=launcher, journal=journal,
-                               attempts=AttemptService(disk), gates=GateEvaluationService(), clock=FakeClock(NOW),
-                               settings=settings)
-    return Rig(agent, launcher, journal, disk)
+                               attempts=AttemptService(disk), gates=GateEvaluationService(), clock=clock,
+                               settings=settings, sleeper=sleeper, stop=stop, recorded=recorded)
+    return Rig(agent, launcher, journal, disk, clock, sleeper, stop, recorded)
 
 
 def ran(rig: Rig, phase: AgentPhase, context=CONTEXT):

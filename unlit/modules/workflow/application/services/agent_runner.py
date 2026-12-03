@@ -16,7 +16,10 @@ from unlit.modules.workflow.application.logic.dispatch import (
 )
 from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
+from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.ports.sleeper import Sleeper
+from unlit.modules.workflow.application.ports.stop_check import StopCheck
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, RunnerSettings, Target, Verdict
@@ -43,6 +46,9 @@ class AgentRunnerService:
         gates: GateEvaluationService,
         clock: Clock,
         settings: RunnerSettings,
+        sleeper: Sleeper,
+        stop: StopCheck,
+        recorded: RecordedRuns,
     ) -> None:
         self._roles = roles
         self._launcher = launcher
@@ -51,6 +57,9 @@ class AgentRunnerService:
         self._gates = gates
         self._clock = clock
         self._settings = settings
+        self._sleeper = sleeper
+        self._stop = stop
+        self._recorded = recorded
         self.warnings: list[str] = []
 
     def run(self, phase: AgentPhase, context: Mapping[str, Any], rendered: RenderedPrompt) -> Any:
