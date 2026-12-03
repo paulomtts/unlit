@@ -55,3 +55,12 @@ class BaseBranchError(RuntimeError):
         else:
             message = f"--base-branch {requested!r} is not a branch of {repo}; existing branches: {listing}"
         super().__init__(message)
+
+
+class NotResumableError(RuntimeError):
+    """The run was found, and it holds nothing `resume` can pick up; the message names why."""
+
+
+class CheckpointMismatchError(RuntimeError):
+    """A checkpoint `resume` would continue was saved under another digest of the workflow; nothing was run or
+    recorded."""

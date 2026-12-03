@@ -5,8 +5,10 @@ import pytest
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
     CensusOrderError,
+    CheckpointMismatchError,
     DependencyCycleError,
     MilestoneNotFoundError,
+    NotResumableError,
     StoryBlockedError,
     StoryNotFoundError,
 )
@@ -66,3 +68,19 @@ def test_a_base_branch_refusal_names_the_repository_and_the_branches(requested, 
         str(error), error.repo, error.requested, error.branches, type(error).__name__,
         isinstance(error, RuntimeError), isinstance(error, ValueError),
     ) == (message, Path("/w/repo"), requested, tuple(branches), "BaseBranchError", True, False)
+
+
+@pytest.mark.parametrize("refusal, name", [
+    pytest.param(NotResumableError, "NotResumableError", id="not-resumable"),
+    pytest.param(CheckpointMismatchError, "CheckpointMismatchError", id="checkpoint-mismatch"),
+])
+def test_a_resume_refusal_carries_its_message_and_is_a_runtime_error(refusal, name):
+    error = refusal("why")
+    assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
+        "why", True, False, name,
+    )
+
+
+def test_the_resume_refusals_are_distinct_types():
+    refusals = (NotResumableError, CheckpointMismatchError, BaseBranchError)
+    assert [issubclass(one, other) for one in refusals for other in refusals if one is not other] == [False] * 6
