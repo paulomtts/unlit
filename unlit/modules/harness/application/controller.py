@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from unlit.modules.harness.application.logic.argv_guard import ARGV_VISIBLE_WARNING
+from unlit.modules.harness.application.logic.registry import DEFAULT_HARNESS, default_adapters
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.launch_service import LaunchService
@@ -10,10 +11,15 @@ from unlit.modules.harness.contract import (
     ArgvLeftAlone,
     ArgvVisible,
     BoardLogTaken,
+    BuildCommand,
+    BuildCommandResult,
+    CommandBuilt,
+    CommandRefused,
     Detach,
     Detached,
     DetachRefused,
     DetachResult,
+    Harnesses,
     IsolationResolved,
     IsolationUnavailable,
     Launch,
@@ -22,6 +28,7 @@ from unlit.modules.harness.contract import (
     LaunchRefused,
     LaunchResult,
     LimitReached,
+    ListHarnesses,
     LogOpened,
     NoLimitReached,
     OpenBoardLog,
@@ -146,3 +153,25 @@ class HarnessController:
         except (ValueError, OSError) as error:
             return LaunchRefused(kind=type(error).__name__, message=str(error))
         return Launched(outcome=outcome, limit=limit)
+
+    def list_harnesses(self, cmd: ListHarnesses) -> Harnesses:
+        """`Harnesses(names, default)`: the names of the shipped adapters, sorted, and the default harness. Reads
+        nothing and cannot fail."""
+        return Harnesses(names=tuple(sorted(default_adapters())), default=DEFAULT_HARNESS)
+
+    def build_command(self, cmd: BuildCommand) -> BuildCommandResult:
+        """`CommandBuilt(argv)` from the adapter of `cmd.harness`. `CommandRefused("LookupError", ...)` when that
+        harness has no adapter; `CommandRefused("ValueError", ...)` with the adapter's own message when it refuses the
+        dispatch (a path that is not absolute). Any other exception propagates."""
+        adapters = default_adapters()
+        adapter = adapters.get(cmd.harness)
+        if adapter is None:
+            return CommandRefused(
+                kind="LookupError",
+                message=f"no adapter for harness {cmd.harness!r} (adapters: {', '.join(sorted(adapters)) or 'none'})",
+            )
+        try:
+            argv = adapter.build_command(cmd)
+        except ValueError as error:
+            return CommandRefused(kind="ValueError", message=str(error))
+        return CommandBuilt(argv=tuple(argv))

@@ -76,3 +76,20 @@ class Launch:
     timeout: float
     stdout_path: Path
     handle: LaunchHandle
+
+
+@dataclass(frozen=True)
+class ListHarnesses:
+    """List the harnesses that have an adapter, and the harness a role with no assignment goes to."""
+
+
+@dataclass(frozen=True)
+class BuildCommand:
+    """Build the argv that runs the harness `harness` with `model` on the brief at `prompt_path`, its result file at
+    `result_path`, started in `cwd`. Nothing is read, made or started."""
+
+    harness: str
+    model: str
+    prompt_path: Path
+    result_path: Path
+    cwd: Path

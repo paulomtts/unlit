@@ -134,3 +134,31 @@ class LaunchRefused:
 
 
 LaunchResult = Launched | LauncherUnsupported | IsolationUnavailable | LaunchRefused
+
+
+@dataclass(frozen=True)
+class Harnesses:
+    """The names of the harnesses that have an adapter, sorted, and `default`, the harness a role with no assignment
+    goes to."""
+
+    names: tuple[str, ...]
+    default: str
+
+
+@dataclass(frozen=True)
+class CommandBuilt:
+    """The argv of the dispatch: plain strings, never a shell string."""
+
+    argv: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CommandRefused:
+    """No argv was built: `kind` is `LookupError` when the harness has no adapter and `ValueError` when its adapter
+    refused the dispatch; `message` says why."""
+
+    kind: str
+    message: str
+
+
+BuildCommandResult = CommandBuilt | CommandRefused
