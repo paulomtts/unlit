@@ -29,6 +29,11 @@ def test_child_environment_leaves_its_inputs_alone():
     overlay = {"UNLIT_CARD_ID": "c-1"}
     environment = ChildEnvironment(parent)
     child = environment.with_overlay(overlay)
+    assert (parent, overlay, child is parent) == (
+        {"PATH": "/usr/bin", "UNLIT_TEST_SENTINEL": "kept", "UNLIT_RUN_ID": "stale", "UNLIT_CARD_ID": "stale"},
+        {"UNLIT_CARD_ID": "c-1"},
+        False,
+    )
     child["PATH"] = "changed"
     parent["PATH"] = "changed too"
     bare = environment.with_overlay(None)
