@@ -3,6 +3,7 @@ import contextvars
 
 import pytest
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.domain.adoption import Adoption
 from unlit.modules.workflow.domain.run_state import RunDeps, current_run
 
@@ -67,3 +68,11 @@ def test_a_task_sees_the_run_set_before_it_starts():
         return True, asyncio.run(scenario())
 
     assert contextvars.Context().run(isolated) == (True, running)
+
+
+def test_run_deps_binds_the_stop_signal_seventh():
+    stop = StopSignal()
+
+    deps = RunDeps("workflow", "store", "story", "subtask", None, lambda: None, stop)
+
+    assert deps.stop is stop
