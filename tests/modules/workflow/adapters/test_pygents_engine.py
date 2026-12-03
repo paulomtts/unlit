@@ -653,21 +653,38 @@ def test_a_stop_in_the_last_phase_still_ends_done():
     assert (summary.status, scene.steps.calls, scene.checkpoints.reasons[-1]) == ("done", [("record_status", "done")], "done")
 
 
-@pytest.mark.parametrize("workflow, given, raised", [
-    pytest.param(three_steps, {}, None, id="a done walk unregisters its agent"),
-    pytest.param(three_steps, {"steps": StubSteps(answers={"a": StepOutcome(ok=False, detail="red")})}, None,
-                 id="an escalated walk unregisters its agent"),
-    pytest.param(step_then_agent, {"runner": None}, EngineError, id="an engine error unregisters the agent"),
-    pytest.param(three_steps, {"steps": StubSteps(answers={"a": Abort()})}, Abort,
+def ending(status: str) -> Callable[[], contextlib.AbstractContextManager]:
+    """A context that holds a walk's summary and asserts it ended with `status`."""
+
+    @contextlib.contextmanager
+    def check():
+        held: dict = {}
+        yield held
+        assert held["summary"].status == status
+
+    return check
+
+
+def raising(error: type[BaseException]) -> Callable[[], contextlib.AbstractContextManager]:
+    """A context that asserts the walk raised `error`."""
+    return lambda: pytest.raises(error)
+
+
+@pytest.mark.parametrize("workflow, given, ends", [
+    pytest.param(three_steps, {}, ending("done"), id="a done walk unregisters its agent"),
+    pytest.param(three_steps, {"steps": StubSteps(answers={"a": StepOutcome(ok=False, detail="red")})},
+                 ending("escalated"), id="an escalated walk unregisters its agent"),
+    pytest.param(step_then_agent, {"runner": None}, raising(EngineError), id="an engine error unregisters the agent"),
+    pytest.param(three_steps, {"steps": StubSteps(answers={"a": Abort()})}, raising(Abort),
                  id="a base exception unregisters the agent"),
 ])
-def test_every_exit_unregisters_the_agent_from_the_stop(workflow, given, raised):
+def test_every_exit_unregisters_the_agent_from_the_stop(workflow, given, ends):
     stop = SpyStop()
     name = f"run-1:spy-{next(NAMES)}"
     scene = a_scene(workflow(), stop=stop, agent_name=name, **given)
 
-    with contextlib.suppress(EngineError, Abort):
-        walk(scene)
+    with ends() as held:
+        held["summary"] = walk(scene)
 
     assert (stop.calls, stop.held) == ([("register", name), ("unregister", name)], [])
 
