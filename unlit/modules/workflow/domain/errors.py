@@ -216,3 +216,17 @@ class Parked(Exception):
     def __init__(self, before_phase: str) -> None:
         self.before_phase = before_phase
         super().__init__(f"stopped before {before_phase}")
+
+
+class Escalated(Exception):
+    """A phase ended the subtask: `phase` names it and `detail` says why, or is `None`.
+
+    `result` is the agent's own decoded payload when a gate failed the phase after the agent produced one, else `None`.
+    The text is `"<phase>: <detail>"`.
+    """
+
+    def __init__(self, phase: str, detail: str | None, result: Any = None) -> None:
+        self.phase = phase
+        self.detail = detail
+        self.result = result
+        super().__init__(f"{phase}: {detail}")

@@ -7,6 +7,7 @@ from unlit.modules.workflow.domain.errors import (
     BoardError,
     BoardLockError,
     EngineError,
+    Escalated,
     GitError,
     JournalBusy,
     LaunchFailed,
@@ -200,3 +201,14 @@ def test_parked_names_the_phase_it_stopped_before():
 
     assert (isinstance(parked, Exception), isinstance(parked, RuntimeError)) == (True, False)
     assert (parked.before_phase, str(parked)) == ("b", "stopped before b")
+
+
+def test_escalated_names_the_phase_and_the_detail():
+    payload = {"unresolved_blockers": ["the thing is broken"]}
+    error = Escalated("review", "blocked by critic", result=payload)
+
+    assert (error.phase, error.detail, error.result, str(error)) == (
+        "review", "blocked by critic", payload, "review: blocked by critic")
+    assert (isinstance(error, Exception), isinstance(error, RuntimeError)) == (True, False)
+    bare = Escalated("a", None)
+    assert (bare.phase, bare.detail, bare.result, str(bare)) == ("a", None, None, "a: None")

@@ -1,18 +1,19 @@
 """The dependencies of a running subtask, reachable by the compiled tools through `current_run`."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.domain.adoption import Adoption
+from unlit.modules.workflow.domain.prompt import RenderedPrompt
 
 
 @dataclass
 class RunDeps:
-    """What the compiled tools of a running subtask read: its workflow, store, story, subtask, agent runner, clock and
-    checkpoint writer.
+    """What the compiled tools of a running subtask read: its workflow, store, story, subtask, agent runner, step runner,
+    prompt renderer, turn allowance, clock and checkpoint writer.
 
     `warnings` and `skipped` start as new empty lists of this instance's own.
     """
@@ -21,7 +22,9 @@ class RunDeps:
     store: Any
     story_id: str
     subtask: Any
-    agent_runner: Callable[..., Any] | None
+    agent_runner: Any
+    """The run's agent runner: an object with `run(phase, context, rendered)`, and optionally `adopt(phase, context, *,
+    source_run, floor)` (the run's `AgentRunnerService`); `None` when the run has none."""
     clock: Callable[[], Any]
     stop: StopSignal | None = None
     """The run's only stop, or `None` when the run has none."""
@@ -36,6 +39,14 @@ class RunDeps:
     checkpoints: Any = None
     """The run's checkpoint writer: an object with `save(deps, state, reason)`, the run's `CheckpointService`; `None`
     writes no checkpoint."""
+    steps: Any = None
+    """The run's step runner: an object with `run(phase, table)` returning a `StepOutcome` (the run's
+    `StepRunnerService`); `None` when the run has none."""
+    render: Callable[[Any, Mapping[str, Any]], RenderedPrompt] | None = None
+    """The run's prompt renderer (`render_prompt`): the prompt of a phase from its binding table; `None` when the run
+    has none."""
+    turn_allowance: float = 0.0
+    """The seconds every agent turn's timeout grows by, so the agent runner's usage-limit waits fit inside the turn."""
 
     def take_adoption(self, phase: str, loop: int) -> Adoption | None:
         """The carried adoption when it is for `(phase, loop)`, else `None`; `adopt` is `None` afterwards in every case."""
