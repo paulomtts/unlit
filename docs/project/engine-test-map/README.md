@@ -33,7 +33,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_errors.md](test_errors.md) | `tests/test_errors.py` | `2ce44800` | 3 | 1 | 2 | 6 |
 | [test_stop.md](test_stop.md) | `tests/runtime/test_stop.py` | `2ce44800` | 9 | 9 | 0 | 2 |
 | [test_limits.md](test_limits.md) | `tests/harness/test_limits.py` | `2ce44800`, `54029bf4` | 3 | 2 | 1 | 1 |
-| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092` | 87 | 85 | 2 | 3 |
+| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092`, `579575a7` | 87 | 85 | 2 | 5 |
 | [test_census.md](test_census.md) | `tests/test_census.py` | `18f9fc75` | 77 | 74 | 3 | 4 |
 | [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
@@ -48,7 +48,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 83 | 4 | 0 |
-| **Total** | | | 652 | 631 | 21 | 45 |
+| **Total** | | | 652 | 631 | 21 | 47 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
 workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
@@ -81,7 +81,8 @@ by design" means the finding records a choice and leaves nothing to close.
 **test_models.md**
 
 3. A new `RunConfig` no longer picks up the CLI's `--max-limit-wait` by itself, because the context variable did not
-   come over. A config built without a value records `0.0`, and no test proves that the CLI default reaches a new run.
+   come over. The default and the precedence are proved by `new_run_settings` (card `579575a7`); what remains is the
+   `run` command building `RunConfig` from `RecordedSettings`, so that the flag reaches a new run.
    Milestone 5. [test_models.md, Finding 1](test_models.md#findings)
 
 **test_limits.md**
