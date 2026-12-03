@@ -18,6 +18,11 @@ class StrictRecord(BaseModel):
     span: tuple[int, int]
 
 
+class Holder:
+    class Nested(BaseModel):
+        name: str
+
+
 def through_json(value):
     return ContextCodec.decode(json.loads(json.dumps(ContextCodec.encode(value))))
 
@@ -70,6 +75,13 @@ def test_a_strict_model_with_path_datetime_and_tuple_fields_round_trips():
     record = StrictRecord(where=Path("/w/x"), at=datetime(2026, 9, 25, tzinfo=UTC), span=(1, 2))
 
     assert through_json({"record": record}) == {"record": record}
+
+
+def test_a_model_nested_in_a_class_round_trips_by_its_dotted_qualname():
+    nested = Holder.Nested(name="n")
+
+    assert ContextCodec.encode(nested)["$model"].endswith(":Holder.Nested")
+    assert through_json(nested) == nested
 
 
 @pytest.mark.parametrize("tag", [

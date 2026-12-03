@@ -42,6 +42,8 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_context.py`, which tests `src/age
 - `C::test_encode_tags_each_non_json_type`: the exact tag of each non-JSON type, a model dumped by field name, a tuple
   as a list and a non-`str` key as its `str`; untested in `am`.
 - `C::test_decode_leaves_plain_json_alone`: scalars, `None` and untagged nested dicts and lists decode to themselves.
+- `C::test_a_model_nested_in_a_class_round_trips_by_its_dotted_qualname`: a tag's qualname is walked part by part, so
+  a model declared inside a class round-trips; untested in `am`.
 - `C::test_a_strict_model_with_path_datetime_and_tuple_fields_round_trips`: the pin of
   [A model is decoded in JSON mode](../engine-deviations.md#a-model-is-decoded-in-json-mode).
 - `C::test_decode_refuses_a_tag_that_names_no_model`: the pin of
