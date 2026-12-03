@@ -7,8 +7,10 @@ from unlit.modules.workflow.domain.errors import (
     EngineError,
     GitError,
     LimitWaitInterrupted,
+    PartlyIgnoredDocumentsError,
     RepositoryLockTimeoutError,
     RoleBundleError,
+    UntaggedDocumentsError,
     WorkflowError,
 )
 
@@ -97,3 +99,34 @@ def test_a_repository_lock_timeout_carries_its_repository():
     assert (error.reason, error.repo) == ("the git lock of /abs/repo is held by another holder", "/abs/repo/")
     assert str(error) == "the git lock of /abs/repo is held by another holder"
     assert isinstance(error, RuntimeError)
+
+
+SPEC_DOC = "docs/superpowers/specs/task-a.md"
+PLAN_DOC = "docs/superpowers/plans/task-a.md"
+
+
+def test_untagged_documents_carry_the_hash_and_both_paths():
+    error = UntaggedDocumentsError(plan_hash="28140e8b", spec_path=SPEC_DOC, plan_path=PLAN_DOC)
+
+    assert (error.plan_hash, error.spec_path, error.plan_path) == ("28140e8b", SPEC_DOC, PLAN_DOC)
+    assert str(error) == (
+        "docs/superpowers/specs/task-a.md and docs/superpowers/plans/task-a.md have nothing to commit, but no commit on "
+        "this branch carries the trailer Plan-Hash: 28140e8b. The documents are tracked and untagged, so a resumed run "
+        "would read them as debris. Commit them with the trailer, or remove them, by hand."
+    )
+    assert isinstance(error, RuntimeError)
+    with pytest.raises(TypeError):
+        UntaggedDocumentsError("28140e8b", SPEC_DOC, PLAN_DOC)
+
+
+def test_partly_ignored_documents_name_both_paths():
+    error = PartlyIgnoredDocumentsError(ignored=SPEC_DOC, tracked=PLAN_DOC)
+
+    assert (error.ignored, error.tracked) == (SPEC_DOC, PLAN_DOC)
+    assert str(error) == (
+        "git ignores docs/superpowers/specs/task-a.md but not docs/superpowers/plans/task-a.md. The spec and the plan are "
+        "committed together or not at all: ignore both paths, or neither."
+    )
+    assert isinstance(error, RuntimeError)
+    with pytest.raises(TypeError):
+        PartlyIgnoredDocumentsError(SPEC_DOC, PLAN_DOC)
