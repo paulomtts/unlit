@@ -244,3 +244,32 @@ def test_no_forbidden_git_operation_runs_on_any_path(given, when, then, calls):
         assert not ("checkout" in argv and "-f" in argv), argv
         assert not ("worktree" in argv and "remove" in argv), argv
         assert not ("update-ref" in argv and "-d" in argv), argv
+
+
+@pytest.mark.parametrize("listing, worktree, folders, registered", [
+    pytest.param(LIVE_HERE, WT, [Path(REPO), Path(WT)], True, id="listed as given"),
+    pytest.param(LIVE_HERE, f"{WT}/", [Path(REPO), Path(WT)], True, id="listed with a trailing slash"),
+    pytest.param(LIVE_HERE, f"{WT}/./", [Path(REPO), Path(WT)], True, id="listed spelled with a dot segment"),
+    pytest.param(ONLY_REPO, WT, [Path(REPO), Path(WT)], False, id="not listed"),
+    pytest.param(LIVE_HERE, WT, [Path(REPO)], True, id="listed but its folder is gone"),
+])
+def test_is_registered(listing, worktree, folders, registered):
+    git = FakeGitPort({LIST: listing})
+    lock = FakeRepositoryLock()
+    service = WorktreeService(git, FakeFiles(folders=folders), lock, StaleBaseService(git, lock))
+
+    assert service.is_registered(REPO, worktree) is registered
+    assert git.calls == [list(LIST)]
+
+
+def test_is_registered_propagates_a_failing_worktree_list():
+    failure = GitError("fatal: not a git repository (or any of the parent directories): .git", argv=list(LIST), exit_code=128)
+    git = FakeGitPort({LIST: failure})
+    lock = FakeRepositoryLock()
+    service = WorktreeService(git, FakeFiles(), lock, StaleBaseService(git, lock))
+
+    with pytest.raises(GitError) as raised:
+        service.is_registered(REPO, WT)
+
+    assert raised.value is failure
+    assert git.calls == [list(LIST)]

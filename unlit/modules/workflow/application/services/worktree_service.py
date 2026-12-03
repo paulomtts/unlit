@@ -83,6 +83,12 @@ class WorktreeService:
             result["base_fast_forwarded"] = True
         return result
 
+    def is_registered(self, repo_dir: str, worktree: str) -> bool:
+        """Whether git has a worktree registered at `worktree` in the repository at `repo_dir`: `worktree` is one of the
+        paths `git worktree list --porcelain` lists, as text or as the same place (a trailing `/` or a `.` segment is the
+        same place). Its folder need not exist. Runs that one command; a `GitError` from it propagates."""
+        return self._is_registered(worktree, worktree_paths(self._git.run(["-C", repo_dir, "worktree", "list", "--porcelain"])))
+
     def _resolved_base(self, repo: str, base: str) -> str:
         try:
             self._git.run(["-C", repo, "rev-parse", "--verify", "--quiet", f"origin/{base}"])
