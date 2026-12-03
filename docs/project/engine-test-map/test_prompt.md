@@ -22,7 +22,8 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
    proves it.
 5. **`dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback`** (rows 43, 78) are left for milestone 4.
    Milestone 4.
-6. **The real `review` phase declares `plan_hash`** (row 87) is left for milestone 4, with `TASK`. Milestone 4.
+6. **The real `review` phase declares `plan_hash`** (row 87): `DeclaredWorkflowsService.task()`'s `review` phase is
+   rendered by `tests/modules/workflow/application/services/test_task_declared.py`. Closed by card `6eaf7a21`.
 7. **"Composing a contract creates no file"** (row 72) is not a test: a unit test may touch no file. `brief.py` is in
    `application/logic/`, whose `uses.never` list bars `open`, `shutil` and the rest by name; it does not bar
    `Path.write_text`, so the proof is weaker than `am`'s: a reviewer reads `brief.py` for any write. None, by design.
@@ -63,7 +64,7 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 `D` is `tests/modules/workflow/domain/test_prompt.py`, `L` `tests/modules/workflow/application/logic/test_prompt.py`,
 `B` `tests/modules/workflow/application/logic/test_brief.py`, `W` `tests/modules/workflow/application/logic/test_writes_path.py`,
 `A` `tests/modules/workflow/adapters/test_local_repo_doc_reader.py`, `S` `tests/modules/workflow/adapters/test_shipped_brief_parts.py`,
-`P` `tests/modules/workflow/application/ports/test_repo_doc_reader.py`. Five rows are `left` (40, 41, 42, 72, 87).
+`P` `tests/modules/workflow/application/ports/test_repo_doc_reader.py`. Four rows are `left` (40, 41, 42, 72).
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -153,7 +154,7 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 | `test_an_omitted_feedback_section_leaves_its_neighbours_untouched:1185` | carried | `L::test_an_omitted_feedback_section_leaves_its_neighbours_untouched` | |
 | `test_a_feedback_item_without_from_or_detail_is_refused[3]:1202` | carried | `L::test_a_feedback_item_without_from_or_detail_is_refused` (3 rows) | the whole reason |
 | `test_feedback_is_not_a_producer_input_and_prompt_imports_no_pygents:1212` | reshaped | `L::test_feedback_is_an_input_name_but_not_a_producer_input` | the import half is held by `xarch check --strict` (Finding 8) |
-| `test_the_real_review_brief_carries_the_hash_docs_commit_recorded:1223` | left | — | needs `workflow/task.py`'s `TASK`, milestone 4 (Finding 6) |
+| `test_the_real_review_brief_carries_the_hash_docs_commit_recorded:1223` | moved | `tests/modules/workflow/application/services/test_task_declared.py::test_the_real_review_brief_carries_the_hash_docs_commit_recorded` | `TASK` is `DeclaredWorkflowsService.task()` over fakes (Finding 6) |
 
 ## New tests that carry no `am` row
 
