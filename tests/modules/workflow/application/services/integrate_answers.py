@@ -3,6 +3,9 @@ values, the argv of each command the two services run, git's printed answers, an
 merge meets. Every builder takes the repository as `repo` (`/abs/repo` unless given) and the integration worktree as
 `worktree` (`/abs/wt` unless given)."""
 
+from pathlib import Path
+
+from tests.fakes.fake_files import FakeFiles
 from tests.modules.workflow.application.services.worktree_answers import porcelain, refs
 from unlit.modules.workflow.domain.errors import GitError
 
@@ -111,3 +114,74 @@ def live_calls(repo: str = REPO, worktree: str = WT) -> list[tuple[str, ...]]:
     """`merge_tip`'s calls up to the ancestry probe when the worktree is registered and live: the registration check,
     the `MERGE_HEAD` probe, then `ensure` reusing the worktree."""
     return [listing(repo), merge_head(worktree), refs_argv(repo), listing(repo), origin_probe(repo), counted(worktree)]
+
+
+PARENT_SHA = "9" * 40
+MARKED = "<<<<<<< HEAD\nfrom story a\n=======\nfrom story b\n>>>>>>> m5/story-b\n"
+PLAIN = "from story a\n"
+RESOLVED = {"resolved": True, "files": ["a.js"], "summary": "kept both sides"}
+IN_PROGRESS_DETAIL = (
+    "The merge is not complete: a merge is still in progress (MERGE_HEAD exists); commit it. Conflict markers remain in: "
+    "a.js. The working tree is not clean: UU a.js."
+)
+
+
+
+def status(worktree: str = WT) -> tuple[str, ...]:
+    """The argv that prints the worktree's porcelain status, untracked files included."""
+    return ("-C", worktree, "status", "--porcelain", "--untracked-files=all")
+
+
+def diff_head(worktree: str = WT) -> tuple[str, ...]:
+    """The argv that lists, NUL-separated, the files that differ from `HEAD`."""
+    return ("-C", worktree, "diff", "--name-only", "-z", "HEAD")
+
+
+def diff_unmerged(worktree: str = WT) -> tuple[str, ...]:
+    """The argv that lists, NUL-separated, the unmerged files."""
+    return ("-C", worktree, "diff", "--name-only", "-z", "--diff-filter=U")
+
+
+def first_parent(worktree: str = WT) -> tuple[str, ...]:
+    """The argv that asks whether `HEAD` has a first parent."""
+    return ("-C", worktree, "rev-parse", "--verify", "--quiet", "HEAD^1")
+
+
+def diff_merge(worktree: str = WT) -> tuple[str, ...]:
+    """The argv that lists, NUL-separated, the files that differ between `HEAD`'s first parent and `HEAD`."""
+    return ("-C", worktree, "diff", "--name-only", "-z", "HEAD^1", "HEAD")
+
+
+def nul(*names: str) -> str:
+    """`names` as git's `-z` listing prints them: each followed by a NUL."""
+    return "".join(f"{name}\0" for name in names)
+
+
+def in_progress(worktree: str = WT, printed: str = "UU a.js\n", diffed: str = nul("a.js"), unmerged_names: str = nul("a.js"),
+                ) -> dict[tuple[str, ...], object]:
+    """The answers `measure_merge` meets with a merge in progress: `MERGE_HEAD` resolves, the status is `printed`, the files
+    differing from `HEAD` are `diffed` and the unmerged ones `unmerged_names`."""
+    return {merge_head(worktree): f"{MERGE_HEAD_SHA}\n", status(worktree): printed, diff_head(worktree): diffed,
+            diff_unmerged(worktree): unmerged_names}
+
+
+def finished(worktree: str = WT, printed: str = "", diffed: str = nul("a.js")) -> dict[tuple[str, ...], object]:
+    """The answers `measure_merge` meets once a merge is committed: no `MERGE_HEAD`, the status is `printed`, `HEAD` has a
+    first parent and the files differing from it are `diffed`."""
+    return {merge_head(worktree): absent(merge_head(worktree)), status(worktree): printed,
+            first_parent(worktree): f"{PARENT_SHA}\n", diff_merge(worktree): diffed}
+
+
+def in_progress_calls(worktree: str = WT) -> list[tuple[str, ...]]:
+    """`measure_merge`'s calls with a merge in progress."""
+    return [merge_head(worktree), status(worktree), diff_head(worktree), diff_unmerged(worktree)]
+
+
+def finished_calls(worktree: str = WT) -> list[tuple[str, ...]]:
+    """`measure_merge`'s calls once a merge is committed and `HEAD` has a first parent."""
+    return [merge_head(worktree), status(worktree), first_parent(worktree), diff_merge(worktree)]
+
+
+def held(files: dict[str, bytes | str], worktree: str = WT) -> FakeFiles:
+    """A `FakeFiles` holding each of `files`, keyed by its name under `worktree`."""
+    return FakeFiles(files={Path(worktree) / name: body for name, body in files.items()}, folders=[Path(worktree)])
