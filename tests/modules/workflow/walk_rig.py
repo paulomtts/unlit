@@ -3,8 +3,9 @@ card can be walked through `task` or `integrate` again and again in one world: w
 folders, in git, on the board and in the run's records is what the next walk finds. Each walk's journal writes are kept
 in a `Walked`."""
 
+import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -335,7 +336,8 @@ class Journals:
         error = error or self.fault("reason", self.faults.checkpoint_reason, record.reason)
         if error is not None:
             raise error
-        self.walked.checkpoints.append(record)
+        stored = json.loads(json.dumps(record.agent, sort_keys=True))
+        self.walked.checkpoints.append(replace(record, agent=stored))
 
     def record_step(self, story_id: str, card_id: str, phase: PhaseRecord) -> None:
         key = (phase.name, phase.status)

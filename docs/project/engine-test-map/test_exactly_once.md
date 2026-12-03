@@ -17,7 +17,7 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_exactly_once.py`, which tests the
 | `am` name | `unlit` place |
 |---|---|
 | `run_subtask(..., resume_from=)` | `WalkSubtask.resume_from` (a `SavedCheckpoint`), walked by `WorkflowController.walk_subtask` |
-| `store.latest_checkpoint` | `Walked.latest()` in `tests/modules/workflow/walk_rig.py`; milestone 5 reads it from `runstore` |
+| `store.latest_checkpoint` | `Walked.latest()` in `tests/modules/workflow/walk_rig.py`, which keeps each checkpoint as the store does, its agent through `json.dumps` and `json.loads`, so a resume reads what JSON gives back; milestone 5 reads it from `runstore` |
 | `store_checkpoints.TurnFloor` | `Adoption` on `CheckpointRecord.floor` (`unlit/modules/workflow/domain/adoption.py`) |
 | `dispatch.AgentRunner.adopt` | `AgentRunnerService.adopt` |
 | `RunDeps.take_adoption` | `RunDeps.take_adoption` (`unlit/modules/workflow/domain/run_state.py`) |
