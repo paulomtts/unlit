@@ -10,10 +10,13 @@ so there is no `steps_seam_*.md` for it.
 
 ## Findings
 
-1. **The harness names and the default harness are given to `resolve_target`** by its caller; no test proves they are
-   the `harness` module's real adapters and its default. Closed by card `bc8bb7ca` (03.4.4.3).
-2. **`next_attempt` takes the card's folder**; no test proves that folder is the run tree's (`StoreLayout`'s). Closed by
-   card `bc8bb7ca` (03.4.4.3).
+1. **The harness names and the default harness are given to `resolve_target`** by the runner, which asks its
+   launcher (`AgentLauncher.harnesses`); `HarnessLauncher` reads them from `harness`'s `ListHarnesses`. Proved by
+   `tests/modules/harness/application/test_list_harnesses.py` and
+   `R::test_the_harness_names_come_from_the_launcher`. None, by design.
+2. **The runner is given the run folder** (`RunnerSettings.run_folder`) and opens its attempts in
+   `run_folder / card_id`; that the run folder is the one `runstore`'s `OpenRunFolder` answers is the engine entry's
+   wiring. Closed by card `e12a99f9` (03.4.6.7).
 3. **`classify` takes the limit hit already read** by the `harness` module (`Launched.limit`), so `am`'s `clock` and
    `adapter.limit_hit` parameters are gone; the reading is proved by
    `tests/modules/harness/application/services/test_launch_service.py`. None, by design.
@@ -24,6 +27,12 @@ so there is no `steps_seam_*.md` for it.
    by design.
 6. **`Adopted` is not brought**: nothing here uses it, and an unused value is dead code. Closed by card `cc440b98`
    (03.4.4.4).
+7. **The journal port has no adapter yet** (`PhaseJournal`); the runner's records are proved against a mock with the
+   port's spec. Closed by card `ce03275f` (03.4.6.4).
+8. **A usage-limit hit ends the phase at once** until the waits land: a verdict carrying a `limit` is neither
+   redispatched nor retried. Closed by card `cc440b98` (03.4.4.4).
+9. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
+   outside the adapter reaches it. Closed by card `da7f6748` (03.4.6.2).
 
 ## Where each name went
 
@@ -37,13 +46,28 @@ so there is no `steps_seam_*.md` for it.
 | `next_attempt`, `read_result`, `classify`, `prompt.RenderedPrompt.write` (`write_prompt`) | `AttemptService` in `unlit/modules/workflow/application/services/attempt_service.py` |
 | new: `DispatchFiles`, `LocalDispatchFiles`, `FakeDispatchFiles` | `unlit/modules/workflow/application/ports/dispatch_files.py`, `unlit/modules/workflow/adapters/local_dispatch_files.py`, `tests/fakes/fake_dispatch_files.py` |
 | `FEEDBACK_HEADING` (the re-export) | not re-exported: `append_feedback` imports it from `unlit/modules/workflow/application/logic/brief.py` |
-| `STDOUT_NAME`, `_spawn_kwargs`, `AgentRunner` and the rest of the runner | card `bc8bb7ca` (03.4.4.3) |
+| `STDOUT_NAME`; new: `HarnessNames`, `RunnerSettings` | `unlit/modules/workflow/domain/dispatch.py` |
+| `AgentRunner` (`__call__` is `run`, `_attempt`, `_worktree`, `_record_phase`, `_record_attempt`) | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` (the profile names every service class `*Service`) |
+| `AgentRunner.timeout_for` | `timeout_for` in `unlit/modules/workflow/application/logic/dispatch.py` |
+| `AgentRunner.turn_allowance` | card `cc440b98` (03.4.4.4) |
+| `_spawn_kwargs` | not brought (deviation "A launch carries a handle, not an `on_spawn` hook") |
+| `walk.bind_arguments`, `walk.gate_values` | `unlit/modules/workflow/application/logic/binding.py` |
+| `walk.GateVerdict`, `walk.RESERVED_CONTEXT_KEYS` | `unlit/modules/workflow/domain/gate_verdict.py` |
+| `walk.evaluate_gates` | `GateEvaluationService.evaluate` in `unlit/modules/workflow/application/services/gate_evaluation.py` |
+| `models.PhaseRun`, `models.Attempt` as the runner records them | `PhaseRecord`, `AttemptRecord` in `unlit/modules/workflow/domain/journal.py` |
+| `store.record_phase`, `store.record_attempt` | the `PhaseJournal` port, `unlit/modules/workflow/application/ports/phase_journal.py` (Finding 7) |
+| the launcher callable, `target.adapter.build_command` | the `AgentLauncher` port, `HarnessLauncher` over `harness`'s `BuildCommand` and `Launch`, `FakeAgentLauncher` |
+| the launcher's own exceptions | `LaunchFailed` in `unlit/modules/workflow/domain/errors.py` |
+| `store_db.StoreBusyError` as the runner sees it | `JournalBusy` in `unlit/modules/workflow/domain/errors.py` |
 | `Adopted`, `_recorded_phase`, `MAX_LIMIT_WAITS`, `LIMIT_MARGIN`, `UNKNOWN_RESET_BACKOFF`, `UNKNOWN_RESET_RETRIES`, `LIMIT_POLL`, `Clock`, `_utcnow` | card `cc440b98` (03.4.4.4) |
 
 ## Tests
 
 `D` is `tests/modules/workflow/domain/test_dispatch.py`, `L` `tests/modules/workflow/application/logic/test_dispatch.py`,
-`S` `tests/modules/workflow/application/services/test_attempt_service.py`. 28 rows are mapped and 110 are `left`.
+`S` `tests/modules/workflow/application/services/test_attempt_service.py`, `R`
+`tests/modules/workflow/application/services/test_agent_runner.py`, `G`
+`tests/modules/workflow/application/services/test_gate_evaluation.py`, `A`
+`tests/modules/workflow/adapters/test_harness_launcher.py`. 97 rows are mapped and 41 are `left`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -52,7 +76,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_attempt_numbers_are_per_phase:73` | reshaped | `S::test_next_attempt[numbers are per phase]` | |
 | `test_next_attempt_is_one_past_paths_highest_attempt:79` | reshaped | `S::test_next_attempt[one attempt existing is two, three attempts existing is four]` | it monkeypatched a private seam; the count itself is proved |
 | `test_next_attempt_equals_highest_attempt_plus_one_on_disk[3]:93` | reshaped | `S::test_next_attempt[the first attempt is numbered one, one attempt existing is two, three attempts existing is four]` | a plain file and a gap are rows of their own (Finding 5) |
-| `test_the_attempt_directory_is_outside_the_worktree:101` | left | — | the attempt folder's place is `StoreLayout.attempt_path`'s ([test_paths.md](test_paths.md)); making it for an attempt is card `bc8bb7ca` (03.4.4.3) |
+| `test_the_attempt_directory_is_outside_the_worktree:101` | reshaped | `R::test_run_returns[a valid result with passing gates is the phase result]`, `S::test_open_attempt` | the folder is `<run folder>/<card>/<phase>.<n>`, never under the worktree; that the run folder is `runstore`'s is Finding 2 |
 | `test_a_written_prompt_lands_in_the_attempt_directory:113` | reshaped | `S::test_write_prompt[the prompt lands in the attempt folder as utf-8]` | `RenderedPrompt.write` is `AttemptService.write_prompt` |
 | `test_an_explicit_harness_assignment_wins:204` | reshaped | `L::test_resolve_target[an explicit harness assignment wins]` | the harness is named, not held (Finding 1) |
 | `test_an_unassigned_role_falls_back_to_the_default_harness_and_its_policy_model:219` | reshaped | `L::test_resolve_target[an unassigned role falls back to the default harness and its policy model]` | |
@@ -75,83 +99,83 @@ so there is no `steps_seam_*.md` for it.
 | `test_read_result_with_no_model_is_ok_without_touching_the_path:483` | reshaped | `S::test_read_result[no model is ok without touching the path, no model and no path is ok]` | the fake records no call |
 | `test_read_result_judges_the_file_alone:487` | reshaped | `S::test_read_result[a missing file is a harness error, text that is not json is schema invalid, json the model refuses is schema invalid, bytes that are not utf-8 are schema invalid, a valid file is ok with its dump]` | one row per case |
 | `test_classify_after_a_clean_exit_is_read_result:509` | reshaped | `S::test_classify_after_a_clean_exit_is_read_result` | |
-| `test_a_valid_result_with_passing_gates_is_the_phase_result:613` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_the_injected_launcher_is_the_only_way_a_process_could_start:631` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_the_outcome_is_journalled_on_the_attempt:664` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_the_engine_never_opens_the_harness_log[3]:703` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_timed_out_attempt_journals_its_duration_and_no_usage:748` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_persistently_invalid_result_retries_to_max_attempts_then_fails:767` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_non_json_result_is_schema_invalid_and_retried:793` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_two_harness_errors_fail_the_phase_as_today:808` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_non_zero_exit_is_harness_error:838` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_timeout_is_harness_error_and_the_log_survives:851` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_harness_error_is_redispatched_once_and_the_second_attempt_can_succeed:876` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_an_ok_first_attempt_dispatches_once:894` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_redispatch_brief_carries_no_harness_error_feedback:906` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_the_redispatch_warning_names_the_journalled_attempt_number:922` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_redispatch_does_not_consume_the_retry_budget:941` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_redispatch_plus_a_spent_retry_budget_stops_at_budget_plus_one:957` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_harness_error_after_a_schema_retry_is_still_redispatched:975` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_second_harness_error_after_a_schema_retry_fails_the_phase:997` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_phase_with_no_retry_block_still_gets_the_redispatch:1017` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_broken_gate_on_the_redispatch_fails_at_once:1032` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_non_zero_exit_is_redispatched:1049` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_timeout_is_never_redispatched:1061` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_timeout_for_prefers_the_phase_override_then_the_run_default_then_1800:1119` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_the_production_runner_factory_resolves_1800_for_every_phase:1173` | left | — | card `bc8bb7ca` (03.4.4.3): the runner factory |
-| `test_runners_do_not_share_one_overrides_table:1185` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_each_attempt_journals_the_timeout_resolved_for_its_phase:1202` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_the_launcher_receives_the_resolved_timeout:1226` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_a_redispatch_keeps_the_phase_timeout:1246` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_a_timed_out_attempt_under_an_override_is_dispatched_once_with_it:1265` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_timeout_is_not_a_runner_field:1288` | left | — | card `bc8bb7ca` (03.4.4.3): timeouts per phase |
-| `test_a_result_less_phase_redispatches_a_bad_exit:1302` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_launcher_exception_is_not_redispatched:1324` | left | — | card `bc8bb7ca` (03.4.4.3): the one-shot redispatch |
-| `test_a_retryable_gate_failure_re_dispatches_with_the_gate_detail:1344` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_gate_failure_outside_retry_on_is_not_retried:1369` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_gate_failure_keeps_the_dispatch_s_own_result:1385` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_gate_that_raises_stops_after_one_dispatch:1403` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_agent_runner_maps_a_broken_gate_to_a_fatal_gate_failed[3]:1479` | left | — | card `bc8bb7ca` (03.4.4.3): a broken gate through the runner; the text is proved by `L::test_broken_gate_message` |
-| `test_a_warning_gate_passes_and_warns_exactly_once:1499` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_failing_gate_records_the_rendered_message_as_the_detail:1517` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_an_unbindable_gate_parameter_propagates_as_engine_error:1543` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_warning_before_a_failing_gate_is_kept_once:1567` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_result_less_phase_still_runs_its_gates_against_none:1585` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_control_flow_signal_from_a_gate_is_not_caught:1608` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_agent_runner_takes_a_failing_verdict_from_the_shared_evaluator:1622` | left | — | card `bc8bb7ca` (03.4.4.3): a broken gate through the runner; the text is proved by `L::test_broken_gate_message` |
-| `test_agent_runner_maps_a_broken_verdict_from_the_shared_evaluator_to_fatal:1651` | left | — | card `bc8bb7ca` (03.4.4.3): a broken gate through the runner; the text is proved by `L::test_broken_gate_message` |
-| `test_a_phase_with_no_retry_block_dispatches_exactly_once:1676` | left | — | card `bc8bb7ca` (03.4.4.3): gates on an agent phase |
-| `test_a_phase_with_no_result_model_declared_needs_no_table_entry:1693` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_spec_phase_validates_its_result_and_returns_the_json_dump:1742` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_spec_result_missing_path_is_schema_invalid_and_fails_the_phase:1759` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_spec_attempt_that_writes_no_result_file_is_a_harness_error:1776` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_an_unregistered_result_model_is_a_named_engine_error:1790` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_context_with_no_worktree_is_a_named_engine_error:1805` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_failed_attempt_row_write_leaves_neither_line_nor_row:1818` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_all_four_outcome_names_are_journalled_as_distinct_values:1842` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_an_unexpected_error_mid_attempt_still_closes_the_phase:1879` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_busy_record_propagates_without_a_failed_phase_record[2]:1903` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_a_default_runner_carries_the_shipped_result_model_table:1943` | left | — | card `bc8bb7ca` (03.4.4.3): the runner of an agent phase |
-| `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | card `bc8bb7ca` (03.4.4.3): the runner factory |
-| `test_the_prompt_the_launcher_is_pointed_at_is_the_full_brief:1992` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_the_result_contract_embeds_the_phases_result_schema:2013` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_phase_with_no_declared_result_gets_no_result_contract:2028` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_the_journalled_prompt_path_is_the_file_the_launcher_was_pointed_at:2051` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_role_with_no_methodology_still_composes_a_brief:2083` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_methodology_documents_own_headings_survive_into_the_brief:2099` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_prompt_that_cannot_be_written_is_a_named_engine_error:2116` | left | — | card `bc8bb7ca` (03.4.4.3): through the runner; the refusal is proved by `S::test_write_prompt_refuses` |
-| `test_a_retry_prompt_carries_the_feedback_after_exactly_one_contract:2142` | left | — | card `bc8bb7ca` (03.4.4.3): feedback through the runner; the joining is proved by `L::test_append_feedback` |
-| `test_a_third_attempt_accumulates_both_feedback_blocks_with_one_contract:2162` | left | — | card `bc8bb7ca` (03.4.4.3): feedback through the runner; the joining is proved by `L::test_append_feedback` |
-| `test_each_attempts_prompt_names_its_own_result_path:2186` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_retry_changes_only_the_result_path_and_the_feedback:2204` | left | — | card `bc8bb7ca` (03.4.4.3): feedback through the runner; the joining is proved by `L::test_append_feedback` |
-| `test_accumulated_feedback_blocks_keep_the_order_they_were_produced:2226` | left | — | card `bc8bb7ca` (03.4.4.3): feedback through the runner; the joining is proved by `L::test_append_feedback` |
-| `test_result_class_is_used_directly:2254` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_result_class_wins_over_a_same_named_table_entry:2271` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_phase_model_retry_is_honoured:2294` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_phase_model_retry_does_not_retry_an_outcome_outside_on:2313` | left | — | card `bc8bb7ca` (03.4.4.3): the brief per attempt |
-| `test_a_launcher_that_declares_on_spawn_gets_the_bridge_calls_hook:2350` | left | — | card `bc8bb7ca` (03.4.4.3): `on_spawn` |
-| `test_a_launcher_that_declares_on_spawn_gets_none_outside_a_bridge_call:2366` | left | — | card `bc8bb7ca` (03.4.4.3): `on_spawn` |
-| `test_a_launcher_without_on_spawn_still_works_inside_a_bridge_call:2378` | left | — | card `bc8bb7ca` (03.4.4.3): `on_spawn` |
+| `test_a_valid_result_with_passing_gates_is_the_phase_result:613` | reshaped | `R::test_run_returns[a valid result with passing gates is the phase result]`, `R::test_the_phase_records[a done phase is started then done]` | |
+| `test_the_injected_launcher_is_the_only_way_a_process_could_start:631` | reshaped | `R::test_the_launcher_gets_the_attempts_dispatch`, `A::test_launch` | no `Popen` trap: the service imports no process code, and the argv is the harness's (`BuildCommand`) |
+| `test_the_outcome_is_journalled_on_the_attempt:664` | reshaped | `R::test_the_terminal_attempt_record[a clean exit]` | the whole record; `AttemptRecord` has no usage fields |
+| `test_the_engine_never_opens_the_harness_log[3]:703` | reshaped | `R::test_the_runner_never_opens_the_log[after a clean exit, after a non-zero exit, after a timeout]` | no file call names `stdout.log`; the log's state is the launcher's |
+| `test_a_timed_out_attempt_journals_its_duration_and_no_usage:748` | reshaped | `R::test_the_terminal_attempt_record[a timeout]` | |
+| `test_a_persistently_invalid_result_retries_to_max_attempts_then_fails:767` | reshaped | `R::test_run_fails[a persistently invalid result retries to max attempts then fails]`, `R::test_feedback_through_the_runner[a retry carries the feedback after exactly one contract]` | |
+| `test_a_non_json_result_is_schema_invalid_and_retried:793` | reshaped | `R::test_run_returns[a non-json result is schema invalid and retried]` | |
+| `test_two_harness_errors_fail_the_phase_as_today:808` | reshaped | `R::test_the_redispatch[two harness errors fail the phase]` | |
+| `test_a_non_zero_exit_is_harness_error:838` | reshaped | `R::test_run_fails[a non-zero exit is a harness error]` | the whole detail |
+| `test_a_timeout_is_harness_error_and_the_log_survives:851` | reshaped | `R::test_run_fails[a timeout is a harness error]`, `R::test_the_runner_never_opens_the_log[after a timeout]` | the log stays where the launcher left it |
+| `test_a_harness_error_is_redispatched_once_and_the_second_attempt_can_succeed:876` | reshaped | `R::test_the_redispatch[a harness error is redispatched once and the second attempt can succeed]` | |
+| `test_an_ok_first_attempt_dispatches_once:894` | reshaped | `R::test_the_redispatch[an ok first attempt dispatches once]` | |
+| `test_a_redispatch_brief_carries_no_harness_error_feedback:906` | reshaped | `R::test_the_redispatch_brief_carries_no_feedback` | |
+| `test_the_redispatch_warning_names_the_journalled_attempt_number:922` | reshaped | `R::test_the_redispatch[the warning names the recorded attempt number]` | |
+| `test_a_redispatch_does_not_consume_the_retry_budget:941` | reshaped | `R::test_the_redispatch[a redispatch does not spend the budget]` | |
+| `test_a_redispatch_plus_a_spent_retry_budget_stops_at_budget_plus_one:957` | reshaped | `R::test_the_redispatch[a redispatch plus a spent budget stops at budget plus one]` | |
+| `test_a_harness_error_after_a_schema_retry_is_still_redispatched:975` | reshaped | `R::test_the_redispatch[a harness error after a schema retry is still redispatched]`, `R::test_feedback_through_the_runner[a redispatch after a schema retry keeps the one feedback block]` | |
+| `test_a_second_harness_error_after_a_schema_retry_fails_the_phase:997` | reshaped | `R::test_the_redispatch[a second harness error after a schema retry fails the phase]` | |
+| `test_a_phase_with_no_retry_block_still_gets_the_redispatch:1017` | reshaped | `R::test_the_redispatch[a phase with no retry block still gets the redispatch]` | |
+| `test_a_broken_gate_on_the_redispatch_fails_at_once:1032` | reshaped | `R::test_the_redispatch[a broken gate on the redispatch fails at once]` | |
+| `test_a_non_zero_exit_is_redispatched:1049` | reshaped | `R::test_the_redispatch[a non-zero exit is redispatched]` | |
+| `test_a_timeout_is_never_redispatched:1061` | reshaped | `R::test_the_redispatch[a timeout is never redispatched]` | |
+| `test_timeout_for_prefers_the_phase_override_then_the_run_default_then_1800:1119` | reshaped | `L::test_timeout_for[the phase override wins, the run default is next, neither is 1800, only another phase's override is 1800, an override for another phase is not read, a sub-floor override passes through, a sub-floor run default passes through]` | a pure rule |
+| `test_the_production_runner_factory_resolves_1800_for_every_phase:1173` | left | — | the runner is built by the run commands (card `e12a99f9`, milestone 5); the 1800 default is `L::test_timeout_for[neither is 1800]` |
+| `test_runners_do_not_share_one_overrides_table:1185` | left | — | `RunnerSettings` is frozen and built per runner, so no table is shared (`D::test_the_runner_settings_cannot_be_changed`) |
+| `test_each_attempt_journals_the_timeout_resolved_for_its_phase:1202` | reshaped | `R::test_timeouts[each attempt records the timeout resolved for its phase]` | |
+| `test_the_launcher_receives_the_resolved_timeout:1226` | reshaped | `R::test_timeouts[each attempt records the timeout resolved for its phase]`, `A::test_launch` | the dispatch carries the timeout; the adapter hands it to `Launch` |
+| `test_a_redispatch_keeps_the_phase_timeout:1246` | reshaped | `R::test_timeouts[a redispatch keeps the phase timeout]` | |
+| `test_a_timed_out_attempt_under_an_override_is_dispatched_once_with_it:1265` | reshaped | `R::test_timeouts[a timed-out attempt under an override is dispatched once with it]` | |
+| `test_timeout_is_not_a_runner_field:1288` | left | — | an unknown keyword is Python's refusal; nothing of `unlit`'s own |
+| `test_a_result_less_phase_redispatches_a_bad_exit:1302` | reshaped | `R::test_the_redispatch[a result-less phase redispatches a bad exit]` | |
+| `test_a_launcher_exception_is_not_redispatched:1324` | reshaped | `R::test_run_raises[a launcher raising LaunchFailed, a launcher raising OSError]` | a launch that cannot start is `LaunchFailed` (deviation "A launch that cannot start is `LaunchFailed`") |
+| `test_a_retryable_gate_failure_re_dispatches_with_the_gate_detail:1344` | reshaped | `R::test_gates_through_the_runner[a retryable gate failure is retried]`, `R::test_a_retryable_gate_failure_feeds_its_message_back` | |
+| `test_a_gate_failure_outside_retry_on_is_not_retried:1369` | reshaped | `R::test_run_fails[a gate failure outside retry on is dispatched once]` | |
+| `test_a_gate_failure_keeps_the_dispatch_s_own_result:1385` | reshaped | `R::test_a_gate_failure_keeps_the_dispatchs_own_result` | |
+| `test_a_gate_that_raises_stops_after_one_dispatch:1403` | reshaped | `R::test_gates_through_the_runner[a raising gate stops after one dispatch]` | |
+| `test_agent_runner_maps_a_broken_gate_to_a_fatal_gate_failed[3]:1479` | reshaped | `R::test_gates_through_the_runner[a raising gate stops after one dispatch, a str gate stops after one dispatch, an empty-list gate stops after one dispatch]` | the whole detail, recorded as the phase's |
+| `test_a_warning_gate_passes_and_warns_exactly_once:1499` | reshaped | `R::test_gates_through_the_runner[a warning gate passes and warns once]` | |
+| `test_a_failing_gate_records_the_rendered_message_as_the_detail:1517` | reshaped | `R::test_gates_through_the_runner[a failing gate records the rendered message as the phase detail]`, `R::test_a_retryable_gate_failure_feeds_its_message_back` | |
+| `test_an_unbindable_gate_parameter_propagates_as_engine_error:1543` | reshaped | `R::test_an_unbindable_gate_propagates_and_fails_the_phase`, `G::test_an_unbindable_gate_propagates` | the whole detail |
+| `test_a_warning_before_a_failing_gate_is_kept_once:1567` | reshaped | `R::test_gates_through_the_runner[a warning before a failing gate is kept once]` | |
+| `test_a_result_less_phase_still_runs_its_gates_against_none:1585` | reshaped | `R::test_gates_through_the_runner[a result-less phase runs its gates against None]` | |
+| `test_a_control_flow_signal_from_a_gate_is_not_caught:1608` | reshaped | `R::test_a_control_flow_signal_from_a_gate_propagates_unrecorded`, `G::test_a_control_flow_signal_is_not_caught` | |
+| `test_agent_runner_takes_a_failing_verdict_from_the_shared_evaluator:1622` | reshaped | `R::test_gates_through_the_runner[a failing gate records the rendered message as the phase detail]`, `G::test_evaluate_gates[a failing mapping fails with its sorted message]` | no monkeypatched evaluator: the real one is driven through a failing gate |
+| `test_agent_runner_maps_a_broken_verdict_from_the_shared_evaluator_to_fatal:1651` | reshaped | `R::test_gates_through_the_runner[a raising gate stops after one dispatch]`, `G::test_evaluate_gates[a raising gate is broken]` | as `:1622` |
+| `test_a_phase_with_no_retry_block_dispatches_exactly_once:1676` | reshaped | `R::test_run_fails[a phase with no retry block dispatches exactly once]` | |
+| `test_a_phase_with_no_result_model_declared_needs_no_table_entry:1693` | reshaped | `R::test_run_returns[a result-less phase returns None]` | there is no table to need an entry in; the result path is `spec.1/result.json` |
+| `test_a_spec_phase_validates_its_result_and_returns_the_json_dump:1742` | reshaped | `R::test_run_returns[a spec phase returns its json dump]`, `R::test_the_result_contract_embeds_the_result_schema[a spec phase's SpecResult]` | |
+| `test_a_spec_result_missing_path_is_schema_invalid_and_fails_the_phase:1759` | reshaped | `R::test_run_fails[a spec result missing path is schema invalid]` | the whole detail |
+| `test_a_spec_attempt_that_writes_no_result_file_is_a_harness_error:1776` | reshaped | `R::test_run_fails[a spec attempt with no result file is a harness error]` | redispatched once, then the second attempt's detail |
+| `test_an_unregistered_result_model_is_a_named_engine_error:1790` | left | — | a phase's `result` is its class (`domain/phases.py`); there is no result-model table by name |
+| `test_a_context_with_no_worktree_is_a_named_engine_error:1805` | reshaped | `R::test_run_refuses_before_recording[no worktree, a worktree of None]` | nothing recorded, nothing launched |
+| `test_a_failed_attempt_row_write_leaves_neither_line_nor_row:1818` | reshaped | `R::test_run_raises[a failing record_attempt]` | that an event and its row are one transaction is `runstore`'s |
+| `test_all_four_outcome_names_are_journalled_as_distinct_values:1842` | reshaped | `R::test_the_four_outcomes_are_recorded_as_themselves[ok, schema_invalid, gate_failed, harness_error]` | |
+| `test_an_unexpected_error_mid_attempt_still_closes_the_phase:1879` | reshaped | `R::test_run_raises[a launcher raising OSError]` | the whole detail |
+| `test_a_busy_record_propagates_without_a_failed_phase_record[2]:1903` | reshaped | `R::test_a_busy_journal_propagates_without_a_failed_record[from record_phase done, from record_attempt]` | `JournalBusy` is the port's busy error |
+| `test_a_default_runner_carries_the_shipped_result_model_table:1943` | left | — | a phase's `result` is its class; there is no result-model table by name |
+| `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | the runner is built by the run commands (card `e12a99f9`, milestone 5), and there is no table |
+| `test_the_prompt_the_launcher_is_pointed_at_is_the_full_brief:1992` | reshaped | `R::test_the_brief_holds_its_parts_in_order`, `R::test_the_brief[the prompt is the whole brief with its result contract]` | |
+| `test_the_result_contract_embeds_the_phases_result_schema:2013` | reshaped | `R::test_the_result_contract_embeds_the_result_schema[an explore phase's CriticResult]` | |
+| `test_a_phase_with_no_declared_result_gets_no_result_contract:2028` | reshaped | `R::test_the_brief[a result-less phase gets no result contract]` | |
+| `test_the_journalled_prompt_path_is_the_file_the_launcher_was_pointed_at:2051` | reshaped | `R::test_the_recorded_prompt_path_is_the_launchers` | |
+| `test_a_role_with_no_methodology_still_composes_a_brief:2083` | reshaped | `R::test_the_brief[a role with no methodology still composes]` | |
+| `test_a_methodology_documents_own_headings_survive_into_the_brief:2099` | reshaped | `R::test_the_brief_holds_its_parts_in_order` | |
+| `test_a_prompt_that_cannot_be_written_is_a_named_engine_error:2116` | reshaped | `R::test_run_raises[a prompt that cannot be written]` | nothing launched, phase `failed` with the whole detail |
+| `test_a_retry_prompt_carries_the_feedback_after_exactly_one_contract:2142` | reshaped | `R::test_feedback_through_the_runner[a retry carries the feedback after exactly one contract]` | the whole prompt |
+| `test_a_third_attempt_accumulates_both_feedback_blocks_with_one_contract:2162` | reshaped | `R::test_feedback_through_the_runner[a third attempt carries both blocks oldest first with one contract]` | the whole prompt |
+| `test_each_attempts_prompt_names_its_own_result_path:2186` | reshaped | `R::test_feedback_through_the_runner[the first prompt carries no feedback and its own result path, a retry carries the feedback after exactly one contract]` | |
+| `test_a_retry_changes_only_the_result_path_and_the_feedback:2204` | reshaped | `R::test_feedback_through_the_runner[the first prompt carries no feedback and its own result path, a retry carries the feedback after exactly one contract]` | both prompts compared whole |
+| `test_accumulated_feedback_blocks_keep_the_order_they_were_produced:2226` | reshaped | `R::test_feedback_through_the_runner[a third attempt carries both blocks oldest first with one contract]` | |
+| `test_result_class_is_used_directly:2254` | reshaped | `R::test_run_returns[a result class is used directly]` | |
+| `test_a_result_class_wins_over_a_same_named_table_entry:2271` | left | — | there is no result-model table by name |
+| `test_phase_model_retry_is_honoured:2294` | reshaped | `R::test_run_returns[a schema retry then ok]` | |
+| `test_phase_model_retry_does_not_retry_an_outcome_outside_on:2313` | reshaped | `R::test_run_fails[a gate failure not in on with attempts left is dispatched once]` | |
+| `test_a_launcher_that_declares_on_spawn_gets_the_bridge_calls_hook:2350` | left | — | no `on_spawn` hook and no signature inspection (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling through the handle is the bridge's, card `da7f6748` |
+| `test_a_launcher_that_declares_on_spawn_gets_none_outside_a_bridge_call:2366` | reshaped | `A::test_every_launch_gets_a_fresh_unkilled_handle` | outside a bridge call a launch's handle is fresh and never killed |
+| `test_a_launcher_without_on_spawn_still_works_inside_a_bridge_call:2378` | left | — | no `on_spawn` hook (deviation "A launch carries a handle, not an `on_spawn` hook"); the bridge is card `da7f6748` |
 | `test_adopt_returns_the_recorded_result_without_dispatching:2494` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
 | `test_adopted_is_a_frozen_plain_value:2508` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
 | `test_an_attempt_at_or_below_the_floor_is_not_adopted:2516` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
@@ -202,3 +226,23 @@ so there is no `steps_seam_*.md` for it.
   schema invalid naming its error class]`, `S::test_classify[a clean exit with a limit is judged on the file]`.
 - `tests/modules/workflow/application/ports/test_dispatch_files.py` and
   `tests/modules/workflow/adapters/test_local_dispatch_files.py`: the port's fake and its disk adapter.
+- `D::test_the_log_of_an_attempt_is_stdout_log`, `D::test_the_runner_settings_default_to_no_assignment_and_no_timeouts`,
+  `D::test_the_runner_settings_cannot_be_changed`, `D::test_harness_names_compare_by_value`, and
+  `tests/modules/workflow/domain/test_errors.py::test_a_launch_failure_carries_its_kind_and_message`,
+  `tests/modules/workflow/domain/test_errors.py::test_a_busy_journal_is_a_runtime_error`: the runner's values.
+- `tests/modules/workflow/application/logic/test_binding.py::test_bind_arguments`,
+  `tests/modules/workflow/application/logic/test_binding.py::test_bind_arguments_refuses`,
+  `tests/modules/workflow/application/logic/test_binding.py::test_gate_values`: `walk.py`'s binding rules, here because
+  the runner needs them (card `c4d3cf88` maps `test_walk.py` onto them).
+- `G::test_evaluate_gates`, `G::test_an_unbindable_gate_propagates`, `G::test_a_control_flow_signal_is_not_caught`: the
+  shared evaluator on its own.
+- `S::test_open_attempt`, `S::test_open_attempt_refuses`, and the `make_folder` rows of
+  `tests/modules/workflow/application/ports/test_dispatch_files.py` and
+  `tests/modules/workflow/adapters/test_local_dispatch_files.py`.
+- `tests/modules/workflow/application/ports/test_agent_launcher.py`: the launcher's fake against its port.
+- `A::test_harnesses`, `A::test_launch`, `A::test_launch_refuses`, `A::test_every_launch_gets_a_fresh_unkilled_handle`.
+- `tests/modules/harness/application/test_list_harnesses.py::test_list_harnesses`,
+  `tests/modules/harness/application/test_build_command.py::test_build_command`.
+- `R::test_the_phase_records`, `R::test_each_call_gets_its_own_redispatch`,
+  `R::test_a_role_that_does_not_load_records_nothing`, `R::test_run_raises[an attempt folder that cannot be made]`,
+  `R::test_the_redispatch[a usage-limit hit is never redispatched]`.

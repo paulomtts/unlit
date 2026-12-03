@@ -286,3 +286,29 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   attempt`).
 - **Commit.** `c6eaa7b`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A launch carries a handle, not an `on_spawn` hook
+
+- **`am`.** `AgentRunner` inspects its launcher's signature (`_spawn_kwargs`) and, when the launcher declares
+  `on_spawn`, passes `bridge.current_spawn_hook()`, or `None` outside a bridge call.
+- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands every `Launch` a new
+  `LaunchHandle`, never reused and never killed by the adapter; nothing inspects a signature. Reaching the handle to
+  cancel a running attempt is the bridge's (card `da7f6748`).
+- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pin is
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle`. No
+  recording sees the hook.
+- **Commit.** `57db376`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A launch that cannot start is `LaunchFailed`
+
+- **`am`.** The launcher's own exception (`UnsupportedLauncherError`, `IsolationUnavailableError`, `ValueError`,
+  `OSError`) propagates out of `AgentRunner`, and the phase's recorded detail is that class and its text.
+- **`unlit`.** `HarnessLauncher` turns each refusal (`CommandRefused`, `LauncherUnsupported`, `IsolationUnavailable`,
+  `LaunchRefused`) into `LaunchFailed(kind, message)`, so the phase's detail is `LaunchFailed: <kind>: <message>`.
+- **Differs from.** `am`'s `test_dispatch.py:1324` and `:1879`; the `unlit` pins are
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_launch_refuses` and
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_run_raises` (row `a launcher raising
+  LaunchFailed`).
+- **Commit.** `57db376`.
+- **Milestone 5.** A recording whose phase failed to launch shows the `LaunchFailed:` prefix in its phase detail.
