@@ -2,8 +2,9 @@
 
 Source: `am` at `74cc2a0`, `tests/test_dispatch.py`, which tests `src/agent_manager/dispatch.py`: `next_attempt`,
 `resolve_target`, `build_dispatch`, `classify`, `read_result`, `_append_feedback`, `_broken_gate_message`, the runner of
-an agent phase (`AgentRunner`), its usage-limit waits and `adopt`. Card `d0d50a8e` maps the whole file; it brings lines
-1-380 of `dispatch.py`, and the rows it does not bring are `left` naming the card that does.
+an agent phase (`AgentRunner`), its usage-limit waits and `adopt`. Card `d0d50a8e` maps the whole file and brings lines
+1-380 of `dispatch.py`; card `bc8bb7ca` brings the runner, and card `cc440b98` its usage-limit waits and `adopt`. The
+rows still `left` say why.
 
 No seam case exists for this card: the launcher's `steps.json` has no `dispatch`, `classify` or `resolve_target` call,
 so there is no `steps_seam_*.md` for it.
@@ -25,14 +26,19 @@ so there is no `steps_seam_*.md` for it.
    design.
 5. **`next_attempt` counts attempt folders only**, a deviation recorded in `docs/project/engine-deviations.md`. None,
    by design.
-6. **`Adopted` is not brought**: nothing here uses it, and an unused value is dead code. Closed by card `cc440b98`
-   (03.4.4.4).
+6. **`adopt` reads another run through the `RecordedRuns` port, which has no adapter yet**: reading the run's events
+   (never a projection), turning an empty or undecodable run into `RecordedRunUnreadable` with a `"<class>: <text>"`
+   reason, and shedding retired usage keys are the adapter's. Closed by card `ce03275f` (03.4.6.4).
 7. **The journal port has no adapter yet** (`PhaseJournal`); the runner's records are proved against a mock with the
    port's spec. Closed by card `ce03275f` (03.4.6.4).
-8. **A usage-limit hit ends the phase at once** until the waits land: a verdict carrying a `limit` is neither
-   redispatched nor retried. Closed by card `cc440b98` (03.4.4.4).
+8. **The runner is given its sleeper and stop check**: `SystemSleeper` exists and `StopSignal` answers `stop_requested`, and handing the
+   runner the running subtask's `StopSignal` is the runtime's wiring. Closed by card `e12a99f9` (03.4.6.7).
 9. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
    outside the adapter reaches it. Closed by card `da7f6748` (03.4.6.2).
+10. **`turn_allowance` has no caller yet**: growing a turn's timeout by it is compile's. Closed by card `5334e07d`
+    (03.4.6.6).
+11. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
+    resume adopts recorded phases is open. Milestone 4, the maintainer's call.
 
 ## Where each name went
 
@@ -49,7 +55,7 @@ so there is no `steps_seam_*.md` for it.
 | `STDOUT_NAME`; new: `HarnessNames`, `RunnerSettings` | `unlit/modules/workflow/domain/dispatch.py` |
 | `AgentRunner` (`__call__` is `run`, `_attempt`, `_worktree`, `_record_phase`, `_record_attempt`) | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` (the profile names every service class `*Service`) |
 | `AgentRunner.timeout_for` | `timeout_for` in `unlit/modules/workflow/application/logic/dispatch.py` |
-| `AgentRunner.turn_allowance` | card `cc440b98` (03.4.4.4) |
+| `AgentRunner.turn_allowance` | `turn_allowance` in `unlit/modules/workflow/application/logic/limit_wait.py` (Finding 10) |
 | `_spawn_kwargs` | not brought (deviation "A launch carries a handle, not an `on_spawn` hook") |
 | `walk.bind_arguments`, `walk.gate_values` | `unlit/modules/workflow/application/logic/binding.py` |
 | `walk.GateVerdict`, `walk.RESERVED_CONTEXT_KEYS` | `unlit/modules/workflow/domain/gate_verdict.py` |
@@ -59,7 +65,17 @@ so there is no `steps_seam_*.md` for it.
 | the launcher callable, `target.adapter.build_command` | the `AgentLauncher` port, `HarnessLauncher` over `harness`'s `BuildCommand` and `Launch`, `FakeAgentLauncher` |
 | the launcher's own exceptions | `LaunchFailed` in `unlit/modules/workflow/domain/errors.py` |
 | `store_db.StoreBusyError` as the runner sees it | `JournalBusy` in `unlit/modules/workflow/domain/errors.py` |
-| `Adopted`, `_recorded_phase`, `MAX_LIMIT_WAITS`, `LIMIT_MARGIN`, `UNKNOWN_RESET_BACKOFF`, `UNKNOWN_RESET_RETRIES`, `LIMIT_POLL`, `Clock`, `_utcnow` | card `cc440b98` (03.4.4.4) |
+| `Adopted`, `MAX_LIMIT_WAITS`, `LIMIT_MARGIN`, `UNKNOWN_RESET_BACKOFF`, `UNKNOWN_RESET_RETRIES`, `LIMIT_POLL` | `unlit/modules/workflow/domain/dispatch.py` |
+| the runner's `max_limit_wait_hours`, `limit_margin`, `unknown_reset_backoff`, `poll_interval` | fields of `RunnerSettings` in `unlit/modules/workflow/domain/dispatch.py` |
+| `_recorded_phase` | `recorded_phase` in `unlit/modules/workflow/application/logic/adoption.py`, over the `RecordedRuns` port (Finding 6) |
+| `_limit_deadline` | `limit_deadline` in `unlit/modules/workflow/application/logic/limit_wait.py` |
+| `sleeper` | the `Sleeper` port, `unlit/modules/workflow/application/ports/sleeper.py` (`SystemSleeper`, `FakeSleeper`) |
+| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`, `FakeStopCheck`; Finding 8) |
+| `_wait_out`, `_stopped`, `adopt`, `_decline` | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` |
+| `Clock`, `_utcnow` | `kernel/time.py` `Clock`, injected |
+| `store.replay_events` (as `adopt` uses it) | `RecordedRuns.read`, `unlit/modules/workflow/application/ports/recorded_runs.py` (Finding 6) |
+| `JournalError`, `ValidationError` (as `adopt` catches them) | `RecordedRunUnreadable` in `unlit/modules/workflow/domain/errors.py` |
+| new: `RecordedPhase`, `RecordedSubtask`, `RecordedRun` | `unlit/modules/workflow/domain/journal.py` |
 
 ## Tests
 
@@ -67,7 +83,8 @@ so there is no `steps_seam_*.md` for it.
 `S` `tests/modules/workflow/application/services/test_attempt_service.py`, `R`
 `tests/modules/workflow/application/services/test_agent_runner.py`, `G`
 `tests/modules/workflow/application/services/test_gate_evaluation.py`, `A`
-`tests/modules/workflow/adapters/test_harness_launcher.py`. 97 rows are mapped and 41 are `left`.
+`tests/modules/workflow/adapters/test_harness_launcher.py`, `W` `tests/modules/workflow/application/logic/test_limit_wait.py`,
+`P` `tests/modules/workflow/application/logic/test_adoption.py`. 122 rows are mapped and 16 are `left`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -122,7 +139,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_a_non_zero_exit_is_redispatched:1049` | reshaped | `R::test_the_redispatch[a non-zero exit is redispatched]` | |
 | `test_a_timeout_is_never_redispatched:1061` | reshaped | `R::test_the_redispatch[a timeout is never redispatched]` | |
 | `test_timeout_for_prefers_the_phase_override_then_the_run_default_then_1800:1119` | reshaped | `L::test_timeout_for[the phase override wins, the run default is next, neither is 1800, only another phase's override is 1800, an override for another phase is not read, a sub-floor override passes through, a sub-floor run default passes through]` | a pure rule |
-| `test_the_production_runner_factory_resolves_1800_for_every_phase:1173` | left | — | the runner is built by the run commands (card `e12a99f9`, milestone 5); the 1800 default is `L::test_timeout_for[neither is 1800]` |
+| `test_the_production_runner_factory_resolves_1800_for_every_phase:1173` | left | — | the runner is built by the run commands, milestone 5; the 1800 default is `L::test_timeout_for[neither is 1800]` |
 | `test_runners_do_not_share_one_overrides_table:1185` | left | — | `RunnerSettings` is frozen and built per runner, so no table is shared (`D::test_the_runner_settings_cannot_be_changed`) |
 | `test_each_attempt_journals_the_timeout_resolved_for_its_phase:1202` | reshaped | `R::test_timeouts[each attempt records the timeout resolved for its phase]` | |
 | `test_the_launcher_receives_the_resolved_timeout:1226` | reshaped | `R::test_timeouts[each attempt records the timeout resolved for its phase]`, `A::test_launch` | the dispatch carries the timeout; the adapter hands it to `Launch` |
@@ -156,7 +173,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_an_unexpected_error_mid_attempt_still_closes_the_phase:1879` | reshaped | `R::test_run_raises[a launcher raising OSError]` | the whole detail |
 | `test_a_busy_record_propagates_without_a_failed_phase_record[2]:1903` | reshaped | `R::test_a_busy_journal_propagates_without_a_failed_record[from record_phase done, from record_attempt]` | `JournalBusy` is the port's busy error |
 | `test_a_default_runner_carries_the_shipped_result_model_table:1943` | left | — | a phase's `result` is its class; there is no result-model table by name |
-| `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | the runner is built by the run commands (card `e12a99f9`, milestone 5), and there is no table |
+| `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | the runner is built by the run commands, milestone 5, and there is no table |
 | `test_the_prompt_the_launcher_is_pointed_at_is_the_full_brief:1992` | reshaped | `R::test_the_brief_holds_its_parts_in_order`, `R::test_the_brief[the prompt is the whole brief with its result contract]` | |
 | `test_the_result_contract_embeds_the_phases_result_schema:2013` | reshaped | `R::test_the_result_contract_embeds_the_result_schema[an explore phase's CriticResult]` | |
 | `test_a_phase_with_no_declared_result_gets_no_result_contract:2028` | reshaped | `R::test_the_brief[a result-less phase gets no result contract]` | |
@@ -173,42 +190,42 @@ so there is no `steps_seam_*.md` for it.
 | `test_a_result_class_wins_over_a_same_named_table_entry:2271` | left | — | there is no result-model table by name |
 | `test_phase_model_retry_is_honoured:2294` | reshaped | `R::test_run_returns[a schema retry then ok]` | |
 | `test_phase_model_retry_does_not_retry_an_outcome_outside_on:2313` | reshaped | `R::test_run_fails[a gate failure not in on with attempts left is dispatched once]` | |
-| `test_a_launcher_that_declares_on_spawn_gets_the_bridge_calls_hook:2350` | left | — | no `on_spawn` hook and no signature inspection (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling through the handle is the bridge's, card `da7f6748` |
+| `test_a_launcher_that_declares_on_spawn_gets_the_bridge_calls_hook:2350` | left | — | no `on_spawn` hook and no signature inspection (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling a running attempt is the bridge's (Finding 9) |
 | `test_a_launcher_that_declares_on_spawn_gets_none_outside_a_bridge_call:2366` | reshaped | `A::test_every_launch_gets_a_fresh_unkilled_handle` | outside a bridge call a launch's handle is fresh and never killed |
-| `test_a_launcher_without_on_spawn_still_works_inside_a_bridge_call:2378` | left | — | no `on_spawn` hook (deviation "A launch carries a handle, not an `on_spawn` hook"); the bridge is card `da7f6748` |
-| `test_adopt_returns_the_recorded_result_without_dispatching:2494` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_adopted_is_a_frozen_plain_value:2508` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_an_attempt_at_or_below_the_floor_is_not_adopted:2516` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_an_orphaned_attempt_is_never_adopted:2526` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_result_that_no_longer_validates_is_declined[3]:2560` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_gate_that_fails_now_declines:2583` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_gate_that_raises_now_declines_rather_than_raising:2596` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_adopt_reads_the_journal_not_the_projection:2613` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_adopt_reads_another_runs_journal:2624` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_adopt_finds_the_card_under_any_story_of_the_source_run:2650` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_phase_or_card_the_source_run_never_recorded_adopts_nothing_silently:2668` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_the_highest_ok_attempt_above_the_floor_is_adopted:2688` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_source_run_with_no_events_declines:2707` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_phase_without_a_result_model_adopts_none:2727` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_source_event_that_fails_validation_declines:2741` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_source_event_whose_payload_is_not_json_declines:2760` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_source_run_whose_ok_attempt_carries_retired_usage_keys_is_still_adopted:2776` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_an_adopted_phase_keeps_the_recorded_start:2811` | left | — | card `cc440b98` (03.4.4.4): `adopt` |
-| `test_a_limit_hit_waits_for_the_reset_then_dispatches_again:2921` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_a_limit_hit_uses_up_neither_the_retry_budget_nor_the_free_redispatch:2942` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_a_reset_beyond_the_cap_escalates_naming_the_reset_time:2958` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_a_cap_of_zero_never_waits:2974` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_a_cap_above_the_wait_still_waits:2988` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_an_unknown_reset_backs_off_a_fixed_time:2998` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_an_unknown_reset_that_keeps_coming_back_escalates:3007` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_a_stop_during_the_wait_interrupts_it_without_failing_the_phase:3017` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_the_default_stop_is_the_running_subtasks_signal:3044` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_the_turn_allowance_covers_the_waits_and_is_zero_when_waiting_is_off:3060` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
+| `test_a_launcher_without_on_spawn_still_works_inside_a_bridge_call:2378` | left | — | no `on_spawn` hook (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling a running attempt is the bridge's (Finding 9) |
+| `test_adopt_returns_the_recorded_result_without_dispatching:2494` | reshaped | `R::test_adopt[the recorded result is returned without dispatching]` | the source run is the `RecordedRuns` port's answer |
+| `test_adopted_is_a_frozen_plain_value:2508` | moved | `D::test_adopted_is_a_frozen_plain_value` |  |
+| `test_an_attempt_at_or_below_the_floor_is_not_adopted:2516` | reshaped | `R::test_adopt[an attempt at or below the floor is not adopted]`, `P::test_adoptable_attempt` |  |
+| `test_an_orphaned_attempt_is_never_adopted:2526` | reshaped | `R::test_adopt[an orphaned started attempt is never adopted, a harness_error attempt is never adopted]` | a valid file on disk does not rescue either |
+| `test_a_result_that_no_longer_validates_is_declined[3]:2560` | reshaped | `R::test_adopt_declines[a deleted result declines, a result that is not JSON declines, a result the model refuses declines]` |  |
+| `test_a_gate_that_fails_now_declines:2583` | reshaped | `R::test_adopt_declines[a gate that fails now declines]` |  |
+| `test_a_gate_that_raises_now_declines_rather_than_raising:2596` | reshaped | `R::test_adopt_declines[a gate that raises now declines]` |  |
+| `test_adopt_reads_the_journal_not_the_projection:2613` | left | — | reading a run's events, never a projection, is the `RecordedRuns` adapter's (Finding 6) |
+| `test_adopt_reads_another_runs_journal:2624` | reshaped | `R::test_adopt[the recorded result is returned without dispatching]` | the source is a port argument, nothing is copied (no attempt record) |
+| `test_adopt_finds_the_card_under_any_story_of_the_source_run:2650` | reshaped | `R::test_adopt[the card under another story is adopted]`, `P::test_recorded_phase` |  |
+| `test_a_phase_or_card_the_source_run_never_recorded_adopts_nothing_silently:2668` | reshaped | `R::test_adopt[a phase the source run never recorded adopts nothing, a card the source run never recorded adopts nothing]` |  |
+| `test_the_highest_ok_attempt_above_the_floor_is_adopted:2688` | reshaped | `R::test_adopt[the highest ok attempt above floor 0, the highest ok attempt above floor 1, nothing above floor 2]` |  |
+| `test_a_source_run_with_no_events_declines:2707` | left | — | `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` proves the decline; turning those events into `RecordedRunUnreadable` is the adapter's (Finding 6) |
+| `test_a_phase_without_a_result_model_adopts_none:2727` | reshaped | `R::test_adopt[a phase without a result model adopts None]` |  |
+| `test_a_source_event_that_fails_validation_declines:2741` | left | — | `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` proves the decline; turning those events into `RecordedRunUnreadable` is the adapter's (Finding 6) |
+| `test_a_source_event_whose_payload_is_not_json_declines:2760` | left | — | `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` proves the decline; turning those events into `RecordedRunUnreadable` is the adapter's (Finding 6) |
+| `test_a_source_run_whose_ok_attempt_carries_retired_usage_keys_is_still_adopted:2776` | left | — | shedding retired usage keys while reading events is the adapter's (Finding 6); `runstore` already sheds them (`test_store.md`, `:705`) |
+| `test_an_adopted_phase_keeps_the_recorded_start:2811` | reshaped | `R::test_adopt[the recorded result is returned without dispatching]` | the record carries `RECORDED_START` and `NOW` |
+| `test_a_limit_hit_waits_for_the_reset_then_dispatches_again:2921` | reshaped | `R::test_a_limit_hit_waits_for_the_reset_then_dispatches_again`, `R::test_the_limit_wait_is_recorded_on_the_phase` | fake time: the sleeper moves the fake clock |
+| `test_a_limit_hit_uses_up_neither_the_retry_budget_nor_the_free_redispatch:2942` | reshaped | `R::test_limit_waits[a limit hit spends neither the retry budget nor the free redispatch]` |  |
+| `test_a_reset_beyond_the_cap_escalates_naming_the_reset_time:2958` | reshaped | `R::test_a_limit_hit_escalates[a reset beyond the cap escalates naming the reset time]` |  |
+| `test_a_cap_of_zero_never_waits:2974` | reshaped | `R::test_a_limit_hit_escalates[a cap of zero never waits]` |  |
+| `test_a_cap_above_the_wait_still_waits:2988` | reshaped | `R::test_limit_waits[a cap above the wait still waits]` |  |
+| `test_an_unknown_reset_backs_off_a_fixed_time:2998` | reshaped | `R::test_limit_waits[an unknown reset backs off a fixed time]` |  |
+| `test_an_unknown_reset_that_keeps_coming_back_escalates:3007` | reshaped | `R::test_a_limit_hit_escalates[an unknown reset that keeps coming back escalates]` |  |
+| `test_a_stop_during_the_wait_interrupts_it_without_failing_the_phase:3017` | reshaped | `R::test_a_stop_interrupts_the_wait[a stop during the wait interrupts it without failing the phase]` |  |
+| `test_the_default_stop_is_the_running_subtasks_signal:3044` | reshaped | `R::test_a_stop_interrupts_the_wait[a stop already requested interrupts before any sleep]`, `tests/kernel/test_stop.py::test_stop_requested_after_a_stop` | the runner is given a `StopCheck` (deviation "A limit wait asks a stop check it is given"); that it is given the running subtask's signal is wiring (Finding 8) |
+| `test_the_turn_allowance_covers_the_waits_and_is_zero_when_waiting_is_off:3060` | reshaped | `W::test_turn_allowance` | a pure rule (Finding 10) |
 | `test_only_a_failing_exit_can_be_a_limit_hit:3070` | reshaped | `L::test_exit_verdict[a non-zero exit carries its limit hit, a non-zero exit without a limit has none, a clean exit drops a limit]`, `S::test_classify[a non-zero exit keeps its limit hit]` | the harness reads the log (Finding 3); a harness that reports no limit hands in `None` |
-| `test_by_default_a_limit_hit_escalates_at_once_without_spending_any_budget:3088` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path:3109` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_the_default_runner_factory_restores_the_runs_recorded_limit_wait:3120` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
-| `test_the_default_runner_factory_without_a_recorded_run_is_refused_not_given_a_default_wait:3139` | left | — | card `cc440b98` (03.4.4.4): usage-limit waits |
+| `test_by_default_a_limit_hit_escalates_at_once_without_spending_any_budget:3088` | reshaped | `R::test_a_limit_hit_escalates[by default a limit hit escalates at once]`, `D::test_the_runner_settings_limit_defaults` | the default cap is 0 |
+| `test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path:3109` | reshaped | `R::test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path` |  |
+| `test_the_default_runner_factory_restores_the_runs_recorded_limit_wait:3120` | left | — | the runner is built by the run commands, milestone 5 |
+| `test_the_default_runner_factory_without_a_recorded_run_is_refused_not_given_a_default_wait:3139` | left | — | the runner is built by the run commands, milestone 5 |
 
 ## Added
 
@@ -246,3 +263,14 @@ so there is no `steps_seam_*.md` for it.
 - `R::test_the_phase_records`, `R::test_each_call_gets_its_own_redispatch`,
   `R::test_a_role_that_does_not_load_records_nothing`, `R::test_run_raises[an attempt folder that cannot be made]`,
   `R::test_the_redispatch[a usage-limit hit is never redispatched]`.
+- `W::test_limit_deadline`, `W::test_the_texts`, `P::test_recorded_phase`, `P::test_adoptable_attempt`,
+  `P::test_the_warnings`: the waits' and the adoption's pure rules.
+- `D::test_the_recorded_values_are_frozen`,
+  `tests/modules/workflow/domain/test_errors.py::test_an_unreadable_recorded_run_carries_its_reason`: the recorded run's
+  values.
+- `tests/modules/workflow/application/ports/test_sleeper.py`, `tests/modules/workflow/application/ports/test_stop_check.py`,
+  `tests/modules/workflow/application/ports/test_recorded_runs.py`: the three ports' fakes;
+  `tests/modules/workflow/adapters/test_system_sleeper.py`: the sleeper's adapter.
+- `R::test_a_limit_hit_escalates[a limit hit after six waits escalates]`, `R::test_limit_waits[a reset already past
+  dispatches again without sleeping]`, `R::test_adopt[a gate warning does not stop the adoption]`,
+  `R::test_adopt_propagates`.

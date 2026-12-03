@@ -312,3 +312,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   LaunchFailed`).
 - **Commit.** `57db376`.
 - **Milestone 5.** A recording whose phase failed to launch shows the `LaunchFailed:` prefix in its phase detail.
+
+## A limit wait asks a stop check it is given
+
+- **`am`.** `AgentRunner.stop_requested` defaults to `None`, and then the usage-limit wait reads the `StopSignal` of
+  `runtime.state.current_run`.
+- **`unlit`.** `AgentRunnerService` is always given a `StopCheck` (`unlit/modules/workflow/application/ports/stop_check.py`)
+  and asks it between the slices of a wait; `StopSignal.stop_requested()` answers its `triggered`, so a `StopSignal` is a
+  `StopCheck`, and nothing looks up the running subtask. Handing the runner the running subtask's signal is the runtime's
+  wiring (card `e12a99f9`).
+- **Differs from.** `am`'s `test_dispatch.py:3044`; the `unlit` pin is
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_a_stop_interrupts_the_wait` and
+  `tests/kernel/test_stop.py::test_stop_requested_after_a_stop`.
+- **Commit.** `7f5b1ab`.
+- **Milestone 5.** The replay need expect nothing.
