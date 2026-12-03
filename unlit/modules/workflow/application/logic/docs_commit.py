@@ -1,6 +1,9 @@
 import hashlib
 import re
+from datetime import datetime
 from pathlib import Path
+
+from unlit.modules.workflow.application.logic.gates import is_plan_hash
 
 _HASH_LENGTH = 8
 """How many hex characters of the SHA-256 a plan hash keeps."""
@@ -16,6 +19,18 @@ SUBJECT_TEMPLATE = "docs: add spec and plan for {title}"
 
 TRAILER_PREFIX = "Plan-Hash: "
 """The trailer that tags a commit with a plan, its trailing space included: a line `Plan-Hash: <hash>`."""
+
+STALE_REF_PREFIX = "refs/unlit/stale/"
+"""Where a retired branch's tip is preserved: `refs/unlit/stale/<branch>/<sha8>-<UTC stamp>`."""
+
+BACKFILL_REFLOG = "docs_commit: backfill Plan-Hash {digest}"
+"""The reflog message of the branch move that stamps a branch's commits; `{digest}` is the plan hash."""
+
+_SIGNATURE_HEADERS = ("gpgsig", "gpgsig-sha256")
+"""The commit headers that hold a signature; a rebuilt commit carries neither."""
+
+_STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+"""How a stale ref writes the time it was made."""
 
 
 def plan_hash(content: bytes) -> str:
@@ -110,3 +125,57 @@ def branch_carries(log: str, digest: str) -> bool:
     """Whether some line of `log`, stripped, is exactly `Plan-Hash: <digest>`; a longer line holding it never counts."""
     wanted = f"{TRAILER_PREFIX}{digest}"
     return any(line.strip() == wanted for line in log.splitlines())
+
+
+def is_stamped(message: str) -> bool:
+    """Whether some line of `message` starts `Plan-Hash: ` and the rest, right-stripped, is a well-formed plan hash; any
+    plan's hash counts."""
+    return any(
+        line.startswith(TRAILER_PREFIX) and is_plan_hash(line[len(TRAILER_PREFIX):].rstrip()) for line in message.split("\n")
+    )
+
+
+def split_commit(raw: str) -> tuple[list[str], str]:
+    """A raw commit object as its header lines and its message: `raw` split at its first blank line, the message kept
+    whole; with no blank line the headers are all of `raw` and the message is `""`."""
+    headers, _, message = raw.partition("\n\n")
+    return headers.split("\n"), message
+
+
+def rebuild_commit(headers: list[str], parent: str, message: str) -> str:
+    """The raw text of a commit object: `headers` in order with each `parent` line naming `parent`, every `gpgsig` and
+    `gpgsig-sha256` header dropped with its continuation lines, every other line kept byte for byte, then a blank line
+    and `message` as given. No `parent` line is added when `headers` has none."""
+    kept: list[str] = []
+    dropping = False
+    for line in headers:
+        if line.startswith(" "):
+            if not dropping:
+                kept.append(line)
+            continue
+        key = line.split(" ", 1)[0]
+        dropping = key in _SIGNATURE_HEADERS
+        if dropping:
+            continue
+        kept.append(f"parent {parent}" if key == "parent" else line)
+    return "\n".join(kept) + "\n\n" + message
+
+
+def linear_range(listing: str) -> list[tuple[str, str]] | None:
+    """The `(commit, parent)` pairs of a `git rev-list --parents` listing, in its order, blank lines skipped; `None` when
+    a row holds other than two names (a merge or a root). An empty listing is `[]`."""
+    rows = [line.split() for line in listing.splitlines() if line.strip()]
+    if any(len(row) != 2 for row in rows):
+        return None
+    return [(row[0], row[1]) for row in rows]
+
+
+def excluded_range(base: str, origin_resolves: bool) -> list[str]:
+    """The revisions a task branch's range leaves out: `^<base>`, and `^origin/<base>` when that resolves."""
+    return [f"^{base}", f"^origin/{base}"] if origin_resolves else [f"^{base}"]
+
+
+def stale_ref(head_ref: str, tip: str, now: datetime) -> str:
+    """The ref that preserves `tip` of the branch `head_ref`: `refs/unlit/stale/<branch>/<first 8 of tip>-<now as
+    %Y%m%dT%H%M%SZ>`, `<branch>` being `head_ref` without `refs/heads/`. `now` is formatted as given."""
+    return f"{STALE_REF_PREFIX}{head_ref.removeprefix('refs/heads/')}/{tip[:8]}-{now.strftime(_STAMP_FORMAT)}"

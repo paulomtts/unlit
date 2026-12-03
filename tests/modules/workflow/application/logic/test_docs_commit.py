@@ -1,21 +1,30 @@
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from unlit.modules.workflow.application.logic.docs_commit import (
+    BACKFILL_REFLOG,
+    STALE_REF_PREFIX,
     SUBJECT_TEMPLATE,
     TRAILER_PREFIX,
     branch_carries,
+    excluded_range,
+    is_stamped,
+    linear_range,
     missing_document,
     not_a_worktree,
     plan_hash,
+    rebuild_commit,
     required_base_branch,
     required_inside,
     required_relative_path,
     required_title,
     required_worktree,
+    split_commit,
+    stale_ref,
     with_trailer,
 )
 from unlit.modules.workflow.application.logic.gates import is_plan_hash
@@ -24,6 +33,8 @@ DIGEST = "a1b2c3d4"
 HASH = "28140e8b"
 P = "docs_commit.commit_documents"
 ROOT = "/r/wt"
+NOW = datetime(2026, 12, 3, 2, 7, 7, tzinfo=timezone.utc)
+TIP = "7fc72f9f" + "a" * 32
 
 
 def test_plan_hash_is_the_first_eight_hex_of_the_sha256():
@@ -181,3 +192,80 @@ def test_missing_document_names_the_phase(field, message):
 ])
 def test_whether_a_log_carries_the_trailer(log, carries):
     assert branch_carries(log, HASH) is carries
+
+
+@pytest.mark.parametrize("message, stamped", [
+    pytest.param(f"subject\n\nPlan-Hash: {DIGEST}\n", True, id="the current hash"),
+    pytest.param("subject\n\nPlan-Hash: 0123abcd\n", True, id="another plan's hash"),
+    pytest.param(f"subject\n\nPlan-Hash: {DIGEST}   \n", True, id="a hash with trailing spaces"),
+    pytest.param("subject\n\nPlan-Hash: zzz\n", False, id="a malformed hash"),
+    pytest.param("subject\n\nPlan-Hash: A1B2C3D4\n", False, id="an upper-case hash"),
+    pytest.param(f"subject\n\nPlan-Hash: {DIGEST}e\n", False, id="a nine-character hash"),
+    pytest.param(f"subject\n\n  Plan-Hash: {DIGEST}\n", False, id="an indented trailer"),
+    pytest.param(f"subject\n\nPlan-Hash:{DIGEST}\n", False, id="no space after the colon"),
+    pytest.param("", False, id="an empty message"),
+])
+def test_whether_a_message_is_stamped(message, stamped):
+    assert is_stamped(message) is stamped
+
+
+@pytest.mark.parametrize("raw, headers, message", [
+    pytest.param("tree T\nparent P\n\nsubject\n", ["tree T", "parent P"], "subject\n", id="headers and message"),
+    pytest.param("tree T\n\nsubject\n\nbody\n\n\nmore\n", ["tree T"], "subject\n\nbody\n\n\nmore\n",
+                 id="a message holding blank lines is kept whole"),
+    pytest.param("tree T\nparent P", ["tree T", "parent P"], "", id="a raw text with no blank line"),
+    pytest.param("tree T\n\n", ["tree T"], "", id="an empty message"),
+])
+def test_a_raw_commit_splits_at_its_first_blank_line(raw, headers, message):
+    assert split_commit(raw) == (headers, message)
+
+
+@pytest.mark.parametrize("headers, message, rebuilt", [
+    pytest.param(["tree T", "parent OLD", "author X <x@y> 981153306 +0530", "committer Y <y@z> 1015243567 -0700",
+                  "encoding ISO-8859-1"], "m\n",
+                 "tree T\nparent NEW\nauthor X <x@y> 981153306 +0530\ncommitter Y <y@z> 1015243567 -0700\n"
+                 "encoding ISO-8859-1\n\nm\n",
+                 id="the parent is replaced and every other header kept"),
+    pytest.param(["tree T", "parent OLD", "author X", "committer Y", "gpgsig -----BEGIN PGP SIGNATURE-----", " ",
+                  " iQEzBAABCAAdFiEE", " -----END PGP SIGNATURE-----", "encoding UTF-8"], "m\n",
+                 "tree T\nparent NEW\nauthor X\ncommitter Y\nencoding UTF-8\n\nm\n",
+                 id="a gpgsig header and its continuation lines are dropped"),
+    pytest.param(["tree T", "parent OLD", "author X", "committer Y", "gpgsig-sha256 -----BEGIN SSH SIGNATURE-----",
+                  " U1NIU0lH", " -----END SSH SIGNATURE-----"], "m\n",
+                 "tree T\nparent NEW\nauthor X\ncommitter Y\n\nm\n", id="a gpgsig-sha256 header is dropped"),
+    pytest.param(["tree T", "parent OLD", "author X", "committer Y", "mergetag object M", " type commit", " tag v1"], "m\n",
+                 "tree T\nparent NEW\nauthor X\ncommitter Y\nmergetag object M\n type commit\n tag v1\n\nm\n",
+                 id="a continuation of another header is kept"),
+    pytest.param(["tree T", "author X", "committer Y"], "m\n", "tree T\nauthor X\ncommitter Y\n\nm\n",
+                 id="a root commit gains no parent"),
+    pytest.param(["tree T", "parent OLD"], "subject\n\n\nbody  \n\nPlan-Hash: 0123abcd",
+                 "tree T\nparent NEW\n\nsubject\n\n\nbody  \n\nPlan-Hash: 0123abcd",
+                 id="the message is carried byte for byte"),
+])
+def test_a_rebuilt_commit(headers, message, rebuilt):
+    assert rebuild_commit(headers, "NEW", message) == rebuilt
+
+
+@pytest.mark.parametrize("listing, rows", [
+    pytest.param("", [], id="an empty listing"),
+    pytest.param("a1 b1\na2 b2\n", [("a1", "b1"), ("a2", "b2")], id="two rows in order"),
+    pytest.param("\na1 b1\n  \na2 b2\n", [("a1", "b1"), ("a2", "b2")], id="blank lines are skipped"),
+    pytest.param("a1 b1\nm p1 p2\n", None, id="a row with three tokens"),
+    pytest.param("a1 b1\nr\n", None, id="a row with one token"),
+])
+def test_a_linear_range(listing, rows):
+    assert linear_range(listing) == rows
+
+
+def test_the_excluded_range():
+    assert (excluded_range("main", False), excluded_range("main", True)) == (["^main"], ["^main", "^origin/main"])
+
+
+def test_the_stale_ref_names_the_branch_the_tip_and_the_time():
+    assert STALE_REF_PREFIX == "refs/unlit/stale/"
+    assert stale_ref("refs/heads/task-1", TIP, NOW) == "refs/unlit/stale/task-1/7fc72f9f-20261203T020707Z"
+    assert stale_ref("refs/heads/feat/x", TIP, NOW) == "refs/unlit/stale/feat/x/7fc72f9f-20261203T020707Z"
+
+
+def test_the_backfill_reflog_message():
+    assert BACKFILL_REFLOG.format(digest="28140e8b") == "docs_commit: backfill Plan-Hash 28140e8b"
