@@ -5,6 +5,12 @@ from pathlib import Path
 from typing import Any
 
 from unlit.kernel.time import Clock
+from unlit.modules.workflow.application.logic.adoption import (
+    adoptable_attempt,
+    declined_warning,
+    recorded_phase,
+    reused_warning,
+)
 from unlit.modules.workflow.application.logic.binding import gate_values
 from unlit.modules.workflow.application.logic.brief import compose_brief
 from unlit.modules.workflow.application.logic.dispatch import (
@@ -28,8 +34,14 @@ from unlit.modules.workflow.application.ports.sleeper import Sleeper
 from unlit.modules.workflow.application.ports.stop_check import StopCheck
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
-from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, RunnerSettings, Target, Verdict
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy, LimitWaitInterrupted
+from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, Adopted, RunnerSettings, Target, Verdict
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    EngineError,
+    JournalBusy,
+    LimitWaitInterrupted,
+    RecordedRunUnreadable,
+)
 from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, PhaseStatus
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
@@ -39,8 +51,8 @@ from unlit.modules.workflow.domain.roles import RoleBundle
 class AgentRunnerService:
     """Runs one agent phase of a card to a terminal outcome.
 
-    `warnings` starts empty and collects, across calls, every gate warning, every one-shot redispatch and every
-    usage-limit wait.
+    `warnings` starts empty and collects, across calls, every gate warning, every one-shot redispatch, every
+    usage-limit wait and every reused or declined recorded attempt.
     """
 
     def __init__(
@@ -141,6 +153,44 @@ class AgentRunnerService:
         detail = verdict.detail or verdict.status
         self._record_phase(phase.name, "failed", started_at, self._clock.now(), detail)
         raise AgentPhaseFailed(phase.name, outcome=verdict.status, detail=detail, result=verdict.result)
+
+    def adopt(self, phase: AgentPhase, context: Mapping[str, Any], *, source_run: str, floor: int) -> Adopted | None:
+        """Reuse the run `source_run`'s recorded `ok` attempt at `phase` of this card instead of dispatching.
+
+        The phase is looked up in `source_run` as `recorded_phase` finds it, under whichever story holds the card, and
+        its attempt chosen by `adoptable_attempt` above `floor`. With none, `None` is returned and nothing is warned or
+        written. The chosen attempt's result file is read again and judged by `phase.result`, and `phase`'s gates run
+        against it in `context` (a gate's warning is appended to `warnings`). A result that is no longer `ok`, a gate
+        that fails or is broken, or a `source_run` whose records cannot be read declines: `declined_warning` is
+        appended, nothing is recorded or launched, and `None` is returned. Otherwise the phase is recorded `done` in
+        this run, with the recorded phase's `started_at` and the clock's time, `reused_warning` is appended, and the
+        result is returned as `Adopted`; no attempt is recorded and nothing is launched. An `EngineError` from binding a
+        gate, and any error from the `done` record, propagate with no warning appended.
+        """
+        try:
+            run = self._recorded.read(source_run)
+        except RecordedRunUnreadable as error:
+            return self._decline(phase.name, None, source_run, f"its events cannot be read: {error.reason}")
+        found = recorded_phase(run, self._settings.card_id, phase.name)
+        if found is None:
+            return None
+        attempt = adoptable_attempt(found.attempts, floor)
+        if attempt is None:
+            return None
+        verdict = self._attempts.read_result(None if phase.result is None else attempt.result_path, phase.result)
+        if verdict.status != "ok":
+            return self._decline(phase.name, attempt.n, source_run, verdict.detail or verdict.status)
+        gates = self._gates.evaluate(phase, gate_values(context, phase.name, verdict.result), self.warnings)
+        if gates.kind == "fail" and gates.detail is not None:
+            return self._decline(phase.name, attempt.n, source_run, gates.detail["message"])
+        if gates.kind == "broken" and gates.detail is not None:
+            return self._decline(phase.name, attempt.n, source_run, broken_gate_message(phase.name, gates.detail))
+        self._record_phase(phase.name, "done", found.phase.started_at, self._clock.now(), None)
+        self.warnings.append(reused_warning(phase.name, attempt.n, source_run))
+        return Adopted(verdict.result, attempt.n, source_run)
+
+    def _decline(self, phase_name: str, n: int | None, source_run: str, why: str) -> None:
+        self.warnings.append(declined_warning(phase_name, n, source_run, why))
 
     def _wait_out(self, phase_name: str, started_at: datetime, kind: str, until: datetime) -> None:
         self._record_phase(phase_name, "started", started_at, None, waiting_detail(until, kind))
