@@ -25,3 +25,12 @@ class DiskFiles(Files):
     def append_text(self, path: Path, text: str) -> None:
         """`text`'s UTF-8 bytes appended to the file; the `OSError` appending raised, as it is."""
         self._files.append_bytes(path, text.encode("utf-8"))
+
+    def is_folder(self, path: Path) -> bool:
+        """Whether `path` is a folder, symlinks followed; `False` for a file or a missing path."""
+        return path.is_dir()
+
+    def same_place(self, first: Path, second: Path) -> bool:
+        """Whether the two paths are one place once `LocalFiles.real_path` has made each absolute and followed its
+        symlinks."""
+        return self._files.real_path(first) == self._files.real_path(second)

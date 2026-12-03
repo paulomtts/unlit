@@ -66,3 +66,34 @@ def test_the_fake_appends(given, then):
     port: Files = fake
     port.append_text(PLAN, "\n" + MARKER_LINE)
     assert fake.files[PLAN] == then
+
+
+@pytest.mark.parametrize("given, path, answer", [
+    pytest.param(dict(folders=[PLANS]), PLANS, True, id="a folder is a folder"),
+    pytest.param(dict(files={PLAN: "# plan"}), PLAN, False, id="a file is not a folder"),
+    pytest.param(dict(), PLANS, False, id="a missing path is not a folder"),
+    pytest.param(dict(folders=[PLANS]), PLANS / "x" / "..", True, id="a folder spelled with a dot dot is a folder"),
+])
+def test_the_fake_says_whether_a_path_is_a_folder(given, path, answer):
+    port: Files = FakeFiles(**given)
+    assert port.is_folder(path) is answer
+
+
+@pytest.mark.parametrize("first, second, answer", [
+    pytest.param(PLANS, PLANS, True, id="one path"),
+    pytest.param(PLANS, Path("/repo/plans/./"), True, id="a trailing dot and separator"),
+    pytest.param(PLANS, PLANS / "x" / "..", True, id="a dot dot component"),
+    pytest.param(PLANS, Path("/repo/other"), False, id="two different paths"),
+])
+def test_the_fake_says_whether_two_paths_are_one_place(first, second, answer):
+    port: Files = FakeFiles()
+    assert port.same_place(first, second) is answer
+
+
+def test_the_fake_records_every_question():
+    fake = FakeFiles(folders=[PLANS])
+
+    fake.is_folder(PLANS)
+    fake.same_place(PLANS, PLAN)
+
+    assert fake.asked == [("is_folder", "/repo/plans"), ("same_place", "/repo/plans", "/repo/plans/task-a32af745.md")]

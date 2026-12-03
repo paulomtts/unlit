@@ -1,8 +1,12 @@
+import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 
 class FakeFiles:
+    """`Files` in memory. It has no symlinks: `same_place` compares the two paths with `os.path.normpath`. `asked`
+    holds every `is_folder` and `same_place` question, in order."""
+
     def __init__(
         self,
         files: Mapping[Path, bytes | str] | None = None,
@@ -14,6 +18,7 @@ class FakeFiles:
         self.refused: dict[Path, OSError] = dict(refused or {})
         self.listed: list[Path] = []
         self.read: list[Path] = []
+        self.asked: list[tuple[str, ...]] = []
         for folder in folders:
             self.mkdir(folder)
         for path, data in (files or {}).items():
@@ -54,3 +59,11 @@ class FakeFiles:
         if path.parent not in self.folders:
             raise FileNotFoundError(2, "No such file or directory", str(path))
         self.files[path] = self.files.get(path, b"") + text.encode("utf-8")
+
+    def is_folder(self, path: Path) -> bool:
+        self.asked.append(("is_folder", str(path)))
+        return Path(os.path.normpath(path)) in self.folders
+
+    def same_place(self, first: Path, second: Path) -> bool:
+        self.asked.append(("same_place", str(first), str(second)))
+        return os.path.normpath(first) == os.path.normpath(second)

@@ -3,7 +3,8 @@ from typing import Protocol
 
 
 class Files(Protocol):
-    """Where the workflow's steps list folders and read and append files."""
+    """Where the workflow's steps list folders, read and append files, and ask whether a path is a folder or two paths name
+    one place."""
 
     def list_names(self, folder: Path) -> list[str]:
         """The names of the entries, files and folders, in `folder`, in no promised order. An `OSError` when they cannot
@@ -21,4 +22,15 @@ class Files(Protocol):
         """Append `text` to the file at `path`, encoded as UTF-8 byte for byte, keeping every byte already there. A
         missing file is created; a missing folder is not (`FileNotFoundError`), and a folder at `path` raises
         `IsADirectoryError`."""
+        ...
+
+    def is_folder(self, path: Path) -> bool:
+        """Whether a folder exists at `path`, symlinks followed; a missing path or a file is `False`, and a missing path
+        never raises."""
+        ...
+
+    def same_place(self, first: Path, second: Path) -> bool:
+        """Whether `first` and `second` name the same place once each is made absolute, its symlinks followed and its `.`
+        and `..` components and trailing separators undone; a tail that does not exist is kept as written once its `.`
+        and `..` are undone."""
         ...

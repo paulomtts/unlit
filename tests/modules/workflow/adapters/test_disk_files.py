@@ -80,3 +80,39 @@ def test_appending_to_a_missing_file_creates_it(tmp_path):
     disk().append_text(plan, MARKER_LINE)
 
     assert plan.read_bytes() == MARKER_LINE.encode("utf-8")
+
+
+@pytest.mark.parametrize("make, answer", [
+    pytest.param(lambda path: path.mkdir(), True, id="a folder is a folder"),
+    pytest.param(lambda path: path.write_text("a file", encoding="utf-8"), False, id="a file is not a folder"),
+    pytest.param(lambda path: None, False, id="a missing path is not a folder"),
+    pytest.param(lambda path: (path.parent / "target").mkdir() or path.symlink_to(path.parent / "target"), True,
+                 id="a symlink to a folder is a folder"),
+])
+def test_whether_a_path_is_a_folder(tmp_path, make, answer):
+    path = tmp_path / "wt"
+    make(path)
+
+    assert disk().is_folder(path) is answer
+
+
+@pytest.mark.parametrize("second, answer", [
+    pytest.param(lambda place: place, True, id="one path"),
+    pytest.param(lambda place: place / ".", True, id="a dot component"),
+    pytest.param(lambda place: place / "x" / "..", True, id="a dot dot component"),
+    pytest.param(lambda place: place.parent / "link" / "wt", True, id="a symlinked parent"),
+    pytest.param(lambda place: place.parent.parent / "other", False, id="two different paths"),
+])
+def test_whether_two_paths_are_one_place(tmp_path, second, answer):
+    place = tmp_path / "real" / "wt"
+    place.mkdir(parents=True)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "real" / "link").symlink_to(tmp_path / "real")
+
+    assert disk().same_place(place, second(place)) is answer
+
+
+def test_a_missing_tail_is_one_place_with_itself_only(tmp_path):
+    assert disk().same_place(tmp_path / "gone", tmp_path / "gone") is True
+    assert disk().same_place(tmp_path / "gone", tmp_path / "other") is False
+    assert disk().same_place(tmp_path / "gone" / "x" / "..", tmp_path / "gone") is True
