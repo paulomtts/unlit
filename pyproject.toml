@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
 dependencies = [
+    "grafo>=0.3.6",
     "pydantic>=2.9",
     "pygents>=0.7.0",
     "typer",
