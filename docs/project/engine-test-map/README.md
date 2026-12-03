@@ -769,56 +769,103 @@ Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md
 
 ## Milestone 3: the files mapped
 
-The maps of cards `1270a6ee`, `780ba591` and `1d7a9b7a` are counted as in milestone 1 (the rules above milestone 1's
-table).
+Counted as in milestone 2 (the rules above milestone 2's table): `Added` counts the rows with the verdict `added` in
+`## Tests` plus the bullets of `## Added`. `test_argv_guard.md`, `test_detach.md` and `test_locks.md` have no
+`## Added` section, so for them this rule gives the same numbers as milestone 1's.
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
 | [test_argv_guard.md](test_argv_guard.md) | `tests/test_argv_guard.py` | `1270a6ee` | 20 | 19 | 1 | 4 |
 | [test_detach.md](test_detach.md) | `tests/test_detach.py` | `780ba591` | 15 | 14 | 1 | 26 |
 | [test_locks.md](test_locks.md) | `tests/test_locks.py` | `1d7a9b7a` | 21 | 21 | 0 | 4 |
-
-The maps of cards `54029bf4`, `07d3f60d`, `6d5a7649`, `1d1405df` and `5b8bca8a` are counted as in milestone 2 (the
-rules above milestone 2's table): `Added` counts the rows with the verdict `added` in `## Tests` plus the bullets of
-`## Added`.
-
-| Map | `am` test file | Card | Tests | Mapped | Left | Added |
-|---|---|---|---|---|---|---|
 | [test_claude_limits.md](test_claude_limits.md) | `tests/harness/test_claude_limits.py` | `54029bf4`, `07d3f60d` | 10 | 10 | 0 | 5 |
 | [test_base.md](test_base.md) | `tests/harness/test_base.py` | `07d3f60d` | 9 | 8 | 1 | 1 |
 | [test_claude.md](test_claude.md) | `tests/harness/test_claude.py` | `07d3f60d` | 17 | 13 | 4 | 2 |
 | [test_registry.md](test_registry.md) | `tests/harness/test_registry.py` | `07d3f60d` | 3 | 3 | 0 | 0 |
 | [test_launcher.md](test_launcher.md) | `tests/harness/test_launcher.py` | `6d5a7649`, `1d1405df` | 61 | 58 | 3 | 10 |
-| **Total** | | | 100 | 92 | 8 | 18 |
+| **Total** | | | 156 | 146 | 10 | 52 |
 | [launcher_seam.md](launcher_seam.md) | — (the launcher's seam recording) | `5b8bca8a` | — | 68 | 4 | 0 |
 
 The `launcher_seam.md` row counts recorded cases, not tests, and is not summed in the total: it maps no `am` test file,
-so `Tests` is `—`; `Mapped` is its 68 replayed cases and `Left` its 4 cases under the real `bwrap` and `unshare`.
+so `Tests` is `—`; `Mapped` is its 68 replayed cases and `Left` its 4 cases under the real `bwrap` and `unshare` (its
+`## Not replayed`).
+
+Milestone 3's cards also changed two earlier maps, which stay counted in their own milestone's table:
+[test_limits.md](test_limits.md) in milestone 1's and [test_paths.md](test_paths.md) in milestone 2's.
+
+Each of the 10 `left` rows and each of the 4 cases not replayed gives its reason in its map, and none waits for a later
+milestone. The import-guard rows `left` in `test_argv_guard.md`, `test_detach.md` and `test_claude.md` (four) are held
+by `xarch check --strict`; the 4 cases not replayed are `launcher_seam.md`'s Finding 1.
 
 ## Milestone 3: findings
 
-Each entry gives the finding in short, then what closes it, then a link to the full text, as in milestone 2's list.
+Each entry gives the finding in short, then what closes it, then a link to the full text. The list gathers every
+finding of every milestone-3 map, one entry each, including those already closed. "Closed by card" names the card of
+this milestone that proves or removes it; "Milestone 4", "Milestone 5" or "Milestones 4 and 5" names the later
+milestone whose code proves or removes it; "Milestone 3, the maintainer's call" marks a choice a card of this
+milestone flagged for the maintainer, which landing the milestone settles; "None, by design" marks a choice or a fact
+that leaves nothing to close.
+
+**test_argv_guard.md**
+
+1. Nothing reads `UNLIT_VERIFY_JSON` back under `--verify-from-env` yet, and no command calls the guard first:
+   `bootstrap/` builds `HarnessController.reexec_neutral` and nothing calls it. Milestone 5.
+   [test_argv_guard.md, Finding 1](test_argv_guard.md#findings)
+2. A `--` taken as another option's value (`unlit run --card -- --verify x`) is read as the terminator, so the guard
+   leaves that `--verify` in argv; this fails safe and is `am`'s behaviour. None, by design.
+   [test_argv_guard.md, Finding 2](test_argv_guard.md#findings)
+
+**test_detach.md**
+
+3. Nothing calls the detach use cases yet: the `--detach` hand-off, the lease hand-off, the board stem and the
+   `BoardLogExistsError` message live in `am`'s `cli.py` and `orchestrate.py`. Milestone 5.
+   [test_detach.md, Finding 1](test_detach.md#findings)
+4. `am`'s caller rule that no sqlite connection and no heartbeat thread is alive at the fork is a docstring obligation
+   on the port `Detacher`, unchecked. Milestone 5. [test_detach.md, Finding 2](test_detach.md#findings)
+5. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test, since no command calls
+   them yet. Milestone 5. [test_detach.md, Finding 3](test_detach.md#findings)
+
+**test_locks.md**
+
+6. Nothing calls the lock yet, so it has no port, no fake, no bootstrap wiring and no mapping of `LockTimeoutError` to
+   a result; they land with the first user. Milestones 4 and 5: milestone 4 brings the git lock, milestone 5 the
+   board's write lock. [test_locks.md, Finding 1](test_locks.md#findings)
+7. The lock files live in `<data dir>/locks/`, not in `am`'s `~/.local/share/agent-manager/projects/`, so `am` and
+   `unlit` driving one repository at once do not exclude each other. None, by design.
+   [test_locks.md, Finding 2](test_locks.md#findings)
+8. A positive in-process wait is a real `threading.RLock` wait, not injectable; it is proved without a clock by
+   `test_two_threads_serialise_on_the_in_process_layer` and `test_the_flock_gets_only_what_the_in_process_wait_left`.
+   None, by design. [test_locks.md, Finding 3](test_locks.md#findings)
 
 **test_claude_limits.md**
 
-1. `ClaudeAdapter.limit_hit` is the `claude` adapter's `limit_hit(text, now)`, proved by
+9. `ClaudeAdapter.limit_hit` is the `claude` adapter's `limit_hit(text, now)`, proved by
    `tests/modules/harness/application/logic/test_claude.py`, and a missing log by `test_read_limit`'s `unreadable-log`
    row. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
 
 **test_launcher.md**
 
-1. `kill_tree`'s `PermissionError` branch has no test: Linux's `getpgid` does not refuse a pid of the same user; the
-   `ProcessLookupError` branch, which takes the same path, is proved. None, by design.
-   [test_launcher.md, Finding 1](test_launcher.md#findings)
-2. `IsolationService.probe`'s refusal of a mode other than `bwrap` or `unshare` cannot be reached through the
-   controller; the service's replay of `probe_refuses_direct`, `probe_refuses_container` and `probe_refuses_docker`
-   proves it. Closed by card `5b8bca8a`. [test_launcher.md, Finding 2](test_launcher.md#findings)
+10. `kill_tree`'s `PermissionError` branch has no test: Linux's `getpgid` does not refuse a pid of the same user; the
+    `ProcessLookupError` branch, which takes the same path, is proved. None, by design.
+    [test_launcher.md, Finding 1](test_launcher.md#findings)
+11. `IsolationService.probe`'s refusal of a mode other than `bwrap` or `unshare` cannot be reached through the
+    controller; the service's replay of `probe_refuses_direct`, `probe_refuses_container` and `probe_refuses_docker`
+    proves it. Closed by card `5b8bca8a`. [test_launcher.md, Finding 2](test_launcher.md#findings)
 
 **launcher_seam.md**
 
-1. The isolated runs under the real `bwrap` and `unshare` (the log, the ready file and the tree kill of four cases) are
-   proved by no gate test; the wrapped argv is. Milestone 3, the maintainer's call.
-   [launcher_seam.md, Finding 1](launcher_seam.md#findings)
+12. The isolated runs under the real `bwrap` and `unshare` (the log, the ready file and the tree kill of four cases)
+    are proved by no gate test; the wrapped argv is. Milestone 3, the maintainer's call.
+    [launcher_seam.md, Finding 1](launcher_seam.md#findings)
+
+**test_limits.md**
+
+13. No gate test or guard checks that only the `claude` adapter's files name `claude_limits` or quote `hit your`:
+    `application/services/limit_service.py` imports `parse_limit` too, and a `harness` file or `README.md` quoting the
+    wording would pass every gate. Milestone 3, the maintainer's call.
+    [test_limits.md, Finding 2](test_limits.md#findings)
+
+`test_base.md`, `test_claude.md` and `test_registry.md` have no findings.
 
 ## Not yet brought over
 
