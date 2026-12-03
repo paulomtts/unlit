@@ -7,6 +7,7 @@ aborted or killed, so it always exits.
 import errno
 import io
 import os
+import select
 import signal
 import sys
 from collections.abc import Callable
@@ -14,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.runstore.wait import wait_until
 from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
 from unlit.modules.harness.domain.published import Spawned
 
@@ -145,23 +145,18 @@ def test_a_dropped_parent_end_frees_its_child_while_a_later_child_lives(tmp_path
     _real_std_streams(monkeypatch)
     log = _log(tmp_path)
     marker = tmp_path / "ran"
+    alive_read, alive_write = os.pipe()
     first = ForkDetacher().spawn(marker.touch, log)
+    os.close(alive_write)
     second = ForkDetacher().spawn(lambda: None, log)
-    reaped: list[int] = []
-
-    def first_has_exited() -> bool:
-        done, status = os.waitpid(first.pid, os.WNOHANG)
-        if done:
-            reaped.append(os.waitstatus_to_exitcode(status))
-        return bool(done)
-
     try:
         first.abort()
-        wait_until(first_has_exited, 5.0, "the first child never saw its pipe close while the second child lived")
+        exited = bool(select.select([alive_read], [], [], 5.0)[0])
     finally:
-        if not reaped:
+        os.close(alive_read)
+        if not exited:
             os.kill(first.pid, signal.SIGKILL)
-            os.waitpid(first.pid, 0)
+        code = _reap(first.pid)
         second.abort()
         _reap(second.pid)
-    assert (reaped, marker.exists()) == ([1], False)
+    assert (exited, code, marker.exists()) == (True, 1, False)
