@@ -394,13 +394,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 
 - **`am`.** `AgentRunner` inspects its launcher's signature (`_spawn_kwargs`) and, when the launcher declares
   `on_spawn`, passes `bridge.current_spawn_hook()`, or `None` outside a bridge call.
-- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands every `Launch` a new
-  `LaunchHandle`, never reused and never killed by the adapter; nothing inspects a signature. Reaching the handle to
-  cancel a running attempt is the bridge's (card `da7f6748`).
-- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pin is
-  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle`. No
-  recording sees the hook.
-- **Commit.** `57db376`.
+- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands each `Launch` the
+  running bridge call's `LaunchHandle` (`ThreadBridge.current_handle()`), so every launch of one call shares it, or a
+  new `LaunchHandle` outside a bridge call; the adapter never kills it, and nothing inspects a signature.
+- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pins are
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle` and
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_a_launch_inside_a_bridge_call_carries_the_calls_handle`.
+  No recording sees the hook.
+- **Commit.** `57db376`, `cbe54df`.
 - **Milestone 5.** The replay need expect nothing.
 
 ## A launch that cannot start is `LaunchFailed`
@@ -456,3 +457,22 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/domain/test_context_codec.py::test_decode_refuses_a_tag_that_names_no_model`.
 - **Commit.** `986ccb4`.
 - **Milestone 5.** The replay need expect nothing: no recording holds a broken checkpoint.
+
+## The bridge kills through the call's `LaunchHandle`
+
+- **`am`.** Each `call_agent` keeps its own `_Call` list of `Popen`s, filled through a per-thread `on_spawn` hook
+  (`current_spawn_hook()`) that the launcher calls, and kills each with `launcher.kill_tree`; a module global,
+  `last_spawned_for_tests()`, exposes the last process any call spawned, for tests.
+- **`unlit`.** Each `ThreadBridge.call_agent` (`unlit/modules/workflow/adapters/thread_bridge.py`) makes one
+  `LaunchHandle` (`harness` contract) and binds it for its runner; `ThreadBridge.current_handle()` reads it; the
+  cancel is `handle.kill()`; the launcher attaches what it starts to the handle. The observable behaviour is the same
+  (killed on cancel, killed at once when started after the cancel, another call untouched). No test-only global exists:
+  tests record the processes they attach.
+- **Differs from.** `am`'s `runtime/bridge.py:28-91`; `am`'s tests `tests/runtime/test_bridge.py:21`, `:46` and `:81`,
+  which read `last_spawned_for_tests` and spawn real sleepers. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_cancelling_a_call_kills_its_process`,
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_cancelling_one_call_leaves_another_calls_process_alone`
+  and
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_a_process_attached_after_the_call_was_cancelled_is_killed_at_once`.
+- **Commit.** `3227f22`.
+- **Milestone 5.** The replay need expect nothing: no recording sees the hook or the handle.
