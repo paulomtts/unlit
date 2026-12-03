@@ -1,21 +1,77 @@
 from collections.abc import Mapping
 from pathlib import Path
 
+from unlit.modules.runs.domain.steps import SuiteVerdict, TipMerge
+
 
 class FakeWorkflowSteps:
-    """`WorkflowSteps` answering git from a script keyed by `argv`.
+    """`WorkflowSteps` answering from scripts.
 
-    A `str` or `None` answer is returned on every call with that `argv`, whatever the `repo`. An unscripted `argv`
-    raises `LookupError`, a bug of the test and never a git failure. `calls` holds every `(repo, argv)` in order, an
-    unscripted one included.
+    `run_git` answers git from `answers`, keyed by `argv`: a `str` or `None` answer is returned on every call with that
+    `argv`, whatever the `repo`, and `calls` holds every `(repo, argv)` in order, an unscripted one included. Every other
+    method first appends its call to `journal` (the list given, kept as that very object, else a new list) as a tuple
+    led by the method's name and followed by its arguments in order, then answers: `ref_exists` from `refs` and
+    `resolve_ref` from `resolved`, each keyed by the ref; `merge_tip` from `merges`, keyed by the tip; `ensure_worktree`
+    with `None`, or by raising `ensured` when it is set; `verify_suite` with `verdict`. A scripted exception is raised
+    instead of answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git
+    failure.
     """
 
-    def __init__(self, answers: Mapping[tuple[str, ...], str | None] | None = None) -> None:
+    def __init__(
+        self,
+        answers: Mapping[tuple[str, ...], str | None] | None = None,
+        *,
+        refs: Mapping[str, bool] | None = None,
+        resolved: Mapping[str, str | None | Exception] | None = None,
+        ensured: Exception | None = None,
+        merges: Mapping[str, TipMerge | Exception] | None = None,
+        verdict: SuiteVerdict | Exception = SuiteVerdict("verified"),
+        journal: list[tuple] | None = None,
+    ) -> None:
         self.answers: dict[tuple[str, ...], str | None] = dict(answers or {})
         self.calls: list[tuple[Path, tuple[str, ...]]] = []
+        self.refs: dict[str, bool] = dict(refs or {})
+        self.resolved: dict[str, str | None | Exception] = dict(resolved or {})
+        self.ensured = ensured
+        self.merges: dict[str, TipMerge | Exception] = dict(merges or {})
+        self.verdict = verdict
+        self.journal: list[tuple] = journal if journal is not None else []
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
         self.calls.append((repo, argv))
         if argv not in self.answers:
             raise LookupError(f"no git answer scripted for {argv!r}")
         return self.answers[argv]
+
+    def ref_exists(self, repo: Path, ref: str) -> bool:
+        self.journal.append(("ref_exists", repo, ref))
+        if ref not in self.refs:
+            raise LookupError(f"no ref answer scripted for {ref!r}")
+        return self.refs[ref]
+
+    def resolve_ref(self, repo: Path, ref: str) -> str | None:
+        self.journal.append(("resolve_ref", repo, ref))
+        if ref not in self.resolved:
+            raise LookupError(f"no resolved ref scripted for {ref!r}")
+        return _answer(self.resolved[ref])
+
+    def ensure_worktree(self, branch: str, base: str, worktree: Path, repo_dir: Path) -> None:
+        self.journal.append(("ensure_worktree", branch, base, worktree, repo_dir))
+        if self.ensured is not None:
+            raise self.ensured
+
+    def merge_tip(self, repo_dir: Path, worktree: Path, integration_branch: str, base_branch: str, tip: str) -> TipMerge:
+        self.journal.append(("merge_tip", repo_dir, worktree, integration_branch, base_branch, tip))
+        if tip not in self.merges:
+            raise LookupError(f"no merge scripted for {tip!r}")
+        return _answer(self.merges[tip])
+
+    def verify_suite(self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool) -> SuiteVerdict:
+        self.journal.append(("verify_suite", worktree, commands, allow_no_verification))
+        return _answer(self.verdict)
+
+
+def _answer[T](answer: T | Exception) -> T:
+    if isinstance(answer, Exception):
+        raise answer
+    return answer
