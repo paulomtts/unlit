@@ -75,3 +75,40 @@ def test_busy_may_change_between_holds():
     hold(fake, REPO, ran)
 
     assert (fake.journal, ran) == ([["lock", REPO], ["unlock", REPO]], [REPO])
+
+
+@pytest.mark.parametrize("spelling", [
+    pytest.param(f"{REPO}/", id="a trailing separator"),
+    pytest.param("/abs/elsewhere/../repo", id="a .. hop"),
+    pytest.param("/abs/./repo", id="a . segment"),
+])
+def test_every_spelling_of_a_busy_repository_is_busy(spelling):
+    fake = FakeRepositoryLock(busy=[REPO])
+    ran: list[str] = []
+
+    with pytest.raises(RepositoryLockTimeoutError) as raised:
+        hold(fake, spelling, ran)
+
+    assert (raised.value.repo, fake.journal, ran) == (spelling, [], [])
+
+
+def test_a_symlink_to_a_busy_repository_is_busy(tmp_path):
+    real = tmp_path / "repo"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    fake = FakeRepositoryLock(busy=[str(real)])
+
+    with pytest.raises(RepositoryLockTimeoutError):
+        hold(fake, str(link), [])
+
+    assert fake.journal == []
+
+
+def test_a_busy_repository_given_as_a_spelling_blocks_the_plain_path():
+    fake = FakeRepositoryLock(busy=[f"{REPO}/"])
+
+    with pytest.raises(RepositoryLockTimeoutError):
+        hold(fake, REPO, [])
+
+    assert fake.journal == []
