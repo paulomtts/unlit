@@ -1,7 +1,7 @@
 """The `task` and `integrate` workflows, built from the steps of the services they are given, and the check that a
 workflow may run."""
 
-from unlit.modules.workflow.application.logic.agent_timeout import agent_timeout
+from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
 from unlit.modules.workflow.application.logic.gates import (
     critic_blockers_gate,
     exploration_output_gate,
@@ -14,6 +14,7 @@ from unlit.modules.workflow.application.logic.gates import (
     verification_passed_gate,
 )
 from unlit.modules.workflow.application.logic.plan_check import has_validated_plan
+from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
@@ -21,6 +22,7 @@ from unlit.modules.workflow.application.services.plan_check_service import PlanC
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
+from unlit.modules.workflow.domain.errors import RoleBundleError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, Workflow
 from unlit.modules.workflow.domain.results import (
     CriticResult,
@@ -141,6 +143,21 @@ class DeclaredWorkflowsService:
             ),
             self._verify_phase(),
         ))
+
+    def check(self, workflow: Workflow) -> None:
+        """Refuse `workflow` with a `WorkflowError` naming the first phase at fault, or return `None`.
+
+        Each distinct role of its agent phases is loaded once, in declared order; a role whose load raises
+        `RoleBundleError` is refused, that error the refusal's `__cause__`, and any other exception of the load
+        propagates as it is. The inputs are checked against `INPUT_NAMES` and every timeout against `LAUNCHER_TIMEOUT`.
+        """
+        role_errors: dict[str, Exception] = {}
+        for role in dict.fromkeys(phase.role for phase in workflow.phases if isinstance(phase, AgentPhase)):
+            try:
+                self._roles.load(role)
+            except RoleBundleError as error:
+                role_errors[role] = error
+        workflow.validate(launcher_timeout=LAUNCHER_TIMEOUT, input_names=INPUT_NAMES, role_errors=role_errors)
 
     def _verify_phase(self) -> Step:
         return Step("verify", self._verify.run_suite, gates=(verification_passed_gate,))

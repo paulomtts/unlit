@@ -45,6 +45,28 @@ def role_files(**held: RoleBundle | RoleBundleError | None) -> FakeRoleFiles:
     return FakeRoleFiles({role: entry for role, entry in entries.items() if entry is not None})
 
 
+class CountingRoleFiles(FakeRoleFiles):
+    """`role_files()`, recording in `loaded` every role name `load` was asked for, in order."""
+
+    def __init__(self) -> None:
+        super().__init__(role_files().bundles)
+        self.loaded: list[str] = []
+
+    def load(self, name: str) -> RoleBundle:
+        self.loaded.append(name)
+        return super().load(name)
+
+
+class UnreadableRoleFiles:
+    """Role files whose every `load` raises `PermissionError` naming the role as its `filename`."""
+
+    def names(self) -> list[str]:
+        return list(ROLES)
+
+    def load(self, name: str) -> RoleBundle:
+        raise PermissionError(13, "Permission denied", name)
+
+
 @dataclass(frozen=True)
 class Declared:
     """The service, and the very service instances whose bound methods its workflows hold."""
