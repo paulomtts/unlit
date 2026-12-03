@@ -18,6 +18,7 @@ from tests.fakes.fake_dispatch_files import FakeDispatchFiles
 from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.fake_recorded_runs import FakeRecordedRuns
+from tests.fakes.fake_repo_doc_reader import FakeRepoDocReader
 from tests.fakes.fake_repository_lock import FakeRepositoryLock
 from tests.fakes.fake_scratch import FakeScratch
 from tests.fakes.fake_sleeper import FakeSleeper
@@ -79,7 +80,6 @@ from unlit.modules.workflow.domain.command_result import CommandResult
 from unlit.modules.workflow.domain.dispatch import Dispatch, HarnessNames, ProcessEnd, RunnerSettings
 from unlit.modules.workflow.domain.errors import GitError
 from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, RecordedPhase, RecordedRun, RecordedSubtask
-from unlit.modules.workflow.domain.prompt import RepoDocuments
 from unlit.modules.workflow.domain.results import (
     CriticResult,
     ExploreResult,
@@ -112,7 +112,6 @@ GATE_CONTEXT: Mapping[str, object] = {
     "allow_no_verification": False,
     "caller_provided": False,
     "provided_verification": None,
-    "repo_documents": RepoDocuments(root=Path(REPO)),
 }
 SPEC_BODY = docs_commit_answers.SPEC_BODY
 PLAN_BODY = docs_commit_answers.PLAN_BODY
@@ -450,6 +449,7 @@ class Rig:
             workflows=declared_over(self.git, self.files, self.board, self.runner, self.logs),
             worktree=WorktreeService(self.git, self.files, lock, StaleBaseService(self.git, lock)),
             files=self.files,
+            repo_docs=FakeRepoDocReader({Path(REPO): {}}),
             agent_runner=agent_runner,
             checkpoints=checkpoints,
             steps=steps,

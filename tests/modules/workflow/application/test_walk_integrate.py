@@ -21,7 +21,7 @@ RED_SUITE = ("phase 'verify' gate 'verification_passed_gate' failed: blocked=ver
              "uv run pytest -q — exit 1 — 1 failed")
 NO_MERGE_TIP = ("phase 'resolve', parameter 'merge_tip': is declared as an input, but nothing in the context supplies it "
                 "(it reads the context key 'merge_tip'; the context has: base, base_branch, branch, card, card_details, "
-                "commands, conflict_files, feedback, parent_story_details, repo_dir, worktree)")
+                "commands, conflict_files, feedback, parent_story_details, repo_dir, repo_documents, worktree)")
 
 
 def outcome(result: WalkSubtaskResult | None) -> object:

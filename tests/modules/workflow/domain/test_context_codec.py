@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from unlit.modules.workflow.domain.context_codec import ContextCodec
 from unlit.modules.workflow.domain.errors import EngineError
+from unlit.modules.workflow.domain.prompt import RepoDocument, RepoDocuments
 from unlit.modules.workflow.domain.results import ExploreResult, Verification
 
 
@@ -108,3 +109,15 @@ def test_decode_lets_invalid_model_data_fail_validation():
 
     with pytest.raises(ValidationError):
         ContextCodec.decode({"$model": "unlit.modules.workflow.domain.results:ExploreResult", "data": data})
+
+
+def test_repo_documents_round_trip_through_json():
+    value = {
+        "repo_documents": RepoDocuments(
+            Path("/r"),
+            (RepoDocument(Path("/r/CLAUDE.md"), "text\n"), RepoDocument(Path("/r/AGENTS.md"), None, "OSError: nope")),
+        ),
+        "none": RepoDocuments(Path("/r")),
+    }
+
+    assert through_json(value) == value

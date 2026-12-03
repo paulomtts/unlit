@@ -18,6 +18,7 @@ from unlit.modules.workflow.application.logic.resume import (
 )
 from unlit.modules.workflow.application.logic.subtask_context import subtask_context
 from unlit.modules.workflow.application.ports.files import Files
+from unlit.modules.workflow.application.ports.repo_doc_reader import RepoDocReader
 from unlit.modules.workflow.application.ports.subtask_engine import SubtaskEngine
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
@@ -46,6 +47,7 @@ class WalkService:
         workflows: DeclaredWorkflowsService,
         worktree: WorktreeService,
         files: Files,
+        repo_docs: RepoDocReader,
         agent_runner: Callable[[RunnerSettings, StopSignal], AgentRunnerService],
         checkpoints: Callable[[RunPlace], CheckpointService],
         steps: Callable[[StepSettings], StepRunnerService],
@@ -55,6 +57,7 @@ class WalkService:
         self._workflows = workflows
         self._worktree = worktree
         self._files = files
+        self._repo_docs = repo_docs
         self._agent_runner = agent_runner
         self._checkpoints = checkpoints
         self._steps = steps
@@ -64,7 +67,9 @@ class WalkService:
         """Walk the subtask `cmd` names through its workflow and return the engine's summary, `resumed_at` set.
 
         Nothing is recorded, run or asked of git before the engine is called, but a resume's worktree check. The binding
-        is the subtask's context, then `cmd.extra_context`, then the workflow's document paths; an extra key the engine
+        is the subtask's context, then `cmd.extra_context`, then the workflow's document paths, then `repo_documents`,
+        the conventions documents read through the `RepoDocReader` (the subtask's worktree when its folder exists, else
+        the repository); an extra key the engine
         owns raises `EngineError` (no phase), and so does an unresolvable document path. A resume saved under another
         digest of the workflow raises `CheckpointMismatch`. A resume whose worktree folder is missing asks git to add it
         again: a branch that survived keeps the resume, with one warning; a gone branch or an error declines it, with one
@@ -114,6 +119,7 @@ class WalkService:
             raise refused
         binding.update(cmd.extra_context)
         binding.update(document_paths(workflow, cmd.card))
+        binding["repo_documents"] = self._repo_docs.read(cmd.subtask.worktree_path, cmd.repo_dir)
         return binding
 
     def _worktree_kept(self, cmd: WalkSubtask, saved: SavedCheckpoint, warnings: list[str]) -> bool:

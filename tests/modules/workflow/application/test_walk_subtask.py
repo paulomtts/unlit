@@ -52,6 +52,7 @@ from unlit.modules.workflow.contract import (
 )
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.errors import EngineError, GitError, JournalBusy
+from unlit.modules.workflow.domain.prompt import RepoDocument, RepoDocuments
 from unlit.modules.workflow.domain.step_run import StepSettings
 from unlit.modules.workflow.domain.walk_plan import WalkPlan
 
@@ -75,6 +76,7 @@ SURVIVING = {REFS: refs(BASE, BRANCH), LIST: porcelain((REPO, BASE)), PROBE: NO_
              rev_list(): "1\n"}
 GONE_BRANCH = {REFS: refs(BASE), LIST: porcelain((REPO, BASE)), PROBE: NO_ORIGIN, add(WT, "-b", BRANCH, BASE): "",
                rev_list(): "0\n"}
+REPO_DOCUMENTS = RepoDocuments(Path(REPO), (RepoDocument(Path(REPO) / "CLAUDE.md", "the claude doc\n"),))
 NO_TURN = {"name": SAVED_NAME, "current_turn": None, "queue": []}
 
 
@@ -137,8 +139,15 @@ def test_the_plan_carries_the_binding_extra_context_and_document_paths():
     paths = document_paths(plan.deps.workflow, CARD)
     assert set(paths) == {"spec_path", "plan_path"}
     assert dict(plan.binding) == (
-        subtask_context(Subtask(), Path(REPO), ("uv run pytest -q",), card=CARD) | {"merge_tip": "abc"} | paths
+        subtask_context(Subtask(), Path(REPO), ("uv run pytest -q",), card=CARD)
+        | {"merge_tip": "abc"} | paths | {"repo_documents": REPO_DOCUMENTS}
     )
+
+
+def test_the_binding_carries_the_repository_documents_the_reader_found():
+    plan = first_plan()
+
+    assert plan.binding["repo_documents"] == REPO_DOCUMENTS
 
 
 def test_the_plan_names_the_agent_after_the_run_and_the_card():

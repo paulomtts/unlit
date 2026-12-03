@@ -7,12 +7,11 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 
 1. **The repository documents are read through a port.** `RepoDocReader` (`LocalRepoDocReader`) chooses the folder
    and reads the files; `render_prompt` formats the `RepoDocuments` it finds under the context key `repo_documents`.
-   No caller fills that key: no code of milestone 4 reads through `RepoDocReader`, and the walk takes
-   `repo_documents` from the context it is given (the walk tests hand it in). Whoever builds a real walk's context must
-   call the port, and only for a phase that declares `repo_docs` (`am` read lazily). Until then no `unlit` test proves
-   the read and the formatting together, and the port's integration test proves the fake only. A context that lacks
-   `repo_documents` now fails naming that key, where `am` failed naming `repo_dir` when there was no worktree.
-   Milestone 5: the code that builds a real walk's context fills it.
+   `WalkService` fills that key through the port when it builds the walk's binding (the subtask's worktree when its
+   folder exists, else the repository), and `ContextCodec` round-trips `RepoDocuments` and `RepoDocument`, so a
+   checkpoint of a real walk serialises; the walk rig no longer hands the key in. `am` read lazily, only for a phase
+   that declares `repo_docs`; `unlit` reads once at the start of the walk. Closed by
+   [engine-deviations.md](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader).
 2. **An unreadable document's `EngineError` has no `__cause__`**: the adapter turns the exception into text, the
    renderer raises; the message is unchanged. No `am` test looked at the cause. None, by design.
 3. **`RenderedPrompt.write` is `AttemptService.write_prompt`** (rows 40-42): a domain value does no I/O, so the service

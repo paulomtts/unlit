@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from unlit.modules.workflow.domain.errors import EngineError
+from unlit.modules.workflow.domain.prompt import RepoDocument, RepoDocuments
 
 SUBTASK = "subtask"
 """The id of the pool item that holds the subtask's fixed context."""
@@ -25,12 +26,20 @@ class ContextCodec:
         """`value` as JSON values.
 
         A pydantic model becomes `{"$model": "<module>:<qualname>", "data": <its JSON dump by field name>}`, a path
-        `{"$path": <str>}`, a datetime `{"$dt": <isoformat>}`, a mapping a dict with every key `str(key)`, a list or a
-        tuple a list, each item encoded; anything else is returned unchanged.
+        `{"$path": <str>}`, a `RepoDocuments` `{"$repo_documents": {"root": <str>, "documents": [<document>]}}` and a
+        `RepoDocument` `{"$repo_document": {"path": <str>, "text": <str or null>, "error": <str or null>}}`, a datetime
+        `{"$dt": <isoformat>}`, a mapping a dict with every key `str(key)`, a list or a tuple a list, each item encoded;
+        anything else is returned unchanged.
         """
         if isinstance(value, BaseModel):
             cls = type(value)
             return {"$model": f"{cls.__module__}:{cls.__qualname__}", "data": value.model_dump(mode="json")}
+        if isinstance(value, RepoDocuments):
+            return {"$repo_documents": {
+                "root": str(value.root), "documents": [ContextCodec.encode(item) for item in value.documents]
+            }}
+        if isinstance(value, RepoDocument):
+            return {"$repo_document": {"path": str(value.path), "text": value.text, "error": value.error}}
         if isinstance(value, PurePath):
             return {"$path": str(value)}
         if isinstance(value, datetime):
@@ -43,7 +52,8 @@ class ContextCodec:
 
     @staticmethod
     def decode(value: Any) -> Any:
-        """The inverse of `encode` over JSON values: each tag back to its model, `Path` or `datetime`, recursively.
+        """The inverse of `encode` over JSON values: each tag back to its model, `RepoDocuments`, `RepoDocument`,
+        `Path` or `datetime`, recursively.
 
         A model's `data` is validated in JSON mode, and data that does not validate raises pydantic's
         `ValidationError`. A `$model` tag that names no pydantic model of a loaded module raises `EngineError`, whose
@@ -52,6 +62,12 @@ class ContextCodec:
         if isinstance(value, dict):
             if "$model" in value:
                 return ContextCodec.model(value["$model"]).model_validate_json(json.dumps(value["data"]))
+            if "$repo_documents" in value:
+                body = value["$repo_documents"]
+                return RepoDocuments(Path(body["root"]), tuple(ContextCodec.decode(item) for item in body["documents"]))
+            if "$repo_document" in value:
+                body = value["$repo_document"]
+                return RepoDocument(Path(body["path"]), body["text"], body["error"])
             if "$path" in value:
                 return Path(value["$path"])
             if "$dt" in value:

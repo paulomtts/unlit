@@ -618,3 +618,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `74abc11`.
 - **Milestone 5.** `runs` must not append the runner's warnings a second time; the warnings it records are the ones
   `am`'s `SubtaskDrive.warnings` held, in that order.
+
+## The walk seeds `repo_documents` through the reader
+
+- **`am`.** `_repo_docs` reads `CLAUDE.md` and `AGENTS.md` from the filesystem each time a prompt that declares the
+  `repo_docs` input is rendered, from the worktree when its folder exists at that moment, else `repo_dir`.
+- **`unlit`.** `WalkService` reads them once, through `RepoDocReader`, when it builds the walk's binding, and binds the
+  result as `repo_documents`; the prompt only formats it. `ContextCodec` tags and restores `RepoDocuments` and
+  `RepoDocument`, so the checkpoint that carries the context serialises. A fresh walk reads `repo_dir` (its worktree is
+  made later); a kept resume reads the worktree.
+- **Differs from.** `am`'s lazy read; a later phase of a fresh walk no longer sees the worktree's copy of the documents.
+  The pins are `test_the_binding_carries_the_repository_documents_the_reader_found` and
+  `test_repo_documents_round_trip_through_json`.
+- **Milestone 5.** The replay expects the documents as they were when the walk started; a recording whose worktree
+  holds documents that differ from the repository's would show the repository's.

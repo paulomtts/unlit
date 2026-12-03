@@ -12,6 +12,7 @@ from tests.fakes.fake_dispatch_files import FakeDispatchFiles
 from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.fake_recorded_runs import FakeRecordedRuns
+from tests.fakes.fake_repo_doc_reader import FakeRepoDocReader
 from tests.fakes.fake_repository_lock import FakeRepositoryLock
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.fake_subtask_engine import FakeSubtaskEngine
@@ -49,6 +50,7 @@ RUN = RunPlace("run-1", Path("/d/unlit/runs/run-1"))
 CARD = Card(id="e12a99f9-c597-45ac-93f4-38769e84fb36", title="Walk one subtask", status="in_progress")
 TASK_DIGEST = declared().service.task().digest()
 SAVED_NAME = "run-0:card-1"
+REPO_DOCS = {"CLAUDE.md": "the claude doc\n"}
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,7 @@ def walk_parts(
         workflows=declared().service,
         worktree=WorktreeService(git, files, lock, StaleBaseService(git, lock)),
         files=files,
+        repo_docs=FakeRepoDocReader({Path(REPO): REPO_DOCS}),
         agent_runner=agent_runner,
         checkpoints=checkpoints,
         steps=steps,
