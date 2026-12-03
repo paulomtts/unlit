@@ -6,12 +6,12 @@ Cards `3429c885` and `9f7e3355`.
 ## Findings
 
 1. **The step is proved in two halves, never on real git end to end.** The git tier may import only adapters and
-   domain, and `DocsCommitService` is a service, so no tier runs it over the real `GitCli`. `G` proves what each command
-   the step issues does to a real repository; `S` proves that the service issues the right commands, with the right
+   domain, and `DocsCommitService` and `DocsBackfillService` are services, so no tier runs it over the real `GitCli`. `G` proves what each command
+   the step issues does to a real repository; `S` and `B` prove that the services issue the right commands, with the right
    arguments, in the right order, for every state, over `FakeGitPort` and `FakeFiles`. The symlinked worktree is proved
    by `DF` (the real path follows the link) and by `S` and `U` (containment is decided on the real paths). Milestone 5.
-2. **`backfilled` is always `[]` and no stale branch is retired.** The backfill of unstamped drafts, the stale-branch
-   retirement and the `preserved_ref` key are not in this card. Closed by card `9f7e3355`.
+2. **A commit whose raw object is not UTF-8 text** makes `cat-file`'s decoding raise `UnicodeDecodeError` out of the
+   step, as in `am`; no test pins it. Milestone 5, the maintainer's call.
 
 ## Where each name went
 
@@ -24,13 +24,19 @@ Cards `3429c885` and `9f7e3355`.
 | `_required_relative_path`, `_required_worktree`, `_required_title`, `_required_base_branch` | `required_relative_path`, `required_worktree` with `not_a_worktree`, `required_title`, `required_base_branch` in `logic/docs_commit.py`, plus the service's `Files.is_folder` |
 | `_inside` | `required_inside` in `logic/docs_commit.py`, plus `Files.real_path` |
 | `_document_paths` | `DocsCommitService.commit_documents`, with `missing_document` and `Files.is_file` |
-| `commit_documents` | `DocsCommitService(git, files).commit_documents` in `unlit/modules/workflow/application/services/docs_commit_service.py` |
+| `commit_documents` | `DocsCommitService(git, files, backfill).commit_documents` in `unlit/modules/workflow/application/services/docs_commit_service.py` |
 | `git_runner=`, `run_git` | the `GitPort` given to `DocsCommitService` |
 | `_recorder`, `_exploding_runner` | `FakeGitPort.calls`, and a `FakeGitPort` with no answer |
 | `FakeCard` | `types.SimpleNamespace` |
 | `_git`, `repo`, `_write_documents`, `_ignore_documents` | `git`, `init_repo`, `write_documents`, `ignore_documents` in `tests/git/modules/workflow/adapters/repos.py` |
 | `_run`, `_commit_count`, `_message` | `S`'s table, and `G`'s observers |
-| `_is_stamped`, `_split_commit`, `_SIGNATURE_HEADERS`, `_rebuild_commit`, `_resolves`, `_preserved`, `_git_ok`, `_backfill`, `_retire_stale_branch`, `OTHER_HASH`, `DRAFT_AUTHOR`, `_task_branch`, `_commit_file`, `_rev`, `_range`, `_digest`, `_identity`, `_drafts_scenario` | card `9f7e3355` (03.4.1.5) |
+| `_is_stamped`, `_split_commit`, `_SIGNATURE_HEADERS`, `_rebuild_commit` | `is_stamped`, `split_commit`, `_SIGNATURE_HEADERS`, `rebuild_commit` in `logic/docs_commit.py` |
+| `_resolves`, `_git_ok` | `DocsBackfillService`'s handling of a `GitError` as "no" |
+| `_preserved` | `DocsCommitService`'s fourth key, `preserved_ref` |
+| `_backfill`, `_retire_stale_branch` | `DocsBackfillService(git, scratch, clock).backfill` / `.retire_stale_branch` in `unlit/modules/workflow/application/services/docs_backfill_service.py` |
+| the `tempfile` folder | the port `Scratch`, its fake `FakeScratch` and its adapter `TempScratch` |
+| `OTHER_HASH`, `DRAFT_AUTHOR`, `_task_branch`, `_commit_file`, `_drafts_scenario`, `_identity` | `docs_commit_answers.py`'s builders, and `repos.py`'s `commit_object` and `drafts` |
+| `_rev`, `_range`, `_digest` | `G`'s observers and `B`'s literal shas |
 
 ## Tests
 
@@ -39,7 +45,10 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit
 `tests/modules/workflow/adapters/test_disk_files.py`; `S` is
 `tests/modules/workflow/application/services/test_docs_commit_service.py`; `R` is
 `tests/modules/workflow/application/services/test_docs_commit_replay.py`; `G` is
-`tests/git/modules/workflow/adapters/test_git_cli.py`.
+`tests/git/modules/workflow/adapters/test_git_cli.py`; `B` is
+`tests/modules/workflow/application/services/test_docs_backfill_service.py`; `SC` is
+`tests/modules/workflow/application/ports/test_scratch.py`; `TS` is
+`tests/modules/workflow/adapters/test_temp_scratch.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -51,31 +60,31 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit
 | `test_the_returned_hash_is_the_hash_of_the_plan_file_on_disk:279` | reshaped | `S::test_commit_documents[tracked documents are added and committed under the exact subject and trailer]`, `R::test_a_returned_case_answers_what_am_recorded[the_returned_hash_is_the_hash_of_the_plan_file_on_disk]` | the whole result |
 | `test_only_the_two_declared_documents_are_committed:289` | reshaped | `S::test_commit_documents[tracked documents are added and committed under the exact subject and trailer]`, `G::test_what_each_docs_commit_command_does_to_a_repository[add of the two documents stages exactly them]`, `G::test_what_each_docs_commit_command_does_to_a_repository[commit with pathspecs leaves an untracked and a modified file alone]` | proved in two halves (Finding 1) |
 | `test_an_unrelated_already_staged_file_is_not_swept_into_the_docs_commit:305` | reshaped | `S::test_commit_documents[tracked documents are added and committed under the exact subject and trailer]`, `G::test_what_each_docs_commit_command_does_to_a_repository[commit with two messages and pathspecs commits only the documents]` | proved in two halves (Finding 1) |
-| `test_the_step_runs_no_forbidden_git_verb:322` | reshaped | `S::test_the_step_runs_no_forbidden_git_verb` | over every row of `S::test_commit_documents`; the `unstamped_drafts` parameter: card `9f7e3355` (03.4.1.5) |
+| `test_the_step_runs_no_forbidden_git_verb:322` | reshaped | `S::test_the_step_runs_no_forbidden_git_verb` | both parameters: `[drafts on the branch are backfilled before the documents are committed]` is `unstamped_drafts` |
 | `test_a_second_call_commits_nothing_and_returns_the_same_hash:362` | reshaped | `S::test_commit_documents[nothing staged and a branch commit carries the hash commits nothing]`, `G::test_what_each_docs_commit_command_does_to_a_repository[diff cached of committed documents prints nothing]`, `G::test_what_each_docs_commit_command_does_to_a_repository[log lists the trailer line of a commit]` | proved in two halves (Finding 1) |
 | `test_a_plan_edited_between_runs_gets_its_own_commit_with_the_new_hash:375` | reshaped | `S::test_a_plan_edited_between_runs_gets_its_own_commit`, `G::test_what_each_docs_commit_command_does_to_a_repository[diff cached of staged documents names both]` | proved in two halves (Finding 1) |
 | `test_documents_committed_without_a_trailer_raise_instead_of_lying:393` | reshaped | `S::test_commit_documents[nothing staged and only another hash on the branch raises untagged]`, `E::test_untagged_documents_carry_the_hash_and_both_paths`, `G::test_what_each_docs_commit_command_does_to_a_repository[diff cached of committed documents prints nothing]` | proved in two halves (Finding 1) |
 | `test_a_bad_argument_raises_value_error_before_any_git_runs:454` | reshaped | `S::test_a_bad_argument_raises_value_error_before_any_git_runs[absent plan]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[absent spec]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[empty spec]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[blank plan]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[none plan]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[absolute spec]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[absolute plan]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[relative worktree]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[missing worktree]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[none card]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[blank title]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[spec escaping by dot-dot]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[empty base]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[blank base]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[none base]` | whole messages, no git call, no file read |
 | `test_a_document_path_resolving_outside_the_worktree_is_refused:471` | reshaped | `S::test_a_bad_argument_raises_value_error_before_any_git_runs[outside through an existing file]` | the whole message names the given and the resolved path |
 | `test_a_worktree_reached_through_a_symlink_still_works:493` | left | `DF::test_the_real_path_follows_a_symlink_and_undoes_dots`, `S::test_commit_documents[a worktree spelled with a dot-dot hop still works]`, `U::test_containment[a root reached through a link keeps the real candidate]` | proved in halves, never through a real symlinked worktree (Finding 1) |
-| `test_unstamped_drafts_gain_the_current_hash_and_the_stamped_one_is_untouched:508` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_branch_with_nothing_unstamped_is_left_exactly_as_it_was:558` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_commits_below_the_first_unstamped_keep_their_shas:574` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_drafts_that_already_hold_the_documents_are_stamped_instead_of_raising:588` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_the_backfill_leaves_index_and_worktree_as_they_were:612` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_second_call_after_a_backfill_is_a_no_op:637` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_the_backfill_moves_the_ref_once_and_records_it_in_the_reflog:653` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_malformed_plan_hash_does_not_count_as_stamped:673` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_branch_moved_meanwhile_makes_the_update_ref_refuse:690` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_merge_commit_in_range_leaves_the_branch_untouched:714` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_root_commit_in_range_leaves_the_branch_untouched:732` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_an_unresolvable_base_leaves_the_branch_untouched:743` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_detached_head_leaves_the_branch_untouched:754` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_commits_reachable_from_origin_base_are_never_rewritten:768` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_signed_commit_is_rewritten_unsigned:787` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
+| `test_unstamped_drafts_gain_the_current_hash_and_the_stamped_one_is_untouched:508` | reshaped | `B::test_backfill[unstamped drafts gain the current hash and the stamped one is rebuilt untouched]`, `S::test_commit_documents[drafts on the branch are backfilled before the documents are committed]`, `G::test_what_each_docs_commit_command_does_to_a_repository[hash-object of a rebuilt commit keeps its tree and identity and git reads its trailers]`, `G::test_what_each_docs_commit_command_does_to_a_repository[cat-file commit prints the headers and the message verbatim]` | proved in two halves (Finding 1) |
+| `test_a_branch_with_nothing_unstamped_is_left_exactly_as_it_was:558` | reshaped | `B::test_backfill[a branch with nothing unstamped is left exactly as it was]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list reverse topo-order parents lists them oldest first]` | proved in two halves (Finding 1) |
+| `test_commits_below_the_first_unstamped_keep_their_shas:574` | reshaped | `B::test_backfill[commits below the first unstamped keep their shas]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list reverse topo-order parents lists them oldest first]` | proved in two halves (Finding 1) |
+| `test_drafts_that_already_hold_the_documents_are_stamped_instead_of_raising:588` | reshaped | `S::test_commit_documents[drafts that already hold the documents are stamped instead of raising]`, `G::test_what_each_docs_commit_command_does_to_a_repository[update-ref with a message and the old tip moves the branch once and writes the reflog line]` | proved in two halves (Finding 1) |
+| `test_the_backfill_leaves_index_and_worktree_as_they_were:612` | reshaped | `B::test_backfill[unstamped drafts gain the current hash and the stamped one is rebuilt untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[update-ref to a commit of the same tree leaves the index and the worktree as they were]` | proved in two halves (Finding 1); the backfill's calls hold no reset and no checkout |
+| `test_a_second_call_after_a_backfill_is_a_no_op:637` | reshaped | `S::test_a_second_call_after_a_backfill_is_a_no_op` | proved in two halves (Finding 1) |
+| `test_the_backfill_moves_the_ref_once_and_records_it_in_the_reflog:653` | reshaped | `B::test_backfill[unstamped drafts gain the current hash and the stamped one is rebuilt untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[update-ref with a message and the old tip moves the branch once and writes the reflog line]` | proved in two halves (Finding 1) |
+| `test_a_malformed_plan_hash_does_not_count_as_stamped:673` | reshaped | `B::test_backfill[a malformed plan hash does not count as stamped]`, `U::test_whether_a_message_is_stamped[a malformed hash]` | proved in two halves (Finding 1) |
+| `test_a_branch_moved_meanwhile_makes_the_update_ref_refuse:690` | reshaped | `B::test_backfill[a branch moved meanwhile makes the update-ref refuse]`, `S::test_commit_documents[a refused backfill update-ref propagates before any add]`, `G::test_what_each_docs_commit_command_does_to_a_repository[update-ref with an old tip the branch has moved from fails]` | proved in two halves (Finding 1) |
+| `test_a_merge_commit_in_range_leaves_the_branch_untouched:714` | reshaped | `B::test_backfill[a merge in range leaves the branch untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list parents of a range holding a merge prints a row with two parents]` | proved in two halves (Finding 1) |
+| `test_a_root_commit_in_range_leaves_the_branch_untouched:732` | reshaped | `B::test_backfill[a root commit in range leaves the branch untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list parents of an orphan branch prints a root row]` | proved in two halves (Finding 1) |
+| `test_an_unresolvable_base_leaves_the_branch_untouched:743` | reshaped | `B::test_backfill[an unresolvable base leaves the branch untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-parse verify quiet of a base that does not exist fails with exit 1]` | proved in two halves (Finding 1) |
+| `test_a_detached_head_leaves_the_branch_untouched:754` | reshaped | `B::test_backfill[a detached head leaves the branch untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[symbolic-ref of a detached head fails with exit 1]` | proved in two halves (Finding 1) |
+| `test_commits_reachable_from_origin_base_are_never_rewritten:768` | reshaped | `B::test_backfill[commits reachable from origin base are never rewritten]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list parents excluding origin main leaves out what origin holds]` | proved in two halves (Finding 1) |
+| `test_a_signed_commit_is_rewritten_unsigned:787` | reshaped | `B::test_backfill[a signed commit is rewritten unsigned]`, `G::test_what_each_docs_commit_command_does_to_a_repository[cat-file commit of a signed commit prints its gpgsig header and continuation lines]` | proved in two halves (Finding 1) |
 | `test_ignored_documents_are_hashed_but_not_committed:840` | reshaped | `S::test_commit_documents[both ignored are hashed and neither added nor committed]`, `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore of a document gitignore ignores exits 0]`, `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore of a document info exclude ignores exits 0]` | both parameters; proved in two halves (Finding 1) |
-| `test_ignored_documents_run_no_add_and_no_commit:860` | reshaped | `S::test_commit_documents[both ignored are hashed and neither added nor committed]` | the whole call list is the two check-ignores |
-| `test_ignored_documents_still_get_their_drafts_backfilled:873` | left |  | backfill and stale-branch retirement: card `9f7e3355` (03.4.1.5) |
+| `test_ignored_documents_run_no_add_and_no_commit:860` | reshaped | `S::test_commit_documents[both ignored are hashed and neither added nor committed]` | no `add` and no `commit`; the calls are the two check-ignores and the probes |
+| `test_ignored_documents_still_get_their_drafts_backfilled:873` | reshaped | `S::test_commit_documents[ignored documents still get their drafts backfilled]` | proved in two halves (Finding 1) |
 | `test_ignored_documents_with_no_tagged_commit_do_not_raise:891` | reshaped | `S::test_commit_documents[both ignored are hashed and neither added nor committed]` | no `git log` runs when both are ignored |
 | `test_ignored_documents_track_a_plan_edited_between_runs:904` | reshaped | `S::test_ignored_documents_track_a_plan_edited_between_runs` |  |
 | `test_only_one_ignored_document_raises_before_any_add:921` | reshaped | `S::test_commit_documents[only the spec ignored raises before any add]`, `S::test_commit_documents[only the plan ignored raises before any add]`, `E::test_partly_ignored_documents_name_both_paths`, `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore of a document gitignore ignores exits 0]`, `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore of a document no rule ignores fails with exit 1]` | both parameters; proved in two halves (Finding 1) |
@@ -102,3 +111,10 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit
 | | added | `S::test_a_bad_argument_raises_value_error_before_any_git_runs[a worktree that is a file]`, `S::test_a_bad_argument_raises_value_error_before_any_git_runs[the worktree is checked first]` |  |
 | | added | `S::test_a_plan_unreadable_raises_before_any_git_runs` |  |
 | | added | `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore of a tracked document under an ignore rule fails with exit 1]`, `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore outside a repository fails with exit 128]`, `G::test_what_each_docs_commit_command_does_to_a_repository[log of a repository with no commit fails]` | the failures the service reads |
+| | added | `U::test_whether_a_message_is_stamped`, `U::test_a_raw_commit_splits_at_its_first_blank_line`, `U::test_a_rebuilt_commit`, `U::test_a_linear_range`, `U::test_the_excluded_range`, `U::test_the_stale_ref_names_the_branch_the_tip_and_the_time`, `U::test_the_backfill_reflog_message` | each rule alone, whole values |
+| | added | `SC::test_the_fake_holds_the_content_and_releases_it`, `SC::test_the_fake_releases_when_the_block_raises`, `SC::test_the_fake_journals_into_a_given_list` |  |
+| | added | `TS::test_the_file_holds_exactly_the_content`, `TS::test_the_file_is_alone_in_a_folder_named_for_unlit`, `TS::test_the_folder_is_removed_after_the_block`, `TS::test_the_folder_is_removed_when_the_block_raises`, `TS::test_two_holdings_never_share_a_folder`, `TS::test_without_a_parent_the_folder_is_in_the_system_temporary_folder` | real files in `tmp_path` |
+| | added | `B::test_backfill[an empty range writes nothing]`, `B::test_backfill[a failing hash-object propagates and its scratch file is released]`, `B::test_each_scratch_file_is_released_before_the_next_is_held` |  |
+| | added | `B::test_retire_stale_branch[a local base ahead of origin is the new base]`, `B::test_retire_stale_branch[an unstamped commit keeps the branch for the backfill]`, `B::test_retire_stale_branch[a malformed hash keeps the branch]`, `B::test_retire_stale_branch[this plan's hash inside a longer line does not keep the branch]`, `B::test_retire_stale_branch[an empty range retires nothing]`, `B::test_retire_stale_branch[a merge in range retires nothing]`, `B::test_retire_stale_branch[an unresolvable base retires nothing]`, `B::test_retire_stale_branch[a detached head retires nothing]`, `B::test_retire_stale_branch[a head outside refs/heads retires nothing]`, `B::test_retire_stale_branch[a failing reset propagates after the tip is preserved]`, `B::test_retire_stale_branch[a status of a lone newline is clean]`, `B::test_retire_stale_branch[a failing preserve propagates before any reset]` |  |
+| | added | `S::test_commit_documents[a stale branch is retired before the documents are committed]` | the fourth key, `preserved_ref` |
+| | added | `G::test_what_each_docs_commit_command_does_to_a_repository[symbolic-ref of a branch prints its ref]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list parents lists the task commits newest first with their parent]` | the retirement's listing |

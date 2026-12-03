@@ -1,7 +1,7 @@
 # Test map: `am` `tests/steps/test_stale_base.py`
 
 Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/agent_manager/steps/worktree.py`
-(`fast_forward_base`) and `src/agent_manager/steps/docs_commit.py`. Card `217474fe`.
+(`fast_forward_base`) and `src/agent_manager/steps/docs_commit.py`. Cards `217474fe` and `9f7e3355`.
 
 ## Findings
 
@@ -26,7 +26,7 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 | `fast_forward_base` | `StaleBaseService(git, lock).fast_forward_base` |
 | `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py` and its fake `FakeRepositoryLock`; the adapter over `ProcessLocks.lock(root, "git")` is card `5c5fda84`'s (Finding 2) |
 | `_git`, `_init`, `_commit`, `clone` | `git`, `identify`, `init_repo`, `commit`, `behind_origin` in `tests/git/modules/workflow/adapters/repos.py` |
-| `_documents`, `_commit_documents`, `repo` | card `9f7e3355` (03.4.1.5) |
+| `_documents`, `_commit_documents`, `repo` | `write_documents`, `init_repo` in `tests/git/modules/workflow/adapters/repos.py`, and `S`'s table in `test_docs_commit_service.py` |
 
 ## Tests
 
@@ -36,7 +36,9 @@ Abbreviations: as in [test_worktree.md](test_worktree.md); `SB` is
 `tests/modules/workflow/application/services/test_stale_base_replay.py`; `HL` is
 `tests/modules/harness/adapters/test_process_lock.py`; `S` is
 `tests/modules/workflow/application/services/test_worktree_service.py`; `G` is
-`tests/git/modules/workflow/adapters/test_git_cli.py`.
+`tests/git/modules/workflow/adapters/test_git_cli.py`; `B` is
+`tests/modules/workflow/application/services/test_docs_backfill_service.py`; `DS` is
+`tests/modules/workflow/application/services/test_docs_commit_service.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -45,10 +47,10 @@ Abbreviations: as in [test_worktree.md](test_worktree.md); `SB` is
 | `test_a_base_with_local_only_commits_is_never_touched:83` | reshaped | `SB::test_fast_forward_base[local-only commits are never touched and no lock is taken]`, `S::test_ensure[a base that does not move is not reported]`, `G::test_what_each_stale_base_command_does_to_a_repository[merge-base after a local-only commit fails]` | proved in two halves (Finding 1) |
 | `test_a_dirty_checked_out_base_is_left_alone:94` | reshaped | `SB::test_fast_forward_base[a dirty checkout is left alone and the lock released]`, `S::test_ensure[a base that does not move is not reported]`, `G::test_what_each_stale_base_command_does_to_a_repository[status in an edited checkout prints the edit]` | proved in two halves (Finding 1) |
 | `test_without_the_flag_the_base_never_moves:107` | reshaped | `S::test_ensure[without fast forward no stale base command runs]` | the whole call list holds no stale-base command |
-| `test_a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated:139` | left |  | `docs_commit` stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_branch_with_some_commits_of_this_plan_resumes_untouched:155` | left |  | `docs_commit` stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_dirty_worktree_keeps_a_stale_branch_as_it_is:170` | left |  | `docs_commit` stale-branch retirement: card `9f7e3355` (03.4.1.5) |
-| `test_a_stale_branch_is_recreated_on_the_fetched_base:184` | left |  | `docs_commit` stale-branch retirement: card `9f7e3355` (03.4.1.5) |
+| `test_a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated:139` | reshaped | `B::test_retire_stale_branch[a branch holding only an older plan's commits is preserved and recreated]`, `DS::test_commit_documents[a stale branch is retired before the documents are committed]`, `G::test_what_each_docs_commit_command_does_to_a_repository[reset hard to the base after preserving the tip keeps the tip at the stale ref]`, `G::test_what_each_docs_commit_command_does_to_a_repository[status porcelain excluding the untracked documents prints nothing]` | proved in two halves (Finding 1); the ref is `refs/unlit/stale/` ([engine-deviations.md](../engine-deviations.md)) |
+| `test_a_branch_with_some_commits_of_this_plan_resumes_untouched:155` | reshaped | `B::test_retire_stale_branch[a branch with some commits of this plan resumes untouched]`, `G::test_what_each_docs_commit_command_does_to_a_repository[cat-file commit prints the headers and the message verbatim]` | proved in two halves (Finding 1); the ref is `refs/unlit/stale/` ([engine-deviations.md](../engine-deviations.md)) |
+| `test_a_dirty_worktree_keeps_a_stale_branch_as_it_is:170` | reshaped | `B::test_retire_stale_branch[a dirty worktree keeps a stale branch as it is]`, `G::test_what_each_docs_commit_command_does_to_a_repository[status porcelain excluding the documents prints another untracked file]` | proved in two halves (Finding 1); the ref is `refs/unlit/stale/` ([engine-deviations.md](../engine-deviations.md)) |
+| `test_a_stale_branch_is_recreated_on_the_fetched_base:184` | reshaped | `B::test_retire_stale_branch[a stale branch is recreated on the fetched base]`, `G::test_what_each_stale_base_command_does_to_a_repository[merge-base is-ancestor of a base behind origin succeeds silently]`, `G::test_what_each_stale_base_command_does_to_a_repository[merge-base after a local-only commit fails]` | proved in two halves (Finding 1); the ref is `refs/unlit/stale/` ([engine-deviations.md](../engine-deviations.md)) |
 
 ## Added
 
