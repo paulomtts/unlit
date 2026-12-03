@@ -99,3 +99,14 @@ class MeasureMerge:
     """Read what git says about the merge in `worktree`, changing nothing."""
 
     worktree: Path
+
+
+@dataclass(frozen=True)
+class VerifySuite:
+    """Judge the verification suite `commands` in `worktree`, an existing absolute folder: an empty suite is judged
+    before anything runs and is skipped only when `allow_no_verification`; otherwise each command runs in order, stopping
+    at the first that fails."""
+
+    worktree: Path
+    commands: tuple[str, ...]
+    allow_no_verification: bool

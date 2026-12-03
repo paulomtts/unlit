@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 from tests.fakes.fake_agent_launcher import FakeAgentLauncher
 from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_dispatch_files import FakeDispatchFiles
 from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
@@ -16,6 +17,7 @@ from tests.fakes.fake_repo_doc_reader import FakeRepoDocReader
 from tests.fakes.fake_repository_lock import FakeRepositoryLock
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.fake_subtask_engine import FakeSubtaskEngine
+from tests.fakes.fake_suite_logs import FakeSuiteLogs
 from tests.modules.workflow.application.services.declared_workflows import declared, role_files
 from tests.modules.workflow.application.services.worktree_answers import BASE, BRANCH, REPO, WT
 from unlit.kernel.stop import StopSignal
@@ -32,6 +34,8 @@ from unlit.modules.workflow.application.services.merge_gate_service import Merge
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
+from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
+from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
@@ -104,15 +108,18 @@ def walk_parts(
     git: FakeGitPort | None = None,
     files: FakeFiles | None = None,
     lock: FakeRepositoryLock | None = None,
+    runner: FakeCommandRunner | None = None,
 ) -> Walk:
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
     command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree; `lock` by default
-    journals into a list of its own and is never busy. `built` holds, in order, what each per-walk service was built
+    journals into a list of its own and is never busy. `runner` by default answers nothing (any command is a test bug)
+    and knows no folder; the suite's logs are never written. `built` holds, in order, what each per-walk service was built
     for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
     lock = FakeRepositoryLock() if lock is None else lock
+    runner = FakeCommandRunner() if runner is None else runner
     dispatch_files = FakeDispatchFiles()
     attempts = AttemptService(dispatch_files)
     gates = GateEvaluationService()
@@ -158,6 +165,7 @@ def walk_parts(
         integrate=IntegrateService(git, worktree),
         merge_gate=MergeGateService(git, files),
         repository=RepositoryGitService(git, lock),
+        suite=SuiteVerdictService(VerifyService(runner, FakeSuiteLogs())),
     )
     return Walk(service, controller, engine, git, files, built)
 

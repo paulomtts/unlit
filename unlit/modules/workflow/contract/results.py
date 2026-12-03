@@ -153,3 +153,33 @@ class MergeMeasured:
 
 MeasureMergeResult = MergeMeasured | GitFailed
 """What measuring a merge answers."""
+
+
+@dataclass(frozen=True)
+class SuiteVerified:
+    """Every command of the suite passed, or the suite was empty and allowed to be skipped."""
+
+
+@dataclass(frozen=True)
+class SuiteMissing:
+    """The suite was empty and not allowed to be skipped, so nothing ran; `detail` says what to do about it."""
+
+    detail: str
+
+
+@dataclass(frozen=True)
+class SuiteFailed:
+    """A command of the suite failed and no later one ran; `detail` names it and why."""
+
+    detail: str
+
+
+@dataclass(frozen=True)
+class SuiteUnrunnable:
+    """A command of the suite could not be started; `message` names it and its arguments."""
+
+    message: str
+
+
+VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable | StepRefused
+"""What judging a verification suite answers."""
