@@ -1,0 +1,205 @@
+"""Use case: walk one subtask through its workflow, refused before anything runs or handed to the engine."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.fakes.fake_files import FakeFiles
+from tests.fakes.fake_git import FakeGitPort
+from tests.fakes.fake_subtask_engine import FakeSubtaskEngine
+from tests.modules.workflow.application.helpers import (
+    CARD,
+    RUN,
+    SAVED_NAME,
+    STORY,
+    TASK_DIGEST,
+    Subtask,
+    a_command,
+    a_saved,
+    walk_parts,
+)
+from tests.modules.workflow.application.services.worktree_answers import (
+    BASE,
+    BRANCH,
+    LIST,
+    NO_ORIGIN,
+    PROBE,
+    REFS,
+    REPO,
+    WT,
+    add,
+    porcelain,
+    refs,
+    rev_list,
+)
+from unlit.kernel.stop import StopSignal
+from unlit.modules.workflow.application.logic.document_paths import document_paths
+from unlit.modules.workflow.application.logic.limit_wait import turn_allowance
+from unlit.modules.workflow.application.logic.prompt import render_prompt
+from unlit.modules.workflow.application.logic.subtask_context import subtask_context
+from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
+from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
+from unlit.modules.workflow.application.services.step_runner import StepRunnerService
+from unlit.modules.workflow.contract import (
+    Adoption,
+    AgentSettings,
+    CheckpointMismatched,
+    SubtaskSummary,
+    SubtaskWalked,
+    WalkBusy,
+    WalkRefused,
+)
+from unlit.modules.workflow.domain.dispatch import RunnerSettings
+from unlit.modules.workflow.domain.errors import EngineError, GitError, JournalBusy
+
+ALL = ("card, card_details, parent_story_details, branch, base, base_branch, worktree, repo_dir, commands, spec_path, "
+       "plan_path")
+RESERVED_WORKTREE = f"extra_context supplies 'worktree', which the engine owns (reserved: {ALL})"
+RESERVED_SPEC_PATH = f"extra_context supplies 'spec_path', which the engine owns (reserved: {ALL})"
+ESCALATED = SubtaskSummary(status="escalated", failed_phase="plan", detail="red")
+OTHER_DIGEST = "0" * 64
+NO_CARD = ("phase 'plan', parameter 'plan_path': is declared as an input, but no card was supplied to expand "
+           "'docs/superpowers/plans/{stem}.md' (the stem comes from the card's id and title)")
+MISMATCH = f"checkpoint card-1#7 was saved under digest {OTHER_DIGEST}, but workflow 'task' has digest {TASK_DIGEST}"
+LABEL = "checkpoint #7 of run run-0"
+BROKEN = GitError("fatal: not a git repository", argv=list(REFS), exit_code=128)
+READDED = f"{LABEL}: worktree {WT} was missing and was added again for branch '{BRANCH}'; resuming at 'plan'"
+GONE = (f"{LABEL} was not resumed (worktree {WT} is missing and branch '{BRANCH}' no longer exists); starting from the "
+        "first phase")
+UNRECOVERABLE = (f"{LABEL} was not resumed (worktree {WT} is missing and could not be added again: GitError: {BROKEN}); "
+                 "starting from the first phase")
+SURVIVING = {REFS: refs(BASE, BRANCH), LIST: porcelain((REPO, BASE)), PROBE: NO_ORIGIN, add(WT, BRANCH): "",
+             rev_list(): "1\n"}
+GONE_BRANCH = {REFS: refs(BASE), LIST: porcelain((REPO, BASE)), PROBE: NO_ORIGIN, add(WT, "-b", BRANCH, BASE): "",
+               rev_list(): "0\n"}
+NO_TURN = {"name": SAVED_NAME, "current_turn": None, "queue": []}
+
+
+def missing(answers) -> dict:
+    """A worktree folder that is gone, and git answering `answers`."""
+    return {"files": FakeFiles(), "git": FakeGitPort(answers)}
+
+
+@pytest.mark.parametrize("given, when, then, walked, asked_git", [
+    pytest.param({"engine": FakeSubtaskEngine(ESCALATED)}, {}, SubtaskWalked(ESCALATED), 1, False,
+                 id="a fresh walk returns the engine's summary"),
+    pytest.param({}, {"extra_context": {"worktree": "/x"}}, WalkRefused(None, RESERVED_WORKTREE), 0, False,
+                 id="a reserved extra key is refused"),
+    pytest.param({}, {"extra_context": {"spec_path": "docs/x.md"}}, WalkRefused(None, RESERVED_SPEC_PATH), 0, False,
+                 id="a document path in the extra context is refused as reserved"),
+    pytest.param({}, {"card": None}, WalkRefused("plan", NO_CARD), 0, False,
+                 id="a document path input without a card is refused"),
+    pytest.param({"engine": FakeSubtaskEngine(EngineError("r", phase="p"))}, {}, WalkRefused("p", "phase 'p': r"), 1, False,
+                 id="an engine error is refused"),
+    pytest.param({"engine": FakeSubtaskEngine(JournalBusy("busy"))}, {}, WalkBusy("busy"), 1, False,
+                 id="a busy journal is busy"),
+    pytest.param({}, {"resume_from": a_saved(digest=OTHER_DIGEST)}, CheckpointMismatched(MISMATCH), 0, False,
+                 id="a checkpoint of another digest is refused"),
+    pytest.param({}, {"resume_from": a_saved()}, SubtaskWalked(SubtaskSummary(resumed_at="plan")), 1, False,
+                 id="a kept resume continues at its pending phase"),
+    pytest.param({"files": FakeFiles()}, {"subtask": Subtask(worktree_path=None), "resume_from": a_saved()},
+                 SubtaskWalked(SubtaskSummary(resumed_at="plan")), 1, False,
+                 id="a resume with no worktree path is kept"),
+    pytest.param(missing(SURVIVING), {"resume_from": a_saved()},
+                 SubtaskWalked(SubtaskSummary(warnings=[READDED], resumed_at="plan")), 1, True,
+                 id="a missing worktree on a surviving branch is re-added"),
+    pytest.param(missing(GONE_BRANCH), {"resume_from": a_saved()}, SubtaskWalked(SubtaskSummary(warnings=[GONE])), 1, True,
+                 id="a missing worktree on a gone branch starts over"),
+    pytest.param(missing({REFS: BROKEN}), {"resume_from": a_saved()},
+                 SubtaskWalked(SubtaskSummary(warnings=[UNRECOVERABLE])), 1, True,
+                 id="an ensure that fails starts over"),
+    pytest.param({"files": FakeFiles(files={Path(WT): "not a folder"}), "git": FakeGitPort({REFS: BROKEN})},
+                 {"resume_from": a_saved()}, SubtaskWalked(SubtaskSummary(warnings=[UNRECOVERABLE])), 1, True,
+                 id="a worktree path that is a file is ensured and its refusal starts over"),
+    pytest.param({}, {"resume_from": a_saved(NO_TURN)}, SubtaskWalked(SubtaskSummary()), 1, False,
+                 id="a resume with no turn left is kept with no phase to resume at"),
+])
+def test_walk_subtask(given, when, then, walked, asked_git):
+    walk = walk_parts(**given)
+
+    result = walk.controller.walk_subtask(a_command(**when))
+
+    assert (result, len(walk.engine.plans), walk.git.calls != []) == (then, walked, asked_git)
+
+
+def first_plan(**changes):
+    walk = walk_parts()
+    walk.controller.walk_subtask(a_command(**changes))
+    return walk.engine.plans[0]
+
+
+def test_the_plan_carries_the_binding_extra_context_and_document_paths():
+    plan = first_plan(commands=("uv run pytest -q",), extra_context={"merge_tip": "abc"})
+
+    paths = document_paths(plan.deps.workflow, CARD)
+    assert set(paths) == {"spec_path", "plan_path"}
+    assert dict(plan.binding) == (
+        subtask_context(Subtask(), Path(REPO), ("uv run pytest -q",), card=CARD) | {"merge_tip": "abc"} | paths
+    )
+
+
+def test_the_plan_names_the_agent_after_the_run_and_the_card():
+    plan = first_plan()
+
+    assert (plan.agent_name, plan.saved_agent, plan.stale_name) == ("run-1:card-1", None, None)
+
+
+def test_the_deps_carry_the_runs_runners_and_its_one_stop():
+    stop = StopSignal()
+
+    deps = first_plan(stop=stop).deps
+
+    assert deps.stop is stop
+    assert (type(deps.steps), type(deps.agent_runner), type(deps.checkpoints)) == (
+        StepRunnerService, AgentRunnerService, CheckpointService)
+    assert (deps.render is render_prompt, deps.compiled, deps.store, deps.story_id, deps.subtask) == (
+        True, None, None, STORY, Subtask())
+    assert (deps.workflow.name, deps.warnings, deps.adopt) == ("task", [], None)
+
+
+def test_a_walk_with_no_stop_hands_the_deps_none():
+    assert first_plan().deps.stop is None
+
+
+def test_the_turn_allowance_comes_from_the_agent_settings():
+    waiting = first_plan(agents=AgentSettings("direct", max_limit_wait_hours=1)).deps.turn_allowance
+
+    expected = turn_allowance(RunnerSettings(story_id=STORY, card_id="card-1", run_folder=RUN.folder,
+                                             launcher_mode="direct", max_limit_wait_hours=1))
+    assert (waiting, expected > 0, first_plan().deps.turn_allowance) == (expected, True, 0.0)
+
+
+def test_the_launcher_timeout_is_the_runs_per_phase_seconds():
+    plan = first_plan(agents=AgentSettings("direct", harness_timeout=60, harness_timeouts={"plan": 90}))
+
+    assert (plan.launcher_timeout("plan"), plan.launcher_timeout("spec")) == (90, 60)
+
+
+def test_a_kept_resume_hands_the_saved_agent_and_its_floor():
+    floor = Adoption("plan", 0, "run-0", 2)
+    saved = a_saved(floor=floor)
+
+    plan = first_plan(resume_from=saved)
+
+    assert (plan.saved_agent, plan.deps.adopt, plan.stale_name) == (saved.checkpoint.agent, floor, SAVED_NAME)
+
+
+def test_a_declined_resume_still_frees_the_saved_name():
+    walk = walk_parts(**missing(GONE_BRANCH))
+
+    walk.controller.walk_subtask(a_command(resume_from=a_saved(floor=Adoption("plan", 0, "run-0", 2))))
+
+    plan = walk.engine.plans[0]
+    assert (plan.saved_agent, plan.deps.adopt, plan.stale_name) == (None, None, SAVED_NAME)
+
+
+def test_a_resume_names_the_new_agent_and_frees_the_saved_name():
+    plan = first_plan(resume_from=a_saved())
+
+    assert (plan.agent_name, plan.stale_name) == ("run-1:card-1", SAVED_NAME)
+
+
+def test_the_integrate_workflow_is_walked_by_name():
+    plan = first_plan(workflow="integrate", card=None)
+
+    assert (plan.deps.workflow.name, "spec_path" in plan.binding) == ("integrate", False)
