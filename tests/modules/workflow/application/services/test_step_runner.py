@@ -19,7 +19,7 @@ from unlit.modules.workflow.application.services.gate_evaluation import GateEval
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import JournalBusy
+from unlit.modules.workflow.domain.errors import JournalBusy, WalkCancelled
 from unlit.modules.workflow.domain.journal import PhaseRecord
 from unlit.modules.workflow.domain.phases import Step
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
@@ -61,12 +61,12 @@ class Rig:
     clock: FakeClock
 
 
-def a_rig(run=PLACE, *, folders=(), files=None):
+def a_rig(run=PLACE, *, folders=(), files=None, cancelled=None):
     disk = FakeDispatchFiles(folders, files)
     journal = Mock(spec=StepJournal)
     clock = FakeClock(FIXED)
     runner = StepRunnerService(journal=journal, attempts=AttemptService(disk), gates=GateEvaluationService(), clock=clock,
-                               settings=StepSettings(STORY_ID, SUBTASK, run))
+                               settings=StepSettings(STORY_ID, SUBTASK, run), cancelled=cancelled)
     return Rig(runner, journal, disk, clock)
 
 
@@ -478,3 +478,24 @@ def test_a_busy_subtask_write_propagates_after_the_summary_changed():
     with pytest.raises(JournalBusy):
         rig.runner.escalate(summary, "verify", "boom")
     assert summary.status == "escalated"
+
+
+@pytest.mark.parametrize("cancelled_before_the_step, rows", [
+    pytest.param(True, [], id="a step cancelled before it started records nothing and is not run"),
+    pytest.param(False, [("verify", "started", None)], id="a step cancelled while it ran records nothing more"),
+])
+def test_a_cancelled_step_writes_nothing_after_the_cancel(cancelled_before_the_step, rows):
+    state = {"cancelled": cancelled_before_the_step}
+    ran: list[str] = []
+
+    def step():
+        ran.append("ran")
+        state["cancelled"] = True
+        return {"ok": True}
+
+    rig = a_rig(cancelled=lambda: state["cancelled"])
+
+    with pytest.raises(WalkCancelled):
+        rig.runner.run(Step("verify", step), {})
+
+    assert (phase_rows(rig.journal), ran == ["ran"]) == (rows, not cancelled_before_the_step)

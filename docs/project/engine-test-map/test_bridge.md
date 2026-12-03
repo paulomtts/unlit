@@ -31,7 +31,7 @@ None.
 | `test_a_process_spawned_after_the_call_was_cancelled_is_killed_at_once:81` | reshaped | `B::test_a_process_attached_after_the_call_was_cancelled_is_killed_at_once` | an event replaces the 0.1 s sleep |
 | `test_a_call_returns_the_runners_result_and_binds_a_hook_only_inside_it:108` | reshaped | `B::test_a_call_returns_the_runners_result_and_binds_a_handle_only_inside_it` | a handle, not a hook; two calls see two handles, neither killed |
 | `test_a_runner_exception_propagates_unchanged:123` | moved | `B::test_a_runner_exception_propagates_unchanged` | also: the handle is not killed and is unbound afterwards |
-| `test_call_step_runs_the_function_off_the_event_loop:134` | moved | `B::test_call_step_runs_the_function_off_the_event_loop` | also: no handle is bound inside a step |
+| `test_call_step_runs_the_function_off_the_event_loop:134` | moved | `B::test_call_step_runs_the_function_off_the_event_loop` | also: no handle is bound inside a step in `am`; `unlit` binds one (a deviation) |
 
 That a killed handle ends a real process group is `harness`'s, proved by
 `tests/modules/harness/adapters/test_direct_launcher.py` and the `LaunchHandle` tests of

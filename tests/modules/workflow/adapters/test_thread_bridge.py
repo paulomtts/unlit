@@ -149,7 +149,7 @@ def test_call_step_runs_the_function_off_the_event_loop():
 
     loop_thread, (value, thread, handle) = asyncio.run(scenario())
 
-    assert (value, thread != loop_thread, handle) == (1, True, None)
+    assert (value, thread != loop_thread, isinstance(handle, LaunchHandle), handle.killed) == (1, True, True, False)
 
 
 def test_a_call_step_exception_propagates_unchanged():
@@ -164,3 +164,32 @@ def test_a_call_step_exception_propagates_unchanged():
         return caught.value
 
     assert asyncio.run(scenario()) is failure
+
+
+def test_cancelling_a_step_call_kills_its_process_and_marks_the_worker_cancelled():
+    process, started, finished = Process(), threading.Event(), threading.Event()
+    seen: list[bool] = []
+
+    def fn():
+        ThreadBridge.current_handle().attach(process)
+        seen.append(ThreadBridge.cancelled())
+        started.set()
+        process.killed.wait(HANG_GUARD)
+        seen.append(ThreadBridge.cancelled())
+        finished.set()
+
+    async def scenario():
+        task = asyncio.create_task(ThreadBridge.call_step(fn, {}))
+        assert await asyncio.to_thread(started.wait, HANG_GUARD)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await asyncio.to_thread(finished.wait, HANG_GUARD)
+
+    asyncio.run(scenario())
+
+    assert (process.kills, seen) == (1, [False, True])
+
+
+def test_nothing_is_cancelled_outside_a_call():
+    assert ThreadBridge.cancelled() is False

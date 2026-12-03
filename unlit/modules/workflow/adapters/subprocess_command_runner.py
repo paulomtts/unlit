@@ -1,15 +1,26 @@
 import os
 import shutil
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.files import LocalFiles
+from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.child_environment import ChildEnvironment
 from unlit.modules.workflow.domain.command_result import CommandResult
 
 VERIFY_TIMEOUT = 3600.0
 """Seconds a verification command gets before it is killed, with everything it started, and read as timed out."""
+
+
+class _TreeKill:
+    def __init__(self, processes: ChildProcesses, process: subprocess.Popen[str]) -> None:
+        self._processes = processes
+        self._process = process
+
+    def kill(self) -> None:
+        self._processes.kill_tree(self._process)
 
 
 class SubprocessCommandRunner:
@@ -49,9 +60,17 @@ class SubprocessCommandRunner:
         """Run `argv` in `cwd` with no shell, under the parent environment less any inherited `UNLIT_RUN_ID` and
         `UNLIT_CARD_ID`, with `env` laid over it, and return its `CommandResult`. A command still running after the
         timeout is killed with everything it started and answered with `CommandResult.timed_out`. `FileNotFoundError`,
-        `PermissionError` or `NotADirectoryError` propagates when it cannot be started."""
+        `PermissionError` or `NotADirectoryError` propagates when it cannot be started. Called inside a bridge call, the
+        command is attached to the call's `LaunchHandle`: cancelling the call kills the command and everything it
+        started, and a command started after the cancel is killed at once; it then answers the signal's exit code."""
+        handle = ThreadBridge.current_handle()
+
+        def attach(process: subprocess.Popen[str]) -> None:
+            if handle is not None:
+                handle.attach(_TreeKill(self._processes, process))
+
         code, stdout, stderr = self._processes.run_captured(
-            argv, cwd=Path(cwd), env=self._environment.with_overlay(env), timeout=self._timeout
+            argv, cwd=Path(cwd), env=self._environment.with_overlay(env), timeout=self._timeout, on_spawn=attach
         )
         if code is None:
             return CommandResult.timed_out(self._timeout, stdout, stderr)

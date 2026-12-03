@@ -45,6 +45,7 @@ from unlit.modules.workflow.domain.errors import (
     LimitWaitInterrupted,
     RecordedRunUnreadable,
     RoleBundleError,
+    WalkCancelled,
 )
 from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, RecordedPhase, RecordedRun, RecordedSubtask
 from unlit.modules.workflow.domain.phases import AgentPhase, Retry
@@ -217,7 +218,8 @@ class Rig:
 
 
 def a_rig(results=(VALID,), ends=(CLEAN,), *, role=EXPLORER, folders=(), files=None, names=None, settings=SETTINGS,
-          phase_error=None, attempt_error=None, clock=None, sleeper=None, stop=None, recorded=None) -> Rig:
+          phase_error=None, attempt_error=None, clock=None, sleeper=None, stop=None, recorded=None,
+          cancelled=None) -> Rig:
     disk = FakeDispatchFiles(folders, files)
     launcher = FakeAgentLauncher(disk, results, ends, names)
     journal = Mock(spec=PhaseJournal)
@@ -229,7 +231,7 @@ def a_rig(results=(VALID,), ends=(CLEAN,), *, role=EXPLORER, folders=(), files=N
     recorded = FakeRecordedRuns({}) if recorded is None else recorded
     agent = AgentRunnerService(roles=FakeRoleFiles({"explorer": role}), launcher=launcher, journal=journal,
                                attempts=AttemptService(disk), gates=GateEvaluationService(), clock=clock,
-                               settings=settings, sleeper=sleeper, stop=stop, recorded=recorded)
+                               settings=settings, sleeper=sleeper, stop=stop, recorded=recorded, cancelled=cancelled)
     return Rig(agent, launcher, journal, disk, clock, sleeper, stop, recorded)
 
 
@@ -942,3 +944,27 @@ def test_adopt_propagates(phase, given, raised, then):
 
     assert ([c.args[2].status for c in rig.journal.record_phase.call_args_list],
             rig.journal.record_attempt.call_args_list, rig.agent.warnings, rig.launcher.calls) == (then, [], [], [])
+
+
+@pytest.mark.parametrize("cancel_at, phases, attempts, launches", [
+    pytest.param("launch", [(("explore"), S)], [(1, S)], 1,
+                 id="a launch that ends after the call was cancelled records nothing and is not redispatched"),
+    pytest.param("start", [], [], 0, id="a call cancelled before it started records and launches nothing"),
+])
+def test_a_cancelled_call_stops_the_runner(cancel_at, phases, attempts, launches):
+    cancelled = {"now": cancel_at == "start"}
+    rig = a_rig((None,), (EXIT_2,), cancelled=lambda: cancelled["now"])
+    launch = rig.launcher.launch
+
+    def cancelling_launch(*args, **kwargs):
+        end = launch(*args, **kwargs)
+        cancelled["now"] = True
+        return end
+
+    rig.launcher.launch = cancelling_launch
+
+    with pytest.raises(WalkCancelled):
+        rig.agent.run(explore(passing, retry=None), CONTEXT, RENDERED)
+
+    assert (phases_of(rig.journal), attempts_of(rig.journal), len(rig.launcher.calls), rig.agent.warnings) == (
+        phases, attempts, launches, [])

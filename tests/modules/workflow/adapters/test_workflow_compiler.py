@@ -13,7 +13,8 @@ import pytest
 from pygents import Agent, ContextPool, ContextQueue, ToolRegistry
 
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
-from unlit.modules.workflow.adapters.workflow_compiler import STEP_TIMEOUT, Compiled, WorkflowCompiler
+from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT
+from unlit.modules.workflow.adapters.workflow_compiler import STEP_COMMANDS, STEP_MARGIN, STEP_TIMEOUT, Compiled, WorkflowCompiler
 from unlit.modules.workflow.domain.adoption import Adoption
 from unlit.modules.workflow.domain.dispatch import Adopted
 from unlit.modules.workflow.domain.errors import (
@@ -189,10 +190,13 @@ def test_turns_carry_the_phase_the_loop_and_a_timeout():
 
     first, nxt = compiled.first_turn(), compiled.after("a", 2)
 
-    assert (first.tool is compiled.step_phase, first.kwargs, first.timeout) == (True, {"phase": "a", "loop": 0}, 3600)
-    assert STEP_TIMEOUT == 3600
+    assert (first.tool is compiled.step_phase, first.kwargs, first.timeout) == (True, {"phase": "a", "loop": 0}, STEP_TIMEOUT)
     assert (nxt.tool is compiled.agent_phase, nxt.kwargs, nxt.timeout) == (True, {"phase": "b", "loop": 2}, 2400)
     assert compiled.after("b", 0) is None
+
+
+def test_a_step_turn_outlasts_the_commands_it_may_run():
+    assert STEP_TIMEOUT >= VERIFY_TIMEOUT * STEP_COMMANDS + STEP_MARGIN > VERIFY_TIMEOUT
 
 
 def test_a_turn_for_an_unknown_phase_is_a_workflow_error():
@@ -898,4 +902,4 @@ def test_the_turn_allowance_grows_every_agent_turn():
     assert timeouts(deps.agent_runner) == [
         ("spec", 2700), ("validate_spec", 2700), ("spec", 2700), ("validate_spec", 2700), ("review", 3300),
     ]
-    assert timeouts(deps.steps) == [("a", 3600)]
+    assert timeouts(deps.steps) == [("a", STEP_TIMEOUT)]

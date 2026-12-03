@@ -632,3 +632,25 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `test_repo_documents_round_trip_through_json`.
 - **Milestone 5.** The replay expects the documents as they were when the walk started; a recording whose worktree
   holds documents that differ from the repository's would show the repository's.
+
+## A cancelled step turn kills its command and the abandoned worker writes nothing
+
+- **`am`.** A step turn's timeout is 3600 s for the whole step, the same as one verification command's, so a hung
+  command never reaches its own timeout: the turn times out first and the walk escalates with a turn timeout, not the
+  red `CommandResult.timed_out`. `call_step` binds no handle, so the abandoned worker thread keeps the command's
+  process tree and, when the command ends, writes the phase and journal rows after the subtask was recorded escalated.
+  A cancelled agent turn is the same: its runner thread reads the kill as `harness_error` and redispatches.
+- **`unlit`.** `STEP_TIMEOUT` is `STEP_COMMANDS` (8) times `VERIFY_TIMEOUT` plus `STEP_MARGIN` (600 s), so a command's
+  own timeout fires first. `ThreadBridge.call_step` binds a `LaunchHandle` as `call_agent` does and kills it on cancel;
+  `SubprocessCommandRunner.run` attaches the command to it, so the whole tree dies. `ThreadBridge.cancelled()` reads the
+  handle, and `AgentRunnerService` and `StepRunnerService` take it as `cancelled`: once it answers `True` they open no
+  attempt folder, launch nothing and write nothing, raising `WalkCancelled` (a `BaseException`, so never recorded or
+  retried) instead.
+- **Differs from.** `am`'s `STEP_TIMEOUT` and `runtime/bridge.py`'s `call_step`. The pins are
+  `test_a_step_turn_outlasts_the_commands_it_may_run`, `test_cancelling_a_step_call_kills_its_process_and_marks_the_worker_cancelled`,
+  `test_cancelling_the_call_that_runs_a_command_kills_what_the_command_started`,
+  `test_a_cancelled_step_writes_nothing_after_the_cancel`
+  and `test_a_cancelled_call_stops_the_runner`; the old pins `STEP_TIMEOUT == 3600` and "no handle is bound inside a step"
+  changed with it.
+- **Milestone 5.** The composition root must give the walk's runners `cancelled=ThreadBridge.cancelled`. The replay
+  expects a hung verification command to end red with `timed_out`, not a turn timeout; no recording holds one.

@@ -13,14 +13,20 @@ from typing import Any, ClassVar
 from pygents import ContextItem, ContextPool, ContextQueue, Turn, tool
 
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
+from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.context_codec import ContextCodec
 from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, Escalated, JournalBusy, LimitWaitInterrupted
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps, current_run
 
-STEP_TIMEOUT = 3600.0
-"""A step turn's timeout, in seconds."""
+STEP_COMMANDS = 8
+"""How many verification commands, each running to `VERIFY_TIMEOUT`, a step turn outlasts."""
+STEP_MARGIN = 600.0
+"""Seconds a step turn gets beyond its commands' timeouts, for the work around them."""
+STEP_TIMEOUT = VERIFY_TIMEOUT * STEP_COMMANDS + STEP_MARGIN
+"""A step turn's timeout, in seconds: more than `STEP_COMMANDS` commands can take, so a command's own timeout fires
+first and reads as a red result."""
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -41,6 +41,7 @@ from unlit.modules.workflow.domain.errors import (
     JournalBusy,
     LimitWaitInterrupted,
     RecordedRunUnreadable,
+    WalkCancelled,
 )
 from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, PhaseStatus
 from unlit.modules.workflow.domain.phases import AgentPhase
@@ -68,6 +69,7 @@ class AgentRunnerService:
         sleeper: Sleeper,
         stop: StopCheck,
         recorded: RecordedRuns,
+        cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._roles = roles
         self._launcher = launcher
@@ -79,6 +81,7 @@ class AgentRunnerService:
         self._sleeper = sleeper
         self._stop = stop
         self._recorded = recorded
+        self._cancelled = cancelled
         self.warnings: list[str] = []
 
     def run(self, phase: AgentPhase, context: Mapping[str, Any], rendered: RenderedPrompt) -> Any:
@@ -102,6 +105,9 @@ class AgentRunnerService:
         After `started`: `JournalBusy` and `LimitWaitInterrupted` propagate with nothing more recorded; any other
         `Exception` records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a
         `BaseException` that is not an `Exception` propagates with nothing more recorded.
+
+        Once `cancelled` (the constructor's) answers `True`, no attempt folder is opened, nothing is launched and
+        nothing is recorded: `WalkCancelled` is raised instead, wherever the call is.
         """
         role = self._roles.load(phase.role)
         names = self._launcher.harnesses()
@@ -214,6 +220,7 @@ class AgentRunnerService:
         role: RoleBundle,
         cwd: Path,
     ) -> tuple[int, Verdict]:
+        self._check_cancelled()
         n, folder = self._attempts.open_attempt(self._settings.run_folder / self._settings.card_id, phase.name)
         brief = compose_brief(
             role,
@@ -256,9 +263,14 @@ class AgentRunnerService:
             )
         return verdict
 
+    def _check_cancelled(self) -> None:
+        if self._cancelled is not None and self._cancelled():
+            raise WalkCancelled
+
     def _record_phase(
         self, name: str, status: PhaseStatus, started_at: datetime, ended_at: datetime | None, detail: str | None
     ) -> None:
+        self._check_cancelled()
         self._journal.record_phase(
             self._settings.story_id,
             self._settings.card_id,
@@ -266,6 +278,7 @@ class AgentRunnerService:
         )
 
     def _record_attempt(self, phase_name: str, attempt: AttemptRecord) -> None:
+        self._check_cancelled()
         self._journal.record_attempt(self._settings.story_id, self._settings.card_id, phase_name, attempt)
 
     def _worktree(self, context: Mapping[str, Any], phase_name: str) -> Path:

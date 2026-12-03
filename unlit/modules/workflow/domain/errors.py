@@ -209,6 +209,11 @@ class RecordedRunUnreadable(RuntimeError):
         super().__init__(reason)
 
 
+class WalkCancelled(BaseException):
+    """The call that ran this code was cancelled and abandoned: nothing more may be launched or recorded. A
+    `BaseException`, so that no runner records it as a failure or retries it."""
+
+
 class Parked(Exception):
     """The run's stop parked the subtask before the phase `before_phase`; nothing of that phase ran. The text is
     `"stopped before <before_phase>"`."""

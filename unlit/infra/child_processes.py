@@ -1,7 +1,7 @@
 import os
 import signal
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +74,13 @@ class ChildProcesses:
                 raise
 
     def run_captured(
-        self, argv: list[str], *, cwd: Path, env: Mapping[str, str], timeout: float
+        self,
+        argv: list[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        timeout: float,
+        on_spawn: Callable[[subprocess.Popen[str]], None] | None = None,
     ) -> tuple[int | None, str, str]:
         """Run `argv` in `cwd` as the leader of a new session, with no shell, exactly `env` as its environment and stdin
         on the null device, and return `(exit_code, stdout, stderr)`; the exit code is negative when a signal ended it.
@@ -85,7 +91,7 @@ class ChildProcesses:
         exit code is `None`; the child is not reaped before that decision, so a child that exited but left a process
         holding a stream open still has its group killed. Any other exception while waiting kills the group and
         propagates. A missing executable, a non-executable file or a missing `cwd` raise the `OSError` of starting it,
-        and leave no process.
+        and leave no process. `on_spawn`, when given, is called with the started process before any wait.
         """
         with subprocess.Popen(
             argv,
@@ -99,6 +105,8 @@ class ChildProcesses:
             start_new_session=True,
         ) as process:
             try:
+                if on_spawn is not None:
+                    on_spawn(process)
                 stdout, stderr = process.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
                 self.kill_tree(process)

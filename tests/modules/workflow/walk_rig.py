@@ -45,6 +45,7 @@ from tests.modules.workflow.application.services.worktree_answers import (
 )
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
+from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.logic.docs_commit import SUBJECT_TEMPLATE, TRAILER_PREFIX, plan_hash
 from unlit.modules.workflow.application.logic.document_paths import document_paths
@@ -437,6 +438,7 @@ class Rig:
             return AgentRunnerService(
                 roles=role_files(), launcher=self.launcher, journal=journals.phase, attempts=attempts, gates=gates,
                 clock=self.clock, settings=settings, sleeper=self.sleeper, stop=stop, recorded=self.recorded,
+                cancelled=ThreadBridge.cancelled,
             )
 
         def checkpoints(run: RunPlace) -> CheckpointService:
@@ -444,7 +446,7 @@ class Rig:
 
         def steps(settings: StepSettings) -> StepRunnerService:
             return StepRunnerService(journal=journals.step, attempts=attempts, gates=gates, clock=self.clock,
-                                     settings=settings)
+                                     settings=settings, cancelled=ThreadBridge.cancelled)
 
         service = WalkService(
             engine=PygentsEngine(),

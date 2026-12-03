@@ -1,5 +1,5 @@
 import inspect
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,7 @@ from unlit.modules.workflow.application.logic.engine_arguments import with_engin
 from unlit.modules.workflow.application.ports.step_journal import StepJournal
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
-from unlit.modules.workflow.domain.errors import EngineError, JournalBusy
+from unlit.modules.workflow.domain.errors import EngineError, JournalBusy, WalkCancelled
 from unlit.modules.workflow.domain.journal import PhaseRecord, PhaseStatus
 from unlit.modules.workflow.domain.phases import Step
 from unlit.modules.workflow.domain.step_run import LOG_DIR_PARAMETER, RUN_ID_PARAMETER, StepOutcome, StepSettings
@@ -28,12 +28,14 @@ class StepRunnerService:
         gates: GateEvaluationService,
         clock: Clock,
         settings: StepSettings,
+        cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._journal = journal
         self._attempts = attempts
         self._gates = gates
         self._clock = clock
         self._settings = settings
+        self._cancelled = cancelled
 
     def run(self, phase: Step, table: Mapping[str, Any]) -> StepOutcome:
         """Run `phase` once with arguments bound from `table`, judge it, record it and return the verdict.
@@ -53,7 +55,9 @@ class StepRunnerService:
         error, the predicate's error) records `failed` with `"<class>: <text>"`. A failed outcome carries `detail` and
         the warnings gathered before the failure. A `JournalBusy` raised by the step, a gate or the predicate, and a
         `BaseException` that is not an `Exception`, propagate with nothing more recorded; so does an error of the
-        `done` or `failed` write. The clock is read when the phase starts and when it ends. Whether a failure stops
+        `done` or `failed` write. When `cancelled` (the constructor's) answers `True`, `WalkCancelled` is raised instead
+        of any write, so a step abandoned by its caller records nothing more. The clock is read when the phase starts and
+        when it ends. Whether a failure stops
         the walk is the caller's to decide.
         """
         started_at = self._clock.now()
@@ -127,6 +131,8 @@ class StepRunnerService:
     def _record(
         self, phase: Step, status: PhaseStatus, started_at: datetime, ended_at: datetime | None, detail: str | None
     ) -> None:
+        if self._cancelled is not None and self._cancelled():
+            raise WalkCancelled
         self._journal.record_phase(
             self._settings.story_id,
             self._settings.subtask.card_id,

@@ -1,15 +1,18 @@
+import asyncio
 import inspect
 import json
 import os
 import select
 import signal
 import sys
+import threading
 
 import pytest
 
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.files import LocalFiles
 from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT, SubprocessCommandRunner
+from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.command_result import CommandResult
 
 PARENT = {"PATH": os.defpath}
@@ -200,3 +203,31 @@ def test_resolves(tmp_path, program, resolves):
     (tmp_path / "wt" / "tool-in-cwd").write_text("#!/bin/sh\n", encoding="utf-8")
     runner = _runner({"PATH": str(tmp_path / "bin")})
     assert runner.resolves(program.format(root=tmp_path), str(tmp_path / "wt")) is resolves
+
+
+def test_cancelling_the_call_that_runs_a_command_kills_what_the_command_started(tmp_path):
+    fifo, reader = _grandchild_fifo(tmp_path)
+    finished = threading.Event()
+    results: list[CommandResult] = []
+
+    def run():
+        results.append(_runner().run(_python(HANGING_WITH_A_GRANDCHILD, str(fifo)), str(tmp_path), None))
+        finished.set()
+
+    async def scenario():
+        task = asyncio.create_task(ThreadBridge.call_step(run, {}))
+        ready = await asyncio.to_thread(select.select, [reader], [], [], 5.0)
+        assert ready[0] and os.read(reader, 1) == b"r"
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await asyncio.to_thread(finished.wait, 5.0)
+
+    try:
+        asyncio.run(scenario())
+        select.select([reader], [], [], 5.0)
+        closed = os.read(reader, 1)
+    finally:
+        os.close(reader)
+
+    assert (closed, results[0].exit_code) == (b"", -signal.SIGKILL)
