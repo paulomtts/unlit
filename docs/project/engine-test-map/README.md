@@ -1271,6 +1271,7 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 | [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
 | [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77` | 13 | 13 | 0 | 0 |
+| [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00` | 61 | 45 | 16 | 5 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
 `ad21bc77`); later cards add theirs.
