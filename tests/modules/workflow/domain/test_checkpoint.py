@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from unlit.modules.workflow.domain.adoption import Adoption
-from unlit.modules.workflow.domain.checkpoint import CheckpointRecord, NextTurn
+from unlit.modules.workflow.domain.checkpoint import CheckpointRecord, NextTurn, SavedCheckpoint
 
 
 def turn(phase, loop=0):
@@ -42,3 +42,50 @@ def test_a_checkpoint_record_is_frozen():
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         record.reason = "parked"  # type: ignore[misc]
+
+
+COMMANDS = ["uv run pytest -q", "uv run ruff check"]
+SEED = {"id": "subtask", "description": "fixed subtask context", "content": {"commands": COMMANDS}}
+
+
+def saved(agent) -> SavedCheckpoint:
+    return SavedCheckpoint(
+        "run-1", "card-1", 3, CheckpointRecord("task", "d1", "turn", agent, datetime(2026, 12, 3, tzinfo=UTC), None)
+    )
+
+
+def pool(*items) -> dict:
+    return {"name": "run-1:card-1", "context_pool": {"items": list(items)}}
+
+
+@pytest.mark.parametrize("agent, expected", [
+    pytest.param(pool(SEED), COMMANDS, id="a seed with commands gives them"),
+    pytest.param({"name": "a"}, None, id="no pool gives none"),
+    pytest.param({"context_pool": None}, None, id="a pool of none gives none"),
+    pytest.param({"context_pool": {}}, None, id="a pool with no items gives none"),
+    pytest.param({"context_pool": {"items": 5}}, None, id="items that are not a list give none"),
+    pytest.param(pool({"id": "explore", "content": {"commands": ["x"]}}), None, id="no seed gives none"),
+    pytest.param(pool({"id": "subtask", "content": ["x"]}), None, id="a content that is not a mapping gives none"),
+    pytest.param(pool({"id": "subtask", "content": {}}), None, id="a seed with no commands gives none"),
+    pytest.param(pool({"id": "subtask", "content": {"commands": "x"}}), None, id="commands that are not a list give none"),
+    pytest.param(pool("junk", {"id": "explore"}, SEED), COMMANDS, id="items before the seed are passed over"),
+    pytest.param(pool({"id": "subtask", "content": {}}, SEED), None, id="only the first seed is read"),
+])
+def test_kept_commands(agent, expected):
+    assert saved(agent).kept_commands() == expected
+
+
+def test_kept_commands_are_a_new_list_each_call():
+    record = saved(pool(SEED))
+
+    first = record.kept_commands()
+    first.append("uv run xarch check --strict")
+
+    assert (record.kept_commands(), SEED["content"]["commands"]) == (COMMANDS, COMMANDS)
+
+
+def test_a_saved_checkpoint_is_frozen():
+    record = saved(pool(SEED))
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        record.seq = 4

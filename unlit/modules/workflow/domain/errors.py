@@ -230,3 +230,8 @@ class Escalated(Exception):
         self.detail = detail
         self.result = result
         super().__init__(f"{phase}: {detail}")
+
+
+class CheckpointMismatch(Exception):
+    """A checkpoint saved under another digest of the workflow was asked to resume it; nothing was run or recorded. The
+    text is the message it was given."""

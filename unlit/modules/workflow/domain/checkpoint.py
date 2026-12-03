@@ -1,4 +1,5 @@
-"""Which turn an agent's saved state runs next, and one checkpoint of a subtask's agent as written."""
+"""Which turn an agent's saved state runs next, one checkpoint of a subtask's agent as written, and one as the run's
+store holds it."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -6,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal, Self
 
 from unlit.modules.workflow.domain.adoption import Adoption
+from unlit.modules.workflow.domain.context_codec import SUBTASK
 
 CheckpointReason = Literal["turn", "parked", "done", "escalated"]
 """Why a checkpoint was written: before a turn, at a stop, or after the run, done or escalated."""
@@ -41,3 +43,31 @@ class CheckpointRecord:
     agent: dict[str, Any]
     saved_at: datetime
     floor: Adoption | None
+
+
+@dataclass(frozen=True)
+class SavedCheckpoint:
+    """One checkpoint as the run's store holds it: the run and the card it belongs to, its sequence number, and the
+    checkpoint itself."""
+
+    run_id: str
+    card_id: str
+    seq: int
+    checkpoint: CheckpointRecord
+
+    def kept_commands(self) -> list[str] | None:
+        """The verification commands the saved walk keeps: the `commands` of the first pool item whose id is `SUBTASK`,
+        as a new list. `None` when the saved state holds no pool, no list of items, no such item, a content that is not
+        a mapping, no `commands`, or `commands` that are not a list. Never raises on a malformed state; reads nothing
+        else."""
+        pool = self.checkpoint.agent.get("context_pool")
+        items = pool.get("items") if isinstance(pool, Mapping) else None
+        if not isinstance(items, list):
+            return None
+        for item in items:
+            if not isinstance(item, Mapping) or item.get("id") != SUBTASK:
+                continue
+            content = item.get("content")
+            commands = content.get("commands") if isinstance(content, Mapping) else None
+            return list(commands) if isinstance(commands, list) else None
+        return None

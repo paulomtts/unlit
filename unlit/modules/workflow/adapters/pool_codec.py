@@ -5,13 +5,8 @@ from typing import Any
 
 from pygents import ContextItem, ContextPool, ContextQueue
 
-from unlit.modules.workflow.domain.context_codec import ContextCodec
+from unlit.modules.workflow.domain.context_codec import SKIPPED, SUBTASK, ContextCodec
 from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
-
-SUBTASK = "subtask"
-"""The id of the pool item that holds the subtask's fixed context."""
-SKIPPED = "skipped"
-"""The id of the pool item that holds the phases skipped so far."""
 
 
 class PoolCodec:

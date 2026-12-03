@@ -11,6 +11,11 @@ from pydantic import BaseModel
 
 from unlit.modules.workflow.domain.errors import EngineError
 
+SUBTASK = "subtask"
+"""The id of the pool item that holds the subtask's fixed context."""
+SKIPPED = "skipped"
+"""The id of the pool item that holds the phases skipped so far."""
+
 
 class ContextCodec:
     """Turns engine values into JSON values and back."""
