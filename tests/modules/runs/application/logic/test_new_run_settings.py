@@ -105,6 +105,6 @@ def test_the_recorded_per_phase_map_is_a_copy():
     pytest.param(SettingFlags(harness_timeout=0.0), PROFILE, id="flag-harness-timeout-zero"),
     pytest.param(SettingFlags(), ProfileValues(max_concurrent=0), id="profile-max-concurrent-zero"),
 ])
-def test_a_flag_out_of_bounds_is_refused(flags, profile):
+def test_a_value_out_of_bounds_is_refused_whichever_source_set_it(flags, profile):
     with pytest.raises(ValueError, match="RecordedSettings"):
         new_run_settings(flags, profile)
