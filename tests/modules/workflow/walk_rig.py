@@ -483,6 +483,7 @@ class Rig:
             integrate=IntegrateService(self.git, worktree),
             merge_gate=MergeGateService(self.git, self.files),
             repository=RepositoryGitService(self.git, lock),
+            rollup=RollupService(self.board),
         )
 
     def record(self, walked: Walked) -> None:

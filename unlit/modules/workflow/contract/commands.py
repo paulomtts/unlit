@@ -99,3 +99,13 @@ class MeasureMerge:
     """Read what git says about the merge in `worktree`, changing nothing."""
 
     worktree: Path
+
+
+@dataclass(frozen=True)
+class SetCardStatus:
+    """Write `status` on the card `card_id` of the board of the repository at `repo`, an absolute path, then roll it up
+    the card's ancestors, under the board's write lock."""
+
+    repo: Path
+    card_id: str
+    status: str

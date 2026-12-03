@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from tests.fakes.fake_agent_launcher import FakeAgentLauncher
+from tests.fakes.fake_board_port import FakeBoardPort
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_dispatch_files import FakeDispatchFiles
 from tests.fakes.fake_files import FakeFiles
@@ -30,6 +31,7 @@ from unlit.modules.workflow.application.services.gate_evaluation import GateEval
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
+from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.walk_service import WalkService
@@ -104,15 +106,17 @@ def walk_parts(
     git: FakeGitPort | None = None,
     files: FakeFiles | None = None,
     lock: FakeRepositoryLock | None = None,
+    board: FakeBoardPort | None = None,
 ) -> Walk:
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
     command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree; `lock` by default
-    journals into a list of its own and is never busy. `built` holds, in order, what each per-walk service was built
-    for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
+    journals into a list of its own and is never busy; `board` by default is an empty board. `built` holds, in order, what each per-walk
+    service was built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
     lock = FakeRepositoryLock() if lock is None else lock
+    board = FakeBoardPort() if board is None else board
     dispatch_files = FakeDispatchFiles()
     attempts = AttemptService(dispatch_files)
     gates = GateEvaluationService()
@@ -158,16 +162,20 @@ def walk_parts(
         integrate=IntegrateService(git, worktree),
         merge_gate=MergeGateService(git, files),
         repository=RepositoryGitService(git, lock),
+        rollup=RollupService(board),
     )
     return Walk(service, controller, engine, git, files, built)
 
 
 def step_parts(
-    answers: dict[tuple[str, ...], object] | None = None, files: FakeFiles | None = None, busy: tuple[str, ...] = ()
+    answers: dict[tuple[str, ...], object] | None = None,
+    files: FakeFiles | None = None,
+    busy: tuple[str, ...] = (),
+    board: FakeBoardPort | None = None,
 ) -> Walk:
-    """The controller over fakes for the git and merge step use cases: git answers `answers` (any other command is a test
-    bug); the lock journals each hold into `git.calls`, interleaved with the git argvs, and holds each of `busy` as held by
-    another holder; `files` by default holds nothing."""
+    """The controller over fakes for the git, merge and board step use cases: git answers `answers` (any other command
+    is a test bug); the lock journals each hold into `git.calls`, interleaved with the git argvs, and holds each of
+    `busy` as held by another holder; `files` by default holds nothing; `board` by default is an empty board."""
     git = FakeGitPort(answers or {})
     files = FakeFiles() if files is None else files
-    return walk_parts(git=git, files=files, lock=FakeRepositoryLock(journal=git.calls, busy=busy))
+    return walk_parts(git=git, files=files, lock=FakeRepositoryLock(journal=git.calls, busy=busy), board=board)

@@ -3,6 +3,8 @@
 import pytest
 
 from unlit.modules.workflow.contract import (
+    BoardFailed,
+    CardStatusSet,
     CheckpointMismatched,
     GitFailed,
     GitRan,
@@ -50,6 +52,8 @@ def test_results_differ_by_any_field():
     pytest.param(lambda: WorktreeEnsured("b", "/abs/wt", False, False, True, 0, False), id="a worktree ensured"),
     pytest.param(lambda: TipMerged(True, False, (), "m5/story-a", False, ""), id="a tip merged"),
     pytest.param(lambda: MergeMeasured(True, "UU a.js\n", ("a.js",)), id="a merge measured"),
+    pytest.param(lambda: CardStatusSet("c1", "done"), id="a card status set"),
+    pytest.param(lambda: BoardFailed("no card with id c1"), id="a board failure"),
 ])
 def test_step_result_variants(make):
     assert make() == make()
