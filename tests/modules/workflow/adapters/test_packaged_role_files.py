@@ -21,8 +21,8 @@ SHIPPED = ["coder", "explorer", "plan_critic", "planner", "resolver", "reviewer"
 
 DEFAULT_MODELS = {
     "explorer": "sonnet",
-    "spec_author": "opus",
-    "planner": "opus",
+    "spec_author": "fable",
+    "planner": "fable",
     "spec_critic": "sonnet",
     "plan_critic": "sonnet",
     "coder": "sonnet",
