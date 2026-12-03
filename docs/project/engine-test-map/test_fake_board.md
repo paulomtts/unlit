@@ -9,10 +9,15 @@ payload keys, and the tests of those are `left`.
 
 ## Findings
 
-1. The fake is checked against the board contract (`docs/project/board-contract.md`, section 6), not against the
-   board adapter: whether the adapter over the `board` module answers as the fake does (the messages, the error types,
-   the order, the derived `blocked`) is proved by the adapter's tests against the real board module. Closed by card
+1. The fake is held to the real board case by case: every case of `P`'s tables that the real board can be seeded for
+   runs again under the same id over the wired adapter in `tests/acceptance/test_workflow_board.py`, and the cases
+   that run on one board only say why ([test_board.md](test_board.md), `## One contract, two boards`). Closed by card
    `3f7d3404`.
+2. The fake stored any status but `blocked` and answered `blocked_by` in insertion order, where the board refuses a
+   status outside `todo`, `in_progress`, `done`, `merged`, `canceled` and `archived` (matched exactly) and answers
+   `blocked_by` ascending by id. The fake now does both, pinned by
+   `P::test_the_fake_refuses[set_status to a status outside the board's vocabulary]` and
+   `P::test_the_fake[blocked_by lists the ids ascending]`. Closed by card `3f7d3404`.
 
 ## Tests
 
@@ -64,7 +69,7 @@ Abbreviations: `P` is `tests/modules/workflow/application/ports/test_board.py`; 
 | added | `P::test_the_fake_refuses[show of an empty card id]` | the message ends in `id ` |
 | added | `P::test_the_fake_refuses[set_status of an unknown card to blocked is refused for the card first]` | |
 | added | `P::test_the_fake_refuses[comment_add of an empty body on an unknown card is refused for the card first]` | |
-| added | `P::test_the_fake_records_writes[set_status stores any status but blocked]` | |
+| added | `P::test_the_fake_records_writes[set_status stores a status of the board's vocabulary]` | |
 | added | `P::test_the_fake_records_writes[set_status to todo behind an unfinished blocker answers blocked]` | |
 | added | `P::test_the_default_comment_author_is_unlit` | |
 | added | `P::test_seeding_is_not_recorded` | |
@@ -74,3 +79,6 @@ Abbreviations: `P` is `tests/modules/workflow/application/ports/test_board.py`; 
 | added | `P::test_a_lock_error_raises_on_entry_and_holds_nothing` | |
 | added | `P::test_calls_say_whether_the_calling_thread_held_the_lock` | |
 | added | `P::test_call_dirs_hold_the_repo_dir_of_every_operation` | |
+| added | `P::test_the_fake[blocked_by lists the ids ascending]` | Finding 2 |
+| added | `P::test_the_fake_refuses[set_status to a status outside the board's vocabulary]` | Finding 2 |
+| added | `P::test_the_fake_refuses[set_status to a status of the vocabulary in another case]` | Finding 2; `MERGED` |

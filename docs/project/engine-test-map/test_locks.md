@@ -61,6 +61,6 @@ Source: `am` at `74cc2a0`, `tests/test_locks.py`. Card `1d7a9b7a`.
 | — | added | `tests/modules/harness/adapters/test_process_lock.py::test_an_interrupted_wait_closes_the_file_and_frees_both_layers` | a `sleep` that raises leaves neither layer taken |
 | — | added | `tests/modules/harness/adapters/test_process_lock.py::test_two_registries_share_one_object_per_file` | the registry is the process's, not the `ProcessLocks` object's |
 | — | added | `tests/modules/harness/adapters/test_process_lock.py::test_a_file_where_the_locks_folder_must_be_raises` | |
-4. No caller takes the lock yet: the `workflow` board adapter's write lock and the git lock of milestone 4, and the
-   outbox flush of milestone 5, are its callers. Until one lands, the bootstrap wiring of `HoldProjectLock` is exercised
-   by no test. Milestones 4 and 5.
+4. The `workflow` board adapter `BoardModuleBoard` takes the lock (name `board`) through `HoldProjectLock`, and the lock
+   tests of `tests/acceptance/test_workflow_board.py` exercise the bootstrap wiring of `HoldProjectLock` (card
+   `3f7d3404`). The git lock of milestone 4 and the outbox flush of milestone 5 do not take it yet. Milestones 4 and 5.

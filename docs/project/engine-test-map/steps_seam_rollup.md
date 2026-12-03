@@ -19,9 +19,10 @@ per `holding` block that completed.
 
 ## Findings
 
-1. The recorded lock was a real `flock` taken by `brd`'s caller; the replay runs against the fake's in-process lock.
-   It proves the walk holds the board's lock once, makes every call under it and releases it, not that another
-   process is kept out. Closed by card `3f7d3404`.
+1. The recorded lock was a real `flock` taken by `brd`'s caller; the replay runs against the fake's in-process lock,
+   so it proves the walk holds the board's lock once, makes every call under it and releases it. That the wired
+   board's lock keeps another process out is proved on the adapter over the real board module by the lock tests of
+   `tests/acceptance/test_workflow_board.py` ([test_board.md](test_board.md)). Closed by card `3f7d3404`.
 
 ## Tests
 

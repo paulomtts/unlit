@@ -5,9 +5,10 @@ Source: `am` at `74cc2a0`, `tests/steps/test_rollup.py` (35 test functions). Car
 ## Findings
 
 1. The cross-process exclusion of the board's write lock (another engine process holding it, one `flock` per
-   resolved repository, the working directory when `repo_dir` is `None`) is proved by no test of this card: the
-   rollup runs over `FakeBoardPort`, whose lock is one in-process `RLock`. The walk is proved to take the board's lock
-   once, hold it for every board call and release it on every path. Closed by card `3f7d3404`.
+   resolved repository, the working directory when `repo_dir` is `None`) was proved by no test of card `6cd37fc7`: the
+   rollup runs over `FakeBoardPort`, whose lock is one in-process `RLock`. The wired board's `write_lock` is the
+   harness's cross-process project lock, proved over the real board module by the lock tests of `A`; the rollup itself
+   still runs over the fake ([test_board.md](test_board.md), Finding 2). Closed by card `3f7d3404`.
 
 ## Where each name went
 
@@ -25,7 +26,8 @@ Source: `am` at `74cc2a0`, `tests/steps/test_rollup.py` (35 test functions). Car
 ## Tests
 
 Abbreviations: `S` is `tests/modules/workflow/application/services/test_rollup.py`; `L` is
-`tests/modules/workflow/application/logic/test_rollup.py`.
+`tests/modules/workflow/application/logic/test_rollup.py`; `A` is `tests/acceptance/test_workflow_board.py`; `U` is
+`tests/modules/workflow/adapters/test_board_module_board.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -46,11 +48,11 @@ Abbreviations: `S` is `tests/modules/workflow/application/services/test_rollup.p
 | `test_a_failed_rollup_releases_the_board_lock:390` | reshaped | `S::test_the_lock_is_free_after_a_refused_rollup` | one row for the board's refusal, one for the depth guard |
 | `test_rollup_reenters_a_board_lock_its_own_thread_already_holds:405` | reshaped | `S::test_a_rollup_inside_a_write_lock_its_thread_holds_completes` | on the test's own thread: a non-reentrant lock would hang, and no join timeout is used |
 | `test_concurrent_rollups_reach_done:436` | reshaped | `S::test_concurrent_rollups_reach_done` | one iteration over the fake, eight threads behind a barrier, joined without a timeout |
-| `test_a_rollup_waits_for_another_process_holding_the_board_lock:644` | left | | card `3f7d3404`: the real cross-process `flock` under the board adapter (Finding 1) |
-| `test_a_nested_rollup_walk_runs_every_brd_call_under_one_flock:669` | left | | card `3f7d3404`: every board call under one `flock` of the adapter's lock (Finding 1); the in-process order is proved by `S::test_every_board_call_of_a_rollup_is_made_under_the_write_lock` |
+| `test_a_rollup_waits_for_another_process_holding_the_board_lock:644` | reshaped | `A::test_set_status_waits_for_another_process_holding_the_lock_and_reads_do_not`, `S::test_every_board_call_of_a_rollup_is_made_under_the_write_lock` | the lock is proved on the adapter over the real board, the walk over the fake ([test_board.md](test_board.md), Finding 2) |
+| `test_a_nested_rollup_walk_runs_every_brd_call_under_one_flock:669` | reshaped | `A::test_the_write_lock_is_reentrant_and_set_status_inside_it_does_not_wait_on_itself`, `S::test_every_board_call_of_a_rollup_is_made_under_the_write_lock` | the lock is proved on the adapter over the real board, the walk over the fake ([test_board.md](test_board.md), Finding 2) |
 | `test_a_board_lock_timeout_propagates_before_any_brd_call:696` | reshaped | `S::test_a_lock_error_propagates_before_any_board_call` | over the fake's `lock_error`; the error comes back unchanged and no board call is made |
-| `test_a_failed_rollup_releases_the_board_flock:710` | left | | card `3f7d3404`: the adapter's `flock` is free after a failure (Finding 1) |
-| `test_the_board_lock_is_one_per_resolved_repository_and_defaults_to_the_cwd:718` | left | | card `3f7d3404`: the adapter keys the lock by the resolved `repo_dir` (Finding 1); the service passes `repo_dir` as given, proved by `S::test_the_lock_is_taken_for_the_repo_dir_given` |
+| `test_a_failed_rollup_releases_the_board_flock:710` | reshaped | `A::test_the_lock_is_free_after_a_board_error_inside_it`, `S::test_the_lock_is_free_after_a_refused_rollup` | the lock is proved on the adapter over the real board, the walk over the fake ([test_board.md](test_board.md), Finding 2) |
+| `test_the_board_lock_is_one_per_resolved_repository_and_defaults_to_the_cwd:718` | reshaped | `A::test_every_spelling_of_the_repository_is_one_lock`, `U::test_every_operation_asks_the_board_in_the_resolved_directory`, `S::test_the_lock_is_taken_for_the_repo_dir_given` | the service passes `repo_dir` as given; the adapter makes it real, the working directory when `None` |
 | `test_stored_status_flattens_blocked_to_todo:738` | reshaped | `L::test_stored_status` | a table |
 | `test_rollup_status_is_none_without_children:745` | reshaped | `L::test_rollup_status[no children: nothing to write]` | |
 | `test_rollup_status_is_todo_when_every_child_is_todo:749` | reshaped | `L::test_rollup_status[every child todo is todo]` | |

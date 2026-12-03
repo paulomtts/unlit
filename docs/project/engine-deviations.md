@@ -288,3 +288,32 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `49e8e5f`.
 - **Milestone 5.** The replay must expect a lock timeout as a result variant of the caller's use case where `am` printed
   the `LockTimeoutError` text; how each caller words it is that caller's card.
+
+## The board's write lock fails as `BoardLockError`
+
+- **`am`.** `board.write_lock(repo_dir)` returned a `ProcessLock`; `with` raised `LockTimeoutError` (`timed out after
+  <timeout>s waiting for the lock <path>`) when the wait ran out, and `LockOrderError` when the thread held another
+  project's lock.
+- **`unlit`.** `BoardModuleBoard.write_lock` raises `BoardLockError(message, kind=...)` on entry, holding nothing:
+  `kind` is `LockTimeoutError` with the same text for a timeout, or the class name of the error that refused the lock
+  (`LockOrderError` among them) with that error's text. It is not a `BoardError`.
+- **Differs from.** No recording (the steps seam has no lock step). The `unlit` pins are
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_lock_not_had_raises_a_board_lock_error_on_entry_holding_nothing`,
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_set_status_sends_nothing_when_the_lock_is_not_had`
+  and `tests/modules/workflow/domain/test_errors.py::test_a_board_lock_error_carries_its_message_and_kind_and_is_no_board_error`.
+- **Commit.** `7902f7e`.
+- **Milestone 5.** A caller that catches the board's lock failure catches `BoardLockError`; the printed text is
+  unchanged.
+
+## `show` of an issue or a document is refused
+
+- **`am`.** `brd show <issue-id>` answered the issue, which `board.py` validated as a `Card` (an issue has an id, a
+  title and a status), so `board.show` of an issue id answered a card.
+- **`unlit`.** `BoardModuleBoard.show` of an issue's or a document's id raises `BoardError("no card with id <id>",
+  error_type="CardNotFoundError")`.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_board_failure_becomes_a_board_error` (its rows
+  `show of an issue's id` and `show of a document's id`) and
+  `tests/acceptance/test_workflow_board.py::test_show_of_an_issue_is_refused`.
+- **Commit.** `7902f7e`.
+- **Milestone 5.** A run started on an issue's id fails at the card read.
