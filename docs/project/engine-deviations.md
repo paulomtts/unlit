@@ -136,13 +136,3 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   raced a commit.
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
-
-## The planner and the spec author run on `fable`
-
-- **`am`.** The `planner` and `spec_author` roles default to `opus` (`roles/bundles/<role>/policy.toml`, `default_model`).
-- **`unlit`.** Both default to `fable` (`unlit/modules/workflow/adapters/bundles/<role>/policy.toml`): planning and
-  specs are done with Fable. The critics, the explorer, the coder, the reviewer and the resolver keep their models.
-- **Differs from.** `tests/modules/workflow/adapters/test_packaged_role_files.py` pins the models; no recording holds a
-  model name (the fake harness ignores it).
-- **Commit.** `15788b4`.
-- **Milestone 5.** The replay need expect nothing.
