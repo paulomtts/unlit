@@ -4,12 +4,15 @@ import pytest
 
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
+    BoardError,
+    BoardLockError,
     CensusOrderError,
     CheckpointMismatchError,
     DependencyCycleError,
     InvalidProfileError,
     MilestoneNotFoundError,
     NotResumableError,
+    RecordsRefusedError,
     StoryBlockedError,
     StoryNotFoundError,
     UnreadableProfileError,
@@ -53,6 +56,28 @@ NO_DEFAULT = (
     "no --base-branch given and /w/repo has no default branch to derive (no origin/HEAD, no commits on the checked-out"
     " branch, no `master`); pass --base-branch. Existing branches: "
 )
+
+
+@pytest.mark.parametrize("error_type", [
+    pytest.param("CardNotFoundError", id="with the board's kind"),
+    pytest.param(None, id="without a kind"),
+])
+def test_a_board_error_carries_the_board_s_message_and_kind(error_type):
+    error = BoardError("no card with id nope", error_type=error_type)
+    assert (str(error), error.message, error.error_type, isinstance(error, RuntimeError)) == (
+        "no card with id nope", "no card with id nope", error_type, True)
+
+
+def test_a_board_lock_error_carries_its_kind_and_is_not_a_board_error():
+    error = BoardLockError("the board lock is busy", kind="LockTimeoutError")
+    assert (str(error), error.message, error.kind, isinstance(error, BoardError), isinstance(error, RuntimeError)) == (
+        "the board lock is busy", "the board lock is busy", "LockTimeoutError", False, True)
+
+
+def test_a_records_refusal_names_its_kind_before_its_message():
+    error = RecordsRefusedError("StoreBusyError", "the store stayed busy")
+    assert (str(error), error.kind, error.message, isinstance(error, RuntimeError)) == (
+        "StoreBusyError: the store stayed busy", "StoreBusyError", "the store stayed busy", True)
 
 
 @pytest.mark.parametrize("requested, branches, message", [
