@@ -362,3 +362,35 @@ def test_run_direct_satisfies_the_launcher_call_shape(tmp_path):
     assert {name: hints[name] for name in ("argv", "cwd", "timeout", "stdout_path", "return")} == typing.get_type_hints(
         LauncherFn.__call__
     )
+
+
+class InterruptedWait:
+    """Stands in for `ChildProcesses` whose wait raises `error`; `kill_tree` records the process."""
+
+    def __init__(self, error: BaseException) -> None:
+        self._error = error
+        self.killed: list[object] = []
+
+    def start(self, argv: list[str], *, cwd: Path, stdout_path: Path) -> object:
+        return RecordingProcess(1)
+
+    def wait(self, process: object, timeout: float) -> int | None:
+        raise self._error
+
+    def kill_tree(self, process: object) -> None:
+        self.killed.append(process)
+
+
+@pytest.mark.parametrize("error", [
+    pytest.param(KeyboardInterrupt("interrupted"), id="a-keyboard-interrupt"),
+    pytest.param(RuntimeError("a signal handler raised"), id="an-exception"),
+])
+def test_a_wait_that_raises_kills_the_tree_and_propagates(tmp_path, error):
+    processes = InterruptedWait(error)
+
+    with pytest.raises(type(error), match=str(error)):
+        DirectLauncher(processes, monotonic=Ticks(100.0)).run_direct(
+            _python("pass"), cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log"
+        )
+
+    assert len(processes.killed) == 1

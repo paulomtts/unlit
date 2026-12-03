@@ -27,10 +27,11 @@ class DirectLauncher:
         Refused before anything is created, started or timed, in this order: an empty `argv` (`ValueError`), a `cwd`
         that is not an existing directory (`NotADirectoryError`), a `timeout` that is not positive, `nan` included
         (`ValueError`). A missing executable raises `FileNotFoundError`. `on_spawn`, when given, is called once with the
-        live process before any wait; if it raises, the process and everything it started are killed and the error
-        propagates. Otherwise the answer is an `Outcome`: a non-zero exit is a value; when `timeout` passes, the
-        process and everything it started are killed, `timed_out` is true and `exit_code` is `None`. `argv` is a copy
-        of the one given; `duration` is the second clock reading minus the first; the log stays on disk.
+        live process before any wait. If it raises, or if the wait is interrupted by any exception, the process and
+        everything it started are killed and the error propagates. Otherwise the answer is an `Outcome`: a non-zero
+        exit is a value; when `timeout` passes, the process and everything it started are killed, `timed_out` is true
+        and `exit_code` is `None`. `argv` is a copy of the one given; `duration` is the second clock reading minus the
+        first; the log stays on disk.
         """
         if not argv:
             raise ValueError("launcher argv is empty: there is no program to run")
@@ -50,7 +51,11 @@ class DirectLauncher:
             except BaseException:
                 self._processes.kill_tree(process)
                 raise
-        exit_code = self._processes.wait(process, timeout)
+        try:
+            exit_code = self._processes.wait(process, timeout)
+        except BaseException:
+            self._processes.kill_tree(process)
+            raise
         timed_out = exit_code is None
         if timed_out:
             self._processes.kill_tree(process)
