@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import pytest
 
 from unlit.modules.runs.domain.errors import (
+    BaseBranchError,
     CensusOrderError,
     DependencyCycleError,
     MilestoneNotFoundError,
@@ -40,3 +43,26 @@ def test_a_census_refusal_is_a_value_error(error):
 
 def test_a_dependency_cycle_error_is_a_value_error():
     assert issubclass(DependencyCycleError, ValueError)
+
+
+NO_DEFAULT = (
+    "no --base-branch given and /w/repo has no default branch to derive (no origin/HEAD, no commits on the checked-out"
+    " branch, no `master`); pass --base-branch. Existing branches: "
+)
+
+
+@pytest.mark.parametrize("requested, branches, message", [
+    pytest.param("master", ["develop", "main"],
+                 "--base-branch 'master' is not a branch of /w/repo; existing branches: develop, main",
+                 id="requested-with-branches"),
+    pytest.param("master", [], "--base-branch 'master' is not a branch of /w/repo; existing branches: none",
+                 id="requested-no-branches"),
+    pytest.param(None, ["develop"], NO_DEFAULT + "develop", id="derived-with-branches"),
+    pytest.param(None, [], NO_DEFAULT + "none", id="derived-no-branches"),
+])
+def test_a_base_branch_refusal_names_the_repository_and_the_branches(requested, branches, message):
+    error = BaseBranchError(Path("/w/repo"), requested, branches)
+    assert (
+        str(error), error.repo, error.requested, error.branches, type(error).__name__,
+        isinstance(error, RuntimeError), isinstance(error, ValueError),
+    ) == (message, Path("/w/repo"), requested, tuple(branches), "BaseBranchError", True, False)

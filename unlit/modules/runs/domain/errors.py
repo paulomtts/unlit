@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from pathlib import Path
 
 
 class StoryNotFoundError(ValueError):
@@ -31,3 +32,26 @@ class CensusOrderError(ValueError):
 
 class DependencyCycleError(ValueError):
     """The `blocked_by` edges among stories, or among milestone roots, form a cycle, so no order exists."""
+
+
+class BaseBranchError(RuntimeError):
+    """The branch a run would start from is not a branch of the repository, or no default branch could be derived.
+
+    `repo` is the repository as given, `requested` the branch asked for (`None` when none was), `branches` the
+    repository's local branch names as given, in order. The message lists them joined by `, `, or `none` when there
+    are none.
+    """
+
+    def __init__(self, repo: Path, requested: str | None, branches: Sequence[str]) -> None:
+        self.repo = repo
+        self.requested = requested
+        self.branches = tuple(branches)
+        listing = ", ".join(self.branches) if self.branches else "none"
+        if requested is None:
+            message = (
+                f"no --base-branch given and {repo} has no default branch to derive (no origin/HEAD, no commits on the"
+                f" checked-out branch, no `master`); pass --base-branch. Existing branches: {listing}"
+            )
+        else:
+            message = f"--base-branch {requested!r} is not a branch of {repo}; existing branches: {listing}"
+        super().__init__(message)
