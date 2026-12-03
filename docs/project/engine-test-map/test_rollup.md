@@ -75,3 +75,4 @@ Abbreviations: `S` is `tests/modules/workflow/application/services/test_rollup.p
 | added | `S::test_set_status_rolls_up[a Canceled parent is never written]` | a person's status in mixed case |
 | added | `S::test_set_status_rolls_up[a parent whose children are all out of play is not written and the walk goes on]` | |
 | added | `S::test_the_lock_is_taken_for_the_repo_dir_given` | |
+| added | `S::test_every_board_call_of_a_rollup_is_given_the_repo_dir` | the service passes `repo_dir` as given to every board call |

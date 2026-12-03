@@ -41,9 +41,9 @@ class FakeBoardPort:
     """One in-memory board. `repo_dir` selects nothing.
 
     `writes` holds each successful write in call order; `calls` holds every operation called, as `(name, held)`, where
-    `held` says whether the calling thread held the write lock. The write lock is one reentrant lock: `lock_entries`
-    counts its passages from free to held, `lock_dirs` the `repo_dir` of each `write_lock` call, and `lock_error`, when
-    set, is raised on entry without holding anything.
+    `held` says whether the calling thread held the write lock; `call_dirs` holds the `repo_dir` each was given. The
+    write lock is one reentrant lock: `lock_entries` counts its passages from free to held, `lock_dirs` the `repo_dir`
+    of each `write_lock` call, and `lock_error`, when set, is raised on entry without holding anything.
     """
 
     def __init__(self) -> None:
@@ -51,6 +51,7 @@ class FakeBoardPort:
         self.comments: list[StoredComment] = []
         self.writes: list[tuple[str, ...]] = []
         self.calls: list[tuple[str, bool]] = []
+        self.call_dirs: list[Path | None] = []
         self.lock_entries = 0
         self.lock_dirs: list[Path | None] = []
         self.lock_error: BaseException | None = None
@@ -125,22 +126,22 @@ class FakeBoardPort:
         return comment.id
 
     def show(self, card_id: str, *, repo_dir: Path | None = None) -> Card:
-        self.record("show")
+        self.record("show", repo_dir)
         stored = self.cards.get(card_id)
         if stored is None:
             raise BoardError(f"no card, issue, or document with id {card_id}", error_type="CardNotFoundError")
         return self.card(stored)
 
     def tree(self, card_id: str, *, repo_dir: Path | None = None) -> CardNode:
-        self.record("tree")
+        self.record("tree", repo_dir)
         return self.node(self.require_card(card_id))
 
     def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:
-        self.record("roots")
+        self.record("roots", repo_dir)
         return [self.node(stored) for stored in self.children_of(None)]
 
     def set_status(self, card_id: str, status: str, *, repo_dir: Path | None = None) -> Card:
-        self.record("set_status")
+        self.record("set_status", repo_dir)
         stored = self.require_card(card_id)
         if status == "blocked":
             raise BoardError("status cannot be set to 'blocked' directly; it is derived", error_type="InvalidStatusError")
@@ -149,7 +150,7 @@ class FakeBoardPort:
         return self.card(stored)
 
     def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
-        self.record("comment_add")
+        self.record("comment_add", repo_dir)
         self.require_entity(card_id)
         if not body.strip():
             raise BoardError("comment body is empty", error_type="EmptyCommentError")
@@ -159,7 +160,7 @@ class FakeBoardPort:
         return comment.id
 
     def comment_list(self, card_id: str, *, repo_dir: Path | None = None) -> list[BoardComment]:
-        self.record("comment_list")
+        self.record("comment_list", repo_dir)
         self.require_entity(card_id)
         mine = sorted((each for each in self.comments if each.card_id == card_id), key=lambda each: each.created_at)
         return [BoardComment(id=each.id, body=each.body, author=each.author) for each in mine]
@@ -184,8 +185,9 @@ class FakeBoardPort:
                 if self.depth == 0:
                     self.owner = None
 
-    def record(self, name: str) -> None:
+    def record(self, name: str, repo_dir: Path | None) -> None:
         self.calls.append((name, self.owner == threading.get_ident()))
+        self.call_dirs.append(repo_dir)
 
     def stamp(self) -> str:
         self.clock += timedelta(microseconds=1)

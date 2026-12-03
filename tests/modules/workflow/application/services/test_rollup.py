@@ -147,6 +147,16 @@ def test_every_board_call_of_a_rollup_is_made_under_the_write_lock():
     ]
 
 
+@pytest.mark.parametrize("repo_dir", [
+    pytest.param(REPO, id="a repo_dir given reaches every board call"),
+    pytest.param(None, id="no repo_dir reaches every board call as none"),
+])
+def test_every_board_call_of_a_rollup_is_given_the_repo_dir(repo_dir):
+    board = seeded(card("M"), card("S", "M"), card("T", "S"))
+    RollupService(board).set_status("T", "done", repo_dir=repo_dir)
+    assert board.call_dirs == [repo_dir] * len(board.calls) and len(board.calls) == 9
+
+
 def test_a_rollup_that_writes_three_cards_takes_the_lock_once():
     board = seeded(card("M"), card("S", "M"), card("T", "S"))
     result = RollupService(board).set_status("T", "done", repo_dir=REPO)

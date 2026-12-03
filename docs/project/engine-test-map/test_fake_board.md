@@ -73,3 +73,4 @@ Abbreviations: `P` is `tests/modules/workflow/application/ports/test_board.py`; 
 | added | `P::test_the_write_lock_records_each_repo_dir` | |
 | added | `P::test_a_lock_error_raises_on_entry_and_holds_nothing` | |
 | added | `P::test_calls_say_whether_the_calling_thread_held_the_lock` | |
+| added | `P::test_call_dirs_hold_the_repo_dir_of_every_operation` | |

@@ -261,3 +261,15 @@ def test_calls_say_whether_the_calling_thread_held_the_lock():
         other.join()
     board.tree("T")
     assert fake.calls == [("show", True), ("show", False), ("tree", False)]
+
+
+def test_call_dirs_hold_the_repo_dir_of_every_operation():
+    fake = seeded(card("T"))
+    board: BoardPort = fake
+    board.show("T", repo_dir=Path("/a"))
+    board.tree("T")
+    board.roots(repo_dir=Path("/b"))
+    board.set_status("T", "done", repo_dir=Path("/c"))
+    board.comment_add("T", "x", repo_dir=Path("/d"))
+    board.comment_list("T", repo_dir=Path("/e"))
+    assert fake.call_dirs == [Path("/a"), None, Path("/b"), Path("/c"), Path("/d"), Path("/e")]
