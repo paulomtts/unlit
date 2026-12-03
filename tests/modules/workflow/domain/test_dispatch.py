@@ -1,5 +1,6 @@
 import math
 from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -7,13 +8,20 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from unlit.modules.workflow.domain.dispatch import (
     DEFAULT_TIMEOUT,
+    LIMIT_MARGIN,
+    LIMIT_POLL,
+    MAX_LIMIT_WAITS,
     STDOUT_NAME,
+    UNKNOWN_RESET_BACKOFF,
+    UNKNOWN_RESET_RETRIES,
+    Adopted,
     Dispatch,
     HarnessAssignment,
     HarnessNames,
     RunnerSettings,
     Verdict,
 )
+from unlit.modules.workflow.domain.journal import PhaseRecord, RecordedPhase, RecordedRun, RecordedSubtask
 
 RESULT = Path("/data/unlit/runs/r1/bf8e415b/explore.1/result.json")
 BASE = {
@@ -110,3 +118,33 @@ def test_the_runner_settings_cannot_be_changed():
 
 def test_harness_names_compare_by_value():
     assert HarnessNames(frozenset({"claude", "fake"}), "claude") == HarnessNames(frozenset({"fake", "claude"}), "claude")
+
+
+def test_adopted_is_a_frozen_plain_value():
+    adopted = Adopted({"summary": "explored"}, 2, "r0")
+
+    assert ((adopted.result, adopted.attempt, adopted.source_run), adopted == Adopted({"summary": "explored"}, 2, "r0"),
+            adopted == Adopted({"summary": "explored"}, 3, "r0")) == (({"summary": "explored"}, 2, "r0"), True, False)
+    with pytest.raises(FrozenInstanceError):
+        adopted.attempt = 3
+
+
+def test_the_runner_settings_limit_defaults():
+    assert ((SETTINGS.max_limit_wait_hours, SETTINGS.limit_margin, SETTINGS.unknown_reset_backoff, SETTINGS.poll_interval),
+            (MAX_LIMIT_WAITS, LIMIT_MARGIN, UNKNOWN_RESET_BACKOFF, UNKNOWN_RESET_RETRIES, LIMIT_POLL)) == (
+        (0.0, 60.0, 900.0, 5.0), (6, 60.0, 900.0, 4, 5.0))
+
+
+STARTED = datetime(2026, 12, 2, 2, 7, tzinfo=UTC)
+RECORDED_PHASE = RecordedPhase(PhaseRecord("explore", "agent", "done", STARTED, STARTED, None), ())
+RECORDED_SUBTASK = RecordedSubtask("2143808b", "bf8e415b", (RECORDED_PHASE,))
+
+
+@pytest.mark.parametrize("value, name", [
+    pytest.param(RECORDED_PHASE, "attempts", id="a recorded phase"),
+    pytest.param(RECORDED_SUBTASK, "phases", id="a recorded subtask"),
+    pytest.param(RecordedRun("r0", (RECORDED_SUBTASK,)), "subtasks", id="a recorded run"),
+])
+def test_the_recorded_values_are_frozen(value, name):
+    with pytest.raises(FrozenInstanceError):
+        setattr(value, name, ())

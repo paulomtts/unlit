@@ -88,3 +88,11 @@ class LaunchFailed(RuntimeError):
 
 class JournalBusy(RuntimeError):
     """The journal gave up on a write after its own retries; the write did not happen."""
+
+
+class RecordedRunUnreadable(RuntimeError):
+    """A recorded run whose records cannot be read; `reason` names the failure as `"<class>: <text>"` and is the text."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)

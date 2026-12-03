@@ -8,6 +8,7 @@ from unlit.modules.workflow.domain.errors import (
     JournalBusy,
     LaunchFailed,
     LimitWaitInterrupted,
+    RecordedRunUnreadable,
     RoleBundleError,
     WorkflowError,
 )
@@ -78,3 +79,10 @@ def test_a_launch_failure_carries_its_kind_and_message():
 def test_a_busy_journal_is_a_runtime_error():
     error = JournalBusy("the journal gave up after 5 attempt(s)")
     assert (str(error), isinstance(error, RuntimeError)) == ("the journal gave up after 5 attempt(s)", True)
+
+
+def test_an_unreadable_recorded_run_carries_its_reason():
+    error = RecordedRunUnreadable("LookupError: run 'r0' has no events")
+
+    assert (error.reason, str(error), isinstance(error, RuntimeError)) == (
+        "LookupError: run 'r0' has no events", "LookupError: run 'r0' has no events", True)

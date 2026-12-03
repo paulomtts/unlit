@@ -19,8 +19,8 @@ AttemptStatus = Literal["started"] | VerdictStatus
 
 @dataclass(frozen=True)
 class PhaseRecord:
-    """One phase of a card as recorded: `ended_at` is `None` while it is `started`; `detail` says why a `failed` phase
-    failed and is `None` otherwise."""
+    """One phase of a card as recorded: `ended_at` is `None` while it is `started`. `detail` says why a `failed` phase
+    failed, or, on a `started` phase, what it waits for (a usage-limit reset or an interrupted wait); `None` otherwise."""
 
     name: str
     kind: PhaseKind
@@ -43,3 +43,28 @@ class AttemptRecord:
     prompt_path: Path
     result_path: Path
     stdout_path: Path
+
+
+@dataclass(frozen=True)
+class RecordedPhase:
+    """One phase of a recorded run: its record, and its attempts with the statuses the run's events last recorded."""
+
+    phase: PhaseRecord
+    attempts: tuple[AttemptRecord, ...]
+
+
+@dataclass(frozen=True)
+class RecordedSubtask:
+    """One subtask card of a recorded run: the story holding it, the card, and its recorded phases in order."""
+
+    story_id: str
+    card_id: str
+    phases: tuple[RecordedPhase, ...]
+
+
+@dataclass(frozen=True)
+class RecordedRun:
+    """A run as its events last recorded it: its subtasks in story order, then in subtask order within a story."""
+
+    run_id: str
+    subtasks: tuple[RecordedSubtask, ...]

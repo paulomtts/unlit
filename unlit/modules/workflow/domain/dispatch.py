@@ -16,6 +16,21 @@ RESULT_NAME = "result.json"
 DEFAULT_TIMEOUT = 1800.0
 """Seconds one attempt gets unless told otherwise."""
 
+MAX_LIMIT_WAITS = 6
+"""Usage-limit waits one phase call accepts before escalating."""
+
+LIMIT_MARGIN = 60.0
+"""Seconds past a stated reset the phase waits before dispatching again."""
+
+UNKNOWN_RESET_BACKOFF = 900.0
+"""Seconds waited when a limit hit names no reset time."""
+
+UNKNOWN_RESET_RETRIES = 4
+"""Waits a phase call spends on limit hits with no reset time."""
+
+LIMIT_POLL = 5.0
+"""Longest sleep slice of a limit wait, in seconds; a stop is noticed between slices."""
+
 STDOUT_NAME = "stdout.log"
 """The captured log of one attempt, in its attempt folder: a log, never read as a result."""
 
@@ -70,7 +85,10 @@ class RunnerSettings:
 
     The card's attempt folders are in `run_folder / card_id`. `launcher_mode` is the run's launcher mode. `harness_map`
     assigns a harness and model per role name. `harness_timeout` is the run's default attempt timeout in seconds, or
-    `None` when the run has none; `harness_timeouts` overrides it per phase name.
+    `None` when the run has none; `harness_timeouts` overrides it per phase name. `max_limit_wait_hours` is the
+    longest wait for a usage-limit reset, in hours; 0 never waits. `limit_margin` is the seconds waited past a stated
+    reset, `unknown_reset_backoff` the seconds waited when no reset is stated, and `poll_interval` the longest sleep
+    slice of a wait, in seconds.
     """
 
     story_id: str
@@ -80,6 +98,23 @@ class RunnerSettings:
     harness_map: Mapping[str, HarnessAssignment] = field(default_factory=dict)
     harness_timeout: float | None = None
     harness_timeouts: Mapping[str, float] = field(default_factory=dict)
+    max_limit_wait_hours: float = 0.0
+    limit_margin: float = LIMIT_MARGIN
+    unknown_reset_backoff: float = UNKNOWN_RESET_BACKOFF
+    poll_interval: float = LIMIT_POLL
+
+
+@dataclass(frozen=True)
+class Adopted:
+    """An earlier attempt's result, reused instead of dispatching again.
+
+    `result` is the result as re-validated (`None` for a phase with no result), `attempt` the recorded number of the
+    attempt it came from, `source_run` the run that recorded it. Two with the same fields are equal.
+    """
+
+    result: Any
+    attempt: int
+    source_run: str
 
 
 @dataclass(frozen=True)
