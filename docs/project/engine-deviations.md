@@ -788,3 +788,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `ed109fb`.
 - **Milestone 5.** The replay must expect `` `unlit status <run:1>` `` where the recording says `` `agent-manager status
   <run:1>` ``.
+
+## `escalated_payload`'s unnamed primary is a lane's
+
+- **`am`.** `escalated_payload` picks the first escalated outcome whose `story` equals `primary_story`; with
+  `primary_story=None` that is an escalation tied to no story (a foreign error) when one is listed, even after a lane's
+  escalation.
+- **`unlit`.** `None` names no story: the primary is the first escalated outcome in census order.
+- **Differs from.** No recording (a foreign error is not recorded). The pin is
+  `tests/modules/runs/application/logic/test_escalated_payload.py::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story`.
+- **Commit.** The commit that lands the fix.
+- **Milestone 5.** The replay expects nothing different: no scenario reaches this case.
