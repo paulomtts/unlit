@@ -1,10 +1,19 @@
 import math
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from unlit.modules.workflow.domain.dispatch import DEFAULT_TIMEOUT, Dispatch, HarnessAssignment, Verdict
+from unlit.modules.workflow.domain.dispatch import (
+    DEFAULT_TIMEOUT,
+    STDOUT_NAME,
+    Dispatch,
+    HarnessAssignment,
+    HarnessNames,
+    RunnerSettings,
+    Verdict,
+)
 
 RESULT = Path("/data/unlit/runs/r1/bf8e415b/explore.1/result.json")
 BASE = {
@@ -80,3 +89,24 @@ def test_the_dispatch_record_cannot_be_changed():
 def test_a_harness_assignment_refuses_an_empty_name(fields):
     with pytest.raises(ValidationError):
         HarnessAssignment(**fields)
+
+
+SETTINGS = RunnerSettings(story_id="2143808b", card_id="bf8e415b", run_folder=Path("/data/unlit/runs/r1"),
+                          launcher_mode="direct")
+
+
+def test_the_log_of_an_attempt_is_stdout_log():
+    assert STDOUT_NAME == "stdout.log"
+
+
+def test_the_runner_settings_default_to_no_assignment_and_no_timeouts():
+    assert (dict(SETTINGS.harness_map), SETTINGS.harness_timeout, dict(SETTINGS.harness_timeouts)) == ({}, None, {})
+
+
+def test_the_runner_settings_cannot_be_changed():
+    with pytest.raises(FrozenInstanceError):
+        SETTINGS.harness_timeout = 5.0
+
+
+def test_harness_names_compare_by_value():
+    assert HarnessNames(frozenset({"claude", "fake"}), "claude") == HarnessNames(frozenset({"fake", "claude"}), "claude")

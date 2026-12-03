@@ -1,7 +1,8 @@
 """One attempt's dispatch record, how its harness process ended, and the verdict on how the attempt ended."""
 
 import json
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -14,6 +15,9 @@ RESULT_NAME = "result.json"
 
 DEFAULT_TIMEOUT = 1800.0
 """Seconds one attempt gets unless told otherwise."""
+
+STDOUT_NAME = "stdout.log"
+"""The captured log of one attempt, in its attempt folder: a log, never read as a result."""
 
 VerdictStatus = Literal["ok", "schema_invalid", "gate_failed", "harness_error"]
 """The four ways one attempt ends."""
@@ -50,6 +54,32 @@ class Target:
 
     harness: str
     model: str
+
+
+@dataclass(frozen=True)
+class HarnessNames:
+    """The harness names that have an adapter, and `default`, the harness a role with no assignment goes to."""
+
+    names: frozenset[str]
+    default: str
+
+
+@dataclass(frozen=True)
+class RunnerSettings:
+    """What a runner of one card's agent phases is bound to.
+
+    The card's attempt folders are in `run_folder / card_id`. `launcher_mode` is the run's launcher mode. `harness_map`
+    assigns a harness and model per role name. `harness_timeout` is the run's default attempt timeout in seconds, or
+    `None` when the run has none; `harness_timeouts` overrides it per phase name.
+    """
+
+    story_id: str
+    card_id: str
+    run_folder: Path
+    launcher_mode: str
+    harness_map: Mapping[str, HarnessAssignment] = field(default_factory=dict)
+    harness_timeout: float | None = None
+    harness_timeouts: Mapping[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

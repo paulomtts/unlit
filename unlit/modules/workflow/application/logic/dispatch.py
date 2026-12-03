@@ -6,7 +6,15 @@ from pathlib import Path
 from typing import Any
 
 from unlit.modules.workflow.application.logic.brief import FEEDBACK_HEADING
-from unlit.modules.workflow.domain.dispatch import RESULT_NAME, Dispatch, HarnessAssignment, ProcessEnd, Target, Verdict
+from unlit.modules.workflow.domain.dispatch import (
+    DEFAULT_TIMEOUT,
+    RESULT_NAME,
+    Dispatch,
+    HarnessAssignment,
+    ProcessEnd,
+    Target,
+    Verdict,
+)
 from unlit.modules.workflow.domain.errors import EngineError
 from unlit.modules.workflow.domain.roles import RoleBundle
 
@@ -115,3 +123,13 @@ def broken_gate_message(phase_name: str, detail: Mapping[str, Any]) -> str:
         "mapping verdict to fail, and anything else would be read as a "
         "pass by accident"
     )
+
+
+def timeout_for(phase_name: str, overrides: Mapping[str, float], run_default: float | None) -> float:
+    """The seconds an attempt of `phase_name` gets: its entry in `overrides`, else `run_default` when it is not `None`,
+    else `DEFAULT_TIMEOUT`. No bound is checked; an entry for another phase is never read."""
+    if phase_name in overrides:
+        return overrides[phase_name]
+    if run_default is not None:
+        return run_default
+    return DEFAULT_TIMEOUT

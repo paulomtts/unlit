@@ -2,7 +2,15 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted, RoleBundleError, WorkflowError
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    EngineError,
+    JournalBusy,
+    LaunchFailed,
+    LimitWaitInterrupted,
+    RoleBundleError,
+    WorkflowError,
+)
 
 
 def test_an_agent_phase_failure_carries_its_coordinates():
@@ -57,3 +65,16 @@ def test_a_role_bundle_error_names_the_role_the_reason_and_the_path():
     assert (error.reason, error.role, error.path) == ("no such role bundle", "coder", Path("/x/coder"))
     assert str(error) == "role 'coder': no such role bundle (/x/coder)"
     assert isinstance(error, RuntimeError)
+
+
+def test_a_launch_failure_carries_its_kind_and_message():
+    error = LaunchFailed("IsolationUnavailable", "bwrap: bwrap --bind / / true exited 1")
+    assert (error.kind, error.message, str(error)) == (
+        "IsolationUnavailable", "bwrap: bwrap --bind / / true exited 1",
+        "IsolationUnavailable: bwrap: bwrap --bind / / true exited 1")
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_busy_journal_is_a_runtime_error():
+    error = JournalBusy("the journal gave up after 5 attempt(s)")
+    assert (str(error), isinstance(error, RuntimeError)) == ("the journal gave up after 5 attempt(s)", True)

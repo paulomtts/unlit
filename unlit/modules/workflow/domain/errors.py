@@ -71,3 +71,20 @@ class RoleBundleError(RuntimeError):
         self.role = role
         self.path = path
         super().__init__(f"role {role!r}: {reason} ({path})")
+
+
+class LaunchFailed(RuntimeError):
+    """The harness could not be started for an attempt, and no process is running.
+
+    `kind` names the refusal (the refusing error's class name, `LauncherUnsupported` or `IsolationUnavailable`);
+    `message` says why. The text is `"<kind>: <message>"`.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(f"{kind}: {message}")
+
+
+class JournalBusy(RuntimeError):
+    """The journal gave up on a write after its own retries; the write did not happen."""
