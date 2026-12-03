@@ -14,6 +14,12 @@ from unlit.modules.workflow.application.logic.dispatch import (
     resolve_target,
     timeout_for,
 )
+from unlit.modules.workflow.application.logic.limit_wait import (
+    INTERRUPTED_DETAIL,
+    limit_deadline,
+    waited_warning,
+    waiting_detail,
+)
 from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
@@ -23,7 +29,7 @@ from unlit.modules.workflow.application.ports.stop_check import StopCheck
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, RunnerSettings, Target, Verdict
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy
+from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy, LimitWaitInterrupted
 from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, PhaseStatus
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
@@ -33,7 +39,8 @@ from unlit.modules.workflow.domain.roles import RoleBundle
 class AgentRunnerService:
     """Runs one agent phase of a card to a terminal outcome.
 
-    `warnings` starts empty and collects, across calls, every gate warning and every one-shot redispatch.
+    `warnings` starts empty and collects, across calls, every gate warning, every one-shot redispatch and every
+    usage-limit wait.
     """
 
     def __init__(
@@ -71,12 +78,18 @@ class AgentRunnerService:
         before its launch and again with how it ended. An attempt is retried within `phase.retry.max_attempts` (1 with
         no retry block) on the outcomes `phase.retry.on` names, each failure's detail fed back to the next brief; the
         first `harness_error` of a call that did not time out gets one more dispatch that spends no budget; a broken
-        gate or a usage-limit hit ends the phase at once. On `ok` the phase is recorded `done`; otherwise `failed` with
-        the detail, and `AgentPhaseFailed` is raised carrying the outcome, the detail and any result the attempt made.
+        gate ends the phase at once. A usage-limit hit spends neither: when `limit_deadline` gives a time, the phase is
+        recorded `started` with `waiting_detail`, the runner sleeps in slices of at most `settings.poll_interval`
+        seconds until then, asking the stop check before each slice, records the phase `started` with no detail,
+        appends `waited_warning` and dispatches again with the same feedback; when it gives none, the phase ends
+        `harness_error` with its refusal as the detail. A stop asked for during a wait records the phase `started`
+        with `INTERRUPTED_DETAIL` and raises `LimitWaitInterrupted`. On `ok` the phase is recorded `done`; otherwise
+        `failed` with the detail, and `AgentPhaseFailed` is raised carrying the outcome, the detail and any result the
+        attempt made.
 
-        After `started`: `JournalBusy` propagates with nothing more recorded; any other `Exception` records the phase
-        `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a `BaseException` that is not an
-        `Exception` propagates with nothing more recorded.
+        After `started`: `JournalBusy` and `LimitWaitInterrupted` propagate with nothing more recorded; any other
+        `Exception` records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a
+        `BaseException` that is not an `Exception` propagates with nothing more recorded.
         """
         role = self._roles.load(phase.role)
         names = self._launcher.harnesses()
@@ -91,6 +104,8 @@ class AgentRunnerService:
         feedback: list[str] = []
         redispatched = False
         counted = 0
+        waits = 0
+        unknown_waits = 0
         try:
             while True:
                 n, verdict = self._attempt(phase, context, rendered, tuple(feedback), target, role, cwd)
@@ -98,7 +113,16 @@ class AgentRunnerService:
                     self._record_phase(phase.name, "done", started_at, self._clock.now(), None)
                     return verdict.result
                 if verdict.limit is not None:
-                    break
+                    waits += 1
+                    if verdict.limit.resets_at is None:
+                        unknown_waits += 1
+                    until, refusal = limit_deadline(verdict.limit, waits, unknown_waits, self._clock.now(), self._settings)
+                    if until is None:
+                        verdict = replace(verdict, detail=refusal)
+                        break
+                    self._wait_out(phase.name, started_at, verdict.limit.kind, until)
+                    self.warnings.append(waited_warning(phase.name, n, verdict.limit.kind, until))
+                    continue
                 if verdict.status == "harness_error" and not redispatched and not verdict.timed_out:
                     redispatched = True
                     self.warnings.append(
@@ -109,7 +133,7 @@ class AgentRunnerService:
                 if verdict.fatal or verdict.status not in retry_on or counted >= budget:
                     break
                 feedback.append(verdict.detail or verdict.status)
-        except JournalBusy:
+        except (JournalBusy, LimitWaitInterrupted):
             raise
         except Exception as error:
             self._record_phase(phase.name, "failed", started_at, self._clock.now(), f"{type(error).__name__}: {error}")
@@ -117,6 +141,18 @@ class AgentRunnerService:
         detail = verdict.detail or verdict.status
         self._record_phase(phase.name, "failed", started_at, self._clock.now(), detail)
         raise AgentPhaseFailed(phase.name, outcome=verdict.status, detail=detail, result=verdict.result)
+
+    def _wait_out(self, phase_name: str, started_at: datetime, kind: str, until: datetime) -> None:
+        self._record_phase(phase_name, "started", started_at, None, waiting_detail(until, kind))
+        while True:
+            remaining = (until - self._clock.now()).total_seconds()
+            if remaining <= 0:
+                break
+            if self._stop.stop_requested():
+                self._record_phase(phase_name, "started", started_at, None, INTERRUPTED_DETAIL)
+                raise LimitWaitInterrupted(phase_name)
+            self._sleeper.sleep(min(self._settings.poll_interval, remaining))
+        self._record_phase(phase_name, "started", started_at, None, None)
 
     def _attempt(
         self,

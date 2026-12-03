@@ -1,5 +1,5 @@
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, call
 
@@ -20,11 +20,13 @@ from unlit.modules.workflow.application.logic.brief import (
     compose_brief,
 )
 from unlit.modules.workflow.application.logic.dispatch import append_feedback, build_dispatch
+from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.domain.dispatch import (
+    LIMIT_POLL,
     STDOUT_NAME,
     HarnessAssignment,
     HarnessNames,
@@ -38,6 +40,7 @@ from unlit.modules.workflow.domain.errors import (
     EngineError,
     JournalBusy,
     LaunchFailed,
+    LimitWaitInterrupted,
     RoleBundleError,
 )
 from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord
@@ -422,7 +425,8 @@ def test_the_runner_never_opens_the_log(results, ends):
     pytest.param(explore(passing), {"results": (None,), "ends": (TIMEOUT,)}, ((HE, TIMED_OUT), [(1, S), (1, HE)], []),
                  id="a timeout is never redispatched"),
     pytest.param(explore(passing), {"results": (None,), "ends": (LIMITED,)},
-                 ((HE, "the harness exited 1"), [(1, S), (1, HE)], []),
+                 ((HE, "usage limit hit (session, reset time unknown): You've hit your session limit; waiting is disabled"
+                       " (--max-limit-wait 0)"), [(1, S), (1, HE)], []),
                  id="a usage-limit hit is never redispatched"),
 ])
 def test_the_redispatch(phase, given, then):
@@ -692,3 +696,117 @@ def test_the_harness_names_come_from_the_launcher():
     dispatch = rig.launcher.calls[0][0]
 
     assert (dispatch.harness, dispatch.model) == ("codex", "codex-model")
+
+
+WAITING = replace(SETTINGS, max_limit_wait_hours=8)
+SESSION_RESET = NOW + timedelta(hours=1, minutes=30)
+LATER_RESET = NOW + timedelta(hours=4)
+WEEKLY_RESET = NOW + timedelta(days=2)
+PAST_RESET = NOW - timedelta(hours=1)
+UNTIL = SESSION_RESET + timedelta(seconds=60)
+
+
+def limited(kind: str, resets_at: datetime | None) -> ProcessEnd:
+    return ProcessEnd(1, False, 1.25, LimitHit(kind, resets_at, f"LIMIT {kind}"))
+
+
+def test_a_limit_hit_waits_for_the_reset_then_dispatches_again():
+    rig = a_rig((VALID,), (limited("session", SESSION_RESET), CLEAN), settings=WAITING)
+
+    result = rig.agent.run(explore(passing), CONTEXT, RENDERED)
+
+    assert (result, len(rig.launcher.calls), rig.clock.now(), max(rig.sleeper.sleeps) <= LIMIT_POLL,
+            sum(rig.sleeper.sleeps), attempts_of(rig.journal), rig.agent.warnings) == (
+        PRODUCED, 2, UNTIL, True, 5460.0, [(1, S), (1, HE), (2, S), (2, OK)],
+        [waited_warning("explore", 1, "session", UNTIL)])
+
+
+def test_the_limit_wait_is_recorded_on_the_phase():
+    rig = a_rig((VALID,), (limited("session", SESSION_RESET), CLEAN), settings=WAITING)
+
+    rig.agent.run(explore(passing), CONTEXT, RENDERED)
+
+    assert rig.journal.record_phase.call_args_list == [call(STORY, CARD_ID, record) for record in [
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "started", NOW, None, waiting_detail(UNTIL, "session")),
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "done", NOW, UNTIL, None),
+    ]]
+
+
+@pytest.mark.parametrize("phase, ends, settings, then", [
+    pytest.param(explore(passing, retry=None),
+                 (limited("session", SESSION_RESET), EXIT_3, limited("session", LATER_RESET), CLEAN), WAITING,
+                 (PRODUCED, 4, 14460.0, LATER_RESET + timedelta(seconds=60)),
+                 id="a limit hit spends neither the retry budget nor the free redispatch"),
+    pytest.param(explore(passing), (limited("session", SESSION_RESET), CLEAN), replace(SETTINGS, max_limit_wait_hours=1.6),
+                 (PRODUCED, 2, 5460.0, UNTIL), id="a cap above the wait still waits"),
+    pytest.param(explore(passing), (limited("session", None), CLEAN), WAITING,
+                 (PRODUCED, 2, 900.0, NOW + timedelta(seconds=900)), id="an unknown reset backs off a fixed time"),
+    pytest.param(explore(passing), (limited("session", PAST_RESET), CLEAN), WAITING, (PRODUCED, 2, 0, NOW),
+                 id="a reset already past dispatches again without sleeping"),
+])
+def test_limit_waits(phase, ends, settings, then):
+    rig = a_rig((VALID,), ends, settings=settings)
+
+    result = rig.agent.run(phase, CONTEXT, RENDERED)
+
+    assert (result, len(rig.launcher.calls), sum(rig.sleeper.sleeps), rig.clock.now()) == then
+
+
+@pytest.mark.parametrize("ends, settings, then", [
+    pytest.param((limited("weekly", WEEKLY_RESET),), WAITING,
+                 (f"usage limit hit (weekly, resets at {WEEKLY_RESET.isoformat()}): LIMIT weekly; that is 48.0h away, over"
+                  " --max-limit-wait 8h", 1, 0),
+                 id="a reset beyond the cap escalates naming the reset time"),
+    pytest.param((limited("weekly", WEEKLY_RESET), CLEAN), replace(WAITING, max_limit_wait_hours=0),
+                 (f"usage limit hit (weekly, resets at {WEEKLY_RESET.isoformat()}): LIMIT weekly; waiting is disabled"
+                  " (--max-limit-wait 0)", 1, 0),
+                 id="a cap of zero never waits"),
+    pytest.param((limited("session", SESSION_RESET), CLEAN), SETTINGS,
+                 (f"usage limit hit (session, resets at {SESSION_RESET.isoformat()}): LIMIT session; waiting is disabled"
+                  " (--max-limit-wait 0)", 1, 0),
+                 id="by default a limit hit escalates at once"),
+    pytest.param((limited("session", None),), WAITING,
+                 ("usage limit hit (session, reset time unknown): LIMIT session; the limit was still hit after 4 waits",
+                  5, 3600.0),
+                 id="an unknown reset that keeps coming back escalates"),
+    pytest.param((limited("session", PAST_RESET),), WAITING,
+                 (f"usage limit hit (session, resets at {PAST_RESET.isoformat()}): LIMIT session; the limit was still hit"
+                  " after 6 waits", 7, 0),
+                 id="a limit hit after six waits escalates"),
+])
+def test_a_limit_hit_escalates(ends, settings, then):
+    rig = a_rig((VALID,), ends, settings=settings)
+
+    with pytest.raises(AgentPhaseFailed) as caught:
+        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+
+    detail, launches, slept = then
+    last = rig.journal.record_phase.call_args_list[-1].args[2]
+    assert (caught.value.outcome, caught.value.detail, caught.value.result, len(rig.launcher.calls),
+            sum(rig.sleeper.sleeps), last.status, last.detail) == (HE, detail, None, launches, slept, "failed", detail)
+
+
+def test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path():
+    rig = a_rig((VALID,), (EXIT_3, CLEAN), settings=WAITING)
+
+    result = rig.agent.run(explore(passing), CONTEXT, RENDERED)
+
+    assert (result, rig.agent.warnings, rig.sleeper.sleeps) == (PRODUCED, [redispatched(1, "the harness exited 3")], [])
+
+
+@pytest.mark.parametrize("answers, then", [
+    pytest.param((False, False, False, True), 3, id="a stop during the wait interrupts it without failing the phase"),
+    pytest.param((True,), 0, id="a stop already requested interrupts before any sleep"),
+])
+def test_a_stop_interrupts_the_wait(answers, then):
+    rig = a_rig((VALID,), (limited("session", SESSION_RESET), CLEAN), settings=WAITING, stop=FakeStopCheck(answers))
+
+    with pytest.raises(LimitWaitInterrupted) as caught:
+        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+
+    last = rig.journal.record_phase.call_args_list[-1].args[2]
+    assert (caught.value.phase, len(rig.launcher.calls), len(rig.sleeper.sleeps), (last.status, last.detail),
+            [status for _name, status in phases_of(rig.journal) if status == "failed"], attempts_of(rig.journal)) == (
+        "explore", 1, then, (S, INTERRUPTED_DETAIL), [], [(1, S), (1, HE)])
