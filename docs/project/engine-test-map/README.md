@@ -1260,6 +1260,29 @@ the wiring milestone 5's composition root owes.
   `harness`'s `HoldProjectLock`, the one implementing `RecordedRuns`, and the one implementing `PhaseJournal`.
   Milestone 5.
 
+## Milestone 5: use cases added to workflow
+
+`runs` reaches git, worktrees and merges only through `workflow`'s controller. Each git call of `am`'s `bases.py`,
+`integration.py`, `runs.py` and `orchestrate.py` and the `workflow` use case that carries it. The behaviors are already
+mapped by milestone 4's `worktree`, `integrate` and merge-gate rows, so this list names no test.
+
+- `runs.py:109` `_git_out` (callers `_branch_exists` l. 117, `_branch_candidates` l. 124, `resolve_base_branch` l. 129):
+  `rev-parse --verify --quiet refs/heads/<n>` and `refs/remotes/origin/<n>`, `for-each-ref --format=%(refname:short)
+  refs/heads`, `symbolic-ref --quiet --short refs/remotes/origin/HEAD`, `symbolic-ref --quiet --short HEAD` →
+  `RunGit` (the caller strips and decides what a failure means).
+- `orchestrate.py:571` `refresh_git`: under the repository's git lock, `remote`, `fetch origin` only when `origin` is an
+  exact entry, `worktree prune` → `RefreshRepository`.
+- `orchestrate.py:2884` `_local_branch_exists`: `rev-parse --verify --quiet refs/heads/<branch>`, exit 1 is absent, no
+  lock → `CheckRef`.
+- `bases.py:105` `_missing_tips` → `steps/integrate.py:205` `_ref_exists`: `rev-parse --verify --quiet <tip>`, exit 1 is
+  absent → `CheckRef`.
+- `bases.py:115` `_in_progress_tip`: `rev-parse --verify --quiet MERGE_HEAD`, then per tip `rev-parse --verify
+  <tip>^{commit}` → `RunGit` (both commands; a failure's exit code is in the result).
+- `bases.py:~325` `worktree.ensure(branch, base, worktree, repo_dir)` → `EnsureWorktree` over `WorktreeService.ensure`.
+- `bases.py:336`, `integration.py:224` `integrate.merge_tip(...)` → `MergeTip` over `IntegrateService.merge_tip`.
+- None of the four files → `MeasureMerge` over `MergeGateService.measure_merge`: kept because the milestone-5 design lists
+  "measure a merge" among the `WorkflowSteps` operations.
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
