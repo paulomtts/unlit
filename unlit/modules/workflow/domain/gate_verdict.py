@@ -16,7 +16,8 @@ RESERVED_CONTEXT_KEYS = (
     "spec_path",
     "plan_path",
 )
-"""The context keys the engine owns: a phase named after one does not bind its result under its own name."""
+"""The context keys the engine owns: `subtask_context` sets all but `spec_path` and `plan_path`, which `document_paths`
+sets; a phase named after one does not bind its result under its own name."""
 
 GateKind = Literal["pass", "warn", "fail", "broken"]
 """What a pass over the gates concluded."""
