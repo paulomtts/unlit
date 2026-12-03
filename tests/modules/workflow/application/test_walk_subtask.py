@@ -44,6 +44,7 @@ from unlit.modules.workflow.contract import (
     Adoption,
     AgentSettings,
     CheckpointMismatched,
+    HarnessAssignment,
     SubtaskSummary,
     SubtaskWalked,
     WalkBusy,
@@ -51,6 +52,7 @@ from unlit.modules.workflow.contract import (
 )
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.errors import EngineError, GitError, JournalBusy
+from unlit.modules.workflow.domain.step_run import StepSettings
 
 ALL = ("card, card_details, parent_story_details, branch, base, base_branch, worktree, repo_dir, commands, spec_path, "
        "plan_path")
@@ -159,6 +161,32 @@ def test_the_deps_carry_the_runs_runners_and_its_one_stop():
 
 def test_a_walk_with_no_stop_hands_the_deps_none():
     assert first_plan().deps.stop is None
+
+
+def test_the_runners_are_built_for_the_walks_story_card_run_and_stop():
+    stop = StopSignal()
+    harness_map = {"coder": HarnessAssignment(harness="claude", model="opus")}
+    agents = AgentSettings("tmux", harness_map=harness_map, harness_timeout=60, harness_timeouts={"plan": 90},
+                           max_limit_wait_hours=2)
+    walk = walk_parts()
+
+    walk.controller.walk_subtask(a_command(agents=agents, stop=stop))
+
+    settings = RunnerSettings(story_id=STORY, card_id="card-1", run_folder=RUN.folder, launcher_mode="tmux",
+                              harness_map=harness_map, harness_timeout=60, harness_timeouts={"plan": 90},
+                              max_limit_wait_hours=2)
+    assert walk.built == [("agent_runner", settings, stop), ("checkpoints", RUN),
+                          ("steps", StepSettings(STORY, Subtask(), RUN))]
+    assert walk.built[0][2] is stop
+
+
+def test_with_no_stop_the_agent_runner_gets_one_never_triggered():
+    walk = walk_parts()
+
+    walk.controller.walk_subtask(a_command())
+
+    runner_stop = walk.built[0][2]
+    assert (isinstance(runner_stop, StopSignal), runner_stop.stop_requested()) == (True, False)
 
 
 def test_the_turn_allowance_comes_from_the_agent_settings():

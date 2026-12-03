@@ -17,6 +17,7 @@ from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.fake_subtask_engine import FakeSubtaskEngine
 from tests.modules.workflow.application.services.declared_workflows import declared, role_files
 from tests.modules.workflow.application.services.worktree_answers import BASE, BRANCH, REPO, WT
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.ports.checkpoint_journal import CheckpointJournal
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
@@ -38,6 +39,8 @@ from unlit.modules.workflow.contract import (
     SubtaskSummary,
     WalkSubtask,
 )
+from unlit.modules.workflow.domain.dispatch import RunnerSettings
+from unlit.modules.workflow.domain.step_run import StepSettings
 from unlit.modules.workflow.domain.walk_plan import WalkPlan
 
 NOW = datetime(2026, 12, 3, 2, 7, tzinfo=UTC)
@@ -88,13 +91,16 @@ class Walk:
     engine: FakeSubtaskEngine
     git: FakeGitPort
     files: FakeFiles
+    built: list[tuple]
 
 
 def walk_parts(
     engine: FakeSubtaskEngine | None = None, git: FakeGitPort | None = None, files: FakeFiles | None = None
 ) -> Walk:
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
-    command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree."""
+    command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree. `built` holds,
+    in order, what each per-walk service was built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and
+    `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
@@ -107,21 +113,33 @@ def walk_parts(
     launcher = FakeAgentLauncher(dispatch_files, [], [])
     sleeper = FakeSleeper()
     recorded = FakeRecordedRuns({})
+    built: list[tuple] = []
+
+    def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
+        built.append(("agent_runner", settings, stop))
+        return AgentRunnerService(
+            roles=roles, launcher=launcher, journal=Mock(spec=PhaseJournal), attempts=attempts, gates=gates,
+            clock=clock, settings=settings, sleeper=sleeper, stop=stop, recorded=recorded,
+        )
+
+    def checkpoints(run: RunPlace) -> CheckpointService:
+        built.append(("checkpoints", run))
+        return CheckpointService(journal=Mock(spec=CheckpointJournal), attempts=attempts, wall_clock=clock, run=run)
+
+    def steps(settings: StepSettings) -> StepRunnerService:
+        built.append(("steps", settings))
+        return StepRunnerService(
+            journal=Mock(spec=StepJournal), attempts=attempts, gates=gates, clock=clock, settings=settings
+        )
+
     service = WalkService(
         engine=engine,
         workflows=declared().service,
         worktree=WorktreeService(git, files, lock, StaleBaseService(git, lock)),
         files=files,
-        agent_runner=lambda settings, stop: AgentRunnerService(
-            roles=roles, launcher=launcher, journal=Mock(spec=PhaseJournal), attempts=attempts, gates=gates,
-            clock=clock, settings=settings, sleeper=sleeper, stop=stop, recorded=recorded,
-        ),
-        checkpoints=lambda run: CheckpointService(
-            journal=Mock(spec=CheckpointJournal), attempts=attempts, wall_clock=clock, run=run
-        ),
-        steps=lambda settings: StepRunnerService(
-            journal=Mock(spec=StepJournal), attempts=attempts, gates=gates, clock=clock, settings=settings
-        ),
+        agent_runner=agent_runner,
+        checkpoints=checkpoints,
+        steps=steps,
         clock=clock,
     )
-    return Walk(service, WorkflowController(service), engine, git, files)
+    return Walk(service, WorkflowController(service), engine, git, files, built)
