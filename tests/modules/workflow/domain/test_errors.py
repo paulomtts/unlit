@@ -12,6 +12,7 @@ from unlit.modules.workflow.domain.errors import (
     LaunchFailed,
     LimitWaitInterrupted,
     MergeInProgressError,
+    Parked,
     PartlyIgnoredDocumentsError,
     RecordedRunUnreadable,
     RepositoryLockTimeoutError,
@@ -192,3 +193,10 @@ def test_an_unreadable_recorded_run_carries_its_reason():
 
     assert (error.reason, str(error), isinstance(error, RuntimeError)) == (
         "LookupError: run 'r0' has no events", "LookupError: run 'r0' has no events", True)
+
+
+def test_parked_names_the_phase_it_stopped_before():
+    parked = Parked("b")
+
+    assert (isinstance(parked, Exception), isinstance(parked, RuntimeError)) == (True, False)
+    assert (parked.before_phase, str(parked)) == ("b", "stopped before b")

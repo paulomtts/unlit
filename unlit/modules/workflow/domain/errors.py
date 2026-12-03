@@ -207,3 +207,12 @@ class RecordedRunUnreadable(RuntimeError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(reason)
+
+
+class Parked(Exception):
+    """The run's stop parked the subtask before the phase `before_phase`; nothing of that phase ran. The text is
+    `"stopped before <before_phase>"`."""
+
+    def __init__(self, before_phase: str) -> None:
+        self.before_phase = before_phase
+        super().__init__(f"stopped before {before_phase}")

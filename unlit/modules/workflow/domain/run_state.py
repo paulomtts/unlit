@@ -11,7 +11,8 @@ from unlit.modules.workflow.domain.adoption import Adoption
 
 @dataclass
 class RunDeps:
-    """What the compiled tools of a running subtask read: its workflow, store, story, subtask, agent runner and clock.
+    """What the compiled tools of a running subtask read: its workflow, store, story, subtask, agent runner, clock and
+    checkpoint writer.
 
     `warnings` and `skipped` start as new empty lists of this instance's own.
     """
@@ -32,6 +33,9 @@ class RunDeps:
     """The floor carried from the resume checkpoint, until `take_adoption` consumes it."""
     compiled: Any = None
     """The run's own compilation, whose turns the tools build; `None` means the workflow's shared one."""
+    checkpoints: Any = None
+    """The run's checkpoint writer: an object with `save(deps, state, reason)`, the run's `CheckpointService`; `None`
+    writes no checkpoint."""
 
     def take_adoption(self, phase: str, loop: int) -> Adoption | None:
         """The carried adoption when it is for `(phase, loop)`, else `None`; `adopt` is `None` afterwards in every case."""

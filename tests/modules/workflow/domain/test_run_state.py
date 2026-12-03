@@ -18,7 +18,7 @@ def test_run_deps_start_with_no_adoption():
     first, second = deps(), deps()
 
     assert first.adopt is None
-    assert (first.stop, first.running, first.compiled) == (None, None, None)
+    assert (first.stop, first.running, first.compiled, first.checkpoints) == (None, None, None, None)
     assert (first.warnings, first.skipped) == ([], [])
     first.warnings.append("w")
     first.skipped.append("critic")
