@@ -1,5 +1,7 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+from unlit.modules.runs.domain.comment import Comment
 
 CAP = 1500
 """No body a composer returns is longer than this many characters, unless its first and last lines alone are."""
@@ -45,3 +47,81 @@ def agent_reason(results: Mapping[str, Any], failed_phase: str) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
     return value
+
+
+def _unlink(text: str) -> str:
+    """`text` with every `[[` broken to `[ [` until none is left."""
+    while "[[" in text:
+        text = text.replace("[[", "[ [")
+    return text
+
+
+def _cmd(command: str) -> str:
+    """`command` in backticks."""
+    return f"`{command}`"
+
+
+def _render(
+    first: str,
+    before: Sequence[str],
+    last: str,
+    *,
+    see: str,
+    quote: tuple[str, str] | None = None,
+    after: Sequence[str] = (),
+) -> str:
+    """The lines `first`, `before`, the quoted line, `after`, `last`, cut to at most `CAP` characters.
+
+    The quoted text (`quote` is `(label, text)`) is escaped, then cut first; when even an empty quote does not fit,
+    the quoted line is dropped and the joined `before` lines are cut. A cut is followed by a marker naming `see`.
+    `first`, `after` and `last` are never cut.
+    """
+    marker = f"{ELLIPSIS} (truncated; see {_cmd(see)})"
+    if quote is not None:
+        label, text = quote
+        text = _unlink(text)
+        body = "\n".join([first, *before, f'{label}: "{text}"', *after, last])
+        if len(body) <= CAP:
+            return body
+        empty = "\n".join([first, *before, f'{label}: "" {marker}', *after, last])
+        room = CAP - len(empty)
+        if room > 0:
+            cut = f'{label}: "{text[:room]}" {marker}'
+            return "\n".join([first, *before, cut, *after, last])
+    else:
+        body = "\n".join([first, *before, *after, last])
+        if len(body) <= CAP:
+            return body
+    kept = "\n".join([first, marker, *after, last])
+    room = CAP - len(kept) - 1
+    head = "\n".join(before)[: max(room, 0)]
+    return "\n".join([first, head, marker, *after, last])
+
+
+def compose_escalated(
+    *,
+    run_id: str,
+    card_id: str,
+    token: str,
+    failed_phase: str,
+    detail: str | None,
+    reason: str | None,
+) -> Comment:
+    """A subtask's escalation: its phase, the escaped detail, the agent's quoted reason, and what to run next.
+
+    The key is scoped to the lease `token`, so each lease of one run makes its own comment.
+    """
+    comment_key = key(run_id, card_id, f"escalated:{token}")
+    logs = f"unlit logs {run_id} {card_id} --phase {failed_phase}"
+    before = [f"phase: {failed_phase}"]
+    if detail:
+        before.append(f"detail: {_unlink(detail)}")
+    body = _render(
+        f"unlit · escalated · run {run_id}",
+        before,
+        f"unlit-key: {comment_key}",
+        see=logs,
+        quote=("reason", reason) if reason else None,
+        after=[f"next: {_cmd(f'unlit resume {run_id}')}", f"why: {_cmd(logs)}"],
+    )
+    return Comment(card_id=card_id, key=comment_key, body=body)
