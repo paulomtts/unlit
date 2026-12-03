@@ -7,6 +7,7 @@ from unlit.modules.workflow.domain.errors import (
     EngineError,
     GitError,
     LimitWaitInterrupted,
+    MergeInProgressError,
     PartlyIgnoredDocumentsError,
     RepositoryLockTimeoutError,
     RoleBundleError,
@@ -130,3 +131,14 @@ def test_partly_ignored_documents_name_both_paths():
     assert isinstance(error, RuntimeError)
     with pytest.raises(TypeError):
         PartlyIgnoredDocumentsError(SPEC_DOC, PLAN_DOC)
+
+
+def test_merge_in_progress_error_names_the_worktree_and_who_must_finish_it():
+    error = MergeInProgressError("/abs/wt")
+
+    assert error.worktree == "/abs/wt"
+    assert str(error) == (
+        "a merge is already in progress in /abs/wt: an earlier conflict was never resolved. A human must finish it -- "
+        "resolve the conflict and commit in /abs/wt -- then relaunch."
+    )
+    assert isinstance(error, RuntimeError)

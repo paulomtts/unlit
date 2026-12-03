@@ -131,3 +131,17 @@ class PartlyIgnoredDocumentsError(RuntimeError):
             f"git ignores {ignored} but not {tracked}. The spec and the plan are committed together or not at all: "
             "ignore both paths, or neither."
         )
+
+
+class MergeInProgressError(RuntimeError):
+    """A merge is already under way in the integration worktree, so no new merge starts on top of it.
+
+    `worktree` is the path as given; `str()` names it twice and says a human must resolve the conflict and commit there,
+    then relaunch."""
+
+    def __init__(self, worktree: str) -> None:
+        self.worktree = worktree
+        super().__init__(
+            f"a merge is already in progress in {worktree}: an earlier conflict was never resolved. A human must finish it "
+            f"-- resolve the conflict and commit in {worktree} -- then relaunch."
+        )
