@@ -1,8 +1,8 @@
 """The checkpoint hooks of a running subtask's agent.
 
 `before_turn` and `on_pause` are registered on import and fire for every agent tagged `subtask`. They find their run
-through `current_run` and do nothing when none is set. They are static members of one class because `pygents`' hook
-registry is process-wide and keyed on the function's name.
+through `current_run` and do nothing when none is set. `pygents`' hook registry is process-wide and keyed on the
+function's name, so they are registered there as `before_turn` and `on_pause`.
 """
 
 from typing import Any
