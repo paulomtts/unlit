@@ -2,6 +2,8 @@ from pathlib import Path
 
 from unlit.modules.harness.application.logic.argv_guard import ARGV_VISIBLE_WARNING
 from unlit.modules.harness.application.services.detach_service import DetachService
+from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import (
     ArgvLeftAlone,
@@ -11,26 +13,43 @@ from unlit.modules.harness.contract import (
     Detached,
     DetachRefused,
     DetachResult,
+    IsolationResolved,
+    IsolationUnavailable,
+    LimitReached,
     LogOpened,
+    NoLimitReached,
     OpenBoardLog,
     OpenBoardLogResult,
     OpenRunLog,
     OpenRunLogResult,
+    ReadLimit,
+    ReadLimitResult,
     ReexecNeutral,
     ReexecNeutralResult,
     ReportWritten,
+    ResolveIsolation,
+    ResolveIsolationResult,
     WriteReport,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.errors import RunFolderUnavailableError
+from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError
 
 _REFUSED = (OSError, RunFolderUnavailableError)
 
 
 class HarnessController:
-    def __init__(self, reexec_neutral: ReexecNeutralService, detach: DetachService) -> None:
+    def __init__(
+        self,
+        *,
+        reexec_neutral: ReexecNeutralService,
+        detach: DetachService,
+        limits: LimitService | None = None,
+        isolation: IsolationService | None = None,
+    ) -> None:
         self._reexec_neutral = reexec_neutral
         self._detach = detach
+        self._limits = limits
+        self._isolation = isolation
 
     def reexec_neutral(self, cmd: ReexecNeutral) -> ReexecNeutralResult:
         """Re-exec this process with no verification text in its argv; nothing comes back when the exec succeeds.
@@ -85,3 +104,22 @@ class HarnessController:
         except _REFUSED as error:
             return DetachRefused(kind=type(error).__name__, message=str(error))
         return Detached(spawned=spawned)
+
+    def read_limit(self, command: ReadLimit) -> ReadLimitResult:
+        """`LimitReached(hit)` when the end of the log reports a usage-limit hit, else `NoLimitReached()`. Raises
+        `RuntimeError` when this controller was built without a `LimitService`."""
+        if self._limits is None:
+            raise RuntimeError("harness: read_limit needs a LimitService")
+        hit = self._limits.read_limit(command.log)
+        return NoLimitReached() if hit is None else LimitReached(hit)
+
+    def resolve_isolation(self, command: ResolveIsolation) -> ResolveIsolationResult:
+        """`IsolationResolved(isolation)` for the mode this host can run, or `IsolationUnavailable(mode, detail)` when the
+        mode asked for by name cannot start. Raises `RuntimeError` when this controller was built without an
+        `IsolationService`."""
+        if self._isolation is None:
+            raise RuntimeError("harness: resolve_isolation needs an IsolationService")
+        try:
+            return IsolationResolved(self._isolation.resolve(command.requested))
+        except IsolationUnavailableError as error:
+            return IsolationUnavailable(error.mode, error.detail)

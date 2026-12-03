@@ -51,6 +51,17 @@ class LocalFiles:
         except FileNotFoundError:
             return None
 
+    def read_end(self, path: Path, size: int) -> bytes | None:
+        """The last `size` bytes of the file at `path`, the whole file when it is shorter; `None` on any `OSError` while
+        opening, seeking or reading it (missing, a folder, unreadable). Opens it read-only."""
+        try:
+            with path.open("rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, handle.tell() - size))
+                return handle.read()
+        except OSError:
+            return None
+
     def is_folder(self, path: Path) -> bool:
         """Whether a folder exists at `path`, symlinks followed."""
         return path.is_dir()

@@ -1,0 +1,63 @@
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+from unlit.infra.child_processes import ChildProcesses
+from unlit.modules.harness.domain.outcome import Outcome
+
+
+class DirectLauncher:
+    """Runs a harness process as it is, with no isolation around it; `monotonic` is read only to time a run."""
+
+    def __init__(self, processes: ChildProcesses, monotonic: Callable[[], float]) -> None:
+        self._processes = processes
+        self._monotonic = monotonic
+
+    def run_direct(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path,
+        timeout: float,
+        stdout_path: Path,
+        on_spawn: Callable[[subprocess.Popen[bytes]], None] | None = None,
+    ) -> Outcome:
+        """Run `argv` in `cwd` with stdin at EOF and stdout and stderr in `stdout_path`; end it after `timeout` seconds.
+
+        Refused before anything is created, started or timed, in this order: an empty `argv` (`ValueError`), a `cwd`
+        that is not an existing directory (`NotADirectoryError`), a `timeout` that is not positive, `nan` included
+        (`ValueError`). A missing executable raises `FileNotFoundError`. `on_spawn`, when given, is called once with the
+        live process before any wait; if it raises, the process and everything it started are killed and the error
+        propagates. Otherwise the answer is an `Outcome`: a non-zero exit is a value; when `timeout` passes, the
+        process and everything it started are killed, `timed_out` is true and `exit_code` is `None`. `argv` is a copy
+        of the one given; `duration` is the second clock reading minus the first; the log stays on disk.
+        """
+        if not argv:
+            raise ValueError("launcher argv is empty: there is no program to run")
+        if not cwd.is_dir():
+            raise NotADirectoryError(
+                f"launcher cwd is not a directory: {cwd} -- the worktree step runs "
+                f"before any dispatch, so this is a bug above the launcher, not a "
+                f"harness failure"
+            )
+        if not timeout > 0:
+            raise ValueError(f"launcher timeout must be positive, got {timeout!r}")
+        started = self._monotonic()
+        process = self._processes.start(argv, cwd=cwd, stdout_path=stdout_path)
+        if on_spawn is not None:
+            try:
+                on_spawn(process)
+            except BaseException:
+                self._processes.kill_tree(process)
+                raise
+        exit_code = self._processes.wait(process, timeout)
+        timed_out = exit_code is None
+        if timed_out:
+            self._processes.kill_tree(process)
+        return Outcome(
+            argv=list(argv),
+            exit_code=exit_code,
+            timed_out=timed_out,
+            duration=self._monotonic() - started,
+            stdout_path=stdout_path,
+        )
