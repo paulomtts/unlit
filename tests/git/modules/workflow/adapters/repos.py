@@ -78,3 +78,34 @@ def behind_origin(root: Path) -> tuple[Path, Path]:
     git(seed, "push", "-q", "origin", "main")
     git(local, "fetch", "-q", "origin")
     return local, seed
+
+
+
+SPEC = "docs/superpowers/specs/task-commit-the-spec-and-ba15da20.md"
+"""Where a task's spec is written, relative to its worktree."""
+
+PLAN = "docs/superpowers/plans/task-commit-the-spec-and-ba15da20.md"
+"""Where a task's plan is written, relative to its worktree."""
+
+
+def write_documents(root: Path) -> None:
+    """Write the spec and the plan under `root` at `SPEC` and `PLAN`, their folders made."""
+    for relative, body in ((SPEC, "# spec\n\nthe design.\n"), (PLAN, "# plan\n\nthe steps.\n<!-- task-pipeline: validated -->\n")):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+
+
+def ignore_documents(root: Path, source: str) -> None:
+    """Make git ignore `docs/superpowers/` in the repository at `root`: `"gitignore"` commits a `.gitignore` holding the
+    rule on the current branch; `"exclude"` writes it, uncommitted, to the file `git rev-parse --git-path info/exclude`
+    names."""
+    if source == "gitignore":
+        (root / ".gitignore").write_text("docs/superpowers/\n", encoding="utf-8")
+        git(root, "add", ".gitignore")
+        git(root, "commit", "-q", "-m", "ignore docs/superpowers")
+        return
+    exclude = Path(git(root, "rev-parse", "--git-path", "info/exclude").strip())
+    exclude = exclude if exclude.is_absolute() else root / exclude
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    exclude.write_text("docs/superpowers/\n", encoding="utf-8")

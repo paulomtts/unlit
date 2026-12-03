@@ -7,13 +7,17 @@ import pytest
 
 from tests.git.modules.workflow.adapters.repos import (
     GIT,
+    PLAN,
+    SPEC,
     behind_origin,
     commit,
     git,
+    ignore_documents,
     init_repo,
     names,
     registered,
     stale_worktree,
+    write_documents,
 )
 from unlit.modules.workflow.adapters.git_cli import GitCli
 from unlit.modules.workflow.domain.errors import GitError
@@ -411,3 +415,163 @@ def test_what_each_stale_base_command_does_to_a_repository(
     if isinstance(out, GitError):
         assert failure in out.message
     assert observe(local, tmp_path, out) == filled(holds, values)
+
+
+SUBJECT = "docs: add spec and plan for Commit the spec and plan with the Plan-Hash trailer"
+TRAILER = "Plan-Hash: 28140e8b"
+BOTH = f"{PLAN}\n{SPEC}\n"
+CHECK_SPEC = ["check-ignore", "-q", "--", SPEC]
+COMMIT_DOCUMENTS = ["{repo}", "commit", "-m", SUBJECT, "-m", TRAILER, "--", SPEC, PLAN]
+DIFF_DOCUMENTS = ["{repo}", "diff", "--cached", "--name-only", "--", SPEC, PLAN]
+
+
+def with_documents(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    write_documents(repo)
+    return repo
+
+
+def with_documents_ignored(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    ignore_documents(repo, "gitignore")
+    write_documents(repo)
+    return repo
+
+
+def with_documents_excluded(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    ignore_documents(repo, "exclude")
+    write_documents(repo)
+    return repo
+
+
+def with_documents_staged(tmp_path: Path) -> Path:
+    repo = with_documents(tmp_path)
+    git(repo, "add", "--", SPEC, PLAN)
+    return repo
+
+
+def with_documents_committed(tmp_path: Path) -> Path:
+    repo = with_documents_staged(tmp_path)
+    git(repo, "commit", "-q", "-m", "docs: committed by hand")
+    return repo
+
+
+def with_tracked_documents_under_a_rule(tmp_path: Path) -> Path:
+    repo = with_documents_committed(tmp_path)
+    ignore_documents(repo, "gitignore")
+    return repo
+
+
+def with_documents_and_a_staged_readme(tmp_path: Path) -> Path:
+    repo = with_documents_staged(tmp_path)
+    (repo / "README.md").write_text("staged by somebody else\n", encoding="utf-8")
+    git(repo, "add", "README.md")
+    return repo
+
+
+def with_documents_a_stray_and_an_edit(tmp_path: Path) -> Path:
+    repo = with_documents_staged(tmp_path)
+    (repo / "stray.txt").write_text("not mine\n", encoding="utf-8")
+    (repo / "README.md").write_text("edited by somebody else\n", encoding="utf-8")
+    return repo
+
+
+def with_no_commit(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    GIT.run(["init", "-q", "-b", "main", str(root)])
+    return root
+
+
+def with_a_tagged_commit(tmp_path: Path) -> Path:
+    repo = with_documents_staged(tmp_path)
+    git(repo, "commit", "-q", "-m", SUBJECT, "-m", TRAILER)
+    return repo
+
+
+def a_task_worktree(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "worktree", "add", "-q", "-b", "task", str(tmp_path / "wt"), "main")
+    write_documents(tmp_path / "wt")
+    return repo
+
+
+def a_task_worktree_under_a_rule(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    ignore_documents(repo, "gitignore")
+    git(repo, "worktree", "add", "-q", "-b", "task", str(tmp_path / "wt"), "main")
+    write_documents(tmp_path / "wt")
+    return repo
+
+
+def cached(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"stdout": out, "cached": git(repo, "diff", "--cached", "--name-only")}
+
+
+def committed_alone(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"message": git(repo, "cat-file", "commit", "HEAD").split("\n\n", 1)[1],
+            "names": git(repo, "show", "--name-only", "--format=", "HEAD"),
+            "staged": git(repo, "diff", "--cached", "--name-only"),
+            "commits": git(repo, "rev-list", "--count", "HEAD").strip()}
+
+
+def left_alone(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"names": git(repo, "show", "--name-only", "--format=", "HEAD"), "status": git(repo, "status", "--porcelain")}
+
+
+def trailer_lines(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"trailer lines": [line for line in str(out).splitlines() if line.startswith("Plan-Hash: ")]}
+
+
+DOCS_COMMIT_COMMANDS = [
+    pytest.param(with_documents, ["{repo}", *CHECK_SPEC], "no output", exited, {"exit code": 1},
+                 id="check-ignore of a document no rule ignores fails with exit 1"),
+    pytest.param(with_documents_ignored, ["{repo}", *CHECK_SPEC], None, exited, {"exit code": 0},
+                 id="check-ignore of a document gitignore ignores exits 0"),
+    pytest.param(with_documents_excluded, ["{repo}", *CHECK_SPEC], None, exited, {"exit code": 0},
+                 id="check-ignore of a document info exclude ignores exits 0"),
+    pytest.param(with_tracked_documents_under_a_rule, ["{repo}", *CHECK_SPEC], "no output", exited, {"exit code": 1},
+                 id="check-ignore of a tracked document under an ignore rule fails with exit 1"),
+    pytest.param(outside, ["{repo}", *CHECK_SPEC], "not a git repository", exited, {"exit code": 128},
+                 id="check-ignore outside a repository fails with exit 128"),
+    pytest.param(with_documents, ["{repo}", "add", "--", SPEC, PLAN], None, cached, {"stdout": "", "cached": BOTH},
+                 id="add of the two documents stages exactly them"),
+    pytest.param(with_documents_staged, DIFF_DOCUMENTS, None, printed, {"stdout": BOTH},
+                 id="diff cached of staged documents names both"),
+    pytest.param(with_documents_committed, DIFF_DOCUMENTS, None, printed, {"stdout": ""},
+                 id="diff cached of committed documents prints nothing"),
+    pytest.param(with_documents_and_a_staged_readme, COMMIT_DOCUMENTS, None, committed_alone,
+                 {"message": f"{SUBJECT}\n\n{TRAILER}\n", "names": BOTH, "staged": "README.md\n", "commits": "2"},
+                 id="commit with two messages and pathspecs commits only the documents"),
+    pytest.param(with_documents_a_stray_and_an_edit, COMMIT_DOCUMENTS, None, left_alone,
+                 {"names": BOTH, "status": " M README.md\n?? stray.txt\n"},
+                 id="commit with pathspecs leaves an untracked and a modified file alone"),
+    pytest.param(with_no_commit, ["{repo}", "log", "--format=%B"], "does not have any commits yet", exited, {"exit code": 128},
+                 id="log of a repository with no commit fails"),
+    pytest.param(with_a_tagged_commit, ["{repo}", "log", "--format=%B"], None, trailer_lines, {"trailer lines": [TRAILER]},
+                 id="log lists the trailer line of a commit"),
+    pytest.param(a_task_worktree_under_a_rule, ["{tmp}/wt", *CHECK_SPEC], None, exited, {"exit code": 0},
+                 id="check-ignore in a linked task worktree follows the rule committed on main"),
+    pytest.param(a_task_worktree, ["{tmp}/wt", *CHECK_SPEC], "no output", exited, {"exit code": 1},
+                 id="check-ignore in a linked task worktree with no rule fails with exit 1"),
+]
+
+
+@pytest.mark.parametrize("arrange, argv, failure, observe, holds", DOCS_COMMIT_COMMANDS)
+def test_what_each_docs_commit_command_does_to_a_repository(
+    tmp_path, arrange: Callable[[Path], Path], argv: list[str], failure: str | None,
+    observe: Callable[[Path, Path, str | GitError], dict[str, object]], holds: dict[str, object],
+):
+    repo = arrange(tmp_path)
+    whole = ["-C", *(part.format(repo=repo, tmp=tmp_path) for part in argv)]
+
+    try:
+        out: str | GitError = GIT.run(whole)
+    except GitError as error:
+        out = error
+
+    assert (failure is None) == isinstance(out, str)
+    if isinstance(out, GitError):
+        assert failure in out.message
+    assert observe(repo, tmp_path, out) == holds
