@@ -1,0 +1,54 @@
+# Test map: `am` `tests/runtime/test_exactly_once.py`
+
+Source: `am` at `74cc2a0`, `tests/runtime/test_exactly_once.py`, which tests the exactly-once adoption of
+`src/agent_manager/runtime/engine.py` through `run_subtask` over a store and real `pygents` agents. Card `6215a331`.
+
+## Findings
+
+1. Orphaned `started` attempts are not marked `harness_error` on resume (`am`'s `_mark_orphans`, from
+   `cli.orphan_attempts`): that is the resume command's. Here a `started` attempt is proved never adopted
+   (`WX::test_a_crash_mid_dispatch_dispatches_again`). Milestone 5.
+2. The source run is read through the `RecordedRuns` port, here a fake folded from the earlier walks' journal writes
+   (`Rig.record`); whether the journal file or the events are read is the adapter's
+   ([test_dispatch.md](test_dispatch.md), Finding 6). None, by design.
+
+## Where each name went
+
+| `am` name | `unlit` place |
+|---|---|
+| `run_subtask(..., resume_from=)` | `WalkSubtask.resume_from` (a `SavedCheckpoint`), walked by `WorkflowController.walk_subtask` |
+| `store.latest_checkpoint` | `Walked.latest()` in `tests/modules/workflow/walk_rig.py`; milestone 5 reads it from `runstore` |
+| `store_checkpoints.TurnFloor` | `Adoption` on `CheckpointRecord.floor` (`unlit/modules/workflow/domain/adoption.py`) |
+| `dispatch.AgentRunner.adopt` | `AgentRunnerService.adopt` |
+| `RunDeps.take_adoption` | `RunDeps.take_adoption` (`unlit/modules/workflow/domain/run_state.py`) |
+| `runner.warnings`, appended to the summary's by `cli.drive_subtask` | `SubtaskSummary.warnings`, appended by `WalkService.walk` (deviation "The walk's summary carries the agent runner's warnings") |
+
+## Tests
+
+`WX` is `tests/modules/workflow/application/test_walk_exactly_once.py`; `U` is
+`tests/modules/workflow/application/test_walk_subtask.py`. `am`'s `a` is `spec` (role `spec_author`), its `b`
+`validate_spec` (`Goto("spec")`), its `w` the step `plan_check`; a crash is a `BaseException` raised by the launcher or
+a journal write.
+
+| `am` test | verdict | `unlit` test | note |
+|---|---|---|---|
+| `test_w2_a_crash_after_the_dispatch_returned_adopts_on_resume:466` | reshaped | `WX::test_a_crash_after_the_dispatch_returned_adopts_on_resume` | |
+| `test_w1_a_crash_after_the_done_row_does_not_dispatch_again:491` | reshaped | `WX::test_a_crash_after_the_done_row_does_not_dispatch_again` | |
+| `test_w2_at_the_last_agent_phase_adopts_and_the_subtask_completes:512` | reshaped | `WX::test_a_crash_after_the_last_agent_phase_adopts_and_the_walk_completes` | |
+| `test_a_second_crash_before_the_adopted_phase_finishes_still_adopts:539` | reshaped | `WX::test_a_second_crash_before_the_adopted_phase_finishes_still_adopts` | |
+| `test_a_relaunch_adopts_once_from_the_earlier_run:568` | reshaped | `WX::test_a_relaunch_adopts_once_from_the_earlier_run` | |
+| `test_an_adopt_that_raises_escalates_like_a_dispatch_error:597` | reshaped | `WX::test_an_adoption_whose_record_fails_escalates_at_the_phase` | the adoption's `done` record raises |
+| `test_a_damaged_result_is_declined_and_dispatched_again:618` | reshaped | `WX::test_a_damaged_result_is_declined_and_dispatched_again` | |
+| `test_a_step_caught_in_the_window_runs_again:643` | reshaped | `WX::test_a_step_caught_in_the_window_runs_again` | |
+| `test_a_carried_adoption_does_not_outlive_a_step_head:665` | reshaped | `WX::test_a_carried_adoption_does_not_outlive_a_step_head` | |
+| `test_w0_a_crash_mid_dispatch_dispatches_again:697` | reshaped | `WX::test_a_crash_mid_dispatch_dispatches_again` | the `started` attempt is never adopted; marking it `harness_error` is Finding 1's |
+| `test_a_goto_looped_phase_dispatches_every_iteration_and_is_never_adopted:721` | reshaped | `WX::test_a_looped_phase_dispatches_every_iteration_and_is_never_adopted` | |
+| `test_a_checkpoint_with_no_floor_row_dispatches_again:748` | reshaped | `WX::test_a_checkpoint_with_no_floor_dispatches_again` | |
+| `test_a_parked_subtask_dispatches_the_next_phase_once:769` | reshaped | `WX::test_a_parked_walk_dispatches_the_next_phase_once` | |
+| `test_a_mismatched_adoption_is_discarded:806` | reshaped | `WX::test_a_mismatched_adoption_is_discarded` | |
+| `test_a_relaunch_whose_source_journal_file_is_gone_still_adopts_from_its_events:826` | reshaped | `WX::test_a_relaunch_adopts_once_from_the_earlier_run` | the source run is read through `RecordedRuns` (Finding 2) |
+
+## Added
+
+- `U::test_the_summary_carries_the_agent_runners_warnings_after_the_walks`: the runner's reuse and decline warnings
+  reach the summary (deviation "The walk's summary carries the agent runner's warnings").

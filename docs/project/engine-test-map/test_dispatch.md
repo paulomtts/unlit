@@ -16,8 +16,8 @@ so there is no `steps_seam_*.md` for it.
    `tests/modules/harness/application/test_list_harnesses.py` and
    `R::test_the_harness_names_come_from_the_launcher`. None, by design.
 2. **The runner is given the run folder** (`RunnerSettings.run_folder`) and opens its attempts in
-   `run_folder / card_id`; that the run folder is the one `runstore`'s `OpenRunFolder` answers is the engine entry's
-   wiring. Closed by card `e12a99f9` (03.4.6.7).
+   `run_folder / card_id`; `WalkService` hands it `WalkSubtask.run.folder`, and that this is the folder `runstore`'s
+   `OpenRunFolder` answers is the composition root's. Milestone 5.
 3. **`classify` takes the limit hit already read** by the `harness` module (`Launched.limit`), so `am`'s `clock` and
    `adapter.limit_hit` parameters are gone; the reading is proved by
    `tests/modules/harness/application/services/test_launch_service.py`. None, by design.
@@ -31,14 +31,10 @@ so there is no `steps_seam_*.md` for it.
    reason, and shedding retired usage keys are the adapter's. Closed by card `ce03275f` (03.4.6.4).
 7. **The journal port has no adapter yet** (`PhaseJournal`); the runner's records are proved against a mock with the
    port's spec. Closed by card `ce03275f` (03.4.6.4).
-8. **The runner is given its sleeper and stop check**: `SystemSleeper` exists and `StopSignal` answers `stop_requested`, and handing the
-   runner the running subtask's `StopSignal` is the runtime's wiring. Closed by card `e12a99f9` (03.4.6.7).
-9. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
+8. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
    outside the adapter reaches it. Closed by card `da7f6748` (03.4.6.2).
-10. **`turn_allowance` has no caller yet**: growing a turn's timeout by it is compile's. Closed by card `5334e07d`
-    (03.4.6.6).
-11. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
-    resume adopts recorded phases is open. Milestone 4, the maintainer's call.
+9. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
+   resume adopts recorded phases is open. Milestone 4, the maintainer's call.
 
 ## Where each name went
 
@@ -55,7 +51,7 @@ so there is no `steps_seam_*.md` for it.
 | `STDOUT_NAME`; new: `HarnessNames`, `RunnerSettings` | `unlit/modules/workflow/domain/dispatch.py` |
 | `AgentRunner` (`__call__` is `run`, `_attempt`, `_worktree`, `_record_phase`, `_record_attempt`) | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` (the profile names every service class `*Service`) |
 | `AgentRunner.timeout_for` | `timeout_for` in `unlit/modules/workflow/application/logic/dispatch.py` |
-| `AgentRunner.turn_allowance` | `turn_allowance` in `unlit/modules/workflow/application/logic/limit_wait.py` (Finding 10) |
+| `AgentRunner.turn_allowance` | `turn_allowance` in `unlit/modules/workflow/application/logic/limit_wait.py` (set by `WalkService`) |
 | `_spawn_kwargs` | not brought (deviation "A launch carries a handle, not an `on_spawn` hook") |
 | `walk.bind_arguments`, `walk.gate_values` | `unlit/modules/workflow/application/logic/binding.py` |
 | `walk.GateVerdict`, `walk.RESERVED_CONTEXT_KEYS` | `unlit/modules/workflow/domain/gate_verdict.py` |
@@ -70,7 +66,7 @@ so there is no `steps_seam_*.md` for it.
 | `_recorded_phase` | `recorded_phase` in `unlit/modules/workflow/application/logic/adoption.py`, over the `RecordedRuns` port (Finding 6) |
 | `_limit_deadline` | `limit_deadline` in `unlit/modules/workflow/application/logic/limit_wait.py` |
 | `sleeper` | the `Sleeper` port, `unlit/modules/workflow/application/ports/sleeper.py` (`SystemSleeper`, `FakeSleeper`) |
-| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`, `FakeStopCheck`; Finding 8) |
+| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`, `FakeStopCheck`; a stop during a usage-limit wait end to end: `tests/modules/workflow/application/test_walk_task.py::test_walk_task_stops`) |
 | `_wait_out`, `_stopped`, `adopt`, `_decline` | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` |
 | `Clock`, `_utcnow` | `kernel/time.py` `Clock`, injected |
 | `store.replay_events` (as `adopt` uses it) | `RecordedRuns.read`, `unlit/modules/workflow/application/ports/recorded_runs.py` (Finding 6) |
@@ -220,7 +216,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_an_unknown_reset_that_keeps_coming_back_escalates:3007` | reshaped | `R::test_a_limit_hit_escalates[an unknown reset that keeps coming back escalates]` |  |
 | `test_a_stop_during_the_wait_interrupts_it_without_failing_the_phase:3017` | reshaped | `R::test_a_stop_interrupts_the_wait[a stop during the wait interrupts it without failing the phase]` |  |
 | `test_the_default_stop_is_the_running_subtasks_signal:3044` | reshaped | `R::test_a_stop_interrupts_the_wait[a stop already requested interrupts before any sleep]`, `tests/kernel/test_stop.py::test_stop_requested_after_a_stop` | the runner is given a `StopCheck` (deviation "A limit wait asks a stop check it is given"); that it is given the running subtask's signal is wiring (Finding 8) |
-| `test_the_turn_allowance_covers_the_waits_and_is_zero_when_waiting_is_off:3060` | reshaped | `W::test_turn_allowance` | a pure rule (Finding 10) |
+| `test_the_turn_allowance_covers_the_waits_and_is_zero_when_waiting_is_off:3060` | reshaped | `W::test_turn_allowance` | a pure rule; `WalkService` sets it |
 | `test_only_a_failing_exit_can_be_a_limit_hit:3070` | reshaped | `L::test_exit_verdict[a non-zero exit carries its limit hit, a non-zero exit without a limit has none, a clean exit drops a limit]`, `S::test_classify[a non-zero exit keeps its limit hit]` | the harness reads the log (Finding 3); a harness that reports no limit hands in `None` |
 | `test_by_default_a_limit_hit_escalates_at_once_without_spending_any_budget:3088` | reshaped | `R::test_a_limit_hit_escalates[by default a limit hit escalates at once]`, `D::test_the_runner_settings_limit_defaults` | the default cap is 0 |
 | `test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path:3109` | reshaped | `R::test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path` |  |

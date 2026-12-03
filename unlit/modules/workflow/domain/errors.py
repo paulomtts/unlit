@@ -207,3 +207,31 @@ class RecordedRunUnreadable(RuntimeError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(reason)
+
+
+class Parked(Exception):
+    """The run's stop parked the subtask before the phase `before_phase`; nothing of that phase ran. The text is
+    `"stopped before <before_phase>"`."""
+
+    def __init__(self, before_phase: str) -> None:
+        self.before_phase = before_phase
+        super().__init__(f"stopped before {before_phase}")
+
+
+class Escalated(Exception):
+    """A phase ended the subtask: `phase` names it and `detail` says why, or is `None`.
+
+    `result` is the agent's own decoded payload when a gate failed the phase after the agent produced one, else `None`.
+    The text is `"<phase>: <detail>"`.
+    """
+
+    def __init__(self, phase: str, detail: str | None, result: Any = None) -> None:
+        self.phase = phase
+        self.detail = detail
+        self.result = result
+        super().__init__(f"{phase}: {detail}")
+
+
+class CheckpointMismatch(Exception):
+    """A checkpoint saved under another digest of the workflow was asked to resume it; nothing was run or recorded. The
+    text is the message it was given."""

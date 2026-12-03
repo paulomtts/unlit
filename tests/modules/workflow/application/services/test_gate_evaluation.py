@@ -6,6 +6,8 @@ from unlit.modules.workflow.domain.phases import AgentPhase
 
 VALUES = {"result": {"summary": "explored the tree"}}
 WARNED = "phase 'explore' gate 'warning' warned: coverage dipped"
+MIXED = "phase 'explore' gate 'mixed' warned: soft"
+CAUTIOUS = "phase 'explore' gate 'cautious' warned: coverage dipped"
 NOT_A_MAPPING = (
     "; a gate returns None to pass or a mapping verdict to fail, and anything else would be read as a pass by accident"
 )
@@ -21,6 +23,14 @@ def warning(result):
 
 def blocked(result):
     return {"blocked": "x"}
+
+
+def empty(result):
+    return {}
+
+
+def mixed(result):
+    return {"warn": "soft", "blocked": "x"}
 
 
 def blocked_with_detail(result):
@@ -102,6 +112,10 @@ BLOCKED = {"gate": "blocked", "verdict": {"blocked": "x"}, "message": "phase 'ex
                  ("fail", {"gate": "Unnamed()", "verdict": {"blocked": "x"},
                            "message": "phase 'explore' gate 'Unnamed()' failed: blocked=x"}, []),
                  id="a gate with no name is named by its repr"),
+    pytest.param((empty,),
+                 ("fail", {"gate": "empty", "verdict": {}, "message": "phase 'explore' gate 'empty' failed: "}, []),
+                 id="an empty mapping fails with an empty message"),
+    pytest.param((mixed,), ("warn", {"warnings": [MIXED]}, [MIXED]), id="a warn key wins over the other keys"),
 ])
 def test_evaluate_gates(gates, then):
     warnings: list[str] = []
@@ -122,3 +136,40 @@ def test_an_unbindable_gate_propagates():
 def test_a_control_flow_signal_is_not_caught():
     with pytest.raises(ControlSignal):
         GateEvaluationService().evaluate(explore(signalling), VALUES, [])
+
+
+def test_every_gate_runs_in_order_and_earlier_warnings_stay():
+    calls: list[str] = []
+
+    def first(result):
+        calls.append("first")
+        return None
+
+    def cautious(result):
+        calls.append("cautious")
+        return {"warn": "coverage dipped"}
+
+    def second(card):
+        calls.append("second")
+        return None
+
+    warnings = ["earlier"]
+
+    verdict = GateEvaluationService().evaluate(explore(first, cautious, second), {"result": {}, "card": "c1"}, warnings)
+
+    assert calls == ["first", "cautious", "second"]
+    assert (verdict.kind, verdict.detail) == ("warn", {"warnings": [CAUTIOUS]})
+    assert warnings == ["earlier", CAUTIOUS]
+
+
+def test_a_broken_verdict_carries_the_gates_own_exception():
+    boom = ValueError("boom")
+
+    def exploding(result):
+        raise boom
+
+    verdict = GateEvaluationService().evaluate(explore(exploding), VALUES, [])
+
+    assert verdict.kind == "broken"
+    assert verdict.detail is not None
+    assert verdict.detail["error"] is boom

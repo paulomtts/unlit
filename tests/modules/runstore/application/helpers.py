@@ -14,9 +14,11 @@ from tests.fakes.fake_runs_reader import FakeRunsReader
 from tests.fakes.fake_status_reader import FakeStatusReader
 from tests.fakes.fake_watch_reader import FakeWatchReader
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.ports.run_journal import RunJournal
 from unlit.modules.runstore.application.ports.store_folders import StoreFolders
 from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
@@ -47,6 +49,7 @@ def controller(
     watch_polls: FakePolls | None = None,
     backups: FakeBackups | None = None,
     store_folders: StoreFolders | None = None,
+    journal: RunJournal | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -74,4 +77,5 @@ def controller(
         ),
         backup=BackupService(backups=FakeBackups() if backups is None else backups, clock=clock),
         folders=StoreFoldersService(StoreLayout(Path("/d/unlit")), Mock(spec=StoreFolders) if store_folders is None else store_folders),
+        journal=JournalService(Mock(spec=RunJournal) if journal is None else journal),
     )

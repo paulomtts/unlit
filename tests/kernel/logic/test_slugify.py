@@ -1,6 +1,6 @@
 import pytest
 
-from unlit.modules.runs.application.logic.slugify import slugify
+from unlit.kernel.logic.slugify import slugify
 
 
 def test_slugify_lowercases_and_collapses_punctuation_to_single_dashes():

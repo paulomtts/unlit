@@ -157,6 +157,7 @@ class HarnessController:
         except _LOCK_REFUSED as error:
             return LockRefused(kind=type(error).__name__, message=str(error))
         return LockHeld(lock=lock)
+
     def launch(self, cmd: Launch) -> LaunchResult:
         """`Launched(outcome, limit)` once the process ran and ended, a timeout or a kill through `cmd.handle`
         included; `limit` is read only after a non-zero exit. `LauncherUnsupported(kind, reason)` for `container` or a

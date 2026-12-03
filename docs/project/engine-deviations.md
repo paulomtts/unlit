@@ -384,6 +384,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** `AttemptService.next_attempt` counts only the `<phase>.N` folders that exist in a row in the card's
   folder, and creates nothing, as `LocalRunTree.highest_attempt` already does (section "`highest_attempt` reads like
   `recorded_attempts`").
+- **Second user.** The checkpoint floor (`CheckpointService.save`) counts a phase's attempts by the same rule:
+  `next_attempt` less one.
 - **Differs from.** `am`'s `test_next_attempt_equals_highest_attempt_plus_one_on_disk`, whose setup makes folders only,
   so no `am` test pins the plain-file case. No recording reaches it. The `unlit` pin is
   `tests/modules/workflow/application/services/test_attempt_service.py::test_next_attempt` (row `a plain file is not an
@@ -395,13 +397,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 
 - **`am`.** `AgentRunner` inspects its launcher's signature (`_spawn_kwargs`) and, when the launcher declares
   `on_spawn`, passes `bridge.current_spawn_hook()`, or `None` outside a bridge call.
-- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands every `Launch` a new
-  `LaunchHandle`, never reused and never killed by the adapter; nothing inspects a signature. Reaching the handle to
-  cancel a running attempt is the bridge's (card `da7f6748`).
-- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pin is
-  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle`. No
-  recording sees the hook.
-- **Commit.** `57db376`.
+- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands each `Launch` the
+  running bridge call's `LaunchHandle` (`ThreadBridge.current_handle()`), so every launch of one call shares it, or a
+  new `LaunchHandle` outside a bridge call; the adapter never kills it, and nothing inspects a signature.
+- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pins are
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle` and
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_a_launch_inside_a_bridge_call_carries_the_calls_handle`.
+  No recording sees the hook.
+- **Commit.** `57db376`, `cbe54df`.
 - **Milestone 5.** The replay need expect nothing.
 
 ## A launch that cannot start is `LaunchFailed`
@@ -430,3 +433,188 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/kernel/test_stop.py::test_stop_requested_after_a_stop`.
 - **Commit.** `7f5b1ab`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A model is decoded in JSON mode
+
+- **`am`.** `decode` calls `cls.model_validate(data)` on the `mode="json"` dump, so a model with `strict=True` and a
+  field JSON carries as a string or a list (a `Path`, a `datetime`, a tuple) cannot be read back: `ValidationError`.
+- **`unlit`.** `ContextCodec.decode` (`unlit/modules/workflow/domain/context_codec.py`) validates the data in JSON mode
+  (`model_validate_json(json.dumps(data))`), so such a model round-trips; a lax model and every result model of
+  `unlit/modules/workflow/domain/results.py` decode as before.
+- **Differs from.** `am`'s `runtime/context.py:52-57`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/domain/test_context_codec.py::test_a_strict_model_with_path_datetime_and_tuple_fields_round_trips`.
+- **Commit.** `986ccb4`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A model tag that names no loaded model is an `EngineError`
+
+- **`am`.** `decode` imports the module a `$model` tag names and lets whatever Python raises escape (`ValueError` for a
+  tag without one `:`, `ModuleNotFoundError`, `AttributeError`), and calls `model_validate` on any attribute the tag
+  reaches, model or not.
+- **`unlit`.** `ContextCodec.model` looks the module up among the modules already loaded and imports nothing (the
+  profile refuses a dynamic import); a tag that is not `<module>:<qualname>`, whose module is not loaded, whose qualname
+  the module does not hold, or that names anything but a `BaseModel` subclass raises `EngineError` whose `reason` holds
+  the tag, and nothing is called on it. Every result model is in `unlit/modules/workflow/domain/results.py`, which the
+  declared workflows load.
+- **Differs from.** `am`'s `runtime/context.py:52-57`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/domain/test_context_codec.py::test_decode_refuses_a_tag_that_names_no_model`.
+- **Commit.** `986ccb4`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a broken checkpoint.
+
+## The bridge kills through the call's `LaunchHandle`
+
+- **`am`.** Each `call_agent` keeps its own `_Call` list of `Popen`s, filled through a per-thread `on_spawn` hook
+  (`current_spawn_hook()`) that the launcher calls, and kills each with `launcher.kill_tree`; a module global,
+  `last_spawned_for_tests()`, exposes the last process any call spawned, for tests.
+- **`unlit`.** Each `ThreadBridge.call_agent` (`unlit/modules/workflow/adapters/thread_bridge.py`) makes one
+  `LaunchHandle` (`harness` contract) and binds it for its runner; `ThreadBridge.current_handle()` reads it; the
+  cancel is `handle.kill()`; the launcher attaches what it starts to the handle. The observable behaviour is the same
+  (killed on cancel, killed at once when started after the cancel, another call untouched). No test-only global exists:
+  tests record the processes they attach.
+- **Differs from.** `am`'s `runtime/bridge.py:28-91`; `am`'s tests `tests/runtime/test_bridge.py:21`, `:46` and `:81`,
+  which read `last_spawned_for_tests` and spawn real sleepers. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_cancelling_a_call_kills_its_process`,
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_cancelling_one_call_leaves_another_calls_process_alone`
+  and
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_a_process_attached_after_the_call_was_cancelled_is_killed_at_once`.
+- **Commit.** `3227f22`.
+- **Milestone 5.** The replay need expect nothing: no recording sees the hook or the handle.
+
+## A step's attempt folder that cannot be made is an `EngineError`
+
+- **`am`.** `_with_log_dir` calls `paths.attempt_dir`, whose `OSError` is caught by `run_one_step`'s catch-all and
+  recorded as `"<OSError class>: <text>"` (for example `"FileExistsError: ..."`).
+- **`unlit`.** The folder is made by `AttemptService.open_attempt`, the agent runner's own
+  (`unlit/modules/workflow/application/services/attempt_service.py`), which raises `EngineError` naming the phase and the
+  folder, from the `OSError`; `StepRunnerService.run` records the phase `failed` with `"EngineError: phase '<p>': cannot
+  make the attempt folder <path>: <class>: <text>"`. Same outcome (`failed`, the step not called), a more specific
+  text, and one numbering rule for both phase kinds.
+- **Differs from.** `am`'s `runtime/walk.py:441-446`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_step_runner.py::test_an_attempt_folder_that_cannot_be_made_fails_the_phase`.
+- **Commit.** `c2d9a2c`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a step whose attempt folder could not be made.
+
+
+## Checkpoints are saved through `runstore`'s contract
+
+- **`am`.** `runtime/checkpoint.py`'s `save` calls `deps.store.save_checkpoint` on the run's store object.
+- **`unlit`.** `CheckpointService` (`unlit/modules/workflow/application/services/checkpoint_service.py`) writes through
+  the `CheckpointJournal` port, whose adapter `RunstoreJournal.save_checkpoint` sends `runstore`'s `SaveCheckpoint`;
+  a `StoreBusyError` refusal is `JournalBusy`, any other refusal an `EngineError`; a process with no run refuses
+  (`NoRunOpenError`, from `ClosedRunJournal`).
+- **Differs from.** `am`'s `runtime/checkpoint.py:50-63`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_checkpoint_is_sent_as_a_save_checkpoint_command`
+  and `tests/modules/runstore/application/test_save_checkpoint.py::test_save_checkpoint_result`.
+- **Commit.** `d63adc6`, `ea08e98`.
+- **Milestone 5.** The rows written are the same.
+
+## `Parked` names the turn in flight when there is one
+
+- **`am`.** `on_pause` reads `queue[0]` only. An agent restored with a turn in flight (`Agent.from_dict` keeps
+  `current_turn`) and paused before it runs is parked "before" the queue's next phase, the wrong one, or raises
+  `IndexError` when its queue is empty.
+- **`unlit`.** `on_pause` (`unlit/modules/workflow/adapters/checkpoint_hooks.py`) names the next turn by the same rule as
+  the floor, `NextTurn.of`: the turn in flight, else the queue head. With no turn at all it raises
+  `EngineError("paused with no turn to run")` after the save.
+- **Differs from.** `am`'s `runtime/checkpoint.py:104-113`; no `am` test covers it. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_restored_turn_in_flight_is_the_one_parked_before`
+  and `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_turn_to_run_is_an_engine_error`.
+- **Commit.** `680a5be`.
+- **Milestone 5.** The replay need expect nothing: no recording under `tests/scenario/recordings/` holds a `"parked"`
+  row.
+
+## The checkpoint's wall clock is injected
+
+- **`am`.** `save` reads `walk._utcnow()` for `saved_at`.
+- **`unlit`.** `CheckpointService` is given a second `Clock`, `wall_clock`, separate from the run's `clock`, and reads it
+  once per save; the run's `clock` is never called. In production it is `unlit.infra.clock.SystemClock`, the same
+  stamp.
+- **Differs from.** `am`'s `runtime/checkpoint.py:61`. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_checkpoint_service.py::test_a_checkpoint_is_stamped_by_the_wall_clock_never_the_run_clock`.
+- **Commit.** `8271ae5`.
+- **Milestone 5.** The replay need expect nothing.
+
+## The hooks reach the run's writer through `RunDeps.checkpoints`
+
+- **`am`.** The hooks read `deps.store`, `deps.workflow` and `paths` directly.
+- **`unlit`.** The hooks hand the agent's state to `deps.checkpoints`, the run's `CheckpointService`; a run with no
+  writer (`checkpoints` `None`) saves nothing but still parks. They are static members of `CheckpointHooks`
+  (`save`, `before_turn`, `on_pause`), because the profile's `adapters/` holds classes, not bare functions.
+- **Differs from.** `am`'s `runtime/checkpoint.py:50-113`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_save_without_a_run_does_nothing` and
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_writer_still_parks`.
+- **Commit.** `680a5be`.
+- **Milestone 5.** The replay need expect nothing.
+
+## Compile reaches the run's runners and renderer through `RunDeps`
+
+- **`am`.** `runtime/compile.py` imports `walk.run_one_step` and `prompt.render_prompt`, hands each step the store, the
+  story, the subtask and the clock, reads `turn_allowance` off the agent runner, and calls the runner itself.
+- **`unlit`.** The tools call `deps.steps.run(phase, table)` (the run's `StepRunnerService`), `deps.render(phase,
+  table)` and `deps.agent_runner.run(...)`, and grow every agent turn by `deps.turn_allowance`. A run with no step
+  runner or no prompt renderer is refused with an `EngineError` naming the phase, which `am` could not lack.
+- **Differs from.** `am`'s `runtime/compile.py:166-283`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_workflow_compiler.py::test_a_step_phase_with_no_step_runner_raises_an_engine_error`,
+  `tests/modules/workflow/adapters/test_workflow_compiler.py::test_an_agent_phase_with_no_renderer_raises_an_engine_error`
+  and `tests/modules/workflow/adapters/test_workflow_compiler.py::test_the_turn_allowance_grows_every_agent_turn`.
+- **Commit.** `bace800`, `76c4988`.
+- **Milestone 5.** The replay need expect nothing: the events written are the step runner's and the agent runner's,
+  unchanged.
+
+## The walk is the workflow controller's `WalkSubtask`
+
+- **`am`.** `run_subtask` and `run_subtask_async` take a store and raise `EngineError`, `CheckpointMismatch` and
+  `StoreBusyError`; a store with no `run_id` names the agent `run:<card_id>`; a caller running an event loop awaits
+  `run_subtask_async`.
+- **`unlit`.** `WalkSubtask` names the workflow (`task` or `integrate`) and carries a required `RunPlace`, so the agent
+  is always `<run_id>:<card_id>`; `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`,
+  `CheckpointMismatched` or `WalkBusy`. There is no async entry: `PygentsEngine.walk` runs its own `asyncio.run`, and a
+  caller with a running loop calls it on a worker thread.
+- **Differs from.** `am`'s `runtime/engine.py:79-256`. The `unlit` pins are the rows of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
+- **Commit.** `df93a57`.
+- **Milestone 5.** `runs` maps the three refusals back to the envelope errors `am` printed; the replay expects the same
+  event lines.
+
+## A resume checks its worktree before the workflow is compiled
+
+- **`am`.** `run_subtask_async` compiles the workflow, then checks the digest and the worktree, calling an injected
+  `ensure_worktree` on a worker thread.
+- **`unlit`.** `WalkService` checks the digest and the worktree before the engine is asked, through `Files.is_folder`
+  and `WorktreeService.ensure`; the engine compiles only what it walks. No observable difference but that a refused or
+  declined resume compiles nothing.
+- **Differs from.** `am`'s `runtime/engine.py:183-207,258-300`. The `unlit` pins are the resume rows of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
+- **Commit.** `4cbfd6f`, `df93a57`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A busy journal after the agent's run still triggers the stop
+
+- **`am`.** `_run` triggers the stop on a `StoreBusyError` raised inside `agent.run()` only; one raised by the
+  `escalated` or `done` checkpoint save, or by the subtask's status row after the run, propagates without triggering
+  the stop.
+- **`unlit`.** Any `JournalBusy` of the walk, inside the run or after it, triggers the run's stop (when it has one)
+  and propagates; nothing more is written for the subtask.
+- **Differs from.** `am`'s `runtime/engine.py:339-371`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`,
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`,
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_status_record_triggers_the_stop` and the row
+  `a busy status record after a clean run triggers the stop` of
+  `tests/modules/workflow/application/test_walk_task.py::test_walk_task_is_busy`.
+- **Commit.** `8e4d09b`.
+- **Milestone 5.** The replay expects the stop's `primary` set to the story in a run whose last write of a subtask
+  stayed busy; no recording of milestone 0 holds such a run, so no event line differs.
+
+## The walk's summary carries the agent runner's warnings
+
+- **`am`.** `run_subtask` returns only the walk's own warnings (`deps.warnings`); its caller, `cli.drive_subtask`,
+  appends the `AgentRunner`'s out-of-band warnings (a gate's warning, a one-shot redispatch, a usage-limit wait, a
+  reused or declined recorded attempt) after them.
+- **`unlit`.** `WalkService` builds the walk's agent runner, so `WalkService.walk` appends the runner's warnings to the
+  engine's summary before returning it; a caller reads every warning off `SubtaskSummary.warnings`, in the same order.
+- **Differs from.** `am`'s `runtime/engine.py:382` and `cli.py:859-863`. The `unlit` pins are
+  `tests/modules/workflow/application/test_walk_subtask.py::test_the_summary_carries_the_agent_runners_warnings_after_the_walks`
+  and the reuse and decline tests of `tests/modules/workflow/application/test_walk_exactly_once.py`.
+- **Commit.** `74abc11`.
+- **Milestone 5.** `runs` must not append the runner's warnings a second time; the warnings it records are the ones
+  `am`'s `SubtaskDrive.warnings` held, in that order.

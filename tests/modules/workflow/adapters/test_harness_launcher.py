@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from pathlib import Path
 
 import pytest
@@ -13,12 +15,14 @@ from unlit.modules.harness.contract import (
     Launch,
     Launched,
     LauncherUnsupported,
+    LaunchHandle,
     LaunchRefused,
     LaunchResult,
     ListHarnesses,
     Outcome,
 )
 from unlit.modules.workflow.adapters.harness_launcher import HarnessLauncher
+from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.dispatch import Dispatch, HarnessNames, ProcessEnd
 from unlit.modules.workflow.domain.errors import LaunchFailed
 
@@ -34,6 +38,7 @@ HIT = LimitHit("session", None, "You've hit your session limit")
 BUILT = CommandBuilt(ARGV)
 EXITED = Launched(Outcome(argv=list(ARGV), exit_code=1, timed_out=False, duration=2.5, stdout_path=LOG), HIT)
 TIMED_OUT = Launched(Outcome(argv=list(ARGV), exit_code=None, timed_out=True, duration=45.0, stdout_path=LOG), None)
+HANG_GUARD = 30.0
 
 
 class Answering:
@@ -108,3 +113,67 @@ def test_every_launch_gets_a_fresh_unkilled_handle():
     first, second = harness.sent[1].handle, harness.sent[3].handle
 
     assert (first is second, first.killed, second.killed) == (False, False, False)
+
+
+class Process:
+    def __init__(self) -> None:
+        self.kills = 0
+        self.killed = threading.Event()
+
+    def kill(self) -> None:
+        self.kills += 1
+        self.killed.set()
+
+
+class Running(Answering):
+    def __init__(self) -> None:
+        super().__init__()
+        self.process = Process()
+        self.started = threading.Event()
+
+    def launch(self, cmd: Launch) -> LaunchResult:
+        self.sent.append(cmd)
+        cmd.handle.attach(self.process)
+        self.started.set()
+        self.process.killed.wait(HANG_GUARD)
+        return EXITED
+
+
+def test_a_launch_inside_a_bridge_call_carries_the_calls_handle():
+    harness = Answering()
+    seen: list[LaunchHandle | None] = []
+
+    def runner(phase, context, rendered):
+        seen.append(ThreadBridge.current_handle())
+        launcher = HarnessLauncher(harness)
+        launcher.launch(DISPATCH, mode="direct", stdout_path=LOG)
+        launcher.launch(DISPATCH, mode="direct", stdout_path=LOG)
+
+    asyncio.run(ThreadBridge.call_agent(runner, "explore", {}, "brief"))
+    handle, first, second = seen[0], harness.sent[1].handle, harness.sent[3].handle
+
+    assert (isinstance(handle, LaunchHandle), first is handle, second is handle, handle.killed) == (
+        True, True, True, False)
+
+
+def test_cancelling_a_bridge_call_kills_the_process_its_launch_started():
+    harness = Running()
+    finished = threading.Event()
+
+    def runner(phase, context, rendered):
+        try:
+            return HarnessLauncher(harness).launch(DISPATCH, mode="direct", stdout_path=LOG)
+        finally:
+            finished.set()
+
+    async def scenario():
+        task = asyncio.create_task(ThreadBridge.call_agent(runner, "explore", {}, "brief"))
+        assert await asyncio.to_thread(harness.started.wait, HANG_GUARD)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await asyncio.to_thread(finished.wait, HANG_GUARD)
+
+    asyncio.run(scenario())
+
+    assert harness.process.kills == 1

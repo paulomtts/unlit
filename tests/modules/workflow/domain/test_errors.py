@@ -6,12 +6,15 @@ from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
     BoardError,
     BoardLockError,
+    CheckpointMismatch,
     EngineError,
+    Escalated,
     GitError,
     JournalBusy,
     LaunchFailed,
     LimitWaitInterrupted,
     MergeInProgressError,
+    Parked,
     PartlyIgnoredDocumentsError,
     RecordedRunUnreadable,
     RepositoryLockTimeoutError,
@@ -192,3 +195,29 @@ def test_an_unreadable_recorded_run_carries_its_reason():
 
     assert (error.reason, str(error), isinstance(error, RuntimeError)) == (
         "LookupError: run 'r0' has no events", "LookupError: run 'r0' has no events", True)
+
+
+def test_parked_names_the_phase_it_stopped_before():
+    parked = Parked("b")
+
+    assert (isinstance(parked, Exception), isinstance(parked, RuntimeError)) == (True, False)
+    assert (parked.before_phase, str(parked)) == ("b", "stopped before b")
+
+
+def test_escalated_names_the_phase_and_the_detail():
+    payload = {"unresolved_blockers": ["the thing is broken"]}
+    error = Escalated("review", "blocked by critic", result=payload)
+
+    assert (error.phase, error.detail, error.result, str(error)) == (
+        "review", "blocked by critic", payload, "review: blocked by critic")
+    assert (isinstance(error, Exception), isinstance(error, RuntimeError)) == (True, False)
+    bare = Escalated("a", None)
+    assert (bare.phase, bare.detail, bare.result, str(bare)) == ("a", None, None, "a: None")
+
+
+def test_checkpoint_mismatch_carries_its_message():
+    message = "checkpoint card-1#3 was saved under digest aa, but workflow 'task' has digest bb"
+
+    error = CheckpointMismatch(message)
+
+    assert (str(error), isinstance(error, Exception), isinstance(error, RuntimeError)) == (message, True, False)

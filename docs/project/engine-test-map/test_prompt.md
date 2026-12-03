@@ -16,10 +16,11 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 3. **`RenderedPrompt.write` is `AttemptService.write_prompt`** (rows 40-42): a domain value does no I/O, so the service
    writes `rendered.text` through the `DispatchFiles` port, and the rows name its tests and the disk adapter's. Closed
    by card `d0d50a8e` (03.4.4.2).
-4. **`expand_writes` takes the stem.** No `unlit` test proves the stem a caller passes is `task_stem(card)`
-   (`am:dag.py`); that function is `task_stem` in `unlit/modules/runs/application/logic/task_branch.py` (card
-   `1608463b`), and no caller passes it yet. Milestone 1, the maintainer's call: the milestone that brings the caller
-   proves it.
+4. **`expand_writes` takes the stem.** `expand_writes` is handed the stem, so its own tests cannot prove the stem a
+   caller passes is `task_stem(card)` (`am:dag.py`); that function is `task_stem` in `unlit/kernel/logic/task_stem.py`,
+   and its caller is `document_paths`. Closed by card `c4d3cf88`:
+   `tests/modules/workflow/application/logic/test_document_paths.py::test_document_paths_are_expanded_from_the_writes_templates`
+   proves the stem is `task_stem(card)`.
 5. **`dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback`** (rows 43, 78) are proved by
    `append_feedback`'s tests, which import the heading from `brief.py`. Closed by card `d0d50a8e` (03.4.4.2).
 6. **The real `review` phase declares `plan_hash`** (row 87): `DeclaredWorkflowsService.task()`'s `review` phase is

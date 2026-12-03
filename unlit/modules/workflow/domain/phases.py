@@ -82,6 +82,25 @@ class Workflow:
                 return p
         raise WorkflowError(f"no phase named {name!r} (phases: {', '.join(self.phase_names)})")
 
+    def fresh_loop_after(self) -> frozenset[str]:
+        """The names of the agent phases with an `on_fail` whose pass resets the loop count of what follows.
+
+        An agent phase with an `on_fail` is in the set unless a later agent phase's `on_fail` names it or a phase before
+        it. Steps, and agent phases without an `on_fail`, never are. A later agent phase's `on_fail` naming no phase of
+        the workflow raises `ValueError`.
+        """
+        names = self.phase_names
+        fresh: set[str] = set()
+        for index, p in enumerate(self.phases):
+            if not isinstance(p, AgentPhase) or p.on_fail is None:
+                continue
+            if not any(
+                isinstance(q, AgentPhase) and q.on_fail is not None and names.index(q.on_fail.phase) <= index
+                for q in self.phases[index + 1:]
+            ):
+                fresh.add(p.name)
+        return frozenset(fresh)
+
     def validate(
         self,
         *,
