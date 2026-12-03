@@ -2,10 +2,12 @@
 so no test depends on the machine's global git configuration."""
 
 import shutil
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 
 from unlit.modules.workflow.adapters.git_cli import GitCli
+from unlit.modules.workflow.domain.errors import GitError
 
 GIT = GitCli()
 
@@ -162,3 +164,30 @@ def drafts(root: Path) -> dict[str, str]:
     git(root, "update-ref", "refs/heads/task", parent)
     shas["c_short"] = parent[:8]
     return shas
+
+
+def make_tip(repo: Path, tmp: Path, branch: str, files: Mapping[str, str]) -> str:
+    """Cut `branch` from `main` in a throwaway worktree under `tmp`, write and commit `files` there (each name to its
+    text), then remove that worktree, so the story exists only as a branch. Returns the branch's commit."""
+    scratch = tmp / f"scratch-{branch.replace('/', '-')}"
+    git(repo, "worktree", "add", "-q", str(scratch), "-b", branch, "main")
+    for name, body in files.items():
+        (scratch / name).write_text(body, encoding="utf-8")
+        git(scratch, "add", "--", name)
+    git(scratch, "commit", "-q", "-m", f"work on {branch}")
+    head = git(scratch, "rev-parse", "HEAD").strip()
+    git(repo, "worktree", "remove", str(scratch))
+    return head
+
+
+def leave_a_conflict(repo: Path, wt: Path, tmp: Path) -> str:
+    """Make stories `m5/story-a` and `m5/story-b`, each writing `a.js` its own way, add `wt` on a new `m5-integrate` cut
+    from `main`, merge story-a into it, then merge story-b, which conflicts on `a.js` and is left in progress. Returns
+    story-b's commit."""
+    make_tip(repo, tmp, "m5/story-a", {"a.js": "from story a\n"})
+    tip_b = make_tip(repo, tmp, "m5/story-b", {"a.js": "from story b\n"})
+    git(repo, "worktree", "add", "-q", str(wt), "-b", "m5-integrate", "main")
+    git(wt, "merge", "--no-ff", "--no-edit", "m5/story-a")
+    with suppress(GitError):
+        git(wt, "merge", "--no-ff", "--no-edit", "m5/story-b")
+    return tip_b
