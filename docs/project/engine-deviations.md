@@ -797,5 +797,5 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** `None` names no story: the primary is the first escalated outcome in census order.
 - **Differs from.** No recording (a foreign error is not recorded). The pin is
   `tests/modules/runs/application/logic/test_escalated_payload.py::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story`.
-- **Commit.** The commit that lands the fix.
+- **Commit.** `2f62ae6`.
 - **Milestone 5.** The replay expects nothing different: no scenario reaches this case.

@@ -1,0 +1,458 @@
+# Test map: `am` `tests/test_orchestrate.py`
+
+Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Card `74a873fc`.
+
+Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/modules/runs/domain/test_supervisor_plan.py`,
+`LR` is `tests/modules/runs/application/logic/test_lane_rows.py`, `CP` is
+`tests/modules/runs/application/logic/test_controlled_payload.py`, `EP` is
+`tests/modules/runs/application/logic/test_escalated_payload.py`, `BP` is
+`tests/modules/runs/application/logic/test_bases_payload.py`, `PL` is
+`tests/modules/runs/application/logic/test_plan_levels.py`, `ST` is
+`tests/modules/runs/application/logic/test_story_tips.py`, `SV` is
+`tests/modules/runs/application/logic/test_supervisor_plan.py`, `CO` is
+`tests/modules/runs/application/logic/test_collect_outcomes.py`.
+
+## Findings
+
+1. `integrated_payload` and `integrate_escalated_payload` are not built: their inputs `IntegrateSuccess` and
+   `IntegrateEscalation` belong to `integration.py`, which card `da5cbc72` brings over; defining them here would put
+   two definitions of the same values in one module from two parallel branches. Rows `t:748`, `t:764`, `t:782`.
+   Closed by card `da5cbc72`.
+2. `post_comment` and `post_comment_async` (queue a comment, then flush its card's pending rows, a board failure a
+   warning) are not built: the outbox, `RunRecords` and `RunsBoard` are card `bf93cdf1`'s, not in this card's base,
+   and the dead-code guard refuses those ports without a user. Their behaviour is proved only by the whole-run comment
+   tests (`t:6216` onward), rowed to the lane and engine cards. Closed by card `bf93cdf1`.
+3. `Driver` (the keyword signature of one subtask's drive, the seam a lane awaits) is not built: it is a `Protocol`
+   whose only user is the lane, and `t:1693` compares it with `cli.drive_subtask_async`, which card `0a562e16` brings
+   over. Closed by card `008d8ced`.
+4. `escalated_payload` with `primary_story=None` no longer picks an escalation tied to no story over a lane's
+   (`EP::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story`). Closed by `2f62ae6`: see
+   [engine-deviations.md](../engine-deviations.md).
+5. `collect_outcomes` takes the ids of the nodes that produced an output, not the `grafo` nodes; that the adapter gives
+   exactly those ids is proved with the real graph. Closed by card `2fe248df`.
+6. `t:732` is proved here only for the payload; the board status (`milestone_status`) and the run-end comment
+   (`compose_run_end`) are other cards'. Closed by card `321468e4`.
+
+## Where each name went
+
+| `am` name (`orchestrate.py` line) | What it is | `unlit` place |
+|---|---|---|
+| `LaneKind` (109), `LaneOutcome` (118) | how one story's lane ended, and what it did | `runs/domain/lane.py` |
+| `LaneEscalated` (140), `LaneStopped` (150) | the exceptions a lane raises so its dependents never start, each carrying its outcome | `runs/domain/lane.py` |
+| `stopped_row` (158), `escalation_row` (167) | the row shapes every payload lists a stopped or escalated lane in | `runs/application/logic/lane_rows.py` |
+| `controlled_payload` (178) | the result of a run a `pause` or `cancel` ended | `runs/application/logic/controlled_payload.py` |
+| `escalated_payload` (213) | the result of a run a lane escalated | `runs/application/logic/escalated_payload.py` |
+| `bases_payload` (313), `with_bases` (331) | the `bases` key every result carries when a merged base was built | `runs/application/logic/bases_payload.py` |
+| `PlannedStory` (406) | one pending story with its level, stack bases and tip; its `remaining` property is `remaining_subtasks(planned.story)` | `runs/domain/supervisor_plan.py` |
+| `plan_levels` (428) | the pending stories' waves, each story planned | `runs/application/logic/plan_levels.py` |
+| `story_tips` (466) | every story with subtasks and the branch its stack ends on | `runs/application/logic/story_tips.py` |
+| `SupervisorPlan` (490) | what the supervisor schedules; `checkpoints` is `Mapping[str, Any]` | `runs/domain/supervisor_plan.py` |
+| `supervisor_plan` (522) | a `SupervisorPlan` from the census, the waves and the store rows | `runs/application/logic/supervisor_plan.py` |
+| `collect_outcomes` (553) | one outcome per lane after the graph ran; takes the ids of the nodes with an output | `runs/application/logic/collect_outcomes.py` |
+
+Not built here:
+
+- `integrated_payload` (281), `integrate_escalated_payload` (296): card `da5cbc72` (Finding 1).
+- `_utcnow` (340), `post_comment` (346), `post_comment_async` (364): card `bf93cdf1` (Finding 2).
+- `Driver` (371): card `008d8ced` (Finding 3).
+
+## Tests
+
+| `am` test | verdict | `unlit` test | note |
+|---|---|---|---|
+| `test_plan_levels_stacks_on_the_full_list_and_roots_on_a_done_blockers_tip:103` | reshaped | `PL::test_a_done_first_subtask_anchors_the_second_and_a_done_blocker_gives_its_tip` | `PlannedStory.remaining` is asked as `remaining_subtasks(planned.story)`: the domain may not import logic |
+| `test_plan_levels_roots_a_two_blocker_story_on_its_merged_base:125` | moved | `PL::test_a_two_blocker_story_roots_on_its_merged_base` |  |
+| `test_plan_levels_refuses_a_blocker_cycle_before_any_geometry:144` | moved | `PL::test_a_blocker_cycle_is_refused_before_any_geometry` |  |
+| `test_plan_levels_roots_a_story_behind_a_subtask_less_two_blocker_story_on_that_base:152` | moved | `PL::test_a_story_behind_a_subtask_less_two_blocker_story_stacks_on_that_base` | the stories given as a tuple |
+| `test_a_milestone_with_nothing_pending_plans_no_levels:169` | moved | `PL::test_a_milestone_with_nothing_pending_plans_no_levels` |  |
+| `test_build_dag_tree_single_blocker_wires_edge:217` | left | — | card 03.5.5.4: `build_dag_tree`: a single blocker wires one forwarding edge |
+| `test_build_dag_tree_multi_blocker_gets_an_edge_from_every_parent:238` | left | — | card 03.5.5.4: `build_dag_tree`: a multi-blocker item gets an edge per parent |
+| `test_build_dag_tree_no_forward_connects_without_kwarg:260` | left | — | card 03.5.5.4: `build_dag_tree`: no `forward` connects without a kwarg |
+| `test_build_dag_tree_forward_returning_none_connects_without_kwarg:277` | left | — | card 03.5.5.4: `build_dag_tree`: `forward` returning None skips that edge's kwarg |
+| `test_build_dag_tree_roots_follow_items_order:298` | left | — | card 03.5.5.4: `build_dag_tree`: roots are zero-blocker items in items order |
+| `test_build_dag_tree_merged_item_still_forwards_to_its_dependent:313` | left | — | card 03.5.5.4: `build_dag_tree`: a merged item still forwards to its dependent |
+| `test_build_dag_tree_empty_items:331` | left | — | card 03.5.5.4: `build_dag_tree`: empty items give no nodes and no roots |
+| `test_build_dag_tree_never_runs_an_item_whose_blocker_raised:335` | left | — | card 03.5.5.4: `build_dag_tree`: an item whose blocker raised never runs |
+| `test_build_dag_tree_four_node_shape_completes:370` | left | — | card 03.5.5.4: `build_dag_tree`: the four-node shape completes under grafo |
+| `test_story_tips_name_every_story_with_subtasks_in_census_order:418` | moved | `ST::test_story_tips_name_every_story_with_subtasks_in_census_order` |  |
+| `test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431` | left | — | card 03.5.4.3: `milestone_claims`: milestone, remaining subtasks, then integration branch |
+| `test_milestone_claims_has_no_duplicates:451` | left | — | card 03.5.4.3: `milestone_claims`: a card under two stories is claimed once |
+| `test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467` | left | — | card 03.5.4.3: `story_claims`: milestone, story, remaining subtasks, then their branches |
+| `test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` | left | — | card 03.5.4.3: `story_claims`: a closed story claims milestone and story only |
+| `test_story_claims_has_no_duplicates:509` | left | — | card 03.5.4.3: `story_claims`: a repeated subtask is claimed once |
+| `test_milestone_card_ids_cover_the_milestone_every_story_and_every_subtask:526` | left | — | card 03.5.4.3: `milestone_card_ids`: milestone, every story and every subtask |
+| `test_the_escalated_payload_names_the_primary_and_lists_the_rest_in_census_order:548` | moved | `EP::test_the_primary_is_named_and_the_rest_are_listed_in_census_order` | also the key order and the `warnings` object |
+| `test_a_lone_escalation_payload_is_exactly_the_sequential_one:597` | moved | `EP::test_a_lone_escalation_has_no_also_escalated_stopped_or_completed_key` |  |
+| `test_an_unnamed_primary_falls_back_to_the_first_escalation_in_census_order:619` | moved | `EP::test_an_unnamed_primary_falls_back_to_the_first_escalation_in_census_order` |  |
+| `test_controlled_payload_on_pause_lists_stopped_completed_pending_and_the_resume_hint:635` | reshaped | `CP::test_a_pause_lists_stopped_completed_pending_and_the_resume_hint` | the hint reads `unlit resume run-1` |
+| `test_controlled_payload_on_cancel_has_no_resume_and_lists_escalations_primary_first:671` | reshaped | `CP::test_a_cancel_lists_escalations_primary_first_and_has_no_resume_hint`, `CP::test_an_unmarked_cancel_leads_with_the_first_escalation` | split in two: the marked and the unmarked primary |
+| `test_controlled_payload_on_cancel_without_escalations_omits_escalations_and_never_has_escalated:712` | reshaped | `CP::test_a_control_payload` | a table, one row per set of absent keys |
+| `test_a_controlled_cancel_payload_reads_as_canceled_on_board_and_comment:732` | left | — | card 03.5.4.5: the canceled board status is `milestone_status`, and the run-end comment is card 03.5.2.1's `compose_run_end`; the payload half is `CP::test_a_cancel_payload_leads_with_the_canceled_status` (Finding 6) |
+| `test_the_integrated_payload_is_plain_json_with_the_worktree_as_a_string:748` | left | — | card 03.5.3.2: `IntegrateSuccess` and `integrated_payload` (Finding 1) |
+| `test_the_integrate_escalation_payload_names_the_phase_story_and_files:764` | left | — | card 03.5.3.2: `IntegrateEscalation` and `integrate_escalated_payload` (Finding 1) |
+| `test_a_final_verification_escalation_payload_has_no_story:782` | left | — | card 03.5.3.2: `IntegrateEscalation` and `integrate_escalated_payload` (Finding 1) |
+| `test_the_bases_payload_lists_every_built_base_in_outcome_order:790` | moved | `BP::test_the_bases_payload_lists_every_built_base_in_outcome_order` |  |
+| `test_the_bases_key_is_added_only_when_a_base_was_built:812` | moved | `BP::test_the_bases_key_is_added_only_when_a_base_was_built` |  |
+| `test_a_lane_outcome_has_no_base_by_default:819` | moved | `LN::test_a_lane_outcome_has_no_base_by_default` | also the other defaults |
+| `test_lane_errors_carry_their_outcome:830` | moved | `LN::test_lane_errors_carry_their_outcome` |  |
+| `test_the_supervisor_plan_roots_and_tips_every_census_story_done_ones_included:845` | moved | `SV::test_every_census_story_is_rooted_and_tipped_done_ones_included` |  |
+| `test_outcomes_follow_t6_in_wave_order:864` | reshaped | `CO::test_outcomes_follow_the_lanes_in_wave_order` | the ids of the nodes with an output in place of the `grafo` nodes (Finding 5) |
+| `test_an_error_that_is_no_lane_error_is_escalated_with_its_type_and_message:908` | reshaped | `CO::test_an_error_that_is_no_lane_error_is_escalated_with_its_type_and_message`, `EP::test_a_foreign_escalation_alone_is_the_primary` | the outcome half and the payload half; node ids (Finding 5) |
+| `test_only_an_open_subtask_less_story_on_a_merged_root_builds_a_base_alone:932` | left | — | card 03.5.5.2: `builds_a_base_alone` |
+| `test_a_base_only_lanes_outcome_follows_the_waves_in_census_order:942` | reshaped | `CO::test_a_base_only_lanes_outcome_follows_the_waves_in_census_order` | node ids in place of the `grafo` nodes (Finding 5) |
+| `test_subtasks_run_in_order_each_stacked_on_the_one_before:1517` | left | — | card 03.5.6.4: `run_milestone`: subtasks driven in order, stacked, then integrated |
+| `test_the_whole_plan_is_recorded_pending_before_the_first_subtask_is_driven:1599` | left | — | card 03.5.4.2: `record_plan`: whole plan recorded pending before the first subtask |
+| `test_a_done_subtask_is_skipped_but_still_anchors_the_next_base:1626` | left | — | card 03.5.6.4: `run_milestone`: a done subtask is skipped but anchors the next base |
+| `test_a_story_blocked_by_a_done_story_roots_on_that_storys_tip:1644` | left | — | card 03.5.6.4: `run_milestone`: a story behind a done story roots on its tip |
+| `test_every_drivers_warnings_reach_the_result_in_order:1665` | left | — | card 03.5.6.4: `run_milestone`: every driver's warnings reach the result in order |
+| `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | left | — | card 03.5.6.4: `run_milestone`: no driver resolves to `cli.drive_subtask_async` at call time |
+| `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | left | — | card 03.5.5.3: `Driver`, compared with `cli.drive_subtask_async` (Finding 3) |
+| `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | left | — | card 03.5.6.4: `run_milestone`: no runner factory gives Integrate the cli default |
+| `test_the_engine_selecting_modules_never_import_pygents:1735` | left | — | card 03.5.6.1: import guard: `cli`, `orchestrate`, `integration` never import pygents (engine selection) |
+| `test_an_integrate_escalation_is_recorded_and_reported_with_its_story_and_files:1747` | left | — | card 03.5.6.4: `run_milestone`: an Integrate escalation is recorded and reported |
+| `test_an_integrate_that_raises_propagates_and_the_run_is_never_recorded_done:1782` | left | — | card 03.5.6.4: `run_milestone`: an Integrate that raises leaves the run not done |
+| `test_a_clean_milestone_is_integrated_before_the_run_is_recorded_done:1799` | left | — | card 03.5.6.4: `run_milestone`: a clean milestone is integrated before recorded done |
+| `test_an_integrate_escalation_records_the_run_escalated_and_leaves_the_branch:1837` | left | — | card 03.5.6.4: `run_milestone`: an Integrate escalation records escalated, keeps the branch |
+| `test_an_all_done_milestone_runs_no_lane_and_still_integrates:1887` | left | — | card 03.5.6.4: `run_milestone`: an all-done milestone runs no lane, still integrates |
+| `test_a_relaunch_after_an_integrate_escalation_retries_integrate:1925` | left | — | card 03.5.6.4: `run_milestone`: a relaunch after an Integrate escalation retries Integrate |
+| `test_relaunching_a_finished_integrated_milestone_leaves_the_integration_tip:1973` | left | — | card 03.5.6.4: `run_milestone`: relaunching an integrated milestone keeps the integration tip |
+| `test_a_milestone_with_nothing_pending_still_records_a_done_run:2007` | left | — | card 03.5.6.4: `run_milestone`: nothing pending still records a done run |
+| `test_an_escalation_stops_the_run_before_the_next_story:2035` | left | — | card 03.5.6.4: `run_milestone`: an escalation stops the run before the next story |
+| `test_an_escalation_in_a_later_level_reports_that_level:2073` | left | — | card 03.5.6.4: `run_milestone`: an escalation in a later level reports that level |
+| `test_a_driver_that_raises_is_recorded_as_an_escalation:2093` | left | — | card 03.5.5.3: `lane`: a driver that raises is recorded as an escalation |
+| `test_a_keyboard_interrupt_from_the_driver_is_not_swallowed:2117` | left | — | card 03.5.5.3: `lane`: a KeyboardInterrupt from the driver is not swallowed |
+| `test_a_repo_with_no_origin_prunes_worktrees_and_never_fetches:2129` | left | — | card 03.5.4.2: `refresh_git`: no origin prunes worktrees and never fetches |
+| `test_an_origin_remote_is_fetched_exactly_once_before_the_prune:2142` | left | — | card 03.5.4.2: `refresh_git`: an origin remote is fetched once before the prune |
+| `test_a_remote_that_is_not_literally_origin_is_not_fetched:2164` | left | — | card 03.5.4.2: `refresh_git`: a remote not literally origin is not fetched |
+| `test_a_failed_fetch_propagates_and_leaves_no_run_behind:2180` | left | — | card 03.5.4.2: `refresh_git`: a failed fetch propagates and records no run |
+| `test_refresh_git_prunes_under_the_git_lock:2214` | left | — | card 03.5.4.2: `refresh_git`: prunes under the git lock |
+| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | left | — | card 03.5.4.2: `refresh_git`: a git lock timeout propagates before any git call |
+| `test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask:2253` | left | — | card 03.5.4.2: `stale_story_anchors`: only a stale story, on its last done subtask |
+| `test_a_stale_story_is_rolled_up_to_done_and_so_is_the_milestone:2270` | left | — | card 03.5.4.2: `reroll_stale_stories`: a stale story and its milestone roll up to done |
+| `test_a_failed_stale_rollup_is_a_warning_and_the_run_goes_on:2290` | left | — | card 03.5.4.2: `reroll_stale_stories`: a failed stale rollup is a warning, run goes on |
+| `test_a_board_read_that_fails_inside_a_lane_is_an_escalation_of_that_subtask:2316` | left | — | card 03.5.5.3: `lane`: a board read failing inside a lane escalates that subtask |
+| `test_a_bound_below_one_is_refused_before_anything_is_written:2360` | left | — | card 03.5.6.4: `run_milestone`: a bound below one is refused before any write |
+| `test_the_bound_is_recorded_in_the_run_config:2374` | left | — | card 03.5.6.4: `run_milestone`: the bound is recorded in the run config |
+| `test_a_fresh_run_records_its_milestones_full_id:2384` | left | — | card 03.5.6.4: `run_milestone`: a fresh run records its milestone's full id |
+| `test_every_story_of_a_level_runs_at_once_and_each_keeps_its_subtask_order:2394` | left | — | card 03.5.5.4: `supervise`: every story of a level runs at once, subtasks in order |
+| `test_at_most_max_concurrent_lanes_run:2434` | left | — | card 03.5.5.4: `supervise`: at most `max_concurrent` lanes run |
+| `test_two_supervise_calls_sharing_one_semaphore_never_exceed_it_combined:2534` | left | — | card 03.5.5.4: `supervise`: two calls sharing one semaphore never exceed it |
+| `test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots:2598` | left | — | card 03.5.5.4: `supervise`: an escalation in one sharing call leaves the other its slots |
+| `test_the_async_core_takes_run_milestones_parameters_plus_slots:2658` | left | — | card 03.5.6.4: `_run_milestone_async`: takes `run_milestone`'s parameters plus `slots` |
+| `test_run_milestone_refuses_bad_arguments_before_starting_an_event_loop:2675` | left | — | card 03.5.6.4: `run_milestone`: bad arguments refused before an event loop starts |
+| `test_the_async_core_awaited_in_a_running_loop_is_bounded_by_the_callers_semaphore:2701` | left | — | card 03.5.6.4: `_run_milestone_async`: bounded by the caller's semaphore in a running loop |
+| `test_cancelling_the_async_core_mid_integrate_waits_for_integrate_before_closing_the_store:2779` | left | — | card 03.5.6.4: `_run_milestone_async`: a cancel mid-Integrate waits before closing the store |
+| `test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837` | left | — | card 03.5.5.4: `supervise`: an escalation parks the other lane, dependent stays pending |
+| `test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next:2882` | left | — | card 03.5.5.3: `lane`: sees the stop between subtasks and never drives the next |
+| `test_two_escalations_in_one_tick_give_one_primary:2913` | left | — | card 03.5.6.4: `run_milestone`: two escalations in one tick give one primary |
+| `test_a_lane_that_raises_escalates_and_parks_its_sibling:2967` | left | — | card 03.5.5.3: `lane`: a lane that raises escalates and parks its sibling |
+| `test_stop_while_waiting_for_a_slot_ends_stopped:3002` | left | — | card 03.5.5.4: `supervise`: a lane stopped while waiting for a slot ends stopped |
+| `test_a_keyboard_interrupt_in_one_lane_cancels_the_other_and_propagates:3037` | left | — | card 03.5.5.4: `run_until_killed`: a KeyboardInterrupt in one lane cancels the other |
+| `test_a_plain_base_exception_in_one_lane_cancels_the_other_and_propagates:3123` | left | — | card 03.5.5.4: `run_until_killed`: a plain BaseException in one lane cancels the other |
+| `test_cancelling_run_until_killed_cancels_the_work_it_awaits:3166` | left | — | card 03.5.5.4: `run_until_killed`: cancelling the caller cancels the awaited work |
+| `test_warnings_and_completed_follow_census_order_not_finish_order:3195` | left | — | card 03.5.6.4: `run_milestone`: warnings and completed follow census order, not finish order |
+| `test_a_story_starts_when_its_blocker_finishes_not_its_level:3223` | left | — | card 03.5.5.4: `supervise`: a story starts when its blocker finishes, not its level |
+| `test_a_chain_finishes_with_one_slot:3255` | left | — | card 03.5.5.4: `supervise`: a chain finishes with one slot, no deadlock |
+| `test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath:3279` | left | — | card 03.5.5.4: `supervise`: a story behind a subtask-less story waits for the blocker beneath |
+| `test_a_milestone_with_no_stories_finishes_without_a_tree:3301` | left | — | card 03.5.5.4: `supervise`: a milestone with no stories finishes without a tree |
+| `test_a_lane_bug_becomes_escalated_with_type_and_message:3317` | left | — | card 03.5.5.3: `lane`: a lane bug becomes escalated with type and message |
+| `test_every_node_has_no_timeout:3344` | left | — | card 03.5.5.4: `supervise`: every node is built with no timeout |
+| `test_each_blocker_forwards_its_tip_to_its_dependent:3371` | left | — | card 03.5.5.4: `supervise`: each blocker forwards its tip to its dependent |
+| `test_a_lane_outlives_the_default_node_timeout:3420` | left | — | card 03.5.5.4: `supervise`: a lane outlives grafo's default node timeout |
+| `test_report_keeps_levels_as_waves:3442` | left | — | card 03.5.6.4: `run_milestone`: the report keeps levels as waves |
+| `test_only_orchestrate_imports_grafo:3460` | left | — | card 03.5.5.4: import guard: only `orchestrate` imports grafo (`supervise`, `build_dag_tree`) |
+| `test_a_lane_bug_keeps_stdout_one_json_line:3479` | left | — | card 03.5.5.4: `supervise`: grafo's logger silenced, stdout stays one JSON line |
+| `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | left | — | card 03.5.5.3: `lane`: an escalation parks running pygents lanes and blocks new ones |
+| `test_a_pygents_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh:3710` | left | — | card 03.5.5.3: `lane`: a relaunch continues a matching open checkpoint, rest fresh |
+| `test_a_checkpoint_lookup_that_fails_escalates_that_subtask:3740` | left | — | card 03.5.5.3: `lane`: a failing checkpoint lookup escalates that subtask |
+| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | left | — | card 03.5.8.2: `reset`: a relaunch after `reset_run` starts the card fresh at worktree |
+| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | left | — | card 03.5.8.2: `reset`: a relaunch after reset ignores an older run's open row |
+| `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | left | — | card 03.5.8.2: `reset`: a relaunch after reset continues the run `open_in` names |
+| `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | left | — | card 03.5.5.2: `build_merged_base`: built after both blockers, the story runs on it |
+| `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | left | — | card 03.5.5.2: `build_merged_base`: one escalated blocker means no base, never driven |
+| `test_a_merged_root_story_behind_an_edge_child_completes_instead_of_hanging:4047` | left | — | card 03.5.5.4: `supervise`: a merged root behind an edge child completes, no hang |
+| `test_a_given_runner_factory_reaches_the_base_builder:4085` | left | — | card 03.5.5.2: `build_merged_base`: a given runner factory reaches the base builder |
+| `test_a_done_blockers_existing_tip_goes_into_the_base:4096` | left | — | card 03.5.5.2: `build_merged_base`: a done blocker's existing tip goes into the base |
+| `test_a_run_with_no_merged_root_builds_no_base_and_reports_no_bases:4120` | left | — | card 03.5.5.2: `build_merged_base`: no merged root builds no base, no `bases` key |
+| `test_a_lane_that_escalates_after_building_its_base_still_lists_it:4133` | left | — | card 03.5.6.4: `run_milestone`: a lane escalated after its base still lists it |
+| `test_an_integrate_escalation_still_lists_the_bases_built:4150` | left | — | card 03.5.6.4: `run_milestone`: an Integrate escalation still lists the bases built |
+| `test_a_failed_base_escalates_the_story_at_base_and_parks_a_running_sibling:4168` | left | — | card 03.5.5.2: `build_merged_base`: a failed base escalates at `base`, parks a sibling |
+| `test_a_base_whose_resolver_was_stopped_ends_stopped_not_escalated:4226` | left | — | card 03.5.5.2: `build_merged_base`: a stopped resolver ends the story stopped |
+| `test_a_merged_lane_that_finds_the_stop_fired_never_builds_its_base:4281` | left | — | card 03.5.5.2: `build_merged_base`: a merged lane finding the stop fired never builds |
+| `test_any_other_error_from_the_base_is_a_lane_escalation_with_no_subtask:4309` | left | — | card 03.5.5.3: `lane`: any other base error is a lane escalation with no subtask |
+| `test_a_failed_blocker_leaves_the_merged_story_pending_and_builds_no_base:4334` | left | — | card 03.5.5.2: `build_merged_base`: a failed blocker leaves the merged story pending, no base |
+| `test_a_subtask_less_story_on_two_blockers_builds_its_base_and_its_dependent_stacks_on_it:4356` | left | — | card 03.5.5.2: `base_only_lane`: a subtask-less two-blocker story builds a base its dependent stacks on |
+| `test_a_subtask_less_storys_failed_base_escalates_the_run_and_its_dependent_stays_pending:4393` | left | — | card 03.5.5.2: `base_only_lane`: a failed base escalates the run, dependent stays pending |
+| `test_a_closed_subtask_less_story_builds_no_base:4437` | left | — | card 03.5.5.2: `builds_a_base_alone`: a closed subtask-less story builds no base |
+| `test_a_merged_storys_dependent_stays_pending_when_a_blocker_failed:4455` | left | — | card 03.5.5.4: `supervise`: a merged story's dependent stays pending when a blocker failed |
+| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | left | — | card 03.5.5.2: `base_only_lane`: no base after a failed blocker, dependent stays pending |
+| `test_a_done_merged_storys_dependent_waits_for_its_blockers:4506` | left | — | card 03.5.5.4: `supervise`: a done merged story's dependent waits for its blockers |
+| `test_a_resumable_milestone_run_is_the_recorded_run:4600` | left | — | card 03.5.4.2: `resumable_milestone_run`: returns the recorded milestone run |
+| `test_a_finished_milestone_run_is_refused_with_the_relaunch_remedy:4611` | left | — | card 03.5.4.2: `resumable_milestone_run`: a finished run is refused with the relaunch remedy |
+| `test_a_task_run_and_an_unknown_run_are_not_milestone_resumes:4623` | left | — | card 03.5.4.2: `resumable_milestone_run`: a task run or unknown run is refused |
+| `test_a_milestone_run_of_another_repo_is_an_unknown_run:4633` | left | — | card 03.5.4.2: `resumable_milestone_run`: another repo's run is an unknown run |
+| `test_resume_refuses_run_canceled_in_either_spelling:4651` | left | — | card 03.5.4.2: `resumable_milestone_run`: a canceled run refused in either spelling |
+| `test_a_resumed_run_names_its_milestone_by_the_short_id_in_its_run_id:4684` | left | — | card 03.5.4.2: `find_run_milestone`: falls back to the run id's short id |
+| `test_two_milestones_whose_short_ids_collide_each_resume_by_their_recorded_id:4703` | left | — | card 03.5.4.2: `find_run_milestone`: colliding short ids resolve by the recorded id |
+| `test_a_recorded_milestone_id_no_root_carries_is_refused_without_the_short_id_fallback:4727` | left | — | card 03.5.4.2: `find_run_milestone`: a recorded id no root carries is refused, no fallback |
+| `test_the_open_cards_are_the_remaining_subtasks_and_every_open_merged_roots_resolver:4754` | left | — | card 03.5.4.2: `open_cards`: remaining subtasks and every open merged root's resolver |
+| `test_each_open_card_resumes_from_its_newest_row_or_the_turn_it_failed_in:4766` | left | — | card 03.5.4.2: `resume_checkpoints`: each open card resumes from its newest row or failed turn |
+| `test_a_subtask_saved_under_another_task_refuses_naming_the_card_and_both_digests:4795` | left | — | card 03.5.4.2: `resume_checkpoints`: a subtask under another TASK refuses naming both digests |
+| `test_a_resolver_is_judged_against_integrate_not_task:4816` | left | — | card 03.5.4.2: `resume_checkpoints`: a resolver is judged against INTEGRATE, not TASK |
+| `test_an_escalation_with_no_turn_row_left_starts_the_card_fresh:4833` | left | — | card 03.5.4.2: `resume_point`: an escalation with no turn row left starts fresh |
+| `test_reopening_marks_orphans_harness_error_and_open_rows_started:4860` | left | — | card 03.5.4.2: `reopen_rows`: orphans marked `harness_error`, open rows `started` |
+| `test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on:4982` | left | — | card 03.5.6.4: `run_milestone` resume: reuses recorded settings, hands each checkpoint on |
+| `test_a_resume_hands_a_subtask_less_storys_resolver_checkpoint_to_its_base:5031` | left | — | card 03.5.5.2: `base_only_lane`: a resumed resolver checkpoint reaches its base build |
+| `test_a_stale_resolver_checkpoint_refuses_the_whole_resume_and_writes_nothing:5061` | left | — | card 03.5.6.3: `recorded_milestone_run`: a stale resolver checkpoint refuses before any write |
+| `test_a_merged_base_from_the_interrupted_run_is_reused_and_not_merged_again:5101` | left | — | card 03.5.6.4: `run_milestone` resume: an interrupted run's merged base is reused |
+| `test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven:5134` | left | — | card 03.5.6.4: `run_milestone` resume: a card finished by hand is neither checked nor driven |
+| `test_a_resume_after_an_integrate_escalation_retries_integrate:5154` | left | — | card 03.5.6.4: `run_milestone` resume: after an Integrate escalation retries Integrate |
+| `test_an_escalated_resume_still_says_it_resumed:5177` | left | — | card 03.5.6.4: `run_milestone` resume: an escalated resume still says it resumed |
+| `test_a_fresh_run_without_a_prefix_is_refused_before_anything:5190` | left | — | card 03.5.6.4: `run_milestone`: a fresh run without a prefix is refused |
+| `test_a_run_with_no_control_integrates_as_before:5256` | left | — | card 03.5.6.4: `run_milestone`: a run with no control integrates as before |
+| `test_the_lease_is_released_and_its_window_closed_when_run_milestone_returns:5272` | left | — | card 03.5.6.3: `recorded_milestone_run`: lease held through Integrate, released on return |
+| `test_a_crash_after_a_pause_propagates_releases_the_lease_and_records_neither:5299` | left | — | card 03.5.6.4: `run_milestone`: a crash after a pause propagates, releases the lease |
+| `test_a_refused_resume_never_takes_a_lease:5324` | left | — | card 03.5.6.3: `recorded_milestone_run`: a refused resume never takes a lease |
+| `test_resuming_a_run_recorded_before_milestone_id_stamps_it:5345` | left | — | card 03.5.6.4: `run_milestone` resume: a pre-`milestone_id` run gets it stamped |
+| `test_a_request_left_under_an_earlier_lease_never_reaches_the_resumed_run:5368` | left | — | card 03.5.6.4: `run_milestone` resume: a request under an earlier lease never reaches it |
+| `test_an_integrate_that_raises_still_releases_the_lease:5386` | left | — | card 03.5.6.3: `recorded_milestone_run`: an Integrate that raises still releases the lease |
+| `test_a_paused_milestone_parks_records_stopped_and_skips_integrate:5399` | left | — | card 03.5.6.4: `run_milestone`: a pause parks, records stopped, skips Integrate |
+| `test_a_pause_applied_after_the_last_lane_already_finished_still_skips_integrate:5436` | left | — | card 03.5.6.4: `run_milestone`: a pause after the last lane finished still skips Integrate |
+| `test_a_lane_waiting_for_a_slot_ends_stopped_on_a_pause:5473` | left | — | card 03.5.5.4: `supervise`: a lane waiting for a slot ends stopped on a pause |
+| `test_a_cancelled_milestone_records_cancelled_and_skips_integrate:5512` | left | — | card 03.5.6.4: `run_milestone`: a cancel records canceled and skips Integrate |
+| `test_milestone_cancel_journals_canceled:5559` | left | — | card 03.5.6.4: `run_milestone`: a cancel journals `canceled`, never the legacy spelling |
+| `test_cancel_after_pause_wins_and_records_cancelled:5577` | left | — | card 03.5.6.4: `run_milestone`: a cancel after a pause wins |
+| `test_an_escalation_under_pause_stays_escalated_and_carries_control_pause:5603` | left | — | card 03.5.6.4: `run_milestone`: an escalation under pause stays escalated with the control |
+| `test_a_cancel_with_an_escalated_lane_records_cancelled_and_lists_escalations:5648` | left | — | card 03.5.6.4: `run_milestone`: a cancel with an escalated lane lists escalations |
+| `test_a_resumed_paused_run_reports_resumed_and_bases_through_report:5698` | left | — | card 03.5.6.4: `run_milestone` resume: a paused resume reports resumed and bases |
+| `test_a_pause_lets_the_running_phase_finish_and_parks_before_the_next:5724` | left | — | card 03.5.5.3: `lane`: a pause lets the running phase finish and parks before the next |
+| `test_a_milestone_run_is_refused_while_a_live_run_claims_one_of_its_cards:5912` | left | — | card 03.5.4.3: `preflight_milestone`: refused while a live run claims one of its cards |
+| `test_a_milestone_run_is_refused_while_a_live_run_claims_its_integration_branch:5947` | left | — | card 03.5.4.3: `preflight_milestone`: refused while a live run claims its integration branch |
+| `test_a_dead_claim_does_not_refuse_a_milestone_run:5979` | left | — | card 03.5.4.3: `preflight_milestone`: a dead claim does not refuse the run |
+| `test_a_milestone_run_holds_its_claims_while_driving:6002` | left | — | card 03.5.4.3: `milestone_claims`: exactly these are held by the lease mid-run |
+| `test_a_milestone_run_releases_its_claims_on_every_exit:6032` | left | — | card 03.5.6.3: `recorded_milestone_run`: claims released with the lease on every exit |
+| `test_a_milestone_resume_is_refused_before_the_store_opens_while_a_live_run_claims_its_card:6071` | left | — | card 03.5.4.3: `preflight_milestone`: a resume refused before the store opens on a live claim |
+| `test_refresh_git_and_first_write_run_inside_the_lease_on_resume:6103` | left | — | card 03.5.6.3: `recorded_milestone_run`: a resume refreshes git and writes under the lease |
+| `test_a_milestone_resume_excludes_its_own_claims_and_reports_took_over:6151` | left | — | card 03.5.4.3: `preflight_milestone`: a resume excludes its own claims, reports `took_over` |
+| `test_a_still_live_milestone_run_refuses_its_resume_before_touching_git:6185` | left | — | card 03.5.6.3: `recorded_milestone_run`: a still-live run refuses its resume before git |
+| `test_a_clean_run_leaves_one_done_comment_on_each_subtask_and_none_on_a_story:6245` | left | — | card 03.5.5.3: `lane`: one done comment per subtask, none on a story |
+| `test_a_clean_run_leaves_one_done_run_end_comment_on_the_milestone:6274` | left | — | card 03.5.6.4: `run_milestone`: a clean run leaves one done run-end comment |
+| `test_an_integrate_escalation_leaves_an_integrate_failed_run_end_comment:6296` | left | — | card 03.5.6.4: `run_milestone`: an Integrate escalation leaves an integrate-failed run-end comment |
+| `test_a_lane_escalation_leaves_an_escalated_run_end_comment_naming_the_parked:6323` | left | — | card 03.5.6.4: `run_milestone`: a lane escalation's run-end comment names the parked |
+| `test_an_escalation_comments_only_the_escalated_subtask_and_the_milestone:6367` | left | — | card 03.5.5.3: `lane`: an escalation comments only the escalated subtask |
+| `test_a_second_life_escalating_at_the_same_phase_adds_a_second_escalation_comment:6407` | left | — | card 03.5.5.3: `lane`: a second life at the same phase adds a second escalation comment |
+| `test_a_resume_after_the_fix_keeps_the_escalation_and_adds_done_resumed_at_review:6431` | left | — | card 03.5.5.3: `lane`: a resume after the fix adds done, resumed at review |
+| `test_a_lane_whose_walk_declined_its_checkpoint_posts_done_without_resumed_at:6462` | left | — | card 03.5.5.3: `lane`: a walk that declined its checkpoint posts done without resumed-at |
+| `test_a_failed_merged_base_comments_on_its_story:6486` | left | — | card 03.5.5.3: `lane`: a failed merged base comments on its story |
+| `test_a_subtask_less_storys_failed_base_comments_on_that_story:6510` | left | — | card 03.5.5.2: `base_only_lane`: a subtask-less story's failed base comments on it |
+| `test_a_base_whose_resolver_was_stopped_gets_no_base_failed_comment:6535` | left | — | card 03.5.5.3: `lane`: a stopped resolver's base gets no base-failed comment |
+| `test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows:6581` | left | — | card 03.5.6.4: `run_milestone`: a board down changes only warnings, relaunch posts rows |
+| `test_a_start_flush_that_fails_reports_its_warnings_and_the_run_goes_on:6619` | left | — | card 03.5.6.4: `run_milestone`: a failing start flush reports warnings, run goes on |
+| `test_an_escalation_comment_the_board_refuses_is_a_warning_on_the_run:6643` | left | — | card 03.5.5.3: `lane`: a refused escalation comment is a warning on the run |
+| `test_a_failed_base_comment_the_board_refuses_is_a_warning_on_the_run:6662` | left | — | card 03.5.5.3: `lane`: a refused base-failed comment is a warning on the run |
+| `test_a_subtask_less_storys_refused_base_comment_is_a_warning_on_the_run:6682` | left | — | card 03.5.5.2: `base_only_lane`: a refused base-failed comment is a warning on the run |
+| `test_a_cancel_comments_each_parked_subtask_and_the_milestone:6709` | left | — | card 03.5.6.4: `run_milestone`: a cancel comments each parked subtask and the milestone |
+| `test_a_cancel_with_an_escalated_lane_comments_only_the_parked_subtask_as_cancelled:6758` | left | — | card 03.5.6.4: `run_milestone`: a cancel comments only the parked subtask as cancelled |
+| `test_a_cancel_on_a_lane_waiting_for_a_slot_comments_its_subtask_without_a_phase:6796` | left | — | card 03.5.6.4: `run_milestone`: a cancel comments a slot-waiting subtask without a phase |
+| `test_a_cancel_while_a_base_builds_comments_no_story_and_still_ends_the_run:6831` | left | — | card 03.5.6.4: `run_milestone`: a cancel while a base builds comments no story |
+| `test_a_cancel_whose_comments_the_board_refuses_is_still_cancelled_with_warnings:6862` | left | — | card 03.5.6.4: `run_milestone`: refused cancel comments still cancel, with warnings |
+| `test_a_pause_leaves_exactly_one_paused_run_end_on_the_milestone:6890` | left | — | card 03.5.6.4: `run_milestone`: a pause leaves exactly one paused run-end comment |
+| `test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end:6920` | left | — | card 03.5.6.4: `run_milestone` resume: a paused then resumed run leaves two run-ends |
+| `test_board_prefixes_maps_each_milestone_to_its_callers_prefix_in_order:6980` | left | — | card 03.5.4.5: `board_prefixes`: maps each milestone to its caller's prefix in order |
+| `test_board_prefixes_refuses_a_blank_prefix:6989` | left | — | card 03.5.4.5: `board_prefixes`: refuses a blank prefix |
+| `test_board_prefixes_refuses_two_milestones_on_one_prefix:6994` | left | — | card 03.5.4.5: `board_prefixes`: refuses two milestones on one prefix |
+| `test_board_prefixes_keys_a_done_blocker_root_after_the_given_milestones:7015` | left | — | card 03.5.4.5: `board_prefixes`: keys a done blocker root after the given milestones |
+| `test_board_prefixes_keys_a_blocker_root_of_any_non_open_status:7034` | left | — | card 03.5.4.5: `board_prefixes`: keys a blocker root of any non-open status |
+| `test_board_prefixes_never_derives_a_root_nobody_blocks_on:7045` | left | — | card 03.5.4.5: `board_prefixes`: never derives a root nobody blocks on |
+| `test_board_prefixes_keys_only_direct_blockers_of_the_given_milestones:7066` | left | — | card 03.5.4.5: `board_prefixes`: keys only direct blockers |
+| `test_board_prefixes_ignores_a_blocker_id_that_is_not_a_root:7077` | left | — | card 03.5.4.5: `board_prefixes`: ignores a blocker id that is not a root |
+| `test_board_prefixes_keys_a_blocker_named_twice_once:7087` | left | — | card 03.5.4.5: `board_prefixes`: keys a blocker named twice once |
+| `test_board_prefixes_refuses_a_blank_prefix_for_a_blocker_root:7107` | left | — | card 03.5.4.5: `board_prefixes`: refuses a blank prefix for a blocker root |
+| `test_board_prefixes_refuses_a_blocker_root_sharing_an_open_milestones_prefix:7118` | left | — | card 03.5.4.5: `board_prefixes`: refuses a blocker root sharing an open milestone's prefix |
+| `test_board_prefixes_with_roots_but_no_non_open_blocker_is_todays_result:7138` | left | — | card 03.5.4.5: `board_prefixes`: roots without a non-open blocker change nothing |
+| `test_a_blocker_keeps_its_prefix_once_done_and_milestone_bases_stacks_on_it:7153` | left | — | card 03.5.4.5: `board_prefixes`: a done blocker keeps its prefix for `milestone_bases` |
+| `test_board_claims_unions_each_milestones_claims_first_occurrence_first:7170` | left | — | card 03.5.4.5: `board_claims`: unions each milestone's claims, first occurrence first |
+| `test_board_claims_takes_each_milestones_keys_from_milestone_claims:7186` | left | — | card 03.5.4.5: `board_claims`: takes each milestone's keys from `milestone_claims` |
+| `test_milestone_status_reads_a_run_milestone_payload:7206` | left | — | card 03.5.4.5: `milestone_status`: reads a `run_milestone` payload |
+| `test_milestone_status_reads_either_cancel_key:7223` | left | — | card 03.5.4.5: `milestone_status`: reads either cancel key |
+| `test_milestone_status_never_returns_the_legacy_spelling:7227` | left | — | card 03.5.4.5: `milestone_status`: never returns the legacy spelling |
+| `test_milestone_bases_puts_unblocked_open_milestones_on_the_base_branch_in_input_order:7252` | left | — | card 03.5.4.5: `milestone_bases`: unblocked open milestones on the base branch, input order |
+| `test_milestone_bases_of_no_open_milestones_is_empty:7263` | left | — | card 03.5.4.5: `milestone_bases`: no open milestones is empty |
+| `test_milestone_bases_ignores_a_landed_blocker_without_checking_its_branch:7278` | left | — | card 03.5.4.5: `milestone_bases`: a landed blocker is ignored without a branch check |
+| `test_milestone_bases_stacks_on_one_open_blocker_without_checking_its_branch:7293` | left | — | card 03.5.4.5: `milestone_bases`: stacks on one open blocker without a branch check |
+| `test_milestone_bases_stacks_on_a_done_blocker_whose_integrate_branch_exists:7304` | left | — | card 03.5.4.5: `milestone_bases`: stacks on a done blocker whose integrate branch exists |
+| `test_milestone_bases_treats_a_done_blocker_without_its_branch_as_landed:7316` | left | — | card 03.5.4.5: `milestone_bases`: a done blocker without its branch counts as landed |
+| `test_milestone_bases_refuses_a_milestone_with_two_open_blockers:7328` | left | — | card 03.5.4.5: `milestone_bases`: refuses a milestone with two open blockers |
+| `test_milestone_bases_refuses_an_open_blocker_plus_a_done_blocker_with_its_branch:7345` | left | — | card 03.5.4.5: `milestone_bases`: refuses an open plus a done-with-branch blocker |
+| `test_milestone_bases_stacks_on_the_one_open_blocker_when_the_others_are_satisfied:7364` | left | — | card 03.5.4.5: `milestone_bases`: stacks on the one open blocker, others satisfied |
+| `test_milestone_bases_stacks_a_chain_of_open_milestones:7380` | left | — | card 03.5.4.5: `milestone_bases`: stacks a chain of open milestones |
+| `test_milestone_bases_stacks_a_chain_whose_head_is_done_with_its_branch:7396` | left | — | card 03.5.4.5: `milestone_bases`: stacks a chain whose head is done with its branch |
+| `test_milestone_bases_ignores_a_blocker_that_is_not_a_milestone:7408` | left | — | card 03.5.4.5: `milestone_bases`: ignores a blocker that is not a milestone |
+| `test_milestone_bases_counts_a_duplicated_blocker_once:7419` | left | — | card 03.5.4.5: `milestone_bases`: counts a duplicated blocker once |
+| `test_milestone_bases_reads_blocker_statuses_in_any_case:7429` | left | — | card 03.5.4.5: `milestone_bases`: reads blocker statuses in any case |
+| `test_milestone_bases_gives_non_open_milestones_no_key:7447` | left | — | card 03.5.4.5: `milestone_bases`: non-open milestones get no key |
+| `test_milestone_bases_refuses_a_needed_blocker_with_no_prefix:7471` | left | — | card 03.5.4.5: `milestone_bases`: refuses a needed blocker with no prefix |
+| `test_milestone_bases_refuses_a_blank_prefix_for_a_needed_blocker:7486` | left | — | card 03.5.4.5: `milestone_bases`: refuses a blank prefix for a needed blocker |
+| `test_milestone_bases_needs_no_prefix_for_a_landed_blocker:7498` | left | — | card 03.5.4.5: `milestone_bases`: needs no prefix for a landed blocker |
+| `test_milestone_bases_treats_a_todo_blocker_with_nothing_open_like_done:7513` | left | — | card 03.5.4.5: `milestone_bases`: a todo blocker with nothing open counts as done |
+| `test_milestone_bases_a_repeated_milestone_checks_its_blocker_branch_once:7525` | left | — | card 03.5.4.5: `milestone_bases`: a repeated milestone checks its blocker branch once |
+| `test_milestone_bases_does_not_depend_on_input_order_for_classification:7539` | left | — | card 03.5.4.5: `milestone_bases`: classification does not depend on input order |
+| `test_milestone_bases_refuses_the_first_offending_milestone_naming_blockers_in_blocked_by_order:7555` | left | — | card 03.5.4.5: `milestone_bases`: refuses the first offender, blockers in `blocked_by` order |
+| `test_milestone_bases_leaves_its_inputs_alone:7573` | left | — | card 03.5.4.5: `milestone_bases`: leaves its inputs alone |
+| `test_run_board_refuses_bad_arguments_before_it_reads_the_board:7669` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: bad arguments refused before the board read |
+| `test_run_board_refuses_a_blank_or_shared_branch_prefix_before_any_claim_check:7687` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: blank or shared prefix refused before claims |
+| `test_run_board_lets_a_milestone_cycle_propagate_before_any_claim_check:7699` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a milestone cycle propagates before claims |
+| `test_run_board_on_a_board_with_nothing_open_is_ok_and_runs_nothing:7712` | left | — | card 03.5.6.4: `run_board`: nothing open is ok and runs nothing |
+| `test_run_board_checks_every_open_milestones_claims_once_in_level_order:7722` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: every open milestone's claims checked once |
+| `test_run_board_starts_no_milestone_when_the_upfront_claim_check_refuses:7745` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a refused claim check starts no milestone |
+| `test_run_board_runs_every_milestone_on_one_shared_semaphore:7761` | left | — | card 03.5.6.4: `run_board`: every milestone runs on one shared semaphore |
+| `test_run_board_forwards_every_run_shaping_argument_to_each_milestone:7788` | left | — | card 03.5.6.4: `run_board`: forwards every run-shaping argument to each milestone |
+| `test_run_board_isolates_a_milestone_that_raises_and_blocks_only_its_dependents:7817` | left | — | card 03.5.6.4: `run_board`: a raising milestone is isolated, only its dependents blocked |
+| `test_run_board_blocks_the_dependent_of_a_milestone_that_did_not_finish_done:7850` | left | — | card 03.5.6.4: `run_board`: a milestone not finished done blocks its dependent |
+| `test_run_board_async_runs_a_two_blocker_milestone_only_after_both_finish_done:7889` | left | — | card 03.5.6.4: `_run_board_async`: a two-blocker milestone runs after both finish done |
+| `test_run_board_async_blocks_a_two_blocker_milestone_on_only_its_unclean_blocker:7901` | left | — | card 03.5.6.4: `_run_board_async`: a two-blocker milestone blocked on its unclean blocker |
+| `test_run_board_treats_an_already_done_blocker_as_satisfied:7918` | left | — | card 03.5.6.4: `run_board`: an already done blocker counts as satisfied |
+| `test_run_board_payload_has_one_run_per_milestone_and_no_board_level_run:7931` | left | — | card 03.5.6.4: `run_board`: payload has one run per milestone, no board-level run |
+| `test_run_board_ends_on_a_base_exception_instead_of_hanging:7970` | left | — | card 03.5.6.4: `run_board`: ends on a BaseException instead of hanging |
+| `test_run_board_stacks_a_blocked_milestone_on_its_open_blockers_integrate_branch:7993` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: stacks on an open blocker's integrate branch |
+| `test_run_board_stacks_a_three_milestone_chain_each_on_the_one_before:8012` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: a three-milestone chain stacks in order |
+| `test_run_board_refuses_a_two_open_blocker_milestone_before_any_claim_check:8029` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: two open blockers refused before claims |
+| `test_run_board_stacks_on_an_unlanded_done_blockers_integrate_branch_only_when_it_exists:8048` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: an unlanded done blocker's branch used if present |
+| `test_run_board_never_asks_git_about_a_landed_blocker:8070` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: never asks git about a landed blocker |
+| `test_run_board_refuses_an_open_and_an_unlanded_blocker_with_its_branch:8083` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: refuses an open and an unlanded blocker |
+| `test_run_board_refuses_a_cycle_before_two_blockers:8101` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a cycle refused before two blockers |
+| `test_run_board_refuses_a_shared_prefix_before_two_blockers:8116` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a shared prefix refused before two blockers |
+| `test_run_board_refuses_two_blockers_before_the_claims_check:8130` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: two blockers refused before the claims check |
+| `test_run_board_checks_a_non_open_blocker_roots_prefix_before_any_claim_check:8147` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a done blocker root's prefix checked first |
+| `test_preflight_board_returns_the_state_the_engine_runs_on:8186` | left | — | card 03.5.4.5: `preflight_board`: returns the state the engine runs on |
+| `test_preflight_board_refuses_bad_arguments_before_it_reads_the_board:8217` | left | — | card 03.5.4.5: `preflight_board`: bad arguments refused before the board read |
+| `test_preflight_board_refuses_each_board_problem_before_the_claim_check:8262` | left | — | card 03.5.4.5: `preflight_board`: each board problem refused before the claim check |
+| `test_preflight_board_lets_a_claim_conflict_propagate_with_nothing_started:8274` | left | — | card 03.5.4.5: `preflight_board`: a claim conflict propagates with nothing started |
+| `test_preflight_board_lets_a_git_failure_from_the_branch_check_propagate:8291` | left | — | card 03.5.4.5: `preflight_board`: a git failure from the branch check propagates |
+| `test_preflight_board_on_a_board_with_nothing_open_skips_the_claim_check:8318` | left | — | card 03.5.4.5: `preflight_board`: nothing open skips the claim check |
+| `test_preflight_board_never_starts_an_event_loop:8332` | left | — | card 03.5.4.5: `preflight_board`: never starts an event loop |
+| `test_run_board_engine_runs_a_preflight_without_reading_the_board_again:8347` | left | — | card 03.5.6.4: `run_board_engine`: runs a preflight without reading the board again |
+| `test_run_board_engine_gives_the_same_payload_run_board_gives:8377` | left | — | card 03.5.6.4: `run_board_engine`: gives the same payload `run_board` gives |
+| `test_run_board_engine_uses_the_preflights_lane_bound_and_forwards_run_arguments:8398` | left | — | card 03.5.6.4: `run_board_engine`: uses the preflight's bound, forwards run arguments |
+| `test_run_board_engine_on_an_empty_preflight_starts_no_event_loop:8437` | left | — | card 03.5.6.4: `run_board_engine`: an empty preflight starts no event loop |
+| `test_local_branch_exists_answers_only_for_local_branches:8478` | left | — | card 03.5.4.5: `_local_branch_exists` (for `preflight_board`): answers only for local branches |
+| `test_local_branch_exists_propagates_a_git_error_that_is_not_an_answer:8489` | left | — | card 03.5.4.5: `_local_branch_exists` (for `preflight_board`): a git error propagates |
+| `test_preflight_milestone_refuses_a_blocker_cycle_before_refreshing_git:8528` | left | — | card 03.5.4.3: `preflight_milestone`: a blocker cycle refused before refreshing git |
+| `test_preflight_milestone_refuses_an_ambiguous_needle_before_refreshing_git:8551` | left | — | card 03.5.4.3: `preflight_milestone`: an ambiguous needle refused before refreshing git |
+| `test_preflight_milestone_refuses_a_claimed_key_before_refreshing_git:8565` | left | — | card 03.5.4.3: `preflight_milestone`: a claimed key refused before refreshing git |
+| `test_a_fresh_milestone_preflight_refreshes_git_once_after_every_refusal:8589` | left | — | card 03.5.4.3: `preflight_milestone`: a fresh run refreshes git once after every refusal |
+| `test_preflight_milestone_records_the_suite_and_the_opt_out:8624` | left | — | card 03.5.4.3: `preflight_milestone`: records the suite and the opt-out |
+| `test_preflight_story_selects_a_story_by_exact_id_under_its_milestone:8715` | left | — | card 03.5.4.4: `preflight_story`: selects a story by exact id under its milestone |
+| `test_preflight_story_records_the_suite_and_the_opt_out:8747` | left | — | card 03.5.4.4: `preflight_story`: records the suite and the opt-out |
+| `test_every_fresh_milestone_story_and_board_entry_hands_the_suite_to_its_preflight:8771` | left | — | card 03.5.6.4: `run_milestone` and sibling entries hand the suite to their preflight |
+| `test_preflight_milestone_records_the_launcher_and_its_warning:8823` | left | — | card 03.5.4.3: `preflight_milestone`: records the launcher and its warning |
+| `test_a_resumed_milestone_preflight_applies_a_passed_launcher_and_keeps_the_record_otherwise:8846` | left | — | card 03.5.4.3: `preflight_milestone`: a resume applies a passed launcher, else keeps the record |
+| `test_preflight_story_records_the_launcher_and_its_warning:8873` | left | — | card 03.5.4.4: `preflight_story`: records the launcher and its warning |
+| `test_every_fresh_entry_hands_the_launcher_and_its_warning_to_its_preflight:8895` | left | — | card 03.5.6.4: `run_milestone` and sibling entries hand the launcher to their preflight |
+| `test_a_resumed_run_milestone_hands_the_launcher_to_its_preflight:8941` | left | — | card 03.5.6.4: `run_milestone`: a resume hands the launcher to its preflight |
+| `test_preflight_story_selects_a_story_by_title_piece_with_the_default_driver:8967` | left | — | card 03.5.4.4: `preflight_story`: selects by title piece with the default driver |
+| `test_preflight_story_refuses_a_needle_that_is_not_one_story_before_refreshing_git:8991` | left | — | card 03.5.4.4: `preflight_story`: a needle not naming one story refused before git |
+| `test_preflight_story_refuses_a_blocker_cycle_elsewhere_in_the_milestone_before_refreshing_git:9007` | left | — | card 03.5.4.4: `preflight_story`: a blocker cycle elsewhere refused before git |
+| `test_preflight_story_restricts_the_plan_levels_and_tips_to_the_selected_story:9034` | left | — | card 03.5.4.4: `preflight_story`: restricts plan, levels and tips to the story |
+| `test_preflight_story_roots_a_story_with_no_blockers_on_the_base_branch:9053` | left | — | card 03.5.4.4: `preflight_story`: a story with no blockers roots on the base branch |
+| `test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072` | left | — | card 03.5.4.4: `preflight_story`: a finished story has nothing to run |
+| `test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093` | left | — | card 03.5.4.4: `preflight_story`: an out-of-play story gives an empty plan |
+| `test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113` | left | — | card 03.5.4.4: `preflight_story`: claims are `story_claims`, never the integration branch |
+| `test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` | left | — | card 03.5.4.4: `preflight_story`: refused while a live run claims one of its keys |
+| `test_a_story_preflight_refreshes_git_once_after_every_refusal:9169` | left | — | card 03.5.4.4: `preflight_story`: refreshes git once after every refusal |
+| `test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` | left | — | card 03.5.4.4: `preflight_story`: roots on a done blocker's tip when its branch exists |
+| `test_preflight_story_roots_on_a_merged_base_for_two_done_blockers_with_tips:9224` | left | — | card 03.5.4.4: `preflight_story`: two done blockers with tips root on a merged base |
+| `test_preflight_story_drops_a_done_blocker_whose_tip_branch_is_absent:9245` | left | — | card 03.5.4.4: `preflight_story`: drops a done blocker whose tip branch is absent |
+| `test_preflight_story_drops_a_merged_blocker_without_a_branch_lookup:9263` | left | — | card 03.5.4.4: `preflight_story`: drops a merged blocker without a branch lookup |
+| `test_preflight_story_counts_only_kept_blockers_toward_a_merged_base:9280` | left | — | card 03.5.4.4: `preflight_story`: only kept blockers count toward a merged base |
+| `test_preflight_story_ignores_an_out_of_play_blocker:9300` | left | — | card 03.5.4.4: `preflight_story`: ignores an out-of-play blocker |
+| `test_preflight_story_refuses_a_story_with_an_open_blocker_before_anything_is_written:9316` | left | — | card 03.5.4.4: `preflight_story`: an open blocker refused before anything is written |
+| `test_preflight_story_refuses_a_blocker_brd_reports_as_blocked:9343` | left | — | card 03.5.4.4: `preflight_story`: refuses a blocker brd reports as blocked |
+| `test_preflight_story_names_every_open_blocker_and_looks_up_no_branch:9363` | left | — | card 03.5.4.4: `preflight_story`: names every open blocker, looks up no branch |
+| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | left | — | card 03.5.4.4: `preflight_story`: ignores a blocker outside the milestone |
+| `test_preflight_story_with_nothing_to_run_is_not_refused_for_an_open_blocker:9409` | left | — | card 03.5.4.4: `preflight_story`: nothing to run is not refused for an open blocker |
+| `test_preflight_story_counts_a_blocker_listed_twice_once:9432` | left | — | card 03.5.4.4: `preflight_story`: counts a blocker listed twice once |
+| `test_preflight_story_reads_blocker_statuses_case_insensitively:9450` | left | — | card 03.5.4.4: `preflight_story`: reads blocker statuses case-insensitively |
+| `test_preflight_story_drops_a_done_blocker_with_no_subtasks_without_a_lookup:9473` | left | — | card 03.5.4.4: `preflight_story`: drops a done blocker with no subtasks unasked |
+| `test_preflight_story_propagates_a_git_error_from_the_done_rule_lookup:9490` | left | — | card 03.5.4.4: `preflight_story`: a git error from the done-rule lookup propagates |
+| `test_preflight_story_judges_only_direct_blockers:9516` | left | — | card 03.5.4.4: `preflight_story`: judges only direct blockers |
+| `test_inside_recorded_milestone_run_the_plan_is_recorded_and_leased_but_nothing_driven:9571` | left | — | card 03.5.6.3: `recorded_milestone_run`: plan recorded and leased, nothing driven |
+| `test_leaving_recorded_milestone_run_on_an_error_releases_claims_and_lease_before_closing:9599` | left | — | card 03.5.6.3: `recorded_milestone_run`: an error releases claims and lease before closing |
+| `test_a_resumed_milestone_preflight_leaves_refresh_git_to_the_recorded_stage:9618` | left | — | card 03.5.4.3: `preflight_milestone`: a resume leaves `refresh_git` to the recorded stage |
+| `test_a_resumed_milestone_keeps_its_recorded_stacked_base:9648` | left | — | card 03.5.4.3: `preflight_milestone`: a resume keeps its recorded stacked base |
+| `test_a_resumed_milestone_preflight_writes_the_passed_suite_into_the_record:9668` | left | — | card 03.5.4.3: `preflight_milestone`: a resume writes the passed suite into the record |
+| `test_a_resume_checkpoint_under_another_digest_is_refused_before_the_lease:9690` | left | — | card 03.5.6.3: `recorded_milestone_run`: a checkpoint under another digest refused before the lease |
+| `test_the_milestone_engine_drives_a_recorded_run_under_its_lease:9717` | left | — | card 03.5.6.3: `run_milestone_engine`: drives a recorded run under its lease |
+| `test_a_crashing_milestone_engine_still_releases_its_lease_before_closing:9765` | left | — | card 03.5.6.3: `recorded_milestone_run`: a crashing engine still releases the lease first |
+| `test_run_milestone_hands_the_engine_the_lease_of_the_recorded_stage:9784` | left | — | card 03.5.6.4: `run_milestone`: hands the engine the recorded stage's lease and store |
+| `test_an_ambiguous_milestone_is_refused_the_same_with_or_without_detach:9875` | left | — | card 03.5.7.1: `cli` detach: an ambiguous milestone refused the same with `--detach` |
+| `test_a_blocker_cycle_is_refused_the_same_with_or_without_detach:9897` | left | — | card 03.5.7.1: `cli` detach: a blocker cycle refused the same with `--detach` |
+| `test_a_detached_milestone_run_records_and_leases_the_plan_and_drives_nothing_here:9923` | left | — | card 03.5.7.1: `detach_milestone`: records and leases the plan, drives nothing here |
+| `test_the_detached_milestone_child_drives_the_recorded_plan_and_reports_it:9963` | left | — | card 03.5.7.1: `detach_milestone`: the child drives the recorded plan and reports it |
+| `test_detach_board_refuses_in_the_foreground_and_forks_nothing:10090` | left | — | card 03.5.7.1: `detach_board`: refuses in the foreground and forks nothing |
+| `test_detach_board_hands_the_board_to_a_child_and_reports_where_its_files_go:10112` | left | — | card 03.5.7.1: `detach_board`: hands the board to a child, reports file locations |
+| `test_the_detached_board_child_writes_the_envelope_a_foreground_board_run_prints:10144` | left | — | card 03.5.7.1: `detach_board`: the child writes the envelope a foreground run prints |
+| `test_the_detached_board_child_forwards_the_run_arguments:10169` | left | — | card 03.5.7.1: `detach_board`: the child forwards the run arguments |
+| `test_the_detached_board_child_reports_an_escalated_milestone_inside_an_ok_envelope:10210` | left | — | card 03.5.7.1: `detach_board`: an escalated milestone reported inside an ok envelope |
+| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | left | — | card 03.5.7.1: `detach_board`: a handled engine error is an error envelope |
+| `test_the_detached_board_child_writes_no_report_for_an_unhandled_engine_error:10254` | left | — | card 03.5.7.1: `detach_board`: an unhandled engine error writes no report |
+| `test_detach_board_on_a_board_with_nothing_open_still_hands_off:10273` | left | — | card 03.5.7.1: `detach_board`: nothing open still hands off |
+| `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | left | — | card 03.5.7.1: `detach_board`: refuses an existing log and forks nothing |
+| `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | left | — | card 03.5.6.2: `run_story`: a preflight refusal propagates with nothing written |
+| `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | left | — | card 03.5.6.2: `run_story`: drives only the selected story's subtasks in order |
+| `test_a_story_run_never_calls_integrate:10367` | left | — | card 03.5.6.2: `run_story`: never calls Integrate |
+| `test_a_story_run_with_the_real_integrate_leaves_no_integration_branch:10379` | left | — | card 03.5.6.2: `run_story`: the real Integrate leaves no integration branch |
+| `test_a_story_runs_report_and_record_are_a_milestone_runs_without_integrate:10401` | left | — | card 03.5.6.2: `run_story`: report and record are a milestone run's without Integrate |
+| `test_a_finished_story_runs_nothing_and_is_recorded_done:10427` | left | — | card 03.5.6.2: `run_story`: a finished story runs nothing, recorded done |
+| `test_an_out_of_play_story_runs_nothing_and_is_recorded_done:10445` | left | — | card 03.5.6.2: `run_story`: an out-of-play story runs nothing, recorded done |
+| `test_a_story_run_on_a_done_blocker_names_only_its_own_story_in_levels_and_tips:10464` | left | — | card 03.5.6.2: `run_story`: on a done blocker names only its own story |
+| `test_a_cancelled_story_run_records_cancelled_skips_integrate_and_is_not_resumable:10490` | left | — | card 03.5.6.2: `run_story`: a cancel records canceled, skips Integrate, not resumable |
+| `test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run cuts its plan to the story |
+| `test_a_resumed_story_preflight_writes_the_passed_suite_and_keeps_its_story:10596` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run writes the suite, keeps its story |
+| `test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone:10619` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run roots on base when the tip is gone |
+| `test_a_resumed_milestone_run_without_a_story_keeps_the_whole_milestone_plan:10638` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed run without a story keeps the whole plan |
+| `test_a_resumed_story_run_whose_story_left_the_milestone_is_not_resumable:10660` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run whose story left is refused |
+| `test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git:10682` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run with a reopened blocker refused |
+| `test_am_resume_of_an_escalated_story_run_finishes_only_that_story:10702` | left | — | card 03.5.6.4: `run_milestone` resume: an escalated story run finishes only that story |
+| `test_a_paused_story_run_parks_and_its_resume_finishes_only_that_story:10728` | left | — | card 03.5.6.4: `run_milestone` resume: a paused story run's resume finishes only that story |
+| `test_resuming_a_story_run_whose_escalated_subtask_was_finished_by_hand_is_a_no_op:10762` | left | — | card 03.5.6.4: `run_milestone` resume: a story run whose subtask was finished by hand is a no-op |
+| `test_story_census_is_the_preflight_storys_plan_on_a_done_blockers_tip:10798` | left | — | card 03.5.4.3: `story_census`: is `preflight_story`'s plan on a done blocker's tip |
+| `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | left | — | card 03.5.4.3: `story_census`: an out-of-play story is empty, as the preflight's plan |
+| `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | left | — | card 03.5.7.1: `detach_story`: the child drives only the story, no Integrate |
+| `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | left | — | card 03.5.7.1: `detach_story`: an open blocker refused before any fork or write |
+| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | left | — | card 03.5.7.1: `cli` detach: `--story --detach` records and leases the plan, drives nothing |
+| `test_a_refused_detached_story_run_forks_nothing:10995` | left | — | card 03.5.7.1: `cli` detach: a refused `--story --detach` forks nothing |
+| `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | left | — | card 03.5.6.4: `run_board` and `detach_board`: the launcher reaches every milestone |
+| `test_preflight_milestone_records_the_harness_timeouts:11043` | left | — | card 03.5.8.4: harness timeouts: `preflight_milestone` records them |
+| `test_preflight_story_records_the_harness_timeouts:11064` | left | — | card 03.5.8.4: harness timeouts: `preflight_story` records them |
+| `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | left | — | card 03.5.8.4: harness timeouts: milestone and story entries forward them to their preflight |
+| `test_run_board_forwards_harness_timeouts_to_each_milestone:11126` | left | — | card 03.5.8.4: harness timeouts: `run_board` forwards them to each milestone |
+| `test_run_board_without_harness_timeouts_forwards_none:11139` | left | — | card 03.5.8.4: harness timeouts: `run_board` without them forwards None |
+| `test_the_detached_board_child_forwards_harness_timeouts_to_each_milestone:11149` | left | — | card 03.5.8.4: harness timeouts: the detached board child forwards them to each milestone |
+| `test_a_resumed_milestone_preflight_keeps_or_replaces_the_harness_timeouts:11208` | left | — | card 03.5.8.4: harness timeouts: a resumed milestone preflight keeps or replaces them |
+| `test_a_resumed_story_preflight_keeps_or_replaces_the_harness_timeouts:11233` | left | — | card 03.5.8.4: harness timeouts: a resumed story preflight keeps or replaces them |
+| `test_a_fresh_milestone_preflight_ignores_harness_override:11251` | left | — | card 03.5.8.4: harness timeouts: a fresh milestone preflight ignores `harness_override` |
+| `test_run_milestone_forwards_harness_override_to_preflight:11269` | left | — | card 03.5.8.4: harness timeouts: `run_milestone` forwards `harness_override` to preflight |
+| `test_the_milestone_engine_hands_on_no_factory_when_no_timeout_is_recorded:11319` | left | — | card 03.5.8.4: harness timeouts: the engine hands on no factory when none recorded |
+| `test_the_milestone_engine_binds_the_recorded_timeouts_for_lanes_and_integrate:11330` | left | — | card 03.5.8.4: harness timeouts: the engine binds recorded timeouts for lanes and Integrate |
+| `test_the_milestone_engine_hands_an_injected_factory_on_unchanged:11349` | left | — | card 03.5.8.4: harness timeouts: the engine hands an injected factory on unchanged |
+
+## Added
+
+| `unlit` test | what it adds |
+|---|---|
+| `LN::test_a_lane_error_message_names_the_story_and_the_subtask` | the messages of `LaneEscalated` and `LaneStopped` |
+| `SP::test_planned_is_every_pending_story_by_id_in_wave_order` | `planned` is keyed by story id in wave order |
+| `SP::test_a_supervisor_plan_has_no_checkpoints_and_is_not_resuming_by_default` | the defaults, a new mapping per plan |
+| `LR::test_stopped_row_lists_the_story_the_subtask_and_the_phase_it_parked_before` | the stopped row's keys and order; `kind` is not read |
+| `LR::test_escalation_row_lists_level_story_subtask_failed_phase_and_detail` | the escalation row's keys and order; `kind` is not read |
+| `CP::test_a_pause_never_lists_escalations` | a pause with an escalated lane has no `escalations` |
+| `EP::test_completed_lists_only_the_stopped_lanes_work` | a `done` lane's work is not in `completed` |
+| `EP::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story` | the fix (Finding 4) |
+| `EP::test_a_foreign_escalation_alone_is_the_primary` | the payload half of `t:908` |
+| `EP::test_a_primary_story_that_did_not_escalate_falls_back_to_the_first_escalation` | a `primary_story` that is stopped, not escalated |
+| `SV::test_checkpoints_given_mark_the_plan_resuming_even_when_empty` | `resuming` and the copy of `checkpoints` |
+| `CO::test_a_finished_outcome_without_a_node_output_is_not_done` | a finished outcome counts only with a node output |
+| `CO::test_the_primary_mark_does_not_change_the_raised_outcome` | the primary is a copy |
+| `CO::test_a_story_escalated_twice_keeps_its_first_outcome` | the first escalation per story counts |
+| `CO::test_a_base_only_lanes_finished_outcome_counts_without_a_node_output` | a base-only lane needs no node output |
