@@ -1,15 +1,11 @@
-"""How the verification commands of a card and of the Explore phase become argument lists, which run and card ids a
-verification command is handed, and the environment its child is given."""
+"""How the verification commands of a card and of the Explore phase become argument lists, and which run and card ids
+a verification command is handed."""
 
 import re
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
 
-RUN_ID_ENV = "UNLIT_RUN_ID"
-"""The variable a verification command reads to learn which run it verifies."""
-
-CARD_ID_ENV = "UNLIT_CARD_ID"
-"""The variable a verification command reads to learn which card it verifies."""
+from unlit.modules.workflow.domain.child_environment import CARD_ID_ENV, RUN_ID_ENV
 
 _NONE_LIKE = re.compile(r"^\s*(?:none|n/a|null|nil)\b", re.IGNORECASE)
 
@@ -115,15 +111,3 @@ def id_overlay(run_id: object, card: object) -> dict[str, str]:
             continue
         overlay[key] = value
     return overlay
-
-
-def child_environment(parent: Mapping[str, str], overlay: Mapping[str, str] | None) -> dict[str, str]:
-    """A new environment: every key of `parent` except `UNLIT_RUN_ID` and `UNLIT_CARD_ID`, with `overlay` applied on
-    top when it is not `None`.
-
-    Neither argument is mutated. An id inherited from `parent` never reaches the child; only `overlay` can set one.
-    """
-    child = {key: value for key, value in parent.items() if key not in (RUN_ID_ENV, CARD_ID_ENV)}
-    if overlay is not None:
-        child.update(overlay)
-    return child

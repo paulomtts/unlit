@@ -1,14 +1,11 @@
-"""Unit: how verification commands become argument lists, which ids a command is handed, and its child's environment."""
+"""Unit: how verification commands become argument lists, and which ids a command is handed."""
 
 import re
 
 import pytest
 
 from unlit.modules.workflow.application.logic.command_plan import (
-    CARD_ID_ENV,
-    RUN_ID_ENV,
     argv_for,
-    child_environment,
     id_overlay,
     is_none_like,
     plan_commands,
@@ -44,8 +41,6 @@ MALFORMED_EXPLORE = [
     {"verification": {}},
     {"verification": {"typecheck": None, "lint": None}},
 ]
-CLEAN = {"PATH": "/usr/bin", "UNLIT_TEST_SENTINEL": "kept"}
-STALE = {**CLEAN, "UNLIT_RUN_ID": "stale", "UNLIT_CARD_ID": "stale"}
 BOTH = {"UNLIT_RUN_ID": "r-1", "UNLIT_CARD_ID": "c-1"}
 
 
@@ -199,33 +194,3 @@ def test_id_overlay(run_id, card, overlay):
 def test_id_overlay_refuses_a_non_string_id(run_id, card, message):
     with _refused(message):
         id_overlay(run_id, card)
-
-
-@pytest.mark.parametrize("parent, overlay, child", [
-    pytest.param(CLEAN, BOTH, {**CLEAN, **BOTH}, id="both ids are overlaid and every other key is kept"),
-    pytest.param(STALE, BOTH, {**CLEAN, **BOTH}, id="the overlay replaces stale inherited ids"),
-    pytest.param(STALE, None, CLEAN, id="no overlay never leaks an inherited id"),
-    pytest.param(STALE, {"UNLIT_CARD_ID": "c-1"}, {**CLEAN, "UNLIT_CARD_ID": "c-1"},
-                 id="one overlaid id still drops the other inherited one"),
-    pytest.param({}, None, {}, id="an empty parent and no overlay give an empty child"),
-    pytest.param({}, BOTH, BOTH, id="an empty parent gives only the overlay"),
-    pytest.param(CLEAN, {"EXTRA": "x"}, {**CLEAN, "EXTRA": "x"}, id="an overlay key other than the ids is applied"),
-    pytest.param(CLEAN, {}, CLEAN, id="an empty overlay changes nothing"),
-])
-def test_child_environment(parent, overlay, child):
-    assert child_environment(parent, overlay) == child
-
-
-def test_child_environment_leaves_its_inputs_alone():
-    parent = dict(STALE)
-    overlay = {"UNLIT_CARD_ID": "c-1"}
-    child = child_environment(parent, overlay)
-    bare = child_environment(parent, None)
-    child["PATH"] = "changed"
-    bare["PATH"] = "changed"
-    assert (parent, overlay) == (STALE, {"UNLIT_CARD_ID": "c-1"})
-    assert (child is not parent, bare is not parent) == (True, True)
-
-
-def test_the_id_variables_speak_as_unlit():
-    assert (RUN_ID_ENV, CARD_ID_ENV) == ("UNLIT_RUN_ID", "UNLIT_CARD_ID")
