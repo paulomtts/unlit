@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
+from unlit.modules.runs.domain.lane import LaneKind, LaneOutcome
 from unlit.modules.runs.domain.models import Attempt, Dispatch, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import CardNode
 
@@ -127,3 +128,19 @@ def a_run(stories: list[StoryRun] | None = None, config: RunConfig | None = None
         config=RunConfig() if config is None else config,
         stories=list(stories or []),
     )
+
+
+def a_lane_outcome(kind: LaneKind, story: str | None, level: int | None = 0, **fields: object) -> LaneOutcome:
+    return LaneOutcome(kind=kind, story=story, level=level, **fields)
+
+
+def a_plan_id(n: int) -> str:
+    return a_card_uuid(f"{n:08x}")
+
+
+def a_plan_subtask(n: int, status: str = "todo") -> SubtaskPlan:
+    return a_subtask_plan(a_plan_id(n), status, f"subtask {n}")
+
+
+def a_plan_story(n: int, subtasks: list[SubtaskPlan], status: str = "todo", blocked_by: list[str] | None = None) -> StoryPlan:
+    return a_story_plan(a_plan_id(n), blocked_by, status, subtasks)
