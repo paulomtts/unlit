@@ -5,6 +5,7 @@ import pytest
 from unlit.modules.workflow.application.logic.worktree import (
     add_argv,
     branch_exists,
+    checkout_of,
     commit_count,
     paths_holding,
     required_absolute,
@@ -127,3 +128,20 @@ def test_a_commit_count_is_read_or_is_zero(raw, count):
 ])
 def test_the_worktree_add_argv(branch_existed, force, argv):
     assert add_argv("/abs/repo", "/abs/wt", "m1/task-9", "main", branch_existed=branch_existed, force=force) == argv
+
+
+@pytest.mark.parametrize("porcelain, branch, checkout", [
+    pytest.param(TWO_RECORDS, "main", "/abs/repo", id="checked out in the main worktree"),
+    pytest.param(TWO_RECORDS, "m1/task-9", "/abs/wt", id="checked out in a linked worktree"),
+    pytest.param(TWO_RECORDS, "other", None, id="checked out nowhere"),
+    pytest.param("worktree /abs/wt\nHEAD 1111\nbranch refs/heads/main2\n", "main", None,
+                 id="only a branch sharing a prefix is checked out"),
+    pytest.param("worktree /abs/wt\n  branch refs/heads/main  \n", "main", "/abs/wt", id="a padded branch line matches"),
+    pytest.param("worktree /abs/a\nHEAD 1111\ndetached\n\nworktree /abs/b\nHEAD 2222\nbranch refs/heads/main\n", "main", "/abs/b",
+                 id="a detached record before the match is skipped"),
+    pytest.param("branch refs/heads/main\nworktree /abs/wt\nbranch refs/heads/main\n", "main", None,
+                 id="a branch line before any worktree line names no checkout even when a later record holds it"),
+    pytest.param("", "main", None, id="empty output"),
+])
+def test_the_checkout_of_a_branch(porcelain, branch, checkout):
+    assert checkout_of(porcelain, branch) == checkout

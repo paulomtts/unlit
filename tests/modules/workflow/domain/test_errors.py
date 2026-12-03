@@ -7,6 +7,7 @@ from unlit.modules.workflow.domain.errors import (
     EngineError,
     GitError,
     LimitWaitInterrupted,
+    RepositoryLockTimeoutError,
     RoleBundleError,
     WorkflowError,
 )
@@ -88,3 +89,11 @@ def test_a_git_errors_argv_is_a_copy():
 
     assert error.argv == ["-C", "/r", "status"]
     assert str(error) == "fatal: no (argv=['-C', '/r', 'status'], exit_code=1)"
+
+
+def test_a_repository_lock_timeout_carries_its_repository():
+    error = RepositoryLockTimeoutError("the git lock of /abs/repo is held by another holder", repo="/abs/repo/")
+
+    assert (error.reason, error.repo) == ("the git lock of /abs/repo is held by another holder", "/abs/repo/")
+    assert str(error) == "the git lock of /abs/repo is held by another holder"
+    assert isinstance(error, RuntimeError)

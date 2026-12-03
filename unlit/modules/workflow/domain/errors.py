@@ -86,3 +86,15 @@ class GitError(RuntimeError):
         self.argv = list(argv)
         self.exit_code = exit_code
         super().__init__(f"{message} (argv={self.argv!r}, exit_code={exit_code!r})")
+
+
+class RepositoryLockTimeoutError(RuntimeError):
+    """A repository's git lock was not obtained within the wait.
+
+    `repo` names the repository as the caller spelled it; `reason` says why, and is the whole `str()`.
+    """
+
+    def __init__(self, reason: str, *, repo: str) -> None:
+        self.reason = reason
+        self.repo = repo
+        super().__init__(reason)

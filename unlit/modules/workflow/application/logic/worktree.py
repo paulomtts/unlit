@@ -50,6 +50,20 @@ def paths_holding(porcelain: str, branch: str) -> list[str]:
     return holding
 
 
+def checkout_of(porcelain: str, branch: str) -> str | None:
+    """The path of the worktree that has `branch` checked out, from `git worktree list --porcelain` output, or `None`.
+
+    The first line that is `branch refs/heads/<branch>` once stripped decides: its path is the last `worktree ` line
+    before it, stripped, and `None` when no `worktree ` line came before it. No such line is `None`."""
+    path: str | None = None
+    for line in porcelain.split("\n"):
+        if line.startswith(_WORKTREE):
+            path = line[len(_WORKTREE):].strip()
+        elif line.strip() == f"branch refs/heads/{branch}":
+            return path
+    return None
+
+
 def commit_count(raw: str) -> int:
     """`git rev-list --count` output read as a number, `int`'s rules applied to the stripped text; `0` when it is not
     one."""
