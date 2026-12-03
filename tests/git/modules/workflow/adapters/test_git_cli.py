@@ -1,0 +1,276 @@
+import shutil
+import stat
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from tests.git.modules.workflow.adapters.repos import GIT, commit, git, init_repo, names, registered, stale_worktree
+from unlit.modules.workflow.adapters.git_cli import GitCli
+from unlit.modules.workflow.domain.errors import GitError
+
+BRANCH = "m1/task-9"
+
+
+def test_run_returns_stdout(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+
+    assert GIT.run(["-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"]) == "main\n"
+
+
+def outside(tmp_path: Path) -> Path:
+    return tmp_path
+
+
+def a_repository(tmp_path: Path) -> Path:
+    return init_repo(tmp_path / "repo")
+
+
+def an_edited_repository(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    (repo / "README.md").write_text("edited\n", encoding="utf-8")
+    return repo
+
+
+@pytest.mark.parametrize("arrange, argv, exit_code, fragment", [
+    pytest.param(outside, ["rev-parse", "--verify", "origin/nope"], 128, "not a git repository", id="outside a repository"),
+    pytest.param(a_repository, ["rev-parse", "--verify", "--quiet", "origin/nope"], 1, "no output",
+                 id="a failure with no output says no output"),
+    pytest.param(an_edited_repository, ["diff", "--exit-code"], 1, "diff --git a/README.md b/README.md",
+                 id="a failure with output only on stdout carries that stdout"),
+])
+def test_a_failing_command_raises_a_git_error(tmp_path, arrange, argv, exit_code, fragment):
+    folder = arrange(tmp_path)
+    whole = ["-C", str(folder), *argv]
+
+    with pytest.raises(GitError) as raised:
+        GIT.run(whole)
+
+    assert (raised.value.argv, raised.value.exit_code) == (whole, exit_code)
+    assert fragment in raised.value.message
+    assert str(raised.value) == f"{raised.value.message} (argv={whole!r}, exit_code={exit_code})"
+
+
+def test_a_missing_git_executable_becomes_a_git_error(tmp_path):
+    argv = ["-C", str(tmp_path), "rev-parse", "HEAD"]
+
+    with pytest.raises(GitError) as raised:
+        GitCli(executable=str(tmp_path / "no-git" / "git")).run(argv)
+
+    assert (raised.value.message, raised.value.argv, raised.value.exit_code) == (
+        "could not run git: No such file or directory", argv, None)
+    assert isinstance(raised.value.__cause__, FileNotFoundError)
+
+
+def test_a_file_that_is_not_executable_raises_as_it_is(tmp_path):
+    program = tmp_path / "git"
+    program.write_text("not a program\n", encoding="utf-8")
+    program.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    with pytest.raises(PermissionError):
+        GitCli(executable=str(program)).run(["--version"])
+
+
+def fresh(tmp_path: Path) -> Path:
+    return init_repo(tmp_path / "repo")
+
+
+def with_a_killed_runs_branch(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    staging = tmp_path / "staging-wt"
+    git(repo, "worktree", "add", "-q", str(staging), "-b", BRANCH)
+    commit(staging, "prior.txt", "work from a killed run\n")
+    git(repo, "worktree", "remove", str(staging))
+    return repo
+
+
+def with_a_stray_folder(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt" / "stray.txt").write_text("not a worktree\n", encoding="utf-8")
+    return repo
+
+
+def with_the_branch_live_elsewhere(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "worktree", "add", "-q", str(tmp_path / "wt1"), "-b", BRANCH)
+    return repo
+
+
+def with_a_stale_worktree(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "worktree", "add", "-q", str(tmp_path / "sibling-wt"), "-b", "m1/task-8")
+    git(repo, "worktree", "add", "-q", str(tmp_path / "other-stale-wt"), "-b", "m1/task-7")
+    shutil.rmtree(tmp_path / "other-stale-wt")
+    stale_worktree(repo, tmp_path / "wt", BRANCH)
+    return repo
+
+
+def with_a_stale_worktree_and_no_branch(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    stale_worktree(repo, tmp_path / "wt", BRANCH)
+    git(repo, "update-ref", "-d", f"refs/heads/{BRANCH}")
+    return repo
+
+
+def with_a_file_at_a_stale_path(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    stale_worktree(repo, tmp_path / "wt", BRANCH)
+    (tmp_path / "wt").write_text("someone else's file\n", encoding="utf-8")
+    return repo
+
+
+def with_two_branches_and_a_spaced_worktree(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "worktree", "add", "-q", str(tmp_path / "my wt ü"), "-b", BRANCH)
+    stale_worktree(repo, tmp_path / "gone-wt", "m1/task-8")
+    return repo
+
+
+def with_an_origin(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    origin = tmp_path / "origin.git"
+    GIT.run(["init", "-q", "--bare", "-b", "main", str(origin)])
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "fetch", "-q", "origin")
+    return repo
+
+
+def with_two_commits_on_top(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "worktree", "add", "-q", str(tmp_path / "wt"), "-b", BRANCH)
+    commit(tmp_path / "wt", "one.txt", "1\n")
+    commit(tmp_path / "wt", "two.txt", "2\n")
+    return repo
+
+
+def with_local_changes(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "worktree", "add", "-q", str(tmp_path / "wt"), "-b", BRANCH)
+    (tmp_path / "wt" / "README.md").write_text("edited by a killed run\n", encoding="utf-8")
+    (tmp_path / "wt" / "scratch.txt").write_text("untracked work in progress\n", encoding="utf-8")
+    return repo
+
+
+def checked_out(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    wt = tmp / "wt"
+    return {
+        "head": git(wt, "rev-parse", "--abbrev-ref", "HEAD").strip(),
+        "files": names(wt),
+        "on top of main": git(wt, "rev-list", "--count", "main..HEAD").strip(),
+    }
+
+
+def refused(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"exit code": out.exit_code if isinstance(out, GitError) else None,
+            "branches": git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/"),
+            "registered": len(registered(repo))}
+
+
+def recovered(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {**checked_out(repo, tmp, out), "registered": sorted(Path(path).name for path in registered(repo)),
+            "other stale gone": not (tmp / "other-stale-wt").exists()}
+
+
+def kept_the_file(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"exit code": out.exit_code if isinstance(out, GitError) else None,
+            "file": (tmp / "wt").read_text(encoding="utf-8")}
+
+
+def printed(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"stdout": out}
+
+
+def listed(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    lines = str(out).splitlines()
+    return {"paths": sorted(line.removeprefix("worktree ") for line in lines if line.startswith("worktree ")),
+            "branches": sorted(line for line in lines if line.startswith("branch ")),
+            "prunable": sum(line.startswith("prunable") for line in lines)}
+
+
+def resolved(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"exit code": out.exit_code if isinstance(out, GitError) else 0,
+            "is origin's main": out == git(repo, "rev-parse", "origin/main") if isinstance(out, str) else False}
+
+
+def untouched(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    wt = tmp / "wt"
+    return {"README.md": (wt / "README.md").read_text(encoding="utf-8"),
+            "scratch.txt": (wt / "scratch.txt").read_text(encoding="utf-8"),
+            "status": git(wt, "status", "--porcelain")}
+
+
+LOCAL_CHANGES = {"README.md": "edited by a killed run\n", "scratch.txt": "untracked work in progress\n",
+                 "status": " M README.md\n?? scratch.txt\n"}
+
+COMMANDS = [
+    pytest.param(fresh, ["{repo}", "worktree", "add", "{tmp}/wt", "-b", BRANCH, "main"], None, checked_out,
+                 {"head": BRANCH, "files": ["README.md"], "on top of main": "0"},
+                 id="add -b creates the branch at main and the worktree with main's files"),
+    pytest.param(with_a_killed_runs_branch, ["{repo}", "worktree", "add", "{tmp}/wt", BRANCH], None, checked_out,
+                 {"head": BRANCH, "files": ["README.md", "prior.txt"], "on top of main": "1"},
+                 id="add of an existing branch checks it out with its commits and files"),
+    pytest.param(with_a_stray_folder, ["{repo}", "worktree", "add", "{tmp}/wt", "-b", BRANCH, "main"], "already exists",
+                 refused, {"exit code": 128, "branches": f"{BRANCH}\nmain\n", "registered": 1},
+                 id="add -b onto an existing unregistered folder is refused and registers nothing, though git has cut the branch"),
+    pytest.param(with_the_branch_live_elsewhere, ["{repo}", "worktree", "add", "{tmp}/wt2", BRANCH],
+                 "is already used by worktree at", refused, {"exit code": 128, "branches": f"{BRANCH}\nmain\n", "registered": 2},
+                 id="add of a branch checked out at another path is refused"),
+    pytest.param(with_a_stale_worktree, ["{repo}", "worktree", "add", "{tmp}/wt", BRANCH],
+                 "is a missing but already registered worktree", refused,
+                 {"exit code": 128, "branches": f"m1/task-7\nm1/task-8\n{BRANCH}\nmain\n", "registered": 4},
+                 id="add onto a stale registration without -f is refused"),
+    pytest.param(with_a_stale_worktree, ["{repo}", "worktree", "add", "-f", "{tmp}/wt", BRANCH], None, recovered,
+                 {"head": BRANCH, "files": ["README.md", "prior.txt"], "on top of main": "1",
+                  "registered": ["other-stale-wt", "repo", "sibling-wt", "wt"], "other stale gone": True},
+                 id="add -f onto a stale registration re-adds it with its commits and keeps every other worktree"),
+    pytest.param(with_a_stale_worktree_and_no_branch, ["{repo}", "worktree", "add", "-f", "{tmp}/wt", "-b", BRANCH, "main"],
+                 None, checked_out, {"head": BRANCH, "files": ["README.md"], "on top of main": "0"},
+                 id="add -f -b onto a stale registration whose branch is gone re-cuts it from main"),
+    pytest.param(with_a_file_at_a_stale_path, ["{repo}", "worktree", "add", "-f", "{tmp}/wt", BRANCH], "already exists",
+                 kept_the_file, {"exit code": 128, "file": "someone else's file\n"},
+                 id="add -f onto a stale path now holding a file is refused and keeps the file"),
+    pytest.param(with_two_branches_and_a_spaced_worktree, ["{repo}", "for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+                 None, printed, {"stdout": f"m1/task-8\n{BRANCH}\nmain\n"},
+                 id="for-each-ref prints one short branch name per line"),
+    pytest.param(with_two_branches_and_a_spaced_worktree, ["{repo}", "worktree", "list", "--porcelain"], None, listed,
+                 {"paths": ["{tmp}/gone-wt", "{tmp}/my wt ü", "{tmp}/repo"],
+                  "branches": ["branch refs/heads/m1/task-8", f"branch refs/heads/{BRANCH}", "branch refs/heads/main"],
+                  "prunable": 1},
+                 id="worktree list prints each path whole and still lists an rm -rf worktree"),
+    pytest.param(fresh, ["{repo}", "rev-parse", "--verify", "--quiet", "origin/main"], "no output", resolved,
+                 {"exit code": 1, "is origin's main": False}, id="the origin probe fails with no remote"),
+    pytest.param(with_an_origin, ["{repo}", "rev-parse", "--verify", "--quiet", "origin/main"], None, resolved,
+                 {"exit code": 0, "is origin's main": True}, id="the origin probe resolves once origin is fetched"),
+    pytest.param(with_two_commits_on_top, ["{tmp}/wt", "rev-list", "--count", "main..HEAD"], None, printed, {"stdout": "2\n"},
+                 id="rev-list counts the commits on top of main"),
+    pytest.param(with_local_changes, ["{repo}", "for-each-ref", "--format=%(refname:short)", "refs/heads/"], None, untouched,
+                 LOCAL_CHANGES, id="for-each-ref leaves local changes as they were"),
+    pytest.param(with_local_changes, ["{repo}", "worktree", "list", "--porcelain"], None, untouched, LOCAL_CHANGES,
+                 id="worktree list leaves local changes as they were"),
+    pytest.param(with_local_changes, ["{repo}", "rev-parse", "--verify", "--quiet", "origin/main"], "no output", untouched,
+                 LOCAL_CHANGES, id="the origin probe leaves local changes as they were"),
+    pytest.param(with_local_changes, ["{tmp}/wt", "rev-list", "--count", "main..HEAD"], None, untouched, LOCAL_CHANGES,
+                 id="rev-list leaves local changes as they were"),
+]
+
+
+@pytest.mark.parametrize("arrange, argv, failure, observe, holds", COMMANDS)
+def test_what_each_ensure_command_does_to_a_repository(
+    tmp_path, arrange: Callable[[Path], Path], argv: list[str], failure: str | None,
+    observe: Callable[[Path, Path, str | GitError], dict[str, object]], holds: dict[str, object],
+):
+    repo = arrange(tmp_path)
+    whole = ["-C", *(part.format(repo=repo, tmp=tmp_path) for part in argv)]
+
+    try:
+        out: str | GitError = GIT.run(whole)
+    except GitError as error:
+        out = error
+
+    assert (failure is None) == isinstance(out, str)
+    if isinstance(out, GitError):
+        assert failure in out.message
+    expected = {key: [each.format(tmp=tmp_path) for each in value] if key == "paths" else value for key, value in holds.items()}
+    assert observe(repo, tmp_path, out) == expected
