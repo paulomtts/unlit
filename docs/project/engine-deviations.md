@@ -788,3 +788,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `ed109fb`.
 - **Milestone 5.** The replay must expect `` `unlit status <run:1>` `` where the recording says `` `agent-manager status
   <run:1>` ``.
+
+## A refused board lock is a counted outbox failure
+
+- **`am`.** `comments.flush` counts a `board.BoardError` or a `locks.LockTimeoutError` as a failed post of the row and
+  goes on; any other failure to take the board's write lock propagates out of the flush and can end the run.
+- **`unlit`.** `CommentOutboxService.flush` counts every `BoardLockError`, a timeout (`kind` `LockTimeoutError`) or a
+  refusal (`kind` the refusing error's class name), as one failed post with one warning, then tries the next row: the
+  board contract (`docs/project/board-contract.md` §5) gives both as the one lock failure, and a board failure never
+  escalates or changes a run.
+- **Differs from.** No recording is known to reach a refused board lock. The pin is
+  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`, row `a refused board lock is a
+  counted board failure`.
+- **Commit.** `52de42d`.
+- **Milestone 5.** The replay expects nothing new, unless a recording shows a refused board lock ending a run.
