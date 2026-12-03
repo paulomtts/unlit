@@ -35,8 +35,9 @@ so there is no `steps_seam_*.md` for it.
    runner the running subtask's `StopSignal` is the runtime's wiring. Closed by card `e12a99f9` (03.4.6.7).
 9. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
    outside the adapter reaches it. Closed by card `da7f6748` (03.4.6.2).
-10. **`turn_allowance` has no caller yet**: growing a turn's timeout by it is compile's. Closed by card `5334e07d`
-    (03.4.6.6).
+10. **`turn_allowance` has no caller yet**: compile now grows every agent turn by `RunDeps.turn_allowance` (pinned by
+    `tests/modules/workflow/adapters/test_workflow_compiler.py::test_the_turn_allowance_grows_every_agent_turn`);
+    setting that field from `turn_allowance(settings)` is the engine's wiring. Closed by card `e12a99f9` (03.4.6.7).
 11. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
     resume adopts recorded phases is open. Milestone 4, the maintainer's call.
 
