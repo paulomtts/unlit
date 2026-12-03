@@ -230,11 +230,12 @@ def test_an_isolated_run_answers_what_am_recorded(tmp_path, case: Case):
     if case.raised is None:
         expected = _expected_outcome(case, folder)
         assert (run(), processes.started) == (expected, [expected.argv])
+        assert len(processes.killed) == (1 if expected.timed_out else 0)
     else:
         with pytest.raises(ValueError, match=f"^{re.escape(case.raised['message'])}$") as raised:
             run()
         assert type(raised.value).__name__ == case.raised["type"]
-        assert (processes.started, _log(Path(given["stdout_path"]))) == ([], case.observed["log"])
+        assert (processes.started, processes.killed, _log(Path(given["stdout_path"]))) == ([], [], case.observed["log"])
 
 
 @pytest.mark.parametrize("case", cases("default_probe_runner"))
