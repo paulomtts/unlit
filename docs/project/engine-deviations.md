@@ -476,3 +476,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/adapters/test_thread_bridge.py::test_a_process_attached_after_the_call_was_cancelled_is_killed_at_once`.
 - **Commit.** `3227f22`.
 - **Milestone 5.** The replay need expect nothing: no recording sees the hook or the handle.
+
+## A step's attempt folder that cannot be made is an `EngineError`
+
+- **`am`.** `_with_log_dir` calls `paths.attempt_dir`, whose `OSError` is caught by `run_one_step`'s catch-all and
+  recorded as `"<OSError class>: <text>"` (for example `"FileExistsError: ..."`).
+- **`unlit`.** The folder is made by `AttemptService.open_attempt`, the agent runner's own
+  (`unlit/modules/workflow/application/services/attempt_service.py`), which raises `EngineError` naming the phase and the
+  folder, from the `OSError`; `StepRunnerService.run` records the phase `failed` with `"EngineError: phase '<p>': cannot
+  make the attempt folder <path>: <class>: <text>"`. Same outcome (`failed`, the step not called), a more specific
+  text, and one numbering rule for both phase kinds.
+- **Differs from.** `am`'s `runtime/walk.py:441-446`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_step_runner.py::test_an_attempt_folder_that_cannot_be_made_fails_the_phase`.
+- **Commit.** `c2d9a2c`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a step whose attempt folder could not be made.
