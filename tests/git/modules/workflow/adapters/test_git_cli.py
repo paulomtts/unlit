@@ -1,3 +1,4 @@
+import os
 import shutil
 import stat
 from collections.abc import Callable
@@ -809,3 +810,27 @@ def test_hash_object_of_a_missing_file_exits_128(tmp_path):
         git(repo, "hash-object", "-w", "--", SPEC)
 
     assert raised.value.exit_code == 128
+
+
+def test_a_name_that_is_not_utf8_comes_back_as_the_bytes_it_was(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    name = os.fsdecode(b"\xff.md")
+    commit(repo, name, "odd\n")
+
+    listed = git(repo, "diff", "--name-only", "-z", "HEAD^1", "HEAD")
+
+    assert listed.encode("utf-8", errors="surrogateescape") == b"\xff.md\0"
+
+
+def test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    tree = git(repo, "write-tree").strip()
+    body = (f"tree {tree}\nauthor {IDENTITY} 1015243567 +0000\ncommitter {IDENTITY} 1015243567 +0000\n"
+            "encoding ISO-8859-1\n\n").encode("utf-8") + "café\n".encode("latin-1")
+    text = tmp_path / "commit-object"
+    text.write_bytes(body)
+    sha = git(repo, "hash-object", "-t", "commit", "-w", str(text)).strip()
+
+    raw = git(repo, "cat-file", "commit", sha)
+
+    assert raw.encode("utf-8", errors="surrogateescape") == body

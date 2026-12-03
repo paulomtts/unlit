@@ -83,7 +83,8 @@ class DocsBackfillService:
         `Plan-Hash: <digest>`; returns the pre-rewrite shas of the commits that gained it, oldest first. Commits before
         the first unstamped one keep their shas; from there on each is recreated on its recreated parent with its tree,
         author and committer as they were, a signature dropped; the branch moves once, from the tip read at the start,
-        under the reflog message `docs_commit: backfill Plan-Hash <digest>`. Nothing is reset or checked out. An
+        under the reflog message `docs_commit: backfill Plan-Hash <digest>`. A commit text that is not UTF-8 is written back as
+        the bytes it was. Nothing is reset or checked out. An
         unresolvable base, a detached `HEAD`, a merge or a root in range, or nothing unstamped is `[]` with nothing
         written. A `GitError` of the tip, the listing, a `cat-file`, a `hash-object` or the final `update-ref` (a branch
         moved meanwhile) propagates as that object."""
@@ -110,7 +111,7 @@ class DocsBackfillService:
             if not is_stamped(message):
                 message = with_trailer(message, digest)
                 backfilled.append(sha)
-            with self._scratch.holding(rebuild_commit(headers, parent, message).encode("utf-8")) as path:
+            with self._scratch.holding(rebuild_commit(headers, parent, message).encode("utf-8", errors="surrogateescape")) as path:
                 parent = self._git.run(["-C", worktree, "hash-object", "-t", "commit", "-w", str(path)]).strip()
         self._git.run(["-C", worktree, "update-ref", "-m", BACKFILL_REFLOG.format(digest=digest), ref, parent, old_tip])
         return backfilled

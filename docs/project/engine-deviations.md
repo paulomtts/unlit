@@ -710,3 +710,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/git/modules/workflow/adapters/test_git_cli.py`.
 - **Milestone 5.** The replay of a retirement expects a `hash-object -w -- <path>` for each document before the `reset`,
   and an `update-index` and a `checkout-index` after it for each document that existed; no recording holds one.
+
+## Output that is not UTF-8 is carried as surrogate escapes
+
+- **`am`.** `subprocess.run(..., text=True)` decodes strictly, so a committed file named `b'\xff.md'`, or a commit with an
+  `encoding ISO-8859-1` header, makes the git call raise `UnicodeDecodeError` instead of a `GitError`; the docs backfill
+  re-encodes the raw commit it read as strict UTF-8 for `hash-object`.
+- **`unlit`.** `CommandRuns.run` captures bytes and decodes with `errors="surrogateescape"`, so every byte survives;
+  `DocsBackfillService.backfill` encodes the rebuilt commit with the same handler, writing back the bytes git printed. A
+  path given to `subprocess` as such a string reaches the program as the original bytes.
+- **Differs from.** `am`'s crash. The pins are `test_output_that_is_not_utf8_is_decoded_byte_for_byte_with_surrogate_escapes`
+  (`tests/modules/workflow/adapters/test_command_runs.py`), the row `a commit message that is not utf-8 is rewritten byte for byte`
+  of `test_backfill`, and the git tests `test_a_name_that_is_not_utf8_comes_back_as_the_bytes_it_was` and
+  `test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a command that prints non-UTF-8 bytes.

@@ -79,8 +79,8 @@ def single(sha: str, parent: str, message: str, extra_headers: tuple[str, ...] =
             hashed(SCRATCH): f"{A2}\n", moved(TASK, A2, sha): ""}
 
 
-def rewritten(parent: str, message: str) -> list[bytes]:
-    return [raw(TREES["a"], parent, AUTHORS["a"], COMMITTERS["a"], message).encode("utf-8")]
+def rewritten(parent: str, message: str, extra_headers: tuple[str, ...] = ()) -> list[bytes]:
+    return [raw(TREES["a"], parent, AUTHORS["a"], COMMITTERS["a"], message, extra_headers).encode("utf-8", errors="surrogateescape")]
 
 
 BACKFILLS = [
@@ -111,6 +111,10 @@ BACKFILLS = [
                  [*backfill_probes(A, origin=True), cat(A), hashed(SCRATCH), moved(TASK, A2, A)],
                  rewritten(ORIGIN, f"task work\n\nPlan-Hash: {DIGEST}\n"),
                  id="commits reachable from origin base are never rewritten"),
+    pytest.param(single(A, BASE, "caf\udce9\n", ("encoding ISO-8859-1",)), [A],
+                 [*backfill_probes(A), cat(A), hashed(SCRATCH), moved(TASK, A2, A)],
+                 rewritten(BASE, f"caf\udce9\n\nPlan-Hash: {DIGEST}\n", ("encoding ISO-8859-1",)),
+                 id="a commit message that is not utf-8 is rewritten byte for byte"),
     pytest.param(single(A, BASE, "signed draft\n", SIGNATURE), [A],
                  [*backfill_probes(A), cat(A), hashed(SCRATCH), moved(TASK, A2, A)],
                  rewritten(BASE, f"signed draft\n\nPlan-Hash: {DIGEST}\n"), id="a signed commit is rewritten unsigned"),
