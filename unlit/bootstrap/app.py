@@ -1,6 +1,8 @@
 import importlib.metadata
 import sys
+import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from typer import Typer
 
@@ -50,17 +52,26 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
+from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
 from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
 from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
+from unlit.modules.harness.adapters.isolating_launcher import IsolatingLauncher
+from unlit.modules.harness.adapters.launchers import Launchers
 from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
 from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
+from unlit.modules.harness.adapters.local_process_launcher import LocalProcessLauncher
+from unlit.modules.harness.adapters.process_lock import ProcessLocks
+from unlit.modules.harness.adapters.process_project_locks import ProcessProjectLocks
 from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
 from unlit.modules.harness.adapters.subprocess_probe_runner import SubprocessProbeRunner
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.launch_service import LaunchService
 from unlit.modules.harness.application.services.limit_service import LimitService
+from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
+from unlit.modules.harness.domain.launcher_form import LauncherForm
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -69,6 +80,7 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.runstore.adapters.closed_run_journal import ClosedRunJournal
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_events_reader import DbEventsReader
 from unlit.modules.runstore.adapters.db_leases import DbLeases
@@ -88,12 +100,14 @@ from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
+from unlit.modules.workflow.adapters.board_module_board import BoardModuleBoard
 
 
 @dataclass
@@ -108,6 +122,7 @@ class App:
     runstore: RunstoreController
     run_store: SqliteClient
     harness: HarnessController
+    workflow_board: BoardModuleBoard
 
 
 def build_app(settings: Settings) -> App:
@@ -121,7 +136,8 @@ def build_app(settings: Settings) -> App:
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
-    harness = _harness(files=files, clock=clock, runstore=runstore)
+    harness = _harness(files=files, clock=clock, runstore=runstore, data_dir=settings.data_dir)
+    workflow_board = BoardModuleBoard(board, harness, files)
     cli = _cli()
 
     return App(
@@ -135,6 +151,7 @@ def build_app(settings: Settings) -> App:
         runstore=runstore,
         run_store=run_store,
         harness=harness,
+        workflow_board=workflow_board,
     )
 
 
@@ -357,28 +374,42 @@ def _runstore(
             watch=watch_service,
             backup=backup_service,
             folders=store_folders_service,
+            journal=JournalService(ClosedRunJournal()),
         ),
         run_store,
     )
 
 
-def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController) -> HarnessController:
+def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController, data_dir: Path) -> HarnessController:
     log_tail = LocalLogTail(files)
     reexec = InterpreterReexec(sys.executable)
     run_folders = RunstoreRunFolders(runstore)
     detach_files = LocalDetachFiles()
     detacher = ForkDetacher()
+    project_locks = ProcessProjectLocks(ProcessLocks(data_dir))
+    child_processes = ChildProcesses()
+    direct_launcher = DirectLauncher(child_processes, time.monotonic)
+    launchers = Launchers(
+        direct_launcher,
+        IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
+        IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
+    )
+    process_launcher = LocalProcessLauncher(launchers, child_processes)
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
     detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
-    isolation_service = IsolationService(SubprocessProbeRunner(ChildProcesses()))
+    isolation_service = IsolationService(SubprocessProbeRunner(child_processes))
+    lock_service = LockService(project_locks)
+    launch_service = LaunchService(process_launcher, isolation_service, limit_service)
 
     return HarnessController(
         limits=limit_service,
         reexec_neutral=reexec_neutral_service,
         detach=detach_service,
         isolation=isolation_service,
+        locks=lock_service,
+        launch=launch_service,
     )
 
 

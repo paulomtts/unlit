@@ -1,0 +1,163 @@
+"""The `task` and `integrate` workflows, built from the steps of the services they are given, and the check that a
+workflow may run."""
+
+from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
+from unlit.modules.workflow.application.logic.gates import (
+    critic_blockers_gate,
+    exploration_output_gate,
+    implement_blocked_gate,
+    plan_hash_gate_adapter,
+    review_blockers_gate,
+    review_gate,
+    stale_branch_gate,
+    verification_gate,
+    verification_passed_gate,
+)
+from unlit.modules.workflow.application.logic.plan_check import has_validated_plan
+from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
+from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
+from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
+from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
+from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.verify import VerifyService
+from unlit.modules.workflow.application.services.worktree_service import WorktreeService
+from unlit.modules.workflow.domain.errors import RoleBundleError
+from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, Workflow
+from unlit.modules.workflow.domain.results import (
+    CriticResult,
+    ExploreResult,
+    ImplementResult,
+    PlanResult,
+    ResolveResult,
+    ReviewResult,
+    SpecResult,
+)
+
+
+class DeclaredWorkflowsService:
+    """Builds the declared workflows over the services it holds, and refuses a workflow that must not run."""
+
+    def __init__(
+        self,
+        worktree: WorktreeService,
+        plan_check: PlanCheckService,
+        docs_commit: DocsCommitService,
+        rollup: RollupService,
+        verify: VerifyService,
+        merge_gate: MergeGateService,
+        roles: RoleFiles,
+    ) -> None:
+        self._worktree = worktree
+        self._plan_check = plan_check
+        self._docs_commit = docs_commit
+        self._rollup = rollup
+        self._verify = verify
+        self._merge_gate = merge_gate
+        self._roles = roles
+
+    def task(self) -> Workflow:
+        """The fourteen-phase `task` workflow, its steps the bound methods of the held services; two calls give equal
+        workflows."""
+        return Workflow("task", (
+            Step("worktree", self._worktree.ensure, args={"fast_forward": True}),
+            AgentPhase(
+                "explore",
+                role="explorer",
+                inputs=("card", "parent_story", "repo_docs", "verification"),
+                result=ExploreResult,
+                gates=(exploration_output_gate, verification_gate),
+                retry=Retry(2, ("schema_invalid", "gate_failed")),
+                timeout=agent_timeout(20),
+            ),
+            Step("mark_in_progress", self._rollup.set_status, args={"status": "in_progress"}, best_effort=True),
+            Step("plan_check", self._plan_check.find_validated_plan, when=has_validated_plan, skip_to="docs_commit"),
+            AgentPhase(
+                "spec",
+                role="spec_author",
+                inputs=("card", "explore", "spec_path", "feedback"),
+                result=SpecResult,
+                writes="docs/superpowers/specs/{stem}.md",
+                timeout=agent_timeout(30),
+            ),
+            AgentPhase(
+                "validate_spec",
+                role="spec_critic",
+                inputs=("card", "spec_path"),
+                result=CriticResult,
+                gates=(critic_blockers_gate,),
+                timeout=agent_timeout(20),
+                on_fail=Goto("spec"),
+            ),
+            AgentPhase(
+                "plan",
+                role="planner",
+                inputs=("spec_path", "plan_path", "feedback"),
+                result=PlanResult,
+                writes="docs/superpowers/plans/{stem}.md",
+                timeout=agent_timeout(30),
+            ),
+            AgentPhase(
+                "validate_plan",
+                role="plan_critic",
+                inputs=("spec_path", "plan_path"),
+                result=CriticResult,
+                gates=(critic_blockers_gate,),
+                timeout=agent_timeout(20),
+                on_fail=Goto("plan"),
+            ),
+            Step("mark_validated", self._plan_check.mark_validated),
+            Step("docs_commit", self._docs_commit.commit_documents, gates=(stale_branch_gate,)),
+            AgentPhase(
+                "implement",
+                role="coder",
+                inputs=("plan_path", "spec_path", "branch", "base_branch", "plan_hash"),
+                result=ImplementResult,
+                gates=(implement_blocked_gate,),
+                timeout=agent_timeout(90),
+            ),
+            AgentPhase(
+                "review",
+                role="reviewer",
+                inputs=("branch", "base_branch", "plan_path", "plan_hash"),
+                result=ReviewResult,
+                gates=(review_blockers_gate, review_gate, plan_hash_gate_adapter),
+                timeout=agent_timeout(45),
+            ),
+            self._verify_phase(),
+            Step("mark_done", self._rollup.set_status, args={"status": "done"}, best_effort=True),
+        ))
+
+    def integrate(self) -> Workflow:
+        """The `integrate` workflow: `resolve`, judged by the held merge gate, then the `task` workflow's `verify`; two
+        calls give equal workflows."""
+        return Workflow("integrate", (
+            AgentPhase(
+                "resolve",
+                role="resolver",
+                inputs=("branch", "base_branch", "merge_tip", "conflict_files", "verification"),
+                result=ResolveResult,
+                gates=(self._merge_gate.merge_completed_gate,),
+                retry=Retry(2, ("gate_failed", "schema_invalid")),
+                timeout=agent_timeout(30),
+            ),
+            self._verify_phase(),
+        ))
+
+    def check(self, workflow: Workflow) -> None:
+        """Refuse `workflow` with a `WorkflowError` naming the first phase at fault, or return `None`.
+
+        Each distinct role of its agent phases is loaded once, in declared order; a role whose load raises
+        `RoleBundleError` is refused, that error the refusal's `__cause__`, and any other exception of the load
+        propagates as it is. The inputs are checked against `INPUT_NAMES` and every timeout against `LAUNCHER_TIMEOUT`.
+        """
+        role_errors: dict[str, Exception] = {}
+        for role in dict.fromkeys(phase.role for phase in workflow.phases if isinstance(phase, AgentPhase)):
+            try:
+                self._roles.load(role)
+            except RoleBundleError as error:
+                role_errors[role] = error
+        workflow.validate(launcher_timeout=LAUNCHER_TIMEOUT, input_names=INPUT_NAMES, role_errors=role_errors)
+
+    def _verify_phase(self) -> Step:
+        return Step("verify", self._verify.run_suite, gates=(verification_passed_gate,))

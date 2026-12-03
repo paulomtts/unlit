@@ -237,3 +237,31 @@ def test_digest_covers_every_step_field(changed):
 ])
 def test_digest_covers_every_agent_field(name, before, after):
     assert wf(agent("a", **{name: before})).digest() != wf(agent("a", **{name: after})).digest()
+
+
+def critic(name, target):
+    return agent(name, on_fail=Goto(target))
+
+
+@pytest.mark.parametrize("phases, fresh", [
+    pytest.param((Step("a", step_fn), Step("b", step_fn)), frozenset(), id="steps only"),
+    pytest.param((agent("spec"), critic("validate_spec", "spec"), agent("plan")), frozenset({"validate_spec"}),
+                 id="one critic, then a phase without on_fail"),
+    pytest.param((agent("spec"), critic("validate_spec", "spec"), agent("plan"), critic("validate_plan", "plan"),
+                  agent("review")),
+                 frozenset({"validate_spec", "validate_plan"}), id="two critics, each looping to its own phase"),
+    pytest.param((agent("spec"), critic("validate_spec", "spec"), agent("plan"), critic("validate_plan", "spec")),
+                 frozenset({"validate_plan"}), id="a later critic loops back before the earlier critic"),
+    pytest.param((agent("spec"), critic("validate_spec", "spec"), agent("plan"),
+                  critic("validate_plan", "validate_spec")),
+                 frozenset({"validate_plan"}), id="a later critic loops back to the earlier critic"),
+])
+def test_fresh_loop_after(phases, fresh):
+    assert wf(*phases).fresh_loop_after() == fresh
+
+
+def test_fresh_loop_after_refuses_a_later_goto_to_no_phase():
+    workflow = wf(agent("spec"), critic("validate_spec", "spec"), critic("validate_plan", "nowhere"))
+
+    with pytest.raises(ValueError, match="not in tuple"):
+        workflow.fresh_loop_after()

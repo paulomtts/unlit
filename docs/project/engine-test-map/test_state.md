@@ -1,0 +1,40 @@
+# Test map: `am` `tests/runtime/test_state.py`
+
+Source: `am` at `74cc2a0`, `tests/runtime/test_state.py`, which tests `src/agent_manager/runtime/state.py`. Card
+`efdcbfa8`.
+
+## Findings
+
+1. **That `Adoption`'s fields are runstore's `TurnFloor`'s is proved through `FloorEntry`.** `workflow` may not import
+   runstore's `domain/`, and `TurnFloor` is not in runstore's `contract/`; runstore's published `FloorEntry` stands
+   between them. `tests/modules/workflow/adapters/test_runstore_journal.py::test_an_adoption_has_the_floor_entrys_fields`
+   pins `Adoption` against `FloorEntry`, and
+   `tests/modules/runstore/adapters/test_store_run_journal.py::test_a_floor_entry_has_the_turn_floors_fields` pins
+   `FloorEntry` against `TurnFloor`. Closed by card `3a6bd80f`.
+2. **`RunDeps` and `current_run` are in `domain/`, not `adapters/`.** They import no outside package, and a file of
+   `workflow/adapters/` must import one, or `infra/` or a `contract/` (`parts.adapters.imports.must`); `take_adoption`
+   is a state transition of the value, which is `domain/`'s litmus. None, by design.
+
+## Where each class went
+
+| `am` name | `unlit` place |
+|---|---|
+| `runtime/state.py`: `Adoption` | `unlit/modules/workflow/domain/adoption.py` |
+| `runtime/state.py`: `RunDeps`, `RunDeps.take_adoption`, `current_run` | `unlit/modules/workflow/domain/run_state.py` |
+
+## Tests
+
+`A` is `tests/modules/workflow/domain/test_adoption.py`; `R` is `tests/modules/workflow/domain/test_run_state.py`.
+
+| `am` test | verdict | `unlit` test | note |
+|---|---|---|---|
+| `test_an_adoption_is_built_from_a_turn_floor_and_is_frozen:18` | reshaped | `A::test_an_adoption_holds_a_turn_and_is_frozen` | built by its own values, not from a `TurnFloor`, and its field names are pinned instead (Finding 1) |
+| `test_run_deps_start_with_no_adoption:26` | moved | `R::test_run_deps_start_with_no_adoption` | also pins the other defaults, and that `warnings` and `skipped` are not shared |
+| `test_take_adoption_returns_a_match_once:30` | moved | `R::test_take_adoption_returns_a_match_once` | |
+| `test_take_adoption_clears_on_a_mismatch:40` | moved | `R::test_take_adoption_clears_on_a_mismatch[the same phase on another loop is a mismatch, another phase on the same loop is a mismatch]` | the same 2 rows, each with an id |
+| `test_take_adoption_with_nothing_carried_returns_none:47` | moved | `R::test_take_adoption_with_nothing_carried_returns_none` | |
+
+## Added
+
+- `R::test_a_task_sees_the_run_set_before_it_starts`: `current_run` is unset in a fresh context, and a task started
+  after a `set` reads the value set; untested in `am`.

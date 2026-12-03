@@ -101,3 +101,20 @@ def test_an_agent_registered_twice_is_paused_once_per_stop():
     stop.register(agent)
     stop.trigger("A")
     assert agent.paused == 1
+
+
+def test_a_fresh_signal_is_not_a_stop_request():
+    assert StopSignal().stop_requested() is False
+
+
+@pytest.mark.parametrize("fire", [
+    pytest.param(lambda signal: signal.request("pause"), id="a pause"),
+    pytest.param(lambda signal: signal.request("cancel"), id="a cancel"),
+    pytest.param(lambda signal: signal.trigger("2143808b"), id="an escalation"),
+])
+def test_stop_requested_after_a_stop(fire):
+    signal = StopSignal()
+
+    fire(signal)
+
+    assert signal.stop_requested() is True

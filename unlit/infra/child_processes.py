@@ -1,12 +1,20 @@
 import os
 import signal
 import subprocess
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
+
+DRAIN_TIMEOUT = 2.0
+"""Seconds `run_captured` waits for the streams of a killed child to end before it stops reading."""
 
 
 class ChildProcesses:
     """Child processes of this one: each started as the leader of a session of its own, waited on with a timeout, and
     killed together with every process it started."""
+
+    def __init__(self, drain_timeout: float = DRAIN_TIMEOUT) -> None:
+        self._drain_timeout = drain_timeout
 
     def start(self, argv: list[str], *, cwd: Path, stdout_path: Path) -> subprocess.Popen[bytes]:
         """Start `argv` in `cwd` as the leader of a new session and process group, with no shell.
@@ -29,7 +37,7 @@ class ChildProcesses:
         except subprocess.TimeoutExpired:
             return None
 
-    def kill_tree(self, process: subprocess.Popen[bytes]) -> None:
+    def kill_tree(self, process: subprocess.Popen[Any]) -> None:
         """SIGKILL `process`'s process group, so it and every process it started that stayed in its group die, then reap it.
 
         A process already reaped (`returncode` set) is not signalled at all, since its pid may belong to a stranger by
@@ -70,3 +78,66 @@ class ChildProcesses:
             except BaseException:
                 self.kill_tree(process)
                 raise
+
+    def run_captured(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        timeout: float,
+        on_spawn: Callable[[subprocess.Popen[str]], None] | None = None,
+    ) -> tuple[int | None, str, str]:
+        """Run `argv` in `cwd` as the leader of a new session, with no shell, exactly `env` as its environment and stdin
+        on the null device, and return `(exit_code, stdout, stderr)`; the exit code is negative when a signal ended it.
+
+        Both streams are read to their end as UTF-8, undecodable bytes replaced by U+FFFD, `\\r\\n` and a lone `\\r`
+        read as `\\n`. When `timeout` seconds pass before the child ends and both streams close, the child is killed
+        together with every process it started that stayed in its group, and what is left of both streams is read for
+        at most the drain timeout: a process that left the group and holds a stream open ends the read, both streams are
+        then closed and what was read is returned. The exit code is `None`; the child is not reaped before that
+        decision, so a child that exited but left a process holding a stream open still has its group killed. Any
+        other exception while waiting kills the group and
+        propagates. A missing executable, a non-executable file or a missing `cwd` raise the `OSError` of starting it,
+        and leave no process. `on_spawn`, when given, is called with the started process before any wait.
+        """
+        with subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        ) as process:
+            try:
+                if on_spawn is not None:
+                    on_spawn(process)
+                stdout, stderr = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.kill_tree(process)
+                stdout, stderr = self._drain(process)
+                return None, stdout, stderr
+            except BaseException:
+                self.kill_tree(process)
+                raise
+            return process.returncode, stdout, stderr
+
+    def _drain(self, process: subprocess.Popen[str]) -> tuple[str, str]:
+        try:
+            return process.communicate(timeout=self._drain_timeout)
+        except subprocess.TimeoutExpired as error:
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+            return _text(error.stdout), _text(error.stderr)
+
+
+def _text(data: bytes | str | None) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8", errors="replace")
+    return data.replace("\r\n", "\n").replace("\r", "\n")

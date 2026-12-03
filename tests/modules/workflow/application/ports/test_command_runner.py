@@ -1,0 +1,47 @@
+from operator import methodcaller
+
+import pytest
+
+from tests.fakes.fake_command_runner import FakeCommandRunner
+from unlit.modules.workflow.application.ports.command_runner import CommandRunner
+from unlit.modules.workflow.domain.command_result import CommandResult
+
+GREEN = CommandResult(0, "fine\n", "")
+RED = CommandResult(1, "", "boom\n")
+SCRIPT = [(["red"], RED), ([], GREEN)]
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param({"directories": ["/wt"]}, methodcaller("is_directory", "/wt"), True, id="a known folder is a directory"),
+    pytest.param({"directories": ["/wt"]}, methodcaller("is_directory", "/elsewhere"), False, id="an unknown path is not"),
+    pytest.param({}, methodcaller("resolves", "ruff", "/wt"), True, id="a program resolves by default"),
+    pytest.param({"unresolvable": ["no"]}, methodcaller("resolves", "no", "/wt"), False, id="an unresolvable program does not"),
+    pytest.param({"answers": SCRIPT}, methodcaller("run", ["uv", "run", "red"], "/wt", None), RED, id="the first matching answer"),
+    pytest.param({"answers": SCRIPT}, methodcaller("run", ["uv", "run"], "/wt", None), GREEN, id="an empty when matches any argv"),
+])
+def test_the_fake(given, when, then):
+    port: CommandRunner = FakeCommandRunner(**given)
+    assert when(port) == then
+
+
+def test_the_fake_records_its_calls_and_copies_them():
+    runner = FakeCommandRunner([([], GREEN)])
+    port: CommandRunner = runner
+    argv, overlay = ["a"], {"UNLIT_RUN_ID": "r-1"}
+    port.run(argv, "/wt", overlay)
+    port.run(["b"], "/wt", None)
+    port.resolves("ruff", "/wt")
+    argv.append("changed")
+    overlay["UNLIT_CARD_ID"] = "changed"
+    assert runner.calls == [(["a"], "/wt", {"UNLIT_RUN_ID": "r-1"}), (["b"], "/wt", None)]
+    assert runner.resolved == [("ruff", "/wt")]
+
+
+def test_the_fake_raises_a_scripted_error_and_refuses_an_unscripted_argv():
+    missing = FileNotFoundError(2, "No such file or directory", "missing-cmd")
+    port: CommandRunner = FakeCommandRunner([(["missing-cmd"], missing)])
+    with pytest.raises(FileNotFoundError) as raised:
+        port.run(["missing-cmd"], "/wt", None)
+    with pytest.raises(AssertionError, match=r"^no scripted answer for \['other'\]$"):
+        port.run(["other"], "/wt", None)
+    assert raised.value is missing

@@ -1,8 +1,8 @@
 import pytest
 
 from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
+from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.assert_no_blocker_cycles import assert_no_blocker_cycles
-from unlit.modules.runs.application.logic.short_id import short_id
 from unlit.modules.runs.application.logic.stack_geometry import base_branch_name, stack_bases, story_root, story_tip, subtask_branch
 from unlit.modules.runs.application.logic.task_branch import task_branch
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan

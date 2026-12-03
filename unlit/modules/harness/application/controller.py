@@ -1,21 +1,40 @@
 from pathlib import Path
 
 from unlit.modules.harness.application.logic.argv_guard import ARGV_VISIBLE_WARNING
+from unlit.modules.harness.application.logic.registry import DEFAULT_HARNESS, default_adapters
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.launch_service import LaunchService
 from unlit.modules.harness.application.services.limit_service import LimitService
+from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import (
     ArgvLeftAlone,
     ArgvVisible,
     BoardLogTaken,
+    BuildCommand,
+    BuildCommandResult,
+    CommandBuilt,
+    CommandRefused,
     Detach,
     Detached,
     DetachRefused,
     DetachResult,
+    Harnesses,
+    HoldProjectLock,
+    HoldProjectLockResult,
     IsolationResolved,
     IsolationUnavailable,
+    Launch,
+    Launched,
+    LauncherUnsupported,
+    LaunchRefused,
+    LaunchResult,
     LimitReached,
+    ListHarnesses,
+    LockHeld,
+    LockRefused,
+    LockTimedOut,
     LogOpened,
     NoLimitReached,
     OpenBoardLog,
@@ -32,9 +51,17 @@ from unlit.modules.harness.contract import (
     WriteReport,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError, UnsafeNameError
+from unlit.modules.harness.domain.errors import (
+    IsolationUnavailableError,
+    LockOrderError,
+    LockTimeoutError,
+    RunFolderUnavailableError,
+    UnsafeNameError,
+    UnsupportedLauncherError,
+)
 
 _REFUSED = (OSError, RunFolderUnavailableError, UnsafeNameError)
+_LOCK_REFUSED = (LockOrderError, UnsafeNameError, OSError)
 
 
 class HarnessController:
@@ -44,11 +71,15 @@ class HarnessController:
         reexec_neutral: ReexecNeutralService,
         detach: DetachService,
         isolation: IsolationService,
+        locks: LockService,
+        launch: LaunchService,
     ) -> None:
         self._limits = limits
         self._reexec_neutral = reexec_neutral
         self._detach = detach
         self._isolation = isolation
+        self._locks = locks
+        self._launch = launch
 
     def read_limit(self, command: ReadLimit) -> ReadLimitResult:
         hit = self._limits.read_limit(command.log)
@@ -113,3 +144,58 @@ class HarnessController:
             return IsolationResolved(self._isolation.resolve(command.requested))
         except IsolationUnavailableError as error:
             return IsolationUnavailable(error.mode, error.detail)
+
+    def hold_project_lock(self, cmd: HoldProjectLock) -> HoldProjectLockResult:
+        """`LockHeld(lock)` once the calling thread holds the lock: enter `lock` with `with` on this thread, at once.
+        `LockTimedOut(path, timeout)` when the wait ran out, nothing held. `LockRefused` when this thread holds a
+        different project lock, when `name` is not one path component (nothing made), or when the lock's folder or
+        file cannot be had; nothing new is held. Any other exception propagates."""
+        try:
+            lock = self._locks.hold(cmd.repo_dir, cmd.name, cmd.timeout)
+        except LockTimeoutError as error:
+            return LockTimedOut(path=error.path, timeout=error.timeout)
+        except _LOCK_REFUSED as error:
+            return LockRefused(kind=type(error).__name__, message=str(error))
+        return LockHeld(lock=lock)
+
+    def launch(self, cmd: Launch) -> LaunchResult:
+        """`Launched(outcome, limit)` once the process ran and ended, a timeout or a kill through `cmd.handle`
+        included; `limit` is read only after a non-zero exit. `LauncherUnsupported(kind, reason)` for `container` or a
+        name that is not a launcher mode, with nothing probed or started. `IsolationUnavailable(mode, detail)` when
+        `bwrap` or `unshare` cannot start on this host (probed at most once per mode), with nothing started.
+        `LaunchRefused(kind, message)` when the launcher refused the call (an empty argv, a timeout that is not
+        positive, a cwd that is not a directory) or could not start the process or create its log. Any other exception
+        propagates."""
+        try:
+            outcome, limit = self._launch.launch(
+                cmd.mode, cmd.argv, cwd=cmd.cwd, timeout=cmd.timeout, stdout_path=cmd.stdout_path, handle=cmd.handle
+            )
+        except UnsupportedLauncherError as error:
+            return LauncherUnsupported(kind=error.kind, reason=error.reason)
+        except IsolationUnavailableError as error:
+            return IsolationUnavailable(error.mode, error.detail)
+        except (ValueError, OSError) as error:
+            return LaunchRefused(kind=type(error).__name__, message=str(error))
+        return Launched(outcome=outcome, limit=limit)
+
+    def list_harnesses(self, cmd: ListHarnesses) -> Harnesses:
+        """`Harnesses(names, default)`: the names of the shipped adapters, sorted, and the default harness. Reads
+        nothing and cannot fail."""
+        return Harnesses(names=tuple(sorted(default_adapters())), default=DEFAULT_HARNESS)
+
+    def build_command(self, cmd: BuildCommand) -> BuildCommandResult:
+        """`CommandBuilt(argv)` from the adapter of `cmd.harness`. `CommandRefused("LookupError", ...)` when that
+        harness has no adapter; `CommandRefused("ValueError", ...)` with the adapter's own message when it refuses the
+        dispatch (a path that is not absolute). Any other exception propagates."""
+        adapters = default_adapters()
+        adapter = adapters.get(cmd.harness)
+        if adapter is None:
+            return CommandRefused(
+                kind="LookupError",
+                message=f"no adapter for harness {cmd.harness!r} (adapters: {', '.join(sorted(adapters)) or 'none'})",
+            )
+        try:
+            argv = adapter.build_command(cmd)
+        except ValueError as error:
+            return CommandRefused(kind="ValueError", message=str(error))
+        return CommandBuilt(argv=tuple(argv))

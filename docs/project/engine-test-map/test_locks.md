@@ -4,11 +4,12 @@ Source: `am` at `74cc2a0`, `tests/test_locks.py`. Card `1d7a9b7a`.
 
 ## Findings
 
-1. Nothing calls the lock yet, so it has no port: `am`'s callers are `board.write_lock` (name `board`) and
-   `steps/worktree.git_lock` (name `git`), and `LockTimeoutError` is caught in `comments.py` and `cli.py`. The port, its
-   fake, the wiring of one `ProcessLocks(settings.data_dir)` in bootstrap and the mapping of `LockTimeoutError` to a
-   result land with the first user. Milestones 4 and 5: milestone 4 brings the git lock, milestone 5 the board's write
-   lock.
+1. The lock had no port: `am`'s callers are `board.write_lock` (name `board`) and `steps/worktree.git_lock` (name
+   `git`), and `LockTimeoutError` is caught in `comments.py` and `cli.py`. The `harness` use case `HoldProjectLock`
+   brings the port `ProjectLocks`, its fake `FakeProjectLocks`, the bootstrap wiring of one
+   `ProcessLocks(settings.data_dir)` and the mapping of `LockTimeoutError` to `LockTimedOut` and of `LockOrderError`,
+   an unsafe name and `OSError` to `LockRefused`; see [engine-deviations.md](../engine-deviations.md). Closed by card
+   `5c5fda84`.
 2. The lock files live in `<data dir>/locks/` (`~/.local/share/unlit/locks/`), not in `am`'s
    `~/.local/share/agent-manager/projects/`, so `am` and `unlit` driving one repository at once do not exclude each
    other. None, by design (design §5; [test_paths.md](test_paths.md) Finding 3).
@@ -16,6 +17,10 @@ Source: `am` at `74cc2a0`, `tests/test_locks.py`. Card `1d7a9b7a`.
    proved without a clock by `test_two_threads_serialise_on_the_in_process_layer` (a blocking acquire that succeeds
    once the other thread releases) and its share of the budget by `test_the_flock_gets_only_what_the_in_process_wait_left`
    with a stand-in. None, by design.
+4. The `workflow` board adapter `BoardModuleBoard` takes the lock (name `board`) through `HoldProjectLock`, and the lock
+   tests of `tests/acceptance/test_workflow_board.py` exercise the bootstrap wiring of `HoldProjectLock` (card
+   `3f7d3404`). The git lock does not take it: no adapter implements `workflow`'s `RepositoryLock` over
+   `HoldProjectLock` ([test_worktree.md](test_worktree.md), Finding 3); nor does the outbox flush. Milestone 5.
 
 ## Where each name went
 

@@ -171,3 +171,23 @@ class FolderRefused:
 OpenRunFolderResult = FolderOpened | FolderRefused
 
 OpenBoardsFolderResult = FolderOpened | FolderRefused
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """The write happened."""
+
+
+@dataclass(frozen=True)
+class RecordRefused:
+    """The write did not happen: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+RecordPhaseResult = Recorded | RecordRefused
+
+RecordSubtaskResult = Recorded | RecordRefused
+
+SaveCheckpointResult = Recorded | RecordRefused
