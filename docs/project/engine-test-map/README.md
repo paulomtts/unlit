@@ -906,6 +906,340 @@ that leaves nothing to close.
 
 `test_base.md`, `test_claude.md` and `test_registry.md` have no findings.
 
+## Milestone 4: the files mapped
+
+Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` counts the rows with the verdict
+`added` in `## Tests` plus the new tests listed under `## Added`, one bullet or one `added` table row each
+(`test_rollup.md`, `test_board.md` and `test_fake_board.md` list theirs as a table).
+
+| Map | `am` test file | Card | Tests | Mapped | Left | Added |
+|---|---|---|---|---|---|---|
+| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 35 | 9 | 0 |
+| [test_stale_base.md](test_stale_base.md) | `tests/steps/test_stale_base.py` | `217474fe`, `9f7e3355` | 9 | 9 | 0 | 0 |
+| [test_plan_check.md](test_plan_check.md) | `tests/steps/test_plan_check.py` | `b0619ec5` | 41 | 41 | 0 | 10 |
+| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 0 |
+| [test_integrate_step.md](test_integrate_step.md) | `tests/steps/test_integrate.py` | `6f22906b` | 39 | 39 | 0 | 0 |
+| [test_verify.md](test_verify.md) | `tests/steps/test_verify.py` | `b17113d5`, `4ecbfcef`, `b71967cd` | 87 | 87 | 0 | 17 |
+| [test_rollup.md](test_rollup.md) | `tests/steps/test_rollup.py` | `6cd37fc7` | 35 | 35 | 0 | 7 |
+| [test_board.md](test_board.md) | `tests/test_board.py` | `3f7d3404` | 70 | 41 | 29 | 17 |
+| [test_fake_board.md](test_fake_board.md) | `tests/test_fake_board.py` | `6cd37fc7` | 33 | 27 | 6 | 18 |
+| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 122 | 16 | 20 |
+| [test_integrate_workflow.md](test_integrate_workflow.md) | `tests/test_integrate_workflow.py` | `6eaf7a21`, `6215a331` | 6 | 6 | 0 | 0 |
+| [test_state.md](test_state.md) | `tests/runtime/test_state.py` | `efdcbfa8` | 5 | 5 | 0 | 1 |
+| [test_context.md](test_context.md) | `tests/runtime/test_context.py` | `efdcbfa8` | 6 | 5 | 1 | 8 |
+| [test_bridge.md](test_bridge.md) | `tests/runtime/test_bridge.py` | `da7f6748` | 6 | 6 | 0 | 3 |
+| [test_checkpoint.md](test_checkpoint.md) | `tests/runtime/test_checkpoint.py` | `3a6bd80f` | 22 | 22 | 0 | 12 |
+| [test_compile.md](test_compile.md) | `tests/runtime/test_compile.py` | `5334e07d` | 34 | 34 | 0 | 10 |
+| [test_walk.md](test_walk.md) | `tests/runtime/test_walk.py` | `c4d3cf88`, `ce03275f` | 30 | 29 | 1 | 0 |
+| [test_engine.md](test_engine.md) | `tests/test_engine.py` | `e12a99f9`, `6215a331` | 91 | 90 | 1 | 10 |
+| [test_engine_registry.md](test_engine_registry.md) | `tests/runtime/test_engine_registry.py` | `5334e07d` | 6 | 6 | 0 | 1 |
+| [test_stop_bridge.md](test_stop_bridge.md) | `tests/runtime/test_stop_bridge.py` | `da7f6748`, `6215a331` | 10 | 10 | 0 | 0 |
+| [test_cancellation.md](test_cancellation.md) | `tests/runtime/test_cancellation.py` | `da7f6748`, `6215a331` | 7 | 7 | 0 | 0 |
+| [test_resume.md](test_resume.md) | `tests/runtime/test_resume.py` | `6215a331` | 36 | 36 | 0 | 0 |
+| [test_exactly_once.md](test_exactly_once.md) | `tests/runtime/test_exactly_once.py` | `6215a331` | 15 | 15 | 0 | 1 |
+| **Total** | | | 807 | 743 | 64 | 135 |
+| [steps_seam_verify.md](steps_seam_verify.md) | — (the steps' seam recording, step `verify`) | `b17113d5`, `4ecbfcef` | — | 119 | 0 | 0 |
+| [steps_seam_docs_commit.md](steps_seam_docs_commit.md) | — (the steps' seam recording, step `docs_commit`) | `3429c885`, `9f7e3355` | — | 30 | 30 | 0 |
+| [steps_seam_integrate.md](steps_seam_integrate.md) | — (the steps' seam recording, step `integrate`) | `6f22906b` | — | 23 | 34 | 0 |
+| [steps_seam_worktree.md](steps_seam_worktree.md) | — (the steps' seam recording, step `worktree`) | `175188b8` | — | 21 | 27 | 0 |
+| [steps_seam_plan_check.md](steps_seam_plan_check.md) | — (the steps' seam recording, step `plan_check`) | `b0619ec5` | — | 41 | 0 | 0 |
+| [steps_seam_rollup.md](steps_seam_rollup.md) | — (the steps' seam recording, step `rollup`) | `6cd37fc7` | — | 37 | 0 | 0 |
+| [steps_seam_stale_base.md](steps_seam_stale_base.md) | — (the steps' seam recording, step `stale_base`) | `217474fe`, `9f7e3355` | — | 0 | 9 | 0 |
+
+The seven `steps_seam_*.md` rows count recorded cases of `tests/scenario/recordings/seams/steps.json`, not tests, and
+are not summed in the total: they map no `am` test file, so `Tests` is `—`; `Mapped` is each map's replayed cases and
+`Left` its cases left. Together they are 271 replayed and 100 left, the recording's 371 cases (milestone design §1),
+each case `left` with its reason in its map.
+
+Milestone 4's cards also changed earlier maps, which stay counted in their own milestone's table:
+[test_dag.md](test_dag.md), [test_declared.md](test_declared.md), [test_integrate.md](test_integrate.md),
+[test_loader.md](test_loader.md), [test_phases.md](test_phases.md), [test_prompt.md](test_prompt.md) and
+[test_task.md](test_task.md) in milestone 1's, [test_checkpoints.md](test_checkpoints.md) in milestone 2's and
+[test_locks.md](test_locks.md) in milestone 3's.
+
+Each of the 64 `left` rows and each of the 100 left cases gives its reason in its map, and none names a card of
+milestone 4 as what is still to come. `test_board.md`'s 29 rows and `test_fake_board.md`'s 6 test the `brd` binary's
+argv, envelope, payload and process, which an in-process board does not have. `test_dispatch.md`'s 16 are the runner's
+construction by the run commands (milestone 5), the `on_spawn` hook a launch no longer has, the `RecordedRuns`
+adapter's reading of a run, and a result-model table by name that does not exist. Six of `test_worktree.md`'s 9 are
+the lock's keying, layers and waiting, proved by the tests of `harness`'s `ProcessLocks` they name, and the other
+three threads on real git (its Finding 5). The source scans `left` in `test_context.md` and `test_walk.md` are held
+by `xarch check --strict`; `test_docs_commit.md`'s one is the real symlinked worktree, proved in halves, and
+`test_engine.md`'s one `am`'s default clock, which is not brought over. The 100 left cases build real repositories or
+run real threads and record their final state, not the calls the step made, so each is proved in two halves, as its
+row says.
+
+## Milestone 4: findings
+
+Each entry gives the finding in short, then what closes it, then a link to the full text. The list gathers every
+finding of every milestone-4 map, one entry each, including those already closed, then the finding milestone 4 added
+to an earlier map. "Closed by card" names the card of this milestone that proves or removes it; "Milestone 5" names
+the later milestone whose code proves or removes it; "Milestone 4, the maintainer's call" marks a choice a card of
+this milestone flagged for the maintainer, which landing the milestone settles; "Milestone 5, the maintainer's call"
+marks such a choice left to milestone 5's cards; "None, by design" marks a choice or a fact that leaves nothing to
+close.
+
+**test_worktree.md**
+
+1. `ensure` is proved in two halves, never on real git end to end: the git tier proves what each command does to a
+   real repository, the services tier that `WorktreeService` issues the right commands in the right order over
+   `FakeGitPort` and `FakeFiles`. Milestone 5. [test_worktree.md, Finding 1](test_worktree.md#findings)
+2. `am`'s `git_runner=` parameter is the `GitPort` port, its recorders are `FakeGitPort.calls`, and the missing-git
+   test points `GitCli` at a missing file. None, by design. [test_worktree.md, Finding 2](test_worktree.md#findings)
+3. `ensure` holds the port `RepositoryLock`, but no adapter implements it over `harness`'s `HoldProjectLock` (card
+   `5c5fda84`) and nothing outside the tests builds the workflow controller. Milestone 5.
+   [test_worktree.md, Finding 3](test_worktree.md#findings)
+4. `os.path.realpath` and `Path.is_dir` are `Files.same_place` and `Files.is_folder`; a symlinked spelling is proved
+   on real disk only. None, by design. [test_worktree.md, Finding 4](test_worktree.md#findings)
+5. Threads on real git are proved in halves: the services tier holds the re-check and the add under the lock, the
+   lock's own tests serialise two threads on one lock. Milestone 5. [test_worktree.md, Finding 5](test_worktree.md#findings)
+
+**test_stale_base.md**
+
+6. The stale base is proved in two halves, never on real git end to end: the git tier proves each command
+   `fast_forward_base` issues, the services tier the order and the lock over fakes. Milestone 5.
+   [test_stale_base.md, Finding 1](test_stale_base.md#findings)
+7. Both services hold `RepositoryLock`, which no adapter implements over `harness`'s `HoldProjectLock` (card
+   `5c5fda84`), and nothing outside the tests builds the workflow controller. Milestone 5.
+   [test_stale_base.md, Finding 2](test_stale_base.md#findings)
+8. A checked-out base is re-checked under the lock for cleanliness, not for its tip, so a writer that moves it
+   meanwhile can leave the step reporting `True` without having moved it; no commit can be lost. Milestone 4, the
+   maintainer's call. [test_stale_base.md, Finding 3](test_stale_base.md#findings)
+
+**test_plan_check.md**
+
+9. The step on a real file system is proved in two halves: `DiskFiles` on real files, `PlanCheckService` and the
+   recording's replay over `FakeFiles`, whose error texts are pinned equal to the real ones. Milestone 5 (the
+   whole-run replay exercises it on disk). [test_plan_check.md, Finding 1](test_plan_check.md#findings)
+10. `am`'s `list=` and `read=` callables are the `Files` port; the tests that injected `read=` put the error in
+    `FakeFiles.refused`. None, by design. [test_plan_check.md, Finding 2](test_plan_check.md#findings)
+
+**test_docs_commit.md**
+
+11. The step is proved in two halves, never on real git end to end: the git tier proves each command, the services
+    tier `DocsCommitService` and `DocsBackfillService` over fakes, and the symlinked worktree on real paths.
+    Milestone 5. [test_docs_commit.md, Finding 1](test_docs_commit.md#findings)
+12. A commit whose raw object is not UTF-8 text makes `cat-file`'s decoding raise `UnicodeDecodeError` out of the
+    step, as in `am`; no test pins it. Milestone 5, the maintainer's call.
+    [test_docs_commit.md, Finding 2](test_docs_commit.md#findings)
+
+**test_integrate_step.md**
+
+13. The step is proved in two halves, never on real git end to end: the git tier proves each command and that `main`
+    did not move, the services tier `IntegrateService` and `MergeGateService` over fakes. Milestone 5.
+    [test_integrate_step.md, Finding 1](test_integrate_step.md#findings)
+14. `dirty_paths` strips each porcelain line, so a staged and an unstaged modification read alike in the verdict, as
+    the recording pins. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 2](test_integrate_step.md#findings)
+15. A touched file that cannot be read raises its `OSError` out of `measure_merge` and the gate, as in `am`; no test
+    pins it. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 3](test_integrate_step.md#findings)
+
+**test_verify.md**
+
+16. An Explore command whose program resolves to nothing is skipped, and the card's own commands are never checked.
+    Closed by card `4ecbfcef`. [test_verify.md, Finding 1](test_verify.md#findings)
+17. A real child sees `UNLIT_RUN_ID` and `UNLIT_CARD_ID` from the overlay laid on the parent environment
+    `SubprocessCommandRunner` is given, never a stale inherited one. Closed by card `4ecbfcef`.
+    [test_verify.md, Finding 2](test_verify.md#findings)
+18. `is_none_like` also matches a real program named `none`, `null`, `nil` or `n/a` followed by a non-word character,
+    so Explore naming one sees it skipped; this is `am`'s behaviour, and a user's `--verify` command is never
+    filtered. Milestone 4, the maintainer's call. [test_verify.md, Finding 3](test_verify.md#findings)
+19. The planning `ValueError`s say `verify.run_suite` though the planners raise them, because the seam recording's
+    raised messages carry that text. None, by design. [test_verify.md, Finding 4](test_verify.md#findings)
+20. `VerifyService` and the real adapters are proved in two halves joined by `RUNS`, never in one test, since no tier
+    may hold a service and an adapter together. Milestone 5. [test_verify.md, Finding 5](test_verify.md#findings)
+
+**test_rollup.md**
+
+21. The rollup runs over `FakeBoardPort`, whose lock is one in-process `RLock`; the wired board's cross-process write
+    lock is proved over the real board module by the lock tests of `tests/acceptance/test_workflow_board.py`. Closed
+    by card `3f7d3404`. [test_rollup.md, Finding 1](test_rollup.md#findings)
+
+**test_board.md**
+
+22. The fake and the real board share one contract by case, not by code: the same case ids run over the fake and over
+    the wired adapter, and a case added to one side only is caught only in review. Milestone 4, the maintainer's
+    call. [test_board.md, Finding 1](test_board.md#findings)
+23. No workflow controller use case writes a card's status and rolls it up, so the rollup runs over the real board in
+    no test; its use of the lock is proved over the fake and the adapter's lock over the real board. Milestone 5
+    (milestone-wide finding 1 below). [test_board.md, Finding 2](test_board.md#findings)
+24. `show` of an issue's or a document's id is refused as `CardNotFoundError`, where `am` answered the issue as a
+    card; see [engine-deviations.md](../engine-deviations.md). None, by design.
+    [test_board.md, Finding 3](test_board.md#findings)
+25. A comment body holding `[[card-id]]` also makes a link ref on the real board; the port's records carry no refs and
+    no engine code reads them. None, by design. [test_board.md, Finding 4](test_board.md#findings)
+26. The wired adapter waits the harness's default ten minutes for the lock and no setting changes it, so a zero wait
+    is proved only over a stub harness. Milestone 5. [test_board.md, Finding 5](test_board.md#findings)
+27. The fake's release rule is narrower than the board's (it releases a blocker only on `done` and ignores a blocker
+    id it does not hold); no shared case depends on the difference. Milestone 4, the maintainer's call.
+    [test_board.md, Finding 6](test_board.md#findings)
+
+**test_fake_board.md**
+
+28. The fake is held to the real board case by case: every case the real board can be seeded for runs again under the
+    same id over the wired adapter. Closed by card `3f7d3404`. [test_fake_board.md, Finding 1](test_fake_board.md#findings)
+29. The fake now refuses a status outside the board's vocabulary and answers `blocked_by` ascending by id, as the
+    board does. Closed by card `3f7d3404`. [test_fake_board.md, Finding 2](test_fake_board.md#findings)
+
+**test_dispatch.md**
+
+30. The harness names and the default harness come from the launcher, which reads them from `harness`'s
+    `ListHarnesses`. None, by design. [test_dispatch.md, Finding 1](test_dispatch.md#findings)
+31. The runner opens its attempts in the run folder it is given; that this is the folder `runstore`'s `OpenRunFolder`
+    answers is the composition root's. Milestone 5. [test_dispatch.md, Finding 2](test_dispatch.md#findings)
+32. `classify` takes the limit hit `harness` already read, so `am`'s `clock` and `adapter.limit_hit` parameters are
+    gone. None, by design. [test_dispatch.md, Finding 3](test_dispatch.md#findings)
+33. `ProcessEnd` carries no log path, so `classify` cannot read the log as a result. None, by design.
+    [test_dispatch.md, Finding 4](test_dispatch.md#findings)
+34. `next_attempt` counts attempt folders only, a deviation recorded in [engine-deviations.md](../engine-deviations.md).
+    None, by design. [test_dispatch.md, Finding 5](test_dispatch.md#findings)
+35. `adopt` reads another run through the `RecordedRuns` port, which no adapter implements: only `FakeRecordedRuns`
+    does. Milestone 5. [test_dispatch.md, Finding 6](test_dispatch.md#findings)
+36. The journal port `PhaseJournal` has no adapter: `RunstoreJournal` does not record attempts, and the walk tests
+    hand the runner a mock. Milestone 5. [test_dispatch.md, Finding 7](test_dispatch.md#findings)
+37. A running attempt could not be cancelled, since each launch had a fresh `LaunchHandle` nothing outside the adapter
+    reached. Closed by card `da7f6748` (03.4.6.2). [test_dispatch.md, Finding 8](test_dispatch.md#findings)
+38. `adopt` had no caller in `am`; in `unlit` the agent tool calls it when a resume carries a floor, and the walk's
+    exactly-once tests prove a finished phase is adopted once across a crash. Closed by card `5334e07d`, with card
+    `6215a331`. [test_dispatch.md, Finding 9](test_dispatch.md#findings)
+
+**test_integrate_workflow.md**
+
+39. The conflict is not made by a real git: the walk reads scripted answers, the shapes the merge gate's own tests
+    pin. None, by design. [test_integrate_workflow.md, Finding 1](test_integrate_workflow.md#findings)
+
+**test_state.md**
+
+40. That `Adoption`'s fields are `runstore`'s `TurnFloor`'s is proved through `runstore`'s published `FloorEntry`,
+    pinned on both sides. Closed by card `3a6bd80f`. [test_state.md, Finding 1](test_state.md#findings)
+41. `RunDeps` and `current_run` are in `domain/`, not `adapters/`: they import no outside package, and
+    `take_adoption` is a state transition. None, by design. [test_state.md, Finding 2](test_state.md#findings)
+
+**test_context.md**
+
+42. A `$model` tag names `unlit`'s module path, so a checkpoint `unlit` writes differs in text from `am`'s and `unlit`
+    cannot decode a model `am` tagged. Milestone 5: a replay that compares stored checkpoint state expects `unlit`
+    module paths. [test_context.md, Finding 1](test_context.md#findings)
+43. `decode` imports nothing: a model whose module the engine has not loaded is refused; see
+    [engine-deviations.md](../engine-deviations.md#a-model-tag-that-names-no-loaded-model-is-an-engineerror). None,
+    by design. [test_context.md, Finding 2](test_context.md#findings)
+44. The codec and the pool helpers are static methods of `ContextCodec` and `PoolCodec`, since a file of `domain/` or
+    `adapters/` defines no public top-level function. None, by design. [test_context.md, Finding 3](test_context.md#findings)
+
+**test_checkpoint.md**
+
+45. `WalkService` gives `RunDeps.checkpoints` a `CheckpointService` over its `CheckpointJournal`; composing it with
+    `RunstoreJournal` and `SystemClock` is the composition root's. Milestone 5.
+    [test_checkpoint.md, Finding 1](test_checkpoint.md#findings)
+46. `StoreRunJournal.save_checkpoint` is tested against a mock store; no test saves a checkpoint end to end into a
+    real run database. Milestone 5. [test_checkpoint.md, Finding 2](test_checkpoint.md#findings)
+
+**test_compile.md**
+
+47. `RunDeps.store`, `story_id` and `clock` are read by no tool; `store` stays `None` for the positional order a test
+    pins. None, by design. [test_compile.md, Finding 1](test_compile.md#findings)
+48. `clear_cache` is not brought over: no test needs it. None, by design. [test_compile.md, Finding 2](test_compile.md#findings)
+49. The exact prompt text of a looped-back phase is `render_prompt`'s, proved by the `feedback` rows of its own tests.
+    None, by design. [test_compile.md, Finding 3](test_compile.md#findings)
+
+**test_walk.md**
+
+50. "Importing the module loads no `pygents`" is held by `xarch check --strict` (`pygents-only-in-workflow`), not by a
+    test. None, by design. [test_walk.md, Finding 1](test_walk.md#findings)
+51. `am`'s private alias `_gate_values` is not carried. None, by design. [test_walk.md, Finding 2](test_walk.md#findings)
+52. `subtask_context` takes the `SubtaskFacts` Protocol, not `runs`' `SubtaskRun`, and no test proves `SubtaskRun`
+    satisfies it. Milestone 5 (the `runs` caller passes its record). [test_walk.md, Finding 3](test_walk.md#findings)
+53. The real recording path from `RunstoreJournal` to `DbRunStore` is proved link by link, not end to end.
+    Milestone 5. [test_walk.md, Finding 4](test_walk.md#findings)
+
+**test_engine.md**
+
+54. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built.
+    Milestone 5. [test_engine.md, Finding 1](test_engine.md#findings)
+55. `SavedCheckpoint.kept_commands` has no caller outside tests: its caller is the resume report. Milestone 5.
+    [test_engine.md, Finding 2](test_engine.md#findings)
+56. `am`'s default clock is not brought over: the walk is always given its `Clock`. Milestone 5.
+    [test_engine.md, Finding 3](test_engine.md#findings)
+
+**test_cancellation.md**
+
+57. An `asyncio` cancel of the walk and the kill of its turn's process are not driven end to end; the kill is proved at
+    the bridge and a killed walk's resumable turn by the resume tests. Milestone 5.
+    [test_cancellation.md, Finding 1](test_cancellation.md#findings)
+
+**test_resume.md**
+
+58. `am`'s five-step and loop workflows are not built: every resume row walks the declared `task` workflow. None, by
+    design. [test_resume.md, Finding 1](test_resume.md#findings)
+59. A fresh process is not simulated: a newly built controller over the same compiled `task` stands in for it. None,
+    by design. [test_resume.md, Finding 2](test_resume.md#findings)
+
+**test_exactly_once.md**
+
+60. Orphaned `started` attempts are not marked `harness_error` on resume, which is the resume command's; a `started`
+    attempt is proved never adopted. Milestone 5. [test_exactly_once.md, Finding 1](test_exactly_once.md#findings)
+61. The source run is read through a fake `RecordedRuns` folded from the earlier walks' journal writes; whether the
+    journal file or the events are read is the adapter's. None, by design.
+    [test_exactly_once.md, Finding 2](test_exactly_once.md#findings)
+
+**steps_seam_verify.md**
+
+62. `verify.run_suite_leaves_the_worktree_and_the_repo_untouched` observes a real repository, which no tier builds
+    around the service; the adapters tier runs that case's command for real. None, by design.
+    [steps_seam_verify.md, Finding 1](steps_seam_verify.md#findings)
+63. The real-runner cases are proved in two halves joined by `RUNS`, never in one test. Milestone 5.
+    [steps_seam_verify.md, Finding 2](steps_seam_verify.md#findings)
+
+**steps_seam_docs_commit.md**
+
+64. The real-repository cases are not replayed: each records a real repository's final state, not the git calls, and
+    is proved in two halves. Milestone 5. [steps_seam_docs_commit.md, Finding 1](steps_seam_docs_commit.md#findings)
+
+**steps_seam_integrate.md**
+
+65. The real-repository cases are not replayed: each records a real repository's final state, not every git call, and
+    is proved in two halves. Milestone 5. [steps_seam_integrate.md, Finding 1](steps_seam_integrate.md#findings)
+
+**steps_seam_worktree.md**
+
+66. The 21 real-git cases are not replayed: `ensure` is a service and no tier runs it over the real adapter, so each is
+    proved in two halves. Milestone 5. [steps_seam_worktree.md, Finding 1](steps_seam_worktree.md#findings)
+67. Of the 8 lock cases, 2 are replayed over `FakeRepositoryLock`; the 6 others observe real threads and the real lock
+    and are proved in halves. Milestone 5. [steps_seam_worktree.md, Finding 2](steps_seam_worktree.md#findings)
+
+**steps_seam_plan_check.md**
+
+68. The cases are replayed over `FakeFiles`, not on real files. Milestone 5 (the whole-run replay runs the step on
+    disk). [steps_seam_plan_check.md, Finding 1](steps_seam_plan_check.md#findings)
+
+**steps_seam_rollup.md**
+
+69. The recorded lock was a real `flock`; the replay runs against the fake's in-process lock, and that the wired
+    board's lock keeps another process out is proved over the real board module. Closed by card `3f7d3404`.
+    [steps_seam_rollup.md, Finding 1](steps_seam_rollup.md#findings)
+
+**steps_seam_stale_base.md**
+
+70. The real-git cases are not replayed: each records the final state of real repositories, not the git calls; the 5
+    `ensure` cases are proved in two halves. Milestone 5. [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings)
+
+**test_locks.md** (milestone 3's map, changed by milestone 4)
+
+71. The board adapter takes the project lock through `HoldProjectLock` (card `3f7d3404`); the git lock does not, since
+    no adapter implements `RepositoryLock`, nor does the outbox flush. Milestone 5.
+    [test_locks.md, Finding 4](test_locks.md#findings)
+
+`test_bridge.md`, `test_engine_registry.md` and `test_stop_bridge.md` have no findings.
+
+### Milestone-wide findings
+
+1. The workflow controller's use cases, checked against what `runs` will call (milestone design §3): "walk a
+   subtask" is `WorkflowController.walk_subtask` with `workflow="task"`, and "run the integrate workflow" is the same
+   use case with `workflow="integrate"`, one use case for both. "Write a card's status and roll it up" has none: the
+   rollup is `RollupService`, a step the walk calls, and `BoardModuleBoard` is built in `bootstrap/`, but no use case
+   reaches it from outside the module. Milestone 5: `runs` is the first caller, and its cards shape the use case.
+
+Here "milestone design" means `docs/superpowers/specs/2026-12-03-phase-03-milestone-4-workflow-design.md`.
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
