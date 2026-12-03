@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -108,3 +109,76 @@ class BoardLockError(RuntimeError):
         self.message = message
         self.kind = kind
         super().__init__(message)
+
+
+class GitError(RuntimeError):
+    """A git command that could not run or exited non-zero.
+
+    `message` is what went wrong, `argv` a copy of the arguments git was given (after the executable), and
+    `exit_code` git's exit code, or `None` when git never ran. `str()` is `<message> (argv=<argv!r>, exit_code=<code!r>)`.
+    """
+
+    def __init__(self, message: str, *, argv: Sequence[str], exit_code: int | None = None) -> None:
+        self.message = message
+        self.argv = list(argv)
+        self.exit_code = exit_code
+        super().__init__(f"{message} (argv={self.argv!r}, exit_code={exit_code!r})")
+
+
+class RepositoryLockTimeoutError(RuntimeError):
+    """A repository's git lock was not obtained within the wait.
+
+    `repo` names the repository as the caller spelled it; `reason` says why, and is the whole `str()`.
+    """
+
+    def __init__(self, reason: str, *, repo: str) -> None:
+        self.reason = reason
+        self.repo = repo
+        super().__init__(reason)
+
+
+class UntaggedDocumentsError(RuntimeError):
+    """The spec and the plan are committed, but no commit on the branch carries this plan's hash.
+
+    `plan_hash`, `spec_path` and `plan_path` are as given; `str()` names all three and says the documents must be committed
+    with the trailer, or removed, by hand.
+    """
+
+    def __init__(self, *, plan_hash: str, spec_path: str, plan_path: str) -> None:
+        self.plan_hash = plan_hash
+        self.spec_path = spec_path
+        self.plan_path = plan_path
+        super().__init__(
+            f"{spec_path} and {plan_path} have nothing to commit, but no commit on this branch carries the trailer "
+            f"Plan-Hash: {plan_hash}. The documents are tracked and untagged, so a resumed run would read them as debris. "
+            "Commit them with the trailer, or remove them, by hand."
+        )
+
+
+class PartlyIgnoredDocumentsError(RuntimeError):
+    """Git ignores one of the two documents and not the other.
+
+    `ignored` is the path git ignores, `tracked` the other; `str()` names both.
+    """
+
+    def __init__(self, *, ignored: str, tracked: str) -> None:
+        self.ignored = ignored
+        self.tracked = tracked
+        super().__init__(
+            f"git ignores {ignored} but not {tracked}. The spec and the plan are committed together or not at all: "
+            "ignore both paths, or neither."
+        )
+
+
+class MergeInProgressError(RuntimeError):
+    """A merge is already under way in the integration worktree, so no new merge starts on top of it.
+
+    `worktree` is the path as given; `str()` names it twice and says a human must resolve the conflict and commit there,
+    then relaunch."""
+
+    def __init__(self, worktree: str) -> None:
+        self.worktree = worktree
+        super().__init__(
+            f"a merge is already in progress in {worktree}: an earlier conflict was never resolved. A human must finish it "
+            f"-- resolve the conflict and commit in {worktree} -- then relaunch."
+        )

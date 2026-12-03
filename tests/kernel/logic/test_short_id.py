@@ -1,6 +1,6 @@
 import pytest
 
-from unlit.modules.runs.application.logic.short_id import short_id
+from unlit.kernel.logic.short_id import short_id
 
 
 def test_short_id_is_first_eight_hex_chars_dashes_ignored():

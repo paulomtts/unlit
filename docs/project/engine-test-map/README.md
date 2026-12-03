@@ -8,7 +8,8 @@ footnote. The maintainer reads the map to land each milestone.
 - **Layout.** There is one file per `am` test file, named after it (`tests/test_census.py` is `test_census.md`). Each
   file has a `Source:` line (the `am` path and the card), `## Findings`, `## Where each class went` (or `name`),
   `## Tests` (columns `am test | verdict | unlit test | note`), and sometimes `## Added` or, in `test_reducers.md`,
-  `## Carried from test_results.py`.
+  `## Carried from test_results.py`. Two `am` files named `test_integrate.py` exist; `tests/steps/test_integrate.py` is
+  `test_integrate_step.md`.
 - **Verdicts.**
   - `moved`: the `unlit` test proves the same thing in the same shape, renamed at most.
   - `reshaped`: the same thing is proved in another shape, for example as a row of a table test or as two tests.

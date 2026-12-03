@@ -1,0 +1,87 @@
+import re
+from collections.abc import Mapping
+from pathlib import Path
+
+from unlit.kernel.logic.short_id import short_id
+
+VALIDATED_MARKER = "<!-- task-pipeline: validated -->"
+"""What Validate writes into a plan it has signed off. A plan holds it when its text contains it as a literal substring;
+no pattern is matched."""
+
+_MD = ".md"
+_SHORT_ID = re.compile(r"[0-9a-f]{8}")
+
+
+def matches_card(filename: object, card: str) -> bool:
+    """Whether `filename` is a plan of the short id `card`: a name ending `.md` whose stem's last `-`-separated segment is
+    `card`. `None` reads as `""`, anything else as `str(filename)`."""
+    name = "" if filename is None else str(filename)
+    if not name.endswith(_MD):
+        return False
+    return name[: -len(_MD)].split("-")[-1] == card
+
+
+def pick_plan(filenames: object, card: str) -> str | None:
+    """The lexicographically greatest name of `filenames` that `matches_card` holds for; `None` when none does or when
+    `filenames` is `None`."""
+    if filenames is None:
+        return None
+    hits = sorted(name for name in filenames if matches_card(name, card))
+    return hits[-1] if hits else None
+
+
+def card_short_id(card: object) -> str:
+    """The card's eight-character short id. A `str` of exactly eight lowercase hex digits is returned as it is, any other
+    `str` goes through `short_id`, a mapping's `id` key or any other object's `id` attribute goes through `short_id`;
+    whatever `short_id` refuses raises its `ValueError("not a card id: <repr>")`."""
+    if isinstance(card, str):
+        if _SHORT_ID.fullmatch(card):
+            return card
+        return short_id(card)
+    raw = card.get("id") if isinstance(card, Mapping) else getattr(card, "id", None)
+    return short_id(raw)
+
+
+def plans_directory(plans_dir: object | None, repo_dir: object | None) -> str:
+    """The folder a card's plans are looked for in: `str(plans_dir)` when given, else `<repo_dir>/.claude/plans`; a
+    `ValueError` when neither is given."""
+    if plans_dir is not None:
+        return str(plans_dir)
+    if repo_dir is None:
+        raise ValueError("plan_check.find_validated_plan needs plans_dir or repo_dir, got neither")
+    return str(Path(repo_dir) / ".claude" / "plans")
+
+
+def has_validated_plan(result: object) -> bool:
+    """Whether `result` is a mapping whose `found` and `validated` are both truthy; false for anything else."""
+    if not isinstance(result, Mapping):
+        return False
+    return bool(result.get("found")) and bool(result.get("validated"))
+
+
+def resolved_plan_path(plan_path: object, worktree: object | None) -> Path:
+    """The plan file to sign off: `plan_path` stripped of surrounding whitespace, as it is when absolute, else rooted at
+    `worktree` stripped. A `ValueError` when `plan_path` is `None` or blank, or when it is relative and `worktree` is
+    `None` or blank."""
+    text = "" if plan_path is None else str(plan_path).strip()
+    if text == "":
+        raise ValueError(f"plan_check.mark_validated needs a plan_path, got {plan_path!r}")
+    path = Path(text)
+    if path.is_absolute():
+        return path
+    root = "" if worktree is None else str(worktree).strip()
+    if root == "":
+        raise ValueError(
+            f"plan_check.mark_validated got the relative plan_path {text!r} and no worktree to root it at "
+            f"(worktree={worktree!r})"
+        )
+    return Path(root) / path
+
+
+def marker_suffix(text: str) -> str:
+    """What to append to a plan holding `text` to sign it off: nothing when `text` already holds `VALIDATED_MARKER`,
+    else the marker as a line of its own, preceded by a line break when `text` is not empty and does not end with one."""
+    if VALIDATED_MARKER in text:
+        return ""
+    separator = "\n" if text and not text.endswith("\n") else ""
+    return f"{separator}{VALIDATED_MARKER}\n"
