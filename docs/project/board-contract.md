@@ -11,7 +11,7 @@ The engine never writes run state to the board. The board only receives status c
 ## 2. The records
 
 Unknown extra fields in what the board returns are ignored, so the board may add fields without breaking the engine.
-`status` is a free string in the board's own vocabulary: `todo`, `in_progress`, `done`, `blocked`. `blocked` is derived from unfinished blockers or a blocked parent; it is never stored.
+`status` is a string of the board's vocabulary: the six stored statuses `todo`, `in_progress`, `done`, `merged`, `canceled`, `archived`, and `blocked`, which is derived from unfinished blockers or a blocked parent and never stored.
 A card whose stored status is not `todo` keeps that status.
 
 **Card** (returned by `show` and `set_status`)
@@ -54,7 +54,7 @@ Every failure listed below is a `BoardError` (section 4).
 | `tree` | `card_id` | one tree node: that card with its descendants | as `show`; or the board answers with anything other than exactly one root |
 | `roots` | nothing | a list of tree nodes, one per top-level card, descendants nested under `children`; an empty board gives an empty list | the board reports a failure, or its answer is not a list of valid nodes |
 | `set_status` | `card_id`, `status` | the card, as it is after the write | the board reports a failure (for example an unknown card), or its answer is not a valid card |
-| `comment_add` | `card_id`, `body`, `author` (default `"am"`) | the new comment's id, a string | the board reports a failure (an unknown card, an empty body), or it returns no string id |
+| `comment_add` | `card_id`, `body`, `author` (default `"unlit"`) | the new comment's id, a string | the board reports a failure (an unknown card, an empty body), or it returns no string id |
 | `comment_list` | `card_id` | a list of comments, oldest first, every author included; no comments gives an empty list | the board reports a failure (an unknown card), or an item lacks a string `id`, `body` or `author` |
 
 Further facts:
@@ -62,24 +62,24 @@ Further facts:
 - For failures the board reports, its own message is passed on unchanged. The engine adds no wording and no "not found" rule of its own.
 - Ordering and depth of `tree` and `roots` come from the board; the engine does not sort or re-parent.
 - `set_status` is safe to repeat: the board stores the value it is given, so the same transition twice succeeds twice. The engine relies on this because a resumed run repeats whole phases.
-- `set_status` does not check the status string itself. Which values the board accepts is the board's rule. Setting `blocked` is refused by the fake (section 6); `board.py` does not say whether the board itself refuses it.
+- `set_status` stores only one of the six stored statuses, matched exactly: the board refuses any other value (`InvalidStatusError`) and refuses `blocked`, which it derives. The fake refuses the same values (section 6).
 - `comment_add` is not safe to repeat: nothing is deduplicated, so a second call adds a second comment. The caller that drives it (the outbox flush) owns that.
 - `show` does not cache. The engine caches the card at run start.
-- An empty body is refused by the board; today's fake also refuses a body that is only whitespace. Whether the real board refuses a whitespace-only body is not in `board.py`.
-- Failures where the board never answers properly are also `BoardError`s, and exist only because today's board is a command-line program: the program cannot be started, it fails with no output, it prints text that is not JSON, it prints JSON that is not an `{ok, data}` envelope, it reports ok with no `data`, or it reports ok with a non-zero exit code.
+- An empty body and a body that is only whitespace are both refused by the board (`EmptyCommentError`), and by the fake.
+- The board is called in-process, so the failures of a command-line board (no program, no output, text that is not JSON, a malformed envelope) do not arise.
 
 ## 4. The one error
 
-Every failure surfaces as `BoardError`. Today it carries four fields.
+Every failure surfaces as `BoardError`. It carries two fields, `message` and `error_type`; `argv` and `exit_code` are dropped (see [engine-deviations.md](engine-deviations.md)).
 
 | Field | Meaning | Only for a command-line board? |
 |---|---|---|
 | `message` | the board's own message, or a message the engine wrote when the board's answer was malformed | no |
-| `argv` | the command line that was run, as a list | yes |
-| `exit_code` | the program's exit code; absent when the program could not be started | yes |
+| `argv` | the command line that was run, as a list | yes; dropped |
+| `exit_code` | the program's exit code; absent when the program could not be started | yes; dropped |
 | `error_type` | the board's error kind; absent for failures the engine detected itself. Only a board that reports typed errors fills it | no |
 
-The values today's fake gives, as it mirrors the board (`board.py` itself names only `EntityNotFoundError`):
+The values the board gives, and the fake with it:
 
 | Failure | `error_type` |
 |---|---|
@@ -87,10 +87,12 @@ The values today's fake gives, as it mirrors the board (`board.py` itself names 
 | unknown card on `comment_add`, `comment_list` | `EntityNotFoundError` |
 | `set_status` to `blocked` | `InvalidStatusError` |
 | `comment_add` with a blank body | `EmptyCommentError` |
+| a directory no project owns, on any operation (the board only) | `ProjectNotFoundError` |
+| `set_status` to a status outside the six stored statuses | `InvalidStatusError` |
 
-`argv` and `exit_code` only make sense for a command-line board. Whether they stay is decided in 3.7.
+`argv` and `exit_code` only make sense for a command-line board, and are dropped.
 A caller that runs a `best_effort` phase records the error and carries on; tolerance is the engine's policy, not the board's.
-A lock timeout (section 5) is a different error and is not a `BoardError`.
+A failure to take the write lock (section 5) is a `BoardLockError`, not a `BoardError`.
 
 ## 5. Writes are serialized
 
@@ -100,7 +102,7 @@ The lock is keyed by the resolved `repo_dir`, or by the resolved working directo
 `set_status` runs under that lock, one per project. The lock works across threads and across engine processes on the same project.
 A rollup (walking up a card's ancestors and changing statuses on the way) holds the same lock around its whole read-modify-write walk, so the walk is one step. The lock is reentrant: the rollup's inner `set_status` calls do not wait on themselves.
 Reads (`show`, `tree`, `roots`) take no lock. `comment_add` and `comment_list` take none inside the board either; the outbox flush that posts comments takes the same project lock around each comment it posts.
-If the lock cannot be taken in time, `LockTimeoutError` is raised and is not turned into a `BoardError`.
+If the lock cannot be taken (the wait ran out, or the lock was refused), a `BoardLockError` is raised on entry, holding nothing: its `kind` is `LockTimeoutError` for a timeout, its message the lock's own, and it is never a `BoardError`.
 
 ## 6. What the fake must do
 
@@ -111,9 +113,10 @@ The interface-level fake of roadmap item 3.7 is new work, modelled on it.
 - It holds cards and comments in memory, and answers the six operations in the shapes of section 2.
 - It records each successful write, in call order, in `writes`, as plain tuples: `("set_status", card_id, status)` or `("comment_add", card_id, body, author)`.
 - It does not record a refused write. A refused write changes nothing.
-- It refuses an unknown card, setting `blocked`, and a blank comment body (empty or whitespace-only). Whether the real board refuses `blocked` is not in `board.py`.
+- It refuses an unknown card, setting `blocked`, a status outside the six stored statuses (matched exactly), and a blank comment body (empty or whitespace-only), as the board does.
 - A `set_status` with the value the card already has is still a success and is still recorded in `writes`.
 - It orders `tree`, `roots` and `comment_list` by creation time, oldest first.
-- It derives `blocked` only for a card whose stored status is `todo`, when a blocker is not `done` or its parent is blocked. A blocker id that is not on the board is ignored.
+- It answers `blocked_by` ascending by id, as the board does.
+- It derives `blocked` only for a card whose stored status is `todo`, when a blocker is not `done` or its parent is blocked. A blocker id that is not on the board is ignored. The board's release rule is wider (a blocker card reading `merged`, `canceled` or `archived`, or whose children are all released, also releases; an unknown blocker id holds back); see [engine-test-map/test_board.md](engine-test-map/test_board.md), Finding 6.
 - Cards and comments added to set up a test are not recorded as writes.
 - It must offer the write lock of section 5: a lock the engine can take, which may do nothing in a single-threaded test.

@@ -4,11 +4,12 @@ Source: `am` at `74cc2a0`, `tests/test_locks.py`. Card `1d7a9b7a`.
 
 ## Findings
 
-1. Nothing calls the lock yet, so it has no port: `am`'s callers are `board.write_lock` (name `board`) and
-   `steps/worktree.git_lock` (name `git`), and `LockTimeoutError` is caught in `comments.py` and `cli.py`. The port, its
-   fake, the wiring of one `ProcessLocks(settings.data_dir)` in bootstrap and the mapping of `LockTimeoutError` to a
-   result land with the first user. Milestones 4 and 5: milestone 4 brings the git lock, milestone 5 the board's write
-   lock.
+1. The lock had no port: `am`'s callers are `board.write_lock` (name `board`) and `steps/worktree.git_lock` (name
+   `git`), and `LockTimeoutError` is caught in `comments.py` and `cli.py`. The `harness` use case `HoldProjectLock`
+   brings the port `ProjectLocks`, its fake `FakeProjectLocks`, the bootstrap wiring of one
+   `ProcessLocks(settings.data_dir)` and the mapping of `LockTimeoutError` to `LockTimedOut` and of `LockOrderError`,
+   an unsafe name and `OSError` to `LockRefused`; see [engine-deviations.md](../engine-deviations.md). Closed by card
+   `5c5fda84`.
 2. The lock files live in `<data dir>/locks/` (`~/.local/share/unlit/locks/`), not in `am`'s
    `~/.local/share/agent-manager/projects/`, so `am` and `unlit` driving one repository at once do not exclude each
    other. None, by design (design §5; [test_paths.md](test_paths.md) Finding 3).
@@ -60,3 +61,6 @@ Source: `am` at `74cc2a0`, `tests/test_locks.py`. Card `1d7a9b7a`.
 | — | added | `tests/modules/harness/adapters/test_process_lock.py::test_an_interrupted_wait_closes_the_file_and_frees_both_layers` | a `sleep` that raises leaves neither layer taken |
 | — | added | `tests/modules/harness/adapters/test_process_lock.py::test_two_registries_share_one_object_per_file` | the registry is the process's, not the `ProcessLocks` object's |
 | — | added | `tests/modules/harness/adapters/test_process_lock.py::test_a_file_where_the_locks_folder_must_be_raises` | |
+4. The `workflow` board adapter `BoardModuleBoard` takes the lock (name `board`) through `HoldProjectLock`, and the lock
+   tests of `tests/acceptance/test_workflow_board.py` exercise the bootstrap wiring of `HoldProjectLock` (card
+   `3f7d3404`). The git lock of milestone 4 and the outbox flush of milestone 5 do not take it yet. Milestones 4 and 5.

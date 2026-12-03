@@ -4,6 +4,7 @@ from unlit.modules.harness.application.logic.argv_guard import ARGV_VISIBLE_WARN
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.limit_service import LimitService
+from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import (
     ArgvLeftAlone,
@@ -13,9 +14,14 @@ from unlit.modules.harness.contract import (
     Detached,
     DetachRefused,
     DetachResult,
+    HoldProjectLock,
+    HoldProjectLockResult,
     IsolationResolved,
     IsolationUnavailable,
     LimitReached,
+    LockHeld,
+    LockRefused,
+    LockTimedOut,
     LogOpened,
     NoLimitReached,
     OpenBoardLog,
@@ -32,9 +38,16 @@ from unlit.modules.harness.contract import (
     WriteReport,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError, UnsafeNameError
+from unlit.modules.harness.domain.errors import (
+    IsolationUnavailableError,
+    LockOrderError,
+    LockTimeoutError,
+    RunFolderUnavailableError,
+    UnsafeNameError,
+)
 
 _REFUSED = (OSError, RunFolderUnavailableError, UnsafeNameError)
+_LOCK_REFUSED = (LockOrderError, UnsafeNameError, OSError)
 
 
 class HarnessController:
@@ -44,11 +57,13 @@ class HarnessController:
         reexec_neutral: ReexecNeutralService,
         detach: DetachService,
         isolation: IsolationService,
+        locks: LockService,
     ) -> None:
         self._limits = limits
         self._reexec_neutral = reexec_neutral
         self._detach = detach
         self._isolation = isolation
+        self._locks = locks
 
     def read_limit(self, command: ReadLimit) -> ReadLimitResult:
         hit = self._limits.read_limit(command.log)
@@ -113,3 +128,16 @@ class HarnessController:
             return IsolationResolved(self._isolation.resolve(command.requested))
         except IsolationUnavailableError as error:
             return IsolationUnavailable(error.mode, error.detail)
+
+    def hold_project_lock(self, cmd: HoldProjectLock) -> HoldProjectLockResult:
+        """`LockHeld(lock)` once the calling thread holds the lock: enter `lock` with `with` on this thread, at once.
+        `LockTimedOut(path, timeout)` when the wait ran out, nothing held. `LockRefused` when this thread holds a
+        different project lock, when `name` is not one path component (nothing made), or when the lock's folder or
+        file cannot be had; nothing new is held. Any other exception propagates."""
+        try:
+            lock = self._locks.hold(cmd.repo_dir, cmd.name, cmd.timeout)
+        except LockTimeoutError as error:
+            return LockTimedOut(path=error.path, timeout=error.timeout)
+        except _LOCK_REFUSED as error:
+            return LockRefused(kind=type(error).__name__, message=str(error))
+        return LockHeld(lock=lock)
