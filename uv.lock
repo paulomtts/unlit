@@ -183,6 +183,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pygents"
+version = "0.7.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/e5/96a2614a311c9b19ec9701cd2e85c43a1854970a62e96aa4a3b82fe4e234/pygents-0.7.0.tar.gz", hash = "sha256:18b8bf34ba0687b8b6cb0aeccbe09195ca96f6dd95f3f698f9fc9aaf2fb5c8e0", size = 26366, upload-time = "2026-09-25T21:58:45.514Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/55/0f/7529742cc6520b3bdc8266e209d55cfc0d0afe0fcf15efbe38c9254578d2/pygents-0.7.0-py3-none-any.whl", hash = "sha256:6ec32827ae42b250f9cf0a9bc10fa493701fa1ff19f3ab48503a227f7e4fc1c7", size = 29514, upload-time = "2026-09-25T21:58:44.637Z" },
+]
+
+[[package]]
 name = "pygments"
 version = "2.21.0"
 source = { registry = "https://pypi.org/simple" }
@@ -351,6 +360,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
+    { name = "pygents" },
     { name = "typer" },
 ]
 
@@ -364,6 +374,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.9" },
+    { name = "pygents", specifier = ">=0.7.0" },
     { name = "typer" },
 ]
 
