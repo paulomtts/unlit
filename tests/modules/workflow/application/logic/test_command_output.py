@@ -67,6 +67,7 @@ def test_command_diagnostic_never_returns_an_empty_string(stdout, stderr, fallba
 
 
 @pytest.mark.parametrize("exit_code, label", [
+    pytest.param(0, "exit 0", id="zero is a plain exit not a signal"),
     pytest.param(1, "exit 1", id="one"),
     pytest.param(2, "exit 2", id="two"),
     pytest.param(300, "exit 300", id="an out of range code is shown as given"),
