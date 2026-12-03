@@ -98,6 +98,7 @@ from unlit.modules.runstore.application.services.status_service import StatusSer
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
+from unlit.modules.workflow.adapters.board_module_board import BoardModuleBoard
 
 
 @dataclass
@@ -112,6 +113,7 @@ class App:
     runstore: RunstoreController
     run_store: SqliteClient
     harness: HarnessController
+    workflow_board: BoardModuleBoard
 
 
 def build_app(settings: Settings) -> App:
@@ -126,6 +128,7 @@ def build_app(settings: Settings) -> App:
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
     harness = _harness(files=files, clock=clock, runstore=runstore, data_dir=settings.data_dir)
+    workflow_board = BoardModuleBoard(board, harness, files)
     cli = _cli()
 
     return App(
@@ -139,6 +142,7 @@ def build_app(settings: Settings) -> App:
         runstore=runstore,
         run_store=run_store,
         harness=harness,
+        workflow_board=workflow_board,
     )
 
 
