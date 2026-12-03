@@ -126,12 +126,12 @@ def test_a_resume_by_a_newly_built_controller_walks_its_own_services():
     with pytest.raises(Crash):
         rig.walk()
     killed = rig.last
-    written_before = list(killed.steps)
 
     resumed = rig.walk(resume_from=killed.latest())
 
     assert {record.digest for record in resumed.checkpoints} == {killed.latest().checkpoint.digest}
-    assert (killed.steps, resumed.step_names()) == (written_before, ["mark_validated", "docs_commit", "verify", "mark_done"])
+    assert (killed.step_names(), resumed.step_names()) == (
+        ["worktree", "mark_in_progress", "plan_check"], ["mark_validated", "docs_commit", "verify", "mark_done"])
 
 
 def test_a_parked_walk_resumes_to_done():
