@@ -40,5 +40,6 @@ class BoardPort(Protocol):
 
     def write_lock(self, repo_dir: Path | None) -> AbstractContextManager[None]:
         """The board's write lock for `repo_dir`, held with `with`: reentrant on one thread, exclusive across threads
-        and processes. A failure to take it is raised as it is, never as a `BoardError`."""
+        and processes. A failure to take it is raised as a `BoardLockError` on entry, holding nothing, never as a
+        `BoardError`."""
         ...

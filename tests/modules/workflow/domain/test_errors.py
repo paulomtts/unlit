@@ -5,6 +5,7 @@ import pytest
 from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
     BoardError,
+    BoardLockError,
     EngineError,
     LimitWaitInterrupted,
     RoleBundleError,
@@ -73,3 +74,9 @@ def test_a_board_error_carries_its_message_and_error_type_and_no_command_line():
     assert not hasattr(error, "argv")
     assert not hasattr(error, "exit_code")
     assert BoardError("m").error_type is None
+
+
+def test_a_board_lock_error_carries_its_message_and_kind_and_is_no_board_error():
+    error = BoardLockError("m", kind="LockTimeoutError")
+    assert (str(error), error.message, error.kind) == ("m", "m", "LockTimeoutError")
+    assert (isinstance(error, RuntimeError), isinstance(error, BoardError)) == (True, False)

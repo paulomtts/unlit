@@ -84,3 +84,14 @@ class BoardError(RuntimeError):
         self.message = message
         self.error_type = error_type
         super().__init__(message)
+
+
+class BoardLockError(RuntimeError):
+    """The board's write lock was not taken, and nothing is held: `kind` names the lock's failure (`LockTimeoutError`
+    when the wait ran out, or the class name of the error that refused it), `message` says why; `str(error)` is exactly
+    `message`."""
+
+    def __init__(self, message: str, *, kind: str) -> None:
+        self.message = message
+        self.kind = kind
+        super().__init__(message)
