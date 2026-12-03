@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from unlit.modules.runs.application.logic.short_id import short_id
+from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.task_branch import task_branch
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.errors import DependencyCycleError

@@ -2,9 +2,11 @@ from collections.abc import Callable, Iterator
 
 from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.contract import (
     BackupRefused,
@@ -13,15 +15,29 @@ from unlit.modules.runstore.contract import (
     EventsRefused,
     EventsResult,
     EventsShown,
+    FolderOpened,
+    FolderRefused,
     ListRuns,
     LogsBroken,
     LogsFollowing,
     LogsRefused,
     LogsResult,
     LogsShown,
+    OpenBoardsFolder,
+    OpenBoardsFolderResult,
+    OpenRunFolder,
+    OpenRunFolderResult,
+    Recorded,
+    RecordPhase,
+    RecordPhaseResult,
+    RecordRefused,
+    RecordSubtask,
+    RecordSubtaskResult,
     RunsRefused,
     RunsResult,
     RunsShown,
+    SaveCheckpoint,
+    SaveCheckpointResult,
     ShowEvents,
     ShowLogs,
     ShowStatus,
@@ -40,6 +56,7 @@ from unlit.modules.runstore.domain.errors import (
     BackupRefusedError,
     CliError,
     CorruptJournalError,
+    NoRunOpenError,
     RepoDirError,
     StoreBusyError,
     StoreColumnsError,
@@ -71,6 +88,9 @@ class RunstoreController:
         logs: LogsService,
         watch: WatchService,
         backup: BackupService,
+        folders: StoreFoldersService,
+        *,
+        journal: JournalService,
     ) -> None:
         self._status = status
         self._runs = runs
@@ -78,6 +98,8 @@ class RunstoreController:
         self._logs = logs
         self._watch = watch
         self._backup = backup
+        self._folders = folders
+        self._journal = journal
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -128,6 +150,54 @@ class RunstoreController:
         except _REFUSED as error:
             return BackupRefused(kind=type(error).__name__, message=str(error))
         return BackupTaken(data)
+
+    def open_run_folder(self, cmd: OpenRunFolder) -> OpenRunFolderResult:
+        """`FolderOpened(path)` once the run's folder exists; `FolderRefused` with the `OSError`'s class name and text
+        when it cannot be made. Any other exception propagates."""
+        try:
+            path = self._folders.run_folder(cmd.run_id)
+        except OSError as error:
+            return FolderRefused(kind=type(error).__name__, message=str(error))
+        return FolderOpened(path)
+
+    def open_boards_folder(self, cmd: OpenBoardsFolder) -> OpenBoardsFolderResult:
+        """`FolderOpened(path)` once the boards folder exists; `FolderRefused` with the `OSError`'s class name and text
+        when it cannot be made. Any other exception propagates."""
+        try:
+            path = self._folders.boards_folder()
+        except OSError as error:
+            return FolderRefused(kind=type(error).__name__, message=str(error))
+        return FolderOpened(path)
+
+    def record_phase(self, cmd: RecordPhase) -> RecordPhaseResult:
+        """`Recorded()` once the phase is written; `RecordRefused` with the error's class name and text when the store
+        gave up after its retries (`StoreBusyError`) or this process holds no run (`NoRunOpenError`). Any other
+        exception propagates."""
+        try:
+            self._journal.record_phase(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def record_subtask(self, cmd: RecordSubtask) -> RecordSubtaskResult:
+        """`Recorded()` once the subtask is written; `RecordRefused` with the error's class name and text when the store
+        gave up after its retries (`StoreBusyError`) or this process holds no run (`NoRunOpenError`). Any other
+        exception propagates."""
+        try:
+            self._journal.record_subtask(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def save_checkpoint(self, cmd: SaveCheckpoint) -> SaveCheckpointResult:
+        """`Recorded()` once the checkpoint is saved; `RecordRefused` with the error's class name and text when the
+        store gave up after its retries (`StoreBusyError`) or this process holds no run (`NoRunOpenError`). Any other
+        exception propagates."""
+        try:
+            self._journal.save_checkpoint(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:

@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from unlit.infra.files import LocalFiles
@@ -77,3 +79,13 @@ def test_there_is_no_generic_critic():
     with pytest.raises(RoleBundleError) as caught:
         PackagedRoleFiles(LocalFiles()).load("critic")
     assert (caught.value.reason, caught.value.role) == ("no such role bundle", "critic")
+
+
+@pytest.mark.parametrize("role, inputs", [
+    pytest.param("spec_critic", ("card", "spec_path"), id="the spec_critic brief names only the card and the spec"),
+    pytest.param("plan_critic", ("spec_path", "plan_path"), id="the plan_critic brief names only the spec and the plan"),
+])
+def test_each_critic_brief_names_only_its_phases_inputs(role, inputs):
+    named = set(re.findall(r"`## (\w+)`", shipped(role).system))
+    assert named
+    assert named <= set(inputs)

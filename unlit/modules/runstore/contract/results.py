@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -150,3 +151,43 @@ class BackupRefused:
 
 
 BackupResult = BackupTaken | BackupRefused
+
+
+@dataclass(frozen=True)
+class FolderOpened:
+    """The folder exists at `path`, its content kept."""
+
+    path: Path
+
+
+@dataclass(frozen=True)
+class FolderRefused:
+    """The folder could not be made: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+OpenRunFolderResult = FolderOpened | FolderRefused
+
+OpenBoardsFolderResult = FolderOpened | FolderRefused
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """The write happened."""
+
+
+@dataclass(frozen=True)
+class RecordRefused:
+    """The write did not happen: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+RecordPhaseResult = Recorded | RecordRefused
+
+RecordSubtaskResult = Recorded | RecordRefused
+
+SaveCheckpointResult = Recorded | RecordRefused

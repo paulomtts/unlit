@@ -19,6 +19,8 @@ LAYOUT = StoreLayout(Path("/d"))
                  id="an attempt is phase dot number in the card's folder in the run's folder"),
     pytest.param(LAYOUT.attempt_path("run-abc", "abc123", "verify", 2), Path("/d/runs/run-abc/abc123/verify.2"),
                  id="the phase names the attempt's folder"),
+    pytest.param(LAYOUT.boards_path, Path("/d/boards"), id="the boards folder is boards in the data folder"),
+    pytest.param(LAYOUT.run_path("../x"), Path("/d/runs/../x"), id="a run id is joined as given, a parent step kept"),
 ])
 def test_the_store_files_are_named_under_the_data_folder(path, expected):
     assert path == expected

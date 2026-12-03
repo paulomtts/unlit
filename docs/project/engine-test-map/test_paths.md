@@ -5,8 +5,10 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 ## Findings
 
 1. `project_digest` no longer resolves its argument: its callers must pass a resolved path (for example from
-   `LocalFiles.real_path`). No `unlit` caller exists yet, so no test proves that a caller resolves first. Milestones 3
-   and 5: milestone 3 brings the `harness` lock paths and milestone 5 the board-run logs.
+   `LocalFiles.real_path`). `harness`'s `ProcessLocks.lock` resolves the root through `LocalFiles.real_path` first,
+   pinned by `test_one_object_per_real_path` and `test_a_relative_spelling_names_the_same_file` of
+   `tests/modules/harness/adapters/test_process_lock.py` (card `1d7a9b7a`); no test proves it yet for the board-run
+   logs. Milestone 5.
 2. `_runstore` in `unlit/bootstrap/app.py:251-343` builds `StoreLayout(settings.data_dir)` and opens `runs.db`
    there, the folder where `unlit.db` is opened (`app.py:103`). `tests/acceptance/test_status.py::test_status` row
    `newer-runs-db` seeds `data/unlit/runs.db` and the built app refuses that very file, so `runs.db` beside
@@ -39,8 +41,8 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 | `paths.attempt_path` | `StoreLayout.attempt_path` |
 | `paths.highest_attempt`, `recorded_attempts`, `list_run_ids` | `LocalRunTree` methods of the same names |
 | `paths._projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs` | left: the legacy per-project databases, read only by `migrate`, not brought over (design l. 100-101) |
-| `paths.project_lock_path` | left for milestone 3, `harness` (`locks`, design l. 145) |
-| `paths.boards_dir` | left for milestone 5, `runs` (a detached board run's log, design l. 147) |
+| `paths.project_lock_path` | `harness`'s `ProcessLocks.lock` (`unlit/modules/harness/adapters/process_lock.py`), the folder `<data dir>/locks/` (card `1d7a9b7a`) |
+| `paths.boards_dir` | `StoreLayout.boards_path` names it; `runstore`'s use case `OpenBoardsFolder` (`StoreFoldersService.boards_folder`, `LocalRunTree.make`) makes it (card `780ba591`) |
 
 ## Tests
 
@@ -59,18 +61,18 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 | `test_project_db_path_digest_is_sha256_of_resolved_root:99` | left | | as above; the digest half is proved by `tests/kernel/logic/test_project_digest.py` |
 | `test_project_db_path_digest_matches_a_fixed_vector:109` | left | | as above; the digest half is proved by `tests/kernel/logic/test_project_digest.py::test_project_digest_matches_a_fixed_vector` |
 | `test_project_db_path_accepts_a_root_that_does_not_exist:119` | left | | as above |
-| `test_project_lock_path_sits_beside_the_project_db:129` | left | | `project_lock_path` moves to `harness`, milestone 3 (design l. 145) |
-| `test_project_lock_path_creates_the_projects_dir_but_not_the_file:141` | left | | as above |
-| `test_project_lock_path_differs_per_name_and_per_root:155` | left | | as above |
-| `test_project_lock_path_resolves_relative_and_symlinked_spelling:173` | left | | as above |
-| `test_project_lock_path_digest_matches_a_fixed_vector:189` | left | | as above; its fixed vector must be carried to milestone 3 |
-| `test_project_lock_path_never_lands_inside_the_repository:199` | left | | as above |
+| `test_project_lock_path_sits_beside_the_project_db:129` | reshaped | `tests/modules/harness/adapters/test_process_lock.py::test_one_object_per_real_path`, `tests/modules/harness/adapters/test_process_lock.py::test_the_lock_file_is_under_the_data_folder_not_the_repository` | the name `<digest>.board.lock`; the folder is `<data dir>/locks/`, there is no project database beside it ([test_locks.md](test_locks.md) Finding 2) |
+| `test_project_lock_path_creates_the_projects_dir_but_not_the_file:141` | reshaped | `tests/modules/harness/adapters/test_process_lock.py::test_lock_makes_the_folder_but_not_the_file` | |
+| `test_project_lock_path_differs_per_name_and_per_root:155` | moved | `tests/modules/harness/adapters/test_process_lock.py::test_the_file_differs_per_name_and_per_root` | |
+| `test_project_lock_path_resolves_relative_and_symlinked_spelling:173` | reshaped | `tests/modules/harness/adapters/test_process_lock.py::test_one_object_per_real_path`, `tests/modules/harness/adapters/test_process_lock.py::test_a_relative_spelling_names_the_same_file` | |
+| `test_project_lock_path_digest_matches_a_fixed_vector:189` | moved | `tests/modules/harness/adapters/test_process_lock.py::test_the_file_name_matches_a_fixed_vector` | the vector carried |
+| `test_project_lock_path_never_lands_inside_the_repository:199` | reshaped | `tests/modules/harness/adapters/test_process_lock.py::test_the_lock_file_is_under_the_data_folder_not_the_repository` | no `chdir` |
 | `test_run_dir_is_under_data_dir_and_exists:211` | moved | `tests/modules/runstore/adapters/test_local_run_tree.py::test_run_dir_creates_the_run_folder_under_the_data_folder` | |
 | `test_run_dir_is_idempotent:218` | moved | `tests/modules/runstore/adapters/test_local_run_tree.py::test_run_dir_is_idempotent_and_keeps_what_is_inside` | |
 | `test_project_digest_is_the_project_db_stem_and_64_hex:227` | left | `tests/kernel/logic/test_project_digest.py::test_the_digest_is_64_lowercase_hex` | the 64-hex half is proved; the stem half names `project_db_path`, legacy |
 | `test_project_digest_matches_a_fixed_vector:239` | carried | `tests/kernel/logic/test_project_digest.py::test_project_digest_matches_a_fixed_vector` | |
-| `test_boards_dir_is_under_data_dir_and_exists:245` | left | | a detached board run's log folder, milestone 5 (`runs`) |
-| `test_boards_dir_is_idempotent_and_keeps_what_is_inside:254` | left | | as above |
+| `test_boards_dir_is_under_data_dir_and_exists:245` | reshaped | `tests/modules/runstore/application/test_open_boards_folder.py::test_open_boards_folder_result[opened]`, `tests/modules/runstore/domain/test_store_layout.py::test_the_store_files_are_named_under_the_data_folder[the boards folder is boards in the data folder]`, `tests/modules/runstore/adapters/test_local_run_tree.py::test_make_creates_the_folder_and_its_parents_and_keeps_what_is_inside` | card `780ba591`: the layout names the folder, the use case makes it |
+| `test_boards_dir_is_idempotent_and_keeps_what_is_inside:254` | reshaped | `tests/modules/runstore/adapters/test_local_run_tree.py::test_make_creates_the_folder_and_its_parents_and_keeps_what_is_inside` | card `780ba591` |
 | `test_attempt_dir_layout:265` | reshaped | `tests/modules/runstore/adapters/test_local_run_tree.py::test_attempt_dir_creates_the_attempt_folder_the_layout_names`, `tests/modules/runstore/domain/test_store_layout.py::test_the_store_files_are_named_under_the_data_folder` | |
 | `test_attempt_dir_separates_attempts_and_phases:274` | reshaped | `tests/modules/runstore/domain/test_store_layout.py::test_attempts_and_phases_are_siblings_under_the_card` | |
 | `test_run_tree_never_lands_inside_a_worktree:286` | reshaped | `tests/modules/runstore/adapters/test_local_run_tree.py::test_the_run_tree_stays_under_the_data_folder` | no `chdir`: `unlit` reads no current folder |

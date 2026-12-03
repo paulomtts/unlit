@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
+
 
 @dataclass(frozen=True)
 class ShowStatus:
@@ -74,3 +76,42 @@ class TakeBackup:
     """Copy the run database to the new file `out`, as typed; `None` means "not given": the default backup file."""
 
     out: Path | None
+
+
+@dataclass(frozen=True)
+class OpenRunFolder:
+    """Make the folder of the run `run_id` in the run tree, with its missing parents; what is inside is kept."""
+
+    run_id: str
+
+
+@dataclass(frozen=True)
+class OpenBoardsFolder:
+    """Make the boards folder, `boards` in the data folder, with its missing parents; what is inside is kept."""
+
+
+@dataclass(frozen=True)
+class RecordPhase:
+    """Record `phase` of the card `card_id` in the story `story_id` of the run this process holds, replacing the phase
+    of that name."""
+
+    story_id: str
+    card_id: str
+    phase: PhaseEntry
+
+
+@dataclass(frozen=True)
+class RecordSubtask:
+    """Record `subtask` of the story `story_id` of the run this process holds, without its phases, replacing the
+    subtask of that card."""
+
+    story_id: str
+    subtask: SubtaskEntry
+
+
+@dataclass(frozen=True)
+class SaveCheckpoint:
+    """Save `checkpoint` as the next checkpoint of the card `card_id` in the run this process holds."""
+
+    card_id: str
+    checkpoint: CheckpointEntry

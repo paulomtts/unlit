@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 from tests.fakes.fake_attempt_files import FakeAttemptFiles
 from tests.fakes.fake_backups import FakeBackups
@@ -13,12 +14,17 @@ from tests.fakes.fake_runs_reader import FakeRunsReader
 from tests.fakes.fake_status_reader import FakeStatusReader
 from tests.fakes.fake_watch_reader import FakeWatchReader
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.ports.run_journal import RunJournal
+from unlit.modules.runstore.application.ports.store_folders import StoreFolders
 from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
+from unlit.modules.runstore.domain.store_layout import StoreLayout
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
@@ -42,6 +48,8 @@ def controller(
     watch_reader: FakeWatchReader | None = None,
     watch_polls: FakePolls | None = None,
     backups: FakeBackups | None = None,
+    store_folders: StoreFolders | None = None,
+    journal: RunJournal | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -68,4 +76,6 @@ def controller(
             runs_dir=RUNS_DIR,
         ),
         backup=BackupService(backups=FakeBackups() if backups is None else backups, clock=clock),
+        folders=StoreFoldersService(StoreLayout(Path("/d/unlit")), Mock(spec=StoreFolders) if store_folders is None else store_folders),
+        journal=JournalService(Mock(spec=RunJournal) if journal is None else journal),
     )

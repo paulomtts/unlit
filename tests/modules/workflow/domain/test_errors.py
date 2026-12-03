@@ -2,7 +2,27 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted, RoleBundleError, WorkflowError
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    BoardError,
+    BoardLockError,
+    CheckpointMismatch,
+    EngineError,
+    Escalated,
+    GitError,
+    JournalBusy,
+    LaunchFailed,
+    LimitWaitInterrupted,
+    MergeInProgressError,
+    Parked,
+    PartlyIgnoredDocumentsError,
+    RecordedRunUnreadable,
+    RepositoryLockTimeoutError,
+    RoleBundleError,
+    UntaggedDocumentsError,
+    VerifyError,
+    WorkflowError,
+)
 
 
 def test_an_agent_phase_failure_carries_its_coordinates():
@@ -57,3 +77,147 @@ def test_a_role_bundle_error_names_the_role_the_reason_and_the_path():
     assert (error.reason, error.role, error.path) == ("no such role bundle", "coder", Path("/x/coder"))
     assert str(error) == "role 'coder': no such role bundle (/x/coder)"
     assert isinstance(error, RuntimeError)
+
+
+@pytest.mark.parametrize("given, attributes, text", [
+    pytest.param(dict(exit_code=128), ("fatal: no", ["-C", "/r", "status"], 128),
+                 "fatal: no (argv=['-C', '/r', 'status'], exit_code=128)", id="an exit code given is kept"),
+    pytest.param(dict(), ("fatal: no", ["-C", "/r", "status"], None),
+                 "fatal: no (argv=['-C', '/r', 'status'], exit_code=None)", id="an exit code omitted is none"),
+])
+def test_a_git_error_carries_its_argv_and_exit_code(given, attributes, text):
+    error = GitError("fatal: no", argv=["-C", "/r", "status"], **given)
+
+    assert (error.message, error.argv, error.exit_code) == attributes
+    assert str(error) == text
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_git_errors_argv_is_a_copy():
+    argv = ["-C", "/r", "status"]
+    error = GitError("fatal: no", argv=argv, exit_code=1)
+
+    argv.append("--short")
+
+    assert error.argv == ["-C", "/r", "status"]
+    assert str(error) == "fatal: no (argv=['-C', '/r', 'status'], exit_code=1)"
+
+
+def test_a_repository_lock_timeout_carries_its_repository():
+    error = RepositoryLockTimeoutError("the git lock of /abs/repo is held by another holder", repo="/abs/repo/")
+
+    assert (error.reason, error.repo) == ("the git lock of /abs/repo is held by another holder", "/abs/repo/")
+    assert str(error) == "the git lock of /abs/repo is held by another holder"
+    assert isinstance(error, RuntimeError)
+
+
+SPEC_DOC = "docs/superpowers/specs/task-a.md"
+PLAN_DOC = "docs/superpowers/plans/task-a.md"
+
+
+def test_untagged_documents_carry_the_hash_and_both_paths():
+    error = UntaggedDocumentsError(plan_hash="28140e8b", spec_path=SPEC_DOC, plan_path=PLAN_DOC)
+
+    assert (error.plan_hash, error.spec_path, error.plan_path) == ("28140e8b", SPEC_DOC, PLAN_DOC)
+    assert str(error) == (
+        "docs/superpowers/specs/task-a.md and docs/superpowers/plans/task-a.md have nothing to commit, but no commit on "
+        "this branch carries the trailer Plan-Hash: 28140e8b. The documents are tracked and untagged, so a resumed run "
+        "would read them as debris. Commit them with the trailer, or remove them, by hand."
+    )
+    assert isinstance(error, RuntimeError)
+    with pytest.raises(TypeError):
+        UntaggedDocumentsError("28140e8b", SPEC_DOC, PLAN_DOC)
+
+
+def test_partly_ignored_documents_name_both_paths():
+    error = PartlyIgnoredDocumentsError(ignored=SPEC_DOC, tracked=PLAN_DOC)
+
+    assert (error.ignored, error.tracked) == (SPEC_DOC, PLAN_DOC)
+    assert str(error) == (
+        "git ignores docs/superpowers/specs/task-a.md but not docs/superpowers/plans/task-a.md. The spec and the plan are "
+        "committed together or not at all: ignore both paths, or neither."
+    )
+    assert isinstance(error, RuntimeError)
+    with pytest.raises(TypeError):
+        PartlyIgnoredDocumentsError(SPEC_DOC, PLAN_DOC)
+
+
+def test_merge_in_progress_error_names_the_worktree_and_who_must_finish_it():
+    error = MergeInProgressError("/abs/wt")
+
+    assert error.worktree == "/abs/wt"
+    assert str(error) == (
+        "a merge is already in progress in /abs/wt: an earlier conflict was never resolved. A human must finish it -- "
+        "resolve the conflict and commit in /abs/wt -- then relaunch."
+    )
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_verify_error_names_its_argv():
+    argv = ["x", "-y"]
+    error = VerifyError("could not run x", argv=argv)
+    argv.append("-z")
+    assert (error.message, error.argv) == ("could not run x", ["x", "-y"])
+    assert str(error) == "could not run x (argv=['x', '-y'])"
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_board_error_carries_its_message_and_error_type_and_no_command_line():
+    error = BoardError("m", error_type="T")
+    assert (error.message, error.error_type, str(error)) == ("m", "T", "m")
+    assert isinstance(error, RuntimeError)
+    assert not hasattr(error, "argv")
+    assert not hasattr(error, "exit_code")
+    assert BoardError("m").error_type is None
+
+
+def test_a_board_lock_error_carries_its_message_and_kind_and_is_no_board_error():
+    error = BoardLockError("m", kind="LockTimeoutError")
+    assert (str(error), error.message, error.kind) == ("m", "m", "LockTimeoutError")
+    assert (isinstance(error, RuntimeError), isinstance(error, BoardError)) == (True, False)
+
+
+def test_a_launch_failure_carries_its_kind_and_message():
+    error = LaunchFailed("IsolationUnavailable", "bwrap: bwrap --bind / / true exited 1")
+    assert (error.kind, error.message, str(error)) == (
+        "IsolationUnavailable", "bwrap: bwrap --bind / / true exited 1",
+        "IsolationUnavailable: bwrap: bwrap --bind / / true exited 1")
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_busy_journal_is_a_runtime_error():
+    error = JournalBusy("the journal gave up after 5 attempt(s)")
+    assert (str(error), isinstance(error, RuntimeError)) == ("the journal gave up after 5 attempt(s)", True)
+
+
+def test_an_unreadable_recorded_run_carries_its_reason():
+    error = RecordedRunUnreadable("LookupError: run 'r0' has no events")
+
+    assert (error.reason, str(error), isinstance(error, RuntimeError)) == (
+        "LookupError: run 'r0' has no events", "LookupError: run 'r0' has no events", True)
+
+
+def test_parked_names_the_phase_it_stopped_before():
+    parked = Parked("b")
+
+    assert (isinstance(parked, Exception), isinstance(parked, RuntimeError)) == (True, False)
+    assert (parked.before_phase, str(parked)) == ("b", "stopped before b")
+
+
+def test_escalated_names_the_phase_and_the_detail():
+    payload = {"unresolved_blockers": ["the thing is broken"]}
+    error = Escalated("review", "blocked by critic", result=payload)
+
+    assert (error.phase, error.detail, error.result, str(error)) == (
+        "review", "blocked by critic", payload, "review: blocked by critic")
+    assert (isinstance(error, Exception), isinstance(error, RuntimeError)) == (True, False)
+    bare = Escalated("a", None)
+    assert (bare.phase, bare.detail, bare.result, str(bare)) == ("a", None, None, "a: None")
+
+
+def test_checkpoint_mismatch_carries_its_message():
+    message = "checkpoint card-1#3 was saved under digest aa, but workflow 'task' has digest bb"
+
+    error = CheckpointMismatch(message)
+
+    assert (str(error), isinstance(error, Exception), isinstance(error, RuntimeError)) == (message, True, False)

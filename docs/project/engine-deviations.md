@@ -137,12 +137,642 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
 
-## The planner and the spec author run on `fable`
+## `Detach` opens the log before it forks
 
-- **`am`.** The `planner` and `spec_author` roles default to `opus` (`roles/bundles/<role>/policy.toml`, `default_model`).
-- **`unlit`.** Both default to `fable` (`unlit/modules/workflow/adapters/bundles/<role>/policy.toml`): planning and
-  specs are done with Fable. The critics, the explorer, the coder, the reviewer and the resolver keep their models.
-- **Differs from.** `tests/modules/workflow/adapters/test_packaged_role_files.py` pins the models; no recording holds a
-  model name (the fake harness ignores it).
-- **Commit.** `15788b4`.
+- **`am`.** `fork_detacher(body, log)` assumes `log` exists. When it does not, the child's redirect fails (the log is
+  opened `O_WRONLY|O_APPEND`, without `O_CREAT`), its traceback goes to the parent's inherited stderr instead of a
+  log, and it exits 1 without running the body; a log whose mode changed after it was created is used as it is.
+- **`unlit`.** `HarnessController.detach` (`DetachService.detach`) first opens the log as a run log is opened (created
+  when missing, content kept, mode exactly 0600), then forks; when that open fails, nothing is forked and the result
+  is `DetachRefused`.
+- **Differs from.** No recording and no `am` test: every `am` caller created the log first, and its fork tests `touch`
+  it. The `unlit` pins are
+  `tests/modules/harness/application/test_detach.py::test_detach_result[detached]` and `[refused-open]`.
+- **Commit.** `90f014c`.
+- **Milestone 5.** The replay need expect nothing: every recorded detached run created its log before the fork.
+
+## A failed fork closes the go pipe
+
+- **`am`.** When `os.fork` raises (`EAGAIN`, `ENOMEM`), the pipe's read and write ends stay open in the parent: two
+  descriptors leak per failed detach.
+- **`unlit`.** `fork_session` (`unlit/infra/process_fork.py`) closes both ends and lets the `OSError` propagate; the
+  controller returns `DetachRefused`.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_failed_fork_leaves_no_pipe_end_open`.
+- **Commit.** `161cb5d`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a failed fork.
+
+## A detached child's output comes before its traceback
+
+- **`am`.** When the body raises, `_child` prints the traceback to stderr (line-buffered) before it flushes stdout. When
+  stdout is block-buffered, as it is when the process did not start on a terminal, the body's last output lands in
+  the log after the traceback.
+- **`unlit`.** The child flushes stdout before it prints the traceback, so the log holds the body's output, then the
+  traceback, whatever the buffering.
+- **Differs from.** No recording and no `am` test (`am`'s test asserts only that the traceback is in the log). The
+  `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_child_whose_body_raises_leaves_its_traceback_in_the_log`.
+- **Commit.** `161cb5d`.
+- **Milestone 5.** The replay need expect nothing: the recordings do not hold a detached child's log.
+
+## A hung probe raises `ProbeTimedOutError`
+
+- **`am`.** `default_probe_runner` lets `subprocess.TimeoutExpired` out after its fixed `PROBE_TIMEOUT` of 10 s.
+- **`unlit`.** `SubprocessProbeRunner` (`unlit/modules/harness/adapters/subprocess_probe_runner.py`) kills the probe and
+  raises `ProbeTimedOutError(seconds)` (`probe timed out after <seconds>s`), the timeout injected;
+  `IsolationService.probe` reports it as the same reason text as `am` (`... timed out after 10s`).
+- **Differs from.** The seam case `default_runner_gives_up_on_a_hung_probe`; the `unlit` pins are
+  `tests/modules/harness/adapters/test_subprocess_probe_runner.py::test_a_hung_probe_raises_probe_timed_out` and
+  `tests/modules/harness/adapters/test_launcher_replay.py::test_the_probe_runner_answers_what_am_recorded[default_runner_gives_up_on_a_hung_probe]`.
+- **Commit.** `b0e2f49`.
+- **Milestone 5.** The replay need expect nothing: no outer recording holds the runner's exception, and the probe's
+  reason text is unchanged.
+
+## An interrupted wait on a harness process kills its tree
+
+- **`am`.** `run_direct` waits on the child unguarded: a `KeyboardInterrupt`, or any exception a signal handler raises,
+  leaves the process group running unsupervised.
+- **`unlit`.** `DirectLauncher.run_direct` kills the process tree on any `BaseException` out of the wait and re-raises it,
+  as it already does for a failing `on_spawn`.
+- **Differs from.** No recording: the seam cases never interrupt a wait. The `unlit` pin is
+  `tests/modules/harness/adapters/test_direct_launcher.py::test_a_wait_that_raises_kills_the_tree_and_propagates`.
+- **Commit.** `19cc642`.
+- **Milestone 5.** The replay need expect nothing: no recording holds an interrupted wait.
+
+## `kill_tree` does not signal a reaped process
+
+- **`am`.** `_kill_tree` reads the process group of `process.pid` and kills it even when the process was already reaped,
+  so a recycled pid could take a stranger's group down.
+- **`unlit`.** `ChildProcesses.kill_tree` returns without signalling when `process.returncode` is set.
+- **Differs from.** No recording: `kill_tree_spares_the_own_group` has an unreaped stand-in, and its answer is
+  unchanged. The `unlit` pin is
+  `tests/modules/harness/adapters/test_direct_launcher.py::test_kill_tree_does_not_signal_a_process_that_is_already_reaped`.
+- **Commit.** `dde3827`.
+- **Milestone 5.** The replay need expect nothing: no recorded case reaps the process before `kill_tree`.
+
+## A probe timeout kills the probe's whole group
+
+- **`am`.** `default_probe_runner` uses `subprocess.run(timeout=)`, which kills only the direct child; what the probe
+  started in its own session lives on.
+- **`unlit`.** `ChildProcesses.run_silently` starts the probe, waits, and on a timeout (or any exception) calls
+  `kill_tree` before re-raising, so the probe's group dies with it.
+- **Differs from.** The seam case `default_runner_gives_up_on_a_hung_probe` observes only the exception, which is
+  unchanged. The `unlit` pin is
+  `tests/modules/harness/adapters/test_subprocess_probe_runner.py::test_a_timeout_kills_what_the_probe_started`.
+- **Commit.** `a5b5ca7` and `adb8638` (the test), `8f0429d` (the test's final form).
+- **Milestone 5.** The replay need expect nothing: no recording holds a process the probe started.
+
+## A forked child holds no pipe end of an earlier fork
+
+- **`am`.** A second overlapping detach inherits the write end of the first child's pipe, so the first never sees EOF
+  while the second lives and the "runs nothing if its parent dies first" guarantee fails.
+- **`unlit`.** `fork_session` tracks the open write ends and the child closes every one before it reads its pipe.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_dropped_parent_end_frees_its_child_while_a_later_child_lives`.
+- **Commit.** `43864f5`.
+- **Milestone 5.** The replay need expect nothing: the recordings hold no overlapping detaches.
+
+## A stem or run id that is not one path component is refused
+
+- **`am`.** `board_report_path` and `create_board_log` join the stem as given, and a run id is joined into the run
+  tree as given, so `../x`, `a/b` or an absolute path leaves the folder.
+- **`unlit`.** `OpenBoardLog` and `OpenRunLog` answer `DetachRefused("UnsafeNameError", "<name!r> is not a single path
+  component")` before any folder or file is made, for an empty name, `.`, `..`, or one holding `/` or a NUL.
+  `StoreLayout` itself still joins as given.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/application/test_open_board_log.py::test_a_stem_that_is_not_one_path_component_is_refused_before_anything_opens`,
+  `tests/modules/harness/application/test_open_run_log.py::test_a_run_id_that_is_not_one_path_component_is_refused_before_anything_opens`
+  and `tests/modules/harness/application/logic/test_detach_files.py::test_a_stem_that_is_not_one_path_component_is_refused`;
+  the `am` test `test_a_stem_is_joined_as_given` was replaced by them.
+- **Commit.** `ac59ed0`.
+- **Milestone 5.** The replay must expect a refusal where `am` accepted such a name; the recordings hold none.
+
+## The re-exec flushes stdout and stderr first
+
+- **`am`.** `os.execve` replaces the process without flushing, so buffered output is lost on a successful re-exec.
+- **`unlit`.** `InterpreterReexec.exec` flushes `sys.stdout` then `sys.stderr` before replacing the process, ignoring
+  `OSError` and `ValueError` from a stream that cannot be flushed.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/adapters/test_interpreter_reexec.py::test_the_output_buffered_so_far_is_flushed_before_the_process_is_replaced`
+  and `...::test_a_stream_that_cannot_be_flushed_does_not_stop_the_exec`.
+- **Commit.** `e5aa608`.
+- **Milestone 5.** The replay need expect nothing visible except output `am` lost now being present.
+
+## The stale-branch ref and the scratch folder are named for unlit
+
+- **`am`.** Preserves a stale branch at `refs/am/stale/<branch>/<sha8>-<stamp>` and writes rebuilt commits under a
+  temporary folder named `agent-manager-docs-commit-...`.
+- **`unlit`.** `refs/unlit/stale/<branch>/<sha8>-<stamp>` and `unlit-docs-commit-...`: the engine speaks as `unlit`.
+- **Differs from.** The `stale_base` cases `a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated` and
+  `a_stale_branch_is_recreated_on_the_fetched_base` (their returned `preserved_ref` and observed refs) and the
+  `docs_commit` cases `the_step_runs_no_forbidden_git_verb_unstamped_drafts` and
+  `the_backfill_moves_the_ref_once_and_records_it_in_the_reflog` (the `hash-object` path in their recorded calls). The
+  `unlit` pins are
+  `tests/modules/workflow/application/logic/test_docs_commit.py::test_the_stale_ref_names_the_branch_the_tip_and_the_time`
+  and `tests/modules/workflow/adapters/test_temp_scratch.py::test_the_file_is_alone_in_a_folder_named_for_unlit`.
+- **Commit.** `4ac17e9`.
+- **Milestone 5.** The replay must expect `refs/unlit/stale/` where the recordings say `refs/am/stale/`, also inside the
+  `stale_branch_gate` warning that names the ref; the scratch path is masked in the recordings apart from its prefix.
+
+## A verification command has a timeout and its tree dies with it
+
+- **`am`.** `run_command` runs a verification command with `subprocess.run` and waits for it forever; its stdin is the
+  engine's, it shares the engine's process group, and its output is decoded with the locale's encoding.
+- **`unlit`.** `SubprocessCommandRunner.run` (`unlit/modules/workflow/adapters/subprocess_command_runner.py`) runs it
+  through `ChildProcesses.run_captured` in a session of its own, stdin at EOF, output read as UTF-8 with undecodable bytes
+  replaced. After `VERIFY_TIMEOUT` (3600 s) the whole group is killed and the command reads as red:
+  `CommandResult.timed_out`, exit `-9 (signal SIGKILL)`, its stderr ending `unlit: timed out after 3600s; the command and
+  what it started were killed`. A command that exits but leaves a process holding its output open also times out.
+- **Differs from.** No recording and no `am` test holds a hung command, a command reading stdin, or a non-UTF-8 locale.
+  The `unlit` pins are `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_a_timeout_kills_what_the_command_started`,
+  `...::test_stdin_is_at_eof`, `...::test_the_command_runs_in_a_session_of_its_own` and
+  `...::test_the_default_timeout_is_an_hour`.
+- **Commit.** `98fec1a`.
+- **Milestone 5.** The replay need expect nothing: no recording runs a verification command that hangs or reads stdin.
+
+## An Explore command's program is never resolved against the engine's own working folder
+
+- **`am`.** `_explore_command_runnable` calls `shutil.which(head)`, which resolves a relative name holding a `/` against
+  the engine's working folder, so a file there can make an Explore command run (and then fail to launch in the worktree,
+  escalating the run).
+- **`unlit`.** `SubprocessCommandRunner.resolves` resolves such a name only against the worktree, an absolute one as
+  given, and a bare name against the given environment's `PATH`, then the worktree.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_resolves`.
+- **Commit.** `98fec1a`.
+- **Milestone 5.** The replay need expect nothing: no recording resolves an Explore program from the engine's folder.
+
+## `BoardError` carries no `argv` and no `exit_code`
+
+- **`am`.** `BoardError(message, *, argv, exit_code=None, error_type=None)`; `str(error)` is
+  `"<message> (argv=[...], exit_code=...)"`, and the rollup's depth guard sets `argv` to `brd show <current>`.
+- **`unlit`.** `BoardError(message, *, error_type=None)` (`unlit/modules/workflow/domain/errors.py`); `str(error)` is
+  the bare message, and the depth guard carries no argv. An in-process board has no command line and no exit code.
+- **Differs from.** The cases `rollup.a_nonexistent_card_raises_board_error`, `rollup.an_empty_card_id_raises_board_error`,
+  `rollup.a_failed_rollup_releases_the_board_lock` and `rollup.the_walk_is_capped_at_sixteen_ancestors` of the steps
+  seam recording (`tests/scenario/recordings/seams/steps.json`). The `unlit` pins are
+  `tests/modules/workflow/domain/test_errors.py::test_a_board_error_carries_its_message_and_error_type_and_no_command_line`
+  and `tests/modules/workflow/application/services/test_rollup_replay.py::test_each_rollup_case_answers_what_am_recorded`.
+- **Commit.** `4be87e2`.
+- **Milestone 5.** A recorded `BoardError` message ends without ` (argv=..., exit_code=...)`.
+
+## A project lock is taken by the use case; its timeout is a result
+
+- **`am`.** `board.write_lock(repo_dir)` and `worktree.git_lock(root)` return the unheld `ProcessLock`; `with` takes it
+  and raises `LockTimeoutError` (and `LockOrderError`) at entry.
+- **`unlit`.** `HoldProjectLock` takes the lock before it answers: `LockHeld(handle)`, whose `with` neither waits nor
+  raises on entry and whose exit releases the hold, `LockTimedOut(path, timeout)`, or `LockRefused(kind, message)`; a
+  name that is not one path component is refused before any folder or file is made.
+- **Differs from.** No recording (the steps seam has no lock step). The `unlit` pins are
+  `tests/modules/harness/application/test_hold_project_lock.py::test_hold_project_lock`,
+  `tests/modules/harness/application/test_hold_project_lock.py::test_a_name_that_is_not_one_path_component_is_refused_before_the_port_is_asked`,
+  `tests/modules/harness/application/test_hold_project_lock.py::test_an_exception_in_the_body_propagates_and_releases_the_hold`,
+  `tests/modules/harness/adapters/test_process_project_locks.py::test_a_hold_is_held_until_its_with_block_is_left`
+  and `tests/modules/harness/adapters/test_process_project_locks.py::test_a_timeout_reports_the_wait_and_leaves_nothing_held`.
+- **Commit.** `49e8e5f`.
+- **Milestone 5.** The replay must expect a lock timeout as a result variant of the caller's use case where `am` printed
+  the `LockTimeoutError` text; how each caller words it is that caller's card.
+
+## The board's write lock fails as `BoardLockError`
+
+- **`am`.** `board.write_lock(repo_dir)` returned a `ProcessLock`; `with` raised `LockTimeoutError` (`timed out after
+  <timeout>s waiting for the lock <path>`) when the wait ran out, and `LockOrderError` when the thread held another
+  project's lock.
+- **`unlit`.** `BoardModuleBoard.write_lock` raises `BoardLockError(message, kind=...)` on entry, holding nothing:
+  `kind` is `LockTimeoutError` with the same text for a timeout, or the class name of the error that refused the lock
+  (`LockOrderError` among them) with that error's text. It is not a `BoardError`.
+- **Differs from.** No recording (the steps seam has no lock step). The `unlit` pins are
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_lock_not_had_raises_a_board_lock_error_on_entry_holding_nothing`,
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_set_status_sends_nothing_when_the_lock_is_not_had`
+  and `tests/modules/workflow/domain/test_errors.py::test_a_board_lock_error_carries_its_message_and_kind_and_is_no_board_error`.
+- **Commit.** `7902f7e`.
+- **Milestone 5.** A caller that catches the board's lock failure catches `BoardLockError`; the printed text is
+  unchanged.
+
+## `show` of an issue or a document is refused
+
+- **`am`.** `brd show <issue-id>` answered the issue, which `board.py` validated as a `Card` (an issue has an id, a
+  title and a status), so `board.show` of an issue id answered a card.
+- **`unlit`.** `BoardModuleBoard.show` of an issue's or a document's id raises `BoardError("no card with id <id>",
+  error_type="CardNotFoundError")`.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_board_failure_becomes_a_board_error` (its rows
+  `show of an issue's id` and `show of a document's id`) and
+  `tests/acceptance/test_workflow_board.py::test_show_of_an_issue_is_refused`.
+- **Commit.** `7902f7e`.
+- **Milestone 5.** A run started on an issue's id fails at the card read.
+
+## A launch probes its isolating mode before it starts anything
+
+- **`am`.** Dispatch never probed: it called the recorded mode's launcher, so on a host where `bwrap` or `unshare`
+  cannot start, the launch gave either `FileNotFoundError` out of the launcher or a non-zero exit judged a
+  `harness_error` and retried.
+- **`unlit`.** `Launch` under `bwrap` or `unshare` probes the mode first (at most once per mode in a process, the same
+  cache `ResolveIsolation` uses) and answers `IsolationUnavailable(mode, detail)`, with the probe's detail, before
+  anything starts.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/application/services/test_launch_service.py::test_an_unavailable_isolation_is_raised_before_anything_is_launched`
+  and `tests/modules/harness/application/test_launch.py::test_launch` (rows `bwrap-unavailable` and
+  `unshare-unavailable`).
+- **Commit.** `d871076`.
+- **Milestone 5.** A replay on a host without the recorded tool expects `IsolationUnavailable`, not an attempt.
+
+## `next_attempt` counts attempt folders only
+
+- **`am`.** `next_attempt` is `paths.highest_attempt + 1`, which counts anything at `<phase>.N` (a plain file too) and
+  creates the run's folder.
+- **`unlit`.** `AttemptService.next_attempt` counts only the `<phase>.N` folders that exist in a row in the card's
+  folder, and creates nothing, as `LocalRunTree.highest_attempt` already does (section "`highest_attempt` reads like
+  `recorded_attempts`").
+- **Second user.** The checkpoint floor (`CheckpointService.save`) counts a phase's attempts by the same rule:
+  `next_attempt` less one.
+- **Differs from.** `am`'s `test_next_attempt_equals_highest_attempt_plus_one_on_disk`, whose setup makes folders only,
+  so no `am` test pins the plain-file case. No recording reaches it. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_attempt_service.py::test_next_attempt` (row `a plain file is not an
+  attempt`).
+- **Commit.** `c6eaa7b`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A launch carries a handle, not an `on_spawn` hook
+
+- **`am`.** `AgentRunner` inspects its launcher's signature (`_spawn_kwargs`) and, when the launcher declares
+  `on_spawn`, passes `bridge.current_spawn_hook()`, or `None` outside a bridge call.
+- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands each `Launch` the
+  running bridge call's `LaunchHandle` (`ThreadBridge.current_handle()`), so every launch of one call shares it, or a
+  new `LaunchHandle` outside a bridge call; the adapter never kills it, and nothing inspects a signature.
+- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pins are
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle` and
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_a_launch_inside_a_bridge_call_carries_the_calls_handle`.
+  No recording sees the hook.
+- **Commit.** `57db376`, `cbe54df`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A launch that cannot start is `LaunchFailed`
+
+- **`am`.** The launcher's own exception (`UnsupportedLauncherError`, `IsolationUnavailableError`, `ValueError`,
+  `OSError`) propagates out of `AgentRunner`, and the phase's recorded detail is that class and its text.
+- **`unlit`.** `HarnessLauncher` turns each refusal (`CommandRefused`, `LauncherUnsupported`, `IsolationUnavailable`,
+  `LaunchRefused`) into `LaunchFailed(kind, message)`, so the phase's detail is `LaunchFailed: <kind>: <message>`.
+- **Differs from.** `am`'s `test_dispatch.py:1324` and `:1879`; the `unlit` pins are
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_launch_refuses` and
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_run_raises` (row `a launcher raising
+  LaunchFailed`).
+- **Commit.** `57db376`.
+- **Milestone 5.** A recording whose phase failed to launch shows the `LaunchFailed:` prefix in its phase detail.
+
+## A limit wait asks a stop check it is given
+
+- **`am`.** `AgentRunner.stop_requested` defaults to `None`, and then the usage-limit wait reads the `StopSignal` of
+  `runtime.state.current_run`.
+- **`unlit`.** `AgentRunnerService` is always given a `StopCheck` (`unlit/modules/workflow/application/ports/stop_check.py`)
+  and asks it between the slices of a wait; `StopSignal.stop_requested()` answers its `triggered`, so a `StopSignal` is a
+  `StopCheck`, and nothing looks up the running subtask. Handing the runner the running subtask's signal is the runtime's
+  wiring (card `e12a99f9`).
+- **Differs from.** `am`'s `test_dispatch.py:3044`; the `unlit` pin is
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_a_stop_interrupts_the_wait` and
+  `tests/kernel/test_stop.py::test_stop_requested_after_a_stop`.
+- **Commit.** `7f5b1ab`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A model is decoded in JSON mode
+
+- **`am`.** `decode` calls `cls.model_validate(data)` on the `mode="json"` dump, so a model with `strict=True` and a
+  field JSON carries as a string or a list (a `Path`, a `datetime`, a tuple) cannot be read back: `ValidationError`.
+- **`unlit`.** `ContextCodec.decode` (`unlit/modules/workflow/domain/context_codec.py`) validates the data in JSON mode
+  (`model_validate_json(json.dumps(data))`), so such a model round-trips; a lax model and every result model of
+  `unlit/modules/workflow/domain/results.py` decode as before.
+- **Differs from.** `am`'s `runtime/context.py:52-57`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/domain/test_context_codec.py::test_a_strict_model_with_path_datetime_and_tuple_fields_round_trips`.
+- **Commit.** `986ccb4`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A model tag that names no loaded model is an `EngineError`
+
+- **`am`.** `decode` imports the module a `$model` tag names and lets whatever Python raises escape (`ValueError` for a
+  tag without one `:`, `ModuleNotFoundError`, `AttributeError`), and calls `model_validate` on any attribute the tag
+  reaches, model or not.
+- **`unlit`.** `ContextCodec.model` looks the module up among the modules already loaded and imports nothing (the
+  profile refuses a dynamic import); a tag that is not `<module>:<qualname>`, whose module is not loaded, whose qualname
+  the module does not hold, or that names anything but a `BaseModel` subclass raises `EngineError` whose `reason` holds
+  the tag, and nothing is called on it. Every result model is in `unlit/modules/workflow/domain/results.py`, which the
+  declared workflows load.
+- **Differs from.** `am`'s `runtime/context.py:52-57`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/domain/test_context_codec.py::test_decode_refuses_a_tag_that_names_no_model`.
+- **Commit.** `986ccb4`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a broken checkpoint.
+
+## The bridge kills through the call's `LaunchHandle`
+
+- **`am`.** Each `call_agent` keeps its own `_Call` list of `Popen`s, filled through a per-thread `on_spawn` hook
+  (`current_spawn_hook()`) that the launcher calls, and kills each with `launcher.kill_tree`; a module global,
+  `last_spawned_for_tests()`, exposes the last process any call spawned, for tests.
+- **`unlit`.** Each `ThreadBridge.call_agent` (`unlit/modules/workflow/adapters/thread_bridge.py`) makes one
+  `LaunchHandle` (`harness` contract) and binds it for its runner; `ThreadBridge.current_handle()` reads it; the
+  cancel is `handle.kill()`; the launcher attaches what it starts to the handle. The observable behaviour is the same
+  (killed on cancel, killed at once when started after the cancel, another call untouched). No test-only global exists:
+  tests record the processes they attach.
+- **Differs from.** `am`'s `runtime/bridge.py:28-91`; `am`'s tests `tests/runtime/test_bridge.py:21`, `:46` and `:81`,
+  which read `last_spawned_for_tests` and spawn real sleepers. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_cancelling_a_call_kills_its_process`,
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_cancelling_one_call_leaves_another_calls_process_alone`
+  and
+  `tests/modules/workflow/adapters/test_thread_bridge.py::test_a_process_attached_after_the_call_was_cancelled_is_killed_at_once`.
+- **Commit.** `3227f22`.
+- **Milestone 5.** The replay need expect nothing: no recording sees the hook or the handle.
+
+## A step's attempt folder that cannot be made is an `EngineError`
+
+- **`am`.** `_with_log_dir` calls `paths.attempt_dir`, whose `OSError` is caught by `run_one_step`'s catch-all and
+  recorded as `"<OSError class>: <text>"` (for example `"FileExistsError: ..."`).
+- **`unlit`.** The folder is made by `AttemptService.open_attempt`, the agent runner's own
+  (`unlit/modules/workflow/application/services/attempt_service.py`), which raises `EngineError` naming the phase and the
+  folder, from the `OSError`; `StepRunnerService.run` records the phase `failed` with `"EngineError: phase '<p>': cannot
+  make the attempt folder <path>: <class>: <text>"`. Same outcome (`failed`, the step not called), a more specific
+  text, and one numbering rule for both phase kinds.
+- **Differs from.** `am`'s `runtime/walk.py:441-446`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_step_runner.py::test_an_attempt_folder_that_cannot_be_made_fails_the_phase`.
+- **Commit.** `c2d9a2c`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a step whose attempt folder could not be made.
+
+
+## Checkpoints are saved through `runstore`'s contract
+
+- **`am`.** `runtime/checkpoint.py`'s `save` calls `deps.store.save_checkpoint` on the run's store object.
+- **`unlit`.** `CheckpointService` (`unlit/modules/workflow/application/services/checkpoint_service.py`) writes through
+  the `CheckpointJournal` port, whose adapter `RunstoreJournal.save_checkpoint` sends `runstore`'s `SaveCheckpoint`;
+  a `StoreBusyError` refusal is `JournalBusy`, any other refusal an `EngineError`; a process with no run refuses
+  (`NoRunOpenError`, from `ClosedRunJournal`).
+- **Differs from.** `am`'s `runtime/checkpoint.py:50-63`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_checkpoint_is_sent_as_a_save_checkpoint_command`
+  and `tests/modules/runstore/application/test_save_checkpoint.py::test_save_checkpoint_result`.
+- **Commit.** `d63adc6`, `ea08e98`.
+- **Milestone 5.** The rows written are the same.
+
+## `Parked` names the turn in flight when there is one
+
+- **`am`.** `on_pause` reads `queue[0]` only. An agent restored with a turn in flight (`Agent.from_dict` keeps
+  `current_turn`) and paused before it runs is parked "before" the queue's next phase, the wrong one, or raises
+  `IndexError` when its queue is empty.
+- **`unlit`.** `on_pause` (`unlit/modules/workflow/adapters/checkpoint_hooks.py`) names the next turn by the same rule as
+  the floor, `NextTurn.of`: the turn in flight, else the queue head. With no turn at all it raises
+  `EngineError("paused with no turn to run")` after the save.
+- **Differs from.** `am`'s `runtime/checkpoint.py:104-113`; no `am` test covers it. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_restored_turn_in_flight_is_the_one_parked_before`
+  and `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_turn_to_run_is_an_engine_error`.
+- **Commit.** `680a5be`.
+- **Milestone 5.** The replay need expect nothing: no recording under `tests/scenario/recordings/` holds a `"parked"`
+  row.
+
+## The checkpoint's wall clock is injected
+
+- **`am`.** `save` reads `walk._utcnow()` for `saved_at`.
+- **`unlit`.** `CheckpointService` is given a second `Clock`, `wall_clock`, separate from the run's `clock`, and reads it
+  once per save; the run's `clock` is never called. In production it is `unlit.infra.clock.SystemClock`, the same
+  stamp.
+- **Differs from.** `am`'s `runtime/checkpoint.py:61`. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_checkpoint_service.py::test_a_checkpoint_is_stamped_by_the_wall_clock_never_the_run_clock`.
+- **Commit.** `8271ae5`.
+- **Milestone 5.** The replay need expect nothing.
+
+## The hooks reach the run's writer through `RunDeps.checkpoints`
+
+- **`am`.** The hooks read `deps.store`, `deps.workflow` and `paths` directly.
+- **`unlit`.** The hooks hand the agent's state to `deps.checkpoints`, the run's `CheckpointService`; a run with no
+  writer (`checkpoints` `None`) saves nothing but still parks. They are static members of `CheckpointHooks`
+  (`save`, `before_turn`, `on_pause`), because the profile's `adapters/` holds classes, not bare functions.
+- **Differs from.** `am`'s `runtime/checkpoint.py:50-113`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_save_without_a_run_does_nothing` and
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_writer_still_parks`.
+- **Commit.** `680a5be`.
+- **Milestone 5.** The replay need expect nothing.
+
+## Compile reaches the run's runners and renderer through `RunDeps`
+
+- **`am`.** `runtime/compile.py` imports `walk.run_one_step` and `prompt.render_prompt`, hands each step the store, the
+  story, the subtask and the clock, reads `turn_allowance` off the agent runner, and calls the runner itself.
+- **`unlit`.** The tools call `deps.steps.run(phase, table)` (the run's `StepRunnerService`), `deps.render(phase,
+  table)` and `deps.agent_runner.run(...)`, and grow every agent turn by `deps.turn_allowance`. A run with no step
+  runner or no prompt renderer is refused with an `EngineError` naming the phase, which `am` could not lack.
+- **Differs from.** `am`'s `runtime/compile.py:166-283`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_workflow_compiler.py::test_a_step_phase_with_no_step_runner_raises_an_engine_error`,
+  `tests/modules/workflow/adapters/test_workflow_compiler.py::test_an_agent_phase_with_no_renderer_raises_an_engine_error`
+  and `tests/modules/workflow/adapters/test_workflow_compiler.py::test_the_turn_allowance_grows_every_agent_turn`.
+- **Commit.** `bace800`, `76c4988`.
+- **Milestone 5.** The replay need expect nothing: the events written are the step runner's and the agent runner's,
+  unchanged.
+
+## The walk is the workflow controller's `WalkSubtask`
+
+- **`am`.** `run_subtask` and `run_subtask_async` take a store and raise `EngineError`, `CheckpointMismatch` and
+  `StoreBusyError`; a store with no `run_id` names the agent `run:<card_id>`; a caller running an event loop awaits
+  `run_subtask_async`.
+- **`unlit`.** `WalkSubtask` names the workflow (`task` or `integrate`) and carries a required `RunPlace`, so the agent
+  is always `<run_id>:<card_id>`; `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`,
+  `CheckpointMismatched` or `WalkBusy`. There is no async entry: `PygentsEngine.walk` runs its own `asyncio.run`, and a
+  caller with a running loop calls it on a worker thread.
+- **Differs from.** `am`'s `runtime/engine.py:79-256`. The `unlit` pins are the rows of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
+- **Commit.** `df93a57`.
+- **Milestone 5.** `runs` maps the three refusals back to the envelope errors `am` printed; the replay expects the same
+  event lines.
+
+## A resume checks its worktree before the workflow is compiled
+
+- **`am`.** `run_subtask_async` compiles the workflow, then checks the digest and the worktree, calling an injected
+  `ensure_worktree` on a worker thread.
+- **`unlit`.** `WalkService` checks the digest and the worktree before the engine is asked, through `Files.is_folder`
+  and `WorktreeService.ensure`; the engine compiles only what it walks. No observable difference but that a refused or
+  declined resume compiles nothing.
+- **Differs from.** `am`'s `runtime/engine.py:183-207,258-300`. The `unlit` pins are the resume rows of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
+- **Commit.** `4cbfd6f`, `df93a57`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A busy journal after the agent's run still triggers the stop
+
+- **`am`.** `_run` triggers the stop on a `StoreBusyError` raised inside `agent.run()` only; one raised by the
+  `escalated` or `done` checkpoint save, or by the subtask's status row after the run, propagates without triggering
+  the stop.
+- **`unlit`.** Any `JournalBusy` of the walk, inside the run or after it, triggers the run's stop (when it has one)
+  and propagates; nothing more is written for the subtask.
+- **Differs from.** `am`'s `runtime/engine.py:339-371`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`,
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`,
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_status_record_triggers_the_stop` and the row
+  `a busy status record after a clean run triggers the stop` of
+  `tests/modules/workflow/application/test_walk_task.py::test_walk_task_is_busy`.
+- **Commit.** `8e4d09b`.
+- **Milestone 5.** The replay expects the stop's `primary` set to the story in a run whose last write of a subtask
+  stayed busy; no recording of milestone 0 holds such a run, so no event line differs.
+
+## The walk's summary carries the agent runner's warnings
+
+- **`am`.** `run_subtask` returns only the walk's own warnings (`deps.warnings`); its caller, `cli.drive_subtask`,
+  appends the `AgentRunner`'s out-of-band warnings (a gate's warning, a one-shot redispatch, a usage-limit wait, a
+  reused or declined recorded attempt) after them.
+- **`unlit`.** `WalkService` builds the walk's agent runner, so `WalkService.walk` appends the runner's warnings to the
+  engine's summary before returning it; a caller reads every warning off `SubtaskSummary.warnings`, in the same order.
+- **Differs from.** `am`'s `runtime/engine.py:382` and `cli.py:859-863`. The `unlit` pins are
+  `tests/modules/workflow/application/test_walk_subtask.py::test_the_summary_carries_the_agent_runners_warnings_after_the_walks`
+  and the reuse and decline tests of `tests/modules/workflow/application/test_walk_exactly_once.py`.
+- **Commit.** `74abc11`.
+- **Milestone 5.** `runs` must not append the runner's warnings a second time; the warnings it records are the ones
+  `am`'s `SubtaskDrive.warnings` held, in that order.
+
+## The walk seeds `repo_documents` through the reader
+
+- **`am`.** `_repo_docs` reads `CLAUDE.md` and `AGENTS.md` from the filesystem each time a prompt that declares the
+  `repo_docs` input is rendered, from the worktree when its folder exists at that moment, else `repo_dir`.
+- **`unlit`.** `WalkService` reads them once, through `RepoDocReader`, when it builds the walk's binding, and binds the
+  result as `repo_documents`; the prompt only formats it. `ContextCodec` tags and restores `RepoDocuments` and
+  `RepoDocument`, so the checkpoint that carries the context serialises. A fresh walk reads `repo_dir` (its worktree is
+  made later); a kept resume reads the worktree.
+- **Differs from.** `am`'s lazy read; a later phase of a fresh walk no longer sees the worktree's copy of the documents.
+  The pins are `test_the_binding_carries_the_repository_documents_the_reader_found` and
+  `test_repo_documents_round_trip_through_json`.
+- **Milestone 5.** The replay expects the documents as they were when the walk started; a recording whose worktree
+  holds documents that differ from the repository's would show the repository's.
+
+## A cancelled step turn kills its command and the abandoned worker writes nothing
+
+- **`am`.** A step turn's timeout is 3600 s for the whole step, the same as one verification command's, so a hung
+  command never reaches its own timeout: the turn times out first and the walk escalates with a turn timeout, not the
+  red `CommandResult.timed_out`. `call_step` binds no handle, so the abandoned worker thread keeps the command's
+  process tree and, when the command ends, writes the phase and journal rows after the subtask was recorded escalated.
+  A cancelled agent turn is the same: its runner thread reads the kill as `harness_error` and redispatches.
+- **`unlit`.** `STEP_TIMEOUT` is `STEP_COMMANDS` (8) times `VERIFY_TIMEOUT` plus `STEP_MARGIN` (600 s), so a command's
+  own timeout fires first. `ThreadBridge.call_step` binds a `LaunchHandle` as `call_agent` does and kills it on cancel;
+  `SubprocessCommandRunner.run` attaches the command to it, so the whole tree dies. `ThreadBridge.cancelled()` reads the
+  handle, and `AgentRunnerService` and `StepRunnerService` take it as `cancelled`: once it answers `True` they open no
+  attempt folder, launch nothing and write nothing, raising `WalkCancelled` (a `BaseException`, so never recorded or
+  retried) instead.
+- **Differs from.** `am`'s `STEP_TIMEOUT` and `runtime/bridge.py`'s `call_step`. The pins are
+  `test_a_step_turn_outlasts_the_commands_it_may_run`, `test_cancelling_a_step_call_kills_its_process_and_marks_the_worker_cancelled`,
+  `test_cancelling_the_call_that_runs_a_command_kills_what_the_command_started`,
+  `test_a_cancelled_step_writes_nothing_after_the_cancel`
+  and `test_a_cancelled_call_stops_the_runner`; the old pins `STEP_TIMEOUT == 3600` and "no handle is bound inside a step"
+  changed with it.
+- **Milestone 5.** The composition root must give the walk's runners `cancelled=ThreadBridge.cancelled`. The replay
+  expects a hung verification command to end red with `timed_out`, not a turn timeout; no recording holds one.
+
+## A phase finished in a relaunch is adopted from the relaunch
+
+- **`am`.** `_floor` returns the carried floor (naming the run the resume was read from) unchanged for the turn it was
+  carried for. After run-1 dies mid-`spec`, run-2 (resumed from run-1) saves that floor, finishes `spec` ok and dies before
+  its next checkpoint, the next resume reads only run-1, finds no `ok` attempt there and dispatches `spec_author` again,
+  silently.
+- **`unlit`.** `CheckpointService` is given the recorded runs and keeps the carried floor only while its source run
+  still holds an `ok` attempt above that floor (or cannot be read: it then holds none). Otherwise the floor is the
+  current run's own, with the highest attempt its folder holds, so a phase this run records `ok` is what the next resume
+  adopts. A carried floor that can still adopt is kept, as in `am`.
+- **Differs from.** `am`'s `runtime/checkpoint.py` floor choice; no recording holds a relaunch that dies twice. The pin
+  is `tests/modules/workflow/application/test_walk_exactly_once.py::test_a_phase_finished_in_the_relaunch_is_adopted_from_it_not_dispatched_again`.
+- **Milestone 5.** The composition root must give `CheckpointService` the same `RecordedRuns` as the agent runner. The
+  replay expects the floor of a relaunch's first checkpoint to name the relaunch when the earlier run recorded no `ok`
+  attempt; no recording holds one.
+
+## A re-added worktree's warning says when nothing is left to run
+
+- **`am`.** The warning ends `; resuming at '<phase>'` and prints `resuming at 'None'` when the saved agent holds no
+  turn (`runtime/engine.py:298`).
+- **`unlit`.** `worktree_readded` ends `; nothing is left to run` when there is no pending phase; with one, the text is
+  unchanged.
+- **Differs from.** `am`'s warning text. The pins are the row `a re-added worktree with no turn left says nothing is left to run` of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask` and `test_worktree_warnings`.
+- **Milestone 5.** The replay expects `nothing is left to run` where `am` printed `resuming at 'None'`; no recording
+  holds one.
+
+## A killed command's streams are read for a bounded time
+
+- **`am`.** After a timeout `run_command` kills the group and reads the streams to their end; a descendant that left the
+  group (`setsid`) and holds a pipe open blocks that read, and the walk with it, forever.
+- **`unlit`.** `ChildProcesses.run_captured` reads the streams of a killed child for at most `DRAIN_TIMEOUT` (2 s);
+  when a stream is still open then, both are closed and what was read is returned, with the exit code `None`.
+- **Differs from.** `am`'s unbounded read; no recording holds such a descendant. The pin is
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_a_descendant_that_left_the_group_and_holds_the_streams_does_not_block_the_timeout`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a command that leaves its group.
+
+## A retired branch keeps the documents it had rewritten
+
+- **`am`.** `retire_stale_branch` checks the worktree is clean apart from the spec and the plan, then runs `reset --hard`
+  (`steps/docs_commit.py:373`). When an older plan's commit already tracks those two files and the worktree holds new
+  versions, the reset restores the base, which lacks them: both are deleted from disk and the step's `git add -- spec
+  plan` fails with `pathspec ... did not match any files`.
+- **`unlit`.** `DocsBackfillService.retire_stale_branch` writes each document present in the worktree into git's object
+  store (`hash-object -w`) before the reset, and writes it back after (`update-index --add --cacheinfo`, `checkout-index
+  -f`), byte for byte; a document `hash-object` finds missing (exit 128) is skipped. A restored document is left staged,
+  which the step's own `git add` would do next.
+- **Differs from.** `am`'s deletion; no recording holds a retirement over tracked documents. The pins are the rows
+  `a document missing from the worktree is not restored`, `a document that cannot be saved stops the retirement before the reset`
+  of `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_retire_stale_branch` and the git
+  tests `test_a_reset_to_a_base_without_the_documents_deletes_them_and_a_later_add_finds_nothing` and
+  `test_documents_saved_before_a_reset_are_written_back_byte_for_byte_after_it` of
+  `tests/git/modules/workflow/adapters/test_git_cli.py`.
+- **Milestone 5.** The replay of a retirement expects a `hash-object -w -- <path>` for each document before the `reset`,
+  and an `update-index` and a `checkout-index` after it for each document that existed; no recording holds one.
+
+## Output that is not UTF-8 is carried as surrogate escapes
+
+- **`am`.** `subprocess.run(..., text=True)` decodes strictly, so a committed file named `b'\xff.md'`, or a commit with an
+  `encoding ISO-8859-1` header, makes the git call raise `UnicodeDecodeError` instead of a `GitError`; the docs backfill
+  re-encodes the raw commit it read as strict UTF-8 for `hash-object`.
+- **`unlit`.** `CommandRuns.run` captures bytes and decodes with `errors="surrogateescape"`, so every byte survives;
+  `DocsBackfillService.backfill` encodes the rebuilt commit with the same handler, writing back the bytes git printed. A
+  path given to `subprocess` as such a string reaches the program as the original bytes.
+- **Differs from.** `am`'s crash. The pins are `test_output_that_is_not_utf8_is_decoded_byte_for_byte_with_surrogate_escapes`
+  (`tests/modules/workflow/adapters/test_command_runs.py`), the row `a commit message that is not utf-8 is rewritten byte for byte`
+  of `test_backfill`, and the git tests `test_a_name_that_is_not_utf8_comes_back_as_the_bytes_it_was` and
+  `test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a command that prints non-UTF-8 bytes.
+
+## A verification command reads `UNLIT_RUN_ID` and `UNLIT_CARD_ID`, from a parent environment copied once
+
+- **`am`.** `steps/verify.py` names the variables `AM_RUN_ID` and `AM_CARD_ID`. `_child_environment` strips both from
+  `os.environ` and applies the overlay, and it reads `os.environ` again for every command, so a variable the process
+  set after the runner was built reaches the next command.
+- **`unlit`.** `domain/child_environment.py` names them `UNLIT_RUN_ID` and `UNLIT_CARD_ID`. A gate script that reads
+  `AM_RUN_ID` or `AM_CARD_ID` gets nothing. `ChildEnvironment` strips the two `UNLIT_*` names from the parent it is
+  given; a stale `AM_RUN_ID` or `AM_CARD_ID` in that parent is not stripped and reaches the child as any other variable
+  does (`am` itself, run under `am`, is the case; the child never reads them for a run, since only `UNLIT_*` names carry
+  ids, so they are left as the parent's own). The parent is copied once, when `SubprocessCommandRunner` is built, so a
+  variable set in the process afterwards does not reach a command; `unlit` never mutates `os.environ`, and the composition
+  root builds the runner after the environment it passes is final.
+- **Differs from.** The recordings `verify.run_command_*`, `verify.both_ids_reach_every_planned_command_including_explore_extras`
+  and the others that read `AM_RUN_ID`/`AM_CARD_ID` (read through `translate`, `tests/modules/workflow/verify_recording.py`,
+  which renames them), and `am`'s per-command read of `os.environ`. The pins are
+  `tests/modules/workflow/domain/test_child_environment.py::test_child_environment_leaves_its_inputs_alone` and
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_the_parent_environment_is_never_changed`
+  (a variable added to the parent after construction does not reach the second command).
+- **Milestone 5.** The replay must expect the `UNLIT_` names where a recording says `AM_`, and a command to see only the
+  environment the runner was built with. The composition root passes `os.environ` at the end of its start-up, not
+  before.
+
+## The board adapter's message says `unlit tree`
+
+- **`am`.** `board.py` `tree` raises `brd tree <id> returned N where exactly one root was expected`.
+- **`unlit`.** `BoardModuleBoard.tree` (`unlit/modules/workflow/adapters/board_module_board.py`) raises `unlit tree <id>
+  returned N where exactly one root was expected`; there is no `brd` program, and the command that shows a tree is
+  `unlit tree`.
+- **Differs from.** `am`'s message text; the `unlit` pins are the rows `tree answered by no root` and `tree answered by two
+  roots` of `tests/modules/workflow/adapters/test_board_module_board.py`. No recording holds the message.
+- **Milestone 5.** The replay expects `unlit tree` where `am` printed `brd tree`; no recording holds one.
+
+## The plan check looks in the worktree the plan phase writes to
+
+- **`am`.** `plan_check.find_validated_plan` lists `<repo_dir>/.claude/plans` for a card's plan. The `plan` phase writes
+  `docs/superpowers/plans/{stem}.md` in the task worktree, so a plan the engine itself wrote is never found there, and
+  the step's skip to `docs_commit` fires only for a plan placed by hand.
+- **`unlit`.** `PlanCheckService.find_validated_plan` takes the walk's `worktree` (bound by name, as `card` and
+  `repo_dir` are) and, when no `plans_dir` is given and `worktree` is not blank, lists
+  `<worktree>/docs/superpowers/plans`; `<repo_dir>/.claude/plans` stays the last resort when no worktree is given. A card
+  whose worktree already holds a validated plan of its short id therefore skips `spec`, `validate_spec`, `plan` and
+  `validate_plan` and goes to `docs_commit`.
+- **Differs from.** `am`'s folder and the recording's `.claude/plans` cases, which pass `repo_dir` alone and still answer
+  as recorded. The pins are `test_a_plan_the_plan_phase_wrote_in_the_worktree_is_found`,
+  `test_the_step_is_bound_by_name_with_the_worktree_the_walk_holds` and `test_a_plans_dir_wins_over_the_worktree` of
+  `tests/modules/workflow/application/services/test_plan_check_service.py`. In the walk rig the spec author's and the
+  planner's launches now write the spec and the plan, so a walk no longer starts with a validated plan in its
+  worktree; `test_a_carried_adoption_does_not_outlive_a_step_head` removes the plan the first walk wrote, as a fresh
+  worktree would be.
+- **Milestone 5.** The replay of a whole `task` run expects `plan_check` to find a plan already in the worktree and skip
+  to `docs_commit`; no recording holds one.

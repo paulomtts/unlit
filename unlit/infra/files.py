@@ -41,6 +41,11 @@ class LocalFiles:
         except FileNotFoundError:
             pass
 
+    def temporary_folder(self, prefix: str, parent: Path | None = None) -> Path:
+        """A new, empty folder whose name starts with `prefix`, made under `parent`, else under the system's temporary
+        folder; no two calls return the same folder. An `OSError` making it raises as it is."""
+        return Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+
     def read_bytes(self, path: Path) -> bytes | None:
         """The bytes of the regular file at `path`, symlinks followed; `None` when there is none or it is no regular
         file."""
@@ -51,9 +56,44 @@ class LocalFiles:
         except FileNotFoundError:
             return None
 
+    def read_end(self, path: Path, size: int) -> bytes | None:
+        """The last `size` bytes of the file at `path`, the whole file when it is shorter; `None` on any `OSError` while
+        opening, seeking or reading it (missing, a folder, unreadable). Opens it read-only."""
+        try:
+            with path.open("rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, handle.tell() - size))
+                return handle.read()
+        except OSError:
+            return None
+
+    def folder_entries(self, path: Path) -> list[Path]:
+        """The entries of the folder at `path`, in no promised order; an `OSError` raises as it is."""
+        return list(path.iterdir())
+
+    def append_bytes(self, path: Path, data: bytes) -> None:
+        """Append `data` to the file at `path`, created when missing; an `OSError` raises as it is."""
+        with path.open("ab") as handle:
+            handle.write(data)
+
     def is_folder(self, path: Path) -> bool:
         """Whether a folder exists at `path`, symlinks followed."""
         return path.is_dir()
+
+    def is_file(self, path: Path) -> bool:
+        """Whether a regular file exists at `path`, symlinks followed; `False` for a missing path or a folder."""
+        return path.is_file()
+
+    def write_text(self, path: Path, text: str) -> None:
+        """Replace what the file at `path` holds with `text`, written as UTF-8 with unencodable characters replaced; its
+        folder is not created, so a missing one raises `FileNotFoundError`."""
+        path.write_text(text, encoding="utf-8", errors="replace")
+
+    def append_text(self, path: Path, text: str) -> None:
+        """Append `text` to the file at `path`, created when missing, as UTF-8 with unencodable characters replaced, and
+        close it before returning; its folder is not created, so a missing one raises `FileNotFoundError`."""
+        with path.open("a", encoding="utf-8", errors="replace") as handle:
+            handle.write(text)
 
     def write_atomic(self, path: Path, data: bytes) -> None:
         """Replace the file at `path` with `data` in one step, its folder created when missing: the bytes go to a new

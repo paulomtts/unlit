@@ -41,6 +41,10 @@ class StopSignal:
         self.requested = command
         return True
 
+    def stop_requested(self) -> bool:
+        """Whether the signal was triggered or a control was requested on it."""
+        return self.triggered
+
     def register(self, agent: Any) -> None:
         """Track `agent`; pause it at once if the signal already fired."""
         self._agents.add(agent)
