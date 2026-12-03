@@ -71,3 +71,16 @@ class RoleBundleError(RuntimeError):
         self.role = role
         self.path = path
         super().__init__(f"role {role!r}: {reason} ({path})")
+
+
+class VerifyError(RuntimeError):
+    """A verification command that could not be launched at all, distinct from a command that ran and failed.
+
+    `message` says why; `argv` is a copy of the argument list that could not be launched. The text is
+    `"<message> (argv=<argv repr>)"`.
+    """
+
+    def __init__(self, message: str, *, argv: list[str]) -> None:
+        self.message = message
+        self.argv = list(argv)
+        super().__init__(f"{message} (argv={self.argv!r})")

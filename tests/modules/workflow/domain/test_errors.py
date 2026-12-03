@@ -2,7 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted, RoleBundleError, WorkflowError
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    EngineError,
+    LimitWaitInterrupted,
+    RoleBundleError,
+    VerifyError,
+    WorkflowError,
+)
 
 
 def test_an_agent_phase_failure_carries_its_coordinates():
@@ -56,4 +63,13 @@ def test_a_role_bundle_error_names_the_role_the_reason_and_the_path():
     error = RoleBundleError("no such role bundle", role="coder", path=Path("/x/coder"))
     assert (error.reason, error.role, error.path) == ("no such role bundle", "coder", Path("/x/coder"))
     assert str(error) == "role 'coder': no such role bundle (/x/coder)"
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_verify_error_names_its_argv():
+    argv = ["x", "-y"]
+    error = VerifyError("could not run x", argv=argv)
+    argv.append("-z")
+    assert (error.message, error.argv) == ("could not run x", ["x", "-y"])
+    assert str(error) == "could not run x (argv=['x', '-y'])"
     assert isinstance(error, RuntimeError)
