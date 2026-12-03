@@ -31,6 +31,7 @@ def test_last_line_drops_the_carriage_return_of_crlf_output():
 
 def test_plain_text_strips_ansi_sequences_and_control_characters():
     assert plain_text("\x1b[31mred\x1b[0m\tfail\x07") == "red fail"
+    assert plain_text("a\r\n\t\x00b") == "a b"
 
 
 @pytest.mark.parametrize("text, cap, flat", [
