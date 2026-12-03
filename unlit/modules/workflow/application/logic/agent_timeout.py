@@ -2,10 +2,11 @@
 
 from datetime import timedelta
 
+from unlit.modules.workflow.domain.dispatch import DEFAULT_TIMEOUT
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN
 
-LAUNCHER_TIMEOUT: timedelta = timedelta(seconds=1800)
-"""How long the launcher lets one agent process run."""
+LAUNCHER_TIMEOUT: timedelta = timedelta(seconds=DEFAULT_TIMEOUT)
+"""How long the launcher lets one agent process run: dispatch's `DEFAULT_TIMEOUT`."""
 
 AGENT_TIMEOUT_FLOOR: timedelta = LAUNCHER_TIMEOUT + LAUNCHER_MARGIN
 """The lowest agent-phase timeout, strictly above `LAUNCHER_TIMEOUT`."""

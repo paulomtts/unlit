@@ -3,11 +3,16 @@ from datetime import timedelta
 import pytest
 
 from unlit.modules.workflow.application.logic.agent_timeout import AGENT_TIMEOUT_FLOOR, LAUNCHER_TIMEOUT, agent_timeout
+from unlit.modules.workflow.domain.dispatch import DEFAULT_TIMEOUT
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN
 
 
 def test_the_launcher_timeout_is_thirty_minutes():
     assert LAUNCHER_TIMEOUT == timedelta(minutes=30)
+
+
+def test_the_launcher_timeout_is_dispatchs_default_timeout():
+    assert LAUNCHER_TIMEOUT == timedelta(seconds=DEFAULT_TIMEOUT)
 
 
 def test_the_floor_is_the_launcher_timeout_plus_the_one_margin():

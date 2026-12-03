@@ -37,7 +37,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_census.md](test_census.md) | `tests/test_census.py` | `18f9fc75` | 77 | 74 | 3 | 4 |
 | [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
-| [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21` | 10 | 7 | 3 | 5 |
+| [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 8 | 2 | 5 |
 | [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21` | 10 | 6 | 4 | 0 |
 | [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 29 | 1 | 0 |
 | [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
@@ -207,9 +207,9 @@ by design" means the finding records a choice and leaves nothing to close.
 
 **test_declared.md**
 
-46. `LAUNCHER_TIMEOUT` is declared as 1800 s, not derived from dispatch's `DEFAULT_TIMEOUT`, which is not in card
-    `6eaf7a21`'s base, and no test proves the two agree. Milestone 4: the first card whose base holds both, at the
-    latest card `b71967cd` (03.4.7.1). [test_declared.md, Finding 1](test_declared.md#findings)
+46. `LAUNCHER_TIMEOUT` was declared as 1800 s; it is now derived from dispatch's `DEFAULT_TIMEOUT`, and
+    `tests/modules/workflow/application/logic/test_agent_timeout.py::test_the_launcher_timeout_is_dispatchs_default_timeout`
+    proves the two agree. Closed by card `b71967cd`. [test_declared.md, Finding 1](test_declared.md#findings)
 47. No single test checks `task()` and `integrate()` against the shipped bundles through `PackagedRoleFiles`, because no
     tier may import both a service and an adapter; two tests sharing a literal are its halves. Milestone 5: the wiring
     of `bootstrap/` that hands the service `PackagedRoleFiles`, and the `run` command's acceptance tests.
