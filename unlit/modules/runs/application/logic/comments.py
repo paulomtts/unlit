@@ -125,3 +125,46 @@ def compose_escalated(
         after=[f"next: {_cmd(f'unlit resume {run_id}')}", f"why: {_cmd(logs)}"],
     )
     return Comment(card_id=card_id, key=comment_key, body=body)
+
+
+def compose_done(
+    *,
+    run_id: str,
+    card_id: str,
+    results: Mapping[str, Any],
+    branch: str,
+    resumed_at: str | None,
+) -> Comment:
+    """A subtask's done comment, facts only and never agent text, read from the walk's `results` by phase.
+
+    Each line is present only when its source is: the branch always; the resume point, the review's commit count,
+    the Plan-Hash (`implement`'s, else `docs_commit`'s), the spec path, the plan path (`plan`'s, else
+    `plan_check`'s), the verify commands that passed, and the number of review findings fixed.
+    """
+    review = results.get("review")
+    lines: list[str] = []
+    if resumed_at is not None:
+        lines.append(f"(resumed at {resumed_at})")
+    lines.append(f"branch: {branch}")
+    commits = _field(review, "commit_count")
+    if commits is not None:
+        lines.append(f"commits: {commits}")
+    plan_hash = _field(results.get("implement"), "plan_hash") or _field(results.get("docs_commit"), "plan_hash")
+    if plan_hash:
+        lines.append(f"Plan-Hash: {plan_hash}")
+    spec_path = _field(results.get("spec"), "path")
+    if spec_path:
+        lines.append(f"spec: {spec_path}")
+    plan_path = _field(results.get("plan"), "path") or _field(results.get("plan_check"), "path")
+    if plan_path:
+        lines.append(f"plan: {plan_path}")
+    rows = _field(results.get("verify"), "verified") or []
+    verified = [str(_field(row, "command")) for row in rows if _field(row, "ok")]
+    if verified:
+        lines.append("verified: " + ", ".join(_cmd(command) for command in verified))
+    findings = _field(review, "findings")
+    if findings is not None:
+        lines.append(f"review findings fixed: {len(findings)}")
+    comment_key = key(run_id, card_id, "done")
+    body = _render(f"unlit · done · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}")
+    return Comment(card_id=card_id, key=comment_key, body=body)

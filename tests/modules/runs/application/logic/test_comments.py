@@ -1,6 +1,8 @@
+from dataclasses import dataclass
+
 import pytest
 
-from unlit.modules.runs.application.logic.comments import CAP, ELLIPSIS, agent_reason, compose_escalated, key
+from unlit.modules.runs.application.logic.comments import CAP, ELLIPSIS, agent_reason, compose_done, compose_escalated, key
 
 RUN = "r1"
 CARD = "card-476f1040"
@@ -193,3 +195,122 @@ def test_an_over_cap_detail_drops_the_reason_and_still_fits():
     assert lines[-3] == "next: `unlit resume r1`"
     assert lines[-2] == "why: `unlit logs r1 card-476f1040 --phase implement`"
     assert lines[-1] == "unlit-key: r1/card-476f1040/escalated:tok-1"
+
+
+@dataclass(frozen=True)
+class AResult:
+    blocked_reason: str | None = None
+    plan_hash: str | None = None
+    commit_count: int | None = None
+    findings: tuple[str, ...] | None = None
+    path: str | None = None
+
+
+def done_results():
+    return {
+        "spec": {"path": "docs/superpowers/specs/s.md", "note": None},
+        "plan": {"path": "docs/superpowers/plans/p.md", "self_reviewed": True, "note": None},
+        "implement": an_implement(),
+        "review": a_review(),
+        "verify": VERIFY,
+    }
+
+
+def done(*, results=None, resumed_at=None):
+    return compose_done(
+        run_id=RUN, card_id=CARD, results=results if results is not None else done_results(), branch=BRANCH, resumed_at=resumed_at
+    )
+
+
+def test_done_fresh_golden_body():
+    comment = done()
+    assert comment.card_id == CARD
+    assert comment.key == "r1/card-476f1040/done"
+    assert comment.body == "\n".join([
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: abcd1234",
+        "spec: docs/superpowers/specs/s.md",
+        "plan: docs/superpowers/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ])
+
+
+def test_done_resumed_golden_body():
+    comment = done(resumed_at="review")
+    assert comment.key == "r1/card-476f1040/done"
+    assert comment.body == "\n".join([
+        "unlit · done · run r1",
+        "(resumed at review)",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: abcd1234",
+        "spec: docs/superpowers/specs/s.md",
+        "plan: docs/superpowers/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ])
+
+
+def test_done_carries_no_agent_text():
+    body = done().body
+    for agent_text in ("did it", "fixed both", "5 passed", '"'):
+        assert agent_text not in body
+
+
+def test_done_after_a_skipped_planning_reads_the_found_plan_and_docs_commit_hash():
+    results = {
+        "plan_check": {"found": True, "path": ".claude/plans/p.md", "validated": True},
+        "docs_commit": {"plan_hash": "feedbeef"},
+        "review": a_review(),
+        "verify": VERIFY,
+    }
+    assert done(results=results).body == "\n".join([
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: feedbeef",
+        "plan: .claude/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ])
+
+
+def test_done_lists_only_the_verify_commands_that_passed():
+    results = {
+        **done_results(),
+        "verify": {
+            "passed": False,
+            "verified": [
+                {"command": "uv run pytest", "ok": True, "tail": ""},
+                {"command": "uv run ruff check", "ok": False, "tail": ""},
+            ],
+            "detail": "",
+        },
+    }
+    lines = done(results=results).body.split("\n")
+    assert "verified: `uv run pytest`" in lines
+    assert "ruff" not in "\n".join(lines)
+
+
+def test_agent_reason_and_done_read_attributes_as_well_as_keys():
+    results = {
+        "implement": AResult(blocked_reason="plan step 3 contradicts the spec", plan_hash="abcd1234"),
+        "review": AResult(commit_count=3, findings=("a", "b")),
+        "spec": AResult(path="docs/superpowers/specs/s.md"),
+    }
+    assert agent_reason(results, "implement") == "plan step 3 contradicts the spec"
+    assert done(results=results).body == "\n".join([
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: abcd1234",
+        "spec: docs/superpowers/specs/s.md",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ])
