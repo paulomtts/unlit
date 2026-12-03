@@ -11,30 +11,42 @@ from unlit.modules.workflow.application.logic.worktree import (
 )
 from unlit.modules.workflow.application.ports.files import Files
 from unlit.modules.workflow.application.ports.git import GitPort
+from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
+from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.domain.errors import GitError
 
 
 class WorktreeService:
     """Makes sure a subtask's worktree exists, and reports what was already there."""
 
-    def __init__(self, git: GitPort, files: Files) -> None:
+    def __init__(self, git: GitPort, files: Files, lock: RepositoryLock, stale_base: StaleBaseService) -> None:
         self._git = git
         self._files = files
+        self._lock = lock
+        self._stale_base = stale_base
 
-    def ensure(self, branch: object, base: object, worktree: object, repo_dir: object) -> dict[str, object]:
+    def ensure(
+        self, branch: object, base: object, worktree: object, repo_dir: object, fast_forward: bool = False,
+    ) -> dict[str, object]:
         """Make sure `branch` is checked out in a worktree at `worktree` of the repository at `repo_dir`.
 
-        Returns `{"branch", "worktree", "branch_existed", "worktree_existed", "created", "commit_count"}`, in that order:
-        `worktree` is the stripped text given, `commit_count` the commits on `HEAD` not on the base (`origin/<base>` when
-        it resolves, else `<base>`), `0` when git's count is not a number. A missing branch is cut from that base; an
-        existing one is checked out as it is. A path git still has registered but whose folder is gone is re-added with
-        `-f`, unless the branch is checked out in a live folder at another path.
+        Returns `{"branch", "worktree", "branch_existed", "worktree_existed", "created", "commit_count"}`, in that order,
+        then `"base_fast_forwarded": True` as a seventh key only when the base was fast-forwarded (never the key with
+        `False`): `worktree` is the stripped text given, `commit_count` the commits on `HEAD` not on the base
+        (`origin/<base>` when it resolves, else `<base>`), `0` when git's count is not a number. A missing branch is cut
+        from that base; an existing one is checked out as it is. A path git still has registered but whose folder is gone
+        is re-added with `-f`, unless the branch is checked out in a live folder at another path.
+
+        With `fast_forward` true, local `base` is first fast-forwarded to `origin/<base>` when that loses nothing, whether
+        or not the worktree exists; with it false no command for that runs. When the worktree does not exist, the
+        re-check of the registered worktrees and the `worktree add` hold the repository's git lock; an existing worktree
+        takes no lock here. A `RepositoryLockTimeoutError` from either lock propagates, and nothing after it runs.
 
         A blank `branch` or `base`, or a `worktree` or `repo_dir` that is not an absolute path, raises `ValueError`
         (`worktree.ensure needs a non-empty <field> name, got <value!r>` or
         `worktree.ensure needs an absolute path for <field>, got <value!r>`) before git runs. Any `GitError` but the
-        origin probe's propagates as it is, and nothing after it runs. It never resets, cleans, commits, pushes, prunes,
-        removes a worktree or deletes anything.
+        origin probe's and the fast-forward's refusals propagates as it is, the lock released, and nothing after it runs.
+        It never resets, cleans, commits, pushes, prunes, removes a worktree or deletes anything.
         """
         branch = required_name(branch, "branch")
         base = required_name(base, "base")
@@ -45,19 +57,21 @@ class WorktreeService:
         )
         registered = worktree_paths(self._git.run(["-C", repo, "worktree", "list", "--porcelain"]))
         worktree_existed = self._is_live(target, registered)
+        base_fast_forwarded = bool(fast_forward) and self._stale_base.fast_forward_base(repo, base)
         resolved = self._resolved_base(repo, base)
         created = False
         if not worktree_existed:
-            porcelain = self._git.run(["-C", repo, "worktree", "list", "--porcelain"])
-            registered = worktree_paths(porcelain)
-            if self._is_live(target, registered):
-                worktree_existed = True
-            else:
-                force = self._is_registered(target, registered) and not self._live_elsewhere(target, porcelain, branch)
-                self._git.run(add_argv(repo, target, branch, resolved, branch_existed=branch_existed, force=force))
-                created = True
+            with self._lock.held(repo):
+                porcelain = self._git.run(["-C", repo, "worktree", "list", "--porcelain"])
+                registered = worktree_paths(porcelain)
+                if self._is_live(target, registered):
+                    worktree_existed = True
+                else:
+                    force = self._is_registered(target, registered) and not self._live_elsewhere(target, porcelain, branch)
+                    self._git.run(add_argv(repo, target, branch, resolved, branch_existed=branch_existed, force=force))
+                    created = True
         count = commit_count(self._git.run(["-C", target, "rev-list", "--count", f"{resolved}..HEAD"]))
-        return {
+        result: dict[str, object] = {
             "branch": branch,
             "worktree": target,
             "branch_existed": branch_existed,
@@ -65,6 +79,9 @@ class WorktreeService:
             "created": created,
             "commit_count": count,
         }
+        if base_fast_forwarded:
+            result["base_fast_forwarded"] = True
+        return result
 
     def _resolved_base(self, repo: str, base: str) -> str:
         try:
