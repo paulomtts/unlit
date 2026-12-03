@@ -161,3 +161,25 @@ def a_checkpoint(
     return RunCheckpoint(
         run_id=run_id, card_id=card_id, seq=seq, workflow=workflow, digest=digest, reason=reason, agent=agent,
     )
+
+
+def a_milestone_run(
+    run_id: str, milestone_id: str | None = None, status: str = "escalated", workflow: str = "milestone",
+) -> Run:
+    return Run(
+        id=run_id,
+        workflow=workflow,
+        repo_dir=Path("/repo"),
+        base_branch="main",
+        branch_prefix="m3",
+        status=status,
+        milestone_id=milestone_id,
+    )
+
+
+def a_resume_census() -> list[StoryPlan]:
+    a = a_plan_story(1, [a_plan_subtask(11, "done"), a_plan_subtask(12), a_plan_subtask(13)])
+    b = a_plan_story(2, [a_plan_subtask(21)])
+    c = a_plan_story(3, [a_plan_subtask(31)], blocked_by=[a.id, b.id])
+    d = a_plan_story(4, [a_plan_subtask(41, "done")], status="done", blocked_by=[a.id, b.id])
+    return [a, b, c, d]
