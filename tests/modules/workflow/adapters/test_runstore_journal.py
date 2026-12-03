@@ -1,17 +1,30 @@
 """Unit: `RunstoreJournal` turns each write into a `runstore` command and its result into the port's answer."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from unlit.modules.runstore.contract import PhaseEntry, Recorded, RecordPhase, RecordRefused, RecordSubtask, SubtaskEntry
+from unlit.modules.runstore.contract import (
+    CheckpointEntry,
+    FloorEntry,
+    PhaseEntry,
+    Recorded,
+    RecordPhase,
+    RecordRefused,
+    RecordSubtask,
+    SaveCheckpoint,
+    SubtaskEntry,
+)
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
+from unlit.modules.workflow.domain.adoption import Adoption
+from unlit.modules.workflow.domain.checkpoint import CheckpointRecord
 from unlit.modules.workflow.domain.errors import EngineError, JournalBusy
 from unlit.modules.workflow.domain.journal import PhaseRecord
 
 AT = datetime(2026, 9, 30, tzinfo=UTC)
 BRANCH = "m13/task-add-gateverdict-and-the-4957ac74"
+AGENT = {"name": "subtask-921ed349", "queue": []}
 
 
 @dataclass(frozen=True)
@@ -37,12 +50,18 @@ class StubRunstore:
         self.sent.append(cmd)
         return self.answer
 
+    def save_checkpoint(self, cmd):
+        self.sent.append(cmd)
+        return self.answer
+
 
 WRITES = [
     pytest.param(lambda journal: journal.record_phase(
         "223f9973", "4957ac74", PhaseRecord("verify", "deterministic", "started", AT, None, None)), id="a phase"),
     pytest.param(lambda journal: journal.record_subtask(
         "223f9973", Subtask("4957ac74", BRANCH, "m13/story-base", None), "done"), id="a subtask"),
+    pytest.param(lambda journal: journal.save_checkpoint(
+        "921ed349", CheckpointRecord("floors", "d1", "turn", AGENT, AT, None)), id="a checkpoint"),
 ]
 
 
@@ -82,3 +101,18 @@ def test_any_other_refusal_is_an_engine_error(write):
         write(RunstoreJournal(StubRunstore(RecordRefused("NoRunOpenError", "n"))))
     assert (str(caught.value), caught.value.phase, caught.value.function, caught.value.parameter) == (
         "the run journal refused the write: NoRunOpenError: n", None, None, None)
+
+
+@pytest.mark.parametrize("floor, entry", [
+    pytest.param(None, None, id="no floor"),
+    pytest.param(Adoption("explore", 1, "run-2026-09-26-02", 2), FloorEntry("explore", 1, "run-2026-09-26-02", 2),
+                 id="a floor"),
+])
+def test_a_checkpoint_is_sent_as_a_save_checkpoint_command(floor, entry):
+    runstore = StubRunstore(Recorded())
+    RunstoreJournal(runstore).save_checkpoint("921ed349", CheckpointRecord("floors", "d1", "parked", AGENT, AT, floor))
+    assert runstore.sent == [SaveCheckpoint("921ed349", CheckpointEntry("floors", "d1", "parked", AGENT, AT, entry))]
+
+
+def test_an_adoption_has_the_floor_entrys_fields():
+    assert [(f.name, f.type) for f in fields(Adoption)] == [(f.name, f.type) for f in fields(FloorEntry)]
