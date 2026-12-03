@@ -71,3 +71,16 @@ class RoleBundleError(RuntimeError):
         self.role = role
         self.path = path
         super().__init__(f"role {role!r}: {reason} ({path})")
+
+
+class BoardError(RuntimeError):
+    """A board operation failed.
+
+    `message` is the board's own message, or the engine's when it refused on its own; `str(error)` is exactly
+    `message`. `error_type` names the board's kind of failure, and is `None` when the board gave none.
+    """
+
+    def __init__(self, message: str, *, error_type: str | None = None) -> None:
+        self.message = message
+        self.error_type = error_type
+        super().__init__(message)
