@@ -16,8 +16,9 @@ Source: `am` at `74cc2a0`, `tests/test_dag.py`, which tests `src/agent_manager/d
 | `DependencyCycleError` (135) | `unlit/modules/runs/domain/errors.py`, after `CensusOrderError` | the errors the module's rules raise, each named for the module's thing; a direct `ValueError` subclass, as in `am` |
 | `RootPlan` (304) | `unlit/modules/runs/domain/stack.py` | a value the module's rules return; a frozen stdlib `dataclass` with a `Literal` kind, as in `am`; not published |
 | `_HEX32`, `short_id` (42-52) | `unlit/kernel/logic/short_id.py` | one file per rule; in `kernel/logic/` since `workflow` needs it too (card `b0619ec5`); `_HEX32` stays private |
-| `_NON_SLUG`, `slugify` (55-68) | `unlit/modules/runs/application/logic/slugify.py` | one file per rule; not `kernel/logic/`: no other module needs it yet |
-| `_field`, `task_stem`, `task_branch` (71-87) | `unlit/modules/runs/application/logic/task_branch.py` | one rule, a card's task name; `_field` stays private there |
+| `_NON_SLUG`, `slugify` (55-68) | `unlit/kernel/logic/slugify.py` | one file per rule; in `kernel/logic/` since `workflow` needs `task_stem` too (card `c4d3cf88`) |
+| `_field`, `task_stem` (71-81) | `unlit/kernel/logic/task_stem.py` | one rule, a card's task stem; in `kernel/logic/` since `workflow` needs it too (card `c4d3cf88`); `_field` stays private there |
+| `task_branch` (84-87) | `unlit/modules/runs/application/logic/task_branch.py` | one rule, a card's task branch; stays in `runs`, importing `task_stem` from `kernel/logic/` |
 | `is_subtask_done`, `is_story_closed`, `remaining_subtasks` (95-126) | `unlit/modules/runs/application/logic/story_doneness.py` | one rule, what is left of a story |
 | `topological_levels`, `compute_levels`, `compute_integrate_levels` (144-196) | `unlit/modules/runs/application/logic/story_levels.py` | one rule, the stories' dependency levels; the two entry points share the engine |
 | `_has_open_descendant`, `milestone_is_open` (199-224) | `unlit/modules/runs/application/logic/milestone_is_open.py` | one rule; `_has_open_descendant` stays private there |
@@ -32,20 +33,20 @@ Source: `am` at `74cc2a0`, `tests/test_dag.py`, which tests `src/agent_manager/d
 | `test_short_id_is_first_eight_hex_chars_dashes_ignored:33` | moved | `tests/kernel/logic/test_short_id.py::test_short_id_is_first_eight_hex_chars_dashes_ignored` |  |
 | `test_short_id_lowercases_an_uppercase_uuid:37` | moved | `tests/kernel/logic/test_short_id.py::test_short_id_lowercases_an_uppercase_uuid` |  |
 | `test_short_id_rejects_anything_that_is_not_a_card_id:54` | moved | `tests/kernel/logic/test_short_id.py::test_short_id_rejects_anything_that_is_not_a_card_id` | `am`'s table; each of its 8 rows is now a `pytest.param` with an id |
-| `test_slugify_lowercases_and_collapses_punctuation_to_single_dashes:59` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_lowercases_and_collapses_punctuation_to_single_dashes` |  |
-| `test_slugify_trims_surrounding_whitespace_and_inner_runs:63` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_trims_surrounding_whitespace_and_inner_runs` |  |
-| `test_slugify_truncates_at_a_word_boundary_without_a_trailing_dash:67` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_truncates_at_a_word_boundary_without_a_trailing_dash` |  |
-| `test_slugify_keeps_a_slug_exactly_max_long_whole:71` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_keeps_a_slug_exactly_max_long_whole` |  |
-| `test_slugify_defaults_to_a_max_of_twenty_four:75` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_defaults_to_a_max_of_twenty_four` |  |
-| `test_slugify_hard_cuts_a_single_long_word_with_no_dash_to_fall_back_to:79` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_hard_cuts_a_single_long_word_with_no_dash_to_fall_back_to` |  |
-| `test_slugify_strips_non_ascii_to_dashes_leaving_a_branch_safe_slug:83` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_strips_non_ascii_to_dashes_leaving_a_branch_safe_slug` |  |
-| `test_slugify_treats_none_as_the_empty_string_not_the_word_none:89` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_treats_none_as_the_empty_string_not_the_word_none` |  |
-| `test_slugify_never_exceeds_max_and_never_ends_in_a_dash:93` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_never_exceeds_max_and_never_ends_in_a_dash` | its two loops became a table over `(title, limit)`, 9 rows |
-| `test_task_stem_is_slug_then_short_id_so_the_id_is_a_stable_suffix:101` | moved | `tests/modules/runs/application/logic/test_task_branch.py::test_task_stem_is_slug_then_short_id_so_the_id_is_a_stable_suffix` |  |
-| `test_task_stem_of_an_unslugifiable_title_is_the_bare_short_id:105` | moved | `tests/modules/runs/application/logic/test_task_branch.py::test_task_stem_of_an_unslugifiable_title_is_the_bare_short_id` |  |
+| `test_slugify_lowercases_and_collapses_punctuation_to_single_dashes:59` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_lowercases_and_collapses_punctuation_to_single_dashes` |  |
+| `test_slugify_trims_surrounding_whitespace_and_inner_runs:63` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_trims_surrounding_whitespace_and_inner_runs` |  |
+| `test_slugify_truncates_at_a_word_boundary_without_a_trailing_dash:67` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_truncates_at_a_word_boundary_without_a_trailing_dash` |  |
+| `test_slugify_keeps_a_slug_exactly_max_long_whole:71` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_keeps_a_slug_exactly_max_long_whole` |  |
+| `test_slugify_defaults_to_a_max_of_twenty_four:75` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_defaults_to_a_max_of_twenty_four` |  |
+| `test_slugify_hard_cuts_a_single_long_word_with_no_dash_to_fall_back_to:79` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_hard_cuts_a_single_long_word_with_no_dash_to_fall_back_to` |  |
+| `test_slugify_strips_non_ascii_to_dashes_leaving_a_branch_safe_slug:83` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_strips_non_ascii_to_dashes_leaving_a_branch_safe_slug` |  |
+| `test_slugify_treats_none_as_the_empty_string_not_the_word_none:89` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_treats_none_as_the_empty_string_not_the_word_none` |  |
+| `test_slugify_never_exceeds_max_and_never_ends_in_a_dash:93` | moved | `tests/kernel/logic/test_slugify.py::test_slugify_never_exceeds_max_and_never_ends_in_a_dash` | its two loops became a table over `(title, limit)`, 9 rows |
+| `test_task_stem_is_slug_then_short_id_so_the_id_is_a_stable_suffix:101` | moved | `tests/kernel/logic/test_task_stem.py::test_task_stem_is_slug_then_short_id_so_the_id_is_a_stable_suffix` |  |
+| `test_task_stem_of_an_unslugifiable_title_is_the_bare_short_id:105` | moved | `tests/kernel/logic/test_task_stem.py::test_task_stem_of_an_unslugifiable_title_is_the_bare_short_id` |  |
 | `test_task_branch_prefixes_the_stem:109` | moved | `tests/modules/runs/application/logic/test_task_branch.py::test_task_branch_prefixes_the_stem` |  |
 | `test_task_stem_accepts_an_attribute_bearing_card_as_well_as_a_mapping:121` | moved | `tests/modules/runs/application/logic/test_task_branch.py::test_task_stem_accepts_an_attribute_bearing_card_as_well_as_a_mapping` |  |
-| `test_task_stem_of_a_card_with_no_title_field_at_all_is_the_bare_short_id:127` | moved | `tests/modules/runs/application/logic/test_task_branch.py::test_task_stem_of_a_card_with_no_title_field_at_all_is_the_bare_short_id` |  |
+| `test_task_stem_of_a_card_with_no_title_field_at_all_is_the_bare_short_id:127` | moved | `tests/kernel/logic/test_task_stem.py::test_task_stem_of_a_card_with_no_title_field_at_all_is_the_bare_short_id` |  |
 | `test_task_stem_propagates_the_short_id_error_for_a_missing_or_bad_id:132` | moved | `tests/modules/runs/application/logic/test_task_branch.py::test_task_stem_propagates_the_short_id_error_for_a_missing_or_bad_id` |  |
 | `test_doneness_is_case_insensitive_for_subtasks_and_stories:166` | moved | `tests/modules/runs/application/logic/test_story_doneness.py::test_doneness_is_case_insensitive_for_subtasks_and_stories` | `am`'s table; each of its 5 rows is now a `pytest.param` with an id |
 | `test_doneness_treats_a_missing_status_as_not_done:171` | moved | `tests/modules/runs/application/logic/test_story_doneness.py::test_doneness_treats_a_missing_status_as_not_done` |  |
