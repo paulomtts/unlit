@@ -135,8 +135,9 @@ by design" means the finding records a choice and leaves nothing to close.
 18. Packaging and byte identity are proved by a command (`uv build --wheel`, `diff -r`), not by a test. None, by
     design. [test_loader.md, Finding 4](test_loader.md#findings)
 19. The loader's callers in `am` are not rows of this map. `prompt.py` and the brief tests came over with `d461183c`
-    and `999747c8`. `dispatch.py` and `workflow/phases.py`'s loading belong to milestone 4, and `harness/claude.py`
-    belongs to milestone 3. Milestones 3 and 4. [test_loader.md, Finding 5](test_loader.md#findings)
+    and `999747c8`, `harness/claude.py` with milestone 3, and `dispatch.py` and `workflow/phases.py`'s loading with
+    cards `d0d50a8e` and `6eaf7a21`. Closed by card `d0d50a8e`, with card `6eaf7a21`.
+    [test_loader.md, Finding 5](test_loader.md#findings)
 20. A missing file's `RoleBundleError` has no `__cause__`. None, by design.
     [test_loader.md, Finding 6](test_loader.md#findings)
 
@@ -144,8 +145,9 @@ by design" means the finding records a choice and leaves nothing to close.
 
 21. No needle names a tool, and the bundles are unchanged. None, by design.
     [test_critic_briefs.md, Finding 1](test_critic_briefs.md#findings)
-22. `VALIDATED_MARKER` is a literal in the test until `plan_check` comes over. Then the test should import it.
-    Milestone 4. [test_critic_briefs.md, Finding 2](test_critic_briefs.md#findings)
+22. `VALIDATED_MARKER` stays a literal in the test: the adapters tier may not import `application/logic/`, where
+    `plan_check` brought it, and the logic tier's own test pins the same literal. None, by design.
+    [test_critic_briefs.md, Finding 2](test_critic_briefs.md#findings)
 23. The critics are told to fold fixes into the file, but their policy grants no `Edit` or `Write`. This is an open
     point that is pinned, not resolved. Milestone 1, the maintainer's call.
     [test_critic_briefs.md, Finding 3](test_critic_briefs.md#findings)
@@ -179,8 +181,9 @@ by design" means the finding records a choice and leaves nothing to close.
 
 **test_prompt.md**
 
-33. No caller fills `repo_documents` from `RepoDocReader` yet, so no test proves the read and the formatting
-    together. Milestone 4. [test_prompt.md, Finding 1](test_prompt.md#findings)
+33. No caller fills `repo_documents` from `RepoDocReader`: the walk takes it from its context, so no test proves the
+    read and the formatting together. Milestone 5: the code that builds a real walk's context fills it.
+    [test_prompt.md, Finding 1](test_prompt.md#findings)
 34. An unreadable document's `EngineError` has no `__cause__`. None, by design.
     [test_prompt.md, Finding 2](test_prompt.md#findings)
 35. `RenderedPrompt.write` is `AttemptService.write_prompt`, and its three tests are mapped to its tests. Closed by card
@@ -431,8 +434,9 @@ close.
 
 **test_checkpoints.md**
 
-45. `DbCheckpoints` has no port: its only user is `DbRunStore`, which no application code uses before the write side.
-    Milestone 5. [test_checkpoints.md, Finding 1](test_checkpoints.md#findings)
+45. No production code uses `DbCheckpoints` directly: the store's checkpoint write is reached through `runstore`'s
+    `RunJournal.save_checkpoint` over `DbRunStore.save_checkpoint` (card `3a6bd80f`), and `DbCheckpoints` has no port
+    of its own. None, by design. [test_checkpoints.md, Finding 1](test_checkpoints.md#findings)
 46. `DbCheckpoints` takes the `SqliteClient` and joins the caller's transaction; alone, its write is rolled back.
     Milestone 2, the maintainer's call. [test_checkpoints.md, Finding 2](test_checkpoints.md#findings)
 47. `SqliteClient` enforces the `project_id` foreign key of `checkpoints` and `checkpoint_floors`, which `am` never
