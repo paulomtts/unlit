@@ -1,0 +1,131 @@
+from pathlib import Path
+
+import pytest
+
+from unlit.modules.workflow.application.logic.plan_check import (
+    VALIDATED_MARKER,
+    card_short_id,
+    has_validated_plan,
+    marker_suffix,
+    matches_card,
+    pick_plan,
+    plans_directory,
+    resolved_plan_path,
+)
+
+CARD_UUID = "a32af745-0322-4a49-9dd9-44630af9632d"
+
+
+def test_the_marker_is_the_exact_literal_validate_writes():
+    assert VALIDATED_MARKER == "<!-- task-pipeline: validated -->"
+
+
+def test_a_plan_matches_when_the_short_id_is_its_final_segment():
+    assert matches_card("task-write-rows-a32af745.md", "a32af745") is True
+    assert matches_card("task-a32af745.md", "a32af745") is True
+
+
+def test_one_cards_plan_never_answers_for_another():
+    assert matches_card("task-deadbeefa32af745.md", "a32af745") is False
+    assert matches_card("deadbeefa32af745.md", "a32af745") is False
+    assert matches_card("task-rows-a32af746.md", "a32af745") is False
+    assert matches_card("task-rows-a32af745-old.md", "a32af745") is False
+
+
+def test_only_md_files_match():
+    assert matches_card("task-rows-a32af745.txt", "a32af745") is False
+    assert matches_card("task-rows-a32af745", "a32af745") is False
+    assert matches_card("task-rows-a32af745tmp", "a32af745") is False
+
+
+def test_a_missing_or_non_string_filename_matches_nothing():
+    assert matches_card(None, "a32af745") is False
+    assert matches_card("", "a32af745") is False
+
+
+def test_the_newest_matching_plan_wins():
+    names = ["2026-01-task-rows-a32af745.md", "2026-08-task-rows-a32af745.md", "task-other-deadbeef.md"]
+
+    assert pick_plan(names, "a32af745") == "2026-08-task-rows-a32af745.md"
+
+
+def test_pick_plan_is_none_when_nothing_matches():
+    assert pick_plan(["task-other-deadbeef.md"], "a32af745") is None
+    assert pick_plan([], "a32af745") is None
+    assert pick_plan(None, "a32af745") is None
+
+
+def test_an_already_short_lowercase_id_passes_straight_through():
+    assert card_short_id("a32af745") == "a32af745"
+
+
+def test_a_full_uuid_resolves_through_short_id():
+    assert card_short_id(CARD_UUID) == "a32af745"
+    assert card_short_id(CARD_UUID.replace("-", "")) == "a32af745"
+    assert card_short_id(CARD_UUID.upper()) == "a32af745"
+
+
+def test_a_card_mapping_or_object_resolves_via_its_id_field():
+    class Card:
+        id = CARD_UUID
+
+    assert card_short_id({"id": CARD_UUID}) == "a32af745"
+    assert card_short_id(Card()) == "a32af745"
+
+
+@pytest.mark.parametrize("card, message", [
+    pytest.param("A32AF745", "not a card id: 'A32AF745'", id="an uppercase short id is refused"),
+    pytest.param("42", "not a card id: '42'", id="a short digit string is refused"),
+    pytest.param("zzzzzzzz", "not a card id: 'zzzzzzzz'", id="eight non-hex letters are refused"),
+    pytest.param("", "not a card id: ''", id="an empty string is refused"),
+    pytest.param("not-a-uuid", "not a card id: 'not-a-uuid'", id="a dashed word is refused"),
+    pytest.param(None, "not a card id: None", id="none is refused"),
+    pytest.param(42, "not a card id: None", id="an int has no id field and is refused as None"),
+    pytest.param("a32af745\n", "not a card id: 'a32af745\\n'", id="a short id with a trailing newline is refused"),
+    pytest.param({"title": "no id here"}, "not a card id: None", id="a mapping without an id is refused as None"),
+])
+def test_an_uppercase_or_malformed_card_id_raises_rather_than_matching_nothing(card, message):
+    with pytest.raises(ValueError, match="not a card id") as raised:
+        card_short_id(card)
+    assert str(raised.value) == message
+
+
+def test_the_plans_dir_defaults_under_the_repo_and_an_explicit_one_wins():
+    assert plans_directory(None, "/abs/repo") == "/abs/repo/.claude/plans"
+    assert plans_directory("/p", "/abs/repo") == "/p"
+    assert plans_directory(Path("/p"), None) == "/p"
+
+
+def test_neither_plans_dir_nor_repo_dir_is_a_caller_bug_not_a_first_run():
+    with pytest.raises(ValueError, match="plans_dir") as raised:
+        plans_directory(None, None)
+    assert str(raised.value) == "plan_check.find_validated_plan needs plans_dir or repo_dir, got neither"
+
+
+def test_the_gate_is_closed_for_anything_that_is_not_a_result_dict():
+    assert has_validated_plan(None) is False
+    assert has_validated_plan({}) is False
+    assert has_validated_plan("found") is False
+    assert has_validated_plan(object()) is False
+
+
+@pytest.mark.parametrize("plan_path, worktree, path", [
+    pytest.param("/abs/x.md", "/wt", Path("/abs/x.md"), id="an absolute path ignores the worktree"),
+    pytest.param("/abs/x.md", None, Path("/abs/x.md"), id="an absolute path needs no worktree"),
+    pytest.param("docs/x.md", "/wt", Path("/wt/docs/x.md"), id="a relative path is rooted at the worktree"),
+    pytest.param("  docs/x.md  ", "/wt", Path("/wt/docs/x.md"), id="a plan path is stripped before it is rooted"),
+    pytest.param("docs/x.md", "  /wt  ", Path("/wt/docs/x.md"), id="the worktree is stripped before it roots"),
+    pytest.param(Path("docs/x.md"), Path("/wt"), Path("/wt/docs/x.md"), id="paths are read as their text"),
+])
+def test_the_plan_path_is_absolute_as_given_or_rooted_at_the_worktree(plan_path, worktree, path):
+    assert resolved_plan_path(plan_path, worktree) == path
+
+
+@pytest.mark.parametrize("text, suffix", [
+    pytest.param("", f"{VALIDATED_MARKER}\n", id="an empty plan gains only the marker line"),
+    pytest.param("# plan\n", f"{VALIDATED_MARKER}\n", id="a plan ending with a newline gains the marker line"),
+    pytest.param("# plan", f"\n{VALIDATED_MARKER}\n", id="a plan with no trailing newline gains one before the marker"),
+    pytest.param(f"quotes `{VALIDATED_MARKER}` in prose\n", "", id="a plan whose prose holds the marker gains nothing"),
+])
+def test_the_suffix_is_empty_for_a_marked_text_and_ends_every_other_with_the_marker_line(text, suffix):
+    assert marker_suffix(text) == suffix

@@ -257,3 +257,19 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `...::test_a_stream_that_cannot_be_flushed_does_not_stop_the_exec`.
 - **Commit.** `e5aa608`.
 - **Milestone 5.** The replay need expect nothing visible except output `am` lost now being present.
+
+## The stale-branch ref and the scratch folder are named for unlit
+
+- **`am`.** Preserves a stale branch at `refs/am/stale/<branch>/<sha8>-<stamp>` and writes rebuilt commits under a
+  temporary folder named `agent-manager-docs-commit-...`.
+- **`unlit`.** `refs/unlit/stale/<branch>/<sha8>-<stamp>` and `unlit-docs-commit-...`: the engine speaks as `unlit`.
+- **Differs from.** The `stale_base` cases `a_branch_holding_only_an_older_plans_commits_is_preserved_and_recreated` and
+  `a_stale_branch_is_recreated_on_the_fetched_base` (their returned `preserved_ref` and observed refs) and the
+  `docs_commit` cases `the_step_runs_no_forbidden_git_verb_unstamped_drafts` and
+  `the_backfill_moves_the_ref_once_and_records_it_in_the_reflog` (the `hash-object` path in their recorded calls). The
+  `unlit` pins are
+  `tests/modules/workflow/application/logic/test_docs_commit.py::test_the_stale_ref_names_the_branch_the_tip_and_the_time`
+  and `tests/modules/workflow/adapters/test_temp_scratch.py::test_the_file_is_alone_in_a_folder_named_for_unlit`.
+- **Commit.** `4ac17e9`.
+- **Milestone 5.** The replay must expect `refs/unlit/stale/` where the recordings say `refs/am/stale/`, also inside the
+  `stale_branch_gate` warning that names the ref; the scratch path is masked in the recordings apart from its prefix.

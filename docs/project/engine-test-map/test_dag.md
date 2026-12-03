@@ -15,7 +15,7 @@ Source: `am` at `74cc2a0`, `tests/test_dag.py`, which tests `src/agent_manager/d
 |---|---|---|
 | `DependencyCycleError` (135) | `unlit/modules/runs/domain/errors.py`, after `CensusOrderError` | the errors the module's rules raise, each named for the module's thing; a direct `ValueError` subclass, as in `am` |
 | `RootPlan` (304) | `unlit/modules/runs/domain/stack.py` | a value the module's rules return; a frozen stdlib `dataclass` with a `Literal` kind, as in `am`; not published |
-| `_HEX32`, `short_id` (42-52) | `unlit/modules/runs/application/logic/short_id.py` | one file per rule; `_HEX32` stays private |
+| `_HEX32`, `short_id` (42-52) | `unlit/kernel/logic/short_id.py` | one file per rule; in `kernel/logic/` since `workflow` needs it too (card `b0619ec5`); `_HEX32` stays private |
 | `_NON_SLUG`, `slugify` (55-68) | `unlit/modules/runs/application/logic/slugify.py` | one file per rule; not `kernel/logic/`: no other module needs it yet |
 | `_field`, `task_stem`, `task_branch` (71-87) | `unlit/modules/runs/application/logic/task_branch.py` | one rule, a card's task name; `_field` stays private there |
 | `is_subtask_done`, `is_story_closed`, `remaining_subtasks` (95-126) | `unlit/modules/runs/application/logic/story_doneness.py` | one rule, what is left of a story |
@@ -29,9 +29,9 @@ Source: `am` at `74cc2a0`, `tests/test_dag.py`, which tests `src/agent_manager/d
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_short_id_is_first_eight_hex_chars_dashes_ignored:33` | moved | `tests/modules/runs/application/logic/test_short_id.py::test_short_id_is_first_eight_hex_chars_dashes_ignored` |  |
-| `test_short_id_lowercases_an_uppercase_uuid:37` | moved | `tests/modules/runs/application/logic/test_short_id.py::test_short_id_lowercases_an_uppercase_uuid` |  |
-| `test_short_id_rejects_anything_that_is_not_a_card_id:54` | moved | `tests/modules/runs/application/logic/test_short_id.py::test_short_id_rejects_anything_that_is_not_a_card_id` | `am`'s table; each of its 8 rows is now a `pytest.param` with an id |
+| `test_short_id_is_first_eight_hex_chars_dashes_ignored:33` | moved | `tests/kernel/logic/test_short_id.py::test_short_id_is_first_eight_hex_chars_dashes_ignored` |  |
+| `test_short_id_lowercases_an_uppercase_uuid:37` | moved | `tests/kernel/logic/test_short_id.py::test_short_id_lowercases_an_uppercase_uuid` |  |
+| `test_short_id_rejects_anything_that_is_not_a_card_id:54` | moved | `tests/kernel/logic/test_short_id.py::test_short_id_rejects_anything_that_is_not_a_card_id` | `am`'s table; each of its 8 rows is now a `pytest.param` with an id |
 | `test_slugify_lowercases_and_collapses_punctuation_to_single_dashes:59` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_lowercases_and_collapses_punctuation_to_single_dashes` |  |
 | `test_slugify_trims_surrounding_whitespace_and_inner_runs:63` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_trims_surrounding_whitespace_and_inner_runs` |  |
 | `test_slugify_truncates_at_a_word_boundary_without_a_trailing_dash:67` | moved | `tests/modules/runs/application/logic/test_slugify.py::test_slugify_truncates_at_a_word_boundary_without_a_trailing_dash` |  |
@@ -130,8 +130,8 @@ Source: `am` at `74cc2a0`, `tests/test_dag.py`, which tests `src/agent_manager/d
 | `test_board_levels_blocker_released_by_a_finished_milestone:801` | moved | `tests/modules/runs/application/logic/test_board_levels.py::test_board_levels_blocker_released_by_a_finished_milestone` | the `FINISHED` list became 4 rows |
 | `test_milestone_is_open:837` | moved | `tests/modules/runs/application/logic/test_milestone_is_open.py::test_milestone_is_open` | `am`'s 11 rows, each id rewritten as a sentence; in its own file, away from its `am` neighbours |
 | `test_board_levels_keeps_exactly_the_milestones_milestone_is_open_keeps:841` | moved | `tests/modules/runs/application/logic/test_board_levels.py::test_board_levels_keeps_exactly_the_milestones_milestone_is_open_keeps` | also imports `milestone_is_open` |
-| — | added | `tests/modules/runs/application/logic/test_short_id.py::test_short_id_of_a_dashless_uuid_is_its_first_eight_hex_chars` | a card id stored without dashes gives the same short id |
-| — | added | `tests/modules/runs/application/logic/test_short_id.py::test_short_id_names_the_refused_value_in_its_message` | a table: the refused value's `repr` is in the exact message |
+| — | added | `tests/kernel/logic/test_short_id.py::test_short_id_of_a_dashless_uuid_is_its_first_eight_hex_chars` | a card id stored without dashes gives the same short id |
+| — | added | `tests/kernel/logic/test_short_id.py::test_short_id_names_the_refused_value_in_its_message` | a table: the refused value's `repr` is in the exact message |
 | — | added | `tests/modules/runs/application/logic/test_story_levels.py::test_a_duplicated_blocker_does_not_hold_a_story_back` | a story listing the same blocker twice is not held back a level |
 | — | added | `tests/modules/runs/application/logic/test_story_levels.py::test_a_level_cycle_message_is_exact` | pins the whole message, `dag: ` prefix included |
 | — | added | `tests/modules/runs/application/logic/test_assert_no_blocker_cycles.py::test_a_three_story_cycle_is_reported_as_its_full_trail` | pins the whole message, em dash included, for a three-story trail |

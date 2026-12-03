@@ -2,7 +2,18 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted, RoleBundleError, WorkflowError
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    EngineError,
+    GitError,
+    LimitWaitInterrupted,
+    MergeInProgressError,
+    PartlyIgnoredDocumentsError,
+    RepositoryLockTimeoutError,
+    RoleBundleError,
+    UntaggedDocumentsError,
+    WorkflowError,
+)
 
 
 def test_an_agent_phase_failure_carries_its_coordinates():
@@ -56,4 +67,78 @@ def test_a_role_bundle_error_names_the_role_the_reason_and_the_path():
     error = RoleBundleError("no such role bundle", role="coder", path=Path("/x/coder"))
     assert (error.reason, error.role, error.path) == ("no such role bundle", "coder", Path("/x/coder"))
     assert str(error) == "role 'coder': no such role bundle (/x/coder)"
+    assert isinstance(error, RuntimeError)
+
+
+@pytest.mark.parametrize("given, attributes, text", [
+    pytest.param(dict(exit_code=128), ("fatal: no", ["-C", "/r", "status"], 128),
+                 "fatal: no (argv=['-C', '/r', 'status'], exit_code=128)", id="an exit code given is kept"),
+    pytest.param(dict(), ("fatal: no", ["-C", "/r", "status"], None),
+                 "fatal: no (argv=['-C', '/r', 'status'], exit_code=None)", id="an exit code omitted is none"),
+])
+def test_a_git_error_carries_its_argv_and_exit_code(given, attributes, text):
+    error = GitError("fatal: no", argv=["-C", "/r", "status"], **given)
+
+    assert (error.message, error.argv, error.exit_code) == attributes
+    assert str(error) == text
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_git_errors_argv_is_a_copy():
+    argv = ["-C", "/r", "status"]
+    error = GitError("fatal: no", argv=argv, exit_code=1)
+
+    argv.append("--short")
+
+    assert error.argv == ["-C", "/r", "status"]
+    assert str(error) == "fatal: no (argv=['-C', '/r', 'status'], exit_code=1)"
+
+
+def test_a_repository_lock_timeout_carries_its_repository():
+    error = RepositoryLockTimeoutError("the git lock of /abs/repo is held by another holder", repo="/abs/repo/")
+
+    assert (error.reason, error.repo) == ("the git lock of /abs/repo is held by another holder", "/abs/repo/")
+    assert str(error) == "the git lock of /abs/repo is held by another holder"
+    assert isinstance(error, RuntimeError)
+
+
+SPEC_DOC = "docs/superpowers/specs/task-a.md"
+PLAN_DOC = "docs/superpowers/plans/task-a.md"
+
+
+def test_untagged_documents_carry_the_hash_and_both_paths():
+    error = UntaggedDocumentsError(plan_hash="28140e8b", spec_path=SPEC_DOC, plan_path=PLAN_DOC)
+
+    assert (error.plan_hash, error.spec_path, error.plan_path) == ("28140e8b", SPEC_DOC, PLAN_DOC)
+    assert str(error) == (
+        "docs/superpowers/specs/task-a.md and docs/superpowers/plans/task-a.md have nothing to commit, but no commit on "
+        "this branch carries the trailer Plan-Hash: 28140e8b. The documents are tracked and untagged, so a resumed run "
+        "would read them as debris. Commit them with the trailer, or remove them, by hand."
+    )
+    assert isinstance(error, RuntimeError)
+    with pytest.raises(TypeError):
+        UntaggedDocumentsError("28140e8b", SPEC_DOC, PLAN_DOC)
+
+
+def test_partly_ignored_documents_name_both_paths():
+    error = PartlyIgnoredDocumentsError(ignored=SPEC_DOC, tracked=PLAN_DOC)
+
+    assert (error.ignored, error.tracked) == (SPEC_DOC, PLAN_DOC)
+    assert str(error) == (
+        "git ignores docs/superpowers/specs/task-a.md but not docs/superpowers/plans/task-a.md. The spec and the plan are "
+        "committed together or not at all: ignore both paths, or neither."
+    )
+    assert isinstance(error, RuntimeError)
+    with pytest.raises(TypeError):
+        PartlyIgnoredDocumentsError(SPEC_DOC, PLAN_DOC)
+
+
+def test_merge_in_progress_error_names_the_worktree_and_who_must_finish_it():
+    error = MergeInProgressError("/abs/wt")
+
+    assert error.worktree == "/abs/wt"
+    assert str(error) == (
+        "a merge is already in progress in /abs/wt: an earlier conflict was never resolved. A human must finish it -- "
+        "resolve the conflict and commit in /abs/wt -- then relaunch."
+    )
     assert isinstance(error, RuntimeError)
