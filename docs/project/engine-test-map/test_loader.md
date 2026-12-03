@@ -14,10 +14,10 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
    (guard `holds`): `bundles_dir()` → `PackagedRoleFiles.BUNDLES`, `list_roles(root)` →
    `PackagedRoleFiles(files, root).names()`, `load_role(name, root=)` → `PackagedRoleFiles(files, root).load(name)`.
    None, by design.
-3. **The port's test proves the fake, not the adapter.** `RoleFiles` has no use case yet; its integration-tier test
-   (`tests/modules/workflow/application/ports/test_role_files.py`) exists so `FakeRoleFiles` is named (`dead-code`)
-   and answers as the port promises. The adapter's behaviour is proved by `A` below. Milestone 1, the maintainer's
-   call.
+3. **The port's test proves the fake, not the adapter.** Its integration-tier test
+   (`tests/modules/workflow/application/ports/test_role_files.py`) proves that `FakeRoleFiles` answers as the port
+   promises; the adapter's behaviour is proved by `A` below. `RoleFiles` has its first user,
+   `DeclaredWorkflowsService.check`, whose tests read the roles through `FakeRoleFiles`. Closed by card `6eaf7a21`.
 4. **Packaging and byte identity are proved by a command, not a test**: `uv build --wheel` lists the 27 files under
    `unlit/modules/workflow/adapters/bundles/`, and `diff -r` against `am`'s `roles/bundles/` prints nothing. Building a
    wheel is no tier's subject, and no test may read the `am` checkout. `A::test_the_packaged_bundles_are_the_twenty_seven_files_of_am`

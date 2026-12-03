@@ -37,9 +37,9 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_census.md](test_census.md) | `tests/test_census.py` | `18f9fc75` | 77 | 74 | 3 | 4 |
 | [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
-| [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09` | 10 | 0 | 10 | 0 |
-| [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09` | 10 | 0 | 10 | 0 |
-| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09` | 30 | 0 | 30 | 0 |
+| [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21` | 10 | 7 | 3 | 5 |
+| [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21` | 10 | 6 | 4 | 0 |
+| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 29 | 1 | 0 |
 | [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
 | [test_reducers.md](test_reducers.md) | `tests/steps/test_reducers.py` | `c386b8bf` | 100 | 98 | 2 | 9 |
 | [test_loader.md](test_loader.md) | `tests/roles/test_loader.py` | `364e862b` | 37 | 37 | 0 | 0 |
@@ -47,11 +47,13 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_document_briefs.md](test_document_briefs.md) | `tests/roles/test_document_briefs.py` | `999747c8` | 4 | 4 | 0 | 0 |
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
-| [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c` | 87 | 82 | 5 | 0 |
-| **Total** | | | 652 | 586 | 66 | 40 |
+| [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 83 | 4 | 0 |
+| **Total** | | | 652 | 629 | 23 | 45 |
 
-`test_declared.md`, `test_integrate.md` and `test_task.md` are `left` as a whole, for milestone 4. The code they test,
-`workflow/task.py` and `workflow/integrate.py`, comes over with the steps and the runtime.
+`test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
+workflows in `DeclaredWorkflowsService`. What they leave is the binding of gates, steps and context keys by the
+runtime, which milestone 4's story S6 brings; the dispatch half of the launcher timeout; and two source scans, one held
+by `xarch check --strict` and one made moot by construction.
 
 The brief maps (`test_critic_briefs.md`, `test_document_briefs.md`, `test_one_shot_briefs.md` and
 `test_reviewer_brief.md`) prove text that the role files carry.
@@ -88,11 +90,12 @@ by design" means the finding records a choice and leaves nothing to close.
 
 **test_phases.md**
 
-5. `Workflow.validate()` takes `role_errors` from its caller and no longer loads roles. No test proves that a real
-   missing or broken bundle is refused, or that a `role_root` is honoured. Milestone 4.
-   [test_phases.md, Finding 1](test_phases.md#findings)
-6. `Workflow.validate()` takes `input_names` from its caller. `INPUT_NAMES` now exists, but no caller passes it yet,
-   so no test proves that the real resolver table is the one checked. Milestone 4.
+5. `Workflow.validate()` takes `role_errors` from its caller and no longer loads roles. `DeclaredWorkflowsService.check`
+   loads every role through `RoleFiles` and passes the errors as `role_errors`, so a missing or broken bundle is
+   refused; `PackagedRoleFiles` raising `RoleBundleError` and honouring a root is proved by
+   `test_packaged_role_files.py`. Closed by card `6eaf7a21`. [test_phases.md, Finding 1](test_phases.md#findings)
+6. `Workflow.validate()` takes `input_names` from its caller. `DeclaredWorkflowsService.check` passes `INPUT_NAMES`,
+   and an input only the real table holds (`merge_tip`) passes. Closed by card `6eaf7a21`.
    [test_phases.md, Finding 2](test_phases.md#findings)
 
 **test_results.md**
@@ -126,9 +129,8 @@ by design" means the finding records a choice and leaves nothing to close.
     finding 1). [test_loader.md, Finding 1](test_loader.md#findings)
 16. The entry points are renamed to methods of `PackagedRoleFiles`. None, by design.
     [test_loader.md, Finding 2](test_loader.md#findings)
-17. `RoleFiles` has no use case yet, so its port test proves the fake and not the adapter. Milestone 1, the
-    maintainer's call: whichever milestone first gives `RoleFiles` a use case closes it.
-    [test_loader.md, Finding 3](test_loader.md#findings)
+17. `RoleFiles`' port test proves the fake and not the adapter; `RoleFiles` has its first user,
+    `DeclaredWorkflowsService.check`. Closed by card `6eaf7a21`. [test_loader.md, Finding 3](test_loader.md#findings)
 18. Packaging and byte identity are proved by a command (`uv build --wheel`, `diff -r`), not by a test. None, by
     design. [test_loader.md, Finding 4](test_loader.md#findings)
 19. The loader's callers in `am` are not rows of this map. `prompt.py` and the brief tests came over with `d461183c`
@@ -186,8 +188,8 @@ by design" means the finding records a choice and leaves nothing to close.
     maintainer's call: the milestone that brings the caller closes it. [test_prompt.md, Finding 4](test_prompt.md#findings)
 37. `dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback` are proved by `append_feedback`'s tests.
     Closed by card `d0d50a8e` (03.4.4.2). [test_prompt.md, Finding 5](test_prompt.md#findings)
-38. That the real `review` phase declares `plan_hash` is left, together with `TASK`. Milestone 4.
-    [test_prompt.md, Finding 6](test_prompt.md#findings)
+38. That the real `review` phase declares `plan_hash` is proved by rendering `DeclaredWorkflowsService.task()`'s
+    `review` phase. Closed by card `6eaf7a21`. [test_prompt.md, Finding 6](test_prompt.md#findings)
 39. "Composing a contract creates no file" is not a test. A reviewer reads `brief.py` to check it. None, by design.
     [test_prompt.md, Finding 7](test_prompt.md#findings)
 40. No `pygents` import is held by `xarch check --strict`, not by a test. None, by design.
@@ -202,7 +204,34 @@ by design" means the finding records a choice and leaves nothing to close.
     `test_phases.md` Finding 2, `test_loader.md` Finding 5 and `test_results.md` Finding 2 were waiting for. None, by
     design: this records a fact. [test_prompt.md, closing paragraph of Findings](test_prompt.md#findings)
 
-`test_errors.md`, `test_stop.md`, `test_declared.md`, `test_integrate.md` and `test_task.md` have no findings.
+**test_declared.md**
+
+46. `LAUNCHER_TIMEOUT` is declared as 1800 s, not derived from dispatch's `DEFAULT_TIMEOUT`, which is not in card
+    `6eaf7a21`'s base, and no test proves the two agree. Milestone 4: the first card whose base holds both, at the
+    latest card `b71967cd` (03.4.7.1). [test_declared.md, Finding 1](test_declared.md#findings)
+47. No single test checks `task()` and `integrate()` against the shipped bundles through `PackagedRoleFiles`, because no
+    tier may import both a service and an adapter; two tests sharing a literal are its halves. Milestone 5: the wiring
+    of `bootstrap/` that hands the service `PackagedRoleFiles`, and the `run` command's acceptance tests.
+    [test_declared.md, Finding 2](test_declared.md#findings)
+48. The workflows are built by a service from bound methods, not declared as module constants, so the digest names
+    `<module>.<Class>.<method>` and differs from `am`'s; no recording stores a workflow digest. None, by design.
+    [test_declared.md, Finding 3](test_declared.md#findings)
+
+**test_task.md**
+
+49. No test proves that the runtime's table holds every parameter `task()`'s gates take: the verdict tests bind from
+    the test's own table. Milestone 4, cards `c4d3cf88` (03.4.6.3) and `ce03275f` (03.4.6.4).
+    [test_task.md, Finding 1](test_task.md#findings)
+50. The critic-brief check is split in two tests, one per tier. None, by design.
+    [test_task.md, Finding 2](test_task.md#findings)
+
+**test_integrate.md**
+
+51. Reserved context keys, the merge gate binding the integration worktree, and `verify` binding the synthetic
+    subtask's `card` are not proved. Milestone 4, cards `c4d3cf88` (03.4.6.3) and `ce03275f` (03.4.6.4).
+    [test_integrate.md, Finding 1](test_integrate.md#findings)
+
+`test_errors.md` and `test_stop.md` have no findings.
 
 ### Milestone-wide findings
 

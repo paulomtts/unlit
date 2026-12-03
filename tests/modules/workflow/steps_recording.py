@@ -38,10 +38,10 @@ def opens_board(case: Case) -> bool:
 
 
 def cases(*calls: str, board: bool | None = None) -> list[pytest.ParameterSet]:
-    """A `pytest.param` of each case whose `call` is one of `calls`, in recording order, with the case's id as its id;
-    with `board` given, only the cases that open a board (`True`) or that do not (`False`)."""
+    """A `pytest.param` of each case whose `call` is one of `calls`, in recording order; its id is the case's id without
+    the `<call>.` prefix. With `board` given, only the cases that open a board (`True`) or that do not (`False`)."""
     return [
-        pytest.param(case, id=case.id)
+        pytest.param(case, id=case.id.removeprefix(f"{case.call}."))
         for case in CASES
         if case.call in calls and (board is None or opens_board(case) is board)
     ]
