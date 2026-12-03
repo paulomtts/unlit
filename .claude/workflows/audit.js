@@ -312,7 +312,7 @@ const findingBlock = f =>
   `**What:** ${f.what}\n` +
   `**Standard:** ${f.standard || 'n/a'}\n` +
   `**Fix:** ${f.fix}\n` +
-  `**Verified:** ${f.verdict.reasoning}\n`
+  `**Verified:** ${f.verdict && f.verdict.reasoning ? f.verdict.reasoning : 'UNVERIFIED: the verifier gave no verdict'}\n`
 
 const render = bundles => [
   `# Audit — ${label}`,
@@ -327,7 +327,7 @@ const render = bundles => [
     ? ['## Bundles', '', ...bundles.map(b => `- **${b.name}**: ${b.theme} (${b.findingIds.join(', ')}). Fix scope: ${b.fixScope}`), '']
     : []),
   ...(unverified.length
-    ? ['## Unverified', '', ...unverified.map(f => `- ${f.id} (${f.dimension}): ${where(f)}`), '']
+    ? ['## Unverified', '', ...unverified.map(f => findingBlock(f)), '']
     : []),
   CLOSING,
 ].join('\n')

@@ -1,0 +1,57 @@
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class ReadLimit:
+    """Read the usage-limit hit that the end of the `claude` log at `log` reports."""
+
+    log: Path
+
+
+@dataclass(frozen=True)
+class ReexecNeutral:
+    """Re-exec this process with no verification text in its argv: `argv` as the process received it, `argv[0]` the
+    program, and `environ` the process's current environment. Neither is mutated."""
+
+    argv: tuple[str, ...]
+    environ: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class OpenRunLog:
+    """Open the log of the detached run `run_id`, `run.log` in its folder, and name its report, `report.json` there."""
+
+    run_id: str
+
+
+@dataclass(frozen=True)
+class OpenBoardLog:
+    """Create the log of a detached board run, `<stem>.log` in the boards folder, and name its report,
+    `<stem>.report.json` there. `stem` is joined as given."""
+
+    stem: str
+
+
+@dataclass(frozen=True)
+class WriteReport:
+    """Replace the report at `report`, the path `LogOpened.report` gave, with `text` and one newline."""
+
+    report: Path
+    text: str
+
+
+@dataclass(frozen=True)
+class Detach:
+    """Start a child in its own session that runs `body` once told to go, its output appended to `log`."""
+
+    body: Callable[[], None]
+    log: Path
+
+
+@dataclass(frozen=True)
+class ResolveIsolation:
+    """Resolve the isolation request `requested` into the launcher mode this host can run."""
+
+    requested: str

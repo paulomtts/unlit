@@ -1,4 +1,13 @@
-from unlit.modules.runstore.contract.commands import ListRuns, ShowEvents, ShowLogs, ShowStatus, TakeBackup, WatchEvents
+from unlit.modules.runstore.contract.commands import (
+    ListRuns,
+    OpenBoardsFolder,
+    OpenRunFolder,
+    ShowEvents,
+    ShowLogs,
+    ShowStatus,
+    TakeBackup,
+    WatchEvents,
+)
 from unlit.modules.runstore.contract.results import (
     BackupRefused,
     BackupResult,
@@ -6,11 +15,15 @@ from unlit.modules.runstore.contract.results import (
     EventsRefused,
     EventsResult,
     EventsShown,
+    FolderOpened,
+    FolderRefused,
     LogsBroken,
     LogsFollowing,
     LogsRefused,
     LogsResult,
     LogsShown,
+    OpenBoardsFolderResult,
+    OpenRunFolderResult,
     RunsRefused,
     RunsResult,
     RunsShown,
@@ -53,4 +66,10 @@ __all__ = [
     "BackupTaken",
     "BackupRefused",
     "BackupResult",
+    "OpenRunFolder",
+    "OpenBoardsFolder",
+    "FolderOpened",
+    "FolderRefused",
+    "OpenRunFolderResult",
+    "OpenBoardsFolderResult",
 ]

@@ -137,6 +137,127 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
 
+## `Detach` opens the log before it forks
+
+- **`am`.** `fork_detacher(body, log)` assumes `log` exists. When it does not, the child's redirect fails (the log is
+  opened `O_WRONLY|O_APPEND`, without `O_CREAT`), its traceback goes to the parent's inherited stderr instead of a
+  log, and it exits 1 without running the body; a log whose mode changed after it was created is used as it is.
+- **`unlit`.** `HarnessController.detach` (`DetachService.detach`) first opens the log as a run log is opened (created
+  when missing, content kept, mode exactly 0600), then forks; when that open fails, nothing is forked and the result
+  is `DetachRefused`.
+- **Differs from.** No recording and no `am` test: every `am` caller created the log first, and its fork tests `touch`
+  it. The `unlit` pins are
+  `tests/modules/harness/application/test_detach.py::test_detach_result[detached]` and `[refused-open]`.
+- **Commit.** `90f014c`.
+- **Milestone 5.** The replay need expect nothing: every recorded detached run created its log before the fork.
+
+## A failed fork closes the go pipe
+
+- **`am`.** When `os.fork` raises (`EAGAIN`, `ENOMEM`), the pipe's read and write ends stay open in the parent: two
+  descriptors leak per failed detach.
+- **`unlit`.** `fork_session` (`unlit/infra/process_fork.py`) closes both ends and lets the `OSError` propagate; the
+  controller returns `DetachRefused`.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_failed_fork_leaves_no_pipe_end_open`.
+- **Commit.** `161cb5d`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a failed fork.
+
+## A detached child's output comes before its traceback
+
+- **`am`.** When the body raises, `_child` prints the traceback to stderr (line-buffered) before it flushes stdout. When
+  stdout is block-buffered, as it is when the process did not start on a terminal, the body's last output lands in
+  the log after the traceback.
+- **`unlit`.** The child flushes stdout before it prints the traceback, so the log holds the body's output, then the
+  traceback, whatever the buffering.
+- **Differs from.** No recording and no `am` test (`am`'s test asserts only that the traceback is in the log). The
+  `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_child_whose_body_raises_leaves_its_traceback_in_the_log`.
+- **Commit.** `161cb5d`.
+- **Milestone 5.** The replay need expect nothing: the recordings do not hold a detached child's log.
+
+## A hung probe raises `ProbeTimedOutError`
+
+- **`am`.** `default_probe_runner` lets `subprocess.TimeoutExpired` out after its fixed `PROBE_TIMEOUT` of 10 s.
+- **`unlit`.** `SubprocessProbeRunner` (`unlit/modules/harness/adapters/subprocess_probe_runner.py`) kills the probe and
+  raises `ProbeTimedOutError(seconds)` (`probe timed out after <seconds>s`), the timeout injected;
+  `IsolationService.probe` reports it as the same reason text as `am` (`... timed out after 10s`).
+- **Differs from.** The seam case `default_runner_gives_up_on_a_hung_probe`; the `unlit` pins are
+  `tests/modules/harness/adapters/test_subprocess_probe_runner.py::test_a_hung_probe_raises_probe_timed_out` and
+  `tests/modules/harness/adapters/test_launcher_replay.py::test_the_probe_runner_answers_what_am_recorded[default_runner_gives_up_on_a_hung_probe]`.
+- **Commit.** `b0e2f49`.
+- **Milestone 5.** The replay need expect nothing: no outer recording holds the runner's exception, and the probe's
+  reason text is unchanged.
+
+## An interrupted wait on a harness process kills its tree
+
+- **`am`.** `run_direct` waits on the child unguarded: a `KeyboardInterrupt`, or any exception a signal handler raises,
+  leaves the process group running unsupervised.
+- **`unlit`.** `DirectLauncher.run_direct` kills the process tree on any `BaseException` out of the wait and re-raises it,
+  as it already does for a failing `on_spawn`.
+- **Differs from.** No recording: the seam cases never interrupt a wait. The `unlit` pin is
+  `tests/modules/harness/adapters/test_direct_launcher.py::test_a_wait_that_raises_kills_the_tree_and_propagates`.
+- **Commit.** `19cc642`.
+- **Milestone 5.** The replay need expect nothing: no recording holds an interrupted wait.
+
+## `kill_tree` does not signal a reaped process
+
+- **`am`.** `_kill_tree` reads the process group of `process.pid` and kills it even when the process was already reaped,
+  so a recycled pid could take a stranger's group down.
+- **`unlit`.** `ChildProcesses.kill_tree` returns without signalling when `process.returncode` is set.
+- **Differs from.** No recording: `kill_tree_spares_the_own_group` has an unreaped stand-in, and its answer is
+  unchanged. The `unlit` pin is
+  `tests/modules/harness/adapters/test_direct_launcher.py::test_kill_tree_does_not_signal_a_process_that_is_already_reaped`.
+- **Commit.** `dde3827`.
+- **Milestone 5.** The replay need expect nothing: no recorded case reaps the process before `kill_tree`.
+
+## A probe timeout kills the probe's whole group
+
+- **`am`.** `default_probe_runner` uses `subprocess.run(timeout=)`, which kills only the direct child; what the probe
+  started in its own session lives on.
+- **`unlit`.** `ChildProcesses.run_silently` starts the probe, waits, and on a timeout (or any exception) calls
+  `kill_tree` before re-raising, so the probe's group dies with it.
+- **Differs from.** The seam case `default_runner_gives_up_on_a_hung_probe` observes only the exception, which is
+  unchanged. The `unlit` pin is
+  `tests/modules/harness/adapters/test_subprocess_probe_runner.py::test_a_timeout_kills_what_the_probe_started`.
+- **Commit.** `a5b5ca7` and `adb8638` (the test), `8f0429d` (the test's final form).
+- **Milestone 5.** The replay need expect nothing: no recording holds a process the probe started.
+
+## A forked child holds no pipe end of an earlier fork
+
+- **`am`.** A second overlapping detach inherits the write end of the first child's pipe, so the first never sees EOF
+  while the second lives and the "runs nothing if its parent dies first" guarantee fails.
+- **`unlit`.** `fork_session` tracks the open write ends and the child closes every one before it reads its pipe.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/harness/adapters/test_fork_detacher.py::test_a_dropped_parent_end_frees_its_child_while_a_later_child_lives`.
+- **Commit.** `43864f5`.
+- **Milestone 5.** The replay need expect nothing: the recordings hold no overlapping detaches.
+
+## A stem or run id that is not one path component is refused
+
+- **`am`.** `board_report_path` and `create_board_log` join the stem as given, and a run id is joined into the run
+  tree as given, so `../x`, `a/b` or an absolute path leaves the folder.
+- **`unlit`.** `OpenBoardLog` and `OpenRunLog` answer `DetachRefused("UnsafeNameError", "<name!r> is not a single path
+  component")` before any folder or file is made, for an empty name, `.`, `..`, or one holding `/` or a NUL.
+  `StoreLayout` itself still joins as given.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/application/test_open_board_log.py::test_a_stem_that_is_not_one_path_component_is_refused_before_anything_opens`,
+  `tests/modules/harness/application/test_open_run_log.py::test_a_run_id_that_is_not_one_path_component_is_refused_before_anything_opens`
+  and `tests/modules/harness/application/logic/test_detach_files.py::test_a_stem_that_is_not_one_path_component_is_refused`;
+  the `am` test `test_a_stem_is_joined_as_given` was replaced by them.
+- **Commit.** `ac59ed0`.
+- **Milestone 5.** The replay must expect a refusal where `am` accepted such a name; the recordings hold none.
+
+## The re-exec flushes stdout and stderr first
+
+- **`am`.** `os.execve` replaces the process without flushing, so buffered output is lost on a successful re-exec.
+- **`unlit`.** `InterpreterReexec.exec` flushes `sys.stdout` then `sys.stderr` before replacing the process, ignoring
+  `OSError` and `ValueError` from a stream that cannot be flushed.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/adapters/test_interpreter_reexec.py::test_the_output_buffered_so_far_is_flushed_before_the_process_is_replaced`
+  and `...::test_a_stream_that_cannot_be_flushed_does_not_stop_the_exec`.
+- **Commit.** `e5aa608`.
+- **Milestone 5.** The replay need expect nothing visible except output `am` lost now being present.
+
 ## The planner and the spec author run on `fable`
 
 - **`am`.** The `planner` and `spec_author` roles default to `opus` (`roles/bundles/<role>/policy.toml`, `default_model`).

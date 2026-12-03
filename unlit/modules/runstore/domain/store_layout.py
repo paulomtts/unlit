@@ -27,6 +27,11 @@ class StoreLayout:
         """The run tree, `runs` in the data folder."""
         return self.data_dir / "runs"
 
+    @property
+    def boards_path(self) -> Path:
+        """The boards folder, `boards` in the data folder."""
+        return self.data_dir / "boards"
+
     def run_path(self, run_id: str) -> Path:
         """The folder of the run `run_id`, in the run tree."""
         return self.runs_path / run_id
