@@ -1,10 +1,15 @@
 # Test map: `am` `tests/test_runs.py`
 
-Source: `am` at `74cc2a0`, `tests/test_runs.py`, which tests `src/agent_manager/runs.py`. Card `7cccc24d`.
+Source: `am` at `74cc2a0`, `tests/test_runs.py`, which tests `src/agent_manager/runs.py`. Cards `7cccc24d`, `ad21bc77`.
 
 Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `WP` is
 `tests/modules/runs/application/logic/test_worktree_path.py`, `SE` is `tests/modules/runstore/domain/test_errors.py`,
-`LF` is `tests/modules/runstore/adapters/test_local_repo_folders.py`.
+`LF` is `tests/modules/runstore/adapters/test_local_repo_folders.py`, `RE` is `tests/modules/runs/domain/test_errors.py`,
+`DR` is `tests/modules/runs/domain/test_dry_run.py`, `GC` is `tests/modules/runs/application/logic/test_gate_context.py`,
+`HO` is `tests/modules/runs/application/logic/test_harness_override.py`, `DP` is
+`tests/modules/runs/application/logic/test_dry_run_plan.py`, `IO` is
+`tests/modules/runs/application/logic/test_integration_order.py`, `CC` is
+`tests/modules/runs/application/logic/test_continuable_checkpoint.py`.
 
 ## Findings
 
@@ -25,6 +30,24 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
    runs` (`runstore`'s adapters name the run records of `runs`' contract), which `xarch check --strict` refuses. Until
    one edge is cut, `BaseBranchService` is reached only with `FakeWorkflowSteps`, and every later card that puts a
    `runs` adapter over `workflow`'s controller meets the same cycle. Milestone 5, the maintainer's call.
+5. `RunnerFactory` is not brought over: `unlit` builds the phase runner inside `workflow` (`walk_subtask`), which `runs`
+   reaches through `SubtaskWalker`, and the seam that launches no harness is `harness`'s launcher; a port here would
+   have no application user and no type to return. Closed by card `0a562e16`.
+6. `continuable_checkpoint` is split: the judgment (`pending_phase`, `is_continuable`) is here; the read of the latest
+   open checkpoint of a card across runs, for the task workflow, and the return of that row (`runstore`'s contract has
+   no such use case yet) belong to the resume helpers, which add the read to a `runs` port and the use case to
+   `runstore`'s contract. `test_cli.md`'s row `test_continuable_checkpoint_is_the_open_matching_row_or_none:8751` stays
+   `left` until then. Closed by card `8742a042`.
+7. `NotResumableError` and `CheckpointMismatchError` are `RuntimeError`s, and `CheckpointMismatchError` is not a
+   subclass of `workflow`'s `CheckpointMismatch` (a `workflow` domain name `runs` may not import; `workflow` answers a
+   mismatch with the result `CheckpointMismatched`). The envelope keys on the class name, so what a person sees does not
+   change. Closed by card `76c49443`.
+8. `integration_branch` and `merge_order` (`am`'s `integration.py` l. 73-98) land in `logic/integration_order.py`
+   because the dry-run plan needs them; the milestone's integration reuses them and maps their `test_integration` rows.
+   Closed by card `da5cbc72`.
+9. `select_resumable`'s refusals name `unlit status <id>` where `am` named `agent-manager status <id>` (P3 §5); the
+   replay's `as_unlit` renames the word `am`, not `agent-manager`, so `contract_resume`'s recorded refusal differs.
+   Closed by [engine-deviations.md](../engine-deviations.md#resumes-refusals-name-unlit-status).
 
 ## Where each name went
 
@@ -36,7 +59,15 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 | `_git_out` (109) | `WorkflowSteps.run_git` (`unlit/modules/runs/application/ports/workflow_steps.py`); the stripping in `unlit/modules/runs/application/logic/base_branch.py` | git runs only through `workflow`; the adapter over its `RunGit` is not built yet (Finding 4) |
 | `_branch_exists` (117), `_branch_candidates` (125), `resolve_base_branch` (130) | `BaseBranchService.resolve` (`unlit/modules/runs/application/services/base_branch_service.py`) with `branch_probes`, `derived_names`, `listed_branches` (`logic/base_branch.py`) | the sequence of git calls is a service over the port; the parsing is pure |
 | `CliError`, `RepoDirError`, `resolve_repo_dir`, `UnknownRunError`, `unknown_run` | `runstore` (milestone 2) | already brought over |
-| the rest (`RunnerFactory`, `gate_context`, `with_harness_override`, the resume selection, the dry-run plan) | card `ad21bc77` (03.5.1.3) | not this card's |
+| `NotResumableError` (73), `CheckpointMismatchError` (83) | `unlit/modules/runs/domain/errors.py` | the two refusals of `resume`, `RuntimeError`s (Finding 7) |
+| `RunnerFactory` (187) | not brought over | the phase runner is built inside `workflow` (Finding 5) |
+| `HarnessOverride` (206), `with_harness_override` (213) | `unlit/modules/runs/application/logic/harness_override.py` | a pure copy of the run record |
+| `gate_context` (228) | `unlit/modules/runs/application/logic/gate_context.py` | a pure value of its two arguments |
+| `select_resumable` (248), `orphan_attempts` (296) | `unlit/modules/runs/application/logic/resume_selection.py` | pure rules over the run tree |
+| `continuable_checkpoint` (315) | `pending_phase`, `is_continuable` in `unlit/modules/runs/application/logic/continuable_checkpoint.py` | the judgment only; the read is the resume helpers' (Finding 6) |
+| `DryRunPlan` (333) | `unlit/modules/runs/domain/dry_run.py` | a value |
+| `compute_dry_run_plan` (346) | `unlit/modules/runs/application/logic/dry_run_plan.py` | pure over the census |
+| `integration.integration_branch` (`am:integration.py` 73), `integration.merge_order` (78) | `unlit/modules/runs/application/logic/integration_order.py` | the dry-run plan needs them (Finding 8) |
 
 ## Tests
 
@@ -50,28 +81,36 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 | `test_mint_run_id_is_utc_timestamp_dash_short_id:56` | moved | `RI::test_mint_run_id_is_the_utc_timestamp_dash_the_short_id` | row `uppercase-id` added |
 | `test_mint_run_id_refuses_a_non_uuid_card_id:61` | moved | `RI::test_mint_run_id_refuses_what_is_not_a_card_id` | the exact message |
 | `test_worktree_for_splits_the_branch_into_path_segments:67` | reshaped | `WP::test_worktree_for_splits_the_branch_into_path_segments` | the repo is given absolute (Finding 3) |
-| `test_gate_context_shape:73` | left | — | card 03.5.1.3 |
-| `test_gate_context_coerces_allow_no_verification_to_bool:82` | left | — | card 03.5.1.3 |
-| `test_runner_factory_is_a_keyword_only_protocol:88` | left | — | card 03.5.1.3 |
+| `test_gate_context_shape:73` | moved | `GC::test_gate_context_binds_the_four_gate_parameters` | rows `one-command`, `a-tuple-of-two`, `no-commands` |
+| `test_gate_context_coerces_allow_no_verification_to_bool:82` | reshaped | `GC::test_gate_context_reads_allow_no_verification_as_a_bool` | four rows |
+| `test_runner_factory_is_a_keyword_only_protocol:88` | left | — | not brought over: the phase runner is built inside `workflow` (Finding 5) |
 | `test_runs_source_imports_neither_typer_nor_cli_nor_launcher:98` | left | — | held by `xarch check --strict` (`application/` may import no `cli/` and no library; `tests/architecture/test_rules.py` runs it) |
 | `test_importing_runs_loads_neither_typer_nor_cli:112` | left | — | held by `xarch check --strict` (`application/` may import no `cli/` and no library; `tests/architecture/test_rules.py` runs it) |
 | `test_cli_re_exports_the_moved_name_as_the_same_object:144` | left | — | no `cli` re-export exists: `cli/` reaches `runs` through its controller and `contract/` (the profile) |
 | `test_unknown_run_names_the_run_and_the_listing_command:150` | reshaped | `SE::test_unknown_run_and_repo_dir_messages` | row `machine-wide` (`unlit runs --all-projects`; milestone 2) |
-| `test_cli_error_subclasses_share_the_moved_base:160` | left | — | card 03.5.1.3 |
-| `test_default_runner_factory_stays_in_cli:168` | left | — | card 03.5.1.3 |
-| `test_resume_error_types_are_defined_in_runs:176` | left | — | card 03.5.1.3 |
-| `test_dry_run_plan_is_a_plain_dataclass_of_levels_then_integrate:229` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_computes_levels_bases_roots_and_the_integrate_plan:240` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_bounds_each_level_by_the_passed_max_concurrent:304` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_checks_for_blocker_cycles_first:319` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_marks_only_merged_roots_with_merged_from:331` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_accepts_a_one_shot_iterator:346` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_over_an_empty_census:353` | left | — | card 03.5.1.3 |
-| `test_compute_dry_run_plan_runs_in_a_fresh_interpreter_that_imported_runs_first:364` | left | — | card 03.5.1.3 |
+| `test_cli_error_subclasses_share_the_moved_base:160` | reshaped | `RE::test_a_resume_refusal_carries_its_message_and_is_a_runtime_error` | `RuntimeError`, no `CliError` (Findings 1, 7); `HANDLED` is card `76c49443`'s |
+| `test_default_runner_factory_stays_in_cli:168` | left | — | no runner factory in `unlit` (Finding 5); `runs` imports no `cli/`, held by `xarch check --strict` |
+| `test_resume_error_types_are_defined_in_runs:176` | reshaped | `RE::test_a_resume_refusal_carries_its_message_and_is_a_runtime_error`, `RE::test_the_resume_refusals_are_distinct_types` | not a `workflow` `CheckpointMismatch` (Finding 7) |
+| `test_dry_run_plan_is_a_plain_dataclass_of_levels_then_integrate:229` | reshaped | `DR::test_a_dry_run_plan_is_a_frozen_dataclass_of_levels_then_integrate` | the plan lives in `domain/`, its computation in `logic/` |
+| `test_compute_dry_run_plan_computes_levels_bases_roots_and_the_integrate_plan:240` | moved | `DP::test_compute_dry_run_plan_computes_levels_bases_roots_and_the_integrate_plan` | |
+| `test_compute_dry_run_plan_bounds_each_level_by_the_passed_max_concurrent:304` | moved | `DP::test_compute_dry_run_plan_bounds_each_level_by_max_concurrent` | |
+| `test_compute_dry_run_plan_checks_for_blocker_cycles_first:319` | moved | `DP::test_compute_dry_run_plan_checks_for_blocker_cycles_first` | |
+| `test_compute_dry_run_plan_marks_only_merged_roots_with_merged_from:331` | moved | `DP::test_compute_dry_run_plan_marks_only_merged_roots_with_merged_from` | |
+| `test_compute_dry_run_plan_accepts_a_one_shot_iterator:346` | moved | `DP::test_compute_dry_run_plan_accepts_a_one_shot_iterator` | |
+| `test_compute_dry_run_plan_over_an_empty_census:353` | moved | `DP::test_compute_dry_run_plan_over_an_empty_census` | |
+| `test_compute_dry_run_plan_runs_in_a_fresh_interpreter_that_imported_runs_first:364` | left | — | no import cycle to guard: the plan imports only `runs`' own logic; the layering is held by `xarch check --strict` |
 | `test_cli_dry_run_payload_delegates_the_plan_to_runs:379` | left | — | card 03.5.7.2 |
 | `test_cli_dry_run_payload_is_the_plan_wrapped_in_the_envelope:408` | left | — | card 03.5.7.2 |
-| `test_checkpoint_resume_phase_stays_in_cli:427` | left | — | card 03.5.1.3 |
-| `test_with_harness_override_none_keeps_the_run:446` | left | — | card 03.5.1.3 |
-| `test_with_harness_override_replaces_both_values_wholesale:460` | left | — | card 03.5.1.3 |
-| `test_with_harness_override_copies_the_map:475` | left | — | card 03.5.1.3 |
+| `test_checkpoint_resume_phase_stays_in_cli:427` | left | — | `checkpoint_resume_phase` is the `resume` command's, card 03.5.8.3; no `cli` re-export exists |
+| `test_with_harness_override_none_keeps_the_run:446` | moved | `HO::test_no_override_keeps_the_run_itself` | |
+| `test_with_harness_override_replaces_both_values_wholesale:460` | moved | `HO::test_an_override_replaces_both_recorded_timeouts_wholesale` | |
+| `test_with_harness_override_copies_the_map:475` | moved | `HO::test_the_override_map_is_copied` | |
 | — | added | `WP::test_worktree_for_refuses_a_relative_repo_dir` | a relative repository is refused (Finding 3) |
+| — | added | `GC::test_gate_context_hands_a_new_list` | changing the answer never changes the commands given |
+| — | added | `IO::test_the_integration_branch_is_the_prefix_dash_integrate` | rows `m3`, `nested` (Finding 8) |
+| — | added | `IO::test_merge_order_pairs_each_story_with_subtasks_with_its_tip_in_integrate_order` | blocker first, census order, done stories kept, an empty story left out, a one-shot iterator (Finding 8) |
+| — | added | `DP::test_a_story_blocked_by_a_finished_story_roots_on_its_tip` | the done story is not dispatched, still roots its dependent and joins the merge order |
+| — | added | `DP::test_compute_dry_run_plan_refuses_a_relative_repo_dir` | `worktree_for`'s refusal (Finding 3) |
+| — | added | `CC::test_pending_phase_is_the_turn_in_flight_else_the_queue_head` | the next turn of a saved agent (Finding 6) |
+| — | added | `CC::test_pending_phase_refuses_a_turn_without_a_phase` | `KeyError` (Finding 6) |
+| — | added | `CC::test_a_checkpoint_is_continuable_only_under_the_task_digest_with_a_turn_left` | the digest is judged first (Finding 6) |
