@@ -556,6 +556,6 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/adapters/test_workflow_compiler.py::test_a_step_phase_with_no_step_runner_raises_an_engine_error`,
   `tests/modules/workflow/adapters/test_workflow_compiler.py::test_an_agent_phase_with_no_renderer_raises_an_engine_error`
   and `tests/modules/workflow/adapters/test_workflow_compiler.py::test_the_turn_allowance_grows_every_agent_turn`.
-- **Commit.** `76c4988`.
+- **Commit.** `bace800`, `76c4988`.
 - **Milestone 5.** The replay need expect nothing: the events written are the step runner's and the agent runner's,
   unchanged.
