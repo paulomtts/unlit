@@ -428,3 +428,10 @@ def test_reads_and_comments_ask_for_no_lock(answer, when, command):
     wiring = wired(answer)
     when(wiring.port, None)
     assert (wiring.harness.asked, [held for _, held in wiring.board.sent]) == ([], [False])
+
+
+def test_set_status_locks_and_writes_the_directory_resolved_once():
+    wiring = wired(Updated(detail(stored("t1", status="done"), "done")))
+    wiring.port.set_status("t1", "done", repo_dir=Path("rel/x"))
+    assert (wiring.paths.asked, wiring.harness.asked[0].repo_dir, wiring.board.commands[0].cwd) == (
+        [Path("rel/x")], Path("/real/x"), Path("/real/x"))

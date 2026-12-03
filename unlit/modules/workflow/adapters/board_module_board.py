@@ -117,9 +117,9 @@ class BoardModuleBoard(BoardPort):
                 raise _foreign("card", foreign_id, owner)
 
     def set_status(self, card_id: str, status: str, *, repo_dir: Path | None = None) -> Card:
-        with self.write_lock(repo_dir):
-            answer = self._board.update(
-                UpdateCard(self._paths.real_path(_spelled(repo_dir)), card_id, None, None, status, None, False))
+        where = self._paths.real_path(_spelled(repo_dir))
+        with self._locked(where):
+            answer = self._board.update(UpdateCard(where, card_id, None, None, status, None, False))
         match answer:
             case Updated(detail):
                 return _card(detail)
@@ -166,8 +166,12 @@ class BoardModuleBoard(BoardPort):
 
     @contextmanager
     def write_lock(self, repo_dir: Path | None) -> Iterator[None]:
-        lock = HoldProjectLock(self._paths.real_path(_spelled(repo_dir)), _LOCK_NAME, self._lock_timeout)
-        match self._harness.hold_project_lock(lock):
+        with self._locked(self._paths.real_path(_spelled(repo_dir))):
+            yield
+
+    @contextmanager
+    def _locked(self, where: Path) -> Iterator[None]:
+        match self._harness.hold_project_lock(HoldProjectLock(where, _LOCK_NAME, self._lock_timeout)):
             case LockHeld(held):
                 with held:
                     yield
