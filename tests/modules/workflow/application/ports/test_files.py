@@ -45,6 +45,9 @@ def test_the_fake_answers(given, when, then):
                  "[Errno 21] Is a directory: '/repo/plans/task-a32af745.md'", id="a folder refuses appending"),
     pytest.param(dict(), lambda port: port.append_text(PLAN, MARKER_LINE), FileNotFoundError,
                  "[Errno 2] No such file or directory: '/repo/plans/task-a32af745.md'", id="a missing folder refuses appending"),
+    pytest.param(dict(files={PLAN: "# plan"}, refused={PLAN: PermissionError(13, "EACCES: permission denied")}),
+                 lambda port: port.append_text(PLAN, MARKER_LINE), PermissionError, "[Errno 13] EACCES: permission denied",
+                 id="a refused file refuses appending"),
 ])
 def test_the_fake_refuses(given, when, error, message):
     port: Files = FakeFiles(**given)

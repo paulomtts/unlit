@@ -47,6 +47,8 @@ class FakeFiles:
         return self.files[path].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
     def append_text(self, path: Path, text: str) -> None:
+        if path in self.refused:
+            raise self.refused[path]
         if path in self.folders:
             raise IsADirectoryError(21, "Is a directory", str(path))
         if path.parent not in self.folders:
