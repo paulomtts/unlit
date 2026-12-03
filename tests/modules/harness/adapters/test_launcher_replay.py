@@ -74,6 +74,7 @@ class OwnGroupProcess:
 
     def __init__(self) -> None:
         self.pid = os.getpid()
+        self.returncode: int | None = None
         self.killed = False
         self.waited = False
 

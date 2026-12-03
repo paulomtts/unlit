@@ -61,6 +61,7 @@ class RecordingProcess:
 
     def __init__(self, pid: int) -> None:
         self.pid = pid
+        self.returncode: int | None = None
         self.killed = False
         self.waited = False
 
@@ -299,6 +300,18 @@ def test_kill_tree_falls_back_to_the_process_when_its_group_is_gone(tmp_path):
     processes.kill_tree(gone)
 
     assert (gone.killed, gone.waited) == (True, True)
+
+
+def test_kill_tree_does_not_signal_a_process_that_is_already_reaped(tmp_path):
+    processes = ChildProcesses()
+    stranger = processes.start(_python("import time; time.sleep(30)"), cwd=tmp_path, stdout_path=tmp_path / "stranger.log")
+    reaped = RecordingProcess(stranger.pid)
+    reaped.returncode = 0
+    try:
+        processes.kill_tree(reaped)
+        assert (stranger.poll(), reaped.killed, reaped.waited) == (None, False, False)
+    finally:
+        processes.kill_tree(stranger)
 
 
 def test_on_spawn_is_called_once_with_the_live_process(tmp_path):

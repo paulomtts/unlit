@@ -32,10 +32,13 @@ class ChildProcesses:
     def kill_tree(self, process: subprocess.Popen[bytes]) -> None:
         """SIGKILL `process`'s process group, so it and every process it started that stayed in its group die, then reap it.
 
-        When the group cannot be read (the process is gone) or is this process's own group, only `process.kill()` is
-        called: this process's own group is never signalled. `process.wait()` always runs afterwards, so no zombie is
+        A process already reaped (`returncode` set) is not signalled at all, since its pid may belong to a stranger by
+        now. When the group cannot be read (the process is gone) or is this process's own group, only `process.kill()` is
+        called: this process's own group is never signalled. `process.wait()` runs afterwards, so no zombie is
         left. A process that is already gone is not an error.
         """
+        if process.returncode is not None:
+            return
         try:
             group: int | None = os.getpgid(process.pid)
         except (ProcessLookupError, PermissionError):
