@@ -53,6 +53,7 @@ from unlit.modules.workflow.contract import (
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.errors import EngineError, GitError, JournalBusy
 from unlit.modules.workflow.domain.step_run import StepSettings
+from unlit.modules.workflow.domain.walk_plan import WalkPlan
 
 ALL = ("card, card_details, parent_story_details, branch, base, base_branch, worktree, repo_dir, commands, spec_path, "
        "plan_path")
@@ -225,6 +226,20 @@ def test_a_resume_names_the_new_agent_and_frees_the_saved_name():
     plan = first_plan(resume_from=a_saved())
 
     assert (plan.agent_name, plan.stale_name) == ("run-1:card-1", SAVED_NAME)
+
+
+def warned_by_both(plan: WalkPlan) -> SubtaskSummary:
+    """A summary carrying one warning of the engine's, after the agent runner collected one of its own."""
+    plan.deps.agent_runner.warnings.append("from the runner")
+    return SubtaskSummary(warnings=["from the walk"])
+
+
+def test_the_summary_carries_the_agent_runners_warnings_after_the_walks():
+    walk = walk_parts(engine=FakeSubtaskEngine(warned_by_both))
+
+    result = walk.controller.walk_subtask(a_command())
+
+    assert result == SubtaskWalked(SubtaskSummary(warnings=["from the walk", "from the runner"]))
 
 
 def test_the_integrate_workflow_is_walked_by_name():

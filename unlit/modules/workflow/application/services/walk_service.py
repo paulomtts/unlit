@@ -70,8 +70,8 @@ class WalkService:
         again: a branch that survived keeps the resume, with one warning; a gone branch or an error declines it, with one
         warning, and the walk starts over; the check never raises. A kept resume continues from the saved agent with its
         floor and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk.
-        Either way the saved agent's name is freed before the walk. The engine's `EngineError` and `JournalBusy`
-        propagate.
+        Either way the saved agent's name is freed before the walk. The summary's warnings are the engine's, then every
+        warning the walk's agent runner collected. The engine's `EngineError` and `JournalBusy` propagate.
         """
         workflow = self._workflows.task() if cmd.workflow == "task" else self._workflows.integrate()
         binding = self._binding(cmd, workflow)
@@ -103,6 +103,7 @@ class WalkService:
             launcher_timeout,
         )
         summary = self._engine.walk(plan)
+        summary.warnings = [*summary.warnings, *plan.deps.agent_runner.warnings]
         summary.resumed_at = resumed_at
         return summary
 

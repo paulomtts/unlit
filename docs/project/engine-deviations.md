@@ -603,3 +603,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** COMMIT-BUSY.
 - **Milestone 5.** The replay expects the stop's `primary` set to the story in a run whose last write of a subtask
   stayed busy; no recording of milestone 0 holds such a run, so no event line differs.
+
+## The walk's summary carries the agent runner's warnings
+
+- **`am`.** `run_subtask` returns only the walk's own warnings (`deps.warnings`); its caller, `cli.drive_subtask`,
+  appends the `AgentRunner`'s out-of-band warnings (a gate's warning, a one-shot redispatch, a usage-limit wait, a
+  reused or declined recorded attempt) after them.
+- **`unlit`.** `WalkService` builds the walk's agent runner, so `WalkService.walk` appends the runner's warnings to the
+  engine's summary before returning it; a caller reads every warning off `SubtaskSummary.warnings`, in the same order.
+- **Differs from.** `am`'s `runtime/engine.py:382` and `cli.py:859-863`. The `unlit` pins are
+  `tests/modules/workflow/application/test_walk_subtask.py::test_the_summary_carries_the_agent_runners_warnings_after_the_walks`
+  and the reuse and decline tests of `tests/modules/workflow/application/test_walk_exactly_once.py`.
+- **Commit.** COMMIT-WARNINGS.
+- **Milestone 5.** `runs` must not append the runner's warnings a second time; the warnings it records are the ones
+  `am`'s `SubtaskDrive.warnings` held, in that order.
