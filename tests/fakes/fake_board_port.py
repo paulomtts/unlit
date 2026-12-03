@@ -16,6 +16,10 @@ STATUSES = ("todo", "in_progress", "done", "merged", "canceled", "archived")
 """The statuses `set_status` stores, matched exactly, as the board's; `blocked` is derived, never stored."""
 
 
+RELEASING = frozenset({"done", "merged", "canceled", "archived"})
+"""The statuses a blocker reads when it no longer holds back the cards it blocks, as the board's own rule has them."""
+
+
 @dataclass
 class StoredCard:
     """A card as the fake board stores it: `status` as stored, never `blocked`."""
@@ -42,7 +46,8 @@ class StoredComment:
 
 class FakeBoardPort:
     """One in-memory board. `repo_dir` selects nothing. `set_status` stores only a status of `STATUSES`, and `show` and
-    `tree` answer `blocked_by` ascending by id, as the board does.
+    `tree` answer `blocked_by` ascending by id, as the board does. A `todo` card reads `blocked` when a blocker id is not on
+    the board or is a card that is not released (`RELEASING`, or children all released), or when its parent reads `blocked`.
 
     `writes` holds each successful write in call order; `calls` holds every operation called, as `(name, held)`, where
     `held` says whether the calling thread held the write lock; `call_dirs` holds the `repo_dir` each was given. The
@@ -221,15 +226,26 @@ class FakeBoardPort:
             return stored.status
         if stored.id in seen:
             return "todo"
-        seen = seen | {stored.id}
-        for blocker_id in stored.blocked_by:
-            blocker = self.cards.get(blocker_id)
-            if blocker is not None and self.resolved(blocker, seen) != "done":
-                return "blocked"
+        path = seen | {stored.id}
+        if any(self.holds_back(blocker_id, path) for blocker_id in stored.blocked_by):
+            return "blocked"
         parent = self.cards.get(stored.parent_id) if stored.parent_id is not None else None
-        if parent is not None and self.resolved(parent, seen) == "blocked":
+        if parent is not None and self.resolved(parent, path) == "blocked":
             return "blocked"
         return "todo"
+
+    def holds_back(self, blocker_id: str, seen: frozenset[str]) -> bool:
+        blocker = self.cards.get(blocker_id)
+        return blocker is None or not self.released(blocker, seen)
+
+    def released(self, stored: StoredCard, seen: frozenset[str]) -> bool:
+        if self.resolved(stored, seen) in RELEASING:
+            return True
+        if stored.id in seen:
+            return False
+        path = seen | {stored.id}
+        kids = self.children_of(stored.id)
+        return bool(kids) and all(self.released(child, path) for child in kids)
 
     def card(self, stored: StoredCard) -> Card:
         return Card(

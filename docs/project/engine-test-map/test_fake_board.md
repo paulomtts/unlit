@@ -64,7 +64,7 @@ Abbreviations: `P` is `tests/modules/workflow/application/ports/test_board.py`; 
 
 | verdict | `unlit` test | note |
 |---|---|---|
-| added | `P::test_the_fake[a blocker not on the board is ignored]` | |
+| added | `P::test_the_fake[a blocker not on the board holds the card back]` | the board's rule: an unknown blocker blocks |
 | added | `P::test_the_fake[a stored status other than todo is kept behind an unfinished blocker]` | |
 | added | `P::test_the_fake_refuses[show of an empty card id]` | the message ends in `id ` |
 | added | `P::test_the_fake_refuses[set_status of an unknown card to blocked is refused for the card first]` | |

@@ -33,11 +33,11 @@ Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
    no engine code reads them. None, by design.
 5. The wired adapter waits the harness's default ten minutes for the lock; no setting changes it, so a zero wait is
    proved only on the adapter over a stub harness (`U`). Milestone 5.
-6. The fake's release rule is narrower than the board's: the fake releases a blocker only when it reads `done` and
-   ignores a blocker id it does not hold, where the board also releases a blocker card that reads `merged`, `canceled`
-   or `archived` or whose children are all released, and holds a card back on a blocker id it does not hold. No shared
-   case depends on the difference; `a blocker not on the board is ignored` runs on the fake only, since the board
-   refuses to seed an unknown blocker. Milestone 4, the maintainer's call.
+6. The fake follows the board's release rule (`FakeBoardPort.resolved`, mirroring `derived_status.py`, which the profile
+   keeps `tests/fakes/` from importing): a blocker releases on `done`, `merged`, `canceled` or `archived`, or when it
+   has children and all are released, and a blocker id the board does not hold holds the card back. Every case but the
+   last runs on both boards under one id; `a blocker not on the board holds the card back` runs on the fake only, since
+   the board refuses to seed an unknown blocker. None, by design.
 
 ## Where each name went
 
@@ -164,7 +164,12 @@ id in `P` and `A`; `fake only` and `real only` say why the other board cannot ru
 | a card behind an unfinished blocker reads blocked | both | `P::test_the_fake[a card behind an unfinished blocker reads blocked]`, `A::test_the_real_board[a card behind an unfinished blocker reads blocked]` | |
 | a card under a blocked parent reads blocked | both | `P::test_the_fake[a card under a blocked parent reads blocked]`, `A::test_the_real_board[a card under a blocked parent reads blocked]` | |
 | a card behind a finished blocker reads todo | both | `P::test_the_fake[a card behind a finished blocker reads todo]`, `A::test_the_real_board[a card behind a finished blocker reads todo]` | |
-| a blocker not on the board is ignored | fake only | `P::test_the_fake[a blocker not on the board is ignored]` | the board refuses an unknown blocker, so it cannot be seeded (Finding 6) |
+| a blocker not on the board holds the card back | fake only | `P::test_the_fake[a blocker not on the board holds the card back]` | the board refuses an unknown blocker, so it cannot be seeded (Finding 6) |
+| a card behind a merged blocker reads todo | both | `P::test_the_fake[a card behind a merged blocker reads todo]`, `A::test_the_real_board[a card behind a merged blocker reads todo]` | |
+| a card behind a canceled blocker reads todo | both | `P::test_the_fake[a card behind a canceled blocker reads todo]`, `A::test_the_real_board[a card behind a canceled blocker reads todo]` | |
+| a card behind an archived blocker reads todo | both | `P::test_the_fake[a card behind an archived blocker reads todo]`, `A::test_the_real_board[a card behind an archived blocker reads todo]` | |
+| a card behind a blocker whose children are all released reads todo | both | `P::test_the_fake[a card behind a blocker whose children are all released reads todo]`, `A::test_the_real_board[a card behind a blocker whose children are all released reads todo]` | |
+| a card behind a blocker with one child left reads blocked | both | `P::test_the_fake[a card behind a blocker with one child left reads blocked]`, `A::test_the_real_board[a card behind a blocker with one child left reads blocked]` | |
 | a stored status other than todo is kept behind an unfinished blocker | both | `P::test_the_fake[a stored status other than todo is kept behind an unfinished blocker]`, `A::test_the_real_board[a stored status other than todo is kept behind an unfinished blocker]` | |
 | the tree shows the derived status | both | `P::test_the_fake[the tree shows the derived status]`, `A::test_the_real_board[the tree shows the derived status]` | |
 | a parent blocked by its own child reads blocked | both | `P::test_the_fake[a parent blocked by its own child reads blocked]`, `A::test_the_real_board[a parent blocked by its own child reads blocked]` | |
