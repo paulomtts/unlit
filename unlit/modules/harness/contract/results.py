@@ -1,3 +1,4 @@
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,3 +103,33 @@ class IsolationUnavailable:
 
 
 ResolveIsolationResult = IsolationResolved | IsolationUnavailable
+
+
+@dataclass(frozen=True)
+class LockHeld:
+    """The lock is held by the calling thread. Enter `lock` with `with` on that thread, at once: entering does not wait,
+    and leaving the block, normally or by an exception, releases this hold and lets the exception through. The handle
+    is entered once: entering it again raises `RuntimeError` and takes nothing."""
+
+    lock: AbstractContextManager[None]
+
+
+@dataclass(frozen=True)
+class LockTimedOut:
+    """The lock was not had within the wait: `path` is the lock file, `timeout` the wait used, in seconds. Nothing is
+    held."""
+
+    path: Path
+    timeout: float
+
+
+@dataclass(frozen=True)
+class LockRefused:
+    """The lock could not be asked for, and nothing new is held: `kind` is the refusing error's class name, `message`
+    its text."""
+
+    kind: str
+    message: str
+
+
+HoldProjectLockResult = LockHeld | LockTimedOut | LockRefused

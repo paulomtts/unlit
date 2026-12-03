@@ -6,6 +6,7 @@ import pytest
 
 from tests.fakes.fake_detacher import FakeDetacher
 from tests.fakes.fake_probe_runner import FakeProbeRunner
+from tests.fakes.fake_project_locks import FakeProjectLocks
 from tests.fakes.fake_run_folders import FakeRunFolders
 from tests.modules.harness.application.helpers import limits
 from unlit.modules.harness.application.controller import HarnessController
@@ -14,6 +15,7 @@ from unlit.modules.harness.application.ports.detach_files import DetachFiles
 from unlit.modules.harness.application.ports.reexec import Reexec
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import ArgvLeftAlone, ArgvVisible, ReexecNeutral
 
@@ -32,6 +34,7 @@ def _controller(reexec: Reexec) -> HarnessController:
         reexec_neutral=ReexecNeutralService(reexec),
         detach=DetachService(folders=FakeRunFolders(Path("/d")), files=Mock(spec=DetachFiles), detacher=FakeDetacher()),
         isolation=IsolationService(FakeProbeRunner()),
+        locks=LockService(FakeProjectLocks()),
     )
 
 

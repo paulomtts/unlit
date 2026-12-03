@@ -1,6 +1,7 @@
 import importlib.metadata
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 from typer import Typer
 
@@ -54,12 +55,15 @@ from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
 from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
 from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
 from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
+from unlit.modules.harness.adapters.process_lock import ProcessLocks
+from unlit.modules.harness.adapters.process_project_locks import ProcessProjectLocks
 from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
 from unlit.modules.harness.adapters.subprocess_probe_runner import SubprocessProbeRunner
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.limit_service import LimitService
+from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
@@ -121,7 +125,7 @@ def build_app(settings: Settings) -> App:
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
-    harness = _harness(files=files, clock=clock, runstore=runstore)
+    harness = _harness(files=files, clock=clock, runstore=runstore, data_dir=settings.data_dir)
     cli = _cli()
 
     return App(
@@ -362,23 +366,26 @@ def _runstore(
     )
 
 
-def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController) -> HarnessController:
+def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController, data_dir: Path) -> HarnessController:
     log_tail = LocalLogTail(files)
     reexec = InterpreterReexec(sys.executable)
     run_folders = RunstoreRunFolders(runstore)
     detach_files = LocalDetachFiles()
     detacher = ForkDetacher()
+    project_locks = ProcessProjectLocks(ProcessLocks(data_dir))
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
     detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
     isolation_service = IsolationService(SubprocessProbeRunner(ChildProcesses()))
+    lock_service = LockService(project_locks)
 
     return HarnessController(
         limits=limit_service,
         reexec_neutral=reexec_neutral_service,
         detach=detach_service,
         isolation=isolation_service,
+        locks=lock_service,
     )
 
 
