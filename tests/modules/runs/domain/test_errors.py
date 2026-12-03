@@ -139,10 +139,10 @@ def test_an_unfinished_merge_keeps_its_worktree_and_message():
     )
 
 
-@pytest.mark.parametrize("refusal, name", [
-    pytest.param(WorkflowStepError, "WorkflowStepError", id="a workflow step failed"),
-    pytest.param(SubtaskWalkError, "SubtaskWalkError", id="a walk was refused"),
+@pytest.mark.parametrize("refusal", [
+    pytest.param(WorkflowStepError, id="a workflow step failed"),
+    pytest.param(SubtaskWalkError, id="a walk was refused"),
 ])
-def test_a_workflow_failure_carries_the_workflow_s_message(refusal, name):
+def test_a_workflow_failure_carries_the_workflow_s_message(refusal):
     error = refusal("git exited 128")
-    assert (str(error), isinstance(error, RuntimeError), type(error).__name__) == ("git exited 128", True, name)
+    assert (str(error), error.args, isinstance(error, RuntimeError)) == ("git exited 128", ("git exited 128",), True)
