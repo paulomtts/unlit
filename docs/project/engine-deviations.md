@@ -559,3 +559,30 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `bace800`, `76c4988`.
 - **Milestone 5.** The replay need expect nothing: the events written are the step runner's and the agent runner's,
   unchanged.
+
+## The walk is the workflow controller's `WalkSubtask`
+
+- **`am`.** `run_subtask` and `run_subtask_async` take a store and raise `EngineError`, `CheckpointMismatch` and
+  `StoreBusyError`; a store with no `run_id` names the agent `run:<card_id>`; a caller running an event loop awaits
+  `run_subtask_async`.
+- **`unlit`.** `WalkSubtask` names the workflow (`task` or `integrate`) and carries a required `RunPlace`, so the agent
+  is always `<run_id>:<card_id>`; `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`,
+  `CheckpointMismatched` or `WalkBusy`. There is no async entry: `PygentsEngine.walk` runs its own `asyncio.run`, and a
+  caller with a running loop calls it on a worker thread.
+- **Differs from.** `am`'s `runtime/engine.py:79-256`. The `unlit` pins are the rows of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
+- **Commit.** `df93a57`.
+- **Milestone 5.** `runs` maps the three refusals back to the envelope errors `am` printed; the replay expects the same
+  event lines.
+
+## A resume checks its worktree before the workflow is compiled
+
+- **`am`.** `run_subtask_async` compiles the workflow, then checks the digest and the worktree, calling an injected
+  `ensure_worktree` on a worker thread.
+- **`unlit`.** `WalkService` checks the digest and the worktree before the engine is asked, through `Files.is_folder`
+  and `WorktreeService.ensure`; the engine compiles only what it walks. No observable difference but that a refused or
+  declined resume compiles nothing.
+- **Differs from.** `am`'s `runtime/engine.py:183-207,258-300`. The `unlit` pins are the resume rows of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
+- **Commit.** `4cbfd6f`, `df93a57`.
+- **Milestone 5.** The replay need expect nothing.

@@ -7,14 +7,14 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_compile.py`, which tests `src/age
 
 1. The G2 property (every derived agent turn outlives the run's launcher timeout) is proved over a workflow of the
    `task` workflow's shape built in the test, not over the real `task` workflow, which an adapter test cannot build
-   (`DeclaredWorkflowsService` is `application/`). Closed by card `e12a99f9` (03.4.6.7).
-2. `RunDeps.store`, `story_id` and `clock` are read by no code, since the step runner carries its own journal, story
-   and clock; whether the engine still sets them is its call. Closed by card `e12a99f9` (03.4.6.7).
-3. Nothing outside tests sets `RunDeps.steps`, `render` or `turn_allowance`, or calls
-   `WorkflowCompiler.compile_workflow`. Closed by card `e12a99f9` (03.4.6.7).
-4. `clear_cache` is not brought over: no test needs it (each test compiles under a workflow name of its own), and a
+   (`DeclaredWorkflowsService` is `application/`); the real `task` through a derived compilation needs the adapter and
+   the service together, which card 03.4.6.8's whole-subtask walk does. Closed by card `6215a331` (03.4.6.8).
+2. `RunDeps.store`, `story_id` and `clock` are read by no tool. `WalkService` sets `story_id`, sets `clock` to its
+   clock's `now` and `store` to `None`; the field stays for the positional order
+   `tests/modules/workflow/domain/test_run_state.py::test_run_deps_binds_the_stop_signal_seventh` pins. None, by design.
+3. `clear_cache` is not brought over: no test needs it (each test compiles under a workflow name of its own), and a
    cleared cache with the tools still registered would refuse to compile again. None, by design.
-5. The exact prompt text of a looped-back phase, which `am`'s `test_blockers_loop_back_once_then_pass` asserts, is
+4. The exact prompt text of a looped-back phase, which `am`'s `test_blockers_loop_back_once_then_pass` asserts, is
    `render_prompt`'s, proved by the `feedback` rows of `tests/modules/workflow/application/logic/test_prompt.py`; here
    the renderer is a stub and the test pins the feedback it is handed. None, by design.
 
@@ -26,8 +26,8 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_compile.py`, which tests `src/age
 | `Compiled`, `STEP_TIMEOUT` | `unlit/modules/workflow/adapters/workflow_compiler.py` |
 | `compile_workflow`, `_build`, `_rename`, `_CACHE`, `_LOCK`, the tools `agent_phase` and `step_phase` | `unlit/modules/workflow/adapters/workflow_compiler.py::WorkflowCompiler` (`compile_workflow`, `_build`, `_rename`, `_compiled`, `_lock`) |
 | `_fresh_loop_after` | `Workflow.fresh_loop_after` (`unlit/modules/workflow/domain/phases.py`) |
-| `turn_allowance(runner)` | `RunDeps.turn_allowance` (`unlit/modules/workflow/domain/run_state.py`), set by the engine |
-| `clear_cache` | not brought over (Finding 4) |
+| `turn_allowance(runner)` | `RunDeps.turn_allowance` (`unlit/modules/workflow/domain/run_state.py`), set by `WalkService` from `turn_allowance(settings)` |
+| `clear_cache` | not brought over (Finding 3) |
 | `bridge.call_agent`, `bridge.call_step` | `ThreadBridge.call_agent`, `ThreadBridge.call_step` |
 | `context.binding_table`, `context.encode` | `PoolCodec.binding_table`, `ContextCodec.encode` |
 | `prompt.render_prompt` | `RunDeps.render` |
@@ -71,7 +71,7 @@ are handed.
 | `test_an_unexpected_runner_error_escalates_with_the_rendered_error:484` | moved | `T::test_an_unexpected_runner_error_escalates_with_the_rendered_error` | |
 | `test_on_fail_loops_back_with_feedback_then_escalates_when_loops_run_out:499` | moved | `T::test_on_fail_loops_back_with_feedback_then_escalates_when_loops_run_out` | |
 | `test_an_agent_phase_with_no_runner_injected_raises_the_old_engines_error:528` | reshaped | `T::test_an_agent_phase_with_no_runner_injected_raises_an_engine_error` | also pins that nothing is rendered and no adoption is taken |
-| `test_blockers_loop_back_once_then_pass:574` | reshaped | `T::test_blockers_loop_back_once_then_pass` | the renderer is a stub: the feedback it is handed is pinned, not the prompt text (Finding 5) |
+| `test_blockers_loop_back_once_then_pass:574` | reshaped | `T::test_blockers_loop_back_once_then_pass` | the renderer is a stub: the feedback it is handed is pinned, not the prompt text (Finding 4) |
 | `test_second_failure_escalates_validation:595` | moved | `T::test_second_failure_escalates_validation` | |
 | `test_loop_count_is_in_the_queued_turn:619` | reshaped | `T::test_a_looped_turn_carries_its_loop_count` | read off the agent's running turn when the runner is called, with no thread events and no waiting |
 | `test_each_critic_gets_its_own_loop:681` | moved | `T::test_each_critic_gets_its_own_loop` | |

@@ -5,14 +5,9 @@ Card `3a6bd80f`. Not to be confused with [test_checkpoints.md](test_checkpoints.
 
 ## Findings
 
-1. The after-run rows (`done`, `escalated`), the escalation of a hook error, an engine error leaving the `turn` row
-   newest, and the derived turn timeouts in saved turns are not proved: there is no engine yet. Closed by card
-   `e12a99f9` (03.4.6.7).
-2. A stop turning into a `stopped` summary with `before_phase` from `Parked` is not proved. Closed by card `6215a331`
-   (03.4.6.8).
-3. Nothing outside tests sets `RunDeps.checkpoints` or composes `CheckpointService` with `RunstoreJournal` and
-   `SystemClock`. Closed by card `e12a99f9` (03.4.6.7).
-4. `StoreRunJournal.save_checkpoint` is tested against a `Mock(spec=DbRunStore)`; no test saves a checkpoint end to end
+1. `WalkService` sets `RunDeps.checkpoints` to a `CheckpointService` over the `CheckpointJournal` it holds; composing it
+   with `RunstoreJournal` and `SystemClock` is the composition root's. Milestone 5.
+2. `StoreRunJournal.save_checkpoint` is tested against a `Mock(spec=DbRunStore)`; no test saves a checkpoint end to end
    through the controller into a real run database, since no process holds a run yet. Milestone 5.
 
 ## Where each name went
@@ -35,21 +30,21 @@ is `tests/modules/workflow/application/logic/test_checkpoint_floor.py`; `S` is
 `tests/modules/workflow/adapters/test_checkpoint_hooks.py`; `J` is `tests/modules/workflow/adapters/test_runstore_journal.py`;
 `RS` is `tests/modules/runstore/application/test_save_checkpoint.py`; `SJ` is
 `tests/modules/runstore/adapters/test_store_run_journal.py`; `CJ` is
-`tests/modules/runstore/adapters/test_closed_run_journal.py`; `D` is `tests/modules/workflow/domain/test_run_state.py`.
+`tests/modules/runstore/adapters/test_closed_run_journal.py`; `D` is `tests/modules/workflow/domain/test_run_state.py`. `T` is `tests/modules/workflow/adapters/test_pygents_engine.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_parked_names_the_phase_it_stopped_before:71` | moved | `E::test_parked_names_the_phase_it_stopped_before` | also pins that it is not a `RuntimeError` |
 | `test_hook_without_a_run_does_nothing:79` | moved | `H::test_hook_without_a_run_does_nothing` | no run, so no writer to look at: the turn ran and nothing raised |
 | `test_save_without_a_run_does_nothing:97` | reshaped | `H::test_save_without_a_run_does_nothing` | also with a run and no writer; the agent is never read |
-| `test_every_turn_is_checkpointed_before_it_runs:123` | `left` | `H::test_every_turn_is_saved_before_it_runs` | the hook part is proved; the `done` row and the summary are the engine's: card 03.4.6.7 (`e12a99f9`) |
-| `test_an_escalation_writes_an_escalated_row:150` | `left` | — | the engine writes the row: card 03.4.6.7 (`e12a99f9`) |
-| `test_an_error_outside_a_phase_writes_an_escalated_row:201` | `left` | `H::test_a_hook_error_propagates_out_of_the_run` | the hook half is proved; the `escalated` row is the engine's: card 03.4.6.7 (`e12a99f9`) |
-| `test_before_turn_saves_every_turn_and_only_on_pause_parks:233` | `left` | `H::test_a_pause_saves_parked_and_raises_parked_before_the_next_turn` | the hook part is proved; the `stopped` summary is the engine loop's: card 03.4.6.8 (`6215a331`) |
+| `test_every_turn_is_checkpointed_before_it_runs:123` | reshaped | `H::test_every_turn_is_saved_before_it_runs`, `T::test_a_clean_walk_ends_done_with_every_result` | the hook saves; the walk ends with the `done` row |
+| `test_an_escalation_writes_an_escalated_row:150` | reshaped | `T::test_a_failed_step_escalates_keeping_earlier_results_and_warnings` | |
+| `test_an_error_outside_a_phase_writes_an_escalated_row:201` | reshaped | `H::test_a_hook_error_propagates_out_of_the_run`, `T::test_an_error_outside_any_phase_escalates_at_question_mark` | |
+| `test_before_turn_saves_every_turn_and_only_on_pause_parks:233` | reshaped | `H::test_a_pause_saves_parked_and_raises_parked_before_the_next_turn`, `T::test_a_stop_from_inside_a_step_stops_before_the_next_phase` | the `stopped` summary names the phase from `Parked` |
 | `test_a_checkpoint_never_reads_the_injected_clock:282` | reshaped | `S::test_a_checkpoint_is_stamped_by_the_wall_clock_never_the_run_clock` | the six phase-row reads are 03.4.6.4's, already pinned |
-| `test_an_engine_error_writes_no_after_run_row:307` | `left` | — | card 03.4.6.7 (`e12a99f9`) |
-| `test_the_turn_checkpoint_records_the_runners_derived_timeout:359` | `left` | — | the turns' timeouts are compile's and the engine's: card 03.4.6.7 (`e12a99f9`) |
-| `test_a_runner_without_timeout_for_keeps_the_declared_timeout:381` | `left` | — | card 03.4.6.7 (`e12a99f9`) |
+| `test_an_engine_error_writes_no_after_run_row:307` | reshaped | `T::test_an_engine_error_propagates_and_writes_no_after_run_row` | |
+| `test_the_turn_checkpoint_records_the_runners_derived_timeout:359` | reshaped | `T::test_the_turn_checkpoint_records_the_derived_timeout` | the launcher seconds come from `WalkPlan.launcher_timeout` |
+| `test_a_runner_without_timeout_for_keeps_the_declared_timeout:381` | reshaped | `T::test_without_a_launcher_timeout_the_declared_timeout_is_saved` | |
 | `test_an_agent_turn_records_the_highest_attempt_on_disk:453` | moved | `S::test_an_agent_turn_records_the_highest_attempt_on_disk` | |
 | `test_an_agent_turn_with_no_attempts_records_floor_zero:461` | moved | `S::test_an_agent_turn_with_no_attempts_records_floor_zero` | |
 | `test_a_parked_row_records_the_floor_of_its_queue_head:467` | moved | `S::test_a_parked_row_records_the_floor_of_its_queue_head` | |

@@ -8,15 +8,13 @@ for it.
 
 ## Findings
 
-1. `run_one_step`, its attempt folder and its `log_dir`/`run_id` binding are proved by `R`. `StepRunnerService` has no
-   caller yet. Closed by card `e12a99f9` (03.4.6.7).
-2. "Importing the module loads no `pygents`" is held by `xarch check --strict`, whose `pygents-only-in-workflow` check
+1. "Importing the module loads no `pygents`" is held by `xarch check --strict`, whose `pygents-only-in-workflow` check
    refuses a `pygents` import outside `workflow/adapters/`, not by a test. None, by design.
-3. `am`'s private alias `_gate_values` is not carried: no `unlit` code or test names a private name. None, by design.
-4. `subtask_context` takes a `SubtaskFacts` Protocol, not `runs`' `SubtaskRun`: `application/logic/` may import no
+2. `am`'s private alias `_gate_values` is not carried: no `unlit` code or test names a private name. None, by design.
+3. `subtask_context` takes a `SubtaskFacts` Protocol, not `runs`' `SubtaskRun`: `application/logic/` may import no
    other module. That `SubtaskRun` satisfies it is proved by no test, since no `workflow` test may import `runs`.
    Milestone 5 (the `runs` caller passes its record).
-5. The real recording path (`RunstoreJournal` → `RunstoreController` → `JournalService` → `StoreRunJournal` →
+4. The real recording path (`RunstoreJournal` → `RunstoreController` → `JournalService` → `StoreRunJournal` →
    `DbRunStore`) is proved link by link, not end to end: nothing composes a leased store yet. Milestone 5.
 
 ## Where each name went
@@ -29,7 +27,7 @@ for it.
 | `_DOCUMENT_INPUTS`, `_document_paths`, `_writing_phase` | `unlit/modules/workflow/application/logic/document_paths.py`, public as `document_paths` |
 | `SubtaskSummary` | `unlit/modules/workflow/domain/subtask_summary.py` |
 | `evaluate_gates` | `GateEvaluationService.evaluate`, `unlit/modules/workflow/application/services/gate_evaluation.py` |
-| `_gate_values` | not carried (Finding 3) |
+| `_gate_values` | not carried (Finding 2) |
 | `_utcnow`, `Clock` | `unlit.kernel.time.Clock`, injected |
 | `AgentPhaseRunner` | not carried: `AgentRunnerService.run` is the call; the engine-entry card names what it hands the tools |
 | `_Outcome` | `StepOutcome`, `unlit/modules/workflow/domain/step_run.py` |
@@ -48,12 +46,12 @@ for it.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_importing_the_module_loads_no_pygents:41` | `left` | — | held by `xarch check --strict` (`pygents-only-in-workflow`), not a test (Finding 2) |
+| `test_importing_the_module_loads_no_pygents:41` | `left` | — | held by `xarch check --strict` (`pygents-only-in-workflow`), not a test (Finding 1) |
 | `test_run_one_step_records_a_raising_gate_as_failed_with_the_error_text:107` | moved | `R::test_a_raising_gate_is_recorded_failed_with_its_error_text` | |
 | `test_run_one_step_lets_a_busy_store_error_from_the_step_propagate:128` | reshaped | `R::test_a_busy_journal_error_from_the_step_propagates` | `StoreBusyError` is the port's `JournalBusy` |
 | `test_run_one_step_records_a_non_mapping_gate_as_failed_engine_error:141` | moved | `R::test_a_non_mapping_gate_is_recorded_failed_as_an_engine_error` | |
 | `test_run_one_step_keeps_earlier_warnings_when_a_later_gate_breaks:159` | moved | `R::test_earlier_warnings_stay_when_a_later_gate_breaks` | |
-| `test_gate_values_is_public_and_the_private_name_still_resolves:185` | reshaped | `B::test_gate_values[the result is under result and the phase name]` | the private alias is not carried (Finding 3) |
+| `test_gate_values_is_public_and_the_private_name_still_resolves:185` | reshaped | `B::test_gate_values[the result is under result and the phase name]` | the private alias is not carried (Finding 2) |
 | `test_evaluate_gates_passes_when_every_gate_returns_none:194` | reshaped | `G::test_evaluate_gates[a gate returning None passes]`, `G::test_every_gate_runs_in_order_and_earlier_warnings_stay` | |
 | `test_evaluate_gates_warns_and_keeps_going_after_a_warning_gate:214` | reshaped | `G::test_evaluate_gates[a warning is appended once and warns]`, `G::test_every_gate_runs_in_order_and_earlier_warnings_stay` | |
 | `test_evaluate_gates_fails_at_the_first_failing_mapping_and_stops:235` | reshaped | `G::test_evaluate_gates[a failing mapping fails with its sorted message]`, `G::test_evaluate_gates[a failure stops the later gates]` | driven through an `AgentPhase` in both |

@@ -16,7 +16,7 @@ The rows still `left` say which card brings the code they drive.
 |---|---|
 | `StopSignal` | `unlit/kernel/stop.py` (already in `unlit`; see [test_stop.md](test_stop.md)) |
 | `runtime/state.py`: `RunDeps` | `unlit/modules/workflow/domain/run_state.py` |
-| `runtime/engine.py`: `run_subtask`, `run_subtask_async`, `_run` | not built yet (cards 03.4.6.7 and 03.4.6.8) |
+| `runtime/engine.py`: `run_subtask`, `run_subtask_async`, `_run` | `WorkflowController.walk_subtask` (`WalkSubtask.stop`), `WalkService.walk`, `PygentsEngine.walk`, which registers the agent with the stop for the run (cards 03.4.6.7 and 03.4.6.8) |
 
 ## Tests
 
@@ -24,7 +24,7 @@ The rows still `left` say which card brings the code they drive.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_the_walk_takes_a_stop_signal_and_no_other_stop:103` | left | — | card 03.4.6.7 (`run_subtask`, `run_subtask_async`) |
+| `test_the_walk_takes_a_stop_signal_and_no_other_stop:103` | reshaped | `tests/modules/workflow/contract/test_commands.py::test_walk_subtask_takes_a_stop_signal_and_no_other_stop` | the command's fields, not `run_subtask`'s signature |
 | `test_run_deps_binds_the_stop_signal_seventh:108` | moved | `R::test_run_deps_binds_the_stop_signal_seventh` | |
 | `test_a_trigger_from_one_subtask_parks_another_mid_phase:137` | left | — | card 03.4.6.8 (the engine's `_run` registers the agent and parks it) |
 | `test_a_stop_triggered_before_the_run_parks_before_the_first_phase:194` | left | — | card 03.4.6.8 (the engine's `_run` parks the agent) |
