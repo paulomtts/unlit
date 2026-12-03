@@ -724,3 +724,35 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   of `test_backfill`, and the git tests `test_a_name_that_is_not_utf8_comes_back_as_the_bytes_it_was` and
   `test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`.
 - **Milestone 5.** The replay need expect nothing: no recording holds a command that prints non-UTF-8 bytes.
+
+## A verification command reads `UNLIT_RUN_ID` and `UNLIT_CARD_ID`, from a parent environment copied once
+
+- **`am`.** `steps/verify.py` names the variables `AM_RUN_ID` and `AM_CARD_ID`. `_child_environment` strips both from
+  `os.environ` and applies the overlay, and it reads `os.environ` again for every command, so a variable the process
+  set after the runner was built reaches the next command.
+- **`unlit`.** `domain/child_environment.py` names them `UNLIT_RUN_ID` and `UNLIT_CARD_ID`. A gate script that reads
+  `AM_RUN_ID` or `AM_CARD_ID` gets nothing. `ChildEnvironment` strips the two `UNLIT_*` names from the parent it is
+  given; a stale `AM_RUN_ID` or `AM_CARD_ID` in that parent is not stripped and reaches the child as any other variable
+  does (`am` itself, run under `am`, is the case; the child never reads them for a run, since only `UNLIT_*` names carry
+  ids, so they are left as the parent's own). The parent is copied once, when `SubprocessCommandRunner` is built, so a
+  variable set in the process afterwards does not reach a command; `unlit` never mutates `os.environ`, and the composition
+  root builds the runner after the environment it passes is final.
+- **Differs from.** The recordings `verify.run_command_*`, `verify.both_ids_reach_every_planned_command_including_explore_extras`
+  and the others that read `AM_RUN_ID`/`AM_CARD_ID` (read through `translate`, `tests/modules/workflow/verify_recording.py`,
+  which renames them), and `am`'s per-command read of `os.environ`. The pins are
+  `tests/modules/workflow/domain/test_child_environment.py::test_child_environment_leaves_its_inputs_alone` and
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_the_parent_environment_is_never_changed`
+  (a variable added to the parent after construction does not reach the second command).
+- **Milestone 5.** The replay must expect the `UNLIT_` names where a recording says `AM_`, and a command to see only the
+  environment the runner was built with. The composition root passes `os.environ` at the end of its start-up, not
+  before.
+
+## The board adapter's message says `unlit tree`
+
+- **`am`.** `board.py` `tree` raises `brd tree <id> returned N where exactly one root was expected`.
+- **`unlit`.** `BoardModuleBoard.tree` (`unlit/modules/workflow/adapters/board_module_board.py`) raises `unlit tree <id>
+  returned N where exactly one root was expected`; there is no `brd` program, and the command that shows a tree is
+  `unlit tree`.
+- **Differs from.** `am`'s message text; the `unlit` pins are the rows `tree answered by no root` and `tree answered by two
+  roots` of `tests/modules/workflow/adapters/test_board_module_board.py`. No recording holds the message.
+- **Milestone 5.** The replay expects `unlit tree` where `am` printed `brd tree`; no recording holds one.
