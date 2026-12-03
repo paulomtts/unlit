@@ -15,7 +15,7 @@ from pygents import ContextItem, ContextPool, ContextQueue, Turn, tool
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.context_codec import ContextCodec
-from unlit.modules.workflow.domain.errors import EngineError, Escalated
+from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, Escalated, JournalBusy, LimitWaitInterrupted
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps, current_run
 
@@ -104,10 +104,47 @@ class WorkflowCompiler:
     def _build(workflow: Workflow, suffix: str) -> Compiled:
         """`workflow`'s two tools, registered under names ending in `suffix`."""
         own: dict[str, Compiled] = {}
+        fresh_loop_after = workflow.fresh_loop_after()
 
         async def agent_phase(phase: str, loop: int, pool: ContextPool, memory: ContextQueue):
+            """Run the agent phase `phase` through the run's agent runner, or adopt its recorded result; pool the result
+            and queue the next turn, a loop back with feedback, or the same turn again."""
             deps = WorkflowCompiler._enter(phase)
-            nxt = (deps.compiled or own["compiled"]).after(phase, loop, deps.turn_allowance)
+            compiled = deps.compiled or own["compiled"]
+            p = deps.workflow.phase(phase)
+            runner = deps.agent_runner
+            if runner is None:
+                raise EngineError("is an agent phase, but no agent runner was injected", phase=phase)
+            if deps.render is None:
+                raise EngineError("is an agent phase, but no prompt renderer was injected", phase=phase)
+            table = PoolCodec.binding_table(pool, memory, phase)
+            rendered = deps.render(p, table)
+            adoption = deps.take_adoption(phase, loop)
+            adopt = getattr(runner, "adopt", None)
+            try:
+                adopted = None
+                if adoption is not None and adopt is not None:
+                    adopted = await ThreadBridge.call_step(
+                        adopt, {"phase": p, "context": table, "source_run": adoption.source_run, "floor": adoption.floor})
+                if adopted is not None:
+                    result = adopted.result
+                else:
+                    result = await ThreadBridge.call_agent(runner.run, p, table, rendered)
+            except JournalBusy:
+                raise
+            except AgentPhaseFailed as failure:
+                if p.on_fail is not None and loop < p.on_fail.max_loops:
+                    yield ContextItem(content={"for": p.on_fail.phase, "from": phase, "detail": failure.detail})
+                    yield compiled.turn_for(p.on_fail.phase, loop + 1, deps.turn_allowance)
+                    return
+                raise Escalated(phase, failure.detail, result=failure.result) from failure
+            except LimitWaitInterrupted:
+                yield compiled.turn_for(phase, loop, deps.turn_allowance)
+                return
+            except Exception as error:
+                raise Escalated(phase, f"{type(error).__name__}: {error}") from error
+            yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(result))
+            nxt = compiled.after(phase, 0 if phase in fresh_loop_after else loop, deps.turn_allowance)
             if nxt is not None:
                 yield nxt
 

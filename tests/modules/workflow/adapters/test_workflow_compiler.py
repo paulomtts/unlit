@@ -15,7 +15,15 @@ from pygents import Agent, ContextPool, ContextQueue, ToolRegistry
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.workflow_compiler import STEP_TIMEOUT, Compiled, WorkflowCompiler
 from unlit.modules.workflow.domain.adoption import Adoption
-from unlit.modules.workflow.domain.errors import EngineError, Escalated, JournalBusy, WorkflowError
+from unlit.modules.workflow.domain.dispatch import Adopted
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    EngineError,
+    Escalated,
+    JournalBusy,
+    LimitWaitInterrupted,
+    WorkflowError,
+)
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.run_state import RunDeps, current_run
@@ -486,3 +494,408 @@ def test_a_journal_busy_from_the_step_runner_propagates():
 
     assert caught.value is busy
     assert deps.steps.names == ["a"]
+
+
+@dataclass
+class StubAdoptingRunner(StubRunner):
+    """An agent runner that can adopt: records each adoption it is asked for as `(phase name, worktree, source_run,
+    floor)` and answers `adopted`, or raises `adopt_error` when set."""
+
+    adopted: Any = None
+    adopt_error: Exception | None = None
+    adoptions: list[tuple[str, str, str, int]] = field(default_factory=list)
+
+    def adopt(self, phase, context, *, source_run, floor):
+        self.adoptions.append((phase.name, context["worktree"], source_run, floor))
+        if self.adopt_error is not None:
+            raise self.adopt_error
+        return self.adopted
+
+
+FEEDBACK_ITEM = {"for": "spec", "from": "validate_spec", "detail": "no error path"}
+LOOP_ORDER = ["spec", "validate_spec", "spec", "validate_spec", "plan"]
+ADOPTED = Adopted(result={"summary": "adopted"}, attempt=2, source_run="run-earlier")
+
+
+def failed(phase: str, detail: str, result: Any = None) -> AgentPhaseFailed:
+    return AgentPhaseFailed(phase, outcome="gate_failed", detail=detail, result=result)
+
+
+def critic_fails(phase: str, *details: str) -> StubRunner:
+    """A runner whose `phase` fails with each detail in turn, then passes."""
+    return StubRunner(answers={phase: [failed(phase, detail) for detail in details]})
+
+
+def critics_fail(**budget: int) -> StubRunner:
+    """A runner whose phases fail `budget[phase]` times with `"<phase> blocks"`, then pass."""
+    return StubRunner(answers={
+        name: [failed(name, f"{name} blocks") for _ in range(count)] for name, count in budget.items()})
+
+
+def loops(stub) -> list[tuple[str, int]]:
+    return [(call.phase.name, call.turn["kwargs"]["loop"]) for call in stub.calls]
+
+
+def timeouts(stub) -> list[tuple[str, float]]:
+    return [(call.phase.name, call.turn["timeout"]) for call in stub.calls]
+
+
+def loop_workflow() -> Workflow:
+    return Workflow(a_name(), (
+        AgentPhase("spec", "spec_author", ("feedback",), None),
+        AgentPhase("validate_spec", "spec_critic", (), None, on_fail=Goto("spec", 1)),
+        AgentPhase("plan", "planner", (), None),
+    ))
+
+
+def two_critics() -> Workflow:
+    return Workflow(a_name(), (
+        AgentPhase("spec", "spec_author", ("feedback",), None),
+        AgentPhase("validate_spec", "spec_critic", (), None, on_fail=Goto("spec", 1)),
+        AgentPhase("plan", "planner", ("feedback",), None),
+        AgentPhase("validate_plan", "plan_critic", (), None, on_fail=Goto("plan", 1)),
+        AgentPhase("review", "reviewer", (), None),
+    ))
+
+
+def step_then_critic_loop() -> Workflow:
+    return Workflow(a_name(), (
+        Step("a", noop),
+        AgentPhase("spec", "spec_author", ("feedback",), None, timeout=DECLARED),
+        AgentPhase("validate_spec", "spec_critic", (), None, timeout=DECLARED, on_fail=Goto("spec", 1)),
+    ))
+
+
+def explore_then_use() -> Workflow:
+    return Workflow(a_name(), (AgentPhase("explore", "explorer", (), None), Step("use", noop)))
+
+
+def test_an_agent_result_is_pooled_and_bound_into_the_next_step():
+    workflow = explore_then_use()
+    deps = a_run(workflow, agent_runner=StubRunner(answers={"explore": [{"summary": "explored"}]}))
+
+    agent = walk(deps)
+
+    call = deps.agent_runner.calls[0]
+    assert (call.phase is workflow.phases[0], call.context["worktree"]) == (True, "/w")
+    assert call.rendered == RenderedPrompt(phase="explore", text="# phase: explore")
+    assert deps.steps.calls[0].context["explore"] == {"summary": "explored"}
+    assert agent.context_pool.get("explore").content == {"summary": "explored"}
+
+
+def test_agent_phase_failure_escalates():
+    workflow = Workflow(a_name(), (AgentPhase("review", "critic", (), None), Step("b", noop)))
+    deps = a_run(workflow, agent_runner=critic_fails("review", "blocked by critic"))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, caught.value.result) == ("review", "blocked by critic", None)
+    assert isinstance(caught.value.__cause__, AgentPhaseFailed)
+    assert deps.steps.calls == []
+
+
+def test_agent_phase_failure_s_result_reaches_escalated():
+    payload = {"unresolved_blockers": ["the thing is broken"]}
+    workflow = Workflow(a_name(), (AgentPhase("review", "critic", (), None), Step("b", noop)))
+    deps = a_run(workflow, agent_runner=StubRunner(answers={"review": [failed("review", "blocked", result=payload)]}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert caught.value.result == payload
+
+
+def test_an_unexpected_runner_error_escalates_with_the_rendered_error():
+    error = EngineError("no worktree", phase="review")
+    workflow = Workflow(a_name(), (AgentPhase("review", "critic", (), None),))
+    deps = a_run(workflow, agent_runner=StubRunner(answers={"review": [error]}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail) == ("review", "EngineError: phase 'review': no worktree")
+    assert caught.value.__cause__ is error
+
+
+def test_on_fail_loops_back_with_feedback_then_escalates_when_loops_run_out():
+    workflow = Workflow(a_name(), (
+        AgentPhase("spec", "writer", (), None),
+        AgentPhase("review", "critic", (), None, on_fail=Goto("spec", 1)),
+    ))
+    deps = a_run(workflow, agent_runner=critic_fails("review", "blocker 2", "blocker 4"))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    calls = deps.agent_runner.calls
+    assert [(call.phase.name, [item["detail"] for item in call.context["feedback"]]) for call in calls] == [
+        ("spec", []), ("review", []), ("spec", ["blocker 2"]), ("review", []),
+    ]
+    assert (caught.value.phase, caught.value.detail) == ("review", "blocker 4")
+
+
+def test_an_agent_phase_with_no_runner_injected_raises_an_engine_error():
+    carried = Adoption("review", 0, "run-earlier", 1)
+    workflow = Workflow(a_name(), (AgentPhase("review", "critic", (), None),))
+    deps = a_run(workflow, agent_runner=None, adopt=carried)
+
+    with pytest.raises(EngineError) as caught:
+        walk(deps)
+
+    assert str(caught.value) == "phase 'review': is an agent phase, but no agent runner was injected"
+    assert not isinstance(caught.value, Escalated)
+    assert (deps.render.seen, deps.adopt) == ([], carried)
+
+
+def test_blockers_loop_back_once_then_pass():
+    deps = a_run(loop_workflow(), agent_runner=critic_fails("validate_spec", "no error path"))
+
+    agent = walk(deps)
+
+    assert deps.agent_runner.names == LOOP_ORDER
+    assert deps.render.seen == [
+        ("spec", []), ("validate_spec", []), ("spec", [FEEDBACK_ITEM]), ("validate_spec", []), ("plan", []),
+    ]
+    assert [call.context["feedback"] for call in deps.agent_runner.calls] == [[], [], [FEEDBACK_ITEM], [], []]
+    assert agent.context_pool.get("plan").content == {"ok": True}
+
+
+def test_second_failure_escalates_validation():
+    deps = a_run(loop_workflow(), agent_runner=critic_fails("validate_spec", "no error path", "still no error path"))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail) == ("validate_spec", "still no error path")
+    assert deps.agent_runner.names == LOOP_ORDER[:4]
+
+
+def test_a_looped_turn_carries_its_loop_count():
+    workflow = loop_workflow()
+    compiled = WorkflowCompiler.compile_workflow(workflow)
+    deps = a_run(workflow, agent_runner=critic_fails("validate_spec", "no error path"))
+
+    walk(deps)
+
+    turn = deps.agent_runner.calls[2].turn
+    assert (turn["kwargs"], turn["tool_name"]) == ({"phase": "spec", "loop": 1}, compiled.agent_phase.__name__)
+    assert loops(deps.agent_runner) == [
+        ("spec", 0), ("validate_spec", 0), ("spec", 1), ("validate_spec", 1), ("plan", 0),
+    ]
+
+
+def test_each_critic_gets_its_own_loop():
+    deps = a_run(two_critics(), agent_runner=critics_fail(validate_spec=1, validate_plan=1))
+
+    walk(deps)
+
+    assert deps.agent_runner.names == [
+        "spec", "validate_spec", "spec", "validate_spec",
+        "plan", "validate_plan", "plan", "validate_plan", "review",
+    ]
+
+
+def test_a_later_critic_still_escalates_on_its_second_failure():
+    deps = a_run(two_critics(), agent_runner=critics_fail(validate_spec=1, validate_plan=2))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail) == ("validate_plan", "validate_plan blocks")
+    assert deps.agent_runner.names == [
+        "spec", "validate_spec", "spec", "validate_spec",
+        "plan", "validate_plan", "plan", "validate_plan",
+    ]
+
+
+def test_a_critic_looping_back_past_an_earlier_critic_shares_its_loop():
+    workflow = Workflow(a_name(), (
+        AgentPhase("spec", "spec_author", ("feedback",), None),
+        AgentPhase("validate_spec", "spec_critic", (), None, on_fail=Goto("spec", 1)),
+        AgentPhase("plan", "planner", (), None),
+        AgentPhase("validate_plan", "plan_critic", (), None, on_fail=Goto("spec", 1)),
+    ))
+    deps = a_run(workflow, agent_runner=critics_fail(validate_plan=5))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert caught.value.phase == "validate_plan"
+    assert deps.agent_runner.names == [
+        "spec", "validate_spec", "plan", "validate_plan",
+        "spec", "validate_spec", "plan", "validate_plan",
+    ]
+
+
+def test_after_and_goto_turns_carry_the_derived_timeout():
+    workflow = step_then_critic_loop()
+    compiled = WorkflowCompiler.compile_workflow(workflow, launcher_timeout=lambda _name: 3600.0)
+    deps = a_run(workflow, agent_runner=critic_fails("validate_spec", "validate_spec blocks"), compiled=compiled)
+
+    walk(deps, compiled)
+
+    assert timeouts(deps.agent_runner) == [
+        ("spec", 3900), ("validate_spec", 3900), ("spec", 3900), ("validate_spec", 3900),
+    ]
+
+
+def test_a_skip_to_turn_carries_the_derived_timeout():
+    workflow = Workflow(a_name(), (
+        Step("a", noop, when=always, skip_to="c"),
+        Step("b", noop),
+        AgentPhase("c", "explorer", (), None, timeout=DECLARED),
+    ))
+    compiled = WorkflowCompiler.compile_workflow(workflow, launcher_timeout=lambda _name: 3600.0)
+    deps = a_run(workflow, steps=StubSteps(answers={"a": StepOutcome(ok=True, result={}, skip_to="c")}),
+                 compiled=compiled)
+
+    walk(deps, compiled)
+
+    assert deps.skipped == ["b"]
+    assert deps.steps.names == ["a"]
+    assert timeouts(deps.agent_runner) == [("c", 3900)]
+
+
+def test_tools_without_a_run_compilation_keep_the_declared_timeout():
+    workflow = step_then_critic_loop()
+    compiled = WorkflowCompiler.compile_workflow(workflow, launcher_timeout=lambda _name: 3600.0)
+    deps = a_run(workflow, agent_runner=critic_fails("validate_spec", "validate_spec blocks"))
+
+    walk(deps, compiled)
+
+    assert deps.compiled is None
+    assert timeouts(deps.agent_runner) == [
+        ("spec", 2100), ("validate_spec", 2100), ("spec", 2100), ("validate_spec", 2100),
+    ]
+
+
+def test_an_agent_phase_with_no_renderer_raises_an_engine_error():
+    carried = Adoption("spec", 0, "run-earlier", 1)
+    workflow = Workflow(a_name(), (AgentPhase("spec", "spec_author", (), None),))
+    deps = a_run(workflow, render=None, adopt=carried)
+
+    with pytest.raises(EngineError) as caught:
+        walk(deps)
+
+    assert str(caught.value) == "phase 'spec': is an agent phase, but no prompt renderer was injected"
+    assert not isinstance(caught.value, Escalated)
+    assert (deps.agent_runner.calls, deps.adopt) == ([], carried)
+
+
+def test_a_render_error_propagates_and_nothing_is_dispatched():
+    error = EngineError("input 'card' has no value", phase="spec")
+    carried = Adoption("spec", 0, "run-earlier", 1)
+    workflow = Workflow(a_name(), (AgentPhase("spec", "spec_author", (), None),))
+    deps = a_run(workflow, render=StubRender(fail=error), adopt=carried)
+
+    with pytest.raises(EngineError) as caught:
+        walk(deps)
+
+    assert caught.value is error
+    assert (deps.agent_runner.calls, deps.adopt) == ([], carried)
+
+
+def test_a_journal_busy_from_the_runner_propagates():
+    busy = JournalBusy("the journal gave up after 5 attempt(s)")
+    workflow = Workflow(a_name(), (
+        AgentPhase("spec", "writer", (), None),
+        AgentPhase("review", "critic", (), None, on_fail=Goto("spec", 1)),
+    ))
+    deps = a_run(workflow, agent_runner=StubRunner(answers={"review": [busy]}))
+
+    with pytest.raises(JournalBusy) as caught:
+        walk(deps)
+
+    assert caught.value is busy
+    assert deps.agent_runner.names == ["spec", "review"]
+
+
+def test_an_interrupted_limit_wait_runs_the_same_turn_again():
+    runner = StubRunner(answers={
+        "spec": [{"draft": 1}, LimitWaitInterrupted("spec"), {"draft": 2}],
+        "validate_spec": [failed("validate_spec", "no error path")],
+    })
+    deps = a_run(loop_workflow(), agent_runner=runner)
+
+    agent = walk(deps)
+
+    assert loops(runner) == [
+        ("spec", 0), ("validate_spec", 0), ("spec", 1), ("spec", 1), ("validate_spec", 1), ("plan", 0),
+    ]
+    assert agent.context_pool.get("spec").content == {"draft": 2}
+
+
+def test_an_adopted_result_is_pooled_without_dispatching():
+    runner = StubAdoptingRunner(adopted=ADOPTED)
+    deps = a_run(explore_then_use(), agent_runner=runner, adopt=Adoption("explore", 0, "run-earlier", 3))
+
+    agent = walk(deps)
+
+    assert (runner.calls, runner.adoptions) == ([], [("explore", "/w", "run-earlier", 3)])
+    assert agent.context_pool.get("explore").content == {"summary": "adopted"}
+    assert (deps.steps.calls[0].context["explore"], deps.adopt) == ({"summary": "adopted"}, None)
+
+
+def test_an_adoption_the_runner_declines_dispatches():
+    runner = StubAdoptingRunner(adopted=None)
+    deps = a_run(explore_then_use(), agent_runner=runner, adopt=Adoption("explore", 0, "run-earlier", 3))
+
+    walk(deps)
+
+    assert (runner.names, runner.adoptions) == (["explore"], [("explore", "/w", "run-earlier", 3)])
+
+
+def test_an_adopt_error_escalates():
+    runner = StubAdoptingRunner(adopt_error=RuntimeError("x"))
+    deps = a_run(explore_then_use(), agent_runner=runner, adopt=Adoption("explore", 0, "run-earlier", 3))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail) == ("explore", "RuntimeError: x")
+    assert runner.calls == []
+
+
+def test_a_runner_without_adopt_dispatches_and_drops_the_adoption():
+    deps = a_run(explore_then_use(), adopt=Adoption("explore", 0, "run-earlier", 3))
+
+    walk(deps)
+
+    assert (deps.agent_runner.names, deps.adopt) == (["explore"], None)
+
+
+def test_a_step_turn_drops_the_carried_adoption():
+    workflow = Workflow(a_name(), (Step("a", noop), AgentPhase("explore", "explorer", (), None)))
+    runner = StubAdoptingRunner(adopted=ADOPTED)
+    deps = a_run(workflow, agent_runner=runner, adopt=Adoption("explore", 0, "run-earlier", 3))
+
+    walk(deps)
+
+    assert (runner.adoptions, runner.names, deps.adopt) == ([], ["explore"], None)
+
+
+def test_an_adoption_for_another_loop_is_dropped():
+    runner = StubAdoptingRunner(adopted=ADOPTED)
+    deps = a_run(explore_then_use(), agent_runner=runner, adopt=Adoption("explore", 1, "run-earlier", 3))
+
+    walk(deps)
+
+    assert (runner.adoptions, runner.names, deps.adopt) == ([], ["explore"], None)
+
+
+def test_the_turn_allowance_grows_every_agent_turn():
+    workflow = Workflow(a_name(), (
+        AgentPhase("spec", "spec_author", ("feedback",), None, timeout=DECLARED),
+        AgentPhase("validate_spec", "spec_critic", (), None, timeout=DECLARED, on_fail=Goto("spec", 1)),
+        Step("a", noop),
+        AgentPhase("review", "reviewer", (), None, timeout=timedelta(seconds=2700)),
+    ))
+    deps = a_run(workflow, agent_runner=critic_fails("validate_spec", "validate_spec blocks"), turn_allowance=600.0)
+
+    walk(deps)
+
+    assert timeouts(deps.agent_runner) == [
+        ("spec", 2700), ("validate_spec", 2700), ("spec", 2700), ("validate_spec", 2700), ("review", 3300),
+    ]
+    assert timeouts(deps.steps) == [("a", 3600)]
