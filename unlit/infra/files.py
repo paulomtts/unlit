@@ -41,6 +41,11 @@ class LocalFiles:
         except FileNotFoundError:
             pass
 
+    def temporary_folder(self, prefix: str, parent: Path | None = None) -> Path:
+        """A new, empty folder whose name starts with `prefix`, made under `parent`, else under the system's temporary
+        folder; no two calls return the same folder. An `OSError` making it raises as it is."""
+        return Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+
     def read_bytes(self, path: Path) -> bytes | None:
         """The bytes of the regular file at `path`, symlinks followed; `None` when there is none or it is no regular
         file."""
