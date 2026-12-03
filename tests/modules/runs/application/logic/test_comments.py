@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 
 import pytest
@@ -11,6 +12,7 @@ from unlit.modules.runs.application.logic.comments import (
     compose_canceled,
     compose_done,
     compose_escalated,
+    compose_run_end,
     key,
 )
 
@@ -390,3 +392,314 @@ def test_base_failed_detail_brackets_are_broken_and_an_over_cap_detail_is_cut():
     assert lines[0] == "unlit · base failed · run r1"
     assert lines[-2] == "… (truncated; see `unlit status r1`)"
     assert lines[-1] == "unlit-key: r1/story-60189137/base-failed"
+
+
+def run_end(payload, *, token=TOKEN):
+    return compose_run_end(run_id=RUN, milestone_id=MILESTONE, token=token, payload=payload)
+
+
+@pytest.mark.parametrize("payload, expected", [
+    pytest.param(
+        {
+            "done": True,
+            "run_id": RUN,
+            "completed": ["sub-1", "sub-2", "sub-3"],
+            "total": 3,
+            "integrated": {"branch": "m12-integrate", "worktree": "/w", "merged": [], "resolved": []},
+            "warnings": [],
+        },
+        ["unlit · done · run r1", "done: 3 of 3", "integrated: m12-integrate", "next: `git merge m12-integrate`"],
+        id="done",
+    ),
+    pytest.param(
+        {
+            "escalated": True,
+            "run_id": RUN,
+            "level": 0,
+            "story": "st-1",
+            "subtask": "sub-1",
+            "failed_phase": "review",
+            "detail": "review blockers: 1 unresolved",
+            "stopped": [{"story": "st-2", "subtask": "sub-2", "before_phase": "implement"}],
+            "completed": ["sub-0"],
+            "total": 4,
+            "warnings": [],
+        },
+        ["unlit · escalated · run r1", "done: 1 of 4", "escalated: [[sub-1]] at review", "parked: [[sub-2]]",
+         "next: `unlit resume r1`"],
+        id="escalated",
+    ),
+    pytest.param(
+        {
+            "paused": True,
+            "run_id": RUN,
+            "stopped": [{"story": "st-2", "subtask": "sub-2", "before_phase": "implement"}],
+            "completed": ["sub-0", "sub-1"],
+            "pending": ["st-3"],
+            "resume": "unlit resume r1",
+            "total": 5,
+            "warnings": [],
+        },
+        ["unlit · paused · run r1", "done: 2 of 5", "parked: [[sub-2]]", "next: `unlit resume r1`"],
+        id="paused",
+    ),
+    pytest.param(
+        {
+            "cancelled": True,
+            "run_id": RUN,
+            "stopped": [
+                {"story": "st-2", "subtask": "sub-2", "before_phase": "verify"},
+                {"story": "st-3", "subtask": None, "before_phase": None},
+            ],
+            "completed": [],
+            "pending": [],
+            "total": 2,
+            "warnings": [],
+        },
+        ["unlit · canceled · run r1", "done: 0 of 2", "parked: [[sub-2]], [[st-3]]",
+         "next: `unlit run --milestone ms-21f4cf06`"],
+        id="canceled",
+    ),
+])
+def test_run_end_golden_bodies(payload, expected):
+    comment = run_end(payload)
+    assert comment.card_id == MILESTONE
+    assert comment.key == "r1/ms-21f4cf06/run-end:tok-1"
+    assert comment.body == "\n".join([*expected, RUN_END_KEY])
+
+
+def test_run_end_reports_an_integrate_failure():
+    payload = {
+        "escalated": True,
+        "phase": "verify",
+        "story": None,
+        "files": [],
+        "detail": "verification failed: uv run pytest",
+        "run_id": RUN,
+        "completed": ["sub-1", "sub-2", "sub-3"],
+        "total": 3,
+        "warnings": [],
+    }
+    assert run_end(payload).body == "\n".join([
+        "unlit · escalated · run r1",
+        "done: 3 of 3",
+        "integrate failed at verify: verification failed: uv run pytest",
+        "next: `unlit run --milestone ms-21f4cf06`",
+        RUN_END_KEY,
+    ])
+
+
+def test_run_end_names_the_story_an_integrate_conflict_stopped_at():
+    payload = {
+        "escalated": True,
+        "phase": "resolve",
+        "story": "st-2",
+        "files": ["src/x.py"],
+        "detail": "conflict in src/x.py",
+        "run_id": RUN,
+        "completed": [],
+        "total": 2,
+        "warnings": [],
+    }
+    assert "integrate failed at resolve on [[st-2]]: conflict in src/x.py" in run_end(payload).body.split("\n")
+
+
+def test_run_end_of_a_cancel_that_escalated_names_the_escalated_card():
+    payload = {
+        "cancelled": True,
+        "run_id": RUN,
+        "stopped": [],
+        "completed": ["sub-0"],
+        "pending": [],
+        "escalations": [{"level": 0, "story": "st-1", "subtask": "sub-1", "failed_phase": "implement", "detail": "blocked"}],
+        "total": 3,
+        "warnings": [],
+    }
+    assert run_end(payload).body == "\n".join([
+        "unlit · canceled · run r1",
+        "done: 1 of 3",
+        "escalated: [[sub-1]] at implement",
+        "next: `unlit run --milestone ms-21f4cf06`",
+        RUN_END_KEY,
+    ])
+
+
+@pytest.mark.parametrize("cancel_key", ["cancelled", "canceled"])
+@pytest.mark.parametrize("payload, expected", [
+    pytest.param(
+        {
+            "run_id": RUN,
+            "stopped": [
+                {"story": "st-2", "subtask": "sub-2", "before_phase": "verify"},
+                {"story": "st-3", "subtask": None, "before_phase": None},
+            ],
+            "completed": [],
+            "pending": [],
+            "total": 2,
+            "warnings": [],
+        },
+        ["unlit · canceled · run r1", "done: 0 of 2", "parked: [[sub-2]], [[st-3]]",
+         "next: `unlit run --milestone ms-21f4cf06`"],
+        id="parked",
+    ),
+    pytest.param(
+        {
+            "escalated": True,
+            "phase": "verify",
+            "run_id": RUN,
+            "stopped": [],
+            "completed": ["sub-0"],
+            "pending": [],
+            "escalations": [{"level": 0, "story": "st-1", "subtask": "sub-1", "failed_phase": "implement", "detail": "blocked"}],
+            "total": 3,
+            "warnings": [],
+        },
+        ["unlit · canceled · run r1", "done: 1 of 3", "escalated: [[sub-1]] at implement",
+         "next: `unlit run --milestone ms-21f4cf06`"],
+        id="escalated",
+    ),
+    pytest.param(
+        {"done": True, "run_id": RUN, "completed": ["sub-0"], "total": 1, "warnings": []},
+        ["unlit · canceled · run r1", "done: 1 of 1", "next: `unlit run --milestone ms-21f4cf06`"],
+        id="done",
+    ),
+])
+def test_run_end_comment_reads_either_cancel_key(cancel_key, payload, expected):
+    comment = run_end({cancel_key: True, **payload})
+    assert comment.card_id == MILESTONE
+    assert comment.key == "r1/ms-21f4cf06/run-end:tok-1"
+    assert comment.body == "\n".join([*expected, RUN_END_KEY])
+
+
+@pytest.mark.parametrize("false_key, true_key", [("cancelled", "canceled"), ("canceled", "cancelled")])
+def test_run_end_comment_reads_a_cancel_when_the_other_key_is_false(false_key, true_key):
+    payload = {false_key: False, true_key: True, "run_id": RUN, "completed": [], "total": 1}
+    assert run_end(payload).body == "\n".join([
+        "unlit · canceled · run r1",
+        "done: 0 of 1",
+        "next: `unlit run --milestone ms-21f4cf06`",
+        RUN_END_KEY,
+    ])
+
+
+@pytest.mark.parametrize("falsy", [False, None, 0])
+def test_run_end_comment_ignores_a_false_cancel_key(falsy):
+    payload = {"canceled": falsy, "paused": True, "run_id": RUN, "completed": [], "total": 1}
+    assert run_end(payload).body == "\n".join([
+        "unlit · paused · run r1",
+        "done: 0 of 1",
+        "next: `unlit resume r1`",
+        RUN_END_KEY,
+    ])
+
+
+@pytest.mark.parametrize("cancel_key", ["cancelled", "canceled"])
+def test_run_end_of_a_cancel_with_an_integrated_branch_relaunches(cancel_key):
+    payload = {
+        cancel_key: True,
+        "done": True,
+        "run_id": RUN,
+        "completed": ["sub-0"],
+        "integrated": {"branch": "m3-integrate"},
+        "total": 1,
+        "warnings": [],
+    }
+    assert run_end(payload).body == "\n".join([
+        "unlit · canceled · run r1",
+        "done: 1 of 1",
+        "integrated: m3-integrate",
+        "next: `unlit run --milestone ms-21f4cf06`",
+        RUN_END_KEY,
+    ])
+
+
+@pytest.mark.parametrize("cancel_key", ["cancelled", "canceled"])
+@pytest.mark.parametrize("truthy", [1, "yes"])
+def test_run_end_reads_a_truthy_non_bool_cancel_flag_as_canceled(cancel_key, truthy):
+    payload = {cancel_key: truthy, "run_id": RUN, "completed": [], "total": 1}
+    assert run_end(payload).body == "\n".join([
+        "unlit · canceled · run r1",
+        "done: 0 of 1",
+        "next: `unlit run --milestone ms-21f4cf06`",
+        RUN_END_KEY,
+    ])
+
+
+def test_run_end_without_a_total_reports_the_count_alone():
+    body = run_end({"paused": True, "run_id": RUN, "completed": ["sub-0"]}).body
+    assert body.split("\n")[1] == "done: 1"
+
+
+def test_run_end_keys_are_lease_token_scoped():
+    first = run_end({"done": True}, token="tok-1")
+    second = run_end({"done": True}, token="tok-2")
+    assert first.key == "r1/ms-21f4cf06/run-end:tok-1"
+    assert second.key == "r1/ms-21f4cf06/run-end:tok-2"
+
+
+def test_run_end_escapes_brackets_in_an_integrate_detail():
+    payload = {"escalated": True, "phase": "verify", "story": None, "detail": "see [[x]]", "completed": []}
+    body = run_end(payload).body
+    assert "integrate failed at verify: see [ [x]]" in body
+    assert "[[" not in body
+
+
+def test_run_end_of_an_unknown_payload_does_not_raise():
+    assert run_end({}).body == "\n".join(["unlit · ended · run r1", "done: 0", RUN_END_KEY])
+
+
+def test_an_escalation_row_without_a_subtask_is_skipped():
+    payload = {
+        "escalated": True,
+        "escalations": [{"subtask": None, "failed_phase": "x"}, {"subtask": "sub-2", "failed_phase": "verify"}],
+        "completed": [],
+    }
+    assert "escalated: [[sub-2]] at verify" in run_end(payload).body.split("\n")
+
+
+def test_a_payload_with_garbage_rows_still_composes():
+    payload = {"escalated": True, "stopped": ["sub-2", "sub-3"], "integrated": "m12-integrate", "escalations": [], "completed": []}
+    assert run_end(payload).body == "\n".join([
+        "unlit · escalated · run r1",
+        "done: 0",
+        "next: `unlit resume r1`",
+        RUN_END_KEY,
+    ])
+
+
+EVERY_COMPOSER = [
+    pytest.param(escalated(reason="tests do not cover the empty list"), id="escalated"),
+    pytest.param(done(), id="done"),
+    pytest.param(canceled(), id="canceled"),
+    pytest.param(base_failed(), id="base-failed"),
+    pytest.param(run_end({"done": True, "completed": ["sub-1"], "total": 1, "integrated": {"branch": "m12-integrate"}}), id="run-end-done"),
+    pytest.param(run_end({"escalated": True, "subtask": "sub-1", "failed_phase": "review", "completed": []}), id="run-end-escalated"),
+    pytest.param(run_end({"canceled": True, "completed": []}), id="run-end-canceled"),
+    pytest.param(run_end({}), id="run-end-ended"),
+]
+
+
+@pytest.mark.parametrize("comment", EVERY_COMPOSER)
+def test_every_comment_speaks_as_unlit(comment):
+    lines = comment.body.split("\n")
+    assert lines[0].startswith("unlit · ")
+    assert lines[-1].startswith("unlit-key: ")
+    assert not any(re.search(r"\bam\b", line) for line in lines)
+    assert "am-key" not in comment.body
+
+
+@pytest.mark.parametrize("comment", [
+    *EVERY_COMPOSER,
+    pytest.param(escalated(reason="x" * 10_000, detail="implement blocked", phase="implement"), id="escalated-over-cap"),
+    pytest.param(base_failed(detail="[[x]] " * 1000), id="base-failed-over-cap"),
+    pytest.param(compose_escalated(run_id="r" * 2000, card_id=CARD, token=TOKEN, failed_phase="review", detail=None, reason="why"),
+                 id="frame-alone-over-cap"),
+    pytest.param(run_end({"paused": True, "stopped": [{"subtask": f"sub-{n}"} for n in range(300)], "completed": []}),
+                 id="run-end-over-cap"),
+    pytest.param(done(results={**done_results(), "verify": {"verified": [{"command": f"check-{n}", "ok": True} for n in range(300)]}}),
+                 id="done-over-cap"),
+    pytest.param(escalated(reason="first\nunlit-key: r1/other/done"), id="reason-forging-a-key-line"),
+    pytest.param(base_failed(detail="d" * 3000 + "\nunlit-key: r1/other/done"), id="detail-forging-a-key-line-over-cap"),
+])
+def test_a_bodys_last_line_is_its_key(comment):
+    assert comment.body.split("\n")[-1] == f"unlit-key: {comment.key}"

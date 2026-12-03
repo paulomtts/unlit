@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from unlit.kernel.logic.canceled import CANCELED
+from unlit.kernel.logic.canceled import CANCELED, CANCELED_STATUSES
 from unlit.modules.runs.domain.comment import Comment
 
 CAP = 1500
@@ -211,3 +211,85 @@ def compose_base_failed(
         f"unlit · base failed · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
     )
     return Comment(card_id=story_id, key=comment_key, body=body)
+
+
+_RUN_OUTCOMES = ("escalated", "paused", "done")
+
+
+def _ref(card_id: str) -> str:
+    """`card_id` as a board link."""
+    return f"[[{card_id}]]"
+
+
+def _escalation(payload: Mapping[str, Any]) -> tuple[Any, Any] | None:
+    """The escalated subtask and its phase: the top level's, else the first `escalations` row with a subtask."""
+    subtask = payload.get("subtask")
+    if subtask and payload.get("failed_phase"):
+        return subtask, payload["failed_phase"]
+    for row in payload.get("escalations") or []:
+        if _field(row, "subtask"):
+            return _field(row, "subtask"), _field(row, "failed_phase")
+    return None
+
+
+def _next_command(outcome: str, *, integrate_failed: bool, run_id: str, milestone_id: str, integrated: Any) -> str | None:
+    """What a person runs next: relaunch the milestone, resume the run, merge the integrated branch, or nothing."""
+    if outcome == CANCELED or integrate_failed:
+        return f"unlit run --milestone {milestone_id}"
+    if outcome in ("escalated", "paused"):
+        return f"unlit resume {run_id}"
+    if outcome == "done" and integrated:
+        return f"git merge {integrated}"
+    return None
+
+
+def compose_run_end(
+    *,
+    run_id: str,
+    milestone_id: str,
+    token: str,
+    payload: Mapping[str, Any],
+) -> Comment:
+    """The milestone card's run-end comment, read from the milestone run's outcome `payload`.
+
+    The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
+    `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
+    an integrate failure. Lines: the done count (`of <total>` when `total` is an `int`), the escalated card, the
+    parked cards, the integrated branch, the integrate failure, and the next command. A payload of any shape composes;
+    an unreadable value reads as absent. The key is scoped to the lease `token`.
+    """
+    if any(payload.get(name) for name in CANCELED_STATUSES):
+        outcome = CANCELED
+    else:
+        outcome = next((name for name in _RUN_OUTCOMES if payload.get(name)), "ended")
+    integrate_failed = outcome == "escalated" and "phase" in payload and "failed_phase" not in payload
+    completed = payload.get("completed") or []
+    total = payload.get("total")
+    lines = [f"done: {len(completed)} of {total}" if isinstance(total, int) else f"done: {len(completed)}"]
+    escalation = _escalation(payload)
+    if escalation is not None:
+        card, phase = escalation
+        lines.append(f"escalated: {_ref(card)} at {phase}")
+    parked = [_field(row, "subtask") or _field(row, "story") for row in payload.get("stopped") or []]
+    parked = [card for card in parked if card]
+    if parked:
+        lines.append("parked: " + ", ".join(_ref(card) for card in parked))
+    integrated = _field(payload.get("integrated"), "branch")
+    if integrated:
+        lines.append(f"integrated: {integrated}")
+    if integrate_failed:
+        story = payload.get("story")
+        where = f"{payload['phase']} on {_ref(story)}" if story else str(payload["phase"])
+        detail = payload.get("detail")
+        line = f"integrate failed at {where}"
+        lines.append(f"{line}: {_unlink(str(detail))}" if detail else line)
+    following = _next_command(
+        outcome, integrate_failed=integrate_failed, run_id=run_id, milestone_id=milestone_id, integrated=integrated
+    )
+    if following:
+        lines.append(f"next: {_cmd(following)}")
+    comment_key = key(run_id, milestone_id, f"run-end:{token}")
+    body = _render(
+        f"unlit · {outcome} · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
+    )
+    return Comment(card_id=milestone_id, key=comment_key, body=body)
