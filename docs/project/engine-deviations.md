@@ -136,3 +136,16 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   raced a commit.
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A hung probe raises `ProbeTimedOutError`
+
+- **`am`.** `default_probe_runner` lets `subprocess.TimeoutExpired` out after its fixed `PROBE_TIMEOUT` of 10 s.
+- **`unlit`.** `SubprocessProbeRunner` (`unlit/modules/harness/adapters/subprocess_probe_runner.py`) kills the probe and
+  raises `ProbeTimedOutError(seconds)` (`probe timed out after <seconds>s`), the timeout injected;
+  `IsolationService.probe` reports it as the same reason text as `am` (`... timed out after 10s`).
+- **Differs from.** The seam case `default_runner_gives_up_on_a_hung_probe`; the `unlit` pins are
+  `tests/modules/harness/adapters/test_subprocess_probe_runner.py::test_a_hung_probe_raises_probe_timed_out` and
+  `tests/modules/harness/adapters/test_launcher_replay.py::test_the_probe_runner_answers_what_am_recorded[default_runner_gives_up_on_a_hung_probe]`.
+- **Commit.** `b0e2f49`.
+- **Milestone 5.** The replay need expect nothing: no outer recording holds the runner's exception, and the probe's
+  reason text is unchanged.

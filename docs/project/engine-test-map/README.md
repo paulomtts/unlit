@@ -780,6 +780,10 @@ Counted as in milestone 2 (the rules above milestone 2's table): `Added` counts 
 | [test_registry.md](test_registry.md) | `tests/harness/test_registry.py` | `07d3f60d` | 3 | 3 | 0 | 0 |
 | [test_launcher.md](test_launcher.md) | `tests/harness/test_launcher.py` | `6d5a7649`, `1d1405df` | 61 | 58 | 3 | 10 |
 | **Total** | | | 100 | 92 | 8 | 18 |
+| [launcher_seam.md](launcher_seam.md) | — (the launcher's seam recording) | `5b8bca8a` | — | 68 | 4 | 0 |
+
+The `launcher_seam.md` row counts recorded cases, not tests, and is not summed in the total: it maps no `am` test file,
+so `Tests` is `—`; `Mapped` is its 68 replayed cases and `Left` its 4 cases under the real `bwrap` and `unshare`.
 
 ## Milestone 3: findings
 
@@ -797,7 +801,14 @@ Each entry gives the finding in short, then what closes it, then a link to the f
    `ProcessLookupError` branch, which takes the same path, is proved. None, by design.
    [test_launcher.md, Finding 1](test_launcher.md#findings)
 2. `IsolationService.probe`'s refusal of a mode other than `bwrap` or `unshare` cannot be reached through the
-   controller. Closed by card `5b8bca8a`. [test_launcher.md, Finding 2](test_launcher.md#findings)
+   controller; the service's replay of `probe_refuses_direct`, `probe_refuses_container` and `probe_refuses_docker`
+   proves it. Closed by card `5b8bca8a`. [test_launcher.md, Finding 2](test_launcher.md#findings)
+
+**launcher_seam.md**
+
+1. The isolated runs under the real `bwrap` and `unshare` (the log, the ready file and the tree kill of four cases) are
+   proved by no gate test; the wrapped argv is. Milestone 3, the maintainer's call.
+   [launcher_seam.md, Finding 1](launcher_seam.md#findings)
 
 ## Not yet brought over
 

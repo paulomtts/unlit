@@ -10,9 +10,11 @@ Source: `am` at `74cc2a0`, `tests/harness/test_launcher.py`. Cards `6d5a7649` an
    design.
 
 2. `IsolationService.probe` refuses a mode other than `bwrap` or `unshare` (`ValueError`, nothing runs), as `am`'s
-   `probe` does; no integration test can reach it, since the controller only resolves requests and `resolve` probes
-   only those two modes. Closed by card `5b8bca8a`, which replays the recorded cases `probe_refuses_direct`,
-   `probe_refuses_container` and `probe_refuses_docker`.
+   `probe` does; no test through the controller can reach it, since the controller only resolves requests and
+   `resolve` probes only those two modes. The service's replay of the seam recording proves it:
+   `tests/modules/harness/application/services/test_probe_replay.py::test_each_probe_step_answers_what_am_recorded[probe_refuses_direct]`,
+   `[probe_refuses_container]` and `[probe_refuses_docker]` ([launcher_seam.md](launcher_seam.md#tests)). Closed by
+   card `5b8bca8a`.
 
 ## Where each name went
 
