@@ -66,6 +66,10 @@ class LocalFiles:
         """Whether a folder exists at `path`, symlinks followed."""
         return path.is_dir()
 
+    def is_file(self, path: Path) -> bool:
+        """Whether a regular file exists at `path`, symlinks followed; `False` for a missing path or a folder."""
+        return path.is_file()
+
     def write_atomic(self, path: Path, data: bytes) -> None:
         """Replace the file at `path` with `data` in one step, its folder created when missing: the bytes go to a new
         `.tmp` file in that folder, which then replaces `path`; on any failure the `.tmp` file is removed and the error
