@@ -89,6 +89,11 @@ class WorktreeService:
         same place). Its folder need not exist. Runs that one command; a `GitError` from it propagates."""
         return self._is_registered(worktree, worktree_paths(self._git.run(["-C", repo_dir, "worktree", "list", "--porcelain"])))
 
+    def is_live(self, repo_dir: str, worktree: str) -> bool:
+        """Whether `worktree` is registered as `is_registered` says and its folder exists. Runs that one command; a
+        `GitError` from it propagates."""
+        return self._is_live(worktree, worktree_paths(self._git.run(["-C", repo_dir, "worktree", "list", "--porcelain"])))
+
     def _resolved_base(self, repo: str, base: str) -> str:
         try:
             self._git.run(["-C", repo, "rev-parse", "--verify", "--quiet", f"origin/{base}"])

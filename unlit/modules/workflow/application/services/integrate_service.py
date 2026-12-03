@@ -26,7 +26,7 @@ class IntegrateService:
         `{"created", "conflict", "files", "merged", "already_merged", "detail"}`.
 
         A blank `tip`, `integration_branch` or `base_branch`, or a `worktree` or `repo_dir` that is not an absolute path,
-        raises `ValueError` before git runs. A merge already in progress in a registered `worktree` raises
+        raises `ValueError` before git runs. A merge already in progress in a registered `worktree` whose folder exists raises
         `MergeInProgressError` before anything else runs. A tip `HEAD` already contains, or one git reports already up to
         date, is the no-op (`already_merged` true). A merge git refuses with unmerged files is left in progress and
         reported with `conflict` true, the files in git's order and the first line of git's message as `detail`; any other
@@ -53,7 +53,7 @@ class IntegrateService:
         return merge_result(created=created, merged=tip)
 
     def _refuse_unfinished_merge(self, repo: str, wt: str) -> None:
-        if not self._worktree.is_registered(repo, wt):
+        if not self._worktree.is_live(repo, wt):
             return
         try:
             self._git.run(["-C", wt, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"])

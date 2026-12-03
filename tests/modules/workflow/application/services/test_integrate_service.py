@@ -129,6 +129,10 @@ ROWS = [
                  id="paths given as path objects reach git as text"),
     pytest.param(a_fresh_merge(), GONE, {"worktree": f"  {WT} ", "repo_dir": f"{REPO}  "}, result(), [*fresh_calls(), ancestry(), merge()],
                  id="padded paths reach every git command stripped"),
+    pytest.param({**registered(), ancestry(): absent(ancestry()), merge(): MERGED, add(REPO, "-f", WT, INTEGRATION): ""}, GONE, {},
+                 result(created=True), [listing(), refs_argv(), listing(), origin_probe(), lock(), listing(),
+                                        add(REPO, "-f", WT, INTEGRATION), unlock(), counted(), ancestry(), merge()],
+                 id="a registered worktree whose folder is gone is re-added without probing it for a merge"),
     pytest.param({**registered(), merge_head(): NO_GIT}, LIVE, {}, NO_GIT, [listing(), merge_head()],
                  id="git that cannot start is never read as no merge in progress"),
 ]
