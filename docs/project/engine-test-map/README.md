@@ -1250,8 +1250,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,context,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (the parts named by `test_prompt.md`'s findings 1 and 6) |
-| 5, `runs` | `bases.py`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
+| 5, `runs` | `bases.py`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), the rest of `prompt.py`: reading the repository documents a phase declares through `RepoDocReader` ([test_prompt.md](test_prompt.md#findings) Finding 1) |
 | not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
 
 Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
@@ -1305,14 +1304,67 @@ Milestone 3 brought over:
   `harness/limits.py`'s `read_tail` and `TAIL_BYTES` (so `harness/limits.py` is now brought over in full), and
   `harness/launcher.py` in full but the alias `_kill_tree` and `clear_probe_cache`.
 
+Milestone 4 brought over, into `workflow` unless named:
+
+- `steps/worktree.py` in full, with its tests `tests/steps/test_worktree.py` and `tests/steps/test_stale_base.py`
+  ([test_worktree.md](test_worktree.md), [test_stale_base.md](test_stale_base.md)): the pure rules in
+  `application/logic/worktree.py`, `ensure` as `WorktreeService.ensure`, `fast_forward_base` as
+  `StaleBaseService.fast_forward_base`, `run_git` as the port `GitPort` and the adapter `GitCli`, and `git_lock` as
+  the port `RepositoryLock`, which has no adapter yet ([test_worktree.md](test_worktree.md), Finding 3).
+- `steps/plan_check.py` in full ([test_plan_check.md](test_plan_check.md)): the rules in
+  `application/logic/plan_check.py`, `find_validated_plan` and `mark_validated` as `PlanCheckService`, the file
+  callables as the port `Files` and the adapter `DiskFiles`.
+- `steps/docs_commit.py` in full ([test_docs_commit.md](test_docs_commit.md)): the rules in
+  `application/logic/docs_commit.py`, `commit_documents` as `DocsCommitService`, the backfill and the stale-branch
+  retirement as `DocsBackfillService`, the temporary folder as the port `Scratch` and the adapter `TempScratch`.
+- `steps/integrate.py` in full ([test_integrate_step.md](test_integrate_step.md)): the rules in
+  `application/logic/integrate.py` and `application/logic/merge_gate.py`, `merge_tip` as `IntegrateService`,
+  `measure_merge` and `merge_completed_gate` as `MergeGateService`.
+- `steps/verify.py` in full ([test_verify.md](test_verify.md)): `run_suite` as `VerifyService.run_suite`, the
+  planners in `application/logic/command_plan.py`, the output and report rules in `application/logic/command_output.py`
+  and `application/logic/suite_report.py`, `run_command` as the port `CommandRunner` and the adapter
+  `SubprocessCommandRunner`, the logs as the port `SuiteLogs` and the adapter `LocalSuiteLogs`.
+- `steps/rollup.py` in full ([test_rollup.md](test_rollup.md)): the rules in `application/logic/rollup.py` and
+  `set_status` as `RollupService`, over the port `BoardPort`.
+- `board.py` in full ([test_board.md](test_board.md), [test_fake_board.md](test_fake_board.md)): the port
+  `BoardPort`, the adapter `BoardModuleBoard` over the board module's controller and `harness`'s `HoldProjectLock`,
+  the records in `domain/board.py`, `BoardError` and `BoardLockError` in `domain/errors.py`; `tests/conftest.py`'s
+  fake board as `FakeBoardPort`.
+- `dispatch.py` in full ([test_dispatch.md](test_dispatch.md)): the records in `domain/dispatch.py`, the rules in
+  `application/logic/dispatch.py` and `application/logic/limit_wait.py`, `next_attempt`, `read_result`, `classify`
+  and `RenderedPrompt.write` as `AttemptService`, `AgentRunner` as `AgentRunnerService`, over the ports
+  `DispatchFiles`, `AgentLauncher`, `PhaseJournal`, `RecordedRuns`, `Sleeper` and `StopCheck` and the adapters
+  `LocalDispatchFiles`, `HarnessLauncher` and `SystemSleeper`; `PhaseJournal` and `RecordedRuns` have no adapter yet
+  ([test_dispatch.md](test_dispatch.md), Findings 6 and 7).
+- `workflow/task.py` and `workflow/integrate.py` in full ([test_declared.md](test_declared.md),
+  [test_task.md](test_task.md), [test_integrate.md](test_integrate.md),
+  [test_integrate_workflow.md](test_integrate_workflow.md)): `DeclaredWorkflowsService.task()` and `.integrate()`,
+  and the timeouts in `application/logic/agent_timeout.py`.
+- `runtime/state.py` and `runtime/context.py` in full ([test_state.md](test_state.md), [test_context.md](test_context.md)):
+  `Adoption`, `RunDeps` and `current_run` in `domain/`, `ContextCodec` in `domain/context_codec.py`, `PoolCodec` in
+  `adapters/pool_codec.py`.
+- `runtime/bridge.py` in full ([test_bridge.md](test_bridge.md), [test_stop_bridge.md](test_stop_bridge.md),
+  [test_cancellation.md](test_cancellation.md)): `ThreadBridge`, killing through `harness`'s `LaunchHandle`.
+- `runtime/checkpoint.py` in full ([test_checkpoint.md](test_checkpoint.md)): `CheckpointHooks` and
+  `CheckpointService`, over the port `CheckpointJournal` and the adapter `RunstoreJournal`, through `runstore`'s
+  `SaveCheckpoint`.
+- `runtime/compile.py` in full ([test_compile.md](test_compile.md), [test_engine_registry.md](test_engine_registry.md)):
+  `WorkflowCompiler`; `tests/runtime/conftest.py`'s `fresh_pygents` as a workflow name of each test's own.
+- `runtime/walk.py` in full ([test_walk.md](test_walk.md)): `application/logic/binding.py`,
+  `application/logic/subtask_context.py`, `application/logic/document_paths.py`, `domain/gate_verdict.py`,
+  `GateEvaluationService` and `StepRunnerService`, over the port `StepJournal` and the adapter `RunstoreJournal`.
+- `runtime/engine.py` in full ([test_engine.md](test_engine.md), [test_resume.md](test_resume.md),
+  [test_exactly_once.md](test_exactly_once.md)): `WorkflowController.walk_subtask` through `WalkService`, over the
+  port `SubtaskEngine` and the adapter `PygentsEngine`.
+- `harness`'s use cases `HoldProjectLock` ([test_locks.md](test_locks.md)), `ListHarnesses` and `BuildCommand`, which
+  `workflow` reaches through `BoardModuleBoard` and `HarnessLauncher`.
+
 **Test files**
 
 | Owner | `am` test files |
 |---|---|
-| 1, card 03.1.2.1 (`41de951f`) | `tests/test_fake_board.py` (its map lands with that card) |
 | 2, helpers only | `tests/store/conftest.py` (helper; its `repo`, `conns`, `project_id` and `other_project_id` fixtures are reshaped into builders local to each adapter test, `_client`, `_pair` and `_projects`: see `## Where each name went` in [test_events.md](test_events.md), [test_leases.md](test_leases.md), [test_outbox.md](test_outbox.md), [test_queries.md](test_queries.md) and [test_writer.md](test_writer.md)), `tests/storehelpers.py` (helper; reshaped whole into `_HOLDER`, `_hold`, `_release` and `_reap` of `tests/soak/runstore/test_contention.py`, see [test_contention.md](test_contention.md); its other users are in `tests/e2e/`), `tests/eventlines.py` (helper; `run_lines` is read through `DbEvents.run_lines` and `journal_file` is `StoreLayout(data_dir).journal_path`, see [test_writer.md](test_writer.md); the test files of milestones 4 and 5 that use it bring their own reshaping) |
-| 4 | `tests/steps/test_{docs_commit,integrate,plan_check,rollup,stale_base,verify,worktree}.py`, `tests/runtime/test_{bridge,checkpoint,context,state,walk}.py`, `tests/runtime/conftest.py` (helper), `tests/test_dispatch.py` |
-| 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py`, `tests/test_board.py` (reshaped into tests of the board adapters, design l. 159-160) |
+| 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py` |
 | 2 and 5, split by command | `tests/test_cli.py`: its milestone-2 rows, the read commands and `backup`, are mapped in [test_cli.md](test_cli.md); the write commands are milestone 5 (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
 | not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper; its `journal_line` and `write_journal` are reshaped in [test_journal.md](test_journal.md)) |
 | none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |
@@ -1320,7 +1372,7 @@ Milestone 3 brought over:
 The "none" row holds `am`'s meta tests: tests of its own documents and test tiers. The design's table (l. 142-148)
 names none of them. In this repository, the `xarch` guard and `docs/project/testing.md` cover the same ground. This
 README sets them aside as a judgement call (milestone-wide finding 3). `tests/conftest.py` also holds `am`'s fake
-board, and that half goes with card 03.1.2.1.
+board, and that half is `FakeBoardPort` ([test_fake_board.md](test_fake_board.md)).
 
 The `am` pin's `tests/e2e/` is not listed. Milestone 0 carried it as recordings or left it as the paid harness
 (`tests/scenario/TEST_MAP.md`).
