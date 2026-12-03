@@ -285,3 +285,63 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_resolves`.
 - **Commit.** `98fec1a`.
 - **Milestone 5.** The replay need expect nothing: no recording resolves an Explore program from the engine's folder.
+
+## `BoardError` carries no `argv` and no `exit_code`
+
+- **`am`.** `BoardError(message, *, argv, exit_code=None, error_type=None)`; `str(error)` is
+  `"<message> (argv=[...], exit_code=...)"`, and the rollup's depth guard sets `argv` to `brd show <current>`.
+- **`unlit`.** `BoardError(message, *, error_type=None)` (`unlit/modules/workflow/domain/errors.py`); `str(error)` is
+  the bare message, and the depth guard carries no argv. An in-process board has no command line and no exit code.
+- **Differs from.** The cases `rollup.a_nonexistent_card_raises_board_error`, `rollup.an_empty_card_id_raises_board_error`,
+  `rollup.a_failed_rollup_releases_the_board_lock` and `rollup.the_walk_is_capped_at_sixteen_ancestors` of the steps
+  seam recording (`tests/scenario/recordings/seams/steps.json`). The `unlit` pins are
+  `tests/modules/workflow/domain/test_errors.py::test_a_board_error_carries_its_message_and_error_type_and_no_command_line`
+  and `tests/modules/workflow/application/services/test_rollup_replay.py::test_each_rollup_case_answers_what_am_recorded`.
+- **Commit.** `4be87e2`.
+- **Milestone 5.** A recorded `BoardError` message ends without ` (argv=..., exit_code=...)`.
+
+## A project lock is taken by the use case; its timeout is a result
+
+- **`am`.** `board.write_lock(repo_dir)` and `worktree.git_lock(root)` return the unheld `ProcessLock`; `with` takes it
+  and raises `LockTimeoutError` (and `LockOrderError`) at entry.
+- **`unlit`.** `HoldProjectLock` takes the lock before it answers: `LockHeld(handle)`, whose `with` neither waits nor
+  raises on entry and whose exit releases the hold, `LockTimedOut(path, timeout)`, or `LockRefused(kind, message)`; a
+  name that is not one path component is refused before any folder or file is made.
+- **Differs from.** No recording (the steps seam has no lock step). The `unlit` pins are
+  `tests/modules/harness/application/test_hold_project_lock.py::test_hold_project_lock`,
+  `tests/modules/harness/application/test_hold_project_lock.py::test_a_name_that_is_not_one_path_component_is_refused_before_the_port_is_asked`,
+  `tests/modules/harness/application/test_hold_project_lock.py::test_an_exception_in_the_body_propagates_and_releases_the_hold`,
+  `tests/modules/harness/adapters/test_process_project_locks.py::test_a_hold_is_held_until_its_with_block_is_left`
+  and `tests/modules/harness/adapters/test_process_project_locks.py::test_a_timeout_reports_the_wait_and_leaves_nothing_held`.
+- **Commit.** `49e8e5f`.
+- **Milestone 5.** The replay must expect a lock timeout as a result variant of the caller's use case where `am` printed
+  the `LockTimeoutError` text; how each caller words it is that caller's card.
+
+## The board's write lock fails as `BoardLockError`
+
+- **`am`.** `board.write_lock(repo_dir)` returned a `ProcessLock`; `with` raised `LockTimeoutError` (`timed out after
+  <timeout>s waiting for the lock <path>`) when the wait ran out, and `LockOrderError` when the thread held another
+  project's lock.
+- **`unlit`.** `BoardModuleBoard.write_lock` raises `BoardLockError(message, kind=...)` on entry, holding nothing:
+  `kind` is `LockTimeoutError` with the same text for a timeout, or the class name of the error that refused the lock
+  (`LockOrderError` among them) with that error's text. It is not a `BoardError`.
+- **Differs from.** No recording (the steps seam has no lock step). The `unlit` pins are
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_lock_not_had_raises_a_board_lock_error_on_entry_holding_nothing`,
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_set_status_sends_nothing_when_the_lock_is_not_had`
+  and `tests/modules/workflow/domain/test_errors.py::test_a_board_lock_error_carries_its_message_and_kind_and_is_no_board_error`.
+- **Commit.** `7902f7e`.
+- **Milestone 5.** A caller that catches the board's lock failure catches `BoardLockError`; the printed text is
+  unchanged.
+
+## `show` of an issue or a document is refused
+
+- **`am`.** `brd show <issue-id>` answered the issue, which `board.py` validated as a `Card` (an issue has an id, a
+  title and a status), so `board.show` of an issue id answered a card.
+- **`unlit`.** `BoardModuleBoard.show` of an issue's or a document's id raises `BoardError("no card with id <id>",
+  error_type="CardNotFoundError")`.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_board_failure_becomes_a_board_error` (its rows
+  `show of an issue's id` and `show of a document's id`) and
+  `tests/acceptance/test_workflow_board.py::test_show_of_an_issue_is_refused`.
+- **Commit.** `7902f7e`.
+- **Milestone 5.** A run started on an issue's id fails at the card read.

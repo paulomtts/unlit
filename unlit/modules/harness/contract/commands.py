@@ -55,3 +55,15 @@ class ResolveIsolation:
     """Resolve the isolation request `requested` into the launcher mode this host can run."""
 
     requested: str
+
+
+@dataclass(frozen=True)
+class HoldProjectLock:
+    """Take the project lock `name` of the repository at `repo_dir`, waiting at most `timeout` seconds (the default
+    wait, ten minutes, when `None`; a zero or negative wait tries once). Every spelling of one repository (relative,
+    through a symlink, with `..`) is the same lock; `repo_dir` need not exist and nothing is created in it. `name` is
+    one path component, such as `board` or `git`."""
+
+    repo_dir: Path
+    name: str
+    timeout: float | None = None

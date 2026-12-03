@@ -827,9 +827,11 @@ that leaves nothing to close.
 
 **test_locks.md**
 
-6. Nothing calls the lock yet, so it has no port, no fake, no bootstrap wiring and no mapping of `LockTimeoutError` to
-   a result; they land with the first user. Milestones 4 and 5: milestone 4 brings the git lock, milestone 5 the
-   board's write lock. [test_locks.md, Finding 1](test_locks.md#findings)
+6. The lock had no port, fake, bootstrap wiring or mapping of `LockTimeoutError` to a result; the `harness` use case
+   `HoldProjectLock` brings them, its timeout `LockTimedOut` and its refusals `LockRefused`. Closed by card `5c5fda84`.
+   [test_locks.md, Finding 1](test_locks.md#findings) The `workflow` board adapter now takes the lock and its
+   acceptance test exercises the bootstrap wiring (card `3f7d3404`); the git lock of milestone 4 and the outbox flush
+   of milestone 5 do not take it yet. Milestones 4 and 5. [test_locks.md, Finding 4](test_locks.md#findings)
 7. The lock files live in `<data dir>/locks/`, not in `am`'s `~/.local/share/agent-manager/projects/`, so `am` and
    `unlit` driving one repository at once do not exclude each other. None, by design.
    [test_locks.md, Finding 2](test_locks.md#findings)

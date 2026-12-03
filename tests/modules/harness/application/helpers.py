@@ -7,6 +7,7 @@ from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_detacher import FakeDetacher
 from tests.fakes.fake_log_tail import FakeLogTail
 from tests.fakes.fake_probe_runner import FakeProbeRunner
+from tests.fakes.fake_project_locks import FakeProjectLocks
 from tests.fakes.fake_run_folders import FakeRunFolders
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.ports.detach_files import DetachFiles
@@ -14,6 +15,7 @@ from unlit.modules.harness.application.ports.reexec import Reexec
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.limit_service import LimitService
+from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 
 NOON_ISH = datetime(2026, 10, 7, 13, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
@@ -30,13 +32,17 @@ def limits() -> LimitService:
 
 
 def controller(
-    log: FakeLogTail | None = None, clock: FakeClock | None = None, runner: FakeProbeRunner | None = None
+    log: FakeLogTail | None = None,
+    clock: FakeClock | None = None,
+    runner: FakeProbeRunner | None = None,
+    locks: FakeProjectLocks | None = None,
 ) -> HarnessController:
     return HarnessController(
         limits=LimitService(log or FakeLogTail(), clock or FakeClock(NOON_ISH)),
         reexec_neutral=ReexecNeutralService(Mock(spec=Reexec)),
         detach=DetachService(folders=FakeRunFolders(ROOT), files=Mock(spec=DetachFiles), detacher=FakeDetacher()),
         isolation=IsolationService(FakeProbeRunner() if runner is None else runner),
+        locks=LockService(FakeProjectLocks() if locks is None else locks),
     )
 
 
@@ -55,5 +61,6 @@ def detach_controller(
         reexec_neutral=ReexecNeutralService(Mock(spec=Reexec)),
         detach=DetachService(folders=FakeRunFolders(ROOT) if folders is None else folders, files=files, detacher=detacher),
         isolation=IsolationService(FakeProbeRunner()),
+        locks=LockService(FakeProjectLocks()),
     )
     return controller, files, detacher

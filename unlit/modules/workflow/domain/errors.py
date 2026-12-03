@@ -84,3 +84,27 @@ class VerifyError(RuntimeError):
         self.message = message
         self.argv = list(argv)
         super().__init__(f"{message} (argv={self.argv!r})")
+
+
+class BoardError(RuntimeError):
+    """A board operation failed.
+
+    `message` is the board's own message, or the engine's when it refused on its own; `str(error)` is exactly
+    `message`. `error_type` names the board's kind of failure, and is `None` when the board gave none.
+    """
+
+    def __init__(self, message: str, *, error_type: str | None = None) -> None:
+        self.message = message
+        self.error_type = error_type
+        super().__init__(message)
+
+
+class BoardLockError(RuntimeError):
+    """The board's write lock was not taken, and nothing is held: `kind` names the lock's failure (`LockTimeoutError`
+    when the wait ran out, or the class name of the error that refused it), `message` says why; `str(error)` is exactly
+    `message`."""
+
+    def __init__(self, message: str, *, kind: str) -> None:
+        self.message = message
+        self.kind = kind
+        super().__init__(message)
