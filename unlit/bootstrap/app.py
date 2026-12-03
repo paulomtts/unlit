@@ -1,4 +1,5 @@
 import importlib.metadata
+import sys
 from dataclasses import dataclass
 
 from typer import Typer
@@ -48,6 +49,15 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
+from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
+from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
+from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
+from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
+from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
+from unlit.modules.harness.application.controller import HarnessController
+from unlit.modules.harness.application.services.detach_service import DetachService
+from unlit.modules.harness.application.services.limit_service import LimitService
+from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -78,6 +88,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 
@@ -93,6 +104,7 @@ class App:
     store: SqliteClient
     runstore: RunstoreController
     run_store: SqliteClient
+    harness: HarnessController
 
 
 def build_app(settings: Settings) -> App:
@@ -106,6 +118,7 @@ def build_app(settings: Settings) -> App:
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
+    harness = _harness(files=files, clock=clock, runstore=runstore)
     cli = _cli()
 
     return App(
@@ -118,6 +131,7 @@ def build_app(settings: Settings) -> App:
         store=store,
         runstore=runstore,
         run_store=run_store,
+        harness=harness,
     )
 
 
@@ -329,6 +343,7 @@ def _runstore(
         backups=SqliteBackups(database=database, layout=layout, tree=LocalRunTree(layout, files), files=files),
         clock=clock,
     )
+    store_folders_service = StoreFoldersService(layout, LocalRunTree(layout, files))
 
     return (
         RunstoreController(
@@ -338,9 +353,24 @@ def _runstore(
             logs=logs_service,
             watch=watch_service,
             backup=backup_service,
+            folders=store_folders_service,
         ),
         run_store,
     )
+
+
+def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController) -> HarnessController:
+    log_tail = LocalLogTail(files)
+    reexec = InterpreterReexec(sys.executable)
+    run_folders = RunstoreRunFolders(runstore)
+    detach_files = LocalDetachFiles()
+    detacher = ForkDetacher()
+
+    limit_service = LimitService(log_tail, clock)
+    reexec_neutral_service = ReexecNeutralService(reexec)
+    detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
+
+    return HarnessController(limits=limit_service, reexec_neutral=reexec_neutral_service, detach=detach_service)
 
 
 def _cli() -> Typer:

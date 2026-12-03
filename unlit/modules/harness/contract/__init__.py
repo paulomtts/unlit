@@ -1,4 +1,44 @@
-from unlit.modules.harness.contract.commands import ReadLimit
-from unlit.modules.harness.contract.results import LimitReached, NoLimitReached, ReadLimitResult
+from unlit.modules.harness.contract.commands import Detach, OpenBoardLog, OpenRunLog, ReadLimit, ReexecNeutral, WriteReport
+from unlit.modules.harness.contract.results import (
+    ArgvLeftAlone,
+    ArgvVisible,
+    BoardLogTaken,
+    Detached,
+    DetachRefused,
+    DetachResult,
+    LimitReached,
+    LogOpened,
+    NoLimitReached,
+    OpenBoardLogResult,
+    OpenRunLogResult,
+    ReadLimitResult,
+    ReexecNeutralResult,
+    ReportWritten,
+    WriteReportResult,
+)
+from unlit.modules.harness.domain.published import Spawned
 
-__all__ = ["ReadLimit", "LimitReached", "NoLimitReached", "ReadLimitResult"]
+__all__ = [
+    "ReadLimit",
+    "LimitReached",
+    "NoLimitReached",
+    "ReadLimitResult",
+    "ReexecNeutral",
+    "ArgvLeftAlone",
+    "ArgvVisible",
+    "ReexecNeutralResult",
+    "OpenRunLog",
+    "OpenBoardLog",
+    "WriteReport",
+    "Detach",
+    "LogOpened",
+    "BoardLogTaken",
+    "ReportWritten",
+    "Detached",
+    "DetachRefused",
+    "OpenRunLogResult",
+    "OpenBoardLogResult",
+    "WriteReportResult",
+    "DetachResult",
+    "Spawned",
+]

@@ -22,6 +22,10 @@ class LocalRunTree:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def make(self, path: Path) -> None:
+        """The folder at `path` and every missing parent exist afterwards; what is inside an existing folder is kept."""
+        path.mkdir(parents=True, exist_ok=True)
+
     def attempt_dir(self, run_id: str, card: str, phase: str, attempt: int) -> Path:
         """The folder of one attempt, as the layout names it, created when missing."""
         path = self._layout.attempt_path(run_id, card, phase, attempt)

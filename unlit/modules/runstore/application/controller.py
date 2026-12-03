@@ -5,6 +5,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.contract import (
     BackupRefused,
@@ -13,12 +14,18 @@ from unlit.modules.runstore.contract import (
     EventsRefused,
     EventsResult,
     EventsShown,
+    FolderOpened,
+    FolderRefused,
     ListRuns,
     LogsBroken,
     LogsFollowing,
     LogsRefused,
     LogsResult,
     LogsShown,
+    OpenBoardsFolder,
+    OpenBoardsFolderResult,
+    OpenRunFolder,
+    OpenRunFolderResult,
     RunsRefused,
     RunsResult,
     RunsShown,
@@ -71,6 +78,7 @@ class RunstoreController:
         logs: LogsService,
         watch: WatchService,
         backup: BackupService,
+        folders: StoreFoldersService,
     ) -> None:
         self._status = status
         self._runs = runs
@@ -78,6 +86,7 @@ class RunstoreController:
         self._logs = logs
         self._watch = watch
         self._backup = backup
+        self._folders = folders
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -128,6 +137,24 @@ class RunstoreController:
         except _REFUSED as error:
             return BackupRefused(kind=type(error).__name__, message=str(error))
         return BackupTaken(data)
+
+    def open_run_folder(self, cmd: OpenRunFolder) -> OpenRunFolderResult:
+        """`FolderOpened(path)` once the run's folder exists; `FolderRefused` with the `OSError`'s class name and text
+        when it cannot be made. Any other exception propagates."""
+        try:
+            path = self._folders.run_folder(cmd.run_id)
+        except OSError as error:
+            return FolderRefused(kind=type(error).__name__, message=str(error))
+        return FolderOpened(path)
+
+    def open_boards_folder(self, cmd: OpenBoardsFolder) -> OpenBoardsFolderResult:
+        """`FolderOpened(path)` once the boards folder exists; `FolderRefused` with the `OSError`'s class name and text
+        when it cannot be made. Any other exception propagates."""
+        try:
+            path = self._folders.boards_folder()
+        except OSError as error:
+            return FolderRefused(kind=type(error).__name__, message=str(error))
+        return FolderOpened(path)
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:

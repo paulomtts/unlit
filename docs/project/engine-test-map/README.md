@@ -224,7 +224,7 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_paths.md](test_paths.md) | `tests/test_paths.py` | `182836c9` | 57 | 33 | 24 | 4 |
+| [test_paths.md](test_paths.md) | `tests/test_paths.py` | `182836c9`, `1d7a9b7a` | 57 | 41 | 16 | 4 |
 | [test_projects.md](test_projects.md) | `tests/store/test_projects.py` | `182836c9` | 11 | 8 | 3 | 1 |
 | [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 21 |
 | [test_contention.md](test_contention.md) | `tests/store/test_contention.py` | `36516290` | 6 | 6 | 0 | 0 |
@@ -242,7 +242,7 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 | [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 26 | 6 | 0 |
 | [test_backup.md](test_backup.md) | `tests/store/test_backup.py` | `c9e05028` | 17 | 17 | 0 | 4 |
 | [test_cli_backup.md](test_cli_backup.md) | `tests/test_cli_backup.py` | `c9e05028` | 5 | 5 | 0 | 0 |
-| **Total** | | | 1403 | 866 | 537 | 168 |
+| **Total** | | | 1403 | 872 | 531 | 168 |
 | [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
 
 The `outside_proof.md` row counts reads, not tests, and is not summed in the total: it maps no `am` test file, so
@@ -270,8 +270,8 @@ close.
 
 **test_paths.md**
 
-1. `project_digest` no longer resolves its argument, and no production code calls it yet, so no test proves that a
-   caller resolves first; its callers are `harness`'s lock paths and the board-run logs. Milestones 3 and 5.
+1. `project_digest` no longer resolves its argument; `harness`'s `ProcessLocks.lock` resolves the root first (card
+   `1d7a9b7a`), and no test proves it yet for the board-run logs. Milestone 5.
    [test_paths.md, Finding 1](test_paths.md#findings)
 2. `_runstore` in `unlit/bootstrap/app.py` builds `StoreLayout(settings.data_dir)`, and
    `tests/acceptance/test_status.py`'s `newer-runs-db` row proves through the built app that `runs.db` is opened
@@ -778,7 +778,10 @@ Counted as in milestone 2 (the rules above milestone 2's table): `Added` counts 
 | [test_base.md](test_base.md) | `tests/harness/test_base.py` | `07d3f60d` | 9 | 8 | 1 | 1 |
 | [test_claude.md](test_claude.md) | `tests/harness/test_claude.py` | `07d3f60d` | 17 | 13 | 4 | 2 |
 | [test_registry.md](test_registry.md) | `tests/harness/test_registry.py` | `07d3f60d` | 3 | 3 | 0 | 0 |
-| **Total** | | | 39 | 34 | 5 | 8 |
+| [test_argv_guard.md](test_argv_guard.md) | `tests/test_argv_guard.py` | `1270a6ee` | 20 | 19 | 1 | 4 |
+| [test_detach.md](test_detach.md) | `tests/test_detach.py` | `780ba591` | 15 | 14 | 1 | 26 |
+| [test_locks.md](test_locks.md) | `tests/test_locks.py` | `1d7a9b7a` | 21 | 21 | 0 | 4 |
+| **Total** | | | 95 | 88 | 7 | 42 |
 
 ## Milestone 3: findings
 
@@ -790,6 +793,32 @@ Each entry gives the finding in short, then what closes it, then a link to the f
    `tests/modules/harness/application/logic/test_claude.py`, and a missing log by `test_read_limit`'s `unreadable-log`
    row. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
 
+**test_argv_guard.md**
+
+1. Nothing yet reads `UNLIT_VERIFY_JSON` back under `--verify-from-env`, and no command calls the guard first.
+   Milestone 5. [test_argv_guard.md, Finding 1](test_argv_guard.md#findings)
+2. A `--` taken as another option's value is still read as the terminator, so the guard leaves that `--verify` in argv;
+   this fails safe and is `am`'s behaviour. None, by design. [test_argv_guard.md, Finding 2](test_argv_guard.md#findings)
+
+**test_detach.md**
+
+1. Nothing calls the detach use cases yet: the `--detach` hand-off, the lease hand-off, the board stem and the
+   `BoardLogExistsError` message live in `am`'s `cli.py` and `orchestrate.py`. Milestone 5.
+   [test_detach.md, Finding 1](test_detach.md#findings)
+2. The caller rule "no sqlite connection and no heartbeat thread is alive at the fork" is a docstring obligation on the
+   port `Detacher`, unchecked. Milestone 5. [test_detach.md, Finding 2](test_detach.md#findings)
+3. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test. Milestone 5.
+   [test_detach.md, Finding 3](test_detach.md#findings)
+
+**test_locks.md**
+
+1. Nothing calls the lock yet, so it has no port, fake, bootstrap wiring or result mapping of `LockTimeoutError`.
+   Milestones 4 and 5. [test_locks.md, Finding 1](test_locks.md#findings)
+2. The lock files live in `<data dir>/locks/`, not in `am`'s folder, so `am` and `unlit` do not exclude each other.
+   None, by design. [test_locks.md, Finding 2](test_locks.md#findings)
+3. A positive in-process wait is a real `threading.RLock` wait, proved without a clock. None, by design.
+   [test_locks.md, Finding 3](test_locks.md#findings)
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -800,9 +829,9 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 3, `harness` | `harness/launcher.py`, `argv_guard.py`, `detach.py`, `locks.py`, `paths.py`'s `project_lock_path` |
+| 3, `harness` | `harness/launcher.py` |
 | 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
-| 5, `runs` | `bases.py`, `paths.py`'s `boards_dir`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
+| 5, `runs` | `bases.py`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
 | not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
 
 Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
@@ -834,8 +863,26 @@ Milestone 2 brought over:
   `_check_watch_form`, `WATCH_POLL_SECONDS`, `WATCH_MAX_POLLS`, `_watch_sleep`) and `backup` (`backup_command`);
 - `runs.py`'s `resolve_repo_dir`, `RepoDirError` and `UnknownRunError`, and `paths.py` in part.
 
-Milestone 3 brought over: `harness/claude_limits.py`, `harness/base.py`, `harness/claude.py` and `harness/registry.py`
-in full, and `harness/limits.py`'s `read_tail` and `TAIL_BYTES` (so `harness/limits.py` is now brought over in full).
+Milestone 3 brought over:
+
+- `harness/claude_limits.py`, `harness/base.py`, `harness/claude.py` and `harness/registry.py` in full, and
+  `harness/limits.py`'s `read_tail` and `TAIL_BYTES` (so `harness/limits.py` is now brought over in full).
+- `argv_guard.py` in full, with its tests `tests/test_argv_guard.py` ([test_argv_guard.md](test_argv_guard.md)): the
+  rewrite as `harness`'s `application/logic/argv_guard.py`, and `reexec_neutral` as `ReexecNeutralService`,
+  `HarnessController.reexec_neutral`, the port `Reexec`, the adapter `InterpreterReexec` and `infra/`'s
+  `replace_process`.
+- `detach.py` in full, with its tests `tests/test_detach.py` ([test_detach.md](test_detach.md)): the file names as
+  `harness`'s `application/logic/detach_files.py`, the log and report files as the port `DetachFiles`, the adapter
+  `LocalDetachFiles` and `infra/`'s `private_files.py`, `fork_detacher` as the port `Detacher`, the adapter
+  `ForkDetacher` and `infra/`'s `process_fork.py`, `Spawned` in `domain/published.py`, and the four use cases
+  `OpenRunLog`, `OpenBoardLog`, `WriteReport` and `Detach` of `HarnessController`.
+- `paths.py`'s `boards_dir`, as `runstore`'s `StoreLayout.boards_path` and the use cases `OpenRunFolder` and
+  `OpenBoardsFolder` (`StoreFoldersService`, the port `StoreFolders`, `LocalRunTree.make`), which `harness` reaches
+  through its port `RunFolders` and the adapter `RunstoreRunFolders` ([test_paths.md](test_paths.md)).
+- `locks.py` in full, with its tests `tests/test_locks.py` ([test_locks.md](test_locks.md)): `ProcessLock` and
+  `project_lock` as `harness`'s adapter `ProcessLock` / `ProcessLocks` over `infra/`'s `FlockFiles`, the errors in
+  `domain/errors.py`; and `paths.py`'s `project_lock_path` as `ProcessLocks.lock`'s file naming
+  ([test_paths.md](test_paths.md)).
 
 **Test files**
 
@@ -843,7 +890,7 @@ in full, and `harness/limits.py`'s `read_tail` and `TAIL_BYTES` (so `harness/lim
 |---|---|
 | 1, card 03.1.2.1 (`41de951f`) | `tests/test_fake_board.py` (its map lands with that card) |
 | 2, helpers only | `tests/store/conftest.py` (helper; its `repo`, `conns`, `project_id` and `other_project_id` fixtures are reshaped into builders local to each adapter test, `_client`, `_pair` and `_projects`: see `## Where each name went` in [test_events.md](test_events.md), [test_leases.md](test_leases.md), [test_outbox.md](test_outbox.md), [test_queries.md](test_queries.md) and [test_writer.md](test_writer.md)), `tests/storehelpers.py` (helper; reshaped whole into `_HOLDER`, `_hold`, `_release` and `_reap` of `tests/soak/runstore/test_contention.py`, see [test_contention.md](test_contention.md); its other users are in `tests/e2e/`), `tests/eventlines.py` (helper; `run_lines` is read through `DbEvents.run_lines` and `journal_file` is `StoreLayout(data_dir).journal_path`, see [test_writer.md](test_writer.md); the test files of milestones 4 and 5 that use it bring their own reshaping) |
-| 3 | `tests/harness/test_launcher.py`, `tests/test_argv_guard.py`, `tests/test_detach.py`, `tests/test_locks.py`, `tests/lockhelpers.py` (helper) |
+| 3 | `tests/harness/test_launcher.py` |
 | 4 | `tests/steps/test_{docs_commit,integrate,plan_check,rollup,stale_base,verify,worktree}.py`, `tests/runtime/test_{bridge,cancellation,checkpoint,compile,context,engine_registry,exactly_once,resume,state,stop_bridge,walk}.py`, `tests/runtime/conftest.py` (helper), `tests/test_dispatch.py`, `tests/test_engine.py`, `tests/test_integrate_workflow.py` |
 | 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py`, `tests/test_board.py` (reshaped into tests of the board adapters, design l. 159-160) |
 | 2 and 5, split by command | `tests/test_cli.py`: its milestone-2 rows, the read commands and `backup`, are mapped in [test_cli.md](test_cli.md); the write commands are milestone 5 (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |

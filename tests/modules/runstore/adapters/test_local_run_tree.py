@@ -77,6 +77,29 @@ def test_a_file_where_a_folder_must_be_raises_oserror(tmp_path: Path, blocker: s
     assert _state(file) == "x"
 
 
+def test_make_creates_the_folder_and_its_parents_and_keeps_what_is_inside(tmp_path: Path):
+    data = tmp_path / "data"
+    tree = _tree(data)
+    folder = data / "runs" / RUN
+    tree.make(folder)
+    (folder / "kept.txt").write_text("x")
+    tree.make(folder)
+    assert (folder.is_dir(), _state(folder)) == (True, ["kept.txt"])
+
+
+@pytest.mark.parametrize("blocker, error", [
+    pytest.param("data/boards", FileExistsError, id="a file at the folder's own place"),
+    pytest.param("data", NotADirectoryError, id="a file at a parent's place"),
+])
+def test_make_raises_when_a_file_is_in_the_way(tmp_path: Path, blocker: str, error: type[OSError]):
+    file = tmp_path / blocker
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("x")
+    with pytest.raises(error):
+        _tree(tmp_path / "data").make(tmp_path / "data" / "boards")
+    assert _state(file) == "x"
+
+
 def test_attempt_dir_creates_the_attempt_folder_the_layout_names(tmp_path: Path):
     data = tmp_path / "data"
     path = _tree(data).attempt_dir(RUN, CARD, "implement", 2)

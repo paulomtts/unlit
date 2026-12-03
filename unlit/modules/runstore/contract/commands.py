@@ -74,3 +74,15 @@ class TakeBackup:
     """Copy the run database to the new file `out`, as typed; `None` means "not given": the default backup file."""
 
     out: Path | None
+
+
+@dataclass(frozen=True)
+class OpenRunFolder:
+    """Make the folder of the run `run_id` in the run tree, with its missing parents; what is inside is kept."""
+
+    run_id: str
+
+
+@dataclass(frozen=True)
+class OpenBoardsFolder:
+    """Make the boards folder, `boards` in the data folder, with its missing parents; what is inside is kept."""
