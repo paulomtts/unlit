@@ -61,12 +61,14 @@ class StubSteps:
     """A step runner. `run` records each phase name and a copy of its table, then answers from `answers` by phase name:
     an exception is raised, a callable is called with the table and its value returned, anything else is returned; a
     phase with no answer gets `done(<phase>)`. `escalate` and `stop` mark the summary as `StepRunnerService` does;
-    they and `record_status` each append one entry to `calls`."""
+    they and `record_status` each append one entry to `calls`, then raise `fail[<method name>]` when it is set, as a
+    journal that gave up on the status write would; `escalate` and `stop` raise it through `record_status`."""
 
     answers: dict[str, Any] = field(default_factory=dict)
     ran: list[str] = field(default_factory=list)
     tables: list[dict] = field(default_factory=list)
     calls: list[tuple] = field(default_factory=list)
+    fail: dict[str, Exception] = field(default_factory=dict)
 
     def run(self, phase, table):
         self.ran.append(phase.name)
@@ -80,16 +82,24 @@ class StubSteps:
 
     def record_status(self, status):
         self.calls.append(("record_status", status))
+        self.raise_scripted("record_status")
 
     def escalate(self, summary, phase_name, detail):
         summary.status, summary.failed_phase, summary.detail = "escalated", phase_name, detail
         self.calls.append(("escalate", phase_name, detail))
+        self.raise_scripted("escalate")
         return summary
 
     def stop(self, summary, phase_name):
         summary.status, summary.before_phase, summary.detail = "stopped", phase_name, f"stopped before {phase_name}"
         self.calls.append(("stop", phase_name))
+        self.raise_scripted("stop")
         return summary
+
+    def raise_scripted(self, method: str) -> None:
+        error = self.fail.get(method)
+        if error is not None:
+            raise error
 
 
 @dataclass
@@ -136,11 +146,11 @@ def render(phase, table) -> RenderedPrompt:
     return RenderedPrompt(phase=phase.name, text=f"# phase: {phase.name}", sections=())
 
 
-def stopping(stop: StopSignal) -> Callable[[dict], StepOutcome]:
-    """A step answer that triggers `stop` for the story, then succeeds."""
+def stopping(stop: StopSignal, story: str = STORY) -> Callable[[dict], StepOutcome]:
+    """A step answer that triggers `stop` for `story`, then succeeds."""
 
     def answer(table: dict) -> StepOutcome:
-        stop.trigger(STORY)
+        stop.trigger(story)
         return done("stopped")
 
     return answer
@@ -454,3 +464,53 @@ def test_without_a_launcher_timeout_the_declared_timeout_is_saved():
     walk(scene)
 
     assert saved_turn(scene.checkpoints.saved[0][1])["timeout"] == 2100.0
+
+
+def test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status():
+    stop = StopSignal()
+    name = f"run-1:busy-done-{next(NAMES)}"
+    scene = a_scene(three_steps(), checkpoints=StubCheckpoints(fail={4: JournalBusy("busy")}), stop=stop,
+                    agent_name=name)
+
+    with pytest.raises(JournalBusy, match="busy"):
+        walk(scene)
+
+    assert (stop.primary, scene.steps.calls, scene.checkpoints.reasons[-1], is_free(name)) == (STORY, [], "done", True)
+
+
+def test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation():
+    stop = StopSignal()
+    steps = StubSteps(answers={"b": StepOutcome(ok=False, detail="red")})
+    scene = a_scene(three_steps(), steps=steps, checkpoints=StubCheckpoints(fail={3: JournalBusy("busy")}), stop=stop)
+
+    with pytest.raises(JournalBusy, match="busy"):
+        walk(scene)
+
+    assert (stop.primary, scene.steps.calls, scene.checkpoints.reasons) == (STORY, [], ["turn", "turn", "escalated"])
+
+
+def test_a_busy_status_record_triggers_the_stop():
+    stop = StopSignal()
+    name = f"run-1:busy-status-{next(NAMES)}"
+    scene = a_scene(three_steps(), steps=StubSteps(fail={"record_status": JournalBusy("busy")}), stop=stop,
+                    agent_name=name)
+    unstopped = a_scene(three_steps(), steps=StubSteps(fail={"record_status": JournalBusy("busy")}))
+
+    with pytest.raises(JournalBusy, match="busy"):
+        walk(scene)
+    with pytest.raises(JournalBusy, match="busy"):
+        walk(unstopped)
+
+    assert (stop.primary, scene.steps.calls, is_free(name)) == (STORY, [("record_status", "done")], True)
+    assert unstopped.steps.calls == [("record_status", "done")]
+
+
+def test_a_busy_stopped_status_propagates_and_keeps_the_first_primary():
+    stop = StopSignal()
+    steps = StubSteps(answers={"b": stopping(stop, "another-story")}, fail={"stop": JournalBusy("busy")})
+    scene = a_scene(three_steps(), steps=steps, stop=stop)
+
+    with pytest.raises(JournalBusy, match="busy"):
+        walk(scene)
+
+    assert (stop.primary, scene.steps.calls) == ("another-story", [("stop", "c")])

@@ -33,7 +33,9 @@ class PygentsEngine(SubtaskEngine):
         ends `stopped` before its next phase with no further checkpoint; an escalation ends `escalated`, carrying the
         failed phase's own result when it has one, after an `escalated` checkpoint; any other `Exception` ends
         `escalated` at the running phase (`"?"` before any) with `"<class>: <text>"`, after an `escalated`
-        checkpoint; a clean run saves a `done` checkpoint, then records the status `done`.
+        checkpoint; a clean run saves a `done` checkpoint, then records the status `done`. A `JournalBusy` from any
+        write of the walk, inside the run or after it, triggers the run's stop when it has one and propagates with
+        nothing more written.
         """
         return asyncio.run(self._walk(plan))
 
@@ -75,38 +77,39 @@ class PygentsEngine(SubtaskEngine):
         summary = SubtaskSummary()
         token = current_run.set(deps)
         try:
-            if deps.stop is not None:
-                deps.stop.register(agent)
-            async for _ in agent.run():
-                pass
-        except Parked as parked:
-            PygentsEngine._collect(agent, deps, summary)
-            return deps.steps.stop(summary, parked.before_phase)
-        except Escalated as escalated:
-            PygentsEngine._collect(agent, deps, summary)
-            if escalated.result is not None:
-                summary.results[escalated.phase] = escalated.result
-            CheckpointHooks.save(agent, "escalated")
-            return deps.steps.escalate(summary, escalated.phase, escalated.detail)
-        except EngineError:
-            raise
+            try:
+                if deps.stop is not None:
+                    deps.stop.register(agent)
+                async for _ in agent.run():
+                    pass
+            except Parked as parked:
+                PygentsEngine._collect(agent, deps, summary)
+                return deps.steps.stop(summary, parked.before_phase)
+            except Escalated as escalated:
+                PygentsEngine._collect(agent, deps, summary)
+                if escalated.result is not None:
+                    summary.results[escalated.phase] = escalated.result
+                CheckpointHooks.save(agent, "escalated")
+                return deps.steps.escalate(summary, escalated.phase, escalated.detail)
+            except (EngineError, JournalBusy):
+                raise
+            except Exception as error:
+                PygentsEngine._collect(agent, deps, summary)
+                CheckpointHooks.save(agent, "escalated")
+                return deps.steps.escalate(summary, deps.running or "?", f"{type(error).__name__}: {error}")
+            else:
+                PygentsEngine._collect(agent, deps, summary)
+                CheckpointHooks.save(agent, "done")
+                deps.steps.record_status(summary.status)
+                return summary
+            finally:
+                if deps.stop is not None:
+                    deps.stop.unregister(agent)
+                current_run.reset(token)
         except JournalBusy:
             if deps.stop is not None:
                 deps.stop.trigger(deps.story_id)
             raise
-        except Exception as error:
-            PygentsEngine._collect(agent, deps, summary)
-            CheckpointHooks.save(agent, "escalated")
-            return deps.steps.escalate(summary, deps.running or "?", f"{type(error).__name__}: {error}")
-        else:
-            PygentsEngine._collect(agent, deps, summary)
-            CheckpointHooks.save(agent, "done")
-        finally:
-            if deps.stop is not None:
-                deps.stop.unregister(agent)
-            current_run.reset(token)
-        deps.steps.record_status(summary.status)
-        return summary
 
     @staticmethod
     def _collect(agent: Agent, deps: RunDeps, summary: SubtaskSummary) -> None:

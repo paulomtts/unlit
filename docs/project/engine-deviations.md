@@ -586,3 +586,20 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
 - **Commit.** `4cbfd6f`, `df93a57`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A busy journal after the agent's run still triggers the stop
+
+- **`am`.** `_run` triggers the stop on a `StoreBusyError` raised inside `agent.run()` only; one raised by the
+  `escalated` or `done` checkpoint save, or by the subtask's status row after the run, propagates without triggering
+  the stop.
+- **`unlit`.** Any `JournalBusy` of the walk, inside the run or after it, triggers the run's stop (when it has one)
+  and propagates; nothing more is written for the subtask.
+- **Differs from.** `am`'s `runtime/engine.py:339-371`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`,
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`,
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_status_record_triggers_the_stop` and the row
+  `a busy status record after a clean run triggers the stop` of
+  `tests/modules/workflow/application/test_walk_task.py::test_walk_task_is_busy`.
+- **Commit.** COMMIT-BUSY.
+- **Milestone 5.** The replay expects the stop's `primary` set to the story in a run whose last write of a subtask
+  stayed busy; no recording of milestone 0 holds such a run, so no event line differs.
