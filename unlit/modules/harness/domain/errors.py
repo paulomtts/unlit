@@ -45,3 +45,20 @@ class LockTimeoutError(RuntimeError):
 class LockOrderError(RuntimeError):
     """A thread holding one process lock asked for a different one; the message names the requested lock's path and the
     sorted paths the thread holds."""
+
+
+class UnsupportedLauncherError(RuntimeError):
+    """A launcher mode that is named but cannot run; `kind` is the mode and `reason` says why."""
+
+    def __init__(self, kind: str, *, reason: str) -> None:
+        self.kind = kind
+        self.reason = reason
+        super().__init__(f"launcher {kind!r}: {reason}")
+
+
+class ProbeTimedOutError(TimeoutError):
+    """A probe did not end within `seconds`."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+        super().__init__(f"probe timed out after {seconds:g}s")

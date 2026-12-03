@@ -1,4 +1,12 @@
-from unlit.modules.harness.contract.commands import Detach, OpenBoardLog, OpenRunLog, ReadLimit, ReexecNeutral, WriteReport
+from unlit.modules.harness.contract.commands import (
+    Detach,
+    OpenBoardLog,
+    OpenRunLog,
+    ReadLimit,
+    ReexecNeutral,
+    ResolveIsolation,
+    WriteReport,
+)
 from unlit.modules.harness.contract.results import (
     ArgvLeftAlone,
     ArgvVisible,
@@ -6,6 +14,8 @@ from unlit.modules.harness.contract.results import (
     Detached,
     DetachRefused,
     DetachResult,
+    IsolationResolved,
+    IsolationUnavailable,
     LimitReached,
     LogOpened,
     NoLimitReached,
@@ -14,9 +24,10 @@ from unlit.modules.harness.contract.results import (
     ReadLimitResult,
     ReexecNeutralResult,
     ReportWritten,
+    ResolveIsolationResult,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.published import Spawned
+from unlit.modules.harness.domain.published import ISOLATION_NONE_WARNING, Isolation, IsolationRequest, LauncherMode, Spawned
 
 __all__ = [
     "ReadLimit",
@@ -41,4 +52,12 @@ __all__ = [
     "WriteReportResult",
     "DetachResult",
     "Spawned",
+    "ResolveIsolation",
+    "IsolationResolved",
+    "IsolationUnavailable",
+    "ResolveIsolationResult",
+    "ISOLATION_NONE_WARNING",
+    "Isolation",
+    "IsolationRequest",
+    "LauncherMode",
 ]

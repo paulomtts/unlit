@@ -2,6 +2,7 @@ from pathlib import Path
 
 from unlit.modules.harness.application.logic.argv_guard import ARGV_VISIBLE_WARNING
 from unlit.modules.harness.application.services.detach_service import DetachService
+from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import (
@@ -12,6 +13,8 @@ from unlit.modules.harness.contract import (
     Detached,
     DetachRefused,
     DetachResult,
+    IsolationResolved,
+    IsolationUnavailable,
     LimitReached,
     LogOpened,
     NoLimitReached,
@@ -24,19 +27,28 @@ from unlit.modules.harness.contract import (
     ReexecNeutral,
     ReexecNeutralResult,
     ReportWritten,
+    ResolveIsolation,
+    ResolveIsolationResult,
     WriteReport,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.errors import RunFolderUnavailableError
+from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError
 
 _REFUSED = (OSError, RunFolderUnavailableError)
 
 
 class HarnessController:
-    def __init__(self, limits: LimitService, reexec_neutral: ReexecNeutralService, detach: DetachService) -> None:
+    def __init__(
+        self,
+        limits: LimitService,
+        reexec_neutral: ReexecNeutralService,
+        detach: DetachService,
+        isolation: IsolationService,
+    ) -> None:
         self._limits = limits
         self._reexec_neutral = reexec_neutral
         self._detach = detach
+        self._isolation = isolation
 
     def read_limit(self, command: ReadLimit) -> ReadLimitResult:
         hit = self._limits.read_limit(command.log)
@@ -95,3 +107,9 @@ class HarnessController:
         except _REFUSED as error:
             return DetachRefused(kind=type(error).__name__, message=str(error))
         return Detached(spawned=spawned)
+
+    def resolve_isolation(self, command: ResolveIsolation) -> ResolveIsolationResult:
+        try:
+            return IsolationResolved(self._isolation.resolve(command.requested))
+        except IsolationUnavailableError as error:
+            return IsolationUnavailable(error.mode, error.detail)

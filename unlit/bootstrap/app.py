@@ -23,6 +23,7 @@ from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
+from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.clock import SystemClock
 from unlit.infra.files import LocalFiles
 from unlit.infra.ids import RandomIds
@@ -54,8 +55,10 @@ from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
 from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
 from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
 from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
+from unlit.modules.harness.adapters.subprocess_probe_runner import SubprocessProbeRunner
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.services.detach_service import DetachService
+from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
@@ -369,8 +372,14 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
     detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
+    isolation_service = IsolationService(SubprocessProbeRunner(ChildProcesses()))
 
-    return HarnessController(limits=limit_service, reexec_neutral=reexec_neutral_service, detach=detach_service)
+    return HarnessController(
+        limits=limit_service,
+        reexec_neutral=reexec_neutral_service,
+        detach=detach_service,
+        isolation=isolation_service,
+    )
 
 
 def _cli() -> Typer:

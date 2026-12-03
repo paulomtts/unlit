@@ -1,10 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from unlit.modules.harness.domain.errors import (
     IsolationUnavailableError,
     LockOrderError,
     LockTimeoutError,
+    ProbeTimedOutError,
     RunFolderUnavailableError,
+    UnsupportedLauncherError,
 )
 
 
@@ -41,3 +45,22 @@ def test_lock_order_is_a_runtime_error():
     assert str(LockOrderError("/b.lock: this thread already holds ['/a.lock']")) == (
         "/b.lock: this thread already holds ['/a.lock']"
     )
+
+
+def test_unsupported_launcher_names_the_mode_and_the_reason():
+    error = UnsupportedLauncherError("container", reason="is a seam")
+
+    assert (error.kind, error.reason, str(error)) == ("container", "is a seam", "launcher 'container': is a seam")
+    assert isinstance(error, RuntimeError)
+
+
+def test_unsupported_launcher_takes_the_reason_by_keyword_only():
+    with pytest.raises(TypeError):
+        UnsupportedLauncherError("container", "is a seam")
+
+
+def test_probe_timed_out_names_the_seconds_and_is_a_timeout():
+    error = ProbeTimedOutError(10.0)
+
+    assert (error.seconds, str(error)) == (10.0, "probe timed out after 10s")
+    assert (isinstance(error, TimeoutError), isinstance(error, OSError)) == (True, True)

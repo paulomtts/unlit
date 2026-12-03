@@ -48,3 +48,10 @@ class Detach:
 
     body: Callable[[], None]
     log: Path
+
+
+@dataclass(frozen=True)
+class ResolveIsolation:
+    """Resolve the isolation request `requested` into the launcher mode this host can run."""
+
+    requested: str
