@@ -4,6 +4,7 @@ from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.lane import LaneKind, LaneOutcome
 from unlit.modules.runs.domain.models import Attempt, Dispatch, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import CardNode
+from unlit.modules.runs.domain.resume import RunCheckpoint
 
 
 def an_id(n: int) -> str:
@@ -144,3 +145,19 @@ def a_plan_subtask(n: int, status: str = "todo") -> SubtaskPlan:
 
 def a_plan_story(n: int, subtasks: list[SubtaskPlan], status: str = "todo", blocked_by: list[str] | None = None) -> StoryPlan:
     return a_story_plan(a_plan_id(n), blocked_by, status, subtasks)
+
+
+def a_checkpoint(
+    card_id: str,
+    seq: int,
+    reason: str,
+    *,
+    phase: str | None = None,
+    workflow: str = "task",
+    digest: str = "task-digest",
+    run_id: str = "r1",
+) -> RunCheckpoint:
+    agent = {"current_turn": None if phase is None else {"kwargs": {"phase": phase, "loop": 0}}, "queue": []}
+    return RunCheckpoint(
+        run_id=run_id, card_id=card_id, seq=seq, workflow=workflow, digest=digest, reason=reason, agent=agent,
+    )

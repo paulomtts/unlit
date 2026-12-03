@@ -4,15 +4,19 @@ import pytest
 
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
+    CardStatusError,
     CensusOrderError,
     CheckpointMismatchError,
     DependencyCycleError,
     InvalidProfileError,
     MilestoneNotFoundError,
     NotResumableError,
+    RepositoryBusyError,
     StoryBlockedError,
     StoryNotFoundError,
+    UnknownRunError,
     UnreadableProfileError,
+    WorkflowStepError,
 )
 
 
@@ -115,4 +119,33 @@ def test_an_unreadable_profile_names_its_reason():
     ) == (
         "/w/repo/unlit.toml cannot be read: Expected '=' after a key (line 1, column 5)",
         PROFILE_FILE, "Expected '=' after a key (line 1, column 5)", "UnreadableProfileError", True, False,
+    )
+
+
+def test_an_unknown_run_names_the_run_the_repository_and_unlit_runs():
+    error = UnknownRunError("no-such-run", Path("/w/repo"))
+
+    assert (str(error), error.run_id, error.root, isinstance(error, RuntimeError), isinstance(error, ValueError)) == (
+        "run 'no-such-run' is not in the projection for /w/repo (`unlit runs` lists the ones that are)",
+        "no-such-run", Path("/w/repo"), True, False,
+    )
+
+
+def test_a_busy_repository_is_a_workflow_step_error_keeping_its_repo():
+    error = RepositoryBusyError("/w/repo", "the git lock of /w/repo is held by another holder")
+
+    assert (str(error), error.repo, isinstance(error, WorkflowStepError), isinstance(error, RuntimeError)) == (
+        "the git lock of /w/repo is held by another holder", "/w/repo", True, True,
+    )
+
+
+@pytest.mark.parametrize("failure, name", [
+    pytest.param(WorkflowStepError, "WorkflowStepError", id="a failed workflow step keeps the workflow's message"),
+    pytest.param(CardStatusError, "CardStatusError", id="a failed status write keeps the board's message"),
+])
+def test_a_step_failure_carries_its_message_and_is_a_runtime_error(failure, name):
+    error = failure("why")
+
+    assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
+        "why", True, False, name,
     )

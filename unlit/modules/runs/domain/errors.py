@@ -90,3 +90,35 @@ class UnreadableProfileError(RuntimeError):
         self.path = path
         self.reason = reason
         super().__init__(f"{path} cannot be read: {reason}")
+
+
+class UnknownRunError(RuntimeError):
+    """No run `run_id` is recorded for the repository at `root`.
+
+    `run_id` and `root` are kept as given. The message names both and points at `unlit runs`.
+    """
+
+    def __init__(self, run_id: str, root: Path) -> None:
+        self.run_id = run_id
+        self.root = root
+        super().__init__(f"run {run_id!r} is not in the projection for {root} (`unlit runs` lists the ones that are)")
+
+
+class WorkflowStepError(RuntimeError):
+    """A workflow step failed: git failed, the repository's lock wait ran out, or a verification command could not
+    start. The message is the workflow's."""
+
+
+class RepositoryBusyError(WorkflowStepError):
+    """The repository's git lock was not obtained within its wait; nothing that needed it ran.
+
+    `repo` is the repository as the lock was asked for it; the message is `message`, the workflow's.
+    """
+
+    def __init__(self, repo: str, message: str) -> None:
+        self.repo = repo
+        super().__init__(message)
+
+
+class CardStatusError(RuntimeError):
+    """The board failed a card's status write or its rollup; the message is the board's."""
