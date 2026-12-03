@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.modules.runstore.wait import wait_until
 from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
 from unlit.modules.harness.domain.published import Spawned
 
@@ -138,3 +139,29 @@ def test_spawn_hands_out_what_the_fork_gave():
 
     log = Path("/d/runs/R/run.log")
     assert (ForkDetacher(stub).spawn(body, log), seen) == (Spawned(4242, go, abort), [(body, log)])
+
+
+def test_a_dropped_parent_end_frees_its_child_while_a_later_child_lives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _real_std_streams(monkeypatch)
+    log = _log(tmp_path)
+    marker = tmp_path / "ran"
+    first = ForkDetacher().spawn(marker.touch, log)
+    second = ForkDetacher().spawn(lambda: None, log)
+    reaped: list[int] = []
+
+    def first_has_exited() -> bool:
+        done, status = os.waitpid(first.pid, os.WNOHANG)
+        if done:
+            reaped.append(os.waitstatus_to_exitcode(status))
+        return bool(done)
+
+    try:
+        first.abort()
+        wait_until(first_has_exited, 5.0, "the first child never saw its pipe close while the second child lived")
+    finally:
+        if not reaped:
+            os.kill(first.pid, signal.SIGKILL)
+            os.waitpid(first.pid, 0)
+        second.abort()
+        _reap(second.pid)
+    assert (reaped, marker.exists()) == ([1], False)
