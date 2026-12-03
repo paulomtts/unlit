@@ -5,7 +5,9 @@ Source: card `175188b8`; the steps' seam recording, `tests/scenario/recordings/s
 [test_worktree.md](test_worktree.md).
 
 `R` replays a case over `FakeGitPort` and `FakeFiles`, asserting each answer (the returned value, or the raised class
-and whole message) and the recorded `all_git_calls` and `git_calls` against `FakeGitPort.calls`. `GR` replays a case
+and whole message) and the recorded `all_git_calls` and `git_calls` against `FakeGitPort.calls`. Its lock cases script
+`FakeGitPort` as a fresh repository, put a `holding` step's path in `FakeRepositoryLock.busy` for its inner steps, and
+assert each answer and the recorded `finished`. `GR` replays a case
 on real git through `GitCli`, a fresh folder under `tmp_path` standing for `<case>`; the missing-git case's `PATH`
 becomes `GitCli`'s `executable`.
 
@@ -14,7 +16,10 @@ becomes `GitCli`'s `executable`.
 1. **The real-git cases are not replayed.** 21 cases build a real repository and run `ensure` on it; `ensure` is a
    service and no tier may run it over the real adapter, so each is proved in two halves, as its row's note says
    ([test_worktree.md, Finding 1](test_worktree.md#findings)). Milestone 5.
-2. **The lock cases.** 8 cases observe threads and the repository lock. Closed by card `217474fe`.
+2. **The lock cases.** 8 cases observe threads and the repository lock. 2 are replayed over `FakeRepositoryLock` by
+   `R::test_a_lock_case_answers_what_am_recorded`; the 6 others build real repositories or run real threads and observe
+   the real lock (`locks_free`, `overlap_peak`), so each is proved in halves by the `S` rows and the `HL` test its row
+   names ([test_worktree.md, Finding 5](test_worktree.md#findings)). Milestone 5.
 
 ## Tests
 
@@ -23,7 +28,8 @@ Abbreviations: as in [test_worktree.md](test_worktree.md); `R` is
 `tests/git/modules/workflow/adapters/test_git_cli_replay.py`.
 
 `R::test_every_recorded_worktree_case_is_mapped` fails the gate when the recording's `worktree` cases change: 48
-unique ids, exactly the 16 replayed by `R`, the 3 replayed by `GR` and the 29 left. `GR::test_exactly_the_three_run_git_cases_are_replayed`
+unique ids, exactly the 16 replayed by `R::test_a_worktree_case_answers_what_am_recorded`, the 2 replayed by
+`R::test_a_lock_case_answers_what_am_recorded`, the 3 replayed by `GR` and the 27 left. `GR::test_exactly_the_three_run_git_cases_are_replayed`
 pins the three `run_git` cases.
 
 | case | verdict | `unlit` test | note |
@@ -63,16 +69,16 @@ pins the three `run_git` cases.
 | `origin_is_preferred_over_the_local_ref_when_it_resolves` | left | `S::test_ensure[an origin base that resolves is cut from and counted against]`, `G::test_what_each_ensure_command_does_to_a_repository[the origin probe resolves once origin is fetched]` | real git (Finding 1); proved by the tests named |
 | `the_origin_probe_is_recorded_and_its_failure_is_not_an_error` | left | `S::test_ensure[a failing origin probe leaves the base local and is no error]` | real git (Finding 1); proved by the tests named |
 | `no_forbidden_git_operation_runs_on_any_path` | left | `S::test_no_forbidden_git_operation_runs_on_any_path` | real git (Finding 1); proved by the tests named |
-| `eight_distinct_lanes_in_parallel_all_succeed` | left |  | threads or the repository lock: card 03.4.1.3 |
-| `two_threads_ensuring_the_same_worktree_both_succeed` | left |  | threads or the repository lock: card 03.4.1.3 |
-| `a_failed_add_releases_the_repository_lock` | left |  | threads or the repository lock: card 03.4.1.3 |
-| `a_same_branch_at_a_different_path_surfaces_gits_error_and_frees_the_lock` | left |  | threads or the repository lock: card 03.4.1.3 |
-| `a_different_repository_is_never_blocked_by_this_ones_lock` | left |  | threads or the repository lock: card 03.4.1.3 |
-| `an_existing_worktree_takes_no_lock` | left |  | threads or the repository lock: card 03.4.1.3 |
+| `eight_distinct_lanes_in_parallel_all_succeed` | left | `S::test_ensure[a worktree another process created before the re-check is not added]`, `S::test_ensure[a fresh branch and no worktree are created from the local base]`, `HL::test_two_threads_serialise_on_the_in_process_layer` | real repositories or real threads and the real lock (Finding 2); proved in halves by the tests named |
+| `two_threads_ensuring_the_same_worktree_both_succeed` | left | `S::test_ensure[a worktree another process created before the re-check is not added]`, `S::test_ensure[a fresh branch and no worktree are created from the local base]`, `HL::test_two_threads_serialise_on_the_in_process_layer` | real repositories or real threads and the real lock (Finding 2); proved in halves by the tests named |
+| `a_failed_add_releases_the_repository_lock` | left | `S::test_ensure[a folder that is not a registered worktree surfaces gits failure]`, `HL::test_an_exception_in_the_body_releases_both_layers` | real repositories or real threads and the real lock (Finding 2); proved in halves by the tests named |
+| `a_same_branch_at_a_different_path_surfaces_gits_error_and_frees_the_lock` | left | `S::test_ensure[a branch live at another path surfaces gits failure]`, `HL::test_an_exception_in_the_body_releases_both_layers` | real repositories or real threads and the real lock (Finding 2); proved in halves by the tests named |
+| `a_different_repository_is_never_blocked_by_this_ones_lock` | replayed | `R::test_a_lock_case_answers_what_am_recorded[a_different_repository_is_never_blocked_by_this_ones_lock]` |  |
+| `an_existing_worktree_takes_no_lock` | replayed | `R::test_a_lock_case_answers_what_am_recorded[an_existing_worktree_takes_no_lock]` |  |
 | `a_cleanly_removed_worktree_and_branch_take_the_plain_add` | left | `S::test_ensure[a cleanly removed worktree and branch take the plain add]` | real git (Finding 1); proved by the tests named |
 | `an_rm_rf_worktree_whose_branch_survives_is_re_added_with_its_commits` | left | `S::test_ensure[a registered worktree whose folder is gone is re-added with -f`, `its branch checked out]`, `G::test_what_each_ensure_command_does_to_a_repository[add -f onto a stale registration re-adds it with its commits and keeps every other worktree]` | real git (Finding 1); proved by the tests named |
 | `an_rm_rf_worktree_whose_branch_is_also_gone_is_re_cut_from_base` | left | `S::test_ensure[a registered worktree whose folder and branch are gone is re-cut with -f]`, `G::test_what_each_ensure_command_does_to_a_repository[add -f -b onto a stale registration whose branch is gone re-cuts it from main]` | real git (Finding 1); proved by the tests named |
-| `two_threads_recovering_the_same_rm_rf_worktree_both_succeed` | left |  | threads or the repository lock: card 03.4.1.3 |
-| `a_stale_path_now_occupied_by_a_file_surfaces_gits_error_and_frees_the_lock` | left |  | threads or the repository lock: card 03.4.1.3 |
+| `two_threads_recovering_the_same_rm_rf_worktree_both_succeed` | left | `S::test_ensure[a worktree another process created before the re-check is not added]`, `S::test_ensure[a fresh branch and no worktree are created from the local base]`, `HL::test_two_threads_serialise_on_the_in_process_layer` | real repositories or real threads and the real lock (Finding 2); proved in halves by the tests named |
+| `a_stale_path_now_occupied_by_a_file_surfaces_gits_error_and_frees_the_lock` | left | `S::test_ensure[a stale path now holding a file surfaces gits failure from add -f]`, `HL::test_an_exception_in_the_body_releases_both_layers` | real repositories or real threads and the real lock (Finding 2); proved in halves by the tests named |
 | `recovering_a_stale_worktree_leaves_every_other_worktree_registered` | left | `S::test_ensure[a registered worktree whose folder is gone is re-added with -f`, `its branch checked out]`, `G::test_what_each_ensure_command_does_to_a_repository[add -f onto a stale registration re-adds it with its commits and keeps every other worktree]` | real git (Finding 1); proved by the tests named |
 | `a_stale_path_never_forces_a_branch_already_live_at_another_path` | left | `S::test_ensure[a stale path is not forced while its branch is live at another path]`, `G::test_what_each_ensure_command_does_to_a_repository[add onto a stale registration without -f is refused]` | real git (Finding 1); proved by the tests named |
