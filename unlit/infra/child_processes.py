@@ -54,15 +54,19 @@ class ChildProcesses:
         on the null device, and return its exit code, negative when a signal ended it.
 
         `OSError` (a missing executable is `FileNotFoundError`) propagates. When `timeout` seconds pass first, the child
-        is killed and `subprocess.TimeoutExpired` is raised.
+        is killed together with every process it started that stayed in its group, and `subprocess.TimeoutExpired` is
+        raised.
         """
-        return subprocess.run(
+        with subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             cwd="/",
             start_new_session=True,
-            timeout=timeout,
-            check=False,
-        ).returncode
+        ) as process:
+            try:
+                return process.wait(timeout=timeout)
+            except BaseException:
+                self.kill_tree(process)
+                raise
