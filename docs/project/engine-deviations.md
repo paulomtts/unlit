@@ -257,3 +257,18 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `...::test_a_stream_that_cannot_be_flushed_does_not_stop_the_exec`.
 - **Commit.** `e5aa608`.
 - **Milestone 5.** The replay need expect nothing visible except output `am` lost now being present.
+
+## A launch probes its isolating mode before it starts anything
+
+- **`am`.** Dispatch never probed: it called the recorded mode's launcher, so on a host where `bwrap` or `unshare`
+  cannot start, the launch gave either `FileNotFoundError` out of the launcher or a non-zero exit judged a
+  `harness_error` and retried.
+- **`unlit`.** `Launch` under `bwrap` or `unshare` probes the mode first (at most once per mode in a process, the same
+  cache `ResolveIsolation` uses) and answers `IsolationUnavailable(mode, detail)`, with the probe's detail, before
+  anything starts.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/application/services/test_launch_service.py::test_an_unavailable_isolation_is_raised_before_anything_is_launched`
+  and `tests/modules/harness/application/test_launch.py::test_launch` (rows `bwrap-unavailable` and
+  `unshare-unavailable`).
+- **Commit.** `d871076`.
+- **Milestone 5.** A replay on a host without the recorded tool expects `IsolationUnavailable`, not an attempt.
