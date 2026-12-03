@@ -78,6 +78,9 @@ def shape(node: CardNode) -> tuple[str, list]:
                  id="a child under a parent blocked by it reads blocked"),
     pytest.param((card("A"), card("B"), comment("B", "not mine")), lambda board: board.comment_list("A"), [],
                  id="comment_list of a card with no comments is empty"),
+    pytest.param((card("A"), card("B"), card("Y", blocked_by=("B", "A"))),
+                 lambda board: (board.show("Y").blocked_by, board.tree("Y").blocked_by), (["A", "B"], ["A", "B"]),
+                 id="blocked_by lists the ids ascending"),
 ])
 def test_the_fake(given, when, then):
     board: BoardPort = seeded(*given)
@@ -108,6 +111,14 @@ def test_the_fake(given, when, then):
                  id="a whitespace-only comment body"),
     pytest.param((), lambda board: board.comment_list("nope"), ("no entity with id nope", "EntityNotFoundError"),
                  id="comment_list of an unknown card"),
+    pytest.param((card("T"),), lambda board: board.set_status("T", "shipped"),
+                 ("invalid card status 'shipped'; use one of todo, in_progress, done, merged, canceled, archived",
+                  "InvalidStatusError"),
+                 id="set_status to a status outside the board's vocabulary"),
+    pytest.param((card("T"),), lambda board: board.set_status("T", "MERGED"),
+                 ("invalid card status 'MERGED'; use one of todo, in_progress, done, merged, canceled, archived",
+                  "InvalidStatusError"),
+                 id="set_status to a status of the vocabulary in another case"),
 ])
 def test_the_fake_refuses(given, when, then):
     fake = seeded(*given)
@@ -140,7 +151,7 @@ def test_a_refused_write_changes_nothing():
                  id="set_status to the same value twice succeeds twice and is recorded twice"),
     pytest.param((card("T"),), lambda board: board.set_status("T", "merged").status,
                  ("merged", [("set_status", "T", "merged")]),
-                 id="set_status stores any status but blocked"),
+                 id="set_status stores a status of the board's vocabulary"),
     pytest.param((card("X"), card("Y", status="in_progress", blocked_by=("X",))),
                  lambda board: board.set_status("Y", "todo").status,
                  ("blocked", [("set_status", "Y", "todo")]),

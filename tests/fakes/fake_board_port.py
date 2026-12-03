@@ -12,6 +12,9 @@ from unlit.modules.workflow.domain.errors import BoardError
 START = datetime(2026, 1, 1, tzinfo=UTC)
 """The fake clock's first reading; every stamp is one microsecond past the last."""
 
+STATUSES = ("todo", "in_progress", "done", "merged", "canceled", "archived")
+"""The statuses `set_status` stores, matched exactly, as the board's; `blocked` is derived, never stored."""
+
 
 @dataclass
 class StoredCard:
@@ -38,7 +41,8 @@ class StoredComment:
 
 
 class FakeBoardPort:
-    """One in-memory board. `repo_dir` selects nothing.
+    """One in-memory board. `repo_dir` selects nothing. `set_status` stores only a status of `STATUSES`, and `show` and
+    `tree` answer `blocked_by` ascending by id, as the board does.
 
     `writes` holds each successful write in call order; `calls` holds every operation called, as `(name, held)`, where
     `held` says whether the calling thread held the write lock; `call_dirs` holds the `repo_dir` each was given. The
@@ -145,6 +149,9 @@ class FakeBoardPort:
         stored = self.require_card(card_id)
         if status == "blocked":
             raise BoardError("status cannot be set to 'blocked' directly; it is derived", error_type="InvalidStatusError")
+        if status not in STATUSES:
+            raise BoardError(f"invalid card status {status!r}; use one of {', '.join(STATUSES)}",
+                             error_type="InvalidStatusError")
         stored.status = status
         self.writes.append(("set_status", card_id, status))
         return self.card(stored)
@@ -231,7 +238,7 @@ class FakeBoardPort:
             status=self.resolved(stored),
             parent_id=stored.parent_id,
             description=stored.description,
-            blocked_by=list(stored.blocked_by),
+            blocked_by=sorted(stored.blocked_by),
             created_at=stored.created_at,
         )
 
@@ -241,7 +248,7 @@ class FakeBoardPort:
             title=stored.title,
             status=self.resolved(stored),
             description=stored.description,
-            blocked_by=list(stored.blocked_by),
+            blocked_by=sorted(stored.blocked_by),
             created_at=stored.created_at,
             children=[self.node(child) for child in self.children_of(stored.id)],
         )
