@@ -26,15 +26,19 @@ so there is no `steps_seam_*.md` for it.
    design.
 5. **`next_attempt` counts attempt folders only**, a deviation recorded in `docs/project/engine-deviations.md`. None,
    by design.
-6. **`adopt` reads another run through the `RecordedRuns` port, which has no adapter yet**: reading the run's events
+6. **`adopt` reads another run through the `RecordedRuns` port, which has no adapter**: reading the run's events
    (never a projection), turning an empty or undecodable run into `RecordedRunUnreadable` with a `"<class>: <text>"`
-   reason, and shedding retired usage keys are the adapter's. Closed by card `ce03275f` (03.4.6.4).
-7. **The journal port has no adapter yet** (`PhaseJournal`); the runner's records are proved against a mock with the
-   port's spec. Closed by card `ce03275f` (03.4.6.4).
+   reason, and shedding retired usage keys are the adapter's. Only `FakeRecordedRuns` implements the port; the walk
+   tests fold it from the earlier walks' journal writes. Milestone 5.
+7. **The journal port has no adapter** (`PhaseJournal`): `RunstoreJournal` implements `StepJournal` and
+   `CheckpointJournal` (`record_phase`, `record_subtask`, `save_checkpoint`) but not `record_attempt`, and the walk
+   tests hand the runner a mock with the port's spec. Milestone 5.
 8. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
    outside the adapter reaches it. Closed by card `da7f6748` (03.4.6.2).
-9. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
-   resume adopts recorded phases is open. Milestone 4, the maintainer's call.
+9. **`adopt` had no caller in `am`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`. In `unlit` the agent
+   tool of `WorkflowCompiler` calls it when a resume carries a floor, and
+   `tests/modules/workflow/application/test_walk_exactly_once.py::test_a_crash_after_the_dispatch_returned_adopts_on_resume`
+   proves a finished phase is adopted once across a crash. Closed by card `5334e07d`, with card `6215a331`.
 
 ## Where each name went
 
@@ -186,9 +190,9 @@ so there is no `steps_seam_*.md` for it.
 | `test_a_result_class_wins_over_a_same_named_table_entry:2271` | left | — | there is no result-model table by name |
 | `test_phase_model_retry_is_honoured:2294` | reshaped | `R::test_run_returns[a schema retry then ok]` | |
 | `test_phase_model_retry_does_not_retry_an_outcome_outside_on:2313` | reshaped | `R::test_run_fails[a gate failure not in on with attempts left is dispatched once]` | |
-| `test_a_launcher_that_declares_on_spawn_gets_the_bridge_calls_hook:2350` | left | — | no `on_spawn` hook and no signature inspection (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling a running attempt is the bridge's (Finding 9) |
+| `test_a_launcher_that_declares_on_spawn_gets_the_bridge_calls_hook:2350` | left | — | no `on_spawn` hook and no signature inspection (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling a running attempt is the bridge's (Finding 8) |
 | `test_a_launcher_that_declares_on_spawn_gets_none_outside_a_bridge_call:2366` | reshaped | `A::test_every_launch_gets_a_fresh_unkilled_handle` | outside a bridge call a launch's handle is fresh and never killed |
-| `test_a_launcher_without_on_spawn_still_works_inside_a_bridge_call:2378` | left | — | no `on_spawn` hook (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling a running attempt is the bridge's (Finding 9) |
+| `test_a_launcher_without_on_spawn_still_works_inside_a_bridge_call:2378` | left | — | no `on_spawn` hook (deviation "A launch carries a handle, not an `on_spawn` hook"); cancelling a running attempt is the bridge's (Finding 8) |
 | `test_adopt_returns_the_recorded_result_without_dispatching:2494` | reshaped | `R::test_adopt[the recorded result is returned without dispatching]` | the source run is the `RecordedRuns` port's answer |
 | `test_adopted_is_a_frozen_plain_value:2508` | moved | `D::test_adopted_is_a_frozen_plain_value` |  |
 | `test_an_attempt_at_or_below_the_floor_is_not_adopted:2516` | reshaped | `R::test_adopt[an attempt at or below the floor is not adopted]`, `P::test_adoptable_attempt` |  |

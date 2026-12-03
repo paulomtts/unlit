@@ -10,9 +10,10 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
    proves what each command `fast_forward_base` issues does to a real repository; `SB` and `S` prove that the services
    issue the right commands in the right order, under the lock where it must be, for every state, over `FakeGitPort`
    and `FakeRepositoryLock`. Milestone 5.
-2. **The repository lock is a port with a fake, and no adapter yet.** Both services hold `RepositoryLock`; its adapter
-   over `harness`'s `ProcessLocks.lock(Path(repo), "git")`, the `harness` use case that holds a lock across a block, and
-   the bootstrap wiring of one `ProcessLocks` are not in this card. Closed by card `5c5fda84`.
+2. **The repository lock is a port with a fake, and no adapter.** Both services hold `RepositoryLock`. The `harness`
+   use case that holds a project lock across a block is `HoldProjectLock` (card `5c5fda84`), over one
+   `ProcessLocks(settings.data_dir)` the bootstrap builds; no adapter implements `RepositoryLock` over it (name
+   `git`), and nothing outside the tests builds the workflow controller. Milestone 5.
 3. **A checked-out base is re-checked under the lock for cleanliness, not for its tip.** If another writer moves it
    between the ancestor check and the lock, `merge --ff-only` either refuses (`False`) or finds nothing to do, and the
    step then reports `True` without having moved it. No commit can be lost. Milestone 4, the maintainer's call.
@@ -24,7 +25,7 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 | `_ok` | `StaleBaseService`'s handling of a `GitError` as `False`, in `unlit/modules/workflow/application/services/stale_base_service.py` |
 | `_checkout_of` | `checkout_of` in `unlit/modules/workflow/application/logic/worktree.py`, plus the service's `worktree list` |
 | `fast_forward_base` | `StaleBaseService(git, lock).fast_forward_base` |
-| `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py` and its fake `FakeRepositoryLock`; the adapter over `ProcessLocks.lock(root, "git")` is card `5c5fda84`'s (Finding 2) |
+| `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py` and its fake `FakeRepositoryLock`; the adapter over `harness`'s `HoldProjectLock` (name `git`) is milestone 5's (Finding 2) |
 | `_git`, `_init`, `_commit`, `clone` | `git`, `identify`, `init_repo`, `commit`, `behind_origin` in `tests/git/modules/workflow/adapters/repos.py` |
 | `_documents`, `_commit_documents`, `repo` | `write_documents`, `init_repo` in `tests/git/modules/workflow/adapters/repos.py`, and `S`'s table in `test_docs_commit_service.py` |
 
