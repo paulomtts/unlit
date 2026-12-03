@@ -1,20 +1,65 @@
+from unlit.modules.workflow.application.services.integrate_service import IntegrateService
+from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
+from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.walk_service import WalkService
+from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
     CheckpointMismatched,
+    CheckRef,
+    CheckRefResult,
+    EnsureWorktree,
+    EnsureWorktreeResult,
+    GitFailed,
+    GitRan,
+    MeasureMerge,
+    MeasureMergeResult,
+    MergeInProgress,
+    MergeMeasured,
+    MergeTip,
+    MergeTipResult,
+    RefChecked,
+    RefreshRepository,
+    RefreshRepositoryResult,
+    RepositoryBusy,
+    RepositoryRefreshed,
+    RunGit,
+    RunGitResult,
+    StepRefused,
     SubtaskWalked,
+    TipMerged,
     WalkBusy,
     WalkRefused,
     WalkSubtask,
     WalkSubtaskResult,
+    WorktreeEnsured,
 )
-from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError, JournalBusy
+from unlit.modules.workflow.domain.errors import (
+    CheckpointMismatch,
+    EngineError,
+    GitError,
+    JournalBusy,
+    MergeInProgressError,
+    RepositoryLockTimeoutError,
+)
 
 
 class WorkflowController:
     """The workflow module's use cases."""
 
-    def __init__(self, walk: WalkService) -> None:
+    def __init__(
+        self,
+        walk: WalkService,
+        *,
+        worktree: WorktreeService,
+        integrate: IntegrateService,
+        merge_gate: MergeGateService,
+        repository: RepositoryGitService,
+    ) -> None:
         self._walk = walk
+        self._worktree = worktree
+        self._integrate = integrate
+        self._merge_gate = merge_gate
+        self._repository = repository
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.
@@ -34,3 +79,114 @@ class WorkflowController:
             return CheckpointMismatched(str(error))
         except JournalBusy as error:
             return WalkBusy(str(error))
+
+    def run_git(self, cmd: RunGit) -> RunGitResult:
+        """Run `git -C <repo> <argv...>` once, with no lock and no shell.
+
+        `GitRan` with git's whole stdout, untouched, when git exited 0. `GitFailed` with the error's text and git's exit
+        code (`None` when git could not start) when git exited non-zero or could not start. `StepRefused` when `repo` is
+        not an absolute path or `argv` is empty: git does not run. Any other exception propagates."""
+        try:
+            return GitRan(self._repository.run(cmd.repo, cmd.argv))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except GitError as error:
+            return GitFailed(str(error), error.exit_code)
+
+    def check_ref(self, cmd: CheckRef) -> CheckRefResult:
+        """Ask whether `ref` resolves, by `git -C <repo> rev-parse --verify --quiet <ref>`, with no lock.
+
+        `RefChecked(True)` on git's exit 0, `RefChecked(False)` on its exit 1. `GitFailed` for any other git failure
+        (a broken repository, git not startable), never read as absent. `StepRefused` when `repo` is not an absolute path
+        or `ref` is blank: git does not run. Any other exception propagates."""
+        try:
+            return RefChecked(self._repository.ref_exists(cmd.repo, cmd.ref))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except GitError as error:
+            return GitFailed(str(error), error.exit_code)
+
+    def refresh_repository(self, cmd: RefreshRepository) -> RefreshRepositoryResult:
+        """Under one hold of the repository's git lock: list its remotes, fetch `origin` when it is exactly one of them,
+        then prune its worktree records.
+
+        `RepositoryRefreshed` saying whether the fetch ran, when every command ran. `RepositoryBusy` when the lock's wait
+        ran out: no git command ran. `GitFailed` when a command failed: no later command ran, the lock released.
+        `StepRefused` when `repo` is not an absolute path: no lock taken, no git run. Any other exception propagates."""
+        try:
+            return RepositoryRefreshed(self._repository.refresh(cmd.repo))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except GitError as error:
+            return GitFailed(str(error), error.exit_code)
+        except RepositoryLockTimeoutError as error:
+            return RepositoryBusy(error.repo, str(error))
+
+    def ensure_worktree(self, cmd: EnsureWorktree) -> EnsureWorktreeResult:
+        """Make sure `branch` is checked out in a worktree at `worktree` of the repository at `repo_dir`, as
+        `WorktreeService.ensure` does, with `fast_forward` as given.
+
+        `WorktreeEnsured` with what the worktree step reported; `base_fast_forwarded` false unless the base moved.
+        `StepRefused` with the step's message for a blank `branch` or `base`, or a `worktree` or `repo_dir` that is not
+        an absolute path: git does not run. `GitFailed` when a git command failed. `RepositoryBusy` when the
+        repository's lock wait ran out. Any other exception propagates."""
+        try:
+            report = self._worktree.ensure(cmd.branch, cmd.base, cmd.worktree, cmd.repo_dir, cmd.fast_forward)
+        except ValueError as error:
+            return StepRefused(str(error))
+        except GitError as error:
+            return GitFailed(str(error), error.exit_code)
+        except RepositoryLockTimeoutError as error:
+            return RepositoryBusy(error.repo, str(error))
+        return WorktreeEnsured(
+            branch=report["branch"],
+            worktree=report["worktree"],
+            branch_existed=report["branch_existed"],
+            worktree_existed=report["worktree_existed"],
+            created=report["created"],
+            commit_count=report["commit_count"],
+            base_fast_forwarded=report.get("base_fast_forwarded", False),
+        )
+
+    def merge_tip(self, cmd: MergeTip) -> MergeTipResult:
+        """Merge `tip` into `integration_branch` at `worktree`, as `IntegrateService.merge_tip` does.
+
+        `TipMerged` with what the merge step reported, `files` as a tuple in git's order; a conflict is a `TipMerged`
+        with `conflict` true, the merge left in progress for a resolver. `MergeInProgress` with the worktree and the
+        message telling a human to finish it, when a merge was already in progress: nothing ran. `StepRefused` with the
+        step's message for a blank name or a path that is not absolute: git does not run. `GitFailed` for any other git
+        failure. `RepositoryBusy` when the lock wait of the worktree step ran out. Any other exception propagates."""
+        try:
+            report = self._integrate.merge_tip(cmd.repo_dir, cmd.worktree, cmd.integration_branch, cmd.base_branch, cmd.tip)
+        except MergeInProgressError as error:
+            return MergeInProgress(error.worktree, str(error))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except GitError as error:
+            return GitFailed(str(error), error.exit_code)
+        except RepositoryLockTimeoutError as error:
+            return RepositoryBusy(error.repo, str(error))
+        return TipMerged(
+            created=report["created"],
+            conflict=report["conflict"],
+            files=tuple(report["files"]),
+            merged=report["merged"],
+            already_merged=report["already_merged"],
+            detail=report["detail"],
+        )
+
+    def measure_merge(self, cmd: MeasureMerge) -> MeasureMergeResult:
+        """Read what git says about the merge in `worktree`, as `MergeGateService.measure_merge` does, changing nothing.
+
+        `MergeMeasured` with whether a merge is in progress, the porcelain status untouched and the marked files as a
+        tuple in git's order. `GitFailed` when a git command failed. An `OSError` reading a touched file, and any other
+        exception, propagates."""
+        try:
+            report = self._merge_gate.measure_merge(cmd.worktree)
+        except GitError as error:
+            return GitFailed(str(error), error.exit_code)
+        return MergeMeasured(
+            merge_in_progress=report["merge_in_progress"],
+            status=report["status"],
+            marked_files=tuple(report["marked_files"]),
+        )

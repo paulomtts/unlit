@@ -1,5 +1,5 @@
-"""The workflow controller built over fakes for the walk-subtask use case, and the commands and checkpoints its tests
-send."""
+"""The workflow controller built over fakes, for the walk-subtask use case and for the git and merge step use cases, and
+the commands and checkpoints their tests send."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,6 +27,9 @@ from unlit.modules.workflow.application.services.agent_runner import AgentRunner
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.integrate_service import IntegrateService
+from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
+from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.walk_service import WalkService
@@ -97,16 +100,19 @@ class Walk:
 
 
 def walk_parts(
-    engine: FakeSubtaskEngine | None = None, git: FakeGitPort | None = None, files: FakeFiles | None = None
+    engine: FakeSubtaskEngine | None = None,
+    git: FakeGitPort | None = None,
+    files: FakeFiles | None = None,
+    lock: FakeRepositoryLock | None = None,
 ) -> Walk:
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
-    command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree. `built` holds,
-    in order, what each per-walk service was built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and
-    `("steps", settings)`."""
+    command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree; `lock` by default
+    journals into a list of its own and is never busy. `built` holds, in order, what each per-walk service was built
+    for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
-    lock = FakeRepositoryLock()
+    lock = FakeRepositoryLock() if lock is None else lock
     dispatch_files = FakeDispatchFiles()
     attempts = AttemptService(dispatch_files)
     gates = GateEvaluationService()
@@ -134,10 +140,11 @@ def walk_parts(
             journal=Mock(spec=StepJournal), attempts=attempts, gates=gates, clock=clock, settings=settings
         )
 
+    worktree = WorktreeService(git, files, lock, StaleBaseService(git, lock))
     service = WalkService(
         engine=engine,
         workflows=declared().service,
-        worktree=WorktreeService(git, files, lock, StaleBaseService(git, lock)),
+        worktree=worktree,
         files=files,
         repo_docs=FakeRepoDocReader({Path(REPO): REPO_DOCS}),
         agent_runner=agent_runner,
@@ -145,4 +152,22 @@ def walk_parts(
         steps=steps,
         clock=clock,
     )
-    return Walk(service, WorkflowController(service), engine, git, files, built)
+    controller = WorkflowController(
+        service,
+        worktree=worktree,
+        integrate=IntegrateService(git, worktree),
+        merge_gate=MergeGateService(git, files),
+        repository=RepositoryGitService(git, lock),
+    )
+    return Walk(service, controller, engine, git, files, built)
+
+
+def step_parts(
+    answers: dict[tuple[str, ...], object] | None = None, files: FakeFiles | None = None, busy: tuple[str, ...] = ()
+) -> Walk:
+    """The controller over fakes for the git and merge step use cases: git answers `answers` (any other command is a test
+    bug); the lock journals each hold into `git.calls`, interleaved with the git argvs, and holds each of `busy` as held by
+    another holder; `files` by default holds nothing."""
+    git = FakeGitPort(answers or {})
+    files = FakeFiles() if files is None else files
+    return walk_parts(git=git, files=files, lock=FakeRepositoryLock(journal=git.calls, busy=busy))
