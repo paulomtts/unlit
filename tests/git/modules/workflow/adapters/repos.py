@@ -80,7 +80,6 @@ def behind_origin(root: Path) -> tuple[Path, Path]:
     return local, seed
 
 
-
 SPEC = "docs/superpowers/specs/task-commit-the-spec-and-ba15da20.md"
 """Where a task's spec is written, relative to its worktree."""
 
