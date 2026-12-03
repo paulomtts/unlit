@@ -2,6 +2,7 @@
 so no test depends on the machine's global git configuration."""
 
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
 from unlit.modules.workflow.adapters.git_cli import GitCli
@@ -108,3 +109,56 @@ def ignore_documents(root: Path, source: str) -> None:
     exclude = exclude if exclude.is_absolute() else root / exclude
     exclude.parent.mkdir(parents=True, exist_ok=True)
     exclude.write_text("docs/superpowers/\n", encoding="utf-8")
+
+
+IDENTITY = "unlit tests <tests@example.com>"
+"""The committer every repository of this tier is given."""
+
+DRAFT_AUTHOR = "Draft Author <draft@example.com>"
+"""A foreign author, so a rewrite that kept only the repository's identity would show."""
+
+DRAFTS = (
+    ("drafts/a.md", "draft spec\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", f"{DRAFT_AUTHOR} 981153306 +0530",
+     f"{IDENTITY} 1015243567 -0700"),
+    ("drafts/b.md", "stamped by an earlier plan\n\nPlan-Hash: 0123abcd\n", f"{IDENTITY} 1049519228 +0100",
+     f"{IDENTITY} 1083827289 +0000"),
+    ("drafts/c.md", "draft plan\n", f"{IDENTITY} 1118142550 -0300", f"{IDENTITY} 1152317411 +0900"),
+)
+"""Drafts A (unstamped, a `Co-Authored-By` block), B (stamped by another plan) and C (unstamped): each its file, message,
+author line and committer line, dates and time zones literal."""
+
+SIGNATURE = ("gpgsig -----BEGIN PGP SIGNATURE-----", " ", " iQEzBAABCAAdFiEEfake", " -----END PGP SIGNATURE-----")
+"""A signature header and its continuation lines, as a signed commit carries them."""
+
+
+def commit_object(
+    folder: Path, tree: str, parent: str | None, author: str, committer: str, message: str, extra_headers: Sequence[str] = (),
+) -> str:
+    """Write the commit object whose raw text is exactly `tree`, `parent` (none when `None`), `author`, `committer`,
+    `extra_headers`, a blank line and `message`, through a file beside `folder`, outside the repository; returns its
+    sha."""
+    lines = [f"tree {tree}", *([f"parent {parent}"] if parent is not None else []), f"author {author}",
+             f"committer {committer}", *extra_headers]
+    text = folder.parent / "commit-object"
+    text.write_bytes(("\n".join(lines) + "\n\n" + message).encode("utf-8"))
+    return git(folder, "hash-object", "-t", "commit", "-w", str(text)).strip()
+
+
+def drafts(root: Path) -> dict[str, str]:
+    """Cut `task` off `main` in the repository at `root` and check it out, then commit drafts A, B and C on it as `DRAFTS`
+    says, each a `commit_object` of the tree holding its file and the ones before, and move `task` to C. Returns the shas
+    `base`, `a`, `b`, `c`, the trees `a_tree`, `b_tree`, `c_tree`, and `c_short`, C's first 8 characters."""
+    git(root, "checkout", "-q", "-b", "task")
+    shas = {"base": git(root, "rev-parse", "HEAD").strip()}
+    parent = shas["base"]
+    for key, (name, message, author, committer) in zip("abc", DRAFTS, strict=True):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{name}\n", encoding="utf-8")
+        git(root, "add", "--", name)
+        tree = git(root, "write-tree").strip()
+        parent = commit_object(root, tree, parent, author, committer, message)
+        shas[key], shas[f"{key}_tree"] = parent, tree
+    git(root, "update-ref", "refs/heads/task", parent)
+    shas["c_short"] = parent[:8]
+    return shas

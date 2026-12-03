@@ -6,11 +6,16 @@ from pathlib import Path
 import pytest
 
 from tests.git.modules.workflow.adapters.repos import (
+    DRAFT_AUTHOR,
     GIT,
+    IDENTITY,
     PLAN,
+    SIGNATURE,
     SPEC,
     behind_origin,
     commit,
+    commit_object,
+    drafts,
     git,
     ignore_documents,
     init_repo,
@@ -524,6 +529,135 @@ def trailer_lines(repo: Path, tmp: Path, out: str | GitError) -> dict[str, objec
     return {"trailer lines": [line for line in str(out).splitlines() if line.startswith("Plan-Hash: ")]}
 
 
+BACKFILL_MESSAGE = "docs_commit: backfill Plan-Hash 28140e8b"
+REBUILT_A = ("tree {a_tree}\nparent {base}\nauthor " + DRAFT_AUTHOR + " 981153306 +0530\ncommitter " + IDENTITY
+             + " 1015243567 -0700\n\ndraft spec\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nPlan-Hash: 28140e8b\n")
+STALE_REF = "refs/unlit/stale/task/{c_short}-20261203T020707Z"
+EXCLUDED_DOCUMENTS = ["{repo}", "status", "--porcelain", "--", ".", f":(exclude){SPEC}", f":(exclude){PLAN}"]
+
+
+def with_drafts(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo = init_repo(tmp_path / "repo")
+    return repo, drafts(repo)
+
+
+def detached(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "checkout", "-q", "--detach")
+    return repo
+
+
+def with_a_merge(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "checkout", "-q", "-b", "task")
+    commit(repo, "one", "1\n")
+    git(repo, "checkout", "-q", "-b", "side", "main")
+    commit(repo, "two", "2\n")
+    git(repo, "checkout", "-q", "task")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    return repo
+
+
+def with_an_orphan(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "checkout", "-q", "--orphan", "task")
+    commit(repo, "root.txt", "root\n")
+    return repo
+
+
+def with_a_task_off_origin(tmp_path: Path) -> Path:
+    local = behind(tmp_path)
+    git(local, "checkout", "-q", "-b", "task", "origin/main")
+    commit(local, "task.txt", "task\n")
+    return local
+
+
+def with_a_signed_commit(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "checkout", "-q", "-b", "task")
+    marks = {"base": git(repo, "rev-parse", "HEAD").strip(), "tree": git(repo, "rev-parse", "HEAD^{tree}").strip()}
+    marks["signed"] = commit_object(repo, marks["tree"], marks["base"], f"{DRAFT_AUTHOR} 981153306 +0530",
+                                    f"{IDENTITY} 1015243567 -0700", "signed draft\n", SIGNATURE)
+    git(repo, "update-ref", "refs/heads/task", marks["signed"])
+    return repo, marks
+
+
+def with_a_rebuilt_draft(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, marks = with_drafts(tmp_path)
+    (tmp_path / "rebuilt").write_bytes(REBUILT_A.format(**marks).encode("utf-8"))
+    return repo, marks
+
+
+def with_a_rewrite(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, marks = with_drafts(tmp_path)
+    marks["new"] = commit_object(repo, marks["c_tree"], marks["c"], f"{IDENTITY} 1767225600 +0000",
+                                 f"{IDENTITY} 1767225600 +0000", "rewritten\n")
+    return repo, marks
+
+
+def with_a_rewrite_and_local_changes(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, marks = with_a_rewrite(tmp_path)
+    (repo / "drafts" / "a.md").write_text("edited by a person\n", encoding="utf-8")
+    (repo / "drafts" / "staged.md").write_text("staged by a person\n", encoding="utf-8")
+    git(repo, "add", "--", "drafts/staged.md")
+    return repo, marks
+
+
+def with_drafts_and_documents(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, marks = with_drafts(tmp_path)
+    write_documents(repo)
+    return repo, marks
+
+
+def with_drafts_documents_and_a_stray(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, marks = with_drafts_and_documents(tmp_path)
+    (repo / "scratch.txt").write_text("work in progress\n", encoding="utf-8")
+    return repo, marks
+
+
+def with_a_preserved_tip(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, marks = with_drafts(tmp_path)
+    git(repo, "update-ref", STALE_REF.format(**marks), marks["c"])
+    return repo, marks
+
+
+def row_widths(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"names per row": sorted(len(line.split()) for line in str(out).splitlines())}
+
+
+def subjects(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"subjects": [git(repo, "log", "-1", "--format=%s", line.split()[0]).strip() for line in str(out).splitlines()]}
+
+
+def read_back(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    made = str(out).strip()
+    return {"plan hash": git(repo, "log", "-1", "--format=%(trailers:key=Plan-Hash,valueonly)", made).strip(),
+            "co-authored-by": git(repo, "log", "-1", "--format=%(trailers:key=Co-Authored-By,valueonly)", made).strip(),
+            "identity": git(repo, "log", "-1", "--date=raw", "--format=%an|%ae|%ad|%cn|%ce|%cd", made).strip(),
+            "tree": git(repo, "rev-parse", f"{made}^{{tree}}").strip()}
+
+
+def reflogged(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    entries = git(repo, "reflog", "show", "--format=%gs", "refs/heads/task").splitlines()
+    return {"tip": git(repo, "rev-parse", "refs/heads/task").strip(), "newest": entries[0],
+            "backfill entries": entries.count(BACKFILL_MESSAGE)}
+
+
+def task_tip(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {**exited(repo, tmp, out), "tip": git(repo, "rev-parse", "refs/heads/task").strip()}
+
+
+def kept_local_changes(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"tip": git(repo, "rev-parse", "refs/heads/task").strip(),
+            "status": git(repo, "status", "--porcelain", "--untracked-files=all")}
+
+
+def preserved(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"task": git(repo, "rev-parse", "refs/heads/task").strip(),
+            "stale": git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/unlit/stale/"),
+            "files": names(repo)}
+
+
 DOCS_COMMIT_COMMANDS = [
     pytest.param(with_documents, ["{repo}", *CHECK_SPEC], "no output", exited, {"exit code": 1},
                  id="check-ignore of a document no rule ignores fails with exit 1"),
@@ -555,16 +689,70 @@ DOCS_COMMIT_COMMANDS = [
                  id="check-ignore in a linked task worktree follows the rule committed on main"),
     pytest.param(a_task_worktree, ["{tmp}/wt", *CHECK_SPEC], "no output", exited, {"exit code": 1},
                  id="check-ignore in a linked task worktree with no rule fails with exit 1"),
+    pytest.param(a_repository, ["{repo}", "rev-parse", "--verify", "--quiet", "nope^{{commit}}"], "no output", exited,
+                 {"exit code": 1}, id="rev-parse verify quiet of a base that does not exist fails with exit 1"),
+    pytest.param(with_drafts, ["{repo}", "symbolic-ref", "-q", "HEAD"], None, printed, {"stdout": "refs/heads/task\n"},
+                 id="symbolic-ref of a branch prints its ref"),
+    pytest.param(detached, ["{repo}", "symbolic-ref", "-q", "HEAD"], "no output", exited, {"exit code": 1},
+                 id="symbolic-ref of a detached head fails with exit 1"),
+    pytest.param(with_drafts, ["{repo}", "rev-list", "--parents", "HEAD", "^main", "--"], None, printed,
+                 {"stdout": "{c} {b}\n{b} {a}\n{a} {base}\n"},
+                 id="rev-list parents lists the task commits newest first with their parent"),
+    pytest.param(with_drafts, ["{repo}", "rev-list", "--reverse", "--topo-order", "--parents", "{c}", "^main", "--"], None,
+                 printed, {"stdout": "{a} {base}\n{b} {a}\n{c} {b}\n"},
+                 id="rev-list reverse topo-order parents lists them oldest first"),
+    pytest.param(with_a_merge, ["{repo}", "rev-list", "--parents", "HEAD", "^main", "--"], None, row_widths,
+                 {"names per row": [2, 2, 3]}, id="rev-list parents of a range holding a merge prints a row with two parents"),
+    pytest.param(with_an_orphan, ["{repo}", "rev-list", "--parents", "HEAD", "^main", "--"], None, row_widths,
+                 {"names per row": [1]}, id="rev-list parents of an orphan branch prints a root row"),
+    pytest.param(with_a_task_off_origin, ["{repo}", "rev-list", "--parents", "HEAD", "^main", "^origin/main", "--"], None,
+                 subjects, {"subjects": ["add task.txt"]},
+                 id="rev-list parents excluding origin main leaves out what origin holds"),
+    pytest.param(with_drafts, ["{repo}", "cat-file", "commit", "{a}"], None, printed,
+                 {"stdout": "tree {a_tree}\nparent {base}\nauthor Draft Author <draft@example.com> 981153306 +0530\n"
+                            "committer unlit tests <tests@example.com> 1015243567 -0700\n\ndraft spec\n\n"
+                            "Co-Authored-By: Claude <noreply@anthropic.com>\n"},
+                 id="cat-file commit prints the headers and the message verbatim"),
+    pytest.param(with_a_signed_commit, ["{repo}", "cat-file", "commit", "{signed}"], None, printed,
+                 {"stdout": "tree {tree}\nparent {base}\nauthor Draft Author <draft@example.com> 981153306 +0530\n"
+                            "committer unlit tests <tests@example.com> 1015243567 -0700\n"
+                            "gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEEfake\n -----END PGP SIGNATURE-----\n\n"
+                            "signed draft\n"},
+                 id="cat-file commit of a signed commit prints its gpgsig header and continuation lines"),
+    pytest.param(with_a_rebuilt_draft, ["{repo}", "hash-object", "-t", "commit", "-w", "{tmp}/rebuilt"], None, read_back,
+                 {"plan hash": "28140e8b", "co-authored-by": "Claude <noreply@anthropic.com>",
+                  "identity": "Draft Author|draft@example.com|981153306 +0530|unlit tests|tests@example.com|1015243567 -0700",
+                  "tree": "{a_tree}"},
+                 id="hash-object of a rebuilt commit keeps its tree and identity and git reads its trailers"),
+    pytest.param(with_a_rewrite, ["{repo}", "update-ref", "-m", BACKFILL_MESSAGE, "refs/heads/task", "{new}", "{c}"], None,
+                 reflogged, {"tip": "{new}", "newest": BACKFILL_MESSAGE, "backfill entries": 1},
+                 id="update-ref with a message and the old tip moves the branch once and writes the reflog line"),
+    pytest.param(with_a_rewrite, ["{repo}", "update-ref", "-m", BACKFILL_MESSAGE, "refs/heads/task", "{new}", "{b}"],
+                 "but expected", task_tip, {"exit code": 128, "tip": "{c}"},
+                 id="update-ref with an old tip the branch has moved from fails"),
+    pytest.param(with_a_rewrite_and_local_changes,
+                 ["{repo}", "update-ref", "-m", BACKFILL_MESSAGE, "refs/heads/task", "{new}", "{c}"], None, kept_local_changes,
+                 {"tip": "{new}", "status": " M drafts/a.md\nA  drafts/staged.md\n"},
+                 id="update-ref to a commit of the same tree leaves the index and the worktree as they were"),
+    pytest.param(with_drafts_and_documents, EXCLUDED_DOCUMENTS, None, printed, {"stdout": ""},
+                 id="status porcelain excluding the untracked documents prints nothing"),
+    pytest.param(with_drafts_documents_and_a_stray, EXCLUDED_DOCUMENTS, None, printed, {"stdout": "?? scratch.txt\n"},
+                 id="status porcelain excluding the documents prints another untracked file"),
+    pytest.param(with_a_preserved_tip, ["{repo}", "reset", "--hard", "-q", "main"], None, preserved,
+                 {"task": "{base}", "stale": STALE_REF + " {c}\n", "files": ["README.md"]},
+                 id="reset hard to the base after preserving the tip keeps the tip at the stale ref"),
 ]
 
 
 @pytest.mark.parametrize("arrange, argv, failure, observe, holds", DOCS_COMMIT_COMMANDS)
 def test_what_each_docs_commit_command_does_to_a_repository(
-    tmp_path, arrange: Callable[[Path], Path], argv: list[str], failure: str | None,
+    tmp_path, arrange: Callable[[Path], Path | tuple[Path, dict[str, str]]], argv: list[str], failure: str | None,
     observe: Callable[[Path, Path, str | GitError], dict[str, object]], holds: dict[str, object],
 ):
-    repo = arrange(tmp_path)
-    whole = ["-C", *(part.format(repo=repo, tmp=tmp_path) for part in argv)]
+    arranged = arrange(tmp_path)
+    repo, marks = arranged if isinstance(arranged, tuple) else (arranged, {})
+    values = {"repo": str(repo), "tmp": str(tmp_path), **marks}
+    whole = ["-C", *(part.format(**values) for part in argv)]
 
     try:
         out: str | GitError = GIT.run(whole)
@@ -574,4 +762,4 @@ def test_what_each_docs_commit_command_does_to_a_repository(
     assert (failure is None) == isinstance(out, str)
     if isinstance(out, GitError):
         assert failure in out.message
-    assert observe(repo, tmp_path, out) == holds
+    assert observe(repo, tmp_path, out) == filled(holds, values)
