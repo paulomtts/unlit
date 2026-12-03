@@ -1,7 +1,9 @@
 import os
 import signal
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 
 class ChildProcesses:
@@ -29,7 +31,7 @@ class ChildProcesses:
         except subprocess.TimeoutExpired:
             return None
 
-    def kill_tree(self, process: subprocess.Popen[bytes]) -> None:
+    def kill_tree(self, process: subprocess.Popen[Any]) -> None:
         """SIGKILL `process`'s process group, so it and every process it started that stayed in its group die, then reap it.
 
         A process already reaped (`returncode` set) is not signalled at all, since its pid may belong to a stranger by
@@ -70,3 +72,39 @@ class ChildProcesses:
             except BaseException:
                 self.kill_tree(process)
                 raise
+
+    def run_captured(
+        self, argv: list[str], *, cwd: Path, env: Mapping[str, str], timeout: float
+    ) -> tuple[int | None, str, str]:
+        """Run `argv` in `cwd` as the leader of a new session, with no shell, exactly `env` as its environment and stdin
+        on the null device, and return `(exit_code, stdout, stderr)`; the exit code is negative when a signal ended it.
+
+        Both streams are read to their end as UTF-8, undecodable bytes replaced by U+FFFD, `\\r\\n` and a lone `\\r`
+        read as `\\n`. When `timeout` seconds pass before the child ends and both streams close, the child is killed
+        together with every process it started that stayed in its group, what is left of both streams is read, and the
+        exit code is `None`; the child is not reaped before that decision, so a child that exited but left a process
+        holding a stream open still has its group killed. Any other exception while waiting kills the group and
+        propagates. A missing executable, a non-executable file or a missing `cwd` raise the `OSError` of starting it,
+        and leave no process.
+        """
+        with subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.kill_tree(process)
+                stdout, stderr = process.communicate()
+                return None, stdout, stderr
+            except BaseException:
+                self.kill_tree(process)
+                raise
+            return process.returncode, stdout, stderr

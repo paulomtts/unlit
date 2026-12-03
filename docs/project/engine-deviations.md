@@ -273,3 +273,31 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `4ac17e9`.
 - **Milestone 5.** The replay must expect `refs/unlit/stale/` where the recordings say `refs/am/stale/`, also inside the
   `stale_branch_gate` warning that names the ref; the scratch path is masked in the recordings apart from its prefix.
+
+## A verification command has a timeout and its tree dies with it
+
+- **`am`.** `run_command` runs a verification command with `subprocess.run` and waits for it forever; its stdin is the
+  engine's, it shares the engine's process group, and its output is decoded with the locale's encoding.
+- **`unlit`.** `SubprocessCommandRunner.run` (`unlit/modules/workflow/adapters/subprocess_command_runner.py`) runs it
+  through `ChildProcesses.run_captured` in a session of its own, stdin at EOF, output read as UTF-8 with undecodable bytes
+  replaced. After `VERIFY_TIMEOUT` (3600 s) the whole group is killed and the command reads as red:
+  `CommandResult.timed_out`, exit `-9 (signal SIGKILL)`, its stderr ending `unlit: timed out after 3600s; the command and
+  what it started were killed`. A command that exits but leaves a process holding its output open also times out.
+- **Differs from.** No recording and no `am` test holds a hung command, a command reading stdin, or a non-UTF-8 locale.
+  The `unlit` pins are `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_a_timeout_kills_what_the_command_started`,
+  `...::test_stdin_is_at_eof`, `...::test_the_command_runs_in_a_session_of_its_own` and
+  `...::test_the_default_timeout_is_an_hour`.
+- **Commit.** `98fec1a`.
+- **Milestone 5.** The replay need expect nothing: no recording runs a verification command that hangs or reads stdin.
+
+## An Explore command's program is never resolved against the engine's own working folder
+
+- **`am`.** `_explore_command_runnable` calls `shutil.which(head)`, which resolves a relative name holding a `/` against
+  the engine's working folder, so a file there can make an Explore command run (and then fail to launch in the worktree,
+  escalating the run).
+- **`unlit`.** `SubprocessCommandRunner.resolves` resolves such a name only against the worktree, an absolute one as
+  given, and a bare name against the given environment's `PATH`, then the worktree.
+- **Differs from.** No recording and no `am` test. The `unlit` pin is
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_resolves`.
+- **Commit.** `98fec1a`.
+- **Milestone 5.** The replay need expect nothing: no recording resolves an Explore program from the engine's folder.

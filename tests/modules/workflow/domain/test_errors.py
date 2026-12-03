@@ -12,6 +12,7 @@ from unlit.modules.workflow.domain.errors import (
     RepositoryLockTimeoutError,
     RoleBundleError,
     UntaggedDocumentsError,
+    VerifyError,
     WorkflowError,
 )
 
@@ -141,4 +142,13 @@ def test_merge_in_progress_error_names_the_worktree_and_who_must_finish_it():
         "a merge is already in progress in /abs/wt: an earlier conflict was never resolved. A human must finish it -- "
         "resolve the conflict and commit in /abs/wt -- then relaunch."
     )
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_verify_error_names_its_argv():
+    argv = ["x", "-y"]
+    error = VerifyError("could not run x", argv=argv)
+    argv.append("-z")
+    assert (error.message, error.argv) == ("could not run x", ["x", "-y"])
+    assert str(error) == "could not run x (argv=['x', '-y'])"
     assert isinstance(error, RuntimeError)

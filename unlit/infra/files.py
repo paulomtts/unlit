@@ -80,6 +80,21 @@ class LocalFiles:
         """Whether a folder exists at `path`, symlinks followed."""
         return path.is_dir()
 
+    def is_file(self, path: Path) -> bool:
+        """Whether a regular file exists at `path`, symlinks followed; `False` for a missing path or a folder."""
+        return path.is_file()
+
+    def write_text(self, path: Path, text: str) -> None:
+        """Replace what the file at `path` holds with `text`, written as UTF-8 with unencodable characters replaced; its
+        folder is not created, so a missing one raises `FileNotFoundError`."""
+        path.write_text(text, encoding="utf-8", errors="replace")
+
+    def append_text(self, path: Path, text: str) -> None:
+        """Append `text` to the file at `path`, created when missing, as UTF-8 with unencodable characters replaced, and
+        close it before returning; its folder is not created, so a missing one raises `FileNotFoundError`."""
+        with path.open("a", encoding="utf-8", errors="replace") as handle:
+            handle.write(text)
+
     def write_atomic(self, path: Path, data: bytes) -> None:
         """Replace the file at `path` with `data` in one step, its folder created when missing: the bytes go to a new
         `.tmp` file in that folder, which then replaces `path`; on any failure the `.tmp` file is removed and the error
