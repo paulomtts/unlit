@@ -271,3 +271,20 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `tests/modules/workflow/application/services/test_rollup_replay.py::test_each_rollup_case_answers_what_am_recorded`.
 - **Commit.** `4be87e2`.
 - **Milestone 5.** A recorded `BoardError` message ends without ` (argv=..., exit_code=...)`.
+
+## A project lock is taken by the use case; its timeout is a result
+
+- **`am`.** `board.write_lock(repo_dir)` and `worktree.git_lock(root)` return the unheld `ProcessLock`; `with` takes it
+  and raises `LockTimeoutError` (and `LockOrderError`) at entry.
+- **`unlit`.** `HoldProjectLock` takes the lock before it answers: `LockHeld(handle)`, whose `with` neither waits nor
+  raises on entry and whose exit releases the hold, `LockTimedOut(path, timeout)`, or `LockRefused(kind, message)`; a
+  name that is not one path component is refused before any folder or file is made.
+- **Differs from.** No recording (the steps seam has no lock step). The `unlit` pins are
+  `tests/modules/harness/application/test_hold_project_lock.py::test_hold_project_lock`,
+  `tests/modules/harness/application/test_hold_project_lock.py::test_a_name_that_is_not_one_path_component_is_refused_before_the_port_is_asked`,
+  `tests/modules/harness/application/test_hold_project_lock.py::test_an_exception_in_the_body_propagates_and_releases_the_hold`,
+  `tests/modules/harness/adapters/test_process_project_locks.py::test_a_hold_is_held_until_its_with_block_is_left`
+  and `tests/modules/harness/adapters/test_process_project_locks.py::test_a_timeout_reports_the_wait_and_leaves_nothing_held`.
+- **Commit.** `49e8e5f`.
+- **Milestone 5.** The replay must expect a lock timeout as a result variant of the caller's use case where `am` printed
+  the `LockTimeoutError` text; how each caller words it is that caller's card.
