@@ -37,8 +37,8 @@ ARGV = ("claude", "--model", "sonnet", "-p", f"Read {PROMPT}")
 HIT = LimitHit("session", None, "You've hit your session limit")
 BUILT = CommandBuilt(ARGV)
 EXITED = Launched(Outcome(argv=list(ARGV), exit_code=1, timed_out=False, duration=2.5, stdout_path=LOG), HIT)
-HANG_GUARD = 30.0
 TIMED_OUT = Launched(Outcome(argv=list(ARGV), exit_code=None, timed_out=True, duration=45.0, stdout_path=LOG), None)
+HANG_GUARD = 30.0
 
 
 class Answering:
