@@ -92,7 +92,6 @@ def a_card(id: str, status: str = "todo", children: list[CardNode] | None = None
     return CardNode(id=id, title=f"card {id}", status=status, children=list(children or []))
 
 
-
 def an_attempt(n: int, status: str = "ok") -> Attempt:
     return Attempt(
         n=n,
