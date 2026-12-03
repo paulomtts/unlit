@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`.
 
 ## Findings
 
@@ -173,9 +173,9 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 | `test_ok_envelope_matches_brds_shape:94` | reshaped | `T::test_engine_show_prints_am_s_envelope` | `{"ok": true, "data"}` as `engine_show` prints it |
 | `test_error_envelope_carries_the_exception_class_name_and_message:98` | reshaped | `T::test_engine_fail_prints_the_error_envelope_and_exits_with_3`, `I::test_status` | the class name is `StatusRefused.kind` (rows `store-schema`, `store-busy`, `corrupt-journal`, `validation`) |
 | `test_render_survives_a_path_in_the_payload:106` | reshaped | `T::test_engine_show_prints_am_s_envelope` | a `Path` and a `datetime` as `str()` |
-| `test_mint_run_id_is_the_timestamp_and_the_cards_short_id:113` | left | | `run`: milestone 5 |
-| `test_mint_run_id_refuses_something_that_is_not_a_card_id:121` | left | | `run`: milestone 5 |
-| `test_worktree_for_is_absolute_and_under_dot_claude_worktrees:126` | left | | `run`: milestone 5 |
+| `test_mint_run_id_is_the_timestamp_and_the_cards_short_id:113` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_is_the_utc_timestamp_dash_the_short_id` | `mint_run_id` is `runs`' logic (card `7cccc24d`) |
+| `test_mint_run_id_refuses_something_that_is_not_a_card_id:121` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_refuses_what_is_not_a_card_id` | the exact message |
+| `test_worktree_for_is_absolute_and_under_dot_claude_worktrees:126` | reshaped | `tests/modules/runs/application/logic/test_worktree_path.py::test_worktree_for_splits_the_branch_into_path_segments` | rows `nested`, `flat`, `deep`, each asserting `is_absolute()` |
 | `test_resolve_repo_dir_returns_an_absolute_path:132` | reshaped | `F::test_locate_names_the_real_folder_and_whether_it_is_one` | rows `absolute`, `relative`, `home`, `dotdot`, `symlink` |
 | `test_resolve_repo_dir_refuses_a_path_that_is_not_a_directory:141` | reshaped | `F::test_locate_names_the_real_folder_and_whether_it_is_one`, `ER::test_unknown_run_and_repo_dir_messages`, `I::test_status` | rows `missing`, `file`; row `repo-dir`; rows `repo-dir-missing`, `repo-dir-is-a-file` |
 | `test_status_rows_are_one_row_per_attempt_in_tree_order:173` | reshaped | `L::test_status_rows_follow_the_tree` | row `one-per-attempt-in-tree-order`; a hand-written tree dict for the `Run` |
