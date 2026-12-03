@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from unlit.infra.command_runs import CommandOutput, CommandRuns
+from unlit.infra.command_runs import CommandRuns
 from unlit.modules.workflow.adapters.git_cli import GitCli
 from unlit.modules.workflow.domain.errors import GitError
 
@@ -10,11 +10,11 @@ ARGV = ["-C", "/abs/repo", "rev-parse", "HEAD"]
 
 
 class StubRuns(CommandRuns):
-    def __init__(self, answer: CommandOutput | OSError) -> None:
+    def __init__(self, answer: tuple[int, str, str] | OSError) -> None:
         self.answer = answer
         self.asked: list[list[str]] = []
 
-    def run(self, argv: Sequence[str]) -> CommandOutput:
+    def run(self, argv: Sequence[str]) -> tuple[int, str, str]:
         self.asked.append(list(argv))
         if isinstance(self.answer, OSError):
             raise self.answer
@@ -22,14 +22,14 @@ class StubRuns(CommandRuns):
 
 
 def test_stdout_is_returned_untouched_on_exit_zero():
-    runs = StubRuns(CommandOutput(0, "abc123\n", "a warning\n"))
+    runs = StubRuns((0, "abc123\n", "a warning\n"))
 
     assert GitCli(runs=runs).run(ARGV) == "abc123\n"
     assert runs.asked == [["git", *ARGV]]
 
 
 def test_the_executable_heads_the_command():
-    runs = StubRuns(CommandOutput(0, "", ""))
+    runs = StubRuns((0, "", ""))
 
     GitCli(executable="/opt/git/bin/git", runs=runs).run(ARGV)
 
@@ -37,17 +37,17 @@ def test_the_executable_heads_the_command():
 
 
 @pytest.mark.parametrize("output, message", [
-    pytest.param(CommandOutput(128, "out\n", "  fatal: not a git repository\n"), "fatal: not a git repository",
+    pytest.param((128, "out\n", "  fatal: not a git repository\n"), "fatal: not a git repository",
                  id="stderr stripped wins"),
-    pytest.param(CommandOutput(1, "  conflict in a.txt\n", " \n"), "conflict in a.txt", id="stdout stripped when stderr is blank"),
-    pytest.param(CommandOutput(1, "\n", ""), "no output", id="no output when both are blank"),
+    pytest.param((1, "  conflict in a.txt\n", " \n"), "conflict in a.txt", id="stdout stripped when stderr is blank"),
+    pytest.param((1, "\n", ""), "no output", id="no output when both are blank"),
 ])
 def test_a_non_zero_exit_becomes_a_git_error(output, message):
     with pytest.raises(GitError) as raised:
         GitCli(runs=StubRuns(output)).run(ARGV)
 
-    assert (raised.value.message, raised.value.argv, raised.value.exit_code) == (message, ARGV, output.returncode)
-    assert str(raised.value) == f"{message} (argv={ARGV!r}, exit_code={output.returncode})"
+    assert (raised.value.message, raised.value.argv, raised.value.exit_code) == (message, ARGV, output[0])
+    assert str(raised.value) == f"{message} (argv={ARGV!r}, exit_code={output[0]})"
 
 
 def test_a_missing_program_becomes_a_git_error_with_no_exit_code():

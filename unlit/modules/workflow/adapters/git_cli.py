@@ -18,10 +18,10 @@ class GitCli(GitPort):
         `GitError("could not run git: <strerror>")` with exit code `None`, chained from the `FileNotFoundError`. Any other
         `OSError` starting it propagates as it is."""
         try:
-            output = self._runs.run([self._executable, *argv])
+            exit_code, stdout, stderr = self._runs.run([self._executable, *argv])
         except FileNotFoundError as error:
             raise GitError(f"could not run git: {error.strerror}", argv=argv) from error
-        if output.returncode != 0:
-            detail = output.stderr.strip() or output.stdout.strip() or "no output"
-            raise GitError(detail, argv=argv, exit_code=output.returncode)
-        return output.stdout
+        if exit_code != 0:
+            detail = stderr.strip() or stdout.strip() or "no output"
+            raise GitError(detail, argv=argv, exit_code=exit_code)
+        return stdout
