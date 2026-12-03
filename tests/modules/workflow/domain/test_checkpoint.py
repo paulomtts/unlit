@@ -70,6 +70,7 @@ def pool(*items) -> dict:
     pytest.param(pool({"id": "subtask", "content": {"commands": "x"}}), None, id="commands that are not a list give none"),
     pytest.param(pool("junk", {"id": "explore"}, SEED), COMMANDS, id="items before the seed are passed over"),
     pytest.param(pool({"id": "subtask", "content": {}}, SEED), None, id="only the first seed is read"),
+    pytest.param(pool({"id": "subtask", "content": {"commands": []}}), [], id="an opted-out seed gives an empty list"),
 ])
 def test_kept_commands(agent, expected):
     assert saved(agent).kept_commands() == expected
