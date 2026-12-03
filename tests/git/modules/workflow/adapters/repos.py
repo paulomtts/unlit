@@ -26,9 +26,7 @@ def init_repo(root: Path) -> Path:
     """A repository at `root` on `main` with one commit holding `README.md`."""
     root.mkdir(parents=True)
     GIT.run(["init", "-q", "-b", "main", str(root)])
-    git(root, "config", "user.email", "tests@example.com")
-    git(root, "config", "user.name", "unlit tests")
-    git(root, "config", "commit.gpgsign", "false")
+    identify(root)
     commit(root, "README.md", "base\n")
     return root
 
@@ -51,3 +49,32 @@ def registered(repo: Path) -> list[str]:
     """The path of every worktree `repo` has registered, in git's order."""
     return [line.removeprefix("worktree ") for line in git(repo, "worktree", "list", "--porcelain").splitlines()
             if line.startswith("worktree ")]
+
+
+def identify(folder: Path) -> None:
+    """Give the repository at `folder` a repository-local identity and no commit signing."""
+    git(folder, "config", "user.email", "tests@example.com")
+    git(folder, "config", "user.name", "unlit tests")
+    git(folder, "config", "commit.gpgsign", "false")
+
+
+def behind_origin(root: Path) -> tuple[Path, Path]:
+    """A clone one commit behind its origin, and the repository that pushed that commit: a bare `origin.git` on `main`; a
+    `seed` that commits `a` and pushes it; `local`, cloned from origin; then `upstream-only` committed in `seed`, pushed,
+    and fetched into `local`, whose `main` stays at `a`. Returns `(local, seed)`."""
+    origin = root / "origin.git"
+    GIT.run(["init", "-q", "--bare", "-b", "main", str(origin)])
+    seed = root / "seed"
+    seed.mkdir(parents=True)
+    GIT.run(["init", "-q", "-b", "main", str(seed)])
+    identify(seed)
+    commit(seed, "a", "a\n")
+    git(seed, "remote", "add", "origin", str(origin))
+    git(seed, "push", "-q", "origin", "main")
+    local = root / "local"
+    GIT.run(["clone", "-q", str(origin), str(local)])
+    identify(local)
+    commit(seed, "upstream-only", "upstream-only\n")
+    git(seed, "push", "-q", "origin", "main")
+    git(local, "fetch", "-q", "origin")
+    return local, seed

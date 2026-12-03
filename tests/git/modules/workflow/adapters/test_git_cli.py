@@ -5,7 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.git.modules.workflow.adapters.repos import GIT, commit, git, init_repo, names, registered, stale_worktree
+from tests.git.modules.workflow.adapters.repos import (
+    GIT,
+    behind_origin,
+    commit,
+    git,
+    init_repo,
+    names,
+    registered,
+    stale_worktree,
+)
 from unlit.modules.workflow.adapters.git_cli import GitCli
 from unlit.modules.workflow.domain.errors import GitError
 
@@ -274,3 +283,131 @@ def test_what_each_ensure_command_does_to_a_repository(
         assert failure in out.message
     expected = {key: [each.format(tmp=tmp_path) for each in value] if key == "paths" else value for key, value in holds.items()}
     assert observe(repo, tmp_path, out) == expected
+
+
+def behind(tmp_path: Path) -> Path:
+    return behind_origin(tmp_path)[0]
+
+
+def behind_with_a_local_commit(tmp_path: Path) -> Path:
+    local = behind(tmp_path)
+    commit(local, "local-only", "local-only\n")
+    return local
+
+
+def behind_on_another_branch(tmp_path: Path) -> Path:
+    local = behind(tmp_path)
+    git(local, "switch", "-q", "-c", "other")
+    return local
+
+
+def behind_and_edited(tmp_path: Path) -> Path:
+    local = behind(tmp_path)
+    (local / "a").write_text("edited\n", encoding="utf-8")
+    return local
+
+
+def behind_with_an_untracked_file(tmp_path: Path) -> Path:
+    local = behind(tmp_path)
+    (local / "x").write_text("scratch\n", encoding="utf-8")
+    return local
+
+
+def moved_while_on_another_branch(tmp_path: Path) -> Path:
+    local = behind_on_another_branch(tmp_path)
+    git(local, "update-ref", "refs/heads/main", git(local, "rev-parse", "refs/remotes/origin/main").strip())
+    return local
+
+
+def exited(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"exit code": out.exit_code if isinstance(out, GitError) else 0}
+
+
+def main_holders(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    held: list[str | None] = []
+    path: str | None = None
+    for line in str(out).splitlines():
+        if line.startswith("worktree "):
+            path = line.removeprefix("worktree ")
+        elif line == "branch refs/heads/main":
+            held.append(path)
+    return {"main held at": held}
+
+
+def main_tip(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {**exited(repo, tmp, out), "main": git(repo, "rev-parse", "refs/heads/main").strip()}
+
+
+def merged(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"stdout": out, "main": git(repo, "rev-parse", "refs/heads/main").strip(), "files": names(repo)}
+
+
+def cut_from_origin(repo: Path, tmp: Path, out: str | GitError) -> dict[str, object]:
+    return {"on top of main": git(tmp / "wt", "rev-list", "--count", "main..HEAD").strip()}
+
+
+def filled(value: object, values: dict[str, str]) -> object:
+    if isinstance(value, str):
+        return value.format(**values)
+    if isinstance(value, list):
+        return [filled(each, values) for each in value]
+    if isinstance(value, dict):
+        return {key: filled(each, values) for key, each in value.items()}
+    return value
+
+
+STALE_BASE_COMMANDS = [
+    pytest.param(behind, ["{local}", "rev-parse", "--verify", "--quiet", "refs/heads/main"], None, printed, {"stdout": "{old}\n"},
+                 id="rev-parse verify of the local base prints its sha"),
+    pytest.param(behind, ["{local}", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], None, printed,
+                 {"stdout": "{new}\n"}, id="rev-parse verify of origins base prints its sha"),
+    pytest.param(behind, ["{local}", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/nope"], "no output", exited,
+                 {"exit code": 1}, id="rev-parse verify of a missing origin branch fails with no output"),
+    pytest.param(behind, ["{local}", "merge-base", "--is-ancestor", "{old}", "{new}"], None, printed, {"stdout": ""},
+                 id="merge-base is-ancestor of a base behind origin succeeds silently"),
+    pytest.param(behind, ["{local}", "merge-base", "--is-ancestor", "{new}", "{old}"], "no output", exited, {"exit code": 1},
+                 id="merge-base is-ancestor reversed fails"),
+    pytest.param(behind_with_a_local_commit, ["{local}", "merge-base", "--is-ancestor", "{old}", "{new}"], "no output", exited,
+                 {"exit code": 1}, id="merge-base after a local-only commit fails"),
+    pytest.param(behind, ["{local}", "worktree", "list", "--porcelain"], None, main_holders, {"main held at": ["{local}"]},
+                 id="worktree list holds main under the clone"),
+    pytest.param(behind_on_another_branch, ["{local}", "worktree", "list", "--porcelain"], None, main_holders, {"main held at": []},
+                 id="worktree list holds main nowhere once the clone switched away"),
+    pytest.param(behind_on_another_branch, ["{local}", "update-ref", "refs/heads/main", "{new}", "{old}"], None, main_tip,
+                 {"exit code": 0, "main": "{new}"}, id="update-ref moves a base checked out nowhere"),
+    pytest.param(behind_on_another_branch, ["{local}", "update-ref", "refs/heads/main", "{new}", "{new}"], "but expected", main_tip,
+                 {"exit code": 128, "main": "{old}"}, id="update-ref with a wrong old value is refused and main stays"),
+    pytest.param(behind, ["{local}", "status", "--porcelain"], None, printed, {"stdout": ""},
+                 id="status in a clean checkout prints nothing"),
+    pytest.param(behind_and_edited, ["{local}", "status", "--porcelain"], None, printed, {"stdout": " M a\n"},
+                 id="status in an edited checkout prints the edit"),
+    pytest.param(behind_with_an_untracked_file, ["{local}", "status", "--porcelain"], None, printed, {"stdout": "?? x\n"},
+                 id="status with an untracked file prints it"),
+    pytest.param(behind, ["{local}", "merge", "--ff-only", "-q", "{new}"], None, merged,
+                 {"stdout": "", "main": "{new}", "files": ["a", "upstream-only"]},
+                 id="merge ff-only in a clean checkout moves main and its files to origin"),
+    pytest.param(moved_while_on_another_branch, ["{local}", "worktree", "add", "{tmp}/wt", "-b", "task-1", "origin/main"], None,
+                 cut_from_origin, {"on top of main": "0"},
+                 id="a worktree cut from origin main after the base moved has nothing on top of main"),
+]
+
+
+@pytest.mark.parametrize("arrange, argv, failure, observe, holds", STALE_BASE_COMMANDS)
+def test_what_each_stale_base_command_does_to_a_repository(
+    tmp_path, arrange: Callable[[Path], Path], argv: list[str], failure: str | None,
+    observe: Callable[[Path, Path, str | GitError], dict[str, object]], holds: dict[str, object],
+):
+    local = arrange(tmp_path)
+    values = {"local": str(local), "tmp": str(tmp_path), "old": git(local, "rev-parse", "refs/heads/main").strip(),
+              "new": git(local, "rev-parse", "refs/remotes/origin/main").strip()}
+    whole = ["-C", *(part.format(**values) for part in argv)]
+
+    try:
+        out: str | GitError = GIT.run(whole)
+    except GitError as error:
+        out = error
+
+    assert (failure is None) == isinstance(out, str)
+    if isinstance(out, GitError):
+        assert failure in out.message
+    assert observe(local, tmp_path, out) == filled(holds, values)
