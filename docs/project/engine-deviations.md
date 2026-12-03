@@ -272,3 +272,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `unshare-unavailable`).
 - **Commit.** `d871076`.
 - **Milestone 5.** A replay on a host without the recorded tool expects `IsolationUnavailable`, not an attempt.
+
+## `next_attempt` counts attempt folders only
+
+- **`am`.** `next_attempt` is `paths.highest_attempt + 1`, which counts anything at `<phase>.N` (a plain file too) and
+  creates the run's folder.
+- **`unlit`.** `AttemptService.next_attempt` counts only the `<phase>.N` folders that exist in a row in the card's
+  folder, and creates nothing, as `LocalRunTree.highest_attempt` already does (section "`highest_attempt` reads like
+  `recorded_attempts`").
+- **Differs from.** `am`'s `test_next_attempt_equals_highest_attempt_plus_one_on_disk`, whose setup makes folders only,
+  so no `am` test pins the plain-file case. No recording reaches it. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_attempt_service.py::test_next_attempt` (row `a plain file is not an
+  attempt`).
+- **Commit.** `c6eaa7b`.
+- **Milestone 5.** The replay need expect nothing.
