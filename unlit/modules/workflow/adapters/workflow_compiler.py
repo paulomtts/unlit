@@ -10,8 +10,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from pygents import ContextPool, ContextQueue, Turn, tool
+from pygents import ContextItem, ContextPool, ContextQueue, Turn, tool
 
+from unlit.modules.workflow.adapters.pool_codec import PoolCodec
+from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
+from unlit.modules.workflow.domain.context_codec import ContextCodec
+from unlit.modules.workflow.domain.errors import EngineError, Escalated
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps, current_run
 
@@ -108,8 +112,28 @@ class WorkflowCompiler:
                 yield nxt
 
         async def step_phase(phase: str, loop: int, pool: ContextPool):
+            """Run the step `phase` through the run's step runner; pool its result and queue the next turn."""
             deps = WorkflowCompiler._enter(phase)
-            nxt = (deps.compiled or own["compiled"]).after(phase, loop, deps.turn_allowance)
+            compiled = deps.compiled or own["compiled"]
+            if deps.steps is None:
+                raise EngineError("is a deterministic phase, but no step runner was injected", phase=phase)
+            deps.take_adoption(phase, loop)
+            p = deps.workflow.phase(phase)
+            table = PoolCodec.binding_table(pool, ContextQueue(limit=1), phase)
+            outcome = await ThreadBridge.call_step(deps.steps.run, {"phase": p, "table": table})
+            deps.warnings.extend(outcome.warnings)
+            if not outcome.ok:
+                if not p.best_effort:
+                    raise Escalated(phase, outcome.detail)
+                deps.warnings.append(f"best-effort phase {phase!r} failed: {outcome.detail}")
+            else:
+                yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(outcome.result))
+                if outcome.skip_to is not None:
+                    names = compiled.workflow.phase_names
+                    deps.skipped.extend(names[names.index(phase) + 1:names.index(outcome.skip_to)])
+                    yield compiled.turn_for(outcome.skip_to, loop, deps.turn_allowance)
+                    return
+            nxt = compiled.after(phase, loop, deps.turn_allowance)
             if nxt is not None:
                 yield nxt
 

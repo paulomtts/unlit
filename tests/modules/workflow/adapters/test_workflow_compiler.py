@@ -14,7 +14,8 @@ from pygents import Agent, ContextPool, ContextQueue, ToolRegistry
 
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.workflow_compiler import STEP_TIMEOUT, Compiled, WorkflowCompiler
-from unlit.modules.workflow.domain.errors import WorkflowError
+from unlit.modules.workflow.domain.adoption import Adoption
+from unlit.modules.workflow.domain.errors import EngineError, Escalated, JournalBusy, WorkflowError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.run_state import RunDeps, current_run
@@ -350,3 +351,138 @@ def test_the_running_phase_is_recorded():
     walk(deps)
 
     assert deps.running == "c"
+
+
+def test_linear_flow_stores_every_result():
+    workflow = Workflow(a_name(), (Step("a", noop), Step("b", noop)))
+    deps = a_run(workflow, steps=StubSteps(answers={
+        "a": StepOutcome(ok=True, result={"a": 1}),
+        "b": StepOutcome(ok=True, result={"b": 2}),
+    }))
+
+    agent = walk(deps)
+
+    assert deps.steps.names == ["a", "b"]
+    assert deps.steps.calls[0].context == {"worktree": "/w", "feedback": []}
+    assert deps.steps.calls[1].context == {"worktree": "/w", "a": {"a": 1}, "feedback": []}
+    assert (agent.context_pool.get("a").content, agent.context_pool.get("b").content) == ({"a": 1}, {"b": 2})
+    assert (deps.warnings, deps.skipped) == ([], [])
+
+
+def test_skip_to_records_skipped_phases():
+    workflow = Workflow(a_name(), (
+        Step("a", noop, when=always, skip_to="d"),
+        Step("b", noop),
+        Step("c", noop),
+        Step("d", noop),
+    ))
+    deps = a_run(workflow, steps=StubSteps(answers={"a": StepOutcome(ok=True, result={"done": True}, skip_to="d")}))
+
+    agent = walk(deps)
+
+    assert deps.steps.names == ["a", "d"]
+    assert deps.skipped == ["b", "c"]
+    assert pool_ids(agent) == ["subtask", "a", "d"]
+
+
+def test_best_effort_failure_is_a_warning():
+    workflow = Workflow(a_name(), (Step("move", noop, best_effort=True), Step("b", noop)))
+    deps = a_run(workflow, steps=StubSteps(answers={"move": StepOutcome(ok=False, detail="RuntimeError: board down")}))
+
+    agent = walk(deps)
+
+    assert deps.steps.names == ["move", "b"]
+    assert deps.warnings == ["best-effort phase 'move' failed: RuntimeError: board down"]
+    assert "move" not in pool_ids(agent)
+
+
+def test_a_failed_best_effort_steps_gate_warnings_come_first():
+    workflow = Workflow(a_name(), (Step("move", noop, best_effort=True), Step("b", noop)))
+    outcome = StepOutcome(ok=False, detail="RuntimeError: board down", warnings=["phase 'move' gate 'slow' warned: slow"])
+    deps = a_run(workflow, steps=StubSteps(answers={"move": outcome}))
+
+    walk(deps)
+
+    assert deps.warnings == [
+        "phase 'move' gate 'slow' warned: slow",
+        "best-effort phase 'move' failed: RuntimeError: board down",
+    ]
+
+
+def test_a_gate_warning_lands_in_the_run_warnings():
+    workflow = Workflow(a_name(), (Step("a", noop),))
+    outcome = StepOutcome(ok=True, result={}, warnings=["phase 'a' gate 'slow_gate' warned: slow"])
+    deps = a_run(workflow, steps=StubSteps(answers={"a": outcome}))
+
+    walk(deps)
+
+    assert deps.warnings == ["phase 'a' gate 'slow_gate' warned: slow"]
+
+
+def test_step_gate_verdict_escalates():
+    workflow = Workflow(a_name(), (Step("a", noop), Step("b", noop)))
+    detail = "phase 'a' gate 'blocked' blocked: d"
+    deps = a_run(workflow, steps=StubSteps(answers={"a": StepOutcome(ok=False, detail=detail)}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, caught.value.result) == ("a", detail, None)
+    assert deps.steps.names == ["a"]
+
+
+def test_a_failed_step_escalates_with_its_detail():
+    workflow = Workflow(a_name(), (Step("a", noop), Step("b", noop)))
+    deps = a_run(workflow, steps=StubSteps(answers={"a": StepOutcome(ok=False, detail="ValueError: bad input")}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, str(caught.value)) == (
+        "a", "ValueError: bad input", "a: ValueError: bad input")
+
+
+def test_a_run_calls_its_own_workflows_phases_when_the_compilation_is_shared():
+    def make(tag):
+        def step():
+            return {"tag": tag}
+
+        return step
+
+    name = a_name()
+    first = Workflow(name, (Step("a", make(1)),))
+    second = Workflow(name, (Step("a", make(2)),))
+    assert first.digest() == second.digest()
+    first_run, second_run = a_run(first), a_run(second)
+
+    walk(first_run)
+    walk(second_run)
+
+    assert WorkflowCompiler.compile_workflow(first) is WorkflowCompiler.compile_workflow(second)
+    assert first_run.steps.calls[0].phase is first.phases[0]
+    assert second_run.steps.calls[0].phase is second.phases[0]
+
+
+def test_a_step_phase_with_no_step_runner_raises_an_engine_error():
+    workflow = Workflow(a_name(), (Step("a", noop),))
+    carried = Adoption("a", 0, "run-earlier", 1)
+    deps = a_run(workflow, steps=None, adopt=carried)
+
+    with pytest.raises(EngineError) as caught:
+        walk(deps)
+
+    assert str(caught.value) == "phase 'a': is a deterministic phase, but no step runner was injected"
+    assert not isinstance(caught.value, Escalated)
+    assert deps.adopt is carried
+
+
+def test_a_journal_busy_from_the_step_runner_propagates():
+    busy = JournalBusy("the journal gave up after 5 attempt(s)")
+    workflow = Workflow(a_name(), (Step("a", noop), Step("b", noop)))
+    deps = a_run(workflow, steps=StubSteps(answers={"a": busy}))
+
+    with pytest.raises(JournalBusy) as caught:
+        walk(deps)
+
+    assert caught.value is busy
+    assert deps.steps.names == ["a"]
