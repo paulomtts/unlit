@@ -5,10 +5,12 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_state.py`, which tests `src/agent
 
 ## Findings
 
-1. **No test proves that `Adoption`'s fields are runstore's `TurnFloor`'s.** `workflow` may not import runstore's
-   `domain/`, and `TurnFloor` is not in runstore's `contract/`; the field names are pinned on the `Adoption` side only
-   (`A::test_an_adoption_holds_a_turn_and_is_frozen`). Milestone 4, card 03.4.6.5 (checkpoint hooks), whose code builds
-   an `Adoption` from a saved floor.
+1. **That `Adoption`'s fields are runstore's `TurnFloor`'s is proved through `FloorEntry`.** `workflow` may not import
+   runstore's `domain/`, and `TurnFloor` is not in runstore's `contract/`; runstore's published `FloorEntry` stands
+   between them. `tests/modules/workflow/adapters/test_runstore_journal.py::test_an_adoption_has_the_floor_entrys_fields`
+   pins `Adoption` against `FloorEntry`, and
+   `tests/modules/runstore/adapters/test_store_run_journal.py::test_a_floor_entry_has_the_turn_floors_fields` pins
+   `FloorEntry` against `TurnFloor`. Closed by card `3a6bd80f`.
 2. **`RunDeps` and `current_run` are in `domain/`, not `adapters/`.** They import no outside package, and a file of
    `workflow/adapters/` must import one, or `infra/` or a `contract/` (`parts.adapters.imports.must`); `take_adoption`
    is a state transition of the value, which is `domain/`'s litmus. None, by design.

@@ -4,8 +4,9 @@ Source: `am` at `74cc2a0`, `tests/store/test_checkpoints.py`. Cards `2e6e336b`, 
 
 ## Findings
 
-1. No production code uses `DbCheckpoints` yet: in `am` its callers are `store/writer.py` and the runtime, which come
-   with later cards. It has no port; the card that first uses it adds one. None, by design.
+1. No production code uses `DbCheckpoints` directly: in `am` its callers are `store/writer.py` and the runtime. The
+   store's checkpoint write is reached through `runstore`'s `RunJournal.save_checkpoint` (`StoreRunJournal`) over
+   `DbRunStore.save_checkpoint` (card `3a6bd80f`); `DbCheckpoints` has no port of its own. None, by design.
 2. `DbCheckpoints` takes the `SqliteClient`, not a connection, because an adapter must import an `infra/` client. It
    works on the calling thread's connection and joins the caller's transaction, as `DbLeases` does. Alone, a write is
    rolled back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Milestone 2,

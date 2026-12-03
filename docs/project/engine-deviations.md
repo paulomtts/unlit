@@ -383,6 +383,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** `AttemptService.next_attempt` counts only the `<phase>.N` folders that exist in a row in the card's
   folder, and creates nothing, as `LocalRunTree.highest_attempt` already does (section "`highest_attempt` reads like
   `recorded_attempts`").
+- **Second user.** The checkpoint floor (`CheckpointService.save`) counts a phase's attempts by the same rule:
+  `next_attempt` less one.
 - **Differs from.** `am`'s `test_next_attempt_equals_highest_attempt_plus_one_on_disk`, whose setup makes folders only,
   so no `am` test pins the plain-file case. No recording reaches it. The `unlit` pin is
   `tests/modules/workflow/application/services/test_attempt_service.py::test_next_attempt` (row `a plain file is not an
@@ -490,3 +492,55 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/application/services/test_step_runner.py::test_an_attempt_folder_that_cannot_be_made_fails_the_phase`.
 - **Commit.** `c2d9a2c`.
 - **Milestone 5.** The replay need expect nothing: no recording holds a step whose attempt folder could not be made.
+
+
+## Checkpoints are saved through `runstore`'s contract
+
+- **`am`.** `runtime/checkpoint.py`'s `save` calls `deps.store.save_checkpoint` on the run's store object.
+- **`unlit`.** `CheckpointService` (`unlit/modules/workflow/application/services/checkpoint_service.py`) writes through
+  the `CheckpointJournal` port, whose adapter `RunstoreJournal.save_checkpoint` sends `runstore`'s `SaveCheckpoint`;
+  a `StoreBusyError` refusal is `JournalBusy`, any other refusal an `EngineError`; a process with no run refuses
+  (`NoRunOpenError`, from `ClosedRunJournal`).
+- **Differs from.** `am`'s `runtime/checkpoint.py:50-63`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_checkpoint_is_sent_as_a_save_checkpoint_command`
+  and `tests/modules/runstore/application/test_save_checkpoint.py::test_save_checkpoint_result`.
+- **Commit.** `d63adc6`, `ea08e98`.
+- **Milestone 5.** The rows written are the same.
+
+## `Parked` names the turn in flight when there is one
+
+- **`am`.** `on_pause` reads `queue[0]` only. An agent restored with a turn in flight (`Agent.from_dict` keeps
+  `current_turn`) and paused before it runs is parked "before" the queue's next phase, the wrong one, or raises
+  `IndexError` when its queue is empty.
+- **`unlit`.** `on_pause` (`unlit/modules/workflow/adapters/checkpoint_hooks.py`) names the next turn by the same rule as
+  the floor, `NextTurn.of`: the turn in flight, else the queue head. With no turn at all it raises
+  `EngineError("paused with no turn to run")` after the save.
+- **Differs from.** `am`'s `runtime/checkpoint.py:104-113`; no `am` test covers it. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_restored_turn_in_flight_is_the_one_parked_before`
+  and `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_turn_to_run_is_an_engine_error`.
+- **Commit.** `680a5be`.
+- **Milestone 5.** The replay need expect nothing: no recording under `tests/scenario/recordings/` holds a `"parked"`
+  row.
+
+## The checkpoint's wall clock is injected
+
+- **`am`.** `save` reads `walk._utcnow()` for `saved_at`.
+- **`unlit`.** `CheckpointService` is given a second `Clock`, `wall_clock`, separate from the run's `clock`, and reads it
+  once per save; the run's `clock` is never called. In production it is `unlit.infra.clock.SystemClock`, the same
+  stamp.
+- **Differs from.** `am`'s `runtime/checkpoint.py:61`. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_checkpoint_service.py::test_a_checkpoint_is_stamped_by_the_wall_clock_never_the_run_clock`.
+- **Commit.** `8271ae5`.
+- **Milestone 5.** The replay need expect nothing.
+
+## The hooks reach the run's writer through `RunDeps.checkpoints`
+
+- **`am`.** The hooks read `deps.store`, `deps.workflow` and `paths` directly.
+- **`unlit`.** The hooks hand the agent's state to `deps.checkpoints`, the run's `CheckpointService`; a run with no
+  writer (`checkpoints` `None`) saves nothing but still parks. They are static members of `CheckpointHooks`
+  (`save`, `before_turn`, `on_pause`), because the profile's `adapters/` holds classes, not bare functions.
+- **Differs from.** `am`'s `runtime/checkpoint.py:50-113`. The `unlit` pins are
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_save_without_a_run_does_nothing` and
+  `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_writer_still_parks`.
+- **Commit.** `680a5be`.
+- **Milestone 5.** The replay need expect nothing.
