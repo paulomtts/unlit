@@ -8,6 +8,9 @@ VALIDATED_MARKER = "<!-- task-pipeline: validated -->"
 """What Validate writes into a plan it has signed off. A plan holds it when its text contains it as a literal substring;
 no pattern is matched."""
 
+WRITTEN_PLANS = Path("docs") / "superpowers" / "plans"
+"""Where the plan phase writes a card's plan, relative to its worktree."""
+
 _MD = ".md"
 _SHORT_ID = re.compile(r"[0-9a-f]{8}")
 
@@ -42,11 +45,14 @@ def card_short_id(card: object) -> str:
     return short_id(raw)
 
 
-def plans_directory(plans_dir: object | None, repo_dir: object | None) -> str:
-    """The folder a card's plans are looked for in: `str(plans_dir)` when given, else `<repo_dir>/.claude/plans`; a
-    `ValueError` when neither is given."""
+def plans_directory(plans_dir: object | None, repo_dir: object | None, worktree: object | None = None) -> str:
+    """The folder a card's plans are looked for in: `str(plans_dir)` when given, else `<worktree>/docs/superpowers/plans`
+    (where the plan phase writes) when `worktree` is a non-blank value, else `<repo_dir>/.claude/plans`; a `ValueError`
+    when none is given."""
     if plans_dir is not None:
         return str(plans_dir)
+    if worktree is not None and str(worktree).strip() != "":
+        return str(Path(str(worktree).strip()) / WRITTEN_PLANS)
     if repo_dir is None:
         raise ValueError("plan_check.find_validated_plan needs plans_dir or repo_dir, got neither")
     return str(Path(repo_dir) / ".claude" / "plans")

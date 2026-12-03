@@ -756,3 +756,23 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `am`'s message text; the `unlit` pins are the rows `tree answered by no root` and `tree answered by two
   roots` of `tests/modules/workflow/adapters/test_board_module_board.py`. No recording holds the message.
 - **Milestone 5.** The replay expects `unlit tree` where `am` printed `brd tree`; no recording holds one.
+
+## The plan check looks in the worktree the plan phase writes to
+
+- **`am`.** `plan_check.find_validated_plan` lists `<repo_dir>/.claude/plans` for a card's plan. The `plan` phase writes
+  `docs/superpowers/plans/{stem}.md` in the task worktree, so a plan the engine itself wrote is never found there, and
+  the step's skip to `docs_commit` fires only for a plan placed by hand.
+- **`unlit`.** `PlanCheckService.find_validated_plan` takes the walk's `worktree` (bound by name, as `card` and
+  `repo_dir` are) and, when no `plans_dir` is given and `worktree` is not blank, lists
+  `<worktree>/docs/superpowers/plans`; `<repo_dir>/.claude/plans` stays the last resort when no worktree is given. A card
+  whose worktree already holds a validated plan of its short id therefore skips `spec`, `validate_spec`, `plan` and
+  `validate_plan` and goes to `docs_commit`.
+- **Differs from.** `am`'s folder and the recording's `.claude/plans` cases, which pass `repo_dir` alone and still answer
+  as recorded. The pins are `test_a_plan_the_plan_phase_wrote_in_the_worktree_is_found`,
+  `test_the_step_is_bound_by_name_with_the_worktree_the_walk_holds` and `test_a_plans_dir_wins_over_the_worktree` of
+  `tests/modules/workflow/application/services/test_plan_check_service.py`. In the walk rig the spec author's and the
+  planner's launches now write the spec and the plan, so a walk no longer starts with a validated plan in its
+  worktree; `test_a_carried_adoption_does_not_outlive_a_step_head` removes the plan the first walk wrote, as a fresh
+  worktree would be.
+- **Milestone 5.** The replay of a whole `task` run expects `plan_check` to find a plan already in the worktree and skip
+  to `docs_commit`; no recording holds one.

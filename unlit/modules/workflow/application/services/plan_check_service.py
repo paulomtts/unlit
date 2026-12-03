@@ -19,17 +19,20 @@ class PlanCheckService:
         self._files = files
 
     def find_validated_plan(
-        self, card: object, plans_dir: object | None = None, *, repo_dir: object | None = None
+        self, card: object, plans_dir: object | None = None, *, repo_dir: object | None = None,
+        worktree: object | None = None,
     ) -> dict[str, object]:
         """The card's newest plan and whether it holds `VALIDATED_MARKER`.
 
-        A bad card id, or neither `plans_dir` nor `repo_dir`, raises `ValueError` before any folder is listed. A folder
+        The plans are looked for in `plans_dir` when given, else in `docs/superpowers/plans` of `worktree` when that is
+        given and not blank, else in `.claude/plans` of `repo_dir`. A bad card id, or none of the three, raises
+        `ValueError` before any folder is listed. A folder
         that cannot be listed, or holds no plan of the card, gives `{"found": False, "path": "", "validated": False}`.
         A plan that cannot be read gives `found` true, `validated` false and an `error` naming the path and why;
         otherwise `{"found": True, "path": <path>, "validated": <marker held>}`, with no `error` key.
         """
         short = card_short_id(card)
-        directory = plans_directory(plans_dir, repo_dir)
+        directory = plans_directory(plans_dir, repo_dir, worktree)
         try:
             names = self._files.list_names(Path(directory))
         except OSError:

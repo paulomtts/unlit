@@ -1,9 +1,12 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tests.fakes.fake_files import FakeFiles
+from unlit.modules.workflow.application.logic.binding import bind_arguments
 from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER, has_validated_plan
+from unlit.modules.workflow.application.logic.subtask_context import subtask_context
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 
 ROOT = Path("/repo")
@@ -338,3 +341,34 @@ def test_a_plan_with_windows_line_endings_keeps_them_and_gains_the_marker_line()
     assert (got, files.files[PLAN]) == (
         {"path": "/repo/task-rows-a32af745.md", "appended": True}, b"# plan\r\nstep one\r\n" + f"{VALIDATED_MARKER}\n".encode()
     )
+
+
+WORKTREE = Path("/repo/.claude/worktrees/task-rows-a32af745")
+WRITTEN = WORKTREE / "docs" / "superpowers" / "plans"
+
+
+def test_a_plan_the_plan_phase_wrote_in_the_worktree_is_found():
+    files = FakeFiles({WRITTEN / "task-rows-a32af745.md": f"# plan\n{VALIDATED_MARKER}\n"}, folders=[ROOT, WRITTEN])
+
+    found = PlanCheckService(files).find_validated_plan("a32af745", repo_dir=ROOT, worktree=WORKTREE)
+
+    assert found == {"found": True, "path": f"{WRITTEN}/task-rows-a32af745.md", "validated": True}
+
+
+def test_the_step_is_bound_by_name_with_the_worktree_the_walk_holds():
+    facts = SimpleNamespace(card_id="a32af745", branch="b", base_branch="main", worktree_path=str(WORKTREE))
+    table = subtask_context(facts, ROOT)
+    files = FakeFiles({WRITTEN / "task-rows-a32af745.md": f"# plan\n{VALIDATED_MARKER}\n"}, folders=[ROOT, WRITTEN])
+    service = PlanCheckService(files)
+
+    kwargs = bind_arguments(service.find_validated_plan, table, None, phase="plan_check", function="find_validated_plan")
+
+    assert has_validated_plan(service.find_validated_plan(**kwargs)) is True
+
+
+def test_a_plans_dir_wins_over_the_worktree():
+    files = plans({"task-rows-a32af745.md": f"# plan\n{VALIDATED_MARKER}\n"})
+
+    found = PlanCheckService(files).find_validated_plan("a32af745", PLANS, repo_dir=ROOT, worktree=WORKTREE)
+
+    assert found["path"] == f"{PLANS}/task-rows-a32af745.md"

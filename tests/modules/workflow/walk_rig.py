@@ -226,8 +226,10 @@ class ScriptedLauncher(FakeAgentLauncher):
         results: Mapping[str, Sequence[str | None]] | None = None,
         ends: Mapping[str, Sequence[ProcessEnd | BaseException]] | None = None,
         on_launch: Mapping[str, Callable[[], None]] | None = None,
+        authoring: Mapping[str, Callable[[], None]] | None = None,
     ) -> None:
         super().__init__(files, [], [], HARNESSES)
+        self.authoring = dict(authoring or {})
         self.texts = dict(results or {})
         self.role_ends = dict(ends or {})
         self.on_launch = dict(on_launch or {})
@@ -241,6 +243,9 @@ class ScriptedLauncher(FakeAgentLauncher):
         ends = self.role_ends.get(role, [CLEAN_END])
         self.results = [*([None] * len(self.calls)), texts[min(index, len(texts) - 1)]]
         self.ends = [*([CLEAN_END] * len(self.calls)), ends[min(index, len(ends) - 1)]]
+        authored = self.authoring.get(role)
+        if authored is not None:
+            authored()
         hook = self.on_launch.get(role)
         if hook is not None:
             hook()
@@ -373,10 +378,11 @@ class Rig:
     """One world in which `CARD`'s subtask is walked again and again, each walk by a newly built controller.
 
     By default every phase of `task` and `integrate` passes: git adds `WT` on the existing branch, commits the spec and
-    the plan and finds the merge finished; the files hold `WT`, the spec and the validated plan; the board holds `CARD`;
-    every command answers `suite`; every role answers `CLEAN`. `results`, `ends` and `on_launch` script the launcher by
-    role (see `ScriptedLauncher`); `git` overrides git's answers by argv; `worktree_files` adds files under `WT` by
-    relative name; `board` and `sleeper` replace those fakes.
+    the plan and finds the merge finished; the files hold `WT`, and the spec author's and the planner's launches write the
+    spec and the validated plan; the board holds `CARD`; every command answers `suite`; every role answers `CLEAN`.
+    `results`, `ends` and `on_launch` script the launcher by role (see `ScriptedLauncher`);
+    `git` overrides git's answers by argv; `worktree_files` adds files under `WT` by relative name;
+    `board` and `sleeper` replace those fakes.
     Every walk, crashed or not, is folded into `recorded` under its run, as the run's events would hold it.
     """
 
@@ -394,17 +400,25 @@ class Rig:
     ) -> None:
         self.clock = FakeClock(NOW)
         self.git = FakeGitPort({**clean_git(), **(git or {})})
-        held = {SPEC_PATH: SPEC_BODY, PLAN_PATH: PLAN_BODY, **(worktree_files or {})}
-        self.files = FakeFiles(files={Path(WT) / name: body for name, body in held.items()}, folders=[Path(WT)])
+        self.files = FakeFiles(files={Path(WT) / name: body for name, body in (worktree_files or {}).items()}, folders=[Path(WT)])
         self.board = FakeBoardPort() if board is None else board
         self.board.add_card(CARD.title, card_id=CARD_ID, status="in_progress")
         self.runner = FakeCommandRunner([(["uv"], suite)], directories=[WT])
         self.logs = FakeSuiteLogs([run.folder / CARD_ID / f"verify.{n}" for run in (RUN, OTHER_RUN) for n in range(1, 10)])
         self.sleeper = FakeSleeper() if sleeper is None else sleeper
         self.dispatch_files = FakeDispatchFiles()
-        self.launcher = ScriptedLauncher(self.dispatch_files, results, ends, on_launch)
+        self.launcher = ScriptedLauncher(self.dispatch_files, results, ends, on_launch, self.authoring())
         self.recorded = FakeRecordedRuns({})
         self.last = Walked(RUN)
+
+    def authoring(self) -> dict[str, Callable[[], None]]:
+        """What the spec author's launch and the planner's launch write under `WT`: the spec and the plan."""
+        written = {"spec_author": (SPEC_PATH, SPEC_BODY), "planner": (PLAN_PATH, PLAN_BODY)}
+
+        def author(path: str, body: str) -> Callable[[], None]:
+            return lambda: self.files.write(Path(WT) / path, body)
+
+        return {role: author(path, body) for role, (path, body) in written.items()}
 
     def walk(self, *, run: RunPlace = RUN, faults: Faults = Faults(), **changes: Any) -> Walked:
         """Walk `CARD`'s subtask once in `run` with a newly built controller and return what it wrote; `changes`

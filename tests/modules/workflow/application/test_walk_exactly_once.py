@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+from pathlib import Path
 
 import pytest
 
@@ -10,8 +11,10 @@ from tests.modules.workflow.walk_rig import (
     CLEAN,
     CLEAN_END,
     OTHER_RUN,
+    PLAN_PATH,
     RUN,
     STORY,
+    WT,
     Crash,
     Faults,
     Rig,
@@ -150,6 +153,7 @@ def test_a_step_caught_in_the_window_runs_again():
 def test_a_carried_adoption_does_not_outlive_a_step_head():
     rig = Rig()
     rig.walk()
+    del rig.files.files[Path(WT) / PLAN_PATH]
     died = crashed(rig, crashing_at(BEFORE_SPEC), run=OTHER_RUN)
 
     resumed = rig.walk(run=OTHER_RUN, resume_from=with_floor(died, SPEC_FLOOR))
