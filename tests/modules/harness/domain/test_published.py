@@ -8,7 +8,6 @@ from unlit.modules.harness.domain.published import (
     ISOLATION_NONE_WARNING,
     Isolation,
     IsolationRequest,
-    Killable,
     LauncherMode,
     LaunchHandle,
     Spawned,
@@ -82,12 +81,6 @@ class ReadingTheHandle:
 def _kill_after(start: threading.Barrier, handle: LaunchHandle) -> None:
     start.wait()
     handle.kill()
-
-
-def test_a_counting_stand_in_is_a_killable():
-    process: Killable = Counting()
-    process.kill()
-    assert isinstance(process, Counting)
 
 
 def test_a_new_handle_is_not_killed_and_asks_nothing():
