@@ -32,9 +32,9 @@ from unlit.modules.harness.contract import (
     WriteReport,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError
+from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError, UnsafeNameError
 
-_REFUSED = (OSError, RunFolderUnavailableError)
+_REFUSED = (OSError, RunFolderUnavailableError, UnsafeNameError)
 
 
 class HarnessController:

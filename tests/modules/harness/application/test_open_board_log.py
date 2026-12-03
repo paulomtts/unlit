@@ -36,3 +36,12 @@ def test_a_taken_board_log_spawns_nothing_and_writes_nothing():
     controller, files, detacher = detach_controller(open_log=TAKEN)
     result = controller.open_board_log(OpenBoardLog(STEM))
     assert (result, files.replace_whole.call_args_list, detacher.spawns) == (BoardLogTaken(LOG), [], [])
+
+
+@pytest.mark.parametrize("name", ["../x", "a/b", "/etc/x", "", ".", ".."])
+def test_a_stem_that_is_not_one_path_component_is_refused_before_anything_opens(name):
+    controller, files, _ = detach_controller()
+    result = controller.open_board_log(OpenBoardLog(name))
+    assert (result, files.open_log.call_args_list) == (
+        DetachRefused("UnsafeNameError", f"{name!r} is not a single path component"), [],
+    )

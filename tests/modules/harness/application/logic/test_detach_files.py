@@ -12,6 +12,7 @@ from unlit.modules.harness.application.logic.detach_files import (
     report_text,
     run_files,
 )
+from unlit.modules.harness.domain.errors import UnsafeNameError
 
 STEM = "20261004T090000Z-" + "ab" * 32
 
@@ -28,13 +29,11 @@ def test_board_files_are_the_stem_with_each_suffix():
     assert board_files(Path("/d/boards"), STEM) == (Path(f"/d/boards/{STEM}.log"), Path(f"/d/boards/{STEM}.report.json"))
 
 
-@pytest.mark.parametrize("stem, expected", [
-    pytest.param("../x", (Path("/d/boards/../x.log"), Path("/d/boards/../x.report.json")), id="a parent step is kept"),
-    pytest.param("a/b", (Path("/d/boards/a/b.log"), Path("/d/boards/a/b.report.json")), id="a slash is kept"),
-])
-def test_a_stem_is_joined_as_given(stem, expected):
-    assert board_files(Path("/d/boards"), stem) == expected
-
-
 def test_report_text_ends_with_one_newline():
     assert (report_text('{"ok":true}'), report_text("")) == ('{"ok":true}\n', "\n")
+
+
+@pytest.mark.parametrize("stem", ["../x", "a/b", "/etc/x", "", ".", ".."])
+def test_a_stem_that_is_not_one_path_component_is_refused(stem):
+    with pytest.raises(UnsafeNameError, match="is not a single path component"):
+        board_files(Path("/d/boards"), stem)

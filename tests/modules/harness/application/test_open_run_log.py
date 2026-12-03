@@ -28,3 +28,15 @@ def test_open_run_log_result(given, when, then, calls):
     controller, files, _ = detach_controller(**given)
     result = controller.open_run_log(when)
     assert (result, files.open_log.call_args_list) == (then, calls)
+
+
+UNSAFE = ["../x", "a/b", "/etc/x", "", ".", ".."]
+
+
+@pytest.mark.parametrize("name", UNSAFE)
+def test_a_run_id_that_is_not_one_path_component_is_refused_before_anything_opens(name):
+    controller, files, _ = detach_controller()
+    result = controller.open_run_log(OpenRunLog(name))
+    assert (result, files.open_log.call_args_list) == (
+        DetachRefused("UnsafeNameError", f"{name!r} is not a single path component"), [],
+    )

@@ -29,6 +29,14 @@ class RunFolderUnavailableError(Exception):
         super().__init__(f"{kind}: {message}")
 
 
+class UnsafeNameError(ValueError):
+    """A name that must be one path component is not: it is empty, `.`, `..`, or holds `/` or a NUL."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__(f"{name!r} is not a single path component")
+
+
 class LockTimeoutError(RuntimeError):
     """A process lock was not obtained within the caller's wait.
 
