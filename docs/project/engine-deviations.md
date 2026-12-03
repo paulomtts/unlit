@@ -429,3 +429,30 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/kernel/test_stop.py::test_stop_requested_after_a_stop`.
 - **Commit.** `7f5b1ab`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A model is decoded in JSON mode
+
+- **`am`.** `decode` calls `cls.model_validate(data)` on the `mode="json"` dump, so a model with `strict=True` and a
+  field JSON carries as a string or a list (a `Path`, a `datetime`, a tuple) cannot be read back: `ValidationError`.
+- **`unlit`.** `ContextCodec.decode` (`unlit/modules/workflow/domain/context_codec.py`) validates the data in JSON mode
+  (`model_validate_json(json.dumps(data))`), so such a model round-trips; a lax model and every result model of
+  `unlit/modules/workflow/domain/results.py` decode as before.
+- **Differs from.** `am`'s `runtime/context.py:52-57`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/domain/test_context_codec.py::test_a_strict_model_with_path_datetime_and_tuple_fields_round_trips`.
+- **Commit.** `986ccb4`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A model tag that names no loaded model is an `EngineError`
+
+- **`am`.** `decode` imports the module a `$model` tag names and lets whatever Python raises escape (`ValueError` for a
+  tag without one `:`, `ModuleNotFoundError`, `AttributeError`), and calls `model_validate` on any attribute the tag
+  reaches, model or not.
+- **`unlit`.** `ContextCodec.model` looks the module up among the modules already loaded and imports nothing (the
+  profile refuses a dynamic import); a tag that is not `<module>:<qualname>`, whose module is not loaded, whose qualname
+  the module does not hold, or that names anything but a `BaseModel` subclass raises `EngineError` whose `reason` holds
+  the tag, and nothing is called on it. Every result model is in `unlit/modules/workflow/domain/results.py`, which the
+  declared workflows load.
+- **Differs from.** `am`'s `runtime/context.py:52-57`; no `am` test covers it. The `unlit` pin is
+  `tests/modules/workflow/domain/test_context_codec.py::test_decode_refuses_a_tag_that_names_no_model`.
+- **Commit.** `986ccb4`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a broken checkpoint.
