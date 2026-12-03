@@ -9,7 +9,7 @@ from unlit.modules.harness.adapters.launchers import Launchers
 from unlit.modules.harness.contract import LauncherMode
 from unlit.modules.harness.domain.errors import UnsupportedLauncherError
 from unlit.modules.harness.domain.launcher import LauncherFn
-from unlit.modules.harness.domain.launcher_form import SEAM_REASON, LauncherForm
+from unlit.modules.harness.domain.launcher_form import BWRAP_PREFIX, SEAM_REASON, UNKNOWN_REASON, LauncherForm
 from unlit.modules.runs.contract import Launcher
 
 
@@ -112,3 +112,40 @@ def test_the_four_modes_agree_with_the_runs_launcher_names():
     with pytest.raises(UnsupportedLauncherError) as raised:
         launchers.get("container")
     assert (len(answered), raised.value.reason) == (3, SEAM_REASON)
+
+
+def test_spawning_gives_the_same_launcher_as_get():
+    direct, bwrap, unshare, launchers = _build()
+
+    assert [launchers.spawning(mode) for mode in ("direct", "bwrap", "unshare")] == [
+        direct.run_direct, bwrap.run, unshare.run,
+    ]
+    assert [launchers.spawning(mode) for mode in ("direct", "bwrap", "unshare")] == [
+        launchers.get(mode) for mode in ("direct", "bwrap", "unshare")
+    ]
+
+
+@pytest.mark.parametrize("kind, reason", [
+    pytest.param("container", SEAM_REASON, id="container-is-a-seam"),
+    pytest.param("docker", UNKNOWN_REASON, id="docker-is-unknown"),
+])
+def test_spawning_refuses_what_get_refuses(kind, reason):
+    with pytest.raises(UnsupportedLauncherError) as raised:
+        _build()[3].spawning(kind)
+
+    assert (raised.value.kind, raised.value.reason) == (kind, reason)
+
+
+@pytest.mark.parametrize("mode, prefix", [
+    pytest.param("direct", (), id="direct"),
+    pytest.param("bwrap", BWRAP_PREFIX, id="bwrap"),
+])
+def test_the_on_spawn_given_to_a_spawning_launcher_sees_the_started_process(tmp_path, mode, prefix):
+    processes = StubChildProcesses()
+    seen: list[StubProcess] = []
+
+    _build(processes)[3].spawning(mode)(
+        ["claude"], cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log", on_spawn=seen.append
+    )
+
+    assert (seen, processes.started[0][0]) == ([processes.process], [*prefix, "claude"])
