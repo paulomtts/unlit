@@ -7,10 +7,12 @@ from unlit.modules.runs.domain.errors import (
     CensusOrderError,
     CheckpointMismatchError,
     DependencyCycleError,
+    InvalidProfileError,
     MilestoneNotFoundError,
     NotResumableError,
     StoryBlockedError,
     StoryNotFoundError,
+    UnreadableProfileError,
 )
 
 
@@ -84,3 +86,33 @@ def test_a_resume_refusal_carries_its_message_and_is_a_runtime_error(refusal, na
 def test_the_resume_refusals_are_distinct_types():
     refusals = (NotResumableError, CheckpointMismatchError, BaseBranchError)
     assert [issubclass(one, other) for one in refusals for other in refusals if one is not other] == [False] * 6
+
+
+PROFILE_FILE = Path("/w/repo/unlit.toml")
+
+
+@pytest.mark.parametrize("problems, message", [
+    pytest.param([("run.max_concurrent", "must be 1 or more")],
+                 "/w/repo/unlit.toml is not a valid profile: run.max_concurrent: must be 1 or more", id="one-problem"),
+    pytest.param([("run.max_concurrent", "must be 1 or more"), ("docs.specs", "must be a non-empty relative path")],
+                 "/w/repo/unlit.toml is not a valid profile: run.max_concurrent: must be 1 or more;"
+                 " docs.specs: must be a non-empty relative path",
+                 id="two-problems-in-order"),
+])
+def test_an_invalid_profile_lists_every_problem_in_order(problems, message):
+    error = InvalidProfileError(PROFILE_FILE, problems)
+    assert (
+        str(error), error.path, error.problems, type(error).__name__,
+        isinstance(error, RuntimeError), isinstance(error, ValueError),
+    ) == (message, PROFILE_FILE, tuple(problems), "InvalidProfileError", True, False)
+
+
+def test_an_unreadable_profile_names_its_reason():
+    error = UnreadableProfileError(PROFILE_FILE, "Expected '=' after a key (line 1, column 5)")
+    assert (
+        str(error), error.path, error.reason, type(error).__name__,
+        isinstance(error, RuntimeError), isinstance(error, ValueError),
+    ) == (
+        "/w/repo/unlit.toml cannot be read: Expected '=' after a key (line 1, column 5)",
+        PROFILE_FILE, "Expected '=' after a key (line 1, column 5)", "UnreadableProfileError", True, False,
+    )

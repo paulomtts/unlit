@@ -64,3 +64,29 @@ class NotResumableError(RuntimeError):
 class CheckpointMismatchError(RuntimeError):
     """A checkpoint `resume` would continue was saved under another digest of the workflow; nothing was run or
     recorded."""
+
+
+class InvalidProfileError(RuntimeError):
+    """The repository's profile breaks the profile's rules.
+
+    `path` is the profile file, `problems` its `(key, message)` pairs in the order given. The message is
+    `<path> is not a valid profile: ` followed by each pair as `<key>: <message>`, joined by `; `.
+    """
+
+    def __init__(self, path: Path, problems: Sequence[tuple[str, str]]) -> None:
+        self.path = path
+        self.problems = tuple(problems)
+        listing = "; ".join(f"{key}: {message}" for key, message in self.problems)
+        super().__init__(f"{path} is not a valid profile: {listing}")
+
+
+class UnreadableProfileError(RuntimeError):
+    """The repository's profile file exists and cannot be read or parsed.
+
+    `path` is the profile file, `reason` why it cannot be read. The message is `<path> cannot be read: <reason>`.
+    """
+
+    def __init__(self, path: Path, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"{path} cannot be read: {reason}")
