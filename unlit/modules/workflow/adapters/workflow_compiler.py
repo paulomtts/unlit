@@ -1,0 +1,119 @@
+"""A declared workflow as two `pygents` tools, `agent_phase` and `step_phase`, and the turns that drive them.
+
+A turn names one of the two tools and carries only `{"phase": <name>, "loop": <count>}`; the tools read everything else
+from the running subtask's `RunDeps` (`current_run`).
+"""
+
+import dataclasses
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+from pygents import ContextPool, ContextQueue, Turn, tool
+
+from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Workflow
+from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+
+STEP_TIMEOUT = 3600.0
+"""A step turn's timeout, in seconds."""
+
+
+@dataclass(frozen=True)
+class Compiled:
+    """One workflow's two registered tools, and the turns that drive them.
+
+    `launcher_timeout` gives the run's launcher seconds for an agent phase, by name; `None` keeps the declared timeouts.
+    """
+
+    workflow: Workflow
+    agent_phase: Any
+    step_phase: Any
+    launcher_timeout: Callable[[str], float] | None = None
+
+    def turn_for(self, name: str, loop: int, allowance: float = 0.0) -> Turn:
+        """The turn of phase `name` at `loop`, its kwargs `{"phase": name, "loop": loop}`.
+
+        An agent phase's turn runs `agent_phase` with its declared timeout, raised to `launcher_timeout(name)` plus
+        `LAUNCHER_MARGIN` when that is set and larger, then grown by `allowance` seconds; `launcher_timeout` is asked
+        for agent phases only. A step's turn runs `step_phase` with `STEP_TIMEOUT`, whatever `allowance` is. A name not
+        in the workflow raises `WorkflowError`.
+        """
+        p = self.workflow.phase(name)
+        kwargs = {"phase": name, "loop": loop}
+        if not isinstance(p, AgentPhase):
+            return Turn(self.step_phase, timeout=STEP_TIMEOUT, kwargs=kwargs)
+        timeout = p.timeout.total_seconds()
+        if self.launcher_timeout is not None:
+            timeout = max(timeout, self.launcher_timeout(name) + LAUNCHER_MARGIN.total_seconds())
+        return Turn(self.agent_phase, timeout=timeout + allowance, kwargs=kwargs)
+
+    def first_turn(self, allowance: float = 0.0) -> Turn:
+        """The turn of the first declared phase, at loop 0."""
+        return self.turn_for(self.workflow.phases[0].name, 0, allowance)
+
+    def after(self, name: str, loop: int, allowance: float = 0.0) -> Turn | None:
+        """The turn of the phase declared after `name`, at `loop`; `None` after the last phase."""
+        names = self.workflow.phase_names
+        index = names.index(name)
+        return self.turn_for(names[index + 1], loop, allowance) if index + 1 < len(names) else None
+
+
+class WorkflowCompiler:
+    """Compiles a declared workflow into its two registered tools, once per `(name, digest)` in the process."""
+
+    _compiled: ClassVar[dict[tuple[str, str], Compiled]] = {}
+    _lock = threading.Lock()
+
+    @staticmethod
+    def compile_workflow(workflow: Workflow, *, launcher_timeout: Callable[[str], float] | None = None) -> Compiled:
+        """`workflow`'s compilation.
+
+        It is built at most once per `(workflow.name, workflow.digest())` in the process, under a lock, so callers
+        compiling one workflow at once get the same object; its tools are registered with `pygents` as
+        `agent_phase_<name>_<digest[:8]>` and `step_phase_<name>_<digest[:8]>`. With `launcher_timeout`, the result is a
+        new `Compiled` over the same workflow and tools carrying it; the cached compilation never does.
+        """
+        key = (workflow.name, workflow.digest())
+        with WorkflowCompiler._lock:
+            compiled = WorkflowCompiler._compiled.get(key)
+            if compiled is None:
+                compiled = WorkflowCompiler._compiled[key] = WorkflowCompiler._build(workflow, key[1][:8])
+        if launcher_timeout is None:
+            return compiled
+        return dataclasses.replace(compiled, launcher_timeout=launcher_timeout)
+
+    @staticmethod
+    def _enter(phase: str) -> RunDeps:
+        """The running subtask's `RunDeps`, its `running` set to `phase`."""
+        deps = current_run.get()
+        deps.running = phase
+        return deps
+
+    @staticmethod
+    def _rename(fn: Any, name: str) -> None:
+        """Name `fn` `name`, as both `__name__` and `__qualname__`."""
+        fn.__name__ = name
+        fn.__qualname__ = name
+
+    @staticmethod
+    def _build(workflow: Workflow, suffix: str) -> Compiled:
+        """`workflow`'s two tools, registered under names ending in `suffix`."""
+        own: dict[str, Compiled] = {}
+
+        async def agent_phase(phase: str, loop: int, pool: ContextPool, memory: ContextQueue):
+            deps = WorkflowCompiler._enter(phase)
+            nxt = (deps.compiled or own["compiled"]).after(phase, loop, deps.turn_allowance)
+            if nxt is not None:
+                yield nxt
+
+        async def step_phase(phase: str, loop: int, pool: ContextPool):
+            deps = WorkflowCompiler._enter(phase)
+            nxt = (deps.compiled or own["compiled"]).after(phase, loop, deps.turn_allowance)
+            if nxt is not None:
+                yield nxt
+
+        WorkflowCompiler._rename(agent_phase, f"agent_phase_{workflow.name}_{suffix}")
+        WorkflowCompiler._rename(step_phase, f"step_phase_{workflow.name}_{suffix}")
+        compiled = own["compiled"] = Compiled(workflow, tool(agent_phase), tool(step_phase))
+        return compiled
