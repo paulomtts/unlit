@@ -60,6 +60,7 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 | new: `FakeRepoDocReader` | `tests/fakes/fake_repo_doc_reader.py` |
 
 ## Tests
+
 `D` is `tests/modules/workflow/domain/test_prompt.py`, `L` `tests/modules/workflow/application/logic/test_prompt.py`,
 `B` `tests/modules/workflow/application/logic/test_brief.py`, `W` `tests/modules/workflow/application/logic/test_writes_path.py`,
 `A` `tests/modules/workflow/adapters/test_local_repo_doc_reader.py`, `S` `tests/modules/workflow/adapters/test_shipped_brief_parts.py`,
