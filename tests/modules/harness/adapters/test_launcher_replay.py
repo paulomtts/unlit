@@ -4,16 +4,33 @@ case but the probes and the resolves, and the check that every recorded case has
 import fcntl
 import os
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
-from tests.modules.harness.launcher_recording import Case, cases, expand
+from tests.modules.harness.launcher_recording import CASES, REPLAYED_CALLS, Case, cases, expand
 from unlit.infra.child_processes import ChildProcesses
 from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
+from unlit.modules.harness.adapters.isolating_launcher import IsolatingLauncher
+from unlit.modules.harness.adapters.launchers import Launchers
+from unlit.modules.harness.adapters.subprocess_probe_runner import PROBE_TIMEOUT, SubprocessProbeRunner
+from unlit.modules.harness.domain.errors import ProbeTimedOutError, UnsupportedLauncherError
+from unlit.modules.harness.domain.launcher_form import SEAM_REASON, LauncherForm
 from unlit.modules.harness.domain.outcome import Outcome
 
 ERRORS = {error.__name__: error for error in (ValueError, NotADirectoryError, FileNotFoundError, RuntimeError)}
+
+RECORDED_COUNTS = {
+    "run_direct": 18, "kill_tree": 1, "get_launcher": 5, "launchers": 1, "wrap_argv": 11, "run_bwrap": 3,
+    "run_unshare": 3, "probe": 13, "default_probe_runner": 5, "resolve_isolation": 12,
+}
+
+HUNG_PROBE = "default_runner_gives_up_on_a_hung_probe"
+HUNG_PROBE_TIMEOUT = 0.1
+HUNG_PROBE_MESSAGE = "probe timed out after 0.1s"
+
+MODES = {"run_bwrap": "bwrap", "run_unshare": "unshare"}
 
 
 class Ticks:
@@ -26,6 +43,30 @@ class Ticks:
         if not self._readings:
             pytest.fail("the clock was read once more than the case allows")
         return self._readings.pop(0)
+
+
+class StandInProcess:
+    """Stands in for a started child process; nothing runs."""
+
+
+class StandInChildProcesses:
+    """Stands in for `ChildProcesses`; nothing is started. `start` records the argv and returns a `StandInProcess`,
+    `wait` answers `exit_code` (`None` is a timeout), `kill_tree` records the process."""
+
+    def __init__(self, exit_code: int | None) -> None:
+        self.exit_code = exit_code
+        self.started: list[list[str]] = []
+        self.killed: list[StandInProcess] = []
+
+    def start(self, argv: list[str], *, cwd: Path, stdout_path: Path) -> StandInProcess:
+        self.started.append(list(argv))
+        return StandInProcess()
+
+    def wait(self, process: StandInProcess, timeout: float) -> int | None:
+        return self.exit_code
+
+    def kill_tree(self, process: StandInProcess) -> None:
+        self.killed.append(process)
 
 
 class OwnGroupProcess:
@@ -94,6 +135,14 @@ def _expected_outcome(case: Case, folder: Path) -> Outcome:
     )
 
 
+def _launchers() -> tuple[Launchers, dict[str, object]]:
+    direct = DirectLauncher(StandInChildProcesses(0), Ticks())
+    bwrap = IsolatingLauncher(direct, LauncherForm.of("bwrap"))
+    unshare = IsolatingLauncher(direct, LauncherForm.of("unshare"))
+    named = {"run_direct": direct.run_direct, "run_bwrap": bwrap.run, "run_unshare": unshare.run}
+    return Launchers(direct, bwrap, unshare), named
+
+
 @pytest.mark.parametrize("case", cases("run_direct"))
 def test_a_direct_run_answers_what_am_recorded(tmp_path, case: Case):
     folder = _folder(tmp_path, case)
@@ -139,3 +188,73 @@ def test_kill_tree_spares_the_callers_own_group(case: Case):
     ChildProcesses().kill_tree(process)
 
     assert (process.killed, process.waited) == (case.observed["killed"], case.observed["waited"])
+
+
+@pytest.mark.parametrize("case", cases("get_launcher"))
+def test_get_answers_the_launcher_am_named(case: Case):
+    launchers, named = _launchers()
+
+    if case.raised is None:
+        assert launchers.get(case.given["kind"]) == named[case.returned]
+    else:
+        with pytest.raises(UnsupportedLauncherError, match=f"^{re.escape(case.raised['message'])}$") as raised:
+            launchers.get(case.given["kind"])
+        assert type(raised.value).__name__ == case.raised["type"]
+
+
+@pytest.mark.parametrize("case", cases("launchers"))
+def test_the_launchers_map_is_what_get_answers(case: Case):
+    launchers, named = _launchers()
+
+    for kind, name in case.returned.items():
+        if name is None:
+            with pytest.raises(UnsupportedLauncherError) as raised:
+                launchers.get(kind)
+            assert raised.value.reason == SEAM_REASON
+        else:
+            assert launchers.get(kind) == named[name]
+
+
+@pytest.mark.parametrize("case", cases("run_bwrap", "run_unshare"))
+def test_an_isolated_run_answers_what_am_recorded(tmp_path, case: Case):
+    folder = _folder(tmp_path, case)
+    given = expand(case.given, case, folder)
+    processes = StandInChildProcesses(None if case.returned and case.returned["timed_out"] else 0)
+    launcher = IsolatingLauncher(DirectLauncher(processes, Ticks(100.0, 101.5)), LauncherForm.of(MODES[case.call]))
+
+    def run() -> Outcome:
+        return launcher.run(
+            given["argv"], cwd=Path(given["cwd"]), timeout=given["timeout"], stdout_path=Path(given["stdout_path"])
+        )
+
+    if case.raised is None:
+        expected = _expected_outcome(case, folder)
+        assert (run(), processes.started) == (expected, [expected.argv])
+    else:
+        with pytest.raises(ValueError, match=f"^{re.escape(case.raised['message'])}$") as raised:
+            run()
+        assert type(raised.value).__name__ == case.raised["type"]
+        assert (processes.started, _log(Path(given["stdout_path"]))) == ([], case.observed["log"])
+
+
+@pytest.mark.parametrize("case", cases("default_probe_runner"))
+def test_the_probe_runner_answers_what_am_recorded(tmp_path, case: Case):
+    argv = expand(case.given["argv"], case, tmp_path)
+
+    if case.id == HUNG_PROBE:
+        with pytest.raises(ProbeTimedOutError, match=f"^{re.escape(HUNG_PROBE_MESSAGE)}$"):
+            SubprocessProbeRunner(ChildProcesses(), timeout=HUNG_PROBE_TIMEOUT).run(argv)
+    elif case.raised is None:
+        assert SubprocessProbeRunner(ChildProcesses(), timeout=PROBE_TIMEOUT).run(argv) == case.returned
+    else:
+        with pytest.raises(ERRORS[case.raised["type"]], match=f"^{re.escape(case.raised['message'])}$") as raised:
+            SubprocessProbeRunner(ChildProcesses(), timeout=PROBE_TIMEOUT).run(argv)
+        assert type(raised.value).__name__ == case.raised["type"]
+
+
+def test_every_recorded_case_is_replayed():
+    ids = [case.id for case in CASES]
+
+    assert (len(ids), len(set(ids))) == (72, 72)
+    assert Counter(case.call for case in CASES) == RECORDED_COUNTS
+    assert set(RECORDED_COUNTS) == REPLAYED_CALLS
