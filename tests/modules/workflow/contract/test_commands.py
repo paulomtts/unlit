@@ -5,8 +5,20 @@ import typing
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
 from unlit.kernel.stop import StopSignal
-from unlit.modules.workflow.contract import AgentSettings, RunPlace, WalkSubtask
+from unlit.modules.workflow.contract import (
+    AgentSettings,
+    CheckRef,
+    EnsureWorktree,
+    MeasureMerge,
+    MergeTip,
+    RefreshRepository,
+    RunGit,
+    RunPlace,
+    WalkSubtask,
+)
 
 FIELDS = ["workflow", "story_id", "subtask", "repo_dir", "run", "agents", "commands", "card", "parent_story",
           "extra_context", "stop", "resume_from"]
@@ -47,3 +59,39 @@ def test_walk_subtask_takes_a_stop_signal_and_no_other_stop():
     assert [name for name in names if "stop" in name] == ["stop"]
     assert typing.get_type_hints(WalkSubtask)["stop"] == StopSignal | None
     assert a_command(stop=stop).stop is stop
+
+
+STEP_COMMANDS = [
+    pytest.param(lambda: RunGit(Path("/abs/repo"), ("remote",)), id="run git"),
+    pytest.param(lambda: CheckRef(Path("/abs/repo"), "refs/heads/main"), id="check a ref"),
+    pytest.param(lambda: RefreshRepository(Path("/abs/repo")), id="refresh a repository"),
+    pytest.param(lambda: EnsureWorktree("m1/task-9", "main", Path("/abs/wt"), Path("/abs/repo")), id="ensure a worktree"),
+    pytest.param(lambda: MergeTip(Path("/abs/repo"), Path("/abs/wt"), "m5-integrate", "main", "m5/story-a"), id="merge a tip"),
+    pytest.param(lambda: MeasureMerge(Path("/abs/wt")), id="measure a merge"),
+]
+
+
+@pytest.mark.parametrize("make", STEP_COMMANDS)
+def test_a_step_command_compares_by_value(make):
+    assert make() == make()
+
+
+@pytest.mark.parametrize("make", STEP_COMMANDS)
+def test_a_step_command_is_frozen(make):
+    command = make()
+    first = dataclasses.fields(command)[0].name
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(command, first, None)
+
+
+def test_ensure_worktree_does_not_fast_forward_unless_asked():
+    assert EnsureWorktree("m1/task-9", "main", Path("/abs/wt"), Path("/abs/repo")).fast_forward is False
+
+
+def test_step_commands_differ_by_any_field():
+    assert (RunGit(Path("/abs/repo"), ("remote",)) != RunGit(Path("/abs/repo"), ("worktree", "prune")),
+            CheckRef(Path("/abs/repo"), "a") != CheckRef(Path("/abs/other"), "a"),
+            EnsureWorktree("b", "main", Path("/w"), Path("/r")) != EnsureWorktree("b", "main", Path("/w"), Path("/r"), True),
+            MergeTip(Path("/r"), Path("/w"), "i", "main", "t") != MergeTip(Path("/r"), Path("/w"), "i", "main", "u"),
+            MeasureMerge(Path("/w")) != MeasureMerge(Path("/v"))) == (True, True, True, True, True)

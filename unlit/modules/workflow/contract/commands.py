@@ -43,3 +43,59 @@ class WalkSubtask:
     extra_context: Mapping[str, object] = field(default_factory=dict)
     stop: StopSignal | None = None
     resume_from: SavedCheckpoint | None = None
+
+
+@dataclass(frozen=True)
+class RunGit:
+    """Run git once in the repository at `repo`, an absolute path, with `argv`: the arguments after `-C <repo>`, each one
+    argument, with no shell and no lock."""
+
+    repo: Path
+    argv: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CheckRef:
+    """Ask whether `ref` resolves in the repository at `repo`, an absolute path, with no lock."""
+
+    repo: Path
+    ref: str
+
+
+@dataclass(frozen=True)
+class RefreshRepository:
+    """Under the git lock of the repository at `repo`, an absolute path: fetch `origin` when it is one of its remotes,
+    then prune its worktree records."""
+
+    repo: Path
+
+
+@dataclass(frozen=True)
+class EnsureWorktree:
+    """Make sure `branch` is checked out in a worktree at `worktree` of the repository at `repo_dir`, a missing branch cut
+    from `base`; with `fast_forward`, local `base` is first fast-forwarded to `origin/<base>` when that loses nothing."""
+
+    branch: str
+    base: str
+    worktree: Path
+    repo_dir: Path
+    fast_forward: bool = False
+
+
+@dataclass(frozen=True)
+class MergeTip:
+    """Merge `tip` into `integration_branch`, checked out at `worktree` of the repository at `repo_dir` (made from
+    `base_branch` when missing); a conflict is left in progress for a resolver."""
+
+    repo_dir: Path
+    worktree: Path
+    integration_branch: str
+    base_branch: str
+    tip: str
+
+
+@dataclass(frozen=True)
+class MeasureMerge:
+    """Read what git says about the merge in `worktree`, changing nothing."""
+
+    worktree: Path
