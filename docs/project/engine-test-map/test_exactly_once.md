@@ -52,3 +52,6 @@ a journal write.
 
 - `U::test_the_summary_carries_the_agent_runners_warnings_after_the_walks`: the runner's reuse and decline warnings
   reach the summary (deviation "The walk's summary carries the agent runner's warnings").
+- `WX::test_a_phase_finished_in_the_relaunch_is_adopted_from_it_not_dispatched_again`: a relaunch that finishes a phase
+  its source run only began is the next resume's source, not the earlier run (deviation "A phase finished in a
+  relaunch is adopted from it").

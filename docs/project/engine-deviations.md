@@ -654,3 +654,19 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   changed with it.
 - **Milestone 5.** The composition root must give the walk's runners `cancelled=ThreadBridge.cancelled`. The replay
   expects a hung verification command to end red with `timed_out`, not a turn timeout; no recording holds one.
+
+## A phase finished in a relaunch is adopted from the relaunch
+
+- **`am`.** `_floor` returns the carried floor (naming the run the resume was read from) unchanged for the turn it was
+  carried for. After run-1 dies mid-`spec`, run-2 (resumed from run-1) saves that floor, finishes `spec` ok and dies before
+  its next checkpoint, the next resume reads only run-1, finds no `ok` attempt there and dispatches `spec_author` again,
+  silently.
+- **`unlit`.** `CheckpointService` is given the recorded runs and keeps the carried floor only while its source run
+  still holds an `ok` attempt above that floor (or cannot be read: it then holds none). Otherwise the floor is the
+  current run's own, with the highest attempt its folder holds, so a phase this run records `ok` is what the next resume
+  adopts. A carried floor that can still adopt is kept, as in `am`.
+- **Differs from.** `am`'s `runtime/checkpoint.py` floor choice; no recording holds a relaunch that dies twice. The pin
+  is `tests/modules/workflow/application/test_walk_exactly_once.py::test_a_phase_finished_in_the_relaunch_is_adopted_from_it_not_dispatched_again`.
+- **Milestone 5.** The composition root must give `CheckpointService` the same `RecordedRuns` as the agent runner. The
+  replay expects the floor of a relaunch's first checkpoint to name the relaunch when the earlier run recorded no `ok`
+  attempt; no recording holds one.

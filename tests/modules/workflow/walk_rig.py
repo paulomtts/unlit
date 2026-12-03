@@ -442,7 +442,8 @@ class Rig:
             )
 
         def checkpoints(run: RunPlace) -> CheckpointService:
-            return CheckpointService(journal=journals.checkpoint, attempts=attempts, wall_clock=self.clock, run=run)
+            return CheckpointService(journal=journals.checkpoint, attempts=attempts, wall_clock=self.clock, run=run,
+                                     recorded=self.recorded)
 
         def steps(settings: StepSettings) -> StepRunnerService:
             return StepRunnerService(journal=journals.step, attempts=attempts, gates=gates, clock=self.clock,

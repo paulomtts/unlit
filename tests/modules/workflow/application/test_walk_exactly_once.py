@@ -168,6 +168,18 @@ def test_a_crash_mid_dispatch_dispatches_again():
     assert (resumed.summary.status, resumed.summary.warnings, rig.launcher.count("spec_author")) == ("done", [], 2)
 
 
+def test_a_phase_finished_in_the_relaunch_is_adopted_from_it_not_dispatched_again():
+    rig = Rig(ends={"spec_author": [Crash(), CLEAN_END]})
+    died = crashed(rig)
+    relaunched = crashed(rig, crashing_at(BEFORE_VALIDATE_SPEC - BEFORE_SPEC + 1), run=OTHER_RUN, resume_from=died.latest())
+
+    third = rig.walk(run=OTHER_RUN, resume_from=relaunched.latest())
+
+    assert relaunched.latest().checkpoint.floor == Adoption("spec", 0, "run-2", 0)
+    assert (third.summary.status, third.summary.warnings, rig.launcher.count("spec_author")) == (
+        "done", [reused_warning("spec", 1, "run-2")], 2)
+
+
 def test_a_looped_phase_dispatches_every_iteration_and_is_never_adopted():
     rig = Rig(results={"spec_critic": [criticised(blockers=True), criticised()]},
               ends={"spec_author": [CLEAN_END, Crash(), CLEAN_END]})
