@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from unlit.modules.runs.application.logic.short_id import short_id
+from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.slugify import slugify
 
 
