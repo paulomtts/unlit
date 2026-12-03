@@ -257,3 +257,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `...::test_a_stream_that_cannot_be_flushed_does_not_stop_the_exec`.
 - **Commit.** `e5aa608`.
 - **Milestone 5.** The replay need expect nothing visible except output `am` lost now being present.
+
+## `BoardError` carries no `argv` and no `exit_code`
+
+- **`am`.** `BoardError(message, *, argv, exit_code=None, error_type=None)`; `str(error)` is
+  `"<message> (argv=[...], exit_code=...)"`, and the rollup's depth guard sets `argv` to `brd show <current>`.
+- **`unlit`.** `BoardError(message, *, error_type=None)` (`unlit/modules/workflow/domain/errors.py`); `str(error)` is
+  the bare message, and the depth guard carries no argv. An in-process board has no command line and no exit code.
+- **Differs from.** The cases `rollup.a_nonexistent_card_raises_board_error`, `rollup.an_empty_card_id_raises_board_error`,
+  `rollup.a_failed_rollup_releases_the_board_lock` and `rollup.the_walk_is_capped_at_sixteen_ancestors` of the steps
+  seam recording (`tests/scenario/recordings/seams/steps.json`). The `unlit` pins are
+  `tests/modules/workflow/domain/test_errors.py::test_a_board_error_carries_its_message_and_error_type_and_no_command_line`
+  and `tests/modules/workflow/application/services/test_rollup_replay.py::test_each_rollup_case_answers_what_am_recorded`.
+- **Commit.** `4be87e2`.
+- **Milestone 5.** A recorded `BoardError` message ends without ` (argv=..., exit_code=...)`.
