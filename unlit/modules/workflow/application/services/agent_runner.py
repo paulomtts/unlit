@@ -1,0 +1,184 @@
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from unlit.kernel.time import Clock
+from unlit.modules.workflow.application.logic.binding import gate_values
+from unlit.modules.workflow.application.logic.brief import compose_brief
+from unlit.modules.workflow.application.logic.dispatch import (
+    append_feedback,
+    broken_gate_message,
+    build_dispatch,
+    resolve_target,
+    timeout_for,
+)
+from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
+from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
+from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, RunnerSettings, Target, Verdict
+from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy
+from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, PhaseStatus
+from unlit.modules.workflow.domain.phases import AgentPhase
+from unlit.modules.workflow.domain.prompt import RenderedPrompt
+from unlit.modules.workflow.domain.roles import RoleBundle
+
+
+class AgentRunnerService:
+    """Runs one agent phase of a card to a terminal outcome.
+
+    `warnings` starts empty and collects, across calls, every gate warning and every one-shot redispatch.
+    """
+
+    def __init__(
+        self,
+        *,
+        roles: RoleFiles,
+        launcher: AgentLauncher,
+        journal: PhaseJournal,
+        attempts: AttemptService,
+        gates: GateEvaluationService,
+        clock: Clock,
+        settings: RunnerSettings,
+    ) -> None:
+        self._roles = roles
+        self._launcher = launcher
+        self._journal = journal
+        self._attempts = attempts
+        self._gates = gates
+        self._clock = clock
+        self._settings = settings
+        self.warnings: list[str] = []
+
+    def run(self, phase: AgentPhase, context: Mapping[str, Any], rendered: RenderedPrompt) -> Any:
+        """Run `phase` and return its result: the validated result's JSON dump, or `None` for a phase with no result.
+
+        Before anything is recorded or launched, the role is loaded (its `RoleBundleError` propagates), its harness and
+        model resolved, and `context["worktree"]` read; a resolution failure, or a worktree missing or `None`, raises
+        `EngineError` naming the phase. Then the phase is recorded `started` and attempts run, each recorded `started`
+        before its launch and again with how it ended. An attempt is retried within `phase.retry.max_attempts` (1 with
+        no retry block) on the outcomes `phase.retry.on` names, each failure's detail fed back to the next brief; the
+        first `harness_error` of a call that did not time out gets one more dispatch that spends no budget; a broken
+        gate or a usage-limit hit ends the phase at once. On `ok` the phase is recorded `done`; otherwise `failed` with
+        the detail, and `AgentPhaseFailed` is raised carrying the outcome, the detail and any result the attempt made.
+
+        After `started`: `JournalBusy` propagates with nothing more recorded; any other `Exception` records the phase
+        `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a `BaseException` that is not an
+        `Exception` propagates with nothing more recorded.
+        """
+        role = self._roles.load(phase.role)
+        names = self._launcher.harnesses()
+        target = resolve_target(
+            role, self._settings.harness_map, names.names, default_harness=names.default, phase=phase.name
+        )
+        cwd = self._worktree(context, phase.name)
+        started_at = self._clock.now()
+        self._record_phase(phase.name, "started", started_at, None, None)
+        budget = 1 if phase.retry is None else phase.retry.max_attempts
+        retry_on = () if phase.retry is None else phase.retry.on
+        feedback: list[str] = []
+        redispatched = False
+        counted = 0
+        try:
+            while True:
+                n, verdict = self._attempt(phase, context, rendered, tuple(feedback), target, role, cwd)
+                if verdict.status == "ok":
+                    self._record_phase(phase.name, "done", started_at, self._clock.now(), None)
+                    return verdict.result
+                if verdict.limit is not None:
+                    break
+                if verdict.status == "harness_error" and not redispatched and not verdict.timed_out:
+                    redispatched = True
+                    self.warnings.append(
+                        f"phase {phase.name!r}: attempt {n} ended harness_error ({verdict.detail}); dispatching once more"
+                    )
+                    continue
+                counted += 1
+                if verdict.fatal or verdict.status not in retry_on or counted >= budget:
+                    break
+                feedback.append(verdict.detail or verdict.status)
+        except JournalBusy:
+            raise
+        except Exception as error:
+            self._record_phase(phase.name, "failed", started_at, self._clock.now(), f"{type(error).__name__}: {error}")
+            raise
+        detail = verdict.detail or verdict.status
+        self._record_phase(phase.name, "failed", started_at, self._clock.now(), detail)
+        raise AgentPhaseFailed(phase.name, outcome=verdict.status, detail=detail, result=verdict.result)
+
+    def _attempt(
+        self,
+        phase: AgentPhase,
+        context: Mapping[str, Any],
+        rendered: RenderedPrompt,
+        feedback: Sequence[str],
+        target: Target,
+        role: RoleBundle,
+        cwd: Path,
+    ) -> tuple[int, Verdict]:
+        n, folder = self._attempts.open_attempt(self._settings.run_folder / self._settings.card_id, phase.name)
+        brief = compose_brief(
+            role,
+            rendered,
+            result_path=None if phase.result is None else folder / RESULT_NAME,
+            result_model=phase.result,
+        )
+        prompt_path = self._attempts.write_prompt(replace(rendered, text=append_feedback(brief, feedback)), folder)
+        timeout = timeout_for(phase.name, self._settings.harness_timeouts, self._settings.harness_timeout)
+        dispatch = build_dispatch(
+            target=target, role=role, cwd=cwd, prompt_path=prompt_path, attempt_dir=folder, timeout=timeout
+        )
+        stdout_path = folder / STDOUT_NAME
+        self._record_attempt(
+            phase.name,
+            AttemptRecord(n, dispatch, "started", None, None, prompt_path, dispatch.result_path, stdout_path),
+        )
+        end = self._launcher.launch(dispatch, mode=self._settings.launcher_mode, stdout_path=stdout_path)
+        verdict = self._attempts.classify(end, None if phase.result is None else dispatch.result_path, phase.result)
+        if verdict.status == "ok":
+            verdict = self._judge(phase, context, verdict)
+        self._record_attempt(
+            phase.name,
+            AttemptRecord(
+                n, dispatch, verdict.status, end.exit_code, end.duration, prompt_path, dispatch.result_path, stdout_path
+            ),
+        )
+        return n, verdict
+
+    def _judge(self, phase: AgentPhase, context: Mapping[str, Any], verdict: Verdict) -> Verdict:
+        gates = self._gates.evaluate(phase, gate_values(context, phase.name, verdict.result), self.warnings)
+        if gates.kind == "fail" and gates.detail is not None:
+            return Verdict("gate_failed", detail=gates.detail["message"], result=verdict.result)
+        if gates.kind == "broken" and gates.detail is not None:
+            return Verdict(
+                "gate_failed",
+                detail=broken_gate_message(phase.name, gates.detail),
+                fatal=True,
+                result=verdict.result,
+            )
+        return verdict
+
+    def _record_phase(
+        self, name: str, status: PhaseStatus, started_at: datetime, ended_at: datetime | None, detail: str | None
+    ) -> None:
+        self._journal.record_phase(
+            self._settings.story_id,
+            self._settings.card_id,
+            PhaseRecord(name, "agent", status, started_at, ended_at, detail),
+        )
+
+    def _record_attempt(self, phase_name: str, attempt: AttemptRecord) -> None:
+        self._journal.record_attempt(self._settings.story_id, self._settings.card_id, phase_name, attempt)
+
+    def _worktree(self, context: Mapping[str, Any], phase_name: str) -> Path:
+        worktree = context.get("worktree")
+        if worktree is None:
+            raise EngineError(
+                "cannot dispatch: the context has no worktree to run the harness in (the worktree phase runs before"
+                " any agent phase that writes)",
+                phase=phase_name,
+            )
+        return Path(worktree)
