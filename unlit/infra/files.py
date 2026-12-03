@@ -62,6 +62,15 @@ class LocalFiles:
         except OSError:
             return None
 
+    def folder_entries(self, path: Path) -> list[Path]:
+        """The entries of the folder at `path`, in no promised order; an `OSError` raises as it is."""
+        return list(path.iterdir())
+
+    def append_bytes(self, path: Path, data: bytes) -> None:
+        """Append `data` to the file at `path`, created when missing; an `OSError` raises as it is."""
+        with path.open("ab") as handle:
+            handle.write(data)
+
     def is_folder(self, path: Path) -> bool:
         """Whether a folder exists at `path`, symlinks followed."""
         return path.is_dir()
