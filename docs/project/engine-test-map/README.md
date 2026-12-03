@@ -861,8 +861,8 @@ that leaves nothing to close.
 **test_limits.md**
 
 13. No gate test or guard checks that only the `claude` adapter's files name `claude_limits` or quote `hit your`:
-    `application/services/limit_service.py` imports `parse_limit` too, and a `harness` file or `README.md` quoting the
-    wording would pass every gate. Milestone 3, the maintainer's call.
+    `application/logic/claude.py` and `application/services/limit_service.py` both import `parse_limit`, and a
+    `harness` file or `README.md` quoting the wording would pass every gate. Milestone 3, the maintainer's call.
     [test_limits.md, Finding 2](test_limits.md#findings)
 
 `test_base.md`, `test_claude.md` and `test_registry.md` have no findings.
