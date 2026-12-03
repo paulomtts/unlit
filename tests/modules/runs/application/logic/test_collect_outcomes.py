@@ -109,6 +109,16 @@ def test_a_story_escalated_twice_keeps_its_first_outcome():
     assert outcomes == [later, replace(first, primary=True)]
 
 
+def test_a_story_stopped_twice_keeps_its_first_outcome():
+    a = a_plan_story(1, [a_plan_subtask(11), a_plan_subtask(12)])
+    plan = a_supervisor_plan([a])
+    first = a_lane_outcome("stopped", a.id, subtask=a_plan_id(11), before_phase="plan")
+    again = a_lane_outcome("stopped", a.id, subtask=a_plan_id(12), before_phase="implement")
+
+    outcomes = collect_outcomes(plan, set(), [LaneStopped(first), LaneStopped(again)], {})
+
+    assert outcomes == [first]
+
 def test_a_base_only_lanes_finished_outcome_counts_without_a_node_output():
     a = a_plan_story(1, [a_plan_subtask(11)])
     b = a_plan_story(2, [a_plan_subtask(21)])

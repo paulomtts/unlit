@@ -455,4 +455,5 @@ Not built here:
 | `CO::test_a_finished_outcome_without_a_node_output_is_not_done` | a finished outcome counts only with a node output |
 | `CO::test_the_primary_mark_does_not_change_the_raised_outcome` | the primary is a copy |
 | `CO::test_a_story_escalated_twice_keeps_its_first_outcome` | the first escalation per story counts |
+| `CO::test_a_story_stopped_twice_keeps_its_first_outcome` | the first stop per story counts |
 | `CO::test_a_base_only_lanes_finished_outcome_counts_without_a_node_output` | a base-only lane needs no node output |
