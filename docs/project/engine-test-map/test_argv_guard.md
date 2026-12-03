@@ -45,7 +45,7 @@ Abbreviations: `U` is `tests/modules/harness/application/logic/test_argv_guard.p
 | `test_reexec_neutral_execs_the_interpreter_on_the_neutral_argv:198` | reshaped | `I::test_a_neutralizable_argv_reaches_the_port_neutral`, `A::test_exec_runs_the_interpreter_on_the_script_and_argv` | the neutral argv and environment reach the port; the adapter puts the interpreter and the script in front and keeps every variable |
 | `test_reexec_neutral_leaves_a_neutral_argv_alone:220` | reshaped | `I::test_reexec_neutral_result[left-alone-no-verify]`, `I::test_reexec_neutral_result[left-alone-already-neutral]`, `I::test_reexec_neutral_result[left-alone-other-command]` | the port is never called |
 | `test_reexec_neutral_returns_the_warning_when_the_exec_fails:231` | reshaped | `I::test_reexec_neutral_result[visible-exec-failed]`, `A::test_an_exec_failure_propagates_as_os_error`, `U::test_the_names_are_the_unlit_ones` | also rows `visible-interpreter-missing` and `visible-permission-denied` |
-| `test_only_argv_guard_calls_os_execve:245` | reshaped | `G::test_only_the_infra_exec_client_names_execve` | the one site is `infra/process_exec.py` |
+| `test_only_argv_guard_calls_os_execve:245` | reshaped | `G::test_only_the_infra_exec_client_names_an_exec_function`, `G::test_any_exec_family_name_is_reported` | the one site is `infra/process_exec.py`; every `exec*` and `posix_spawn*` name is refused elsewhere |
 | — | added | `U::test_the_names_are_the_unlit_ones` | the five names a caller relies on, with their `unlit` values |
 | — | added | `A::test_an_exec_failure_propagates_as_os_error` | the adapter lets an `OSError` through for the controller |
 | — | added | `I::test_an_error_the_controller_does_not_handle_propagates` | only `OSError` becomes `ArgvVisible` |

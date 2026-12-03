@@ -50,7 +50,7 @@ Source: `am` at `74cc2a0`, `tests/test_detach.py`. Card `780ba591`.
 | — | added | `tests/modules/harness/application/logic/test_detach_files.py::test_the_names_are_the_detach_ones` | |
 | — | added | `tests/modules/harness/application/logic/test_detach_files.py::test_run_files_are_the_log_and_report_in_the_run_folder` | |
 | — | added | `tests/modules/harness/application/logic/test_detach_files.py::test_board_files_are_the_stem_with_each_suffix` | |
-| — | added | `tests/modules/harness/application/logic/test_detach_files.py::test_a_stem_is_joined_as_given`, `tests/modules/runstore/domain/test_store_layout.py::test_the_store_files_are_named_under_the_data_folder[a run id is joined as given, a parent step kept]` | a stem or run id with `/` or `..` is joined literally, as in `am` |
+| — | added | `tests/modules/harness/application/logic/test_detach_files.py::test_a_stem_that_is_not_one_path_component_is_refused`, `tests/modules/harness/application/test_open_board_log.py::test_a_stem_that_is_not_one_path_component_is_refused_before_anything_opens`, `tests/modules/harness/application/test_open_run_log.py::test_a_run_id_that_is_not_one_path_component_is_refused_before_anything_opens`, `tests/modules/runstore/domain/test_store_layout.py::test_the_store_files_are_named_under_the_data_folder[a run id is joined as given, a parent step kept]` | a stem or run id that is not one path component is refused before any folder or file is made, where `am` joined it as given; the layout itself still joins as given; pins a deviation, see `engine-deviations.md` |
 | — | added | `tests/modules/harness/adapters/test_local_detach_files.py::test_a_failed_replace_leaves_no_temp_file_and_raises` | |
 | — | added | `tests/modules/harness/adapters/test_local_detach_files.py::test_replace_whole_does_not_create_a_missing_folder` | |
 | — | added | `tests/modules/harness/adapters/test_fork_detacher.py::test_the_child_reads_from_dev_null` | |
@@ -70,6 +70,6 @@ Source: `am` at `74cc2a0`, `tests/test_detach.py`. Card `780ba591`.
 | — | added | `tests/modules/harness/application/test_detach.py::test_the_spawned_child_is_handed_out_untouched` | |
 | — | added | `tests/modules/harness/application/test_detach.py::test_an_error_the_controller_does_not_handle_propagates` | |
 | — | added | `tests/modules/harness/application/test_open_board_log.py::test_a_taken_board_log_spawns_nothing_and_writes_nothing` | |
-| — | added | `tests/architecture/test_one_fork_site.py::test_only_the_infra_fork_client_names_fork_or_setsid` | the one fork site is `infra/process_fork.py` |
+| — | added | `tests/architecture/test_one_fork_site.py::test_only_the_infra_fork_client_names_a_fork_function_or_setsid`, `tests/architecture/test_one_fork_site.py::test_any_fork_family_name_is_reported` | the one fork site is `infra/process_fork.py`; `fork`, `forkpty` and `setsid` are all refused elsewhere |
 | — | added | `tests/modules/harness/domain/test_published.py::test_a_spawned_child_shows_its_pid_go_and_abort_in_this_order`, `tests/modules/harness/domain/test_published.py::test_a_spawned_child_cannot_be_changed` | |
 | — | added | `tests/modules/harness/domain/test_errors.py::test_run_folder_unavailable_names_the_kind_and_the_message` | |
