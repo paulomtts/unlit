@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from unlit.modules.runstore.domain.published import PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
 
 @dataclass(frozen=True)
@@ -107,3 +107,11 @@ class RecordSubtask:
 
     story_id: str
     subtask: SubtaskEntry
+
+
+@dataclass(frozen=True)
+class SaveCheckpoint:
+    """Save `checkpoint` as the next checkpoint of the card `card_id` in the run this process holds."""
+
+    card_id: str
+    checkpoint: CheckpointEntry

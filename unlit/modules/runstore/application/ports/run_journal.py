@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from unlit.modules.runstore.domain.published import PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
 
 class RunJournal(Protocol):
@@ -14,6 +14,12 @@ class RunJournal(Protocol):
 
     def record_subtask(self, story_id: str, subtask: SubtaskEntry) -> None:
         """Write `subtask` of the story `story_id`, without its phases, replacing the subtask of that card.
+        `StoreBusyError` when the store gave up after its retries, `NoRunOpenError` when there is no run to record into;
+        anything else propagates."""
+        ...
+
+    def save_checkpoint(self, card_id: str, checkpoint: CheckpointEntry) -> None:
+        """Write `checkpoint` as the next checkpoint of the card `card_id`, with its floor when it has one.
         `StoreBusyError` when the store gave up after its retries, `NoRunOpenError` when there is no run to record into;
         anything else propagates."""
         ...

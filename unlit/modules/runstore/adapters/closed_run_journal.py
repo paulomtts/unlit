@@ -1,4 +1,4 @@
-from unlit.modules.runstore.contract import PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.contract import CheckpointEntry, PhaseEntry, SubtaskEntry
 from unlit.modules.runstore.domain.errors import NoRunOpenError
 
 
@@ -10,5 +10,9 @@ class ClosedRunJournal:
         raise NoRunOpenError()
 
     def record_subtask(self, story_id: str, subtask: SubtaskEntry) -> None:
+        """Raises `NoRunOpenError`; nothing is written."""
+        raise NoRunOpenError()
+
+    def save_checkpoint(self, card_id: str, checkpoint: CheckpointEntry) -> None:
         """Raises `NoRunOpenError`; nothing is written."""
         raise NoRunOpenError()

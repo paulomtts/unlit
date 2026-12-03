@@ -36,6 +36,8 @@ from unlit.modules.runstore.contract import (
     RunsRefused,
     RunsResult,
     RunsShown,
+    SaveCheckpoint,
+    SaveCheckpointResult,
     ShowEvents,
     ShowLogs,
     ShowStatus,
@@ -183,6 +185,16 @@ class RunstoreController:
         exception propagates."""
         try:
             self._journal.record_subtask(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def save_checkpoint(self, cmd: SaveCheckpoint) -> SaveCheckpointResult:
+        """`Recorded()` once the checkpoint is saved; `RecordRefused` with the error's class name and text when the
+        store gave up after its retries (`StoreBusyError`) or this process holds no run (`NoRunOpenError`). Any other
+        exception propagates."""
+        try:
+            self._journal.save_checkpoint(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
             return RecordRefused(kind=type(error).__name__, message=str(error))
         return Recorded()

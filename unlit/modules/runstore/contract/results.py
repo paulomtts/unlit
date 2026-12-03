@@ -189,3 +189,5 @@ class RecordRefused:
 RecordPhaseResult = Recorded | RecordRefused
 
 RecordSubtaskResult = Recorded | RecordRefused
+
+SaveCheckpointResult = Recorded | RecordRefused

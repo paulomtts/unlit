@@ -29,3 +29,27 @@ class SubtaskEntry:
     base_branch: str
     status: str
     worktree_path: Path | None
+
+
+@dataclass(frozen=True)
+class FloorEntry:
+    """The agent-phase turn a checkpoint names, `phase` on loop `loop`, and the run `source_run` and attempt count
+    `floor` its floor came from."""
+
+    phase: str
+    loop: int
+    source_run: str
+    floor: int
+
+
+@dataclass(frozen=True)
+class CheckpointEntry:
+    """One checkpoint of a subtask's agent as written: the workflow's name and digest, `reason` (`turn`, `parked`,
+    `done` or `escalated`), the agent's state, when it was saved, and its floor, `None` when it names none."""
+
+    workflow: str
+    digest: str
+    reason: str
+    agent: dict
+    saved_at: datetime
+    floor: FloorEntry | None
