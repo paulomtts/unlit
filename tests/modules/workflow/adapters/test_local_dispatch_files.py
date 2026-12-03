@@ -108,3 +108,25 @@ def test_write_text_into_a_missing_folder_raises_and_creates_nothing(tmp_path):
         files().write_text(missing / "prompt.txt", TEXT)
 
     assert not (tmp_path / "runs").exists()
+
+
+
+
+def test_make_folder_makes_the_folder_and_its_parents(tmp_path):
+    files().make_folder(tmp_path / "runs" / "r1" / "explore.1")
+
+    assert (tmp_path / "runs" / "r1" / "explore.1").is_dir()
+
+
+def test_make_folder_keeps_an_existing_folder_and_what_it_holds(tmp_path):
+    folder = a_folder(tmp_path)
+    (folder / "prompt.txt").write_text("kept\n", encoding="utf-8")
+
+    files().make_folder(folder)
+
+    assert (folder / "prompt.txt").read_text(encoding="utf-8") == "kept\n"
+
+
+def test_make_folder_over_a_file_raises(tmp_path):
+    with pytest.raises(FileExistsError):
+        files().make_folder(a_file(tmp_path))

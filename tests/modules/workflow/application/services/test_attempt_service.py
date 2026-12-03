@@ -137,3 +137,29 @@ def test_classify_after_a_clean_exit_is_read_result():
     service = AttemptService(FakeDispatchFiles(files={RESULT: VALID}))
 
     assert service.classify(CLEAN, RESULT, SpecResult) == service.read_result(RESULT, SpecResult) == VALID_OK
+
+
+
+
+@pytest.mark.parametrize("given, phase, then", [
+    pytest.param({}, "explore", (1, CARD / "explore.1"), id="the first attempt makes phase dot one in the card folder"),
+    pytest.param({"folders": {CARD / "explore.1"}}, "explore", (2, CARD / "explore.2"),
+                 id="an existing attempt gives the next number"),
+])
+def test_open_attempt(given, phase, then):
+    files = FakeDispatchFiles(**given)
+
+    opened = AttemptService(files).open_attempt(CARD, phase)
+
+    assert (opened, then[1] in files.folders, CARD in files.folders) == (then, True, True)
+
+
+def test_open_attempt_refuses():
+    files = FakeDispatchFiles(files={ATTEMPT: PermissionError(13, "Permission denied")})
+
+    with pytest.raises(EngineError) as caught:
+        AttemptService(files).open_attempt(CARD, "explore")
+
+    assert (caught.value.phase, caught.value.reason, type(caught.value.__cause__)) == (
+        "explore", f"cannot make the attempt folder {ATTEMPT}: PermissionError: [Errno 13] Permission denied",
+        PermissionError)

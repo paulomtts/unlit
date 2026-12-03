@@ -54,6 +54,10 @@ def test_a_written_file_reads_back(given, text):
                  id="a write into an unknown folder raises"),
     pytest.param({"folders": {ATTEMPT}, "files": {PROMPT: REFUSED}}, methodcaller("write_text", PROMPT, "x"),
                  PermissionError, id="a held error raises on write"),
+    pytest.param({"files": {ATTEMPT: REFUSED}}, methodcaller("make_folder", ATTEMPT), PermissionError,
+                 id="a held error raises on make folder"),
+    pytest.param({"files": {ATTEMPT: b"{}"}}, methodcaller("make_folder", ATTEMPT), FileExistsError,
+                 id="a held file in the way raises on make folder"),
 ])
 def test_the_fake_refuses(given, when, error):
     port: DispatchFiles = FakeDispatchFiles(**given)
@@ -68,3 +72,27 @@ def test_a_write_into_an_unknown_folder_adds_no_folder_and_no_file():
         fake.write_text(PROMPT, "x")
 
     assert (fake.folders, fake.files, fake.writes) == (set(), {}, [])
+
+
+
+
+@pytest.mark.parametrize("given, then", [
+    pytest.param({}, {ATTEMPT, *ATTEMPT.parents}, id="a folder is made with its parents"),
+    pytest.param({"folders": {ATTEMPT}}, {ATTEMPT, *ATTEMPT.parents}, id="an existing folder is kept"),
+])
+def test_make_folder(given, then):
+    fake = FakeDispatchFiles(**given)
+    port: DispatchFiles = fake
+
+    port.make_folder(ATTEMPT)
+
+    assert (fake.folders, fake.calls[-1]) == (then, ("make_folder", ATTEMPT))
+
+
+def test_a_made_folder_takes_a_write():
+    port: DispatchFiles = FakeDispatchFiles()
+
+    port.make_folder(ATTEMPT)
+    port.write_text(PROMPT, "first prompt\n")
+
+    assert port.read_text(PROMPT) == "first prompt\n"

@@ -23,3 +23,8 @@ class DispatchFiles(Protocol):
         """Replace the file at `path` with `text` encoded as UTF-8. A missing folder is not created: it raises
         `FileNotFoundError`; any other failure raises its `OSError`."""
         ...
+
+    def make_folder(self, path: Path) -> None:
+        """Make the folder at `path` with every missing parent; an existing folder is kept with what it holds. The file
+        system's `OSError` otherwise (a file in the way is `FileExistsError`)."""
+        ...

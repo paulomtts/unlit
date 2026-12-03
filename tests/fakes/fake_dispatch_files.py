@@ -37,3 +37,12 @@ class FakeDispatchFiles:
             raise held
         self.files[path] = text.encode("utf-8")
         self.writes.append((path, text))
+
+    def make_folder(self, path: Path) -> None:
+        self.calls.append(("make_folder", path))
+        held = self.files.get(path)
+        if isinstance(held, OSError):
+            raise held
+        if held is not None:
+            raise FileExistsError(17, "File exists", str(path))
+        self.folders.update({path, *path.parents})

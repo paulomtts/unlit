@@ -35,3 +35,8 @@ class LocalDispatchFiles(DispatchFiles):
         """Replace the file at `path` with the UTF-8 bytes of `text`; a missing folder raises `FileNotFoundError` and is
         not created."""
         path.write_bytes(text.encode("utf-8"))
+
+    def make_folder(self, path: Path) -> None:
+        """Make the folder at `path` with every missing parent; an existing folder is kept. The file system's `OSError`
+        otherwise (a file in the way is `FileExistsError`)."""
+        path.mkdir(parents=True, exist_ok=True)

@@ -66,3 +66,19 @@ class AttemptService:
         if verdict is not None:
             return verdict
         return self.read_result(result_path, model)
+
+    def open_attempt(self, card_folder: Path, phase: str) -> tuple[int, Path]:
+        """Number the next attempt of `phase` in `card_folder` (as `next_attempt`) and make its folder,
+        `<card_folder>/<phase>.<n>`, with any missing parent; return `(n, folder)`.
+
+        Any `OSError` raises `EngineError` naming `phase`, the folder and the error, from that `OSError`.
+        """
+        n = self.next_attempt(card_folder, phase)
+        folder = card_folder / f"{phase}.{n}"
+        try:
+            self._files.make_folder(folder)
+        except OSError as error:
+            raise EngineError(
+                f"cannot make the attempt folder {folder}: {type(error).__name__}: {error}", phase=phase
+            ) from error
+        return n, folder
