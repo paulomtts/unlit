@@ -7,6 +7,7 @@ from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_detacher import FakeDetacher
 from tests.fakes.fake_log_tail import FakeLogTail
 from tests.fakes.fake_probe_runner import FakeProbeRunner
+from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.fake_project_locks import FakeProjectLocks
 from tests.fakes.fake_run_folders import FakeRunFolders
 from unlit.modules.harness.application.controller import HarnessController
@@ -14,6 +15,7 @@ from unlit.modules.harness.application.ports.detach_files import DetachFiles
 from unlit.modules.harness.application.ports.reexec import Reexec
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.launch_service import LaunchService
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
@@ -36,13 +38,19 @@ def controller(
     clock: FakeClock | None = None,
     runner: FakeProbeRunner | None = None,
     locks: FakeProjectLocks | None = None,
+    launcher: FakeProcessLauncher | None = None,
 ) -> HarnessController:
+    limit_service = LimitService(log or FakeLogTail(), clock or FakeClock(NOON_ISH))
+    isolation_service = IsolationService(FakeProbeRunner() if runner is None else runner)
     return HarnessController(
-        limits=LimitService(log or FakeLogTail(), clock or FakeClock(NOON_ISH)),
+        limits=limit_service,
         reexec_neutral=ReexecNeutralService(Mock(spec=Reexec)),
         detach=DetachService(folders=FakeRunFolders(ROOT), files=Mock(spec=DetachFiles), detacher=FakeDetacher()),
-        isolation=IsolationService(FakeProbeRunner() if runner is None else runner),
+        isolation=isolation_service,
         locks=LockService(FakeProjectLocks() if locks is None else locks),
+        launch=LaunchService(
+            FakeProcessLauncher() if launcher is None else launcher, isolation_service, limit_service
+        ),
     )
 
 
@@ -56,11 +64,14 @@ def detach_controller(
     files.open_log.side_effect = open_log
     files.replace_whole.side_effect = replace_whole
     detacher = FakeDetacher() if detacher is None else detacher
+    limit_service = limits()
+    isolation_service = IsolationService(FakeProbeRunner())
     controller = HarnessController(
-        limits=limits(),
+        limits=limit_service,
         reexec_neutral=ReexecNeutralService(Mock(spec=Reexec)),
         detach=DetachService(folders=FakeRunFolders(ROOT) if folders is None else folders, files=files, detacher=detacher),
-        isolation=IsolationService(FakeProbeRunner()),
+        isolation=isolation_service,
         locks=LockService(FakeProjectLocks()),
+        launch=LaunchService(FakeProcessLauncher(), isolation_service, limit_service),
     )
     return controller, files, detacher

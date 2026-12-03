@@ -182,12 +182,12 @@ by design" means the finding records a choice and leaves nothing to close.
     together. Milestone 4. [test_prompt.md, Finding 1](test_prompt.md#findings)
 34. An unreadable document's `EngineError` has no `__cause__`. None, by design.
     [test_prompt.md, Finding 2](test_prompt.md#findings)
-35. `RenderedPrompt.write` and its three tests are left, so no test proves that the prompt reaches disk. Milestone 4.
-    [test_prompt.md, Finding 3](test_prompt.md#findings)
+35. `RenderedPrompt.write` is `AttemptService.write_prompt`, and its three tests are mapped to its tests. Closed by card
+    `d0d50a8e` (03.4.4.2). [test_prompt.md, Finding 3](test_prompt.md#findings)
 36. No test proves that the stem a caller passes to `expand_writes` is `task_stem(card)`. Milestone 1, the
     maintainer's call: the milestone that brings the caller closes it. [test_prompt.md, Finding 4](test_prompt.md#findings)
-37. `dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback` are left. Milestone 4.
-    [test_prompt.md, Finding 5](test_prompt.md#findings)
+37. `dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback` are proved by `append_feedback`'s tests.
+    Closed by card `d0d50a8e` (03.4.4.2). [test_prompt.md, Finding 5](test_prompt.md#findings)
 38. That the real `review` phase declares `plan_hash` is proved by rendering `DeclaredWorkflowsService.task()`'s
     `review` phase. Closed by card `6eaf7a21`. [test_prompt.md, Finding 6](test_prompt.md#findings)
 39. "Composing a contract creates no file" is not a test. A reviewer reads `brief.py` to check it. None, by design.
@@ -909,7 +909,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (`RenderedPrompt.write`, and the parts named by `test_prompt.md`'s findings 1, 3, 5 and 6) |
+| 4, `workflow` | `steps/{docs_commit,integrate,plan_check,rollup,verify,worktree}.py`, `runtime/{bridge,checkpoint,compile,context,engine,state,walk}.py`, `dispatch.py`, `workflow/{task,integrate}.py`, the rest of `prompt.py` (the parts named by `test_prompt.md`'s findings 1 and 6) |
 | 5, `runs` | `bases.py`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), `board.py` (not carried, but replaced by adapters over the board's controller, design l. 155-158) |
 | not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
 

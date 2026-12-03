@@ -2,6 +2,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from unlit.modules.harness.domain.published import LaunchHandle
+
 
 @dataclass(frozen=True)
 class ReadLimit:
@@ -67,3 +69,39 @@ class HoldProjectLock:
     repo_dir: Path
     name: str
     timeout: float | None = None
+
+
+@dataclass(frozen=True)
+class Launch:
+    """Start `argv` in `cwd` under the launcher mode `mode`, its output in `stdout_path`, end it after `timeout`
+    seconds, and answer what happened.
+
+    `mode` is a launcher mode as recorded for a run (`direct`, `bwrap`, `unshare`; `container` and any other name cannot
+    run), not an isolation request: `ResolveIsolation` turns a request (`auto`, `none`, ...) into a mode, once per run.
+    `handle` is the caller's, made before the call: `handle.kill()`, from any thread, ends the process and every
+    process it started while the launch waits.
+    """
+
+    mode: str
+    argv: tuple[str, ...]
+    cwd: Path
+    timeout: float
+    stdout_path: Path
+    handle: LaunchHandle
+
+
+@dataclass(frozen=True)
+class ListHarnesses:
+    """List the harnesses that have an adapter, and the harness a role with no assignment goes to."""
+
+
+@dataclass(frozen=True)
+class BuildCommand:
+    """Build the argv that runs the harness `harness` with `model` on the brief at `prompt_path`, its result file at
+    `result_path`, started in `cwd`. Nothing is read, made or started."""
+
+    harness: str
+    model: str
+    prompt_path: Path
+    result_path: Path
+    cwd: Path

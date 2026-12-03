@@ -1,6 +1,9 @@
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
+
+from unlit.modules.harness.domain.outcome import Outcome as Outcome
 
 LauncherMode = Literal["direct", "bwrap", "unshare", "container"]
 """How a harness process is contained: run as it is, under `bwrap`, under `unshare`, or in a container (named, not
@@ -32,3 +35,48 @@ class Spawned:
     pid: int
     go: Callable[[], None]
     abort: Callable[[], None]
+
+
+class Killable(Protocol):
+    """A started process that can be asked to die."""
+
+    def kill(self) -> None:
+        """Ask the process to die. Asking a process that is already gone is not an error."""
+        ...
+
+
+class LaunchHandle:
+    """The caller's handle on one launch: made before the launch, handed to it, and killed from any thread.
+
+    `kill()` marks the handle killed and asks every process attached so far to die, each once per call; it swallows
+    nothing a process's `kill` raises. `attach(process)` records a process the launch started; when the handle is
+    already killed, that process is asked to die at once. A kill and an attach that race never leave an attached
+    process unasked. Processes are asked outside the handle's lock, so a process's `kill` may read the handle.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._killed = False
+        self._attached: list[Killable] = []
+
+    @property
+    def killed(self) -> bool:
+        """`True` once `kill()` was called, else `False`."""
+        with self._lock:
+            return self._killed
+
+    def kill(self) -> None:
+        """Mark the handle killed and ask every process attached so far to die, once each."""
+        with self._lock:
+            self._killed = True
+            attached = list(self._attached)
+        for process in attached:
+            process.kill()
+
+    def attach(self, process: Killable) -> None:
+        """Record `process`; when the handle is already killed, ask it to die at once."""
+        with self._lock:
+            self._attached.append(process)
+            killed = self._killed
+        if killed:
+            process.kill()

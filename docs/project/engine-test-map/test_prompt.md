@@ -13,15 +13,15 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
    where `am` failed naming `repo_dir` when there was no worktree. Milestone 4.
 2. **An unreadable document's `EngineError` has no `__cause__`**: the adapter turns the exception into text, the
    renderer raises; the message is unchanged. No `am` test looked at the cause. None, by design.
-3. **`RenderedPrompt.write` is left for milestone 4** with its three tests (rows 40-42): it writes a file, and its
-   caller and the attempt folder it writes into (`dispatch`, `paths.attempt_dir`) come over then. Until then no `unlit`
-   test proves the prompt reaches disk, overwrites an earlier attempt's, or refuses a missing folder. Milestone 4.
+3. **`RenderedPrompt.write` is `AttemptService.write_prompt`** (rows 40-42): a domain value does no I/O, so the service
+   writes `rendered.text` through the `DispatchFiles` port, and the rows name its tests and the disk adapter's. Closed
+   by card `d0d50a8e` (03.4.4.2).
 4. **`expand_writes` takes the stem.** No `unlit` test proves the stem a caller passes is `task_stem(card)`
    (`am:dag.py`); that function is `task_stem` in `unlit/modules/runs/application/logic/task_branch.py` (card
    `1608463b`), and no caller passes it yet. Milestone 1, the maintainer's call: the milestone that brings the caller
    proves it.
-5. **`dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback`** (rows 43, 78) are left for milestone 4.
-   Milestone 4.
+5. **`dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback`** (rows 43, 78) are proved by
+   `append_feedback`'s tests, which import the heading from `brief.py`. Closed by card `d0d50a8e` (03.4.4.2).
 6. **The real `review` phase declares `plan_hash`** (row 87): `DeclaredWorkflowsService.task()`'s `review` phase is
    rendered by `tests/modules/workflow/application/services/test_task_declared.py`. Closed by card `6eaf7a21`.
 7. **"Composing a contract creates no file"** (row 72) is not a test: a unit test may touch no file. `brief.py` is in
@@ -56,6 +56,7 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 | the formatting half of `_repo_docs`, `_repo_doc` | `unlit/modules/workflow/application/logic/prompt.py` |
 | `compose_brief`, `_join_sections` (inlined in `compose_brief`), `_result_contract`, `FEEDBACK_HEADING`, `METHODOLOGY_HEADING_PREFIX`, `RESULT_HEADING`, `PROCESS_SAFETY_BLOCK` | `unlit/modules/workflow/application/logic/brief.py` |
 | `expand_writes`, `_PLACEHOLDER` | `unlit/modules/workflow/application/logic/writes_path.py` |
+| `RenderedPrompt.write` | `AttemptService.write_prompt` in `unlit/modules/workflow/application/services/attempt_service.py` (Finding 3) |
 | new: `ResultSchema`, `RepoDocument`, `RepoDocuments` | `unlit/modules/workflow/domain/prompt.py` |
 | new: `FakeRepoDocReader` | `tests/fakes/fake_repo_doc_reader.py` |
 
@@ -64,7 +65,9 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 `D` is `tests/modules/workflow/domain/test_prompt.py`, `L` `tests/modules/workflow/application/logic/test_prompt.py`,
 `B` `tests/modules/workflow/application/logic/test_brief.py`, `W` `tests/modules/workflow/application/logic/test_writes_path.py`,
 `A` `tests/modules/workflow/adapters/test_local_repo_doc_reader.py`, `S` `tests/modules/workflow/adapters/test_shipped_brief_parts.py`,
-`P` `tests/modules/workflow/application/ports/test_repo_doc_reader.py`. Four rows are `left` (40, 41, 42, 72).
+`P` `tests/modules/workflow/application/ports/test_repo_doc_reader.py`, `AS` `tests/modules/workflow/application/services/test_attempt_service.py`,
+`AD` `tests/modules/workflow/adapters/test_local_dispatch_files.py`, `LD` `tests/modules/workflow/application/logic/test_dispatch.py`.
+One row is `left` (72).
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -107,10 +110,10 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 | `test_a_context_without_merge_tip_names_the_key_it_reads:518` | carried | `L::test_a_context_that_cannot_supply_a_declared_input_is_refused[a context without merge tip names the key it reads]` | |
 | `test_a_context_without_conflict_files_names_the_key_it_reads:531` | carried | `L::test_a_context_that_cannot_supply_a_declared_input_is_refused[a context without conflict files names the key it reads]` | |
 | `test_the_producer_map_is_derived_from_the_table_it_describes:544` | reshaped | `L::test_the_producer_map_is_derived_from_the_table_it_describes` | `<= INPUT_NAMES`, not `_TABLE` (Finding 11) |
-| `test_write_puts_utf8_prompt_text_in_the_attempt_directory:552` | left | — | `RenderedPrompt.write`, milestone 4 (Finding 3) |
-| `test_write_overwrites_a_prompt_left_by_an_earlier_attempt:562` | left | — | the same |
-| `test_write_does_not_create_the_directory_and_says_which_one_was_missing:572` | left | — | the same |
-| `test_the_feedback_heading_lives_in_prompt_and_dispatch_reuses_it:584` | reshaped | `B::test_the_headings_are_fixed` | the value; the reuse by `dispatch` is left (Finding 5) |
+| `test_write_puts_utf8_prompt_text_in_the_attempt_directory:552` | reshaped | `AS::test_write_prompt[the prompt lands in the attempt folder as utf-8]`, `AD::test_write_text_writes_the_exact_utf8_bytes` | `RenderedPrompt.write` is `AttemptService.write_prompt` (Finding 3) |
+| `test_write_overwrites_a_prompt_left_by_an_earlier_attempt:562` | reshaped | `AS::test_write_prompt[an earlier prompt is replaced]`, `AD::test_write_text_replaces_an_existing_file` | |
+| `test_write_does_not_create_the_directory_and_says_which_one_was_missing:572` | reshaped | `AS::test_write_prompt_refuses[a missing folder is named and not created]`, `AD::test_write_text_into_a_missing_folder_raises_and_creates_nothing` | the phase, the path and the folder still missing |
+| `test_the_feedback_heading_lives_in_prompt_and_dispatch_reuses_it:584` | reshaped | `B::test_the_headings_are_fixed`, `LD::test_append_feedback[blocks keep their order, one heading each]` | the value, and its reuse by `append_feedback` (Finding 5) |
 | `test_the_brief_orders_system_then_methodology_then_the_rendered_prompt:620` | carried | `B::test_the_brief_orders_system_then_methodology_then_the_rendered_prompt` | |
 | `test_each_methodology_file_gets_its_own_heading_and_a_verbatim_body:641` | carried | `B::test_each_methodology_file_gets_its_own_heading_and_a_verbatim_body` | heading and body asserted together |
 | `test_a_role_with_no_methodology_puts_the_rendered_prompt_after_system_and_the_process_safety_block:657` | carried | `B::test_a_role_with_no_methodology_puts_the_rendered_prompt_after_system_and_the_process_safety_block` | |
@@ -145,7 +148,7 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 | `test_the_brief_without_feedback_is_a_prefix_of_the_brief_with_it:1053` | carried | `B::test_the_brief_without_feedback_is_a_prefix_of_the_brief_with_it` | |
 | `test_blank_feedback_produces_no_feedback_section[4]:1069` | carried | `B::test_blank_feedback_produces_no_feedback_section` (4 rows) | the brief equals the brief without feedback, so the heading is absent |
 | `test_feedback_that_already_ends_in_newlines_does_not_accumulate_blank_lines:1076` | carried | `B::test_feedback_that_already_ends_in_newlines_does_not_accumulate_blank_lines` | |
-| `test_feedback_still_appends_after_the_process_safety_block:1087` | reshaped | `B::test_feedback_still_appends_after_the_process_safety_block` | the `compose_brief` half; `dispatch._append_feedback` is left (Finding 5) |
+| `test_feedback_still_appends_after_the_process_safety_block:1087` | reshaped | `B::test_feedback_still_appends_after_the_process_safety_block`, `LD::test_append_feedback_follows_the_process_safety_block` | the `compose_brief` half, and the `_append_feedback` half (Finding 5) |
 | `test_input_names_are_exactly_the_resolver_table:1104` | reshaped | `L::test_input_names_are_exactly_the_thirteen_names_of_the_table` | compared with the thirteen names, not `_TABLE` |
 | `test_prompt_reads_phases_through_a_protocol_not_the_yaml_type:1110` | reshaped | `L::test_render_prompt_reads_an_agent_phase_and_a_namespace_alike` | the signature introspection is not carried: it tests an annotation, not a behaviour |
 | `test_feedback_renders_each_item_and_nothing_when_empty:1126` | reshaped | `L::test_feedback_renders_each_item_and_nothing_when_empty` (5 rows) | one row per context: `[]`, `{}`, `None`, one item, two items (Finding 12) |

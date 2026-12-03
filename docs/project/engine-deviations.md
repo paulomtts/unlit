@@ -361,3 +361,71 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `4ac17e9`.
 - **Milestone 5.** The replay must expect `refs/unlit/stale/` where the recordings say `refs/am/stale/`, also inside the
   `stale_branch_gate` warning that names the ref; the scratch path is masked in the recordings apart from its prefix.
+## A launch probes its isolating mode before it starts anything
+
+- **`am`.** Dispatch never probed: it called the recorded mode's launcher, so on a host where `bwrap` or `unshare`
+  cannot start, the launch gave either `FileNotFoundError` out of the launcher or a non-zero exit judged a
+  `harness_error` and retried.
+- **`unlit`.** `Launch` under `bwrap` or `unshare` probes the mode first (at most once per mode in a process, the same
+  cache `ResolveIsolation` uses) and answers `IsolationUnavailable(mode, detail)`, with the probe's detail, before
+  anything starts.
+- **Differs from.** No recording. The `unlit` pins are
+  `tests/modules/harness/application/services/test_launch_service.py::test_an_unavailable_isolation_is_raised_before_anything_is_launched`
+  and `tests/modules/harness/application/test_launch.py::test_launch` (rows `bwrap-unavailable` and
+  `unshare-unavailable`).
+- **Commit.** `d871076`.
+- **Milestone 5.** A replay on a host without the recorded tool expects `IsolationUnavailable`, not an attempt.
+
+## `next_attempt` counts attempt folders only
+
+- **`am`.** `next_attempt` is `paths.highest_attempt + 1`, which counts anything at `<phase>.N` (a plain file too) and
+  creates the run's folder.
+- **`unlit`.** `AttemptService.next_attempt` counts only the `<phase>.N` folders that exist in a row in the card's
+  folder, and creates nothing, as `LocalRunTree.highest_attempt` already does (section "`highest_attempt` reads like
+  `recorded_attempts`").
+- **Differs from.** `am`'s `test_next_attempt_equals_highest_attempt_plus_one_on_disk`, whose setup makes folders only,
+  so no `am` test pins the plain-file case. No recording reaches it. The `unlit` pin is
+  `tests/modules/workflow/application/services/test_attempt_service.py::test_next_attempt` (row `a plain file is not an
+  attempt`).
+- **Commit.** `c6eaa7b`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A launch carries a handle, not an `on_spawn` hook
+
+- **`am`.** `AgentRunner` inspects its launcher's signature (`_spawn_kwargs`) and, when the launcher declares
+  `on_spawn`, passes `bridge.current_spawn_hook()`, or `None` outside a bridge call.
+- **`unlit`.** `HarnessLauncher` (`unlit/modules/workflow/adapters/harness_launcher.py`) hands every `Launch` a new
+  `LaunchHandle`, never reused and never killed by the adapter; nothing inspects a signature. Reaching the handle to
+  cancel a running attempt is the bridge's (card `da7f6748`).
+- **Differs from.** `am`'s `test_dispatch.py:2350`, `:2366` and `:2378`; the `unlit` pin is
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_every_launch_gets_a_fresh_unkilled_handle`. No
+  recording sees the hook.
+- **Commit.** `57db376`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A launch that cannot start is `LaunchFailed`
+
+- **`am`.** The launcher's own exception (`UnsupportedLauncherError`, `IsolationUnavailableError`, `ValueError`,
+  `OSError`) propagates out of `AgentRunner`, and the phase's recorded detail is that class and its text.
+- **`unlit`.** `HarnessLauncher` turns each refusal (`CommandRefused`, `LauncherUnsupported`, `IsolationUnavailable`,
+  `LaunchRefused`) into `LaunchFailed(kind, message)`, so the phase's detail is `LaunchFailed: <kind>: <message>`.
+- **Differs from.** `am`'s `test_dispatch.py:1324` and `:1879`; the `unlit` pins are
+  `tests/modules/workflow/adapters/test_harness_launcher.py::test_launch_refuses` and
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_run_raises` (row `a launcher raising
+  LaunchFailed`).
+- **Commit.** `57db376`.
+- **Milestone 5.** A recording whose phase failed to launch shows the `LaunchFailed:` prefix in its phase detail.
+
+## A limit wait asks a stop check it is given
+
+- **`am`.** `AgentRunner.stop_requested` defaults to `None`, and then the usage-limit wait reads the `StopSignal` of
+  `runtime.state.current_run`.
+- **`unlit`.** `AgentRunnerService` is always given a `StopCheck` (`unlit/modules/workflow/application/ports/stop_check.py`)
+  and asks it between the slices of a wait; `StopSignal.stop_requested()` answers its `triggered`, so a `StopSignal` is a
+  `StopCheck`, and nothing looks up the running subtask. Handing the runner the running subtask's signal is the runtime's
+  wiring (card `e12a99f9`).
+- **Differs from.** `am`'s `test_dispatch.py:3044`; the `unlit` pin is
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_a_stop_interrupts_the_wait` and
+  `tests/kernel/test_stop.py::test_stop_requested_after_a_stop`.
+- **Commit.** `7f5b1ab`.
+- **Milestone 5.** The replay need expect nothing.
