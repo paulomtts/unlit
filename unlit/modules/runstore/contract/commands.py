@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from unlit.modules.runstore.domain.published import PhaseEntry, SubtaskEntry
+
 
 @dataclass(frozen=True)
 class ShowStatus:
@@ -86,3 +88,22 @@ class OpenRunFolder:
 @dataclass(frozen=True)
 class OpenBoardsFolder:
     """Make the boards folder, `boards` in the data folder, with its missing parents; what is inside is kept."""
+
+
+@dataclass(frozen=True)
+class RecordPhase:
+    """Record `phase` of the card `card_id` in the story `story_id` of the run this process holds, replacing the phase
+    of that name."""
+
+    story_id: str
+    card_id: str
+    phase: PhaseEntry
+
+
+@dataclass(frozen=True)
+class RecordSubtask:
+    """Record `subtask` of the story `story_id` of the run this process holds, without its phases, replacing the
+    subtask of that card."""
+
+    story_id: str
+    subtask: SubtaskEntry

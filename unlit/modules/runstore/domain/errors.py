@@ -216,3 +216,11 @@ class BackupRefusedError(RuntimeError):
         super().__init__(f"unlit backup refused ({reason}): {path}; nothing has been written")
         self.reason = reason
         self.path = path
+
+
+class NoRunOpenError(RuntimeError):
+    """This process holds no run to record into; the text says so, and that a run's records are written by the process
+    that runs it."""
+
+    def __init__(self) -> None:
+        super().__init__("this process holds no run to record into: a run's records are written by the process that runs it")

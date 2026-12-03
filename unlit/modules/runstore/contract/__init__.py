@@ -2,6 +2,8 @@ from unlit.modules.runstore.contract.commands import (
     ListRuns,
     OpenBoardsFolder,
     OpenRunFolder,
+    RecordPhase,
+    RecordSubtask,
     ShowEvents,
     ShowLogs,
     ShowStatus,
@@ -24,6 +26,10 @@ from unlit.modules.runstore.contract.results import (
     LogsShown,
     OpenBoardsFolderResult,
     OpenRunFolderResult,
+    Recorded,
+    RecordPhaseResult,
+    RecordRefused,
+    RecordSubtaskResult,
     RunsRefused,
     RunsResult,
     RunsShown,
@@ -36,6 +42,7 @@ from unlit.modules.runstore.contract.results import (
     WatchResult,
     WatchShown,
 )
+from unlit.modules.runstore.domain.published import PhaseEntry, SubtaskEntry
 
 __all__ = [
     "ShowStatus",
@@ -72,4 +79,12 @@ __all__ = [
     "FolderRefused",
     "OpenRunFolderResult",
     "OpenBoardsFolderResult",
+    "PhaseEntry",
+    "SubtaskEntry",
+    "RecordPhase",
+    "RecordSubtask",
+    "Recorded",
+    "RecordRefused",
+    "RecordPhaseResult",
+    "RecordSubtaskResult",
 ]
