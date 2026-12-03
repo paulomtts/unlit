@@ -25,7 +25,9 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
 5. **Callers left for other cards**: `am:prompt.py`, `am:dispatch.py`, `am:workflow/phases.py:103` and their tests
    (`am:tests/test_prompt.py`, `am:tests/roles/test_{critic,document,one_shot,reviewer}_briefs.py`,
    `am:tests/harness/test_claude.py:59`) use the loader but are not this card's; they are not rows of this map.
-   Milestones 3 and 4.
+   `harness/claude.py` came over in milestone 3; `dispatch.py` reads the role files through `RoleFiles` in
+   `AgentRunnerService`, and `workflow/phases.py`'s loading is `DeclaredWorkflowsService.check`. Closed by card
+   `d0d50a8e`, with card `6eaf7a21`.
 6. **A missing file's `RoleBundleError` has no `__cause__`.** `unlit.infra.files.LocalFiles.read_text` turns
    `FileNotFoundError` into `None`, so `file is missing` is raised without the original exception chained; in `am` it
    was chained. Reason, role and path are unchanged; no `am` test looked at the cause. None, by design.

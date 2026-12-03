@@ -1,14 +1,15 @@
 # Test map: `am` `tests/workflow/test_declared.py`
 
 Source: `am` at `74cc2a0`, `tests/workflow/test_declared.py`, which tests `src/agent_manager/workflow/task.py` and
-`src/agent_manager/workflow/integrate.py`. Cards `a7d41c09`, `6eaf7a21`.
+`src/agent_manager/workflow/integrate.py`. Cards `a7d41c09`, `6eaf7a21`, `b71967cd`.
 
 ## Findings
 
-1. **`LAUNCHER_TIMEOUT` is declared, not derived.** It is `timedelta(seconds=1800)` in
-   `unlit/modules/workflow/application/logic/agent_timeout.py`, not `timedelta(seconds=dispatch.DEFAULT_TIMEOUT)`:
-   dispatch's `DEFAULT_TIMEOUT` is not in this card's base, and no test proves the two agree (row 34). Milestone 4: the
-   first card whose base holds both, at the latest card `b71967cd` (03.4.7.1).
+1. **`LAUNCHER_TIMEOUT` is derived from dispatch's `DEFAULT_TIMEOUT`.** It was declared as
+   `timedelta(seconds=1800)` in `unlit/modules/workflow/application/logic/agent_timeout.py`, because dispatch's
+   `DEFAULT_TIMEOUT` was not in card `6eaf7a21`'s base; it is now `timedelta(seconds=DEFAULT_TIMEOUT)`, as in `am`, and
+   `L::test_the_launcher_timeout_is_dispatchs_default_timeout` proves the two agree (row 34). Closed by card
+   `b71967cd`.
 2. **No single test checks the declared workflows against the shipped bundles.** No tier may import both a service and
    an adapter, so the check is two halves sharing a literal: `S::test_the_declared_roles_are_the_eight_shipped_roles`
    (the roles of `task()` and `integrate()` are the eight names of `SHIPPED`) and
@@ -38,7 +39,7 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_declared.py`, which tests `src/a
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_both_validate:29` | moved | `S::test_both_workflows_pass_the_check` | `check` loads the roles through `RoleFiles` and passes `INPUT_NAMES` and `LAUNCHER_TIMEOUT` |
-| `test_launcher_timeout_is_the_dispatch_default:34` | left | `L::test_the_launcher_timeout_is_thirty_minutes` | the thirty minutes are proved; the dispatch half is not in this card's base (Finding 1) |
+| `test_launcher_timeout_is_the_dispatch_default:34` | reshaped | `L::test_the_launcher_timeout_is_dispatchs_default_timeout` and `L::test_the_launcher_timeout_is_thirty_minutes` | the constant is derived from `DEFAULT_TIMEOUT` and the thirty minutes are pinned (Finding 1) |
 | `test_task_timeouts_are_the_chosen_values_floored_above_the_launcher:39` | reshaped | `S::test_the_task_agent_timeouts_are_the_chosen_values_floored_above_the_launcher` and `L::test_agent_timeout[twenty minutes is raised to the floor, thirty-five minutes is the floor itself, thirty-six minutes is above the floor and kept, ninety minutes is kept]` | the rule's assertions are a table of its own |
 | `test_the_floor_is_the_launcher_timeout_plus_the_one_margin:55` | moved | `L::test_the_floor_is_the_launcher_timeout_plus_the_one_margin` | the source scan for `minutes=5` is not carried: the floor is `LAUNCHER_TIMEOUT + LAUNCHER_MARGIN` and the value is pinned |
 | `test_integrate_timeout_is_floored_above_the_launcher:64` | moved | `S::test_the_integrate_agent_timeout_is_floored_above_the_launcher` | |

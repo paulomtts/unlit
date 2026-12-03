@@ -8,8 +8,10 @@ from tests.fakes.fake_sleeper import FakeSleeper
 from tests.modules.workflow.application.services.worktree_answers import REFS
 from tests.modules.workflow.walk_rig import (
     CARD_ID,
+    COMMANDS,
     NOW,
     STORY,
+    SUMMARY,
     TASK_AGENT_PHASES,
     TASK_AGENT_ROLES,
     TASK_STEPS,
@@ -26,9 +28,16 @@ from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.dispatch import ProcessEnd
 from unlit.modules.workflow.domain.errors import GitError, JournalBusy
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN
+from unlit.modules.workflow.domain.results import ExploreResult, Verification
 
 LIMITED = ProcessEnd(1, False, 1.0, LimitHit("session", None, "usage limit reached"))
 BROKEN_REFS = GitError("fatal: not a git repository", argv=list(REFS), exit_code=128)
+LINTED = ExploreResult(
+    refused=False,
+    reason=None,
+    summary=SUMMARY,
+    verification=Verification(full_suite=list(COMMANDS), typecheck="uv run mypy", lint=["uv run ruff check"]),
+).model_dump_json()
 
 
 class StoppingSleeper(FakeSleeper):
@@ -77,6 +86,15 @@ def test_a_task_walk_runs_every_phase_in_order_and_ends_done():
     assert walked.statuses == ["done"]
     assert walked.reasons() == ["turn"] * 14 + ["done"]
     assert rig.board.cards[CARD_ID].status == "done"
+
+
+def test_verify_runs_the_cards_commands_then_the_explore_phases_own():
+    rig = Rig(results={"explorer": [LINTED]})
+
+    walked = rig.walk()
+
+    assert (walked.summary.status, [argv for argv, _, _ in rig.runner.calls]) == (
+        "done", [["uv", "run", "pytest", "-q"], ["uv", "run", "mypy"], ["uv", "run", "ruff", "check"]])
 
 
 def test_every_step_is_stamped_by_the_walks_clock():

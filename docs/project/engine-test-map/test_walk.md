@@ -46,7 +46,7 @@ for it.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_importing_the_module_loads_no_pygents:41` | `left` | — | held by `xarch check --strict` (`pygents-only-in-workflow`), not a test (Finding 1) |
+| `test_importing_the_module_loads_no_pygents:41` | left | — | held by `xarch check --strict` (`pygents-only-in-workflow`), not a test (Finding 1) |
 | `test_run_one_step_records_a_raising_gate_as_failed_with_the_error_text:107` | moved | `R::test_a_raising_gate_is_recorded_failed_with_its_error_text` | |
 | `test_run_one_step_lets_a_busy_store_error_from_the_step_propagate:128` | reshaped | `R::test_a_busy_journal_error_from_the_step_propagates` | `StoreBusyError` is the port's `JournalBusy` |
 | `test_run_one_step_records_a_non_mapping_gate_as_failed_engine_error:141` | moved | `R::test_a_non_mapping_gate_is_recorded_failed_as_an_engine_error` | |
