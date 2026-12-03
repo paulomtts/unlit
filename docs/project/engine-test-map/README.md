@@ -184,8 +184,9 @@ by design" means the finding records a choice and leaves nothing to close.
     [test_prompt.md, Finding 2](test_prompt.md#findings)
 35. `RenderedPrompt.write` is `AttemptService.write_prompt`, and its three tests are mapped to its tests. Closed by card
     `d0d50a8e` (03.4.4.2). [test_prompt.md, Finding 3](test_prompt.md#findings)
-36. No test proves that the stem a caller passes to `expand_writes` is `task_stem(card)`. Milestone 1, the
-    maintainer's call: the milestone that brings the caller closes it. [test_prompt.md, Finding 4](test_prompt.md#findings)
+36. No test proved that the stem a caller passes to `expand_writes` is `task_stem(card)`. Closed by card `c4d3cf88`:
+    `tests/modules/workflow/application/logic/test_document_paths.py::test_document_paths_are_expanded_from_the_writes_templates`
+    proves the stem is `task_stem(card)`. [test_prompt.md, Finding 4](test_prompt.md#findings)
 37. `dispatch`'s reuse of `FEEDBACK_HEADING` and its `_append_feedback` are proved by `append_feedback`'s tests.
     Closed by card `d0d50a8e` (03.4.4.2). [test_prompt.md, Finding 5](test_prompt.md#findings)
 38. That the real `review` phase declares `plan_hash` is proved by rendering `DeclaredWorkflowsService.task()`'s
