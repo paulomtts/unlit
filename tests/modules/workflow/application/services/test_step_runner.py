@@ -457,11 +457,11 @@ def test_escalate_marks_the_summary_and_records_the_subtask():
 
 def test_stop_marks_the_summary_and_leaves_failed_phase_alone():
     rig = a_rig()
-    summary = SubtaskSummary(results={"a": 1}, warnings=["w"])
+    summary = SubtaskSummary(results={"a": 1}, warnings=["w"], failed_phase="review")
     returned = rig.runner.stop(summary, "integrate")
     assert returned is summary
     assert (summary.status, summary.before_phase, summary.detail, summary.failed_phase, summary.results) == (
-        "stopped", "integrate", "stopped before integrate", None, {"a": 1})
+        "stopped", "integrate", "stopped before integrate", "review", {"a": 1})
     assert rig.journal.record_subtask.call_args_list == [call(STORY_ID, SUBTASK, "stopped")]
 
 
