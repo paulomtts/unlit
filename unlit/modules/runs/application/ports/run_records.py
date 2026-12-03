@@ -1,0 +1,34 @@
+from typing import Protocol
+
+from unlit.modules.runs.domain.models import Attempt, Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
+
+
+class RunRecords(Protocol):
+    """The writes `runs` makes to the records of the run it is driving, and the reads a resume makes of them."""
+
+    def record_story(self, story: StoryRun) -> None:
+        """Insert or update the row of `story` in the run."""
+        ...
+
+    def record_subtask(self, story_id: str, subtask: SubtaskRun) -> None:
+        """Insert or update the row of `subtask` under the story `story_id`."""
+        ...
+
+    def record_attempt(self, story_id: str, subtask_id: str, phase_name: str, attempt: Attempt) -> None:
+        """Insert or update the row of `attempt`, keyed by its `n`, under the phase `phase_name` of the subtask
+        `subtask_id` of the story `story_id`."""
+        ...
+
+    def load_run(self, run_id: str) -> Run | None:
+        """The run `run_id` with its stories, subtasks, phases and attempts as recorded, or `None` when the project of the
+        repository these records belong to holds no such run (a run of another project is `None`). Reads only."""
+        ...
+
+    def latest_checkpoint(self, card_id: str) -> RunCheckpoint | None:
+        """The highest-`seq` checkpoint of `card_id` in the run, any reason, or `None`. Reads only."""
+        ...
+
+    def latest_turn_checkpoint(self, card_id: str) -> RunCheckpoint | None:
+        """The highest-`seq` `turn` checkpoint of `card_id` in the run, or `None`. Reads only."""
+        ...
