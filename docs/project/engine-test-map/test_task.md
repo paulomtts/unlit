@@ -5,9 +5,13 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_task.py`, which tests `src/agent
 
 ## Findings
 
-1. **Binding is not proved.** The verdict rows (479 to 575) call each gate with the arguments a table the test writes
-   out holds, by parameter name; row 467 is left. No test proves that the runtime's table holds every parameter
-   `task()`'s gates take. Milestone 4, cards `c4d3cf88` (03.4.6.3) and `ce03275f` (03.4.6.4).
+1. **Binding is proved through the walk.** The verdict rows (479 to 575) call each gate with the arguments a table
+   the test writes out holds, by parameter name; row 467 is left. That the table the engine builds (`subtask_context`,
+   the caller's extra context and the phase results, through `gate_values` and `bind_arguments`) holds every parameter
+   `task()`'s gates take is proved by a whole walk:
+   `tests/modules/workflow/application/test_walk_task.py::test_a_task_walk_runs_every_phase_in_order_and_ends_done` runs every gate of `task()` on the real
+   engine, and a gate parameter the table lacks would end the walk short of `done`. Closed by card `c4d3cf88`, with
+   card `ce03275f`.
 2. **The critic-brief check is split in two tests, one per tier** (row 295): the phase's inputs are pinned by
    `T::test_each_critic_phase_declares_the_inputs_its_brief_may_name` and the brief's sections by
    `C::test_each_critic_brief_names_only_its_phases_inputs`, both against the same two tuples, because a test may not
@@ -47,7 +51,7 @@ the workflow over, so `is` becomes `==` for a step's `run`.
 | `test_both_validation_phases_declare_the_same_critic_model:287` | moved | `T::test_both_validation_phases_declare_the_same_critic_model` | |
 | `test_each_critic_brief_names_only_its_phases_inputs:295` | reshaped | `T::test_each_critic_phase_declares_the_inputs_its_brief_may_name[validate_spec reads the card and the spec, validate_plan reads the spec and the plan]` and `C::test_each_critic_brief_names_only_its_phases_inputs[the spec_critic brief names only the card and the spec, the plan_critic brief names only the spec and the plan]` | split by tier (Finding 2) |
 | `test_the_workflow_still_holds_exactly_the_gates_this_suite_covers:449` | moved | `T::test_the_workflow_still_holds_exactly_the_gates_this_suite_covers` | |
-| `test_every_gate_binds_every_parameter_against_real_results:467` | left | — | needs the runtime's binding (Finding 1) |
+| `test_every_gate_binds_every_parameter_against_real_results:467` | left | `tests/modules/workflow/application/test_walk_task.py::test_a_task_walk_runs_every_phase_in_order_and_ends_done` | proved through a whole walk, not gate by gate (Finding 1) |
 | `test_every_gate_passes_on_a_healthy_run:479` | reshaped | `T::test_every_gate_passes_on_a_healthy_run` (10 rows, one per gate and phase) | bound from the test's table (Finding 1) |
 | `test_review_gate_reads_a_real_dumped_zero_commit_count_and_blocks:486` | reshaped | `T::test_review_gate_reads_a_real_dumped_zero_commit_count_and_blocks` | bound from the test's table (Finding 1) |
 | `test_review_gate_reads_a_real_dumped_untagged_count_and_blocks:498` | reshaped | `T::test_review_gate_reads_a_real_dumped_untagged_count_and_blocks` | bound from the test's table (Finding 1) |

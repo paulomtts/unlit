@@ -54,6 +54,15 @@ def test_walk_integrate(given, when, then, launches):
     assert (outcome(walked.result), rig.launcher.count("resolver")) == (then, launches)
 
 
+def test_the_integrate_verify_runs_only_the_cards_commands_as_the_walked_card():
+    rig = Rig()
+
+    walked = rig.walk(workflow="integrate", extra_context=INTEGRATE_CONTEXT)
+
+    overlay = {"UNLIT_RUN_ID": RUN.run_id, "UNLIT_CARD_ID": CARD_ID}
+    assert (walked.summary.status, rig.runner.calls) == ("done", [(["uv", "run", "pytest", "-q"], WT, overlay)])
+
+
 def test_a_clean_integration_runs_its_suite_in_the_worktree():
     rig = Rig()
 

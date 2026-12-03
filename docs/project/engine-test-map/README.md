@@ -38,7 +38,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
 | [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 8 | 2 | 5 |
-| [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21` | 10 | 6 | 4 | 0 |
+| [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 7 | 3 | 0 |
 | [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 29 | 1 | 0 |
 | [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
 | [test_reducers.md](test_reducers.md) | `tests/steps/test_reducers.py` | `c386b8bf` | 100 | 98 | 2 | 9 |
@@ -48,12 +48,13 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 83 | 4 | 0 |
-| **Total** | | | 652 | 629 | 23 | 45 |
+| **Total** | | | 652 | 631 | 21 | 45 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
-workflows in `DeclaredWorkflowsService`. What they leave is the binding of gates, steps and context keys by the
-runtime, which milestone 4's story S6 brings; the dispatch half of the launcher timeout; and two source scans, one held
-by `xarch check --strict` and one made moot by construction.
+workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
+card `verify` binds. What they leave is four binding rows that whole walks prove only in part (`test_task.md` and
+`test_integrate.md`, Findings 1), and two source scans, one held by `xarch check --strict` and one made moot by
+construction.
 
 The brief maps (`test_critic_briefs.md`, `test_document_briefs.md`, `test_one_shot_briefs.md` and
 `test_reviewer_brief.md`) prove text that the role files carry.
@@ -220,17 +221,18 @@ by design" means the finding records a choice and leaves nothing to close.
 
 **test_task.md**
 
-49. No test proves that the runtime's table holds every parameter `task()`'s gates take: the verdict tests bind from
-    the test's own table. Milestone 4, cards `c4d3cf88` (03.4.6.3) and `ce03275f` (03.4.6.4).
-    [test_task.md, Finding 1](test_task.md#findings)
+49. That the table the engine builds holds every parameter `task()`'s gates take is proved by a whole walk, which
+    binds every gate from it and ends done (`tests/modules/workflow/application/test_walk_task.py::test_a_task_walk_runs_every_phase_in_order_and_ends_done`).
+    Closed by card `c4d3cf88`, with card `ce03275f`. [test_task.md, Finding 1](test_task.md#findings)
 50. The critic-brief check is split in two tests, one per tier. None, by design.
     [test_task.md, Finding 2](test_task.md#findings)
 
 **test_integrate.md**
 
-51. Reserved context keys, the merge gate binding the integration worktree, and `verify` binding the synthetic
-    subtask's `card` are not proved. Milestone 4, cards `c4d3cf88` (03.4.6.3) and `ce03275f` (03.4.6.4).
-    [test_integrate.md, Finding 1](test_integrate.md#findings)
+51. That `resolve`'s inputs are no reserved key, that every gate binds, that the merge gate binds the integration
+    worktree and that `verify` runs as the walked card are proved through whole `integrate` walks, the last by
+    `tests/modules/workflow/application/test_walk_integrate.py::test_the_integrate_verify_runs_only_the_cards_commands_as_the_walked_card`. Closed by card
+    `b71967cd`. [test_integrate.md, Finding 1](test_integrate.md#findings)
 
 `test_errors.md` and `test_stop.md` have no findings.
 
