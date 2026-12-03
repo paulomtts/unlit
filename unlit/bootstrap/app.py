@@ -1,5 +1,6 @@
 import importlib.metadata
 import sys
+import time
 from dataclasses import dataclass
 
 from typer import Typer
@@ -50,17 +51,23 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
+from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
 from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
 from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
+from unlit.modules.harness.adapters.isolating_launcher import IsolatingLauncher
+from unlit.modules.harness.adapters.launchers import Launchers
 from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
 from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
+from unlit.modules.harness.adapters.local_process_launcher import LocalProcessLauncher
 from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
 from unlit.modules.harness.adapters.subprocess_probe_runner import SubprocessProbeRunner
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.launch_service import LaunchService
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
+from unlit.modules.harness.domain.launcher_form import LauncherForm
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -368,17 +375,27 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
     run_folders = RunstoreRunFolders(runstore)
     detach_files = LocalDetachFiles()
     detacher = ForkDetacher()
+    child_processes = ChildProcesses()
+    direct_launcher = DirectLauncher(child_processes, time.monotonic)
+    launchers = Launchers(
+        direct_launcher,
+        IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
+        IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
+    )
+    process_launcher = LocalProcessLauncher(launchers, child_processes)
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
     detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
-    isolation_service = IsolationService(SubprocessProbeRunner(ChildProcesses()))
+    isolation_service = IsolationService(SubprocessProbeRunner(child_processes))
+    launch_service = LaunchService(process_launcher, isolation_service, limit_service)
 
     return HarnessController(
         limits=limit_service,
         reexec_neutral=reexec_neutral_service,
         detach=detach_service,
         isolation=isolation_service,
+        launch=launch_service,
     )
 
 

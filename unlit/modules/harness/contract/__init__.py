@@ -1,5 +1,6 @@
 from unlit.modules.harness.contract.commands import (
     Detach,
+    Launch,
     OpenBoardLog,
     OpenRunLog,
     ReadLimit,
@@ -16,6 +17,10 @@ from unlit.modules.harness.contract.results import (
     DetachResult,
     IsolationResolved,
     IsolationUnavailable,
+    Launched,
+    LauncherUnsupported,
+    LaunchRefused,
+    LaunchResult,
     LimitReached,
     LogOpened,
     NoLimitReached,
@@ -27,7 +32,15 @@ from unlit.modules.harness.contract.results import (
     ResolveIsolationResult,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.published import ISOLATION_NONE_WARNING, Isolation, IsolationRequest, LauncherMode, Spawned
+from unlit.modules.harness.domain.published import (
+    ISOLATION_NONE_WARNING,
+    Isolation,
+    IsolationRequest,
+    LauncherMode,
+    LaunchHandle,
+    Outcome,
+    Spawned,
+)
 
 __all__ = [
     "ReadLimit",
@@ -60,4 +73,11 @@ __all__ = [
     "Isolation",
     "IsolationRequest",
     "LauncherMode",
+    "Launch",
+    "LaunchHandle",
+    "Launched",
+    "LauncherUnsupported",
+    "LaunchRefused",
+    "LaunchResult",
+    "Outcome",
 ]

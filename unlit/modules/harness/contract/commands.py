@@ -2,6 +2,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from unlit.modules.harness.domain.published import LaunchHandle
+
 
 @dataclass(frozen=True)
 class ReadLimit:
@@ -55,3 +57,22 @@ class ResolveIsolation:
     """Resolve the isolation request `requested` into the launcher mode this host can run."""
 
     requested: str
+
+
+@dataclass(frozen=True)
+class Launch:
+    """Start `argv` in `cwd` under the launcher mode `mode`, its output in `stdout_path`, end it after `timeout`
+    seconds, and answer what happened.
+
+    `mode` is a launcher mode as recorded for a run (`direct`, `bwrap`, `unshare`; `container` and any other name cannot
+    run), not an isolation request: `ResolveIsolation` turns a request (`auto`, `none`, ...) into a mode, once per run.
+    `handle` is the caller's, made before the call: `handle.kill()`, from any thread, ends the process and every
+    process it started while the launch waits.
+    """
+
+    mode: str
+    argv: tuple[str, ...]
+    cwd: Path
+    timeout: float
+    stdout_path: Path
+    handle: LaunchHandle

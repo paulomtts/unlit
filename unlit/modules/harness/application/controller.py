@@ -3,6 +3,7 @@ from pathlib import Path
 from unlit.modules.harness.application.logic.argv_guard import ARGV_VISIBLE_WARNING
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
+from unlit.modules.harness.application.services.launch_service import LaunchService
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
 from unlit.modules.harness.contract import (
@@ -15,6 +16,11 @@ from unlit.modules.harness.contract import (
     DetachResult,
     IsolationResolved,
     IsolationUnavailable,
+    Launch,
+    Launched,
+    LauncherUnsupported,
+    LaunchRefused,
+    LaunchResult,
     LimitReached,
     LogOpened,
     NoLimitReached,
@@ -32,7 +38,12 @@ from unlit.modules.harness.contract import (
     WriteReport,
     WriteReportResult,
 )
-from unlit.modules.harness.domain.errors import IsolationUnavailableError, RunFolderUnavailableError, UnsafeNameError
+from unlit.modules.harness.domain.errors import (
+    IsolationUnavailableError,
+    RunFolderUnavailableError,
+    UnsafeNameError,
+    UnsupportedLauncherError,
+)
 
 _REFUSED = (OSError, RunFolderUnavailableError, UnsafeNameError)
 
@@ -44,11 +55,13 @@ class HarnessController:
         reexec_neutral: ReexecNeutralService,
         detach: DetachService,
         isolation: IsolationService,
+        launch: LaunchService,
     ) -> None:
         self._limits = limits
         self._reexec_neutral = reexec_neutral
         self._detach = detach
         self._isolation = isolation
+        self._launch = launch
 
     def read_limit(self, command: ReadLimit) -> ReadLimitResult:
         hit = self._limits.read_limit(command.log)
@@ -113,3 +126,23 @@ class HarnessController:
             return IsolationResolved(self._isolation.resolve(command.requested))
         except IsolationUnavailableError as error:
             return IsolationUnavailable(error.mode, error.detail)
+
+    def launch(self, cmd: Launch) -> LaunchResult:
+        """`Launched(outcome, limit)` once the process ran and ended, a timeout or a kill through `cmd.handle`
+        included; `limit` is read only after a non-zero exit. `LauncherUnsupported(kind, reason)` for `container` or a
+        name that is not a launcher mode, with nothing probed or started. `IsolationUnavailable(mode, detail)` when
+        `bwrap` or `unshare` cannot start on this host (probed at most once per mode), with nothing started.
+        `LaunchRefused(kind, message)` when the launcher refused the call (an empty argv, a timeout that is not
+        positive, a cwd that is not a directory) or could not start the process or create its log. Any other exception
+        propagates."""
+        try:
+            outcome, limit = self._launch.launch(
+                cmd.mode, cmd.argv, cwd=cmd.cwd, timeout=cmd.timeout, stdout_path=cmd.stdout_path, handle=cmd.handle
+            )
+        except UnsupportedLauncherError as error:
+            return LauncherUnsupported(kind=error.kind, reason=error.reason)
+        except IsolationUnavailableError as error:
+            return IsolationUnavailable(error.mode, error.detail)
+        except (ValueError, OSError) as error:
+            return LaunchRefused(kind=type(error).__name__, message=str(error))
+        return Launched(outcome=outcome, limit=limit)
