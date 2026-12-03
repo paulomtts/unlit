@@ -95,5 +95,54 @@ def test_the_fake_records_every_question():
 
     fake.is_folder(PLANS)
     fake.same_place(PLANS, PLAN)
+    fake.is_file(PLAN)
+    fake.real_path(PLANS / ".." / "plans")
 
-    assert fake.asked == [("is_folder", "/repo/plans"), ("same_place", "/repo/plans", "/repo/plans/task-a32af745.md")]
+    assert fake.asked == [("is_folder", "/repo/plans"), ("same_place", "/repo/plans", "/repo/plans/task-a32af745.md"),
+                          ("is_file", "/repo/plans/task-a32af745.md"), ("real_path", "/repo/plans/../plans")]
+
+
+def test_the_fake_reads_bytes_untouched():
+    fake = FakeFiles(files={PLAN: b"a\r\nb\xff"})
+    port: Files = fake
+
+    assert port.read_bytes(PLAN) == b"a\r\nb\xff"
+    assert fake.read == [PLAN]
+
+
+@pytest.mark.parametrize("given, error, message", [
+    pytest.param(dict(folders=[PLANS]), FileNotFoundError, "[Errno 2] No such file or directory: '/repo/plans/task-a32af745.md'",
+                 id="a missing file"),
+    pytest.param(dict(folders=[PLAN]), FileNotFoundError, "[Errno 2] No such file or directory: '/repo/plans/task-a32af745.md'",
+                 id="a folder"),
+    pytest.param(dict(files={PLAN: "# plan"}, refused={PLAN: PermissionError(13, "EACCES: permission denied")}),
+                 PermissionError, "[Errno 13] EACCES: permission denied", id="a refused file"),
+])
+def test_the_fake_refuses_bytes(given, error, message):
+    port: Files = FakeFiles(**given)
+
+    with pytest.raises(error) as raised:
+        port.read_bytes(PLAN)
+
+    assert (type(raised.value), str(raised.value)) == (error, message)
+
+
+@pytest.mark.parametrize("given, path, answer", [
+    pytest.param(dict(files={PLAN: "# plan"}), PLAN, True, id="a file is a file"),
+    pytest.param(dict(folders=[PLAN]), PLAN, False, id="a folder is not a file"),
+    pytest.param(dict(), PLAN, False, id="a missing path is not a file"),
+    pytest.param(dict(files={PLAN: "# plan"}), PLANS / "x" / ".." / "task-a32af745.md", True,
+                 id="a file spelled with a dot dot is a file"),
+])
+def test_the_fake_says_whether_a_path_is_a_file(given, path, answer):
+    port: Files = FakeFiles(**given)
+    assert port.is_file(path) is answer
+
+
+@pytest.mark.parametrize("path, real", [
+    pytest.param(Path("/repo/x/../plans/./a.md"), Path("/repo/plans/a.md"), id="dot and dot dot are undone"),
+    pytest.param(Path("/repo/plans"), Path("/repo/plans"), id="a plain path is kept"),
+])
+def test_the_fake_real_path_undoes_dots(path, real):
+    port: Files = FakeFiles()
+    assert port.real_path(path) == real

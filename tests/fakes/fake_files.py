@@ -4,8 +4,9 @@ from pathlib import Path
 
 
 class FakeFiles:
-    """`Files` in memory. It has no symlinks: `same_place` compares the two paths with `os.path.normpath`. `asked`
-    holds every `is_folder` and `same_place` question, in order."""
+    """`Files` in memory. It has no symlinks: `same_place` compares the two paths with `os.path.normpath`, and
+    `real_path` is `os.path.normpath` of the path. `asked` holds every `is_folder`, `is_file`, `real_path` and
+    `same_place` question, in order; `read` every path `read_text` or `read_bytes` was given."""
 
     def __init__(
         self,
@@ -67,3 +68,19 @@ class FakeFiles:
     def same_place(self, first: Path, second: Path) -> bool:
         self.asked.append(("same_place", str(first), str(second)))
         return os.path.normpath(first) == os.path.normpath(second)
+
+    def real_path(self, path: Path) -> Path:
+        self.asked.append(("real_path", str(path)))
+        return Path(os.path.normpath(path))
+
+    def is_file(self, path: Path) -> bool:
+        self.asked.append(("is_file", str(path)))
+        return Path(os.path.normpath(path)) in self.files
+
+    def read_bytes(self, path: Path) -> bytes:
+        self.read.append(path)
+        if path in self.refused:
+            raise self.refused[path]
+        if path not in self.files:
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return self.files[path]

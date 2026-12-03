@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from unlit.infra.files import LocalFiles
@@ -116,3 +118,72 @@ def test_a_missing_tail_is_one_place_with_itself_only(tmp_path):
     assert disk().same_place(tmp_path / "gone", tmp_path / "gone") is True
     assert disk().same_place(tmp_path / "gone", tmp_path / "other") is False
     assert disk().same_place(tmp_path / "gone" / "x" / "..", tmp_path / "gone") is True
+
+
+def test_bytes_are_read_as_they_are(tmp_path):
+    plan = tmp_path / "task-a32af745.md"
+    plan.write_bytes(b"a\r\nb\xff")
+
+    assert disk().read_bytes(plan) == b"a\r\nb\xff"
+
+
+@pytest.mark.parametrize("make", [
+    pytest.param(lambda path: None, id="a missing path"),
+    pytest.param(lambda path: path.mkdir(), id="a folder"),
+])
+def test_reading_bytes_of_a_missing_path_or_a_folder_raises(tmp_path, make):
+    path = tmp_path / "task-a32af745.md"
+    make(path)
+
+    with pytest.raises(FileNotFoundError) as raised:
+        disk().read_bytes(path)
+
+    assert str(raised.value) == f"[Errno 2] No such file or directory: '{path}'"
+
+
+def a_file(path: Path) -> None:
+    path.write_text("# plan\n", encoding="utf-8")
+
+
+def a_folder(path: Path) -> None:
+    path.mkdir()
+
+
+def nothing(path: Path) -> None:
+    return None
+
+
+def a_link_to_a_file(path: Path) -> None:
+    (path.parent / "target.md").write_text("# plan\n", encoding="utf-8")
+    path.symlink_to(path.parent / "target.md")
+
+
+def a_dangling_link(path: Path) -> None:
+    path.symlink_to(path.parent / "gone.md")
+
+
+@pytest.mark.parametrize("make, answer", [
+    pytest.param(a_file, True, id="a file is a file"),
+    pytest.param(a_folder, False, id="a folder is not a file"),
+    pytest.param(nothing, False, id="a missing path is not a file"),
+    pytest.param(a_link_to_a_file, True, id="a symlink to a file is a file"),
+    pytest.param(a_dangling_link, False, id="a dangling symlink is not a file"),
+])
+def test_whether_a_path_is_a_file(tmp_path, make, answer):
+    path = tmp_path / "task-a32af745.md"
+    make(path)
+
+    assert disk().is_file(path) is answer
+
+
+@pytest.mark.parametrize("given, under_real_tmp", [
+    pytest.param(lambda tmp: tmp / "link" / "wt", ("real", "wt"), id="a symlinked folder is followed"),
+    pytest.param(lambda tmp: tmp / "real" / "x" / ".." / "wt", ("real", "wt"), id="a dot dot hop is undone"),
+    pytest.param(lambda tmp: tmp / "real" / "gone" / "a" / ".." / "b", ("real", "gone", "b"), id="a missing tail is kept"),
+])
+def test_the_real_path_follows_a_symlink_and_undoes_dots(tmp_path, given, under_real_tmp):
+    (tmp_path / "real" / "wt").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    files = disk()
+
+    assert files.real_path(given(tmp_path)) == files.real_path(tmp_path).joinpath(*under_real_tmp)
