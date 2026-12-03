@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -71,3 +72,17 @@ class RoleBundleError(RuntimeError):
         self.role = role
         self.path = path
         super().__init__(f"role {role!r}: {reason} ({path})")
+
+
+class GitError(RuntimeError):
+    """A git command that could not run or exited non-zero.
+
+    `message` is what went wrong, `argv` a copy of the arguments git was given (after the executable), and
+    `exit_code` git's exit code, or `None` when git never ran. `str()` is `<message> (argv=<argv!r>, exit_code=<code!r>)`.
+    """
+
+    def __init__(self, message: str, *, argv: Sequence[str], exit_code: int | None = None) -> None:
+        self.message = message
+        self.argv = list(argv)
+        self.exit_code = exit_code
+        super().__init__(f"{message} (argv={self.argv!r}, exit_code={exit_code!r})")

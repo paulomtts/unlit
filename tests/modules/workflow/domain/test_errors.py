@@ -2,7 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, LimitWaitInterrupted, RoleBundleError, WorkflowError
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    EngineError,
+    GitError,
+    LimitWaitInterrupted,
+    RoleBundleError,
+    WorkflowError,
+)
 
 
 def test_an_agent_phase_failure_carries_its_coordinates():
@@ -57,3 +64,27 @@ def test_a_role_bundle_error_names_the_role_the_reason_and_the_path():
     assert (error.reason, error.role, error.path) == ("no such role bundle", "coder", Path("/x/coder"))
     assert str(error) == "role 'coder': no such role bundle (/x/coder)"
     assert isinstance(error, RuntimeError)
+
+
+@pytest.mark.parametrize("given, attributes, text", [
+    pytest.param(dict(exit_code=128), ("fatal: no", ["-C", "/r", "status"], 128),
+                 "fatal: no (argv=['-C', '/r', 'status'], exit_code=128)", id="an exit code given is kept"),
+    pytest.param(dict(), ("fatal: no", ["-C", "/r", "status"], None),
+                 "fatal: no (argv=['-C', '/r', 'status'], exit_code=None)", id="an exit code omitted is none"),
+])
+def test_a_git_error_carries_its_argv_and_exit_code(given, attributes, text):
+    error = GitError("fatal: no", argv=["-C", "/r", "status"], **given)
+
+    assert (error.message, error.argv, error.exit_code) == attributes
+    assert str(error) == text
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_git_errors_argv_is_a_copy():
+    argv = ["-C", "/r", "status"]
+    error = GitError("fatal: no", argv=argv, exit_code=1)
+
+    argv.append("--short")
+
+    assert error.argv == ["-C", "/r", "status"]
+    assert str(error) == "fatal: no (argv=['-C', '/r', 'status'], exit_code=1)"
