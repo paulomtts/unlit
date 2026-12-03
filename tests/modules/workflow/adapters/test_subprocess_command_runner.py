@@ -189,6 +189,8 @@ def test_is_directory(tmp_path, name, directory):
     pytest.param("{root}/bin/absent", False, id="an absolute missing path"),
     pytest.param("./tool-in-cwd", True, id="a relative path present in cwd"),
     pytest.param("./absent", False, id="a relative path absent from cwd"),
+    pytest.param("sh", False, id="a bare name on this process's PATH but not on the given one"),
+    pytest.param("./pyproject.toml", False, id="a relative path present in the repository root the gates run from, absent from cwd"),
 ])
 def test_resolves(tmp_path, program, resolves):
     (tmp_path / "bin").mkdir()
