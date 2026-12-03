@@ -10,7 +10,20 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_plan_levels.py`, `ST` is
 `tests/modules/runs/application/logic/test_story_tips.py`, `SV` is
 `tests/modules/runs/application/logic/test_supervisor_plan.py`, `CO` is
-`tests/modules/runs/application/logic/test_collect_outcomes.py`.
+`tests/modules/runs/application/logic/test_collect_outcomes.py`, `DR` is `tests/modules/runs/domain/test_resume.py`,
+`DE` is `tests/modules/runs/domain/test_errors.py`, `RU` is
+`tests/modules/runs/application/logic/test_resumable_run.py`, `FR` is
+`tests/modules/runs/application/logic/test_find_run_milestone.py`, `OC` is
+`tests/modules/runs/application/logic/test_open_cards.py`, `CD` is
+`tests/modules/runs/application/logic/test_checkpoint_digest.py`, `SA` is
+`tests/modules/runs/application/logic/test_stale_story_anchors.py`, `RP` is
+`tests/modules/runs/application/ports/test_run_records.py`, `WS` is
+`tests/modules/runs/application/ports/test_workflow_steps.py`, `MR` is
+`tests/modules/runs/application/services/test_milestone_resume_service.py`, `PR` is
+`tests/modules/runs/application/services/test_plan_record_service.py`, `US` is
+`tests/modules/runs/application/services/test_repository_upkeep_service.py`, `RR` is
+`tests/modules/workflow/application/test_refresh_repository.py`, `SC` is
+`tests/modules/workflow/application/test_set_card_status.py`.
 
 ## Findings
 
@@ -32,6 +45,26 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
    exactly those ids is proved with the real graph. Closed by card `2fe248df`.
 6. `t:732` is proved here only for the payload; the board status (`milestone_status`) and the run-end comment
    (`compose_run_end`) are other cards'. Closed by card `321468e4`.
+7. `RunRecords` and the two new `WorkflowSteps` methods have a fake and no adapter: `runstore`'s contract has no story
+   or attempt write, no run load and no checkpoint read yet, and `workflow`'s `RefreshRepository` and `SetCardStatus`
+   are not yet wired to `runs`. That a run of another repository's project is absent from `load_run` (`t:4633`) is
+   the adapter's to prove. Closed by card `67fd98f3`.
+8. `resume_checkpoints` takes the workflows' digests by name: `workflow`'s contract gives no declared workflow's digest,
+   and its first caller, the milestone engine, adds that use case. Closed by card `75120e02`.
+9. Card `b97774ca` (not in this card's base) also creates `run_records.py`, `fake_run_records.py`,
+   `test_run_records.py`, `WorkflowStepError`, and extends `WorkflowSteps`, `FakeWorkflowSteps` and the
+   `WorkflowController` constructor; both sides are written to merge as a union (same names, signatures, docstrings,
+   journal tuples). `open_cards` writes the resolver's id `base-<story id>` itself, the rule of that card's
+   `resolver_card_id`; the first card whose base holds both points `open_cards` at `resolver_card_id`. Closed by card
+   `06229e10`.
+10. The milestone run's preflight calls `refresh_git` once, after its read-only refusals and before any record, so a
+    failed fetch leaves no run (`t:2129`, `t:2142`, `t:2180` drive a whole run). Closed by card `977475a8`.
+11. The milestone engine records the plan before the first subtask's drive (`t:1599`'s snapshot), and re-rolls stale
+    stories so the run ends `done` with any warning in its result (`t:2270`, `t:2290`). Closed by card `75120e02`.
+12. `RunCheckpoint` holds what a resume reads; what the walker needs besides to continue it (its saved time and turn
+    floor) is added with the walker's adapter. Closed by card `67fd98f3`.
+13. The unknown-run refusal names `` `unlit runs` `` (`MR::test_a_run_the_records_do_not_hold_is_an_unknown_run`).
+    Closed by `adace35`: see [engine-deviations.md](../engine-deviations.md).
 
 ## Where each name went
 
@@ -49,6 +82,16 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `SupervisorPlan` (490) | what the supervisor schedules; `checkpoints` is `Mapping[str, Any]` | `runs/domain/supervisor_plan.py` |
 | `supervisor_plan` (522) | a `SupervisorPlan` from the census, the waves and the store rows | `runs/application/logic/supervisor_plan.py` |
 | `collect_outcomes` (553) | one outcome per lane after the graph ran; takes the ids of the nodes with an output | `runs/application/logic/collect_outcomes.py` |
+| `REOPENED_STATUSES` (593), `MILESTONE_WORKFLOW` | the row statuses a resume records `started` again; the milestone workflow's name | `runs/domain/resume.py` |
+| (the store's `Checkpoint` row, the `(card, Workflow)` pair) | what a resume reads of one checkpoint; one card a resume may continue | `runs/domain/resume.py`: `RunCheckpoint`, `OpenCard` |
+| `resumable_milestone_run` (598) | the refusal order; the load | `runs/application/logic/resumable_run.py` (rule); `MilestoneResumeService.resumable_milestone_run` (load) |
+| `find_run_milestone` (637) | the root card a resumed run drives | `runs/application/logic/find_run_milestone.py` |
+| `open_cards` (674) | every card a resume may continue, with its workflow | `runs/application/logic/open_cards.py` |
+| `_refuse_changed_workflow` (695) | the digest check and its message | `runs/application/logic/checkpoint_digest.py`: `refuse_changed_workflow` |
+| `resume_point` (713), `resume_checkpoints` (735), `reopen_rows` (752) | the checkpoint reads and the reopening writes | `runs/application/services/milestone_resume_service.py` |
+| `stale_story_anchors` (779) | each stale story and its anchor subtask | `runs/application/logic/stale_story_anchors.py` |
+| `refresh_git` (571), `reroll_stale_stories` (805) | fetch and prune; the stale stories' rollup | `runs/application/services/repository_upkeep_service.py` |
+| `record_plan` (826) | the pending plan written before the walk | `runs/application/services/plan_record_service.py` |
 
 Not built here:
 
@@ -101,7 +144,7 @@ Not built here:
 | `test_only_an_open_subtask_less_story_on_a_merged_root_builds_a_base_alone:932` | left | — | card 03.5.5.2: `builds_a_base_alone` |
 | `test_a_base_only_lanes_outcome_follows_the_waves_in_census_order:942` | reshaped | `CO::test_a_base_only_lanes_outcome_follows_the_waves_in_census_order` | node ids in place of the `grafo` nodes (Finding 5) |
 | `test_subtasks_run_in_order_each_stacked_on_the_one_before:1517` | left | — | card 03.5.6.4: `run_milestone`: subtasks driven in order, stacked, then integrated |
-| `test_the_whole_plan_is_recorded_pending_before_the_first_subtask_is_driven:1599` | left | — | card 03.5.4.2: `record_plan`: whole plan recorded pending before the first subtask |
+| `test_the_whole_plan_is_recorded_pending_before_the_first_subtask_is_driven:1599` | reshaped | `PR::test_the_plan_is_recorded_pending_story_then_its_remaining_subtasks` | the rows recorded; the first drive's snapshot is Finding 11 |
 | `test_a_done_subtask_is_skipped_but_still_anchors_the_next_base:1626` | left | — | card 03.5.6.4: `run_milestone`: a done subtask is skipped but anchors the next base |
 | `test_a_story_blocked_by_a_done_story_roots_on_that_storys_tip:1644` | left | — | card 03.5.6.4: `run_milestone`: a story behind a done story roots on its tip |
 | `test_every_drivers_warnings_reach_the_result_in_order:1665` | left | — | card 03.5.6.4: `run_milestone`: every driver's warnings reach the result in order |
@@ -121,15 +164,15 @@ Not built here:
 | `test_an_escalation_in_a_later_level_reports_that_level:2073` | left | — | card 03.5.6.4: `run_milestone`: an escalation in a later level reports that level |
 | `test_a_driver_that_raises_is_recorded_as_an_escalation:2093` | left | — | card 03.5.5.3: `lane`: a driver that raises is recorded as an escalation |
 | `test_a_keyboard_interrupt_from_the_driver_is_not_swallowed:2117` | left | — | card 03.5.5.3: `lane`: a KeyboardInterrupt from the driver is not swallowed |
-| `test_a_repo_with_no_origin_prunes_worktrees_and_never_fetches:2129` | left | — | card 03.5.4.2: `refresh_git`: no origin prunes worktrees and never fetches |
-| `test_an_origin_remote_is_fetched_exactly_once_before_the_prune:2142` | left | — | card 03.5.4.2: `refresh_git`: an origin remote is fetched once before the prune |
-| `test_a_remote_that_is_not_literally_origin_is_not_fetched:2164` | left | — | card 03.5.4.2: `refresh_git`: a remote not literally origin is not fetched |
-| `test_a_failed_fetch_propagates_and_leaves_no_run_behind:2180` | left | — | card 03.5.4.2: `refresh_git`: a failed fetch propagates and records no run |
-| `test_refresh_git_prunes_under_the_git_lock:2214` | left | — | card 03.5.4.2: `refresh_git`: prunes under the git lock |
-| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | left | — | card 03.5.4.2: `refresh_git`: a git lock timeout propagates before any git call |
-| `test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask:2253` | left | — | card 03.5.4.2: `stale_story_anchors`: only a stale story, on its last done subtask |
-| `test_a_stale_story_is_rolled_up_to_done_and_so_is_the_milestone:2270` | left | — | card 03.5.4.2: `reroll_stale_stories`: a stale story and its milestone roll up to done |
-| `test_a_failed_stale_rollup_is_a_warning_and_the_run_goes_on:2290` | left | — | card 03.5.4.2: `reroll_stale_stories`: a failed stale rollup is a warning, run goes on |
+| `test_a_repo_with_no_origin_prunes_worktrees_and_never_fetches:2129` | reshaped | `RR::test_refresh_repository`, `US::test_refresh_git_refreshes_the_repository_once` | row `a repository with no remote is only pruned`; the run calls it: Finding 10 |
+| `test_an_origin_remote_is_fetched_exactly_once_before_the_prune:2142` | reshaped | `RR::test_refresh_repository`, `US::test_refresh_git_refreshes_the_repository_once` | row `a repository with origin is fetched and pruned under one lock hold` |
+| `test_a_remote_that_is_not_literally_origin_is_not_fetched:2164` | reshaped | `RR::test_refresh_repository` | row `remotes that are not exactly origin are never fetched` |
+| `test_a_failed_fetch_propagates_and_leaves_no_run_behind:2180` | reshaped | `RR::test_refresh_repository`, `US::test_a_failed_or_busy_refresh_propagates` | row `a failing fetch is reported with no prune and the lock released`; no run left: Finding 10 |
+| `test_refresh_git_prunes_under_the_git_lock:2214` | reshaped | `RR::test_refresh_repository` | row `a repository with origin is fetched and pruned under one lock hold` (lock, three commands, unlock) |
+| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | reshaped | `RR::test_refresh_repository`, `US::test_a_failed_or_busy_refresh_propagates` | row `a busy lock is reported and no git runs` |
+| `test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask:2253` | moved | `SA::test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask` |  |
+| `test_a_stale_story_is_rolled_up_to_done_and_so_is_the_milestone:2270` | reshaped | `US::test_a_stale_story_is_rerolled_done_through_its_anchor`, `SC::test_set_card_status` | row `a status is written and rolled up to the milestone`; the run's result: Finding 11 |
+| `test_a_failed_stale_rollup_is_a_warning_and_the_run_goes_on:2290` | reshaped | `US::test_a_failed_reroll_is_a_warning_naming_the_story_and_its_anchor_and_the_next_story_is_rerolled` | the run going on: Finding 11 |
 | `test_a_board_read_that_fails_inside_a_lane_is_an_escalation_of_that_subtask:2316` | left | — | card 03.5.5.3: `lane`: a board read failing inside a lane escalates that subtask |
 | `test_a_bound_below_one_is_refused_before_anything_is_written:2360` | left | — | card 03.5.6.4: `run_milestone`: a bound below one is refused before any write |
 | `test_the_bound_is_recorded_in_the_run_config:2374` | left | — | card 03.5.6.4: `run_milestone`: the bound is recorded in the run config |
@@ -187,20 +230,20 @@ Not built here:
 | `test_a_merged_storys_dependent_stays_pending_when_a_blocker_failed:4455` | left | — | card 03.5.5.4: `supervise`: a merged story's dependent stays pending when a blocker failed |
 | `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | left | — | card 03.5.5.2: `base_only_lane`: no base after a failed blocker, dependent stays pending |
 | `test_a_done_merged_storys_dependent_waits_for_its_blockers:4506` | left | — | card 03.5.5.4: `supervise`: a done merged story's dependent waits for its blockers |
-| `test_a_resumable_milestone_run_is_the_recorded_run:4600` | left | — | card 03.5.4.2: `resumable_milestone_run`: returns the recorded milestone run |
-| `test_a_finished_milestone_run_is_refused_with_the_relaunch_remedy:4611` | left | — | card 03.5.4.2: `resumable_milestone_run`: a finished run is refused with the relaunch remedy |
-| `test_a_task_run_and_an_unknown_run_are_not_milestone_resumes:4623` | left | — | card 03.5.4.2: `resumable_milestone_run`: a task run or unknown run is refused |
-| `test_a_milestone_run_of_another_repo_is_an_unknown_run:4633` | left | — | card 03.5.4.2: `resumable_milestone_run`: another repo's run is an unknown run |
-| `test_resume_refuses_run_canceled_in_either_spelling:4651` | left | — | card 03.5.4.2: `resumable_milestone_run`: a canceled run refused in either spelling |
-| `test_a_resumed_run_names_its_milestone_by_the_short_id_in_its_run_id:4684` | left | — | card 03.5.4.2: `find_run_milestone`: falls back to the run id's short id |
-| `test_two_milestones_whose_short_ids_collide_each_resume_by_their_recorded_id:4703` | left | — | card 03.5.4.2: `find_run_milestone`: colliding short ids resolve by the recorded id |
-| `test_a_recorded_milestone_id_no_root_carries_is_refused_without_the_short_id_fallback:4727` | left | — | card 03.5.4.2: `find_run_milestone`: a recorded id no root carries is refused, no fallback |
-| `test_the_open_cards_are_the_remaining_subtasks_and_every_open_merged_roots_resolver:4754` | left | — | card 03.5.4.2: `open_cards`: remaining subtasks and every open merged root's resolver |
-| `test_each_open_card_resumes_from_its_newest_row_or_the_turn_it_failed_in:4766` | left | — | card 03.5.4.2: `resume_checkpoints`: each open card resumes from its newest row or failed turn |
-| `test_a_subtask_saved_under_another_task_refuses_naming_the_card_and_both_digests:4795` | left | — | card 03.5.4.2: `resume_checkpoints`: a subtask under another TASK refuses naming both digests |
-| `test_a_resolver_is_judged_against_integrate_not_task:4816` | left | — | card 03.5.4.2: `resume_checkpoints`: a resolver is judged against INTEGRATE, not TASK |
-| `test_an_escalation_with_no_turn_row_left_starts_the_card_fresh:4833` | left | — | card 03.5.4.2: `resume_point`: an escalation with no turn row left starts fresh |
-| `test_reopening_marks_orphans_harness_error_and_open_rows_started:4860` | left | — | card 03.5.4.2: `reopen_rows`: orphans marked `harness_error`, open rows `started` |
+| `test_a_resumable_milestone_run_is_the_recorded_run:4600` | reshaped | `MR::test_a_resumable_milestone_run_is_the_recorded_run`, `RU::test_a_resumable_milestone_run_is_the_run_given` |  |
+| `test_a_finished_milestone_run_is_refused_with_the_relaunch_remedy:4611` | reshaped | `RU::test_resumable_run` | row `a finished run is refused with the relaunch remedy`; `unlit run --milestone` |
+| `test_a_task_run_and_an_unknown_run_are_not_milestone_resumes:4623` | reshaped | `RU::test_resumable_run`, `MR::test_a_run_the_records_do_not_hold_is_an_unknown_run` |  |
+| `test_a_milestone_run_of_another_repo_is_an_unknown_run:4633` | reshaped | `MR::test_a_run_the_records_do_not_hold_is_an_unknown_run` | the project scoping is the adapter's: Finding 7 |
+| `test_resume_refuses_run_canceled_in_either_spelling:4651` | reshaped | `RU::test_resumable_run` | rows `a canceled run…`, `a cancelled run…`, `a canceled task run…` |
+| `test_a_resumed_run_names_its_milestone_by_the_short_id_in_its_run_id:4684` | moved | `FR::test_a_resumed_run_names_its_milestone_by_the_short_id_in_its_run_id` |  |
+| `test_two_milestones_whose_short_ids_collide_each_resume_by_their_recorded_id:4703` | moved | `FR::test_two_milestones_whose_short_ids_collide_each_resume_by_their_recorded_id` |  |
+| `test_a_recorded_milestone_id_no_root_carries_is_refused_without_the_short_id_fallback:4727` | moved | `FR::test_a_recorded_milestone_id_no_root_carries_is_refused_without_the_short_id_fallback` |  |
+| `test_the_open_cards_are_the_remaining_subtasks_and_every_open_merged_roots_resolver:4754` | reshaped | `OC::test_the_open_cards_are_the_remaining_subtasks_and_every_open_merged_roots_resolver` | `OpenCard`s with a workflow name |
+| `test_each_open_card_resumes_from_its_newest_row_or_the_turn_it_failed_in:4766` | reshaped | `MR::test_each_open_card_resumes_from_its_newest_row_or_the_turn_it_failed_in` | digests given by name: Finding 8 |
+| `test_a_subtask_saved_under_another_task_refuses_naming_the_card_and_both_digests:4795` | reshaped | `MR::test_a_subtask_saved_under_another_task_digest_refuses_naming_the_card_and_both_digests`, `CD::test_a_checkpoint_under_another_digest_is_refused_naming_seq_card_run_and_both_digests` |  |
+| `test_a_resolver_is_judged_against_integrate_not_task:4816` | reshaped | `MR::test_a_resolver_is_judged_against_the_integrate_digest_not_the_task_digest` |  |
+| `test_an_escalation_with_no_turn_row_left_starts_the_card_fresh:4833` | moved | `MR::test_an_escalation_with_no_turn_row_left_starts_the_card_fresh` |  |
+| `test_reopening_marks_orphans_harness_error_and_open_rows_started:4860` | reshaped | `MR::test_reopening_marks_orphans_harness_error_and_open_rows_started` | the journal of writes, not a reloaded run |
 | `test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on:4982` | left | — | card 03.5.6.4: `run_milestone` resume: reuses recorded settings, hands each checkpoint on |
 | `test_a_resume_hands_a_subtask_less_storys_resolver_checkpoint_to_its_base:5031` | left | — | card 03.5.5.2: `base_only_lane`: a resumed resolver checkpoint reaches its base build |
 | `test_a_stale_resolver_checkpoint_refuses_the_whole_resume_and_writes_nothing:5061` | left | — | card 03.5.6.3: `recorded_milestone_run`: a stale resolver checkpoint refuses before any write |
@@ -457,3 +500,29 @@ Not built here:
 | `CO::test_a_story_escalated_twice_keeps_its_first_outcome` | the first escalation per story counts |
 | `CO::test_a_story_stopped_twice_keeps_its_first_outcome` | the first stop per story counts |
 | `CO::test_a_base_only_lanes_finished_outcome_counts_without_a_node_output` | a base-only lane needs no node output |
+| `DR::test_reopened_statuses_are_stopped_escalated_and_started` | the statuses a resume records `started` again |
+| `DR::test_a_checkpoint_and_an_open_card_are_equal_by_value` | `RunCheckpoint` and `OpenCard` compare by value |
+| `DE::test_an_unknown_run_names_the_run_the_repository_and_unlit_runs` | the message names `` `unlit runs` `` (Finding 13); `run_id` and `root` kept |
+| `DE::test_a_busy_repository_is_a_workflow_step_error_keeping_its_repo` | `RepositoryBusyError` is a `WorkflowStepError` and keeps its repo |
+| `DE::test_a_step_failure_carries_its_message_and_is_a_runtime_error` | `WorkflowStepError` and `CardStatusError` keep their message |
+| `RU::test_resumable_run` | row `a finished task run is refused as a task run`: the workflow refusal wins over `done` |
+| `OC::test_a_closed_merged_story_has_no_resolver_and_a_single_blocker_story_none` | a closed merged story and a one-blocker story list no resolver |
+| `OC::test_an_open_merged_story_with_no_subtasks_still_lists_its_resolver` | a subtask-less open story on a merged root still has its resolver |
+| `CD::test_a_checkpoint_under_the_current_digest_passes` | a matching digest is not refused |
+| `SA::test_a_stale_story_whose_subtasks_are_all_out_of_play_has_no_anchor` | only canceled and archived subtasks: no anchor |
+| `SA::test_an_out_of_play_last_subtask_leaves_the_anchor_on_the_last_done_one` | a canceled last subtask is never the anchor |
+| `RP::test_both_writes_are_journalled_in_order_into_a_shared_journal` | the fake's story and subtask writes into a shared journal |
+| `RP::test_an_attempt_write_is_journalled_with_its_story_subtask_and_phase` | the fake's attempt write |
+| `RP::test_a_run_is_loaded_by_id_and_an_unknown_id_is_none` | the fake's `load_run` |
+| `RP::test_the_latest_checkpoint_is_the_highest_seq_and_the_latest_turn_the_highest_turn` | the fake's checkpoint reads, by `seq` and not by order given |
+| `WS::test_a_refresh_is_journalled_and_answers_whether_origin_was_fetched` | the fake's `refresh_repository` |
+| `WS::test_a_scripted_refresh_failure_is_raised` | a scripted refresh failure is the very exception |
+| `WS::test_a_status_write_is_journalled_and_a_scripted_card_failure_is_raised` | the fake's `set_card_status` |
+| `MR::test_a_rewound_turn_under_another_digest_is_refused` | the rewound `turn` row is judged against the digest too |
+| `MR::test_a_workflow_with_no_digest_is_refused_before_any_read` | a missing digest is refused before any checkpoint is read |
+| `PR::test_a_done_subtask_is_not_recorded_but_still_anchors_the_next` | a done subtask gets no row but is the next one's base |
+| `PR::test_a_relative_root_records_nothing` | a relative root records nothing |
+| `US::test_a_relative_root_asks_nothing` | a relative root asks the workflow nothing |
+| `US::test_a_failure_that_is_not_the_boards_propagates` | only a board failure becomes a warning |
+| `SC::test_set_card_status` | rows `an unknown card is a board failure`, `a relative repo is refused before the board` |
+| `SC::test_a_lock_not_taken_propagates` | the board's write lock not taken propagates, nothing written |

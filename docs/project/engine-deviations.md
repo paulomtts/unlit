@@ -799,3 +799,13 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/logic/test_escalated_payload.py::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story`.
 - **Commit.** `2f62ae6`.
 - **Milestone 5.** The replay expects nothing different: no scenario reaches this case.
+
+
+## The resumed run's unknown-run refusal names `unlit runs`
+
+- **`am`.** `resumable_milestone_run`'s refusal ends ``(`agent-manager runs` lists the ones that are)``.
+- **`unlit`.** It names `` `unlit runs` ``: the engine speaks as `unlit` (P3 §5); `as_unlit` renames only the word `am`.
+- **Differs from.** `contract_resume` (the refusal of `no-such-run`). The `unlit` pin is
+  `tests/modules/runs/domain/test_errors.py::test_an_unknown_run_names_the_run_the_repository_and_unlit_runs`.
+- **Commit.** `adace35`.
+- **Milestone 5.** The replay must expect `` `unlit runs` `` where the recording says `` `agent-manager runs` ``.
