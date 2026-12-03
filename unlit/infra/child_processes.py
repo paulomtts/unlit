@@ -5,10 +5,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+DRAIN_TIMEOUT = 2.0
+"""Seconds `run_captured` waits for the streams of a killed child to end before it stops reading."""
+
 
 class ChildProcesses:
     """Child processes of this one: each started as the leader of a session of its own, waited on with a timeout, and
     killed together with every process it started."""
+
+    def __init__(self, drain_timeout: float = DRAIN_TIMEOUT) -> None:
+        self._drain_timeout = drain_timeout
 
     def start(self, argv: list[str], *, cwd: Path, stdout_path: Path) -> subprocess.Popen[bytes]:
         """Start `argv` in `cwd` as the leader of a new session and process group, with no shell.
@@ -87,9 +93,11 @@ class ChildProcesses:
 
         Both streams are read to their end as UTF-8, undecodable bytes replaced by U+FFFD, `\\r\\n` and a lone `\\r`
         read as `\\n`. When `timeout` seconds pass before the child ends and both streams close, the child is killed
-        together with every process it started that stayed in its group, what is left of both streams is read, and the
-        exit code is `None`; the child is not reaped before that decision, so a child that exited but left a process
-        holding a stream open still has its group killed. Any other exception while waiting kills the group and
+        together with every process it started that stayed in its group, and what is left of both streams is read for
+        at most the drain timeout: a process that left the group and holds a stream open ends the read, both streams are
+        then closed and what was read is returned. The exit code is `None`; the child is not reaped before that
+        decision, so a child that exited but left a process holding a stream open still has its group killed. Any
+        other exception while waiting kills the group and
         propagates. A missing executable, a non-executable file or a missing `cwd` raise the `OSError` of starting it,
         and leave no process. `on_spawn`, when given, is called with the started process before any wait.
         """
@@ -110,9 +118,26 @@ class ChildProcesses:
                 stdout, stderr = process.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
                 self.kill_tree(process)
-                stdout, stderr = process.communicate()
+                stdout, stderr = self._drain(process)
                 return None, stdout, stderr
             except BaseException:
                 self.kill_tree(process)
                 raise
             return process.returncode, stdout, stderr
+
+    def _drain(self, process: subprocess.Popen[str]) -> tuple[str, str]:
+        try:
+            return process.communicate(timeout=self._drain_timeout)
+        except subprocess.TimeoutExpired as error:
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+            return _text(error.stdout), _text(error.stderr)
+
+
+def _text(data: bytes | str | None) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8", errors="replace")
+    return data.replace("\r\n", "\n").replace("\r", "\n")

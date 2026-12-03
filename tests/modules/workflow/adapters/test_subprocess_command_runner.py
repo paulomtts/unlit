@@ -231,3 +231,43 @@ def test_cancelling_the_call_that_runs_a_command_kills_what_the_command_started(
         os.close(reader)
 
     assert (closed, results[0].exit_code) == (b"", -signal.SIGKILL)
+
+
+ESCAPED_SLEEPER = (
+    "import os, sys, time\n"
+    "fd = os.open(sys.argv[1], os.O_WRONLY)\n"
+    "os.write(fd, str(os.getpid()).encode())\n"
+    "time.sleep(30)\n"
+)
+
+LEAVING_A_SLEEPER_IN_ANOTHER_SESSION = (
+    "import subprocess, sys\n"
+    "print('before', flush=True)\n"
+    f"subprocess.Popen([sys.executable, '-c', {ESCAPED_SLEEPER!r}, sys.argv[1]], start_new_session=True)\n"
+    "raise SystemExit(0)\n"
+)
+
+
+def test_a_descendant_that_left_the_group_and_holds_the_streams_does_not_block_the_timeout(tmp_path):
+    fifo, reader = _grandchild_fifo(tmp_path)
+    runner = SubprocessCommandRunner(ChildProcesses(drain_timeout=0.2), PARENT, LocalFiles(), 2.0)
+    finished = threading.Event()
+    results: list[CommandResult] = []
+
+    def run():
+        results.append(runner.run(_python(LEAVING_A_SLEEPER_IN_ANOTHER_SESSION, str(fifo)), str(tmp_path), None))
+        finished.set()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    sleeper: int | None = None
+    try:
+        select.select([reader], [], [], 5.0)
+        sleeper = int(os.read(reader, 32))
+        assert finished.wait(10.0)
+    finally:
+        os.close(reader)
+        if sleeper is not None:
+            os.kill(sleeper, signal.SIGKILL)
+
+    assert results == [CommandResult.timed_out(2.0, "before\n", "")]

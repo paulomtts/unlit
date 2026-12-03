@@ -681,3 +681,13 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask` and `test_worktree_warnings`.
 - **Milestone 5.** The replay expects `nothing is left to run` where `am` printed `resuming at 'None'`; no recording
   holds one.
+
+## A killed command's streams are read for a bounded time
+
+- **`am`.** After a timeout `run_command` kills the group and reads the streams to their end; a descendant that left the
+  group (`setsid`) and holds a pipe open blocks that read, and the walk with it, forever.
+- **`unlit`.** `ChildProcesses.run_captured` reads the streams of a killed child for at most `DRAIN_TIMEOUT` (2 s);
+  when a stream is still open then, both are closed and what was read is returned, with the exit code `None`.
+- **Differs from.** `am`'s unbounded read; no recording holds such a descendant. The pin is
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_a_descendant_that_left_the_group_and_holds_the_streams_does_not_block_the_timeout`.
+- **Milestone 5.** The replay need expect nothing: no recording holds a command that leaves its group.
