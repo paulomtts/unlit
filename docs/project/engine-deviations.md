@@ -670,3 +670,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Milestone 5.** The composition root must give `CheckpointService` the same `RecordedRuns` as the agent runner. The
   replay expects the floor of a relaunch's first checkpoint to name the relaunch when the earlier run recorded no `ok`
   attempt; no recording holds one.
+
+## A re-added worktree's warning says when nothing is left to run
+
+- **`am`.** The warning ends `; resuming at '<phase>'` and prints `resuming at 'None'` when the saved agent holds no
+  turn (`runtime/engine.py:298`).
+- **`unlit`.** `worktree_readded` ends `; nothing is left to run` when there is no pending phase; with one, the text is
+  unchanged.
+- **Differs from.** `am`'s warning text. The pins are the row `a re-added worktree with no turn left says nothing is left to run` of
+  `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask` and `test_worktree_warnings`.
+- **Milestone 5.** The replay expects `nothing is left to run` where `am` printed `resuming at 'None'`; no recording
+  holds one.

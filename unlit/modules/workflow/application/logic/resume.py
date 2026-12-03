@@ -38,8 +38,10 @@ def checkpoint_label(saved: SavedCheckpoint) -> str:
 
 
 def worktree_readded(label: str, path: Path, branch: str, phase: str | None) -> str:
-    """The warning that the missing worktree `path` was added again for `branch` and the resume goes on at `phase`."""
-    return f"{label}: worktree {path} was missing and was added again for branch '{branch}'; resuming at '{phase}'"
+    """The warning that the missing worktree `path` was added again for `branch` and the resume goes on at `phase`, or
+    that nothing is left to run when `phase` is `None`."""
+    ending = "nothing is left to run" if phase is None else f"resuming at '{phase}'"
+    return f"{label}: worktree {path} was missing and was added again for branch '{branch}'; {ending}"
 
 
 def worktree_branch_gone(label: str, path: Path, branch: str) -> str:

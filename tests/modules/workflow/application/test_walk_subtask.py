@@ -68,6 +68,7 @@ MISMATCH = f"checkpoint card-1#7 was saved under digest {OTHER_DIGEST}, but work
 LABEL = "checkpoint #7 of run run-0"
 BROKEN = GitError("fatal: not a git repository", argv=list(REFS), exit_code=128)
 READDED = f"{LABEL}: worktree {WT} was missing and was added again for branch '{BRANCH}'; resuming at 'plan'"
+READDED_NOTHING_LEFT = f"{LABEL}: worktree {WT} was missing and was added again for branch '{BRANCH}'; nothing is left to run"
 GONE = (f"{LABEL} was not resumed (worktree {WT} is missing and branch '{BRANCH}' no longer exists); starting from the "
         "first phase")
 UNRECOVERABLE = (f"{LABEL} was not resumed (worktree {WT} is missing and could not be added again: GitError: {BROKEN}); "
@@ -118,6 +119,9 @@ def missing(answers) -> dict:
                  id="a worktree path that is a file is ensured and its refusal starts over"),
     pytest.param({}, {"resume_from": a_saved(NO_TURN)}, SubtaskWalked(SubtaskSummary()), 1, False,
                  id="a resume with no turn left is kept with no phase to resume at"),
+    pytest.param(missing(SURVIVING), {"resume_from": a_saved(NO_TURN)},
+                 SubtaskWalked(SubtaskSummary(warnings=[READDED_NOTHING_LEFT])), 1, True,
+                 id="a re-added worktree with no turn left says nothing is left to run"),
 ])
 def test_walk_subtask(given, when, then, walked, asked_git):
     walk = walk_parts(**given)

@@ -59,11 +59,14 @@ def test_worktree_warnings():
 
     assert [
         worktree_readded(LABEL, WT, "m1/task-9", "plan"),
+        worktree_readded(LABEL, WT, "m1/task-9", None),
         worktree_branch_gone(LABEL, WT, "m1/task-9"),
         worktree_unrecoverable(LABEL, WT, error),
     ] == [
         "checkpoint #7 of run run-0: worktree /abs/wt was missing and was added again for branch 'm1/task-9'; "
         "resuming at 'plan'",
+        "checkpoint #7 of run run-0: worktree /abs/wt was missing and was added again for branch 'm1/task-9'; "
+        "nothing is left to run",
         "checkpoint #7 of run run-0 was not resumed (worktree /abs/wt is missing and branch 'm1/task-9' no longer "
         "exists); starting from the first phase",
         "checkpoint #7 of run run-0 was not resumed (worktree /abs/wt is missing and could not be added again: "
