@@ -5,16 +5,12 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_compile.py`, which tests `src/age
 
 ## Findings
 
-1. The G2 property (every derived agent turn outlives the run's launcher timeout) is proved over a workflow of the
-   `task` workflow's shape built in the test, not over the real `task` workflow, which an adapter test cannot build
-   (`DeclaredWorkflowsService` is `application/`); the real `task` through a derived compilation needs the adapter and
-   the service together, which card 03.4.6.8's whole-subtask walk does. Closed by card `6215a331` (03.4.6.8).
-2. `RunDeps.store`, `story_id` and `clock` are read by no tool. `WalkService` sets `story_id`, sets `clock` to its
+1. `RunDeps.store`, `story_id` and `clock` are read by no tool. `WalkService` sets `story_id`, sets `clock` to its
    clock's `now` and `store` to `None`; the field stays for the positional order
    `tests/modules/workflow/domain/test_run_state.py::test_run_deps_binds_the_stop_signal_seventh` pins. None, by design.
-3. `clear_cache` is not brought over: no test needs it (each test compiles under a workflow name of its own), and a
+2. `clear_cache` is not brought over: no test needs it (each test compiles under a workflow name of its own), and a
    cleared cache with the tools still registered would refuse to compile again. None, by design.
-4. The exact prompt text of a looped-back phase, which `am`'s `test_blockers_loop_back_once_then_pass` asserts, is
+3. The exact prompt text of a looped-back phase, which `am`'s `test_blockers_loop_back_once_then_pass` asserts, is
    `render_prompt`'s, proved by the `feedback` rows of `tests/modules/workflow/application/logic/test_prompt.py`; here
    the renderer is a stub and the test pins the feedback it is handed. None, by design.
 
@@ -27,7 +23,7 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_compile.py`, which tests `src/age
 | `compile_workflow`, `_build`, `_rename`, `_CACHE`, `_LOCK`, the tools `agent_phase` and `step_phase` | `unlit/modules/workflow/adapters/workflow_compiler.py::WorkflowCompiler` (`compile_workflow`, `_build`, `_rename`, `_compiled`, `_lock`) |
 | `_fresh_loop_after` | `Workflow.fresh_loop_after` (`unlit/modules/workflow/domain/phases.py`) |
 | `turn_allowance(runner)` | `RunDeps.turn_allowance` (`unlit/modules/workflow/domain/run_state.py`), set by `WalkService` from `turn_allowance(settings)` |
-| `clear_cache` | not brought over (Finding 3) |
+| `clear_cache` | not brought over (Finding 2) |
 | `bridge.call_agent`, `bridge.call_step` | `ThreadBridge.call_agent`, `ThreadBridge.call_step` |
 | `context.binding_table`, `context.encode` | `PoolCodec.binding_table`, `ContextCodec.encode` |
 | `prompt.render_prompt` | `RunDeps.render` |
@@ -101,3 +97,5 @@ are handed.
   `tests/modules/workflow/domain/test_phases.py::test_fresh_loop_after_refuses_a_later_goto_to_no_phase`: the G4 rule.
 - `tests/modules/workflow/domain/test_run_state.py::test_run_deps_start_with_no_adoption` also pins `steps is None`,
   `render is None` and `turn_allowance == 0.0`.
+- `tests/modules/workflow/application/test_walk_task.py::test_every_agent_turn_outlives_the_launcher_timeout`: the G2
+  property over the real `task` workflow, compiled with the run's launcher timeout by a whole walk.

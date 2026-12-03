@@ -600,7 +600,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_status_record_triggers_the_stop` and the row
   `a busy status record after a clean run triggers the stop` of
   `tests/modules/workflow/application/test_walk_task.py::test_walk_task_is_busy`.
-- **Commit.** COMMIT-BUSY.
+- **Commit.** `8e4d09b`.
 - **Milestone 5.** The replay expects the stop's `primary` set to the story in a run whose last write of a subtask
   stayed busy; no recording of milestone 0 holds such a run, so no event line differs.
 
@@ -614,6 +614,6 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `am`'s `runtime/engine.py:382` and `cli.py:859-863`. The `unlit` pins are
   `tests/modules/workflow/application/test_walk_subtask.py::test_the_summary_carries_the_agent_runners_warnings_after_the_walks`
   and the reuse and decline tests of `tests/modules/workflow/application/test_walk_exactly_once.py`.
-- **Commit.** COMMIT-WARNINGS.
+- **Commit.** `74abc11`.
 - **Milestone 5.** `runs` must not append the runner's warnings a second time; the warnings it records are the ones
   `am`'s `SubtaskDrive.warnings` held, in that order.

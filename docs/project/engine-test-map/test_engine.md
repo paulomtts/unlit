@@ -1,16 +1,16 @@
 # Test map: `am` `tests/test_engine.py`
 
 Source: `am` at `74cc2a0`, `tests/test_engine.py`, which tests `src/agent_manager/runtime/engine.py` and, through it,
-`runtime/walk.py` and `runtime/compile.py`. Card `e12a99f9`; the rows whose note names card 03.4.6.8 are card
-`6215a331`'s.
+`runtime/walk.py` and `runtime/compile.py`. Card `e12a99f9`; the whole walks, the clock rows, the stop matrix and the
+busy-store matrix are card `6215a331`'s.
 
 ## Findings
 
 1. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built: the
    use case is tested over fakes and the adapter over stubs. Milestone 5.
 2. `SavedCheckpoint.kept_commands` has no caller outside tests: its caller is the resume report. Milestone 5.
-3. The rows left to card 03.4.6.8 (the `task` walks over an agent registry, the clock rows, the stop matrix, the
-   busy-store matrix) are not proved here. Closed by card `6215a331` (03.4.6.8).
+3. `am`'s default clock is not brought over: the walk is always given its `Clock`, and the system clock is composed in
+   milestone 5's root. Milestone 5.
 
 ## Where each name went
 
@@ -41,7 +41,8 @@ Source: `am` at `74cc2a0`, `tests/test_engine.py`, which tests `src/agent_manage
 `tests/modules/workflow/application/logic/test_document_paths.py`; `P` is
 `tests/modules/workflow/application/logic/test_prompt.py`; `RL` is
 `tests/modules/workflow/application/logic/test_resume.py`; `PC` is `tests/modules/workflow/adapters/test_pool_codec.py`;
-`SS` is `tests/modules/workflow/domain/test_subtask_summary.py`.
+`SS` is `tests/modules/workflow/domain/test_subtask_summary.py`; `W` is
+`tests/modules/workflow/application/test_walk_task.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -86,14 +87,14 @@ Source: `am` at `74cc2a0`, `tests/test_engine.py`, which tests `src/agent_manage
 | `test_a_failed_best_effort_phase_contributes_no_result:1047` | reshaped | `C::test_best_effort_failure_is_a_warning` | |
 | `test_an_agent_phase_goes_to_the_injected_runner:1084` | reshaped | `C::test_an_agent_result_is_pooled_and_bound_into_the_next_step` | |
 | `test_an_agent_phase_with_no_runner_is_a_named_engine_error:1113` | reshaped | `C::test_an_agent_phase_with_no_runner_injected_raises_an_engine_error`, `T::test_an_engine_error_propagates_and_writes_no_after_run_row` | |
-| `test_the_builtin_task_document_walks_against_a_fake_registry:1128` | left | — | the whole `task` walk against a fake launcher: card 03.4.6.8 |
+| `test_the_builtin_task_document_walks_against_a_fake_registry:1128` | reshaped | `W::test_a_task_walk_runs_every_phase_in_order_and_ends_done` | the declared `task` over a scripted launcher, not a fake registry |
 | `test_a_raising_step_writes_why_it_failed_into_the_journal:1251` | reshaped | `R::test_a_broken_verdict_goes_through_the_catch_all` | |
 | `test_a_failing_gate_writes_its_verdict_into_the_journal:1275` | reshaped | `R::test_a_fail_verdict_is_recorded_with_its_message` | |
 | `test_a_best_effort_failure_is_journalled_with_its_reason_too:1300` | reshaped | `R::test_a_fail_verdict_is_recorded_with_its_message` | the step runner records a failure whatever `best_effort` is |
 | `test_a_phase_that_succeeds_journals_no_failure_detail:1335` | reshaped | `R::test_a_clean_step_is_recorded_started_then_done` | |
 | `test_a_gate_on_a_phase_named_like_a_context_key_still_sees_the_real_value:1352` | reshaped | `B::test_gate_values` | row `a reserved phase name keeps the context's value` |
-| `test_a_phase_is_timed_with_the_injected_clock:1408` | left | — | the clock over a whole walk: card 03.4.6.8 |
-| `test_the_default_clock_stamps_an_aware_utc_time:1451` | left | — | the clock over a whole walk: card 03.4.6.8 |
+| `test_a_phase_is_timed_with_the_injected_clock:1408` | reshaped | `W::test_every_step_is_stamped_by_the_walks_clock` | |
+| `test_the_default_clock_stamps_an_aware_utc_time:1451` | left | — | no default clock: the walk is always given its `Clock`; the system clock is composed in milestone 5's root (Finding 3) |
 | `test_document_paths_are_bound_from_the_writes_templates:1481` | reshaped | `DP::test_document_paths_are_expanded_from_the_writes_templates`, `U::test_the_plan_carries_the_binding_extra_context_and_document_paths` | |
 | `test_a_document_path_input_with_no_writing_phase_is_a_named_error:1503` | reshaped | `DP::test_document_paths_refuses` | |
 | `test_a_document_path_input_with_no_card_is_a_named_error:1527` | reshaped | `DP::test_document_paths_refuses`, `U::test_walk_subtask` | row `a document path input without a card is refused` |
@@ -115,27 +116,27 @@ Source: `am` at `74cc2a0`, `tests/test_engine.py`, which tests `src/agent_manage
 | `test_extra_context_reaches_a_deterministic_phase_binding:2077` | reshaped | `U::test_the_plan_carries_the_binding_extra_context_and_document_paths` | the binding is read off the plan the engine is handed |
 | `test_extra_context_may_not_redefine_a_reserved_key:2104` | reshaped | `RL::test_reserved_keys_error`, `U::test_walk_subtask` | row `a reserved extra key is refused` |
 | `test_extra_context_may_not_redefine_the_base_branch_alias:2124` | reshaped | `RL::test_reserved_keys_error` | row `the base-branch alias is reserved` |
-| `test_a_blocked_coder_escalates_the_subtask_at_implement_and_review_never_runs:2196` | left | — | a `task` walk over a fake launcher: card 03.4.6.8 |
-| `test_a_reviewer_reporting_a_blocker_escalates_at_review_and_verify_never_runs:2268` | left | — | a `task` walk over a fake launcher: card 03.4.6.8 |
+| `test_a_blocked_coder_escalates_the_subtask_at_implement_and_review_never_runs:2196` | reshaped | `W::test_walk_task_escalates` | row `a blocked coder escalates at implement and review never runs` |
+| `test_a_reviewer_reporting_a_blocker_escalates_at_review_and_verify_never_runs:2268` | reshaped | `W::test_walk_task_escalates` | row `a reviewer blocker escalates at review and verify never runs` |
 | `test_a_subtask_summary_may_report_stopped:2327` | moved | `SS::test_a_subtask_summary_may_report_stopped` | |
-| `test_a_stop_requested_during_phase_three_stops_before_phase_four:2389` | left | — | the stop matrix: card 03.4.6.8; one stop is proved by `T::test_a_stop_from_inside_a_step_stops_before_the_next_phase` |
-| `test_a_stop_already_requested_runs_no_phase_at_all:2436` | left | — | the stop matrix: card 03.4.6.8 |
-| `test_a_stop_before_a_deterministic_phase_leaves_it_unstarted:2469` | left | — | the stop matrix: card 03.4.6.8 |
-| `test_a_stop_before_an_agent_phase_leaves_the_runner_uncalled:2506` | left | — | the stop matrix: card 03.4.6.8 |
-| `test_a_stop_before_an_agent_phase_wins_over_a_missing_runner:2537` | left | — | the stop matrix: card 03.4.6.8 |
-| `test_a_stop_signal_that_never_fires_changes_nothing:2567` | left | — | the stop matrix: card 03.4.6.8 |
-| `test_an_escalation_during_the_stop_request_wins_over_the_stop:2615` | left | — | the stop matrix: card 03.4.6.8 |
+| `test_a_stop_requested_during_phase_three_stops_before_phase_four:2389` | reshaped | `W::test_walk_task_stops`, `T::test_a_stop_from_inside_a_step_stops_before_the_next_phase` | row `a stop during explore's dispatch parks before mark_in_progress` |
+| `test_a_stop_already_requested_runs_no_phase_at_all:2436` | reshaped | `T::test_a_stop_already_requested_runs_no_phase`, `W::test_walk_task_stops` | row `a stop already triggered runs no phase` |
+| `test_a_stop_before_a_deterministic_phase_leaves_it_unstarted:2469` | reshaped | `W::test_walk_task_stops` | row `a stop during explore's dispatch parks before mark_in_progress`: no `mark_in_progress` row |
+| `test_a_stop_before_an_agent_phase_leaves_the_runner_uncalled:2506` | moved | `T::test_a_stop_before_an_agent_phase_leaves_the_runner_uncalled` | |
+| `test_a_stop_before_an_agent_phase_wins_over_a_missing_runner:2537` | moved | `T::test_a_stop_before_an_agent_phase_wins_over_a_missing_runner` | |
+| `test_a_stop_signal_that_never_fires_changes_nothing:2567` | moved | `T::test_a_stop_that_never_fires_changes_nothing` | |
+| `test_an_escalation_during_the_stop_request_wins_over_the_stop:2615` | moved | `T::test_an_escalation_while_a_stop_is_requested_wins_over_the_stop` | |
 | `test_run_one_step_calls_a_phase_models_callables_directly:2659` | reshaped | `R::test_a_clean_step_is_recorded_started_then_done` | |
 | `test_run_one_step_names_a_callable_gate_by_its_function_name:2689` | reshaped | `G::test_evaluate_gates`, `R::test_a_callable_with_no_name_is_labelled_by_its_repr` | |
 | `test_an_error_no_phase_handles_escalates_at_the_phase_that_was_running:2705` | reshaped | `T::test_an_error_after_a_phase_ran_escalates_at_the_running_phase` | |
-| `test_a_stop_during_a_usage_limit_wait_parks_before_the_same_phase:2745` | left | — | the stop matrix: card 03.4.6.8 |
+| `test_a_stop_during_a_usage_limit_wait_parks_before_the_same_phase:2745` | reshaped | `W::test_walk_task_stops` | row `a stop during a usage-limit wait parks before the same phase` |
 | `test_an_agent_turn_timeout_grows_by_the_runners_limit_wait_allowance:2781` | reshaped | `C::test_the_turn_allowance_grows_every_agent_turn`, `U::test_the_turn_allowance_comes_from_the_agent_settings` | |
-| `test_a_busy_store_error_from_an_agent_phase_stops_the_walk_without_writing:2814` | left | — | the busy-store matrix: card 03.4.6.8; one busy row each is proved by `T::test_a_busy_journal_triggers_the_stop_and_propagates` and `T::test_a_busy_journal_with_no_stop_propagates` |
-| `test_a_busy_store_error_from_a_critic_never_loops_back:2862` | left | — | the busy-store matrix: card 03.4.6.8 |
-| `test_a_busy_done_record_of_a_step_stops_the_walk_without_writing:2903` | left | — | the busy-store matrix: card 03.4.6.8 |
-| `test_a_busy_turn_checkpoint_stops_the_walk_without_writing:2944` | left | — | the busy-store matrix: card 03.4.6.8 |
-| `test_a_busy_parked_checkpoint_stops_the_walk_without_writing:2986` | left | — | the busy-store matrix: card 03.4.6.8 |
-| `test_an_ordinary_step_error_still_escalates_and_never_triggers_the_stop:3026` | left | — | the busy-store matrix: card 03.4.6.8 |
+| `test_a_busy_store_error_from_an_agent_phase_stops_the_walk_without_writing:2814` | reshaped | `W::test_walk_task_is_busy`, `T::test_a_busy_journal_triggers_the_stop_and_propagates`, `T::test_a_busy_journal_with_no_stop_propagates` | row `a busy agent phase record stops the walk without writing` |
+| `test_a_busy_store_error_from_a_critic_never_loops_back:2862` | reshaped | `W::test_walk_task_is_busy` | row `a busy critic record never loops back`: a critic with blockers ends its phase `failed`, and that write is the busy one |
+| `test_a_busy_done_record_of_a_step_stops_the_walk_without_writing:2903` | reshaped | `W::test_walk_task_is_busy` | row `a busy step done record stops the walk` |
+| `test_a_busy_turn_checkpoint_stops_the_walk_without_writing:2944` | reshaped | `W::test_walk_task_is_busy` | row `a busy turn checkpoint stops the walk` |
+| `test_a_busy_parked_checkpoint_stops_the_walk_without_writing:2986` | reshaped | `W::test_walk_task_is_busy` | row `a busy parked checkpoint stops the walk` |
+| `test_an_ordinary_step_error_still_escalates_and_never_triggers_the_stop:3026` | reshaped | `W::test_walk_task_escalates` | row `an ordinary step error escalates and never triggers the stop` |
 
 ## Added
 
@@ -164,3 +165,10 @@ Source: `am` at `74cc2a0`, `tests/test_engine.py`, which tests `src/agent_manage
 - `tests/modules/workflow/contract/test_commands.py::test_walk_subtask_defaults`,
   `tests/modules/workflow/contract/test_results.py::test_walk_subtask_result_variants`,
   `tests/modules/workflow/contract/test_results.py::test_results_differ_by_any_field`.
+- `T::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`,
+  `T::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`,
+  `T::test_a_busy_status_record_triggers_the_stop`, `T::test_a_busy_stopped_status_propagates_and_keeps_the_first_primary`
+  and the row `a busy status record after a clean run triggers the stop` of `W::test_walk_task_is_busy`: a busy write
+  after the agent's run (deviation "A busy journal after the agent's run still triggers the stop").
+- `W::test_every_agent_turn_outlives_the_launcher_timeout`: every saved agent turn of the real `task` outlives the
+  run's launcher timeout ([test_compile.md](test_compile.md)).

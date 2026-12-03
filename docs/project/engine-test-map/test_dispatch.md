@@ -31,13 +31,10 @@ so there is no `steps_seam_*.md` for it.
    reason, and shedding retired usage keys are the adapter's. Closed by card `ce03275f` (03.4.6.4).
 7. **The journal port has no adapter yet** (`PhaseJournal`); the runner's records are proved against a mock with the
    port's spec. Closed by card `ce03275f` (03.4.6.4).
-8. **The runner is given its sleeper and stop check**: `WalkService` hands the runner the `Sleeper` it holds and the
-   walk's `StopSignal`, or one that never fires when the walk has none; a stop interrupting a usage-limit wait end to
-   end is card 03.4.6.8's. Closed by card `6215a331` (03.4.6.8).
-9. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
+8. **A running attempt cannot be cancelled yet**: `HarnessLauncher` makes a fresh `LaunchHandle` per launch, and nothing
    outside the adapter reaches it. Closed by card `da7f6748` (03.4.6.2).
-10. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
-    resume adopts recorded phases is open. Milestone 4, the maintainer's call.
+9. **`adopt` has no caller, in `am` as in `unlit`**: nothing in `am` at `74cc2a0` calls `AgentRunner.adopt`; whether
+   resume adopts recorded phases is open. Milestone 4, the maintainer's call.
 
 ## Where each name went
 
@@ -69,7 +66,7 @@ so there is no `steps_seam_*.md` for it.
 | `_recorded_phase` | `recorded_phase` in `unlit/modules/workflow/application/logic/adoption.py`, over the `RecordedRuns` port (Finding 6) |
 | `_limit_deadline` | `limit_deadline` in `unlit/modules/workflow/application/logic/limit_wait.py` |
 | `sleeper` | the `Sleeper` port, `unlit/modules/workflow/application/ports/sleeper.py` (`SystemSleeper`, `FakeSleeper`) |
-| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`, `FakeStopCheck`; Finding 8) |
+| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`, `FakeStopCheck`; a stop during a usage-limit wait end to end: `tests/modules/workflow/application/test_walk_task.py::test_walk_task_stops`) |
 | `_wait_out`, `_stopped`, `adopt`, `_decline` | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` |
 | `Clock`, `_utcnow` | `kernel/time.py` `Clock`, injected |
 | `store.replay_events` (as `adopt` uses it) | `RecordedRuns.read`, `unlit/modules/workflow/application/ports/recorded_runs.py` (Finding 6) |
