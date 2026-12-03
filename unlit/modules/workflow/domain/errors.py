@@ -182,3 +182,28 @@ class BoardLockError(RuntimeError):
         self.message = message
         self.kind = kind
         super().__init__(message)
+
+
+class LaunchFailed(RuntimeError):
+    """The harness could not be started for an attempt, and no process is running.
+
+    `kind` names the refusal (the refusing error's class name, `LauncherUnsupported` or `IsolationUnavailable`);
+    `message` says why. The text is `"<kind>: <message>"`.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(f"{kind}: {message}")
+
+
+class JournalBusy(RuntimeError):
+    """The journal gave up on a write after its own retries; the write did not happen."""
+
+
+class RecordedRunUnreadable(RuntimeError):
+    """A recorded run whose records cannot be read; `reason` names the failure as `"<class>: <text>"` and is the text."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)

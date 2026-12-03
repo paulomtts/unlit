@@ -8,9 +8,12 @@ from unlit.modules.workflow.domain.errors import (
     BoardLockError,
     EngineError,
     GitError,
+    JournalBusy,
+    LaunchFailed,
     LimitWaitInterrupted,
     MergeInProgressError,
     PartlyIgnoredDocumentsError,
+    RecordedRunUnreadable,
     RepositoryLockTimeoutError,
     RoleBundleError,
     UntaggedDocumentsError,
@@ -169,3 +172,23 @@ def test_a_board_lock_error_carries_its_message_and_kind_and_is_no_board_error()
     error = BoardLockError("m", kind="LockTimeoutError")
     assert (str(error), error.message, error.kind) == ("m", "m", "LockTimeoutError")
     assert (isinstance(error, RuntimeError), isinstance(error, BoardError)) == (True, False)
+
+
+def test_a_launch_failure_carries_its_kind_and_message():
+    error = LaunchFailed("IsolationUnavailable", "bwrap: bwrap --bind / / true exited 1")
+    assert (error.kind, error.message, str(error)) == (
+        "IsolationUnavailable", "bwrap: bwrap --bind / / true exited 1",
+        "IsolationUnavailable: bwrap: bwrap --bind / / true exited 1")
+    assert isinstance(error, RuntimeError)
+
+
+def test_a_busy_journal_is_a_runtime_error():
+    error = JournalBusy("the journal gave up after 5 attempt(s)")
+    assert (str(error), isinstance(error, RuntimeError)) == ("the journal gave up after 5 attempt(s)", True)
+
+
+def test_an_unreadable_recorded_run_carries_its_reason():
+    error = RecordedRunUnreadable("LookupError: run 'r0' has no events")
+
+    assert (error.reason, str(error), isinstance(error, RuntimeError)) == (
+        "LookupError: run 'r0' has no events", "LookupError: run 'r0' has no events", True)
