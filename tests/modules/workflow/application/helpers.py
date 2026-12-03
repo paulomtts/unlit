@@ -110,8 +110,9 @@ def walk_parts(
 ) -> Walk:
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
     command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree; `lock` by default
-    journals into a list of its own and is never busy; `board` by default is an empty board. `built` holds, in order, what each per-walk
-    service was built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
+    journals into a list of its own and is never busy; `board` by default is an empty board. `built` holds, in order,
+    what each per-walk service was built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and
+    `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
