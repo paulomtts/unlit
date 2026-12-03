@@ -1,6 +1,8 @@
 """Unit: one subtask walked on a real `pygents` agent, over stub step, agent and checkpoint runners."""
 
+import contextlib
 import itertools
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -514,3 +516,227 @@ def test_a_busy_stopped_status_propagates_and_keeps_the_first_primary():
         walk(scene)
 
     assert (stop.primary, scene.steps.calls) == ("another-story", [("stop", "c")])
+
+
+class SpyStop(StopSignal):
+    """A `StopSignal` recording `("register" | "unregister", agent name)` in `calls`, and the agents it still holds in
+    `held`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, str]] = []
+        self.held: list[str] = []
+
+    def register(self, agent) -> None:
+        self.calls.append(("register", agent.name))
+        self.held.append(agent.name)
+        super().register(agent)
+
+    def unregister(self, agent) -> None:
+        self.calls.append(("unregister", agent.name))
+        self.held.remove(agent.name)
+        super().unregister(agent)
+
+
+def failing_after_a_stop(stop: StopSignal) -> Callable[[dict], StepOutcome]:
+    """A step answer that triggers `stop` for the story, then fails."""
+
+    def answer(table: dict) -> StepOutcome:
+        stop.trigger(STORY)
+        return StepOutcome(ok=False, detail="red")
+
+    return answer
+
+
+def held_until(entered: threading.Event, release: threading.Event) -> Callable[[dict], StepOutcome]:
+    """A step answer that sets `entered`, waits for `release`, then succeeds."""
+
+    def answer(table: dict) -> StepOutcome:
+        entered.set()
+        assert release.wait(5)
+        return done("held")
+
+    return answer
+
+
+def stopping_then_releasing(stop: StopSignal, release: threading.Event) -> Callable[[dict], StepOutcome]:
+    """A step answer that triggers `stop` for the story, sets `release`, then succeeds."""
+
+    def answer(table: dict) -> StepOutcome:
+        stop.trigger(STORY)
+        release.set()
+        return done("stopped")
+
+    return answer
+
+
+def reading_hooks(name: str, seen: list) -> Callable[[dict], StepOutcome]:
+    """A step answer that appends the registered agent `name`'s instance hooks to `seen`, then succeeds."""
+
+    def answer(table: dict) -> StepOutcome:
+        seen.append(list(AgentRegistry.get(name).hooks))
+        return done("read")
+
+    return answer
+
+
+def walk_in_thread(scene: Scene, into: dict) -> threading.Thread:
+    """A started thread walking `scene`, its summary or `BaseException` kept in `into["summary"]`."""
+
+    def run() -> None:
+        try:
+            into["summary"] = walk(scene)
+        except BaseException as error:
+            into["summary"] = error
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread
+
+
+def test_a_stop_already_requested_runs_no_phase():
+    stop = StopSignal()
+    stop.trigger(STORY)
+    scene = a_scene(agent_first(), stop=stop)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.before_phase) == ("stopped", "a")
+    assert (scene.steps.ran, scene.runner.contexts, scene.steps.calls) == ([], [], [("stop", "a")])
+    assert scene.checkpoints.reasons == ["parked"]
+
+
+def test_a_stop_before_an_agent_phase_leaves_the_runner_uncalled():
+    stop = StopSignal()
+    scene = a_scene(step_then_agent(), steps=StubSteps(answers={"a": stopping(stop)}), stop=stop)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.before_phase, scene.runner.contexts) == ("stopped", "b", [])
+    assert scene.checkpoints.reasons == ["turn", "parked"]
+
+
+def test_a_stop_before_an_agent_phase_wins_over_a_missing_runner():
+    stop = StopSignal()
+    scene = a_scene(step_then_agent(), steps=StubSteps(answers={"a": stopping(stop)}), stop=stop, runner=None)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.before_phase, scene.steps.calls) == ("stopped", "b", [("stop", "b")])
+
+
+def test_a_stop_that_never_fires_changes_nothing():
+    workflow = step_then_agent()
+    with_stop = a_scene(workflow, stop=StopSignal())
+    without = a_scene(workflow)
+
+    assert walk(with_stop) == walk(without)
+    assert (with_stop.checkpoints.reasons, with_stop.steps.calls) == (without.checkpoints.reasons, without.steps.calls)
+
+
+def test_an_escalation_while_a_stop_is_requested_wins_over_the_stop():
+    stop = StopSignal()
+    scene = a_scene(three_steps(), steps=StubSteps(answers={"b": failing_after_a_stop(stop)}), stop=stop)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.failed_phase, scene.steps.calls) == ("escalated", "b", [("escalate", "b", "red")])
+    assert scene.checkpoints.reasons[-1] == "escalated"
+
+
+def test_a_stop_in_the_last_phase_still_ends_done():
+    stop = StopSignal()
+    scene = a_scene(three_steps(), steps=StubSteps(answers={"c": stopping(stop)}), stop=stop)
+
+    summary = walk(scene)
+
+    assert (summary.status, scene.steps.calls, scene.checkpoints.reasons[-1]) == ("done", [("record_status", "done")], "done")
+
+
+@pytest.mark.parametrize("workflow, given, raised", [
+    pytest.param(three_steps, {}, None, id="a done walk unregisters its agent"),
+    pytest.param(three_steps, {"steps": StubSteps(answers={"a": StepOutcome(ok=False, detail="red")})}, None,
+                 id="an escalated walk unregisters its agent"),
+    pytest.param(step_then_agent, {"runner": None}, EngineError, id="an engine error unregisters the agent"),
+    pytest.param(three_steps, {"steps": StubSteps(answers={"a": Abort()})}, Abort,
+                 id="a base exception unregisters the agent"),
+])
+def test_every_exit_unregisters_the_agent_from_the_stop(workflow, given, raised):
+    stop = SpyStop()
+    name = f"run-1:spy-{next(NAMES)}"
+    scene = a_scene(workflow(), stop=stop, agent_name=name, **given)
+
+    with contextlib.suppress(EngineError, Abort):
+        walk(scene)
+
+    assert (stop.calls, stop.held) == ([("register", name), ("unregister", name)], [])
+
+
+def test_a_trigger_from_one_walk_parks_another_mid_phase():
+    stop = StopSignal()
+    entered, release = threading.Event(), threading.Event()
+    held = a_scene(three_steps(), steps=StubSteps(answers={"b": held_until(entered, release)}), stop=stop)
+    trigger = a_scene(three_steps(), steps=StubSteps(answers={"a": stopping_then_releasing(stop, release)}), stop=stop)
+    out: dict = {}
+
+    thread = walk_in_thread(held, out)
+    assert entered.wait(5)
+    triggered = walk(trigger)
+    thread.join(5)
+
+    assert not thread.is_alive()
+    assert (out["summary"].status, out["summary"].before_phase) == ("stopped", "c")
+    assert (triggered.status, triggered.before_phase) == ("stopped", "b")
+
+
+def test_a_crashed_walk_leaves_a_concurrent_one_running():
+    entered, release = threading.Event(), threading.Event()
+    survivor_name, crashed_name = f"run-1:survivor-{next(NAMES)}", f"run-1:crashed-{next(NAMES)}"
+    survivor = a_scene(three_steps(), steps=StubSteps(answers={"b": held_until(entered, release)}),
+                       agent_name=survivor_name)
+    crashed = a_scene(three_steps(), steps=StubSteps(answers={"a": Abort()}), agent_name=crashed_name)
+    out: dict = {}
+
+    thread = walk_in_thread(survivor, out)
+    assert entered.wait(5)
+    with pytest.raises(Abort):
+        walk(crashed)
+    release.set()
+    thread.join(5)
+
+    assert not thread.is_alive()
+    assert (out["summary"].status, is_free(survivor_name), is_free(crashed_name)) == ("done", True, True)
+
+
+def test_an_agent_the_engine_builds_has_no_instance_hooks():
+    name = f"run-1:hooks-{next(NAMES)}"
+    seen: list = []
+
+    walk(a_scene(three_steps(), steps=StubSteps(answers={"a": reading_hooks(name, seen)}), agent_name=name))
+
+    assert seen == [[]]
+
+
+def test_an_agent_rebuilt_from_a_saved_state_has_no_instance_hooks():
+    first = a_scene(three_steps())
+    walk(first)
+    state = next(state for reason, state in first.checkpoints.saved if reason == "turn" and NextTurn.of(state).phase == "b")
+    seen: list = []
+    second = a_scene(first.plan.deps.workflow, steps=StubSteps(answers={"b": reading_hooks(state["name"], seen)}),
+                     saved_agent=state, stale_name=state["name"])
+
+    walk(second)
+
+    assert seen == [[]]
+
+
+def test_a_parked_state_saved_without_a_pause_still_resumes():
+    stop = StopSignal()
+    first = a_scene(three_steps(), steps=StubSteps(answers={"b": stopping(stop)}), stop=stop)
+    walk(first)
+    parked = first.checkpoints.last("parked") | {"is_paused": False}
+    second = a_scene(first.plan.deps.workflow, saved_agent=parked, stale_name=parked["name"])
+
+    summary = walk(second)
+
+    assert (summary.status, second.steps.ran) == ("done", ["c"])
