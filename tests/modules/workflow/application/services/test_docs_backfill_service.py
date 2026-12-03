@@ -28,6 +28,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     C,
     backfill_probes,
     backfilled_calls,
+    blob_of,
     cat,
     dirty,
     draft_raws,
@@ -46,7 +47,9 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     rebuilt_raws,
     reset,
     resolves,
+    restored,
     retire_probes,
+    saved,
     unresolved,
 )
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -64,6 +67,9 @@ HASH_FAILED = GitError("fatal: corrupt commit", argv=list(hashed(SCRATCH)), exit
 NOT_ANCESTOR = GitError("no output", argv=list(is_ancestor()), exit_code=1)
 RESET_FAILED = GitError("fatal: Unable to create '/abs/wt/.git/index.lock': File exists.", argv=list(reset("main")),
                         exit_code=128)
+ABSENT_DOCUMENT = GitError("fatal: could not open 'docs' for reading: No such file or directory", argv=list(saved(SPEC)),
+                           exit_code=128)
+SAVE_FAILED = GitError("error: unable to write object", argv=list(saved(PLAN)), exit_code=1)
 PRESERVE_FAILED = GitError("fatal: update_ref failed", argv=list(preserve(STALE, OLD)), exit_code=128)
 
 
@@ -159,16 +165,28 @@ def test_each_scratch_file_is_released_before_the_next_is_held():
 def stale(message: str | None = None, origin: bool = False, status: str = "", changes: dict | None = None) -> dict:
     return {**on_task(OLD, f"{OLD} {BASE}\n", "", {OLD: old() if message is None else old(message)}, origin=origin),
             dirty(): status, preserve(STALE, OLD): "", reset("main"): "", is_ancestor(): "", reset("origin/main"): "",
-            **(changes or {})}
+            saved(SPEC): f"{blob_of(SPEC)}\n", saved(PLAN): f"{blob_of(PLAN)}\n",
+            **restoring(SPEC), **restoring(PLAN), **(changes or {})}
 
 
-def retired(origin: bool = False, ancestor: bool = True) -> list[tuple[str, ...]]:
-    tail = [is_ancestor(), reset("origin/main" if ancestor else "main")] if origin else [reset("main")]
-    return [*retire_probes(origin), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"), *tail]
+def restoring(path: str) -> dict[tuple[str, ...], object]:
+    return {argv: "" for argv in restored(path)}
+
+
+def retired(origin: bool = False, ancestor: bool = True, present: tuple[str, ...] = (SPEC, PLAN)) -> list[tuple[str, ...]]:
+    target = "origin/main" if ancestor and origin else "main"
+    return [*retire_probes(origin), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
+            *([is_ancestor()] if origin else []), saved(SPEC), saved(PLAN), reset(target),
+            *[call for path in present for call in restored(path)]]
 
 
 RETIREMENTS = [
     pytest.param(stale(), STALE, retired(), 1, id="a branch holding only an older plan's commits is preserved and recreated"),
+    pytest.param(stale(changes={saved(SPEC): ABSENT_DOCUMENT}), STALE, retired(present=(PLAN,)), 1,
+                 id="a document missing from the worktree is not restored"),
+    pytest.param(stale(changes={saved(PLAN): SAVE_FAILED}), SAVE_FAILED,
+                 [*retire_probes(), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"), saved(SPEC),
+                  saved(PLAN)], 1, id="a document that cannot be saved stops the retirement before the reset"),
     pytest.param(stale(changes={listing(excluding()): f"{MINE} {OLD}\n{OLD} {BASE}\n",
                                 cat(MINE): raw(TREES["b"], OLD, AUTHORS["b"], COMMITTERS["b"], f"my work\n\nPlan-Hash: {DIGEST}\n")}),
                  None, [*retire_probes(), cat(MINE)], 0, id="a branch with some commits of this plan resumes untouched"),
@@ -189,7 +207,7 @@ RETIREMENTS = [
                  id="a detached head retires nothing"),
     pytest.param(stale(changes={head_ref(): "refs/tags/v1\n"}), None, [resolves("main"), head_ref()], 0,
                  id="a head outside refs/heads retires nothing"),
-    pytest.param(stale(changes={reset("main"): RESET_FAILED}), RESET_FAILED, retired(), 1,
+    pytest.param(stale(changes={reset("main"): RESET_FAILED}), RESET_FAILED, retired()[:-4], 1,
                  id="a failing reset propagates after the tip is preserved"),
     pytest.param(stale(status="\n"), STALE, retired(), 1, id="a status of a lone newline is clean"),
     pytest.param(stale(changes={preserve(STALE, OLD): PRESERVE_FAILED}), PRESERVE_FAILED,

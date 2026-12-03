@@ -3,6 +3,7 @@ arguments, the documents' bodies and their hash, a `FakeFiles` holding them, and
 Every builder takes the worktree as `worktree`, `/abs/wt` unless given; the branch builders script a task branch's
 commits as 40-character fake shas."""
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -159,6 +160,22 @@ def is_ancestor(base: str = "main", worktree: str = WT) -> tuple[str, ...]:
 def reset(target: str, worktree: str = WT) -> tuple[str, ...]:
     """The argv that moves the branch, the index and the worktree to `target`."""
     return ("-C", worktree, "reset", "--hard", "-q", target)
+
+
+def saved(path: str, worktree: str = WT) -> tuple[str, ...]:
+    """The argv that writes the file at `path` into git's object store and prints the blob."""
+    return ("-C", worktree, "hash-object", "-w", "--", path)
+
+
+def blob_of(path: str) -> str:
+    """The blob `saved(path)` answers: 40 hex characters, one per distinct path."""
+    return hashlib.sha1(path.encode("utf-8")).hexdigest()
+
+
+def restored(path: str, worktree: str = WT) -> list[tuple[str, ...]]:
+    """The two calls that put `blob_of(path)` back in the index and on disk."""
+    return [("-C", worktree, "update-index", "--add", "--cacheinfo", f"100644,{blob_of(path)},{path}"),
+            ("-C", worktree, "checkout-index", "-f", "--", path)]
 
 
 def retire_probes(origin: bool = False, worktree: str = WT) -> list[tuple[str, ...]]:

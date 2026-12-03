@@ -29,8 +29,10 @@ class DocsBackfillService:
         carries some plan hash, none carries `digest`, and the worktree is clean apart from `documents`; returns the ref
         that keeps the old tip (`refs/unlit/stale/<branch>/<sha8>-<UTC stamp>`), or `None` when nothing was done. The
         branch is then reset to `origin/<base>` when that resolves and `<base>` is its ancestor, else to `<base>`. No
-        commit is rewritten; the clock is read once, only when a branch is retired. A `GitError` of the listing, a
-        `cat-file`, the status, the tip, the preserving `update-ref` or the reset propagates as that object."""
+        commit is rewritten; the clock is read once, only when a branch is retired. A document present in the worktree
+        keeps its bytes through the reset, written back and left staged, even when the base lacks it. A `GitError` of
+        the listing, a `cat-file`, the status, the tip, the preserving `update-ref`, the reset or the saving and
+        restoring of a document propagates as that object."""
         if not self._resolves(worktree, base_branch):
             return None
         ref = self._head_ref(worktree)
@@ -54,8 +56,27 @@ class DocsBackfillService:
         self._git.run(["-C", worktree, "update-ref", preserved, tip])
         origin = f"origin/{base_branch}"
         ahead = self._resolves(worktree, origin) and self._descends(worktree, base_branch, origin)
+        saved = self._saved(worktree, documents)
         self._git.run(["-C", worktree, "reset", "--hard", "-q", origin if ahead else base_branch])
+        self._restore(worktree, saved)
         return preserved
+
+    def _saved(self, worktree: str, documents: tuple[str, str]) -> list[tuple[str, str]]:
+        saved = []
+        for path in documents:
+            try:
+                blob = self._git.run(["-C", worktree, "hash-object", "-w", "--", path]).strip()
+            except GitError as error:
+                if error.exit_code == 128:
+                    continue
+                raise
+            saved.append((path, blob))
+        return saved
+
+    def _restore(self, worktree: str, saved: list[tuple[str, str]]) -> None:
+        for path, blob in saved:
+            self._git.run(["-C", worktree, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}"])
+            self._git.run(["-C", worktree, "checkout-index", "-f", "--", path])
 
     def backfill(self, worktree: str, base_branch: str, digest: str) -> list[str]:
         """Stamp every commit of `<base>..HEAD` (excluding `origin/<base>`) that carries no well-formed plan hash with

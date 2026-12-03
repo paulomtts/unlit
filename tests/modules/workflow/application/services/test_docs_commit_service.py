@@ -30,6 +30,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     C,
     add,
     backfill_probes,
+    blob_of,
     cat,
     commit,
     dirty,
@@ -54,7 +55,9 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     rebuilt_raws,
     reset,
     resolves,
+    restored,
     retire_probes,
+    saved,
     staged,
     tracked,
 )
@@ -95,9 +98,11 @@ HOLDING_CALLS = [*CHECKS, *retire_probes(), cat(A), *backfill_probes(A), cat(A),
                  add(), staged(), log()]
 RETIRING = {**tracked(), **on_task(OLD, f"{OLD} {BASE}\n", "", {OLD: old()}), head_tip(): [f"{OLD}\n", f"{BASE}\n"],
             ordered(BASE, ["^main"]): "", dirty(): "", preserve(STALE, OLD): "", reset("main"): "", add(): "",
-            staged(): STAGED_BOTH, commit(): ""}
+            saved(SPEC): f"{blob_of(SPEC)}\n", saved(PLAN): f"{blob_of(PLAN)}\n",
+            **{argv: "" for path in (SPEC, PLAN) for argv in restored(path)}, staged(): STAGED_BOTH, commit(): ""}
 RETIRED_CALLS = [*CHECKS, *retire_probes(), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
-                 reset("main"), *backfill_probes(BASE), add(), staged(), commit()]
+                 saved(SPEC), saved(PLAN), reset("main"), *restored(SPEC), *restored(PLAN), *backfill_probes(BASE), add(), staged(),
+                 commit()]
 
 ROWS = [
     pytest.param(dict(answers=TRACKED_AND_STAGED), RESULT, COMMITTED,

@@ -691,3 +691,22 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `am`'s unbounded read; no recording holds such a descendant. The pin is
   `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_a_descendant_that_left_the_group_and_holds_the_streams_does_not_block_the_timeout`.
 - **Milestone 5.** The replay need expect nothing: no recording holds a command that leaves its group.
+
+## A retired branch keeps the documents it had rewritten
+
+- **`am`.** `retire_stale_branch` checks the worktree is clean apart from the spec and the plan, then runs `reset --hard`
+  (`steps/docs_commit.py:373`). When an older plan's commit already tracks those two files and the worktree holds new
+  versions, the reset restores the base, which lacks them: both are deleted from disk and the step's `git add -- spec
+  plan` fails with `pathspec ... did not match any files`.
+- **`unlit`.** `DocsBackfillService.retire_stale_branch` writes each document present in the worktree into git's object
+  store (`hash-object -w`) before the reset, and writes it back after (`update-index --add --cacheinfo`, `checkout-index
+  -f`), byte for byte; a document `hash-object` finds missing (exit 128) is skipped. A restored document is left staged,
+  which the step's own `git add` would do next.
+- **Differs from.** `am`'s deletion; no recording holds a retirement over tracked documents. The pins are the rows
+  `a document missing from the worktree is not restored`, `a document that cannot be saved stops the retirement before the reset`
+  of `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_retire_stale_branch` and the git
+  tests `test_a_reset_to_a_base_without_the_documents_deletes_them_and_a_later_add_finds_nothing` and
+  `test_documents_saved_before_a_reset_are_written_back_byte_for_byte_after_it` of
+  `tests/git/modules/workflow/adapters/test_git_cli.py`.
+- **Milestone 5.** The replay of a retirement expects a `hash-object -w -- <path>` for each document before the `reset`,
+  and an `update-index` and a `checkout-index` after it for each document that existed; no recording holds one.

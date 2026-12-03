@@ -763,3 +763,49 @@ def test_what_each_docs_commit_command_does_to_a_repository(
     if isinstance(out, GitError):
         assert failure in out.message
     assert observe(repo, tmp_path, out) == filled(holds, values)
+
+
+def a_stale_branch_with_rewritten_documents(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "checkout", "-q", "-b", "task")
+    write_documents(repo)
+    git(repo, "add", "--", SPEC, PLAN)
+    git(repo, "commit", "-q", "-m", "docs: an older plan")
+    (repo / PLAN).write_text("# plan\n\nrewritten.\n", encoding="utf-8")
+    (repo / SPEC).write_text("# spec\n\nrewritten.\n", encoding="utf-8")
+    return repo
+
+
+def test_a_reset_to_a_base_without_the_documents_deletes_them_and_a_later_add_finds_nothing(tmp_path):
+    repo = a_stale_branch_with_rewritten_documents(tmp_path)
+
+    git(repo, "reset", "--hard", "-q", "main")
+
+    assert ((repo / SPEC).exists(), (repo / PLAN).exists()) == (False, False)
+    with pytest.raises(GitError) as raised:
+        git(repo, "add", "--", SPEC, PLAN)
+    assert "did not match any files" in raised.value.message
+
+
+def test_documents_saved_before_a_reset_are_written_back_byte_for_byte_after_it(tmp_path):
+    repo = a_stale_branch_with_rewritten_documents(tmp_path)
+    saved = [(path, git(repo, "hash-object", "-w", "--", path).strip()) for path in (SPEC, PLAN)]
+
+    git(repo, "reset", "--hard", "-q", "main")
+    for path, blob in saved:
+        git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+        git(repo, "checkout-index", "-f", "--", path)
+    git(repo, "add", "--", SPEC, PLAN)
+
+    assert ((repo / SPEC).read_text(encoding="utf-8"), (repo / PLAN).read_text(encoding="utf-8")) == (
+        "# spec\n\nrewritten.\n", "# plan\n\nrewritten.\n")
+    assert git(repo, "diff", "--cached", "--name-only").split() == [PLAN, SPEC]
+
+
+def test_hash_object_of_a_missing_file_exits_128(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+
+    with pytest.raises(GitError) as raised:
+        git(repo, "hash-object", "-w", "--", SPEC)
+
+    assert raised.value.exit_code == 128
