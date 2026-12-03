@@ -2,7 +2,17 @@ from dataclasses import dataclass
 
 import pytest
 
-from unlit.modules.runs.application.logic.comments import CAP, ELLIPSIS, agent_reason, compose_done, compose_escalated, key
+from unlit.modules.runs.application.logic import comments
+from unlit.modules.runs.application.logic.comments import (
+    CAP,
+    ELLIPSIS,
+    agent_reason,
+    compose_base_failed,
+    compose_canceled,
+    compose_done,
+    compose_escalated,
+    key,
+)
 
 RUN = "r1"
 CARD = "card-476f1040"
@@ -314,3 +324,69 @@ def test_agent_reason_and_done_read_attributes_as_well_as_keys():
         "review findings fixed: 2",
         "unlit-key: r1/card-476f1040/done",
     ])
+
+
+def canceled(*, before_phase="implement"):
+    return compose_canceled(run_id=RUN, card_id=CARD, before_phase=before_phase, branch=BRANCH, relaunch=RELAUNCH)
+
+
+def base_failed(*, detail="merge conflict in src/x.py"):
+    return compose_base_failed(run_id=RUN, story_id=STORY, base_branch="m12/base-story-60189137", detail=detail)
+
+
+def test_canceled_golden_body():
+    comment = canceled()
+    assert comment.card_id == CARD
+    assert comment.key == "r1/card-476f1040/cancelled"
+    assert comment.body == "\n".join([
+        "unlit · canceled · run r1",
+        "stopped before: implement",
+        "branch: m12/task-x-476f1040",
+        "relaunch: `unlit run --milestone ms-21f4cf06`",
+        "unlit-key: r1/card-476f1040/cancelled",
+    ])
+
+
+def test_cancel_comment_header_is_canceled():
+    assert canceled().body.split("\n")[0] == "unlit · canceled · run r1"
+
+
+def test_cancel_comment_key_keeps_legacy_spelling():
+    comment = canceled(before_phase=None)
+    assert comment.key == "r1/card-476f1040/cancelled"
+    assert comment.body.split("\n")[-1] == "unlit-key: r1/card-476f1040/cancelled"
+
+
+def test_compose_cancelled_is_gone():
+    assert not hasattr(comments, "compose_cancelled")
+
+
+def test_canceled_without_a_phase_omits_the_stopped_before_line():
+    assert canceled(before_phase=None).body == "\n".join([
+        "unlit · canceled · run r1",
+        "branch: m12/task-x-476f1040",
+        "relaunch: `unlit run --milestone ms-21f4cf06`",
+        "unlit-key: r1/card-476f1040/cancelled",
+    ])
+
+
+def test_base_failed_golden_body_goes_on_the_story():
+    comment = base_failed()
+    assert comment.card_id == STORY
+    assert comment.key == "r1/story-60189137/base-failed"
+    assert comment.body == "\n".join([
+        "unlit · base failed · run r1",
+        "base branch: m12/base-story-60189137",
+        "detail: merge conflict in src/x.py",
+        "unlit-key: r1/story-60189137/base-failed",
+    ])
+
+
+def test_base_failed_detail_brackets_are_broken_and_an_over_cap_detail_is_cut():
+    comment = base_failed(detail="[[x]] " * 1000)
+    lines = comment.body.split("\n")
+    assert len(comment.body) <= CAP
+    assert "[[" not in comment.body
+    assert lines[0] == "unlit · base failed · run r1"
+    assert lines[-2] == "… (truncated; see `unlit status r1`)"
+    assert lines[-1] == "unlit-key: r1/story-60189137/base-failed"

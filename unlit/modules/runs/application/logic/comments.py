@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from unlit.kernel.logic.canceled import CANCELED
 from unlit.modules.runs.domain.comment import Comment
 
 CAP = 1500
@@ -168,3 +169,45 @@ def compose_done(
     comment_key = key(run_id, card_id, "done")
     body = _render(f"unlit · done · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}")
     return Comment(card_id=card_id, key=comment_key, body=body)
+
+
+def compose_canceled(
+    *,
+    run_id: str,
+    card_id: str,
+    before_phase: str | None,
+    branch: str,
+    relaunch: str,
+) -> Comment:
+    """A subtask a cancel left in progress: the phase it stopped before, its branch, and the `relaunch` command.
+
+    The key's event is spelled `cancelled`, so a cancel comment already queued or posted under it is this comment.
+    """
+    lines: list[str] = []
+    if before_phase is not None:
+        lines.append(f"stopped before: {before_phase}")
+    lines.append(f"branch: {branch}")
+    lines.append(f"relaunch: {_cmd(relaunch)}")
+    comment_key = key(run_id, card_id, "cancelled")
+    body = _render(
+        f"unlit · {CANCELED} · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
+    )
+    return Comment(card_id=card_id, key=comment_key, body=body)
+
+
+def compose_base_failed(
+    *,
+    run_id: str,
+    story_id: str,
+    base_branch: str,
+    detail: str | None,
+) -> Comment:
+    """A merged base that failed, on the story it roots: the base branch and the escaped detail."""
+    lines = [f"base branch: {base_branch}"]
+    if detail:
+        lines.append(f"detail: {_unlink(detail)}")
+    comment_key = key(run_id, story_id, "base-failed")
+    body = _render(
+        f"unlit · base failed · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
+    )
+    return Comment(card_id=story_id, key=comment_key, body=body)
