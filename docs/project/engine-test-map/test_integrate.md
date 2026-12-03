@@ -1,7 +1,8 @@
 # Test map: `am` `tests/workflow/test_integrate.py`
 
 Source: `am` at `74cc2a0`, `tests/workflow/test_integrate.py`, which tests `src/agent_manager/workflow/integrate.py`.
-Card `a7d41c09`.
+Card `a7d41c09`. `am`'s `tests/steps/test_integrate.py` is mapped in
+[test_integrate_step.md](test_integrate_step.md).
 
 ## Findings
 
