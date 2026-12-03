@@ -1248,17 +1248,17 @@ the wiring milestone 5's composition root owes.
 - The composition root passes `cancelled=ThreadBridge.cancelled` to both `AgentRunnerService` and `StepRunnerService`, so
   a cancelled step or agent call opens no folder, launches nothing and writes nothing
   ([engine-deviations.md](../engine-deviations.md#a-cancelled-step-turn-kills-its-command-and-the-abandoned-worker-writes-nothing)).
-  Closed by: Milestone 5
+  Milestone 5.
 - The composition root gives `CheckpointService` the same `RecordedRuns` as the agent runner, so a carried floor is kept
   only while its source run can still be adopted from
   ([engine-deviations.md](../engine-deviations.md#a-phase-finished-in-a-relaunch-is-adopted-from-the-relaunch)).
-  Closed by: Milestone 5
+  Milestone 5.
 - The composition root builds `WalkService` with the `RepoDocReader` adapter, so the walk seeds `repo_documents` through
   the reader ([engine-deviations.md](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader)).
-  Closed by: Milestone 5
+  Milestone 5.
 - The composition root supplies the adapters no milestone-4 card wrote: the one implementing `RepositoryLock` over
   `harness`'s `HoldProjectLock`, the one implementing `RecordedRuns`, and the one implementing `PhaseJournal`.
-  Closed by: Milestone 5
+  Milestone 5.
 
 ## Not yet brought over
 
