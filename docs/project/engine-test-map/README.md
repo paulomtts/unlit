@@ -454,7 +454,7 @@ close.
 
 51. `DbOutbox` has no port: its only user is `DbRunStore`, which no application code uses before the write side and
     `comments.py`; `runs` names its need as `OutboxRecords`, whose adapter waits on the import cycle of test_runs.md
-    Finding 4. Milestone 5. [test_outbox.md, Finding 1](test_outbox.md#findings)
+    Finding 4. Milestone 5, the maintainer's call. [test_outbox.md, Finding 1](test_outbox.md#findings)
 52. `DbOutbox` takes the `SqliteClient` and joins the caller's transaction; alone, its write is rolled back. Milestone
     2, the maintainer's call. [test_outbox.md, Finding 2](test_outbox.md#findings)
 53. `SqliteClient` enforces `board_comments.project_id`'s foreign key, which `am` never did: a comment naming no
