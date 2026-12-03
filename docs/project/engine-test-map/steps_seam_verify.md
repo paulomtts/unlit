@@ -15,10 +15,16 @@ changes (`A::test_the_translation_renames_only_the_id_variables`).
 
 - `S` replays a suite case against `VerifyService.run_suite` over `FakeCommandRunner` and `FakeSuiteLogs`, `<case>`
   read as `/case` (a path nothing creates) and `<python>` kept as written. `mkdir` and `repo` make a folder the fake
-  runner and the fake logs know; `write`, `chmod`, `path_prepend`, `env`, `capture` and `snapshot` set nothing up (the
+  runner and the fake logs know; `write`, `chmod`, `path_prepend`, `env` and `capture` set nothing up, and `snapshot` records the logs' asks (the
   fake runner resolves every program; the service reads no environment). A step with a scripted runner answers as its
   script says; a step with none (a real-runner case) answers each command from `RUNS`. `environ`, `trees` and
-  `captured` are not compared; `dirs` and `snapshots` are empty, since the service writes nothing but its logs.
+  `captured` are not compared. `dirs` is what the fake logs hold in each observed folder (the names of the log files the
+  service started there) and `snapshots` is the `log_dir` of every `start` and `append` the fake logs had been asked
+  until the `snapshot` step (`FakeSuiteLogs.asked`); both come from what the service did, and the recording says both
+  empty, so a log started before the ids are checked, or written with no `log_dir`, fails
+  `verify.a_non_string_id_raises_before_the_logs_are_started` and `verify.no_log_dir_writes_nothing_and_returns_the_same_result`.
+  The real data folder a `snapshot` names is not observed: the service reads no environment and writes nothing but its
+  logs, and that is shown only by the fakes' record.
 - `C` runs, for real through `SubprocessCommandRunner`, each command case (`<case>` is the test's folder, `<python>`
   this interpreter, the case's `env` step the parent environment) and each `RUNS` entry, so a real-runner case is proved
   in two halves: `S` over the fakes, `C` for the commands.
@@ -135,7 +141,7 @@ case in exactly one group.
 | `verify.a_red_commands_full_streams_are_logged_verbatim_under_its_header` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_red_commands_full_streams_are_logged_verbatim_under_its_header]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes; the real commands in `C` |
 | `verify.a_clean_suite_keeps_both_logs_with_one_section_per_command_in_order` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_clean_suite_keeps_both_logs_with_one_section_per_command_in_order]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes; the real commands in `C` |
 | `verify.a_command_after_a_red_one_never_runs_and_gets_no_section` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_command_after_a_red_one_never_runs_and_gets_no_section]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes; the real commands in `C` |
-| `verify.no_log_dir_writes_nothing_and_returns_the_same_result` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.no_log_dir_writes_nothing_and_returns_the_same_result]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes; the real commands in `C` |
+| `verify.no_log_dir_writes_nothing_and_returns_the_same_result` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.no_log_dir_writes_nothing_and_returns_the_same_result]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes: the logs are asked nothing (`snapshots`) and hold no file in the worktree (`dirs`); the real commands in `C`; the real data folder is not observed |
 | `verify.a_stream_without_a_trailing_newline_still_ends_its_section_on_a_line_of_its_own` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_stream_without_a_trailing_newline_still_ends_its_section_on_a_line_of_its_own]` | over the fakes |
 | `verify.an_unlaunchable_command_keeps_the_sections_of_the_commands_before_it` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.an_unlaunchable_command_keeps_the_sections_of_the_commands_before_it]` | over the fakes |
 | `verify.an_unlaunchable_first_command_leaves_both_logs_present_and_empty` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.an_unlaunchable_first_command_leaves_both_logs_present_and_empty]` | over the fakes |
@@ -160,6 +166,6 @@ case in exactly one group.
 | `verify.a_non_string_id_raises_before_anything_runs_card_123` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_non_string_id_raises_before_anything_runs_card_123]` | over the fakes |
 | `verify.a_non_string_id_raises_before_anything_runs_run_id_value1` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_non_string_id_raises_before_anything_runs_run_id_value1]` | over the fakes |
 | `verify.a_non_string_id_raises_before_anything_runs_card_c_1` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_non_string_id_raises_before_anything_runs_card_c_1]` | over the fakes |
-| `verify.a_non_string_id_raises_before_the_logs_are_started` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_non_string_id_raises_before_the_logs_are_started]` | over the fakes |
+| `verify.a_non_string_id_raises_before_the_logs_are_started` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.a_non_string_id_raises_before_the_logs_are_started]` | over the fakes: the folder holds no log file after the raise (`dirs`) |
 | `verify.ids_do_not_change_the_result_or_the_logs` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.ids_do_not_change_the_result_or_the_logs]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes; the real commands in `C` |
 | `verify.the_default_runner_exports_both_ids_to_a_real_command` | replayed | `S::test_each_run_suite_case_answers_what_am_recorded[verify.the_default_runner_exports_both_ids_to_a_real_command]`, `C::test_each_recorded_command_runs_as_the_suite_replay_says` | over the fakes; the real commands in `C` |

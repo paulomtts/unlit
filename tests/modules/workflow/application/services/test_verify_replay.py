@@ -100,14 +100,14 @@ def test_each_run_suite_case_answers_what_am_recorded(case: Case):
     answers: list[dict[str, Any]] = []
     calls: dict[str, list[dict[str, Any]]] = {}
     written: dict[str, str] = {}
-    snapshots: list[str] = []
+    snapshots: dict[str, list[str]] = {}
     for step in case.given["do"]:
         if "mkdir" in step or "repo" in step:
             folder = expand(step.get("mkdir") or step.get("repo"), MASKS)
             directories.add(folder)
             logs.folders.add(Path(folder))
         if "snapshot" in step:
-            snapshots.append(step["snapshot"]["name"])
+            snapshots[step["snapshot"]["name"]] = [str(folder) for folder in logs.asked]
         if step.get("call") != "run_suite":
             continue
         script, runs = _script(step)
@@ -132,8 +132,10 @@ def test_each_run_suite_case_answers_what_am_recorded(case: Case):
     if "digests" in wanted:
         seen["digests"] = {path: _digest(logs.files[Path(path)]) for path in expand(wanted["digests"], MASKS)}
     if "dirs" in wanted:
-        seen["dirs"] = {path: [] for path in expand(wanted["dirs"], MASKS)}
+        seen["dirs"] = {
+            path: sorted(name.name for name in logs.files if name.parent == Path(path)) for path in expand(wanted["dirs"], MASKS)
+        }
     if snapshots:
-        seen["snapshots"] = {name: [] for name in snapshots}
+        seen["snapshots"] = snapshots
     expected = {key: value for key, value in expand(case.observed, MASKS).items() if key not in NOT_COMPARED}
     assert (answers, case.raised, seen) == (expand(case.returned, MASKS), None, expected)
