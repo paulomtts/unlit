@@ -1240,6 +1240,26 @@ close.
 
 Here "milestone design" means `docs/superpowers/specs/2026-12-03-phase-03-milestone-4-workflow-design.md`.
 
+## Milestone 4: left for the composition root, milestone 5
+
+What no milestone-4 test can prove, because nothing outside the tests builds the workflow controller yet; each entry is
+the wiring milestone 5's composition root owes.
+
+- The composition root passes `cancelled=ThreadBridge.cancelled` to both `AgentRunnerService` and `StepRunnerService`, so
+  a cancelled step or agent call opens no folder, launches nothing and writes nothing
+  ([engine-deviations.md](../engine-deviations.md#a-cancelled-step-turn-kills-its-command-and-the-abandoned-worker-writes-nothing)).
+  Closed by: Milestone 5
+- The composition root gives `CheckpointService` the same `RecordedRuns` as the agent runner, so a carried floor is kept
+  only while its source run can still be adopted from
+  ([engine-deviations.md](../engine-deviations.md#a-phase-finished-in-a-relaunch-is-adopted-from-the-relaunch)).
+  Closed by: Milestone 5
+- The composition root builds `WalkService` with the `RepoDocReader` adapter, so the walk seeds `repo_documents` through
+  the reader ([engine-deviations.md](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader)).
+  Closed by: Milestone 5
+- The composition root supplies the adapters no milestone-4 card wrote: the one implementing `RepositoryLock` over
+  `harness`'s `HoldProjectLock`, the one implementing `RecordedRuns`, and the one implementing `PhaseJournal`.
+  Closed by: Milestone 5
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
