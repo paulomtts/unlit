@@ -65,3 +65,11 @@ def test_a_scripted_list_is_not_used_up_in_the_callers_hands():
     FakeGitPort({STATUS: script}).run(list(STATUS))
 
     assert script == ["first\n"]
+
+
+def test_a_scripted_tuple_answers_one_item_per_call_like_a_list():
+    fake = FakeGitPort({STATUS: ("first\n", "second\n")})
+
+    assert [fake.run(list(STATUS)), fake.run(list(STATUS))] == ["first\n", "second\n"]
+    with pytest.raises(LookupError):
+        fake.run(list(STATUS))

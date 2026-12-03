@@ -9,14 +9,14 @@ class FakeGitPort:
     """`GitPort` answering from a script keyed by the whole argv.
 
     A `str` answer is returned on every call with that argv; a `GitError` answer is raised, that very object, on every
-    call; a `list` answer gives its items one per call, in order, and an argv whose list is used up is unscripted. An
-    unscripted argv raises `LookupError`, a bug of the test and never a git failure. `calls` holds a copy of every argv
-    run was given, in order, a failing one included.
+    call; a sequence answer (a `list` or a `tuple`) gives its items one per call, in order, and an argv whose sequence
+    is used up is unscripted. An unscripted argv raises `LookupError`, a bug of the test and never a git failure.
+    `calls` holds a copy of every argv run was given, in order, a failing one included.
     """
 
     def __init__(self, answers: Mapping[tuple[str, ...], Answer | Sequence[Answer]] | None = None) -> None:
         self.answers: dict[tuple[str, ...], Answer | list[Answer]] = {
-            key: list(answer) if isinstance(answer, list) else answer for key, answer in (answers or {}).items()
+            key: answer if isinstance(answer, (str, GitError)) else list(answer) for key, answer in (answers or {}).items()
         }
         self.calls: list[list[str]] = []
 
