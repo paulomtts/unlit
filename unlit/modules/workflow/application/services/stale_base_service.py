@@ -19,8 +19,9 @@ class StaleBaseService:
         Under the repository's git lock, a base checked out nowhere is moved by a compare-and-swap `update-ref` (refused,
         and `False`, when the branch is no longer where it was read), and a checked-out base by `merge --ff-only` in its
         checkout, only when that checkout has no change, untracked files included. A git failure of the probes, the
-        swap or the merge is `False`; any other `GitError`, and a `RepositoryLockTimeoutError`, propagates with the lock
-        released. It never resets, rewrites, commits, pushes, forces or deletes."""
+        swap or the merge is `False`; any other `GitError` propagates as it is, the lock released when it was held. A
+        `RepositoryLockTimeoutError` propagates before any command under the lock runs. It never resets, rewrites,
+        commits, pushes, forces or deletes."""
         local, remote = f"refs/heads/{base}", f"refs/remotes/origin/{base}"
         if not (self._ok(["-C", repo, "rev-parse", "--verify", "--quiet", local])
                 and self._ok(["-C", repo, "rev-parse", "--verify", "--quiet", remote])):
