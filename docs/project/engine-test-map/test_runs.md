@@ -16,7 +16,8 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 
 1. `BaseBranchError` and `runstore`'s `RepoDirError` are `RuntimeError`s, not subclasses of a shared `CliError`
    (`runs` may not import `runstore`'s domain; `RepoDirError` already was not one). The envelope keys on the class
-   name, so what a person sees does not change; how `runs`' refusals reach the envelope is the `run` command's.
+   name, so what a person sees does not change; how `runs`' refusals reach the envelope is the `run` command's refusal table
+   (`tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`).
    Closed by card `76c49443`.
 2. A folder git cannot read is read as a repository with no branches, so its refusal says `not a branch of <repo>;
    existing branches: none` (as `am`, whose `_git_out` swallowed every `GitError`; `test_resolve` row
@@ -25,10 +26,12 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
    theirs against the current folder; the profile bans `.resolve()` there, and every `am` caller passes a resolved
    root. `Settle` locates `--repo-dir` through `RunRecords.locate` before it reads anything else
    (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`,
-   `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile`), so a
-   missing `--repo-dir` is refused as `RepoDirError` before any profile is read; the `run` command resolves the base
-   branch from the located root after `Settle`, so `RepoDirError` comes before `BaseBranchError`, as in `am`. Closed
-   by card `76c49443`.
+   `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git`), so a
+   missing `--repo-dir` is refused as `RepoDirError` before any profile is read; `Settle` resolves the base branch at the
+   located root after the locate (`tests/modules/runs/application/test_settle.py::test_settle` row
+   `repo-dir-before-base`,
+   `tests/modules/runs/application/services/test_run_flags_service.py::test_the_base_asked_is_the_settled_one_at_the_located_root`),
+   so `RepoDirError` comes before `BaseBranchError`, as in `am`. Closed by card `76c49443`.
 4. The adapter `WorkflowModuleSteps`, which carries out `WorkflowSteps.run_git` by sending `workflow`'s `RunGit` once
    (`GitRan(stdout)` → `stdout` untouched, any `GitFailed` → `None`, `StepRefused(message)` → `ValueError(message)`),
    is not built: its import of `unlit.modules.workflow.contract` closes the import cycle `runs → workflow → runstore →
@@ -47,7 +50,10 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 7. `NotResumableError` and `CheckpointMismatchError` are `RuntimeError`s, and `CheckpointMismatchError` is not a
    subclass of `workflow`'s `CheckpointMismatch` (a `workflow` domain name `runs` may not import; `workflow` answers a
    mismatch with the result `CheckpointMismatched`). The envelope keys on the class name, so what a person sees does not
-   change. Closed by card `76c49443`.
+   change. The command's table names both
+   (`tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` row
+   `checkpoint-mismatched`; `tests/cli/commands/test_resume.py::test_resume_renders_the_controllers_answer` row
+   `refused`). Closed by card `76c49443`.
 8. `integration_branch` and `merge_order` (`am`'s `integration.py` l. 73-98) land in `logic/integration_order.py`
    because the dry-run plan needs them; the milestone's integration reuses them and maps their `test_integration` rows.
    Closed by card `da5cbc72`.
@@ -94,7 +100,7 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 | `test_importing_runs_loads_neither_typer_nor_cli:112` | left | — | held by `xarch check --strict` (`application/` may import no `cli/` and no library; `tests/architecture/test_rules.py` runs it) |
 | `test_cli_re_exports_the_moved_name_as_the_same_object:144` | left | — | no `cli` re-export exists: `cli/` reaches `runs` through its controller and `contract/` (the profile) |
 | `test_unknown_run_names_the_run_and_the_listing_command:150` | reshaped | `SE::test_unknown_run_and_repo_dir_messages` | row `machine-wide` (`unlit runs --all-projects`; milestone 2) |
-| `test_cli_error_subclasses_share_the_moved_base:160` | reshaped | `RE::test_a_resume_refusal_carries_its_message_and_is_a_runtime_error` | `RuntimeError`, no `CliError` (Findings 1, 7); `HANDLED` is card `76c49443`'s |
+| `test_cli_error_subclasses_share_the_moved_base:160` | reshaped | `RE::test_a_resume_refusal_carries_its_message_and_is_a_runtime_error` | `RuntimeError`, no `CliError` (Findings 1, 7); `HANDLED` is `tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`'s table |
 | `test_default_runner_factory_stays_in_cli:168` | left | — | no runner factory in `unlit` (Finding 5); `runs` imports no `cli/`, held by `xarch check --strict` |
 | `test_resume_error_types_are_defined_in_runs:176` | reshaped | `RE::test_a_resume_refusal_carries_its_message_and_is_a_runtime_error`, `RE::test_the_resume_refusals_are_distinct_types` | not a `workflow` `CheckpointMismatch` (Finding 7) |
 | `test_dry_run_plan_is_a_plain_dataclass_of_levels_then_integrate:229` | reshaped | `DR::test_a_dry_run_plan_is_a_frozen_dataclass_of_levels_then_integrate` | the plan lives in `domain/`, its computation in `logic/` |

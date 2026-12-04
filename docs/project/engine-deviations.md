@@ -860,3 +860,16 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_hand_off_service.py::test_a_refused_detach_releases_the_handed_off_lease_and_raises`.
 - **Commit.** `9829045`.
 - **Milestone 5.** No recording holds a failed fork; the replay expects nothing.
+
+## A run's git or walk failure is an envelope
+
+- **`am`.** A `GitError` (and a `VerifyError` or `MergeInProgressError`) escaping a run was not in `HANDLED`: the
+  command crashed with a traceback and no envelope (`test_cli` `t:4130`). A refused walk was an `EngineError` envelope.
+- **`unlit`.** `WorkflowStepFailed` is the envelope `{"type": "WorkflowStepError", ...}` and `WalkFailed` is
+  `SubtaskWalkError`, both exit 3, foreground and in a detached child's report alike.
+- **Differs from.** The pins are `tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`
+  rows `workflow-step-failed` and `walk-failed`, and
+  `tests/modules/runs/application/logic/test_report_text.py::test_an_error_report_names_the_errors_own_class_and_its_text`
+  rows `a-step-failure-keeps-its-class` and `a-walk-failure-keeps-its-class`.
+- **Commit.** `6d69374`.
+- **Milestone 5.** No recording holds either type; the replay expects nothing.

@@ -138,8 +138,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `refs`; both sides are written to merge as a union (same names, signatures, docstrings, constructor and
     attributes), the class docstring of `RunsBoard` being widened to name both reads and comments. Closed by card
     `53aec9f1`.
-18. `--repo-dir` is resolved and checked by the command, not by the preflight: the service takes an absolute root
-    (`ValueError` for a relative one). Closed by card `76c49443`.
+18. `--repo-dir` is located by `Settle` (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`), not by the preflight: the service takes an
+    absolute root (`ValueError` for a relative one). Closed by card `76c49443`.
 19. A resume reports `took_over` from `RunRecords.took_over`, read once under the hold
     (`ME::test_a_resume_reports_resumed_and_took_over_on_every_shape`); taking over a dead holder's lease and claims
     is `runstore`'s (`tests/modules/runstore/adapters/test_db_leases.py::test_a_dead_claim_is_taken_over_within_its_project_only`),
@@ -152,7 +152,7 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     (`YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row`). Closed by card `736d7362`.
 22. The story preflight takes an absolute root and refuses a relative one
     (`SY::test_a_relative_root_is_refused_before_the_board_is_asked`), as the milestone preflight does; resolving
-    `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
+    `--repo-dir` is `Settle`'s (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`). Closed by card `76c49443`.
 23. `_local_branch_exists` is not built: the board preflight's lookup is `WorkflowSteps.ref_exists(root,
     "refs/heads/<branch>")`, whose adapter is proved over a scripted git
     (`tests/modules/workflow/application/test_check_ref.py`); that a real git answers `False` for a same-named tag or
@@ -160,10 +160,11 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     whose replay is card `5ca8f66f`'s. Closed by card `5ca8f66f`.
 24. The board preflight takes an absolute root and refuses a relative one
     (`BF::test_bad_arguments_are_refused_before_the_board_is_read`), as the milestone and story preflights do;
-    resolving `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
+    `Settle` locates `--repo-dir` (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`). Closed by card `76c49443`.
 25. `board_prefix_of` (how `run --board` derives each milestone's prefix from `--branch-prefix` and the card) is not
-    built: the preflight takes the derivation as `branch_prefix_of`, and its only caller is the command. Closed by card
-    `76c49443`.
+    built in the preflight, which takes the derivation as `branch_prefix_of`; the controller derives it from
+    `RunBoard.branch_prefix` (`tests/modules/runs/application/test_run.py::test_run` row
+    `a-board-prefix-is-derived-per-milestone`). Closed by card `76c49443`.
 26. What a board run dispatches after its preflight (each milestone run, its `base_branch`, the order, nothing dispatched
     after a refusal) is the board run's: `BR::test_a_preflight_refusal_starts_no_milestone` and
     `BR::test_every_run_argument_reaches_each_milestone`. Closed by card `87bdacd7`.
@@ -243,14 +244,22 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `bfe79a91`'s (`RN::test_a_refusal_is_the_same_with_or_without_detach`) and its `dry_run` is card `f809f3cb`'s
     (`RN::test_run` rows `a milestone is previewed`, `a story is previewed`, `a board is previewed`, `a detached dry
     run is refused`, `a card dry run is refused`); the `run` command's `--detach` and `--dry-run` flags and their usage
-    errors, the profile's values and the `Resume` use case are S8's. Closed by card `76c49443`.
-45. The `RunResult` variants (`RN::test_run`, one row per variant) are not yet rendered as the envelope's `type` and
-    exit code; the `run` command does that. Closed by card `76c49443`.
+    errors are `Settle`'s and the command's
+    (`tests/cli/commands/test_run.py::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called`). Closed by card
+    `76c49443`.
+45. The `RunResult` variants (`RN::test_run`, one row per variant) are rendered as the envelope's `type` and exit code
+    by the `run` command's refusal table
+    (`tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`) and the exit
+    code by `tests/cli/commands/test_run.py::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target`. Closed
+    by card `76c49443`.
 46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have a fake and no adapter (`RP`); `runstore`'s
     contract has no use case for them, and its `Lease` already adopts and sets a holder. Closed by card `67fd98f3`.
 47. The child's report renders the envelope as `am`'s `render` did, with `type` the raised error's class name (`TX`);
-    the `run` command's foreground envelope for the same refusal must render and name it the same, or a detached and a
-    foreground refusal differ. Closed by card `76c49443`.
+    the `run` command's foreground envelope names the same refusal the same
+    (`tests/modules/runs/application/logic/test_report_text.py::test_an_error_report_names_the_errors_own_class_and_its_text`
+    rows `a-store-refusal-is-its-kind`, `a-busy-repository-is-a-lock-timeout`;
+    `tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`). Closed by card
+    `76c49443`.
 48. The real fork, the real `run.log` and `report.json` at mode 0600, a lease row naming the child's pid and this host,
     and a child that adopts the lease over its own store are proved together only end to end (`detached_*`,
     `story_detached_*`, `detached_board*`). Milestone 5: the replay.
@@ -700,7 +709,7 @@ Not built here:
 | `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git`, `SY::test_the_plan_of_an_out_of_play_story_is_its_story_census` | the equality with the story preflight's plan is `SY`'s |
 | `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | reshaped | `DX::test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate` | the child's body is run in the test; a real fork is the replay's (Finding 48) |
 | `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing` | row `blocked` |
-| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` the command resolved is card `76c49443`'s |
+| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` is settled by `Settle` (`tests/modules/runs/application/test_settle.py::test_settle` rows `isolation-named`, `isolation-auto-falls-back`) |
 | `test_a_refused_detached_story_run_forks_nothing:10995` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_detach` | `DX` rows `blocked`, `unknown`; `RN` rows `a story behind an open blocker`, `an unknown story` |
 | `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | reshaped | `BR::test_every_run_argument_reaches_each_milestone`, `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the board half is `BR`'s, the `detach_board` half `DB`'s |
 | `test_preflight_milestone_records_the_harness_timeouts:11043` | moved | `PF::test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override` |  |

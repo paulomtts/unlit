@@ -1272,16 +1272,17 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b` | 32 | 24 | 8 | 9 |
-| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a` | 253 | 240 | 13 | 85 |
-| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a` | 376 | 368 | 8 | 222 |
+| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b`, `76c49443` | 32 | 24 | 8 | 9 |
+| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 16 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443` | 361 | 336 | 25 | 99 |
+| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443` | 376 | 368 | 8 | 222 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
 `ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eighteen by `2dbf639c`, twenty-one by `625b4209`,
-ninety-six by `37e1719b`, forty-nine by `6770729a`, thirteen of them `left`, with 85 `## Added` rows); later cards add
-theirs. The `left` rows `bfe79a91`, `37e1719b` and `6770729a` only re-noted for card 03.5.8.5 are not counted.
+ninety-six by `37e1719b`, forty-nine by `6770729a`, one hundred and eight by `76c49443`, twenty-five of them `left`,
+with 99 `## Added` rows); later cards add theirs. Card `76c49443` maps the rows those cards had re-noted for it; they
+are counted once, under `76c49443`.
 
 ## Milestone 5: use cases added to workflow
 
