@@ -5,6 +5,7 @@ from typing import Any
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import Card, CardNode
+from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 
@@ -30,6 +31,21 @@ class MilestonePreflight:
     max_concurrent: int
     run_id: str
     run_record: Run
+
+
+@dataclass(frozen=True)
+class RecordedMilestoneRun:
+    """A milestone run past its recorded stage: its lease held, its run row and its plan rows written.
+
+    `run_id` is the run, `token` the lease token its hold yielded, `rows` the plan rows recorded, keyed by story id and,
+    within a story, by subtask id. `checkpoints` are what a resume continues, keyed by card id, and `None` on a fresh
+    run. Equal by value.
+    """
+
+    run_id: str
+    token: str
+    rows: dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
+    checkpoints: dict[str, RunCheckpoint] | None
 
 
 @dataclass(frozen=True)

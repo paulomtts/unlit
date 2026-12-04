@@ -6,7 +6,7 @@ import pytest
 from tests.modules.runs.builders import a_card_node, a_milestone_run
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
-from unlit.modules.runs.domain.preflight import BoardPreflight, CardPreflight, MilestonePreflight
+from unlit.modules.runs.domain.preflight import BoardPreflight, CardPreflight, MilestonePreflight, RecordedMilestoneRun
 from unlit.modules.runs.domain.published import Card
 
 RUN_ID = "20260924T120000Z-10000000"
@@ -85,3 +85,18 @@ def test_a_board_preflight_is_frozen_and_equal_by_value():
         preflight.base_branch = "other"  # type: ignore[misc]
 
     assert (preflight == a_board_preflight(), preflight.base_branch) == (True, "main")
+
+
+def a_recorded_run() -> RecordedMilestoneRun:
+    story = StoryRun(card_id="c1", title="story", level=0, status="pending", tip_branch=CARD_BRANCH)
+    subtask = SubtaskRun(card_id="c2", branch=CARD_BRANCH, base_branch="main", status="pending")
+    return RecordedMilestoneRun(run_id=RUN_ID, token="lease-token", rows={"c1": (story, {"c2": subtask})}, checkpoints=None)
+
+
+def test_a_recorded_milestone_run_is_frozen_and_equal_by_value():
+    recorded = a_recorded_run()
+
+    with pytest.raises(FrozenInstanceError):
+        recorded.token = "other"  # type: ignore[misc]
+
+    assert (recorded == a_recorded_run(), recorded.token, recorded.checkpoints) == (True, "lease-token", None)
