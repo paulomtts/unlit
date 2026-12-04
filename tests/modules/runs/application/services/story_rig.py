@@ -47,11 +47,12 @@ from unlit.modules.runs.application.services.story_preflight_service import Stor
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun
+from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
-from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
+from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW, RunCheckpoint
 from unlit.modules.runs.domain.steps import TipMerge, WalkEnd
 
 ROOT = Path("/w/repo")
@@ -65,6 +66,8 @@ A2_BRANCH = subtask_branch(PREFIX, SubtaskPlan(A2, "Story 1 subtask 2", "todo"))
 B1_BRANCH = subtask_branch(PREFIX, SubtaskPlan(B1, "Story 2 subtask 1", "todo"))
 RUN_ID = mint_run_id(A, NOW)
 MILESTONE_RUN_ID = mint_run_id(MILESTONE, NOW)
+TASK_RUN_ID = mint_run_id(A1, NOW)
+A1_WORKTREE = worktree_for(ROOT, A1_BRANCH)
 DIGESTS = {"task": TASK_DIGEST, "integrate": "integrate-digest-1"}
 INTEGRATION = integration_branch(PREFIX)
 INTEGRATION_WORKTREE = worktree_for(ROOT, INTEGRATION)
@@ -98,6 +101,7 @@ class Rig:
     posters: list[RunCommentService] = field(default_factory=list)
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
     integration_error: BaseException | None = None
+    driven_from: list[Run] = field(default_factory=list)
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         self.journal.append(("supervisors", run.id))
@@ -168,10 +172,17 @@ class Rig:
 
     def drivers(self, run: Run) -> FakeSubtaskDriver:
         self.journal.append(("drivers", run.id))
+        self.driven_from.append(run)
         return self.driver
 
     def card_runs(self) -> CardRunService:
         return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
+
+    def task_resumes(self) -> TaskResumeService:
+        return TaskResumeService(
+            self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
+            self.clock, TASK_DIGEST,
+        )
 
     def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
         return DetachBoardService(self.board_preflights(), self.board_runs(milestones), self.detacher, self.clock)
@@ -312,6 +323,53 @@ def a_recorded_milestone_run(stories: Sequence[StoryRun] = ()) -> Run:
         config=RunConfig(max_concurrent_stories=1),
         milestone_id=MILESTONE,
         stories=list(stories),
+    )
+
+
+def an_in_flight_subtask(
+    status: str = "stopped", *, phases: Sequence[PhaseRun] = (), worktree: Path | None = A1_WORKTREE,
+) -> SubtaskRun:
+    return SubtaskRun(
+        card_id=A1, branch=A1_BRANCH, base_branch="main", status=status, worktree_path=worktree, phases=list(phases),
+    )
+
+
+def a_recorded_task_run(
+    subtasks: Sequence[SubtaskRun] | None = None, *, status: str = "stopped", config: RunConfig | None = None,
+) -> Run:
+    story = StoryRun(
+        card_id=A, title="Story 1", level=0, status="started",
+        subtasks=[an_in_flight_subtask()] if subtasks is None else list(subtasks),
+    )
+    return Run(
+        id=TASK_RUN_ID,
+        workflow=CARD_WORKFLOW,
+        repo_dir=ROOT,
+        base_branch="main",
+        branch_prefix=PREFIX,
+        status=status,
+        started_at=NOW,
+        config=RunConfig() if config is None else config,
+        stories=[story],
+    )
+
+
+def a_task_checkpoint(
+    reason: str = "turn",
+    *,
+    current: str | None = "implement",
+    queue: Sequence[str] = (),
+    digest: str = TASK_DIGEST,
+    kept: Sequence[str] | None = None,
+) -> RunCheckpoint:
+    agent: dict[str, Any] = {
+        "current_turn": None if current is None else {"kwargs": {"phase": current, "loop": 0}},
+        "queue": [{"kwargs": {"phase": phase, "loop": 0}} for phase in queue],
+    }
+    if kept is not None:
+        agent["context_pool"] = {"items": [{"id": "subtask", "content": {"commands": list(kept)}}]}
+    return RunCheckpoint(
+        run_id=TASK_RUN_ID, card_id=A1, seq=3, workflow=CARD_WORKFLOW, digest=digest, reason=reason, agent=agent,
     )
 
 
