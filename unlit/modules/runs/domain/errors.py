@@ -1,5 +1,8 @@
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
+
+from unlit.modules.runs.domain.claims import ClaimHolder
 
 
 class StoryNotFoundError(ValueError):
@@ -122,3 +125,36 @@ class RepositoryBusyError(WorkflowStepError):
 
 class CardStatusError(RuntimeError):
     """The board failed a card's status write or its rollup; the message is the board's."""
+
+
+class BoardError(RuntimeError):
+    """A board operation failed.
+
+    `message` is the board's own message; `str(error)` is exactly `message`. `error_type` names the board's kind of
+    failure, and is `None` when the board gave none.
+    """
+
+    def __init__(self, message: str, *, error_type: str | None = None) -> None:
+        self.message = message
+        self.error_type = error_type
+        super().__init__(message)
+
+
+class ClaimedError(RuntimeError):
+    """A card or branch the run needs is claimed by another run's live lease; nothing was run or written.
+
+    `key` is the claim key and `run_id` the run that holds it, kept so a script acts on the refusal without parsing the
+    message. With `kind` and `name` the key split on its first `:` and `age` the whole seconds from the holder's
+    heartbeat to `now`, truncated, the message is `<kind> <name> is being driven by run <run_id> (pid <pid> on <host>,
+    heartbeat <age>s ago); wait for it, or `unlit pause <run_id>``.
+    """
+
+    def __init__(self, holder: ClaimHolder, now: datetime) -> None:
+        self.key = holder.key
+        self.run_id = holder.run_id
+        kind, _, name = holder.key.partition(":")
+        age = int((now - holder.heartbeat_at).total_seconds())
+        super().__init__(
+            f"{kind} {name} is being driven by run {holder.run_id} (pid {holder.pid} on {holder.host},"
+            f" heartbeat {age}s ago); wait for it, or `unlit pause {holder.run_id}`"
+        )

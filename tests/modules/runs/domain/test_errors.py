@@ -1,12 +1,16 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
+    BoardError,
     CardStatusError,
     CensusOrderError,
     CheckpointMismatchError,
+    ClaimedError,
     DependencyCycleError,
     InvalidProfileError,
     MilestoneNotFoundError,
@@ -148,4 +152,36 @@ def test_a_step_failure_carries_its_message_and_is_a_runtime_error(failure, name
 
     assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
         "why", True, False, name,
+    )
+
+
+CLAIM_READ_AT = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("key, message", [
+    pytest.param("card:c1",
+                 "card c1 is being driven by run r2 (pid 4242 on box, heartbeat 12s ago); wait for it, or `unlit pause r2`",
+                 id="a card key reads as a card"),
+    pytest.param("branch:m3-integrate",
+                 "branch m3-integrate is being driven by run r2 (pid 4242 on box, heartbeat 12s ago); wait for it, or"
+                 " `unlit pause r2`",
+                 id="a branch key reads as a branch"),
+    pytest.param("lease",
+                 "lease  is being driven by run r2 (pid 4242 on box, heartbeat 12s ago); wait for it, or `unlit pause r2`",
+                 id="a key with no colon reads with an empty name"),
+])
+def test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause(key, message):
+    holder = ClaimHolder(key=key, run_id="r2", pid=4242, host="box", heartbeat_at=CLAIM_READ_AT - timedelta(seconds=12.9))
+
+    error = ClaimedError(holder, CLAIM_READ_AT)
+
+    assert (str(error), error.key, error.run_id, isinstance(error, RuntimeError)) == (message, key, "r2", True)
+
+
+def test_a_board_error_keeps_the_boards_message_and_kind():
+    error = BoardError("no card with id x", error_type="CardNotFoundError")
+    bare = BoardError("the board is down")
+
+    assert (str(error), error.message, error.error_type, bare.error_type, isinstance(error, RuntimeError)) == (
+        "no card with id x", "no card with id x", "CardNotFoundError", None, True,
     )
