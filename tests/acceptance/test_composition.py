@@ -130,6 +130,28 @@ _LOST_LEASE = _APP + textwrap.dedent(
     """
 )
 
+_QUEUED = _APP + textwrap.dedent(
+    """
+    from datetime import UTC, datetime
+    from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
+    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
+    from unlit.modules.runs.contract import Run
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    records, outbox = RunstoreRunRecords(app.runstore), RunstoreOutboxRecords(app.runstore)
+    records.locate(repo)
+    with records.hold(run_id, ()):
+        records.record_run(Run(
+            id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+            status="started", started_at="2026-12-04T09:00:00Z",
+        ))
+        outbox.enqueue_comment(
+            run_id=run_id, card_id="card-1", key="key-1", body="the run ended", now=datetime(2026, 12, 4, 9, tzinfo=UTC),
+        )
+    pending = outbox.pending_comments(run_id, None)
+    print(json.dumps([[each.run_id, each.card_id, each.key, each.body] for each in pending]), flush=True)
+    """
+)
+
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
@@ -228,3 +250,9 @@ def test_a_lost_lease_crosses_the_records_adapter_untouched(tmp_path: Path) -> N
     repo = a_repository(tmp_path)
     raised = json.loads(finished(child(_LOST_LEASE, str(tmp_path / "data"), str(repo), "20261204T090000Z-e1e1e1e1")))
     assert raised == ["LeaseLostError", "LeaseLostError"]
+
+
+def test_a_queued_comment_is_pending_with_the_fields_it_was_queued_with(tmp_path: Path) -> None:
+    repo, run_id = a_repository(tmp_path), "20261204T090000Z-f1f1f1f1"
+    pending = json.loads(finished(child(_QUEUED, str(tmp_path / "data"), str(repo), run_id)))
+    assert pending == [[run_id, "card-1", "key-1", "the run ended"]]
