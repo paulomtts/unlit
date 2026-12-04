@@ -58,10 +58,11 @@ class ResumeService:
         Refused before anything is held or written, in this order: the records' refusal to locate `repo_dir`
         (`RecordsRefusedError`, nothing else read); a run the records do not hold (`UnknownRunError`, naming the located
         repository); a canceled run, either spelling (`NotResumableError`); a run whose lease is live
-        (`RunIsLiveError`); a workflow other than `task` and `milestone` (`NotResumableError`). Then the launcher is
-        decided: `isolation="none"` is `direct` with no warning and probes nothing; a recorded `bwrap` or `unshare` is
-        probed again, and one this host cannot start is `IsolationUnavailableError`, nothing written; any other
-        recorded launcher is kept with its recorded warning.
+        (`RunIsLiveError`); a workflow other than `task` and `milestone` (`NotResumableError`); when `harness_override`
+        is given, a phase of its map the run cannot dispatch (`RunFlagError`; a `task` run and a story run dispatch only
+        the task phases). Then the launcher is decided: `isolation="none"` is `direct` with no warning and probes
+        nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
+        `IsolationUnavailableError`, nothing written; any other recorded launcher is kept with its recorded warning.
 
         The run then goes on with its record (`resumed_run`): a non-empty `commands` replaces the recorded suite,
         `allow_no_verification` can only add the opt-out, the launcher and warning are the decided ones, and
