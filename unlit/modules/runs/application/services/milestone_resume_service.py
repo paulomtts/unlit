@@ -26,31 +26,37 @@ class MilestoneResumeService:
         """
         return resumable_run(self._records.load_run(run_id), run_id, root)
 
-    def resume_point(self, card_id: str, workflow: str, digest: str) -> RunCheckpoint | None:
-        """The checkpoint a resume continues `card_id` from, `None` to start it fresh, or a refusal.
+    def resume_point(self, run_id: str, card_id: str, workflow: str, digest: str) -> RunCheckpoint | None:
+        """The checkpoint the resume of the run `run_id` continues `card_id` from, `None` to start it fresh, or a
+        refusal.
 
-        No checkpoint, or a newest one saved `done`, is `None`, whatever its digest. Any other newest checkpoint is
-        judged against `digest`, the current digest of `workflow`, and refused with `CheckpointMismatchError` on a
-        mismatch. One that holds a turn is the answer; one that does not is rewound to the card's newest `turn`
-        checkpoint, judged the same way, or `None` when there is none. Reads only.
+        Only the checkpoints of the run `run_id` count. No checkpoint, or a newest one saved `done`, is `None`, whatever
+        its digest. Any other newest checkpoint is judged against `digest`, the current digest of `workflow`, and
+        refused with `CheckpointMismatchError` on a mismatch. One that holds a turn is the answer; one that does not is
+        rewound to the card's newest `turn` checkpoint in the same run, judged the same way, or `None` when there is
+        none. Reads only, and needs no hold.
         """
-        newest = self._records.latest_checkpoint(card_id)
+        newest = self._records.run_checkpoint(run_id, card_id)
         if newest is None or newest.reason == "done":
             return None
         refuse_changed_workflow(newest, workflow, digest)
         if pending_phase(newest.agent) is not None:
             return newest
-        turn = self._records.latest_turn_checkpoint(card_id)
+        turn = self._records.run_checkpoint(run_id, card_id, turn_only=True)
         if turn is None:
             return None
         refuse_changed_workflow(turn, workflow, digest)
         return turn
 
-    def resume_checkpoints(self, cards: Sequence[OpenCard], digests: Mapping[str, str]) -> dict[str, RunCheckpoint]:
-        """`resume_point` of every card of `cards`, in order, keyed by card id, only where there is one.
+    def resume_checkpoints(
+        self, run_id: str, cards: Sequence[OpenCard], digests: Mapping[str, str]
+    ) -> dict[str, RunCheckpoint]:
+        """`resume_point` in the run `run_id` of every card of `cards`, in order, keyed by card id, only where there is
+        one.
 
         `digests` maps a workflow's name to its current digest. A card whose workflow has no digest raises
-        `ValueError` before any read. Reads only: the first refusal, in card order, is raised and nothing is written.
+        `ValueError` before any read. Reads only, and needs no hold: the first refusal, in card order, is raised and
+        nothing is written.
         """
         cards = list(cards)
         for card in cards:
@@ -58,7 +64,7 @@ class MilestoneResumeService:
                 raise ValueError(f"no digest given for workflow {card.workflow!r}")
         found: dict[str, RunCheckpoint] = {}
         for card in cards:
-            point = self.resume_point(card.card_id, card.workflow, digests[card.workflow])
+            point = self.resume_point(run_id, card.card_id, card.workflow, digests[card.workflow])
             if point is not None:
                 found[card.card_id] = point
         return found

@@ -217,9 +217,6 @@ class RunstoreRunRecords:
     def run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool = False) -> RunCheckpoint | None:
         return _shown(self._runstore.show_run_checkpoint(ShowRunCheckpoint(run_id, card_id, turn_only)))
 
-    def latest_turn_checkpoint(self, card_id: str) -> RunCheckpoint | None:
-        return _shown(self._runstore.show_checkpoint(ShowCheckpoint(card_id, True)))
-
     def latest_open_checkpoint(self, card_id: str, workflow: str) -> RunCheckpoint | None:
         return _shown(self._runstore.show_open_checkpoint(ShowOpenCheckpoint(card_id, workflow)))
 

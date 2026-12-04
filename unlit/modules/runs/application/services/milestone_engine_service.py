@@ -107,7 +107,7 @@ class MilestoneEngineService:
         reopened: set[str] = set()
         if resumed is not None:
             cards = open_cards(pre.plan.stories, branch_prefix=pre.branch_prefix, base_branch=pre.base_branch)
-            checkpoints = self._resume.resume_checkpoints(cards, self._digests)
+            checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, self._digests)
             reopened = {card.card_id for card in cards}
         with ExitStack() as stack:
             try:

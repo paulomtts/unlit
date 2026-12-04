@@ -104,10 +104,6 @@ class RunRecords(Protocol):
         the same inside or outside one. A store refusal raises `RecordsRefusedError` with its kind and message."""
         ...
 
-    def latest_turn_checkpoint(self, card_id: str) -> RunCheckpoint | None:
-        """The highest-`seq` `turn` checkpoint of `card_id` in the run, or `None`. Reads only."""
-        ...
-
     def latest_open_checkpoint(self, card_id: str, workflow: str) -> RunCheckpoint | None:
         """The newest open checkpoint of `card_id` saved under `workflow`, across every run of this repository's project.
 
