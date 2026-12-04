@@ -835,3 +835,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   counted board failure`.
 - **Commit.** `52de42d`.
 - **Milestone 5.** The replay expects nothing new, unless a recording shows a refused board lock ending a run.
+
+## An escalated drive with no phase still posts its escalation comment
+
+- **`am`.** `lane` passes a drive's `failed_phase` to `compose_escalated` as it is: a walk that escalated with no
+  phase renders `phase: None` in the comment and `--phase None` in its logs command, though the parameter is a `str`.
+- **`unlit`.** `LaneService` passes `failed_phase or ""`, as `card_outcome_comment` does: the comment's line reads
+  `phase:` with no value and the logs command `--phase` with none; the lane's outcome keeps `failed_phase` `None`.
+- **Differs from.** No recording is known to reach an escalated drive with no phase. The pin is
+  `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_with_no_phase_still_posts_its_comment`.
+- **Commit.** `8d6391d`.
+- **Milestone 5.** The replay must expect `phase:` with no value in that comment.
