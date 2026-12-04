@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
@@ -52,3 +53,24 @@ class CardPreflight:
     run_record: Run
     story: StoryRun
     subtask: SubtaskRun
+
+
+@dataclass(frozen=True)
+class BoardPreflight:
+    """What stage 1 of a board run read and decided: everything the engine reads afterwards, so it never reads the board
+    again.
+
+    `levels` are the open milestones' dependency levels and `milestones` is `levels` flattened in level order. `prefixes`
+    holds each open milestone's branch prefix, then each of its direct blocker roots'; `bases` the branch each open
+    milestone stacks on. `levels_payload` is the run's `levels` value, one `{"level": i, "milestones": [ids]}` per level.
+    A board run has no run id. Equal by value.
+    """
+
+    root: Path
+    base_branch: str
+    max_concurrent: int
+    levels: list[list[CardNode]]
+    milestones: list[CardNode]
+    prefixes: dict[str, str]
+    bases: dict[str, str]
+    levels_payload: list[dict[str, Any]]

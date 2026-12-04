@@ -13,6 +13,7 @@ from unlit.modules.runs.domain.errors import (
     ClaimedError,
     DependencyCycleError,
     InvalidProfileError,
+    MilestoneBlockersError,
     MilestoneNotFoundError,
     NotResumableError,
     ParentlessCardError,
@@ -56,6 +57,14 @@ def test_a_census_refusal_is_a_value_error(error):
 
 def test_a_dependency_cycle_error_is_a_value_error():
     assert issubclass(DependencyCycleError, ValueError)
+
+
+def test_a_milestone_blockers_refusal_is_a_value_error_carrying_its_message():
+    error = MilestoneBlockersError("milestone m3 is blocked by 2 milestones that are not landed (m1, m2)")
+
+    assert (str(error), isinstance(error, ValueError)) == (
+        "milestone m3 is blocked by 2 milestones that are not landed (m1, m2)", True,
+    )
 
 
 NO_DEFAULT = (

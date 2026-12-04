@@ -37,6 +37,11 @@ class DependencyCycleError(ValueError):
     """The `blocked_by` edges among stories, or among milestone roots, form a cycle, so no order exists."""
 
 
+class MilestoneBlockersError(ValueError):
+    """A milestone would have to stack on two or more blockers at once: its base is one branch, so the blockers must be
+    chained instead. The message is the caller's."""
+
+
 class BaseBranchError(RuntimeError):
     """The branch a run would start from is not a branch of the repository, or no default branch could be derived.
 

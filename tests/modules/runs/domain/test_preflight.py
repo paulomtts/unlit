@@ -6,7 +6,7 @@ import pytest
 from tests.modules.runs.builders import a_card_node, a_milestone_run
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
-from unlit.modules.runs.domain.preflight import CardPreflight, MilestonePreflight
+from unlit.modules.runs.domain.preflight import BoardPreflight, CardPreflight, MilestonePreflight
 from unlit.modules.runs.domain.published import Card
 
 RUN_ID = "20260924T120000Z-10000000"
@@ -62,3 +62,26 @@ def test_a_card_preflight_is_frozen_and_equal_by_value():
         preflight.branch = "other"  # type: ignore[misc]
 
     assert (preflight == a_card_preflight(), preflight.branch) == (True, CARD_BRANCH)
+
+
+def a_board_preflight() -> BoardPreflight:
+    milestone = a_card_node(1, "Milestone 3: orchestration")
+    return BoardPreflight(
+        root=Path("/repo"),
+        base_branch="main",
+        max_concurrent=2,
+        levels=[[milestone]],
+        milestones=[milestone],
+        prefixes={milestone.id: "m3"},
+        bases={milestone.id: "main"},
+        levels_payload=[{"level": 0, "milestones": [milestone.id]}],
+    )
+
+
+def test_a_board_preflight_is_frozen_and_equal_by_value():
+    preflight = a_board_preflight()
+
+    with pytest.raises(FrozenInstanceError):
+        preflight.base_branch = "other"  # type: ignore[misc]
+
+    assert (preflight == a_board_preflight(), preflight.base_branch) == (True, "main")
