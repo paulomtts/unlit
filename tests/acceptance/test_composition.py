@@ -1,0 +1,197 @@
+import json
+import os
+import subprocess
+import sys
+import textwrap
+import threading
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from unlit.bootstrap.app import App, build_app
+from unlit.bootstrap.settings import Settings
+
+HANG_GUARD = 30.0
+"""How long a test waits on a thread, a pipe or a child before it calls the test broken; never compared with a
+duration."""
+
+_APP = textwrap.dedent(
+    """
+    import json
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.app import build_app
+    from unlit.bootstrap.settings import Settings
+    app = build_app(Settings.from_env({"XDG_DATA_HOME": sys.argv[1]}))
+    """
+)
+
+_LOCK_PROBE = _APP + textwrap.dedent(
+    """
+    from unlit.modules.harness.contract import HoldProjectLock, LockHeld
+    result = app.harness.hold_project_lock(HoldProjectLock(Path(sys.argv[2]), "git", 0))
+    if isinstance(result, LockHeld):
+        with result.lock:
+            pass
+    print(type(result).__name__, flush=True)
+    """
+)
+
+_WORKTREE = _APP + textwrap.dedent(
+    """
+    from unlit.modules.workflow.contract import EnsureWorktree
+    answer = app.workflow.ensure_worktree(EnsureWorktree("m5/c1", "main", Path(sys.argv[3]), Path(sys.argv[2])))
+    print(type(answer).__name__, flush=True)
+    """
+)
+
+_WALK = _APP + textwrap.dedent(
+    """
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    from unlit.modules.workflow.contract import AgentSettings, Card, RunPlace, WalkSubtask
+
+
+    class Subtask:
+        def __init__(self, card_id, branch, base_branch, worktree_path):
+            self.card_id = card_id
+            self.branch = branch
+            self.base_branch = base_branch
+            self.worktree_path = worktree_path
+
+
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    folder = StoreLayout(app.settings.data_dir).run_path(run_id)
+    try:
+        app.runstore.record_run(RecordRun({
+            "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m5",
+            "status": "started", "started_at": "2026-12-04T09:00:00Z",
+        }))
+        app.runstore.record_story(
+            RecordStory({"card_id": STORY, "title": "Story", "level": 0, "status": "started"})
+        )
+        app.runstore.record_subtask_row(RecordSubtaskRow(STORY, {
+            "card_id": CARD, "branch": "m5/" + CARD[:8], "base_branch": "main", "status": "started",
+        }))
+        walked = app.workflow.walk_subtask(WalkSubtask(
+            workflow="task", story_id=STORY,
+            subtask=Subtask(CARD, "m5/" + CARD[:8], "main", repo.parent / "wt"),
+            repo_dir=repo, run=RunPlace(run_id, folder),
+            agents=AgentSettings("direct"), commands=("git rev-parse --verify HEAD",),
+            card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+            parent_story=Card(id=STORY, title="Story", status="in_progress"),
+            extra_context={"suite_cmds": ["git rev-parse --verify HEAD"], "allow_no_verification": False,
+                           "caller_provided": True, "provided_verification": None},
+        ))
+    finally:
+        app.runstore.release_run(ReleaseRun(held.token))
+    prompts = [each.read_text(encoding="utf-8") for each in sorted(folder.rglob("prompt.txt"))]
+    print(json.dumps({"walked": type(walked).__name__, "detail": repr(walked), "prompts": prompts}), flush=True)
+    """
+)
+
+_RUN_LOG = _APP + textwrap.dedent(
+    """
+    from unlit.modules.harness.contract import LogOpened, OpenRunLog
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    opened = app.harness.open_run_log(OpenRunLog(sys.argv[2]))
+    assert isinstance(opened, LogOpened)
+    print(json.dumps({"log": str(opened.log), "folder": str(StoreLayout(app.settings.data_dir).run_path(sys.argv[2]))}))
+    """
+)
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+
+
+def a_repository(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "Test")
+    for name, body in {"README.md": "base\n", **(files or {})}.items():
+        (repo / name).write_text(body, encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "base")
+    return repo
+
+
+def an_app(tmp_path: Path) -> tuple[App, Path]:
+    data = tmp_path / "data"
+    return build_app(Settings.from_env({"XDG_DATA_HOME": str(data)})), data
+
+
+def child(script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [sys.executable, "-c", script, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, **(env or {})},
+    )
+
+
+def finished(process: subprocess.Popen[str]) -> str:
+    out, err = process.communicate(timeout=HANG_GUARD)
+    assert process.returncode == 0, err
+    return out.strip()
+
+
+def probe(data: Path, repo: Path) -> str:
+    return finished(child(_LOCK_PROBE, str(data), str(repo)))
+
+
+def test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    shown = CliRunner().invoke(app.cli, ["--help"], obj=app)
+    listed = {name for name in ("run", "resume", "pause", "cancel", "reset") if f" {name} " in shown.stdout}
+    assert (shown.exit_code, listed, app.workflow is not None, app.runs is not None) == (
+        0, {"run", "resume", "pause", "cancel", "reset"}, True, True,
+    )
+
+
+def test_building_the_app_creates_no_run_database(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    assert not (app.settings.data_dir / "runs.db").exists()
+
+
+def test_a_worktree_step_holds_the_repositorys_git_lock_across_processes(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    entered, release = tmp_path / "entered", tmp_path / "release"
+    os.mkfifo(entered)
+    os.mkfifo(release)
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\necho in > '{entered}'\ncat '{release}' > /dev/null\n", encoding="utf-8")
+    hook.chmod(0o755)
+    data = tmp_path / "data"
+    walking = child(_WORKTREE, str(data), str(repo), str(tmp_path / "wt"))
+    reached = threading.Thread(target=lambda: entered.read_text(), daemon=True)
+    reached.start()
+    reached.join(HANG_GUARD)
+    assert not reached.is_alive(), "the worktree step never reached its checkout hook"
+    held_elsewhere = probe(data, repo)
+    with release.open("w"):
+        pass
+    assert (held_elsewhere, finished(walking), probe(data, repo)) == ("LockTimedOut", "WorktreeEnsured", "LockHeld")
+
+
+def test_a_walk_reads_the_repositorys_documents_through_the_reader(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path, {"CLAUDE.md": "the repository rule: every card leaves the gates green\n"})
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stand_in = bin_dir / "claude"
+    stand_in.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stand_in.chmod(0o755)
+    path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    walked = json.loads(finished(child(
+        _WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-c1c1c1c1", env={"PATH": path},
+    )))
+    assert walked["walked"] == "SubtaskWalked", walked["detail"]
+    assert walked["prompts"] and "the repository rule: every card leaves the gates green" in walked["prompts"][0]
+
+
+def test_a_detached_runs_log_lands_in_runstores_run_folder(tmp_path: Path) -> None:
+    opened = json.loads(finished(child(_RUN_LOG, str(tmp_path / "data"), "20261204T090000Z-d1d1d1d1")))
+    assert Path(opened["log"]).parent == Path(opened["folder"])
