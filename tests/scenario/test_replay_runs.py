@@ -16,6 +16,7 @@ import pytest
 from tests.scenario import drive, recorder, recording, sandbox
 from tests.scenario.masking import as_unlit
 from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
+from tests.scenario.replay_seams import SEAMS, check_form
 from tests.scenario.replay_subject import (
     CHECK_SEAMS,
     REPLAYED,
@@ -80,14 +81,23 @@ def _map_rows() -> list[dict[str, str]]:
     return [dict(zip(header, (cell.strip() for cell in line.strip("|").split("|")), strict=True)) for line in table[2:]]
 
 
-@pytest.mark.parametrize("name", list(REPLAYED))
-def test_the_replay_matches_its_recording(name, tmp_path, monkeypatch):
+def _apply_seams(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     for module, attribute in [CHECK_SEAMS[name]] if name in CHECK_SEAMS else []:
         monkeypatch.setattr(module, attribute, in_am_form(getattr(module, attribute)))
+    for seam in SEAMS.get(name, ()):
+        if isinstance(seam.owner, dict):
+            monkeypatch.setitem(seam.owner, seam.name, seam.wrap(seam.owner[seam.name]))
+        else:
+            monkeypatch.setattr(seam.owner, seam.name, seam.wrap(getattr(seam.owner, seam.name)))
+
+
+@pytest.mark.parametrize("name", list(REPLAYED))
+def test_the_replay_matches_its_recording(name, tmp_path, monkeypatch):
+    _apply_seams(name, monkeypatch)
 
     value = replay(name, tmp_path)
 
-    assert recorder.CHECKS[name](as_am(value)) == []
+    assert recorder.CHECKS[name](check_form(name)(value)) == []
     expected, replayed = recording.dump(expected_form(name)), recording.dump(value)
     diff = difflib.unified_diff(expected.splitlines(), replayed.splitlines(), "expected", "replay", lineterm="")
     assert replayed == expected, "\n".join(list(diff)[:DIFF_LINES])
