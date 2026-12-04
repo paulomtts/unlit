@@ -545,7 +545,9 @@ def test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on
     rig = a_milestone_rig()
     rig.records.checkpoints = (TURN_A1,)
 
-    report = rig.resume_milestone(a_recorded_milestone_run())
+    report = rig.resume_milestone(
+        a_recorded_milestone_run(), base_branch="trunk", branch_prefix="other", max_concurrent=0,
+    )
 
     recorded = rig.runs()[0]
     assert (recorded.base_branch, recorded.branch_prefix, recorded.config.max_concurrent_stories) == ("main", PREFIX, 1)
