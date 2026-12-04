@@ -19,6 +19,7 @@ from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, ex
 from tests.scenario.replay_seams import SEAMS, check_form
 from tests.scenario.replay_subject import (
     CHECK_SEAMS,
+    CHECKED_ONLY,
     REPLAYED,
     REPOSITORY,
     SHIM_FOLDER,
@@ -101,6 +102,19 @@ def test_the_replay_matches_its_recording(name, tmp_path, monkeypatch):
     expected, replayed = recording.dump(expected_form(name)), recording.dump(value)
     diff = difflib.unified_diff(expected.splitlines(), replayed.splitlines(), "expected", "replay", lineterm="")
     assert replayed == expected, "\n".join(list(diff)[:DIFF_LINES])
+
+
+@pytest.mark.parametrize("name", list(CHECKED_ONLY))
+def test_a_scenario_whose_form_is_left_still_passes_its_checks(name, tmp_path, monkeypatch):
+    _apply_seams(name, monkeypatch)
+
+    value = replay(name, tmp_path)
+
+    assert recorder.CHECKS[name](check_form(name)(value)) == []
+
+
+def test_a_checked_only_scenario_is_never_also_replayed():
+    assert set(CHECKED_ONLY) & set(REPLAYED) == set()
 
 
 @pytest.mark.parametrize(

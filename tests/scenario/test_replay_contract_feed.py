@@ -21,7 +21,7 @@ from tests.scenario.replay_seams import (
     replace_unlit_database,
     stamp_read_as_am,
 )
-from tests.scenario.replay_subject import as_am, mask_unlit_backups
+from tests.scenario.replay_subject import REPLAYED, as_am, mask_unlit_backups
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -247,3 +247,20 @@ def test_each_help_and_width_expectation_rewrites_only_its_form(name, before, af
     rewritten = expectation.rewrite(before)
 
     assert (rewritten, before) == (after, kept)
+
+
+def _help_argvs() -> set[tuple[str, ...]]:
+    return {
+        tuple(entry["argv"])
+        for name in REPLAYED
+        for entry in recording.load(recording.RECORDINGS_DIR / f"{name}.json").get("commands", [])
+        if entry["argv"][-1:] == ["--help"]
+    }
+
+
+def test_every_help_pin_is_a_help_command_of_a_replayed_recording():
+    assert set(HELP_TEXTS) - _help_argvs() == set()
+
+
+def test_every_help_command_of_a_replayed_recording_is_pinned():
+    assert _help_argvs() - set(HELP_TEXTS) == set()

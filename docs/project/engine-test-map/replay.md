@@ -12,7 +12,16 @@ the card that will.
 
 ## Findings
 
-None: the replays of this card show no difference that a mask hid.
+None of the replays of cards `77cfa7d5` and `39a191fc` shows a difference that a mask hid.
+
+1. `contract_resume`'s form is left: its run L of s3 finds K's validated plan in the reused worktree and skips `spec`
+   to `mark_validated` (the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to)
+   deviation), so its events, heads and done comment differ from the recording in ways no rewrite expresses; its own
+   checks still run against `unlit`. Milestone 5, the maintainer's call.
+2. `contract_backup`'s form is left: the recording holds the backup's size unmasked (`contract_backup.json:244,293,311`,
+   `258048`), and `unlit`'s `runs.db` records absolute paths, so its size follows the length of the replay's temporary
+   folder (`253952`, `262144` and `270336` bytes in three folders); a value that differs by folder cannot be compared.
+   Its own checks still run against `unlit`. Milestone 5, the maintainer's call.
 
 ## Scenarios
 
@@ -76,15 +85,15 @@ None: the replays of this card show no difference that a mask hid.
 | `multi_resume_takes_over` | left | | card 03.5.9.7, multi-process and store |
 | `store_two_processes_in_order` | left | | card 03.5.9.7, multi-process and store |
 | `store_busy_exit_3` | left | | card 03.5.9.7, multi-process and store |
-| `contract_am` | left | | card 03.5.9.2, contract and feed |
-| `contract_run` | left | | card 03.5.9.2, contract and feed |
-| `contract_status` | left | | card 03.5.9.2, contract and feed |
-| `contract_runs` | left | | card 03.5.9.2, contract and feed |
-| `contract_events` | left | | card 03.5.9.2, contract and feed |
-| `contract_logs` | left | | card 03.5.9.2, contract and feed |
-| `contract_watch` | left | | card 03.5.9.2, contract and feed |
-| `contract_backup` | left | | card 03.5.9.2, contract and feed |
-| `contract_resume` | left | | card 03.5.9.2, contract and feed |
-| `contract_pause` | left | | card 03.5.9.2, contract and feed |
-| `contract_cancel` | left | | card 03.5.9.2, contract and feed |
-| `contract_reset` | left | | card 03.5.9.2, contract and feed |
+| `contract_am` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]` | [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
+| `contract_run` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [board error argv](../engine-deviations.md#boarderror-carries-no-argv-and-no-exit_code), [board init](../engine-deviations.md#the-boards-no-project-refusal-names-unlit-init), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own), [usage width](../engine-deviations.md#help-and-usage-text-is-unlits-own); `unlit` fix: `--isolation`'s usage error names its choices without `Value error, ` |
+| `contract_status` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_status]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own); `unlit` fix: the usage line shows `[RUN_ID]` once |
+| `contract_runs` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_runs]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
+| `contract_events` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_events]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
+| `contract_logs` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_logs]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
+| `contract_watch` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_watch]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own); `unlit` fixes: `--since-seq abc` is `'abc' is not a valid int.`, and the usage line shows `[RUN_ID]` once |
+| `contract_backup` | left | | card 03.5.9.2, the recording holds the backup's size unmasked, and `unlit`'s differs with the length of the replay's temporary folder, so `test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_backup]` runs its own checks against `unlit` |
+| `contract_resume` | left | | card 03.5.9.2, run L reuses K's validated plan and skips spec to mark_validated, as the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation decides; no rewrite of the recording expresses that run, so `test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_resume]` runs its own checks against `unlit` (with the `--isolation` fix) |
+| `contract_pause` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_pause]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
+| `contract_cancel` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_cancel]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
+| `contract_reset` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_reset]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |

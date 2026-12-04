@@ -777,8 +777,12 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   planner's launches now write the spec and the plan, so a walk no longer starts with a validated plan in its
   worktree; `test_a_carried_adoption_does_not_outlive_a_step_head` removes the plan the first walk wrote, as a fresh
   worktree would be.
-- **Milestone 5.** The replay of a whole `task` run expects `plan_check` to find a plan already in the worktree and skip
-  to `docs_commit`; no recording holds one.
+- **Milestone 5.** `contract_resume` holds such a case: its run L of s3 reuses K's worktree, finds K's validated plan
+  there and skips `spec`, `validate_spec`, `plan`, `validate_plan` and `mark_validated`; its done comment names the
+  found plan's path, absolute, and no spec, as `am`'s own comment does for a plan `plan_check` found. `am` re-planned.
+  The events, heads and comment differ over the whole of run L, which no rewrite of the recording expresses, so the
+  replay runs `contract_resume` against `unlit` and its own checks
+  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_resume]`) and the replay map leaves its form.
 
 ## `resume`'s refusals name `unlit status`
 

@@ -52,8 +52,22 @@ REPLAYED: tuple[str, ...] = (
     "feed_from_now",
     "feed_refusals",
     "feed_since_seq_resume",
+    "contract_am",
+    "contract_run",
+    "contract_status",
+    "contract_runs",
+    "contract_events",
+    "contract_logs",
+    "contract_watch",
+    "contract_pause",
+    "contract_cancel",
+    "contract_reset",
 )
 """The scenarios the replay runs and compares with their recordings."""
+
+CHECKED_ONLY: tuple[str, ...] = ("contract_backup", "contract_resume")
+"""The scenarios the replay runs against `unlit` and checks with their own checks, whose form a decided difference that
+no rewrite expresses keeps from being compared with their recording."""
 
 AM_SHIM = """import os
 import sys
