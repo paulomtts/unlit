@@ -29,6 +29,7 @@ from unlit.modules.runs.application.services.board_run_service import BoardRunSe
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
@@ -167,6 +168,9 @@ class Rig:
 
     def card_runs(self) -> CardRunService:
         return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
+
+    def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
+        return DetachBoardService(self.board_preflights(), self.board_runs(milestones), self.detacher, self.clock)
 
     def hand_offs(self) -> HandOffService:
         return HandOffService(self.records, self.detacher)
