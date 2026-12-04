@@ -125,6 +125,7 @@ class App:
     run_store: SqliteClient
     harness: HarnessController
     workflow_board: BoardModuleBoard
+    argv_warnings: tuple[str, ...] = ()
 
     @property
     def verify_json(self) -> str | None:

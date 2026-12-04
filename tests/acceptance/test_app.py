@@ -95,3 +95,48 @@ def test_the_program_reads_the_verify_json_once_and_no_command_inherits_it(setti
     assert (stopped.value.code, [given.verify_json for given in built_from], "UNLIT_VERIFY_JSON" in os.environ) == (
         0, ['["uv run pytest"]'], False,
     )
+
+
+ARGV_VISIBLE = "argv: verification commands visible in the process command line"
+
+
+def _refusing_exec(execs: list[list[str]]):
+    def refused(path, args, env):
+        execs.append(list(args))
+        raise OSError("exec refused")
+
+    return refused
+
+
+def test_a_failed_reexec_leaves_the_argv_warning_on_the_app(settings, monkeypatch):
+    app = build_app(settings)
+    execs: list[list[str]] = []
+    monkeypatch.setattr("unlit.bootstrap.main.build_app", lambda given: app)
+    monkeypatch.setattr(os, "execve", _refusing_exec(execs))
+    monkeypatch.setattr(sys, "argv", ["unlit", "run", "--verify", "x", "--help"])
+    monkeypatch.setenv("XDG_DATA_HOME", str(settings.data_dir.parent))
+
+    with pytest.raises(SystemExit):
+        main()
+
+    assert (app.argv_warnings, [args[1:] for args in execs]) == (
+        (ARGV_VISIBLE,), [["unlit", "run", "--verify-from-env", "--help"]],
+    )
+
+
+def test_a_command_with_no_verify_is_never_reexecuted(settings, monkeypatch):
+    app = build_app(settings)
+    execs: list[list[str]] = []
+    monkeypatch.setattr("unlit.bootstrap.main.build_app", lambda given: app)
+    monkeypatch.setattr(os, "execve", _refusing_exec(execs))
+    monkeypatch.setattr(sys, "argv", ["unlit", "--version"])
+    monkeypatch.setenv("XDG_DATA_HOME", str(settings.data_dir.parent))
+
+    with pytest.raises(SystemExit) as stopped:
+        main()
+
+    assert (stopped.value.code, app.argv_warnings, execs) == (0, (), [])
+
+
+def test_a_built_app_has_no_argv_warning(settings):
+    assert build_app(settings).argv_warnings == ()
