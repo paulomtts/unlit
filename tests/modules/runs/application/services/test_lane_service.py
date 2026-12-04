@@ -304,7 +304,7 @@ def test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fre
     stop = StopSignal()
     finished: dict[str, LaneOutcome] = {}
 
-    tip = run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    tip = run(lane, STORY_S, a_plan(PLANNED_S, checkpoints={"s1": PLAN_CHECKPOINT}), stop, finished)
 
     assert journal == [
         *clean(S_ROW, S1_ROW, stop, first=True, resume_from=resumed), *clean(S_ROW, S2_ROW, stop, first=False),
