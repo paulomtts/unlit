@@ -23,6 +23,8 @@ from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from unlit.modules.runs.application.services.board_run_service import BoardRunService, MilestoneRun
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
@@ -145,6 +147,13 @@ class Rig:
         given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
         given.update(overrides)
         return self.milestone_runs().run(milestone, **given)
+
+    def board_preflights(self) -> BoardPreflightService:
+        return BoardPreflightService(self.records, self.board, self.steps, self.clock)
+
+    def board_runs(self, milestones: MilestoneRun | None = None) -> BoardRunService:
+        run = self.milestone_runs().run_async if milestones is None else milestones
+        return BoardRunService(self.board_preflights(), run, self.graph)
 
     def resume_milestone(self, run: Run, **overrides: Any) -> dict[str, Any]:
         self.records.runs[run.id] = run
