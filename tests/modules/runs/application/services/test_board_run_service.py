@@ -102,8 +102,17 @@ def test_every_milestone_runs_on_one_shared_semaphore():
     payload = run_board(rig, milestones, max_concurrent=2)
 
     shared = [given["slots"] for given in milestones.calls.values()]
-    assert (statuses(payload), shared[0] is shared[1], shared[0].locked()) == (
-        [(M1, "done"), (M2, "done")], True, False,
+    after_run = shared[0].locked()
+
+    async def acquired() -> list[bool]:
+        held = []
+        for _ in range(2):
+            await shared[0].acquire()
+            held.append(shared[0].locked())
+        return held
+
+    assert (statuses(payload), shared[0] is shared[1], after_run, asyncio.run(acquired())) == (
+        [(M1, "done"), (M2, "done")], True, False, [False, True],
     )
 
 
