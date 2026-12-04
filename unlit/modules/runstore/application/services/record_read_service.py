@@ -9,11 +9,12 @@ from unlit.modules.runstore.contract import (
     ListCheckpointCards,
     LoadRun,
     LocateRepo,
+    PendingComments,
     ReadRecordedRun,
     ShowLiveLease,
     ShowOpenCheckpoint,
 )
-from unlit.modules.runstore.domain.published import ClaimEntry, HolderEntry, SavedEntry
+from unlit.modules.runstore.domain.published import ClaimEntry, HolderEntry, QueuedEntry, SavedEntry
 
 
 class RecordReadService(RepoReadService[RunReads]):
@@ -51,3 +52,8 @@ class RecordReadService(RepoReadService[RunReads]):
         self._root(cmd.repo_dir)
         row = self._reader.live_lease(cmd.run_id, self._liveness())
         return None if row is None else holder_entry(row)
+
+    def pending_comments(self, cmd: PendingComments) -> tuple[QueuedEntry, ...]:
+        """The command's pending comments, oldest first."""
+        rows = self._reader.pending_comments(cmd.run_id, cmd.card_ids)
+        return tuple(QueuedEntry(row.run_id, row.card_id, row.key, row.body, row.failed_attempts) for row in rows)

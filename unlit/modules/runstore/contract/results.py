@@ -2,7 +2,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from unlit.modules.runstore.domain.published import ClaimEntry, ControlRecord, HolderEntry, SavedEntry
+from unlit.modules.runstore.domain.published import ClaimEntry, ControlRecord, HolderEntry, QueuedEntry, SavedEntry
 
 
 @dataclass(frozen=True)
@@ -365,3 +365,23 @@ ListCheckpointCardsResult = CheckpointCardsShown | ReadRefused
 FindLiveClaimResult = ClaimFound | ReadRefused
 
 ShowLiveLeaseResult = LeaseShown | ReadRefused
+
+
+@dataclass(frozen=True)
+class FailureCounted:
+    """The comment's failed posts, `attempts`, and the store's `limit`; at the limit it is never posted again."""
+
+    attempts: int
+    limit: int
+
+
+@dataclass(frozen=True)
+class CommentsPending:
+    """The pending comments, oldest first."""
+
+    comments: tuple[QueuedEntry, ...]
+
+
+RecordCommentFailureResult = FailureCounted | RecordRefused
+
+PendingCommentsResult = CommentsPending | ReadRefused

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
+from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 
 
@@ -37,4 +38,9 @@ class RunReads(Protocol):
 
     def live_lease(self, run_id: str, is_live: Callable[[LeaseRow], bool]) -> LeaseRow | None:
         """The lease of `run_id` when `is_live` judges it live, else `None`."""
+        ...
+
+    def pending_comments(self, run_id: str | None, card_ids: Sequence[str] | None) -> list[CommentRow]:
+        """Every `pending` comment, oldest first; `run_id` and `card_ids` narrow and AND, an empty `card_ids` matching
+        nothing."""
         ...

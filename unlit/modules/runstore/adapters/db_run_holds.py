@@ -2,6 +2,7 @@ import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -165,6 +166,18 @@ class DbRunHolds:
         """The held run's latest checkpoint of `card_id`, of reason `turn` only with `turn_only`."""
         store = self._current()
         return store.latest_turn_checkpoint(card_id) if turn_only else store.latest_checkpoint(card_id)
+
+    def enqueue_comment(self, *, run_id: str, card_id: str, key: str, body: str, now: datetime) -> None:
+        """Queue the comment through the newest open hold's store, once per key."""
+        self._current().enqueue_comment(run_id=run_id, card_id=card_id, key=key, body=body, now=now)
+
+    def mark_comment_posted(self, key: str, comment_id: str, now: datetime) -> None:
+        """Mark `key` posted through the newest open hold's store."""
+        self._current().mark_comment_posted(key, comment_id, now)
+
+    def record_comment_failure(self, key: str) -> int:
+        """Count one failed post of `key` through the newest open hold's store."""
+        return self._current().record_comment_failure(key)
 
     def record_phase(self, story_id: str, card_id: str, phase: PhaseEntry) -> None:
         """`RunJournal.record_phase` into the newest open hold."""

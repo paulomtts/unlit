@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from unlit.kernel.stop import Command, StopSignal
@@ -309,3 +310,38 @@ class ShowLiveLease:
 
     repo_dir: Path
     run_id: str
+
+
+@dataclass(frozen=True)
+class EnqueueComment:
+    """Queue `body` for the card `card_id` of the run `run_id` under `key`, once, in the run this process holds."""
+
+    run_id: str
+    key: str
+    card_id: str
+    now: datetime
+    body: str
+
+
+@dataclass(frozen=True)
+class MarkCommentPosted:
+    """Record that the comment `key` is on the board as `comment_id`, posted at `now`."""
+
+    key: str
+    comment_id: str
+    now: datetime
+
+
+@dataclass(frozen=True)
+class RecordCommentFailure:
+    """Count one failed post of the comment `key`."""
+
+    key: str
+
+
+@dataclass(frozen=True)
+class PendingComments:
+    """List every pending comment, oldest first; `run_id` and `card_ids` narrow, `None` meaning not given."""
+
+    run_id: str | None
+    card_ids: tuple[str, ...] | None

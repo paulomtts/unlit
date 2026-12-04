@@ -5,9 +5,12 @@ from unlit.modules.runstore.contract import (
     AdoptRun,
     ApplyControls,
     ApplyControlsAsync,
+    EnqueueComment,
     HandOffRun,
     HoldRun,
+    MarkCommentPosted,
     RecordAttempt,
+    RecordCommentFailure,
     RecordRun,
     RecordStory,
     RecordSubtaskRow,
@@ -80,3 +83,15 @@ class HoldService(RepoFolderService[RunHolds]):
         """The held run's checkpoint the command asks for, or `None`."""
         row = self._reader.latest_checkpoint(cmd.card_id, turn_only=cmd.turn_only)
         return None if row is None else saved_entry(row)
+
+    def enqueue_comment(self, cmd: EnqueueComment) -> None:
+        """Queue the command's comment in the held run."""
+        self._reader.enqueue_comment(run_id=cmd.run_id, card_id=cmd.card_id, key=cmd.key, body=cmd.body, now=cmd.now)
+
+    def mark_comment_posted(self, cmd: MarkCommentPosted) -> None:
+        """Mark the command's comment posted."""
+        self._reader.mark_comment_posted(cmd.key, cmd.comment_id, cmd.now)
+
+    def record_comment_failure(self, cmd: RecordCommentFailure) -> int:
+        """Count one failed post of the command's comment; the new count."""
+        return self._reader.record_comment_failure(cmd.key)

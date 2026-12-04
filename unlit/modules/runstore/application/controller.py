@@ -26,12 +26,15 @@ from unlit.modules.runstore.contract import (
     ClaimEntry,
     ClaimFound,
     ClaimHeld,
+    CommentsPending,
     ControlRecorded,
     ControlRequestRefused,
     ControlsApplied,
+    EnqueueComment,
     EventsRefused,
     EventsResult,
     EventsShown,
+    FailureCounted,
     FindLiveClaim,
     FindLiveClaimResult,
     FolderOpened,
@@ -55,14 +58,19 @@ from unlit.modules.runstore.contract import (
     LogsRefused,
     LogsResult,
     LogsShown,
+    MarkCommentPosted,
     OpenBoardsFolder,
     OpenBoardsFolderResult,
     OpenRunFolder,
     OpenRunFolderResult,
+    PendingComments,
+    PendingCommentsResult,
     ReadRecordedRun,
     ReadRecordedRunResult,
     ReadRefused,
     RecordAttempt,
+    RecordCommentFailure,
+    RecordCommentFailureResult,
     Recorded,
     RecordedUnreadable,
     RecordPhase,
@@ -111,6 +119,7 @@ from unlit.modules.runstore.contract import (
     WatchResult,
     WatchShown,
 )
+from unlit.modules.runstore.domain.comment_row import COMMENT_ATTEMPTS
 from unlit.modules.runstore.domain.errors import (
     BackupRefusedError,
     ClaimHeldError,
@@ -431,6 +440,38 @@ class RunstoreController:
         refusal. Never creates the project."""
         try:
             return LeaseShown(self._reads.live_lease(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def enqueue_comment(self, cmd: EnqueueComment) -> RecordRowResult:
+        """`Recorded()` once queued (a key already queued is left as it was); `RecordRefused` when this process holds
+        no run or the store gave up. Any other exception propagates."""
+        try:
+            self._holds.enqueue_comment(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def mark_comment_posted(self, cmd: MarkCommentPosted) -> RecordRowResult:
+        """`Recorded()` once marked; an unknown key changes nothing. `RecordRefused` as `enqueue_comment`."""
+        try:
+            self._holds.mark_comment_posted(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def record_comment_failure(self, cmd: RecordCommentFailure) -> RecordCommentFailureResult:
+        """`FailureCounted` with the new count, 0 for an unknown key, and the limit; `RecordRefused` as
+        `enqueue_comment`."""
+        try:
+            return FailureCounted(self._holds.record_comment_failure(cmd), COMMENT_ATTEMPTS)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+
+    def pending_comments(self, cmd: PendingComments) -> PendingCommentsResult:
+        """`CommentsPending` with the pending comments, oldest first; `ReadRefused` for a store refusal."""
+        try:
+            return CommentsPending(self._reads.pending_comments(cmd))
         except _REFUSED as error:
             return ReadRefused(type(error).__name__, str(error))
 

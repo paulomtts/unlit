@@ -128,3 +128,16 @@ def test_checkpoint_reads_answer_the_saved_rows(world: World) -> None:
     world.holds.release(token, failed=False)
     opened = world.reads.latest_open_checkpoint("c1", "task")
     assert (world.reads.checkpoint_cards(RUN), opened is not None and opened.reason) == ([("c1", "task")], "turn")
+
+
+def test_pending_comments_filter_by_run_and_cards(world: World) -> None:
+    token = world.recorded(world.repo)
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="one", now=NOW)
+    world.holds.enqueue_comment(run_id=RUN, card_id="c2", key="k2", body="two", now=NOW)
+    world.holds.release(token, failed=False)
+    assert (
+        [row.key for row in world.reads.pending_comments(RUN, None)],
+        [row.key for row in world.reads.pending_comments(None, ["c2"])],
+        world.reads.pending_comments(None, []),
+        world.reads.pending_comments(OTHER, None),
+    ) == (["k1", "k2"], ["k2"], [], [])

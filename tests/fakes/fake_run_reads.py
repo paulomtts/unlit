@@ -2,6 +2,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
+from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 
 
@@ -41,6 +42,10 @@ class FakeRunReads:
     def live_lease(self, run_id: str, is_live: Callable[[LeaseRow], bool]) -> LeaseRow | None:
         answer = self._answer("live_lease", run_id, is_live)
         return answer if isinstance(answer, LeaseRow) else None
+
+    def pending_comments(self, run_id: str | None, card_ids: Sequence[str] | None) -> list[CommentRow]:
+        answer = self._answer("pending_comments", run_id, None if card_ids is None else tuple(card_ids))
+        return list(answer) if isinstance(answer, list) else []
 
     def called(self, method: str) -> list[tuple[object, ...]]:
         """The arguments of each call of `method`, in order."""

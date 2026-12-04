@@ -11,6 +11,7 @@ from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
+from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.errors import JournalError
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 
@@ -82,3 +83,8 @@ class DbRunReads:
         with self._database.reading() as connection:
             row = self._leases.read_lease(run_id, connection=connection)
         return row if row is not None and is_live(row) else None
+
+    def pending_comments(self, run_id: str | None, card_ids: Sequence[str] | None) -> list[CommentRow]:
+        """The pending comments, read in one snapshot."""
+        with self._database.reading() as connection:
+            return self._outbox.pending_comments(run_id, card_ids, connection=connection)

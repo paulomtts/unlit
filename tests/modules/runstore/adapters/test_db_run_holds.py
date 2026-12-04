@@ -221,3 +221,29 @@ def test_spellings_of_one_repository_share_one_project_row(world: World, tmp_pat
     world.tree()
     world.holds.release(token, failed=False)
     assert world.queries.run_project_id(RUN) == world.projects.lookup(world.repo)
+
+
+def test_an_outbox_write_outside_a_hold_is_refused_with_nothing_written(world: World) -> None:
+    world.holds.release(world.holds.hold(world.repo, RUN, ()), failed=False)
+    with pytest.raises(NoRunOpenError):
+        world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="hello", now=NOW)
+    assert DbOutbox(world.client).pending_comments() == []
+
+
+def test_a_queued_comment_is_queued_once_then_posted(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="hello", now=NOW)
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="again", now=NOW)
+    pending = DbOutbox(world.client).pending_comments()
+    world.holds.mark_comment_posted("k1", "cm-1", NOW)
+    world.holds.release(token, failed=False)
+    assert ([row.body for row in pending], DbOutbox(world.client).pending_comments()) == (["hello"], [])
+
+
+def test_failures_count_up_to_abandoned(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="hello", now=NOW)
+    counts = [world.holds.record_comment_failure("k1") for _ in range(3)]
+    unknown = world.holds.record_comment_failure("nope")
+    world.holds.release(token, failed=False)
+    assert (counts, unknown, DbOutbox(world.client).pending_comments()) == ([1, 2, 3], 0, [])
