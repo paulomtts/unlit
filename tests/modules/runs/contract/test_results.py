@@ -1,5 +1,7 @@
 """Contract: what comes back from starting a run."""
 
+from typing import get_args
+
 import pytest
 
 from unlit.modules.runs.contract import (
@@ -12,9 +14,11 @@ from unlit.modules.runs.contract import (
     ParentlessCard,
     RecordsRefused,
     RepositoryBusy,
+    RunDetached,
     RunIsLive,
     RunRefused,
     RunReported,
+    RunResult,
     SiblingsUnordered,
     StoryBlocked,
     StoryNotFound,
@@ -25,6 +29,8 @@ from unlit.modules.runs.contract import (
 
 @pytest.mark.parametrize("make", [
     pytest.param(lambda: RunReported({"ok": False, "board": True, "levels": [], "milestones": []}), id="a report"),
+    pytest.param(lambda: RunDetached({"run_id": "r1", "pid": 4242, "log": "/data/runs/r1/run.log", "detached": True}),
+                 id="a detached run"),
     pytest.param(lambda: StoryNotFound("m"), id="an unknown story"),
     pytest.param(lambda: StoryBlocked("s1", ("s0",), "m"), id="a blocked story"),
     pytest.param(lambda: MilestoneNotFound("m"), id="an unknown milestone"),
@@ -49,6 +55,8 @@ def test_run_result_variants_compare_by_value(make):
 def test_run_results_differ_by_any_field():
     assert [
         RunReported({"ok": True}) != RunReported({"ok": False}),
+        RunDetached({"pid": 1}) != RunDetached({"pid": 2}),
+        RunDetached({"pid": 1}) != RunReported({"pid": 1}),
         StoryNotFound("a") != StoryNotFound("b"),
         StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s2", ("s0",), "m"),
         StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s1", ("s9",), "m"),
@@ -73,4 +81,8 @@ def test_run_results_differ_by_any_field():
         WorkflowStepFailed("a") != WorkflowStepFailed("b"),
         WalkFailed("a") != WalkFailed("b"),
         CheckpointMismatched("a") != CheckpointMismatched("b"),
-    ] == [True] * 25
+    ] == [True] * 27
+
+
+def test_a_detached_run_is_a_run_result():
+    assert RunDetached in get_args(RunResult)

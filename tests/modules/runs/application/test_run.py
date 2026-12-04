@@ -1,6 +1,7 @@
 """Integration: one fresh run of a card, a story, a milestone or the board, answered as a result through the
 controller."""
 
+import dataclasses
 from datetime import timedelta
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from tests.modules.runs.application.services.story_rig import (
 from tests.modules.runs.builders import a_board_prefix, a_plan_id
 from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.controller import RunsController
+from unlit.modules.runs.application.logic.board_stem import board_stem
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
@@ -51,6 +53,7 @@ from unlit.modules.runs.contract import (
     RepositoryBusy,
     RunBoard,
     RunCard,
+    RunDetached,
     RunIsLive,
     RunMilestone,
     RunRefused,
@@ -65,7 +68,9 @@ from unlit.modules.runs.contract import (
 )
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
+    BoardLogExistsError,
     CheckpointMismatchError,
+    DetachRefusedError,
     RecordsRefusedError,
     RepositoryBusyError,
     SubtaskWalkError,
@@ -133,6 +138,24 @@ def board_done(rig: Rig) -> dict[str, object]:
         "levels": [{"level": 0, "milestones": [M1]}],
         "milestones": [{"milestone_id": M1, "status": "done", **report}],
     }
+
+
+def handed(run_id: str) -> dict[str, object]:
+    return {"run_id": run_id, "pid": 4242, "log": f"/data/runs/{run_id}/run.log", "detached": True}
+
+
+def board_handed(levels: list[dict[str, object]]) -> dict[str, object]:
+    stem = board_stem(NOW, ROOT)
+    return {
+        "board": True, "detached": True, "pid": 4242, "log": f"/data/boards/{stem}.log",
+        "report": f"/data/boards/{stem}.report.json", "levels": levels,
+    }
+
+
+def a_claimed_card() -> Rig:
+    rig = a_rig()
+    rig.records.claims = (ClaimHolder(key=f"card:{A1}", run_id=OTHER_RUN, pid=4242, host="box", heartbeat_at=BEAT),)
+    return rig
 
 
 def a_blocked_story() -> Rig:
@@ -209,6 +232,7 @@ def an_integrate_walk_ending(error: Exception) -> Rig:
 def controller(rig: Rig) -> RunsController:
     return RunsController(
         rig.card_runs(), StoryRunService(rig.preflights(), rig.engine()), rig.milestone_runs(), rig.board_runs(),
+        rig.detach_runs(), rig.detach_boards(),
     )
 
 
@@ -220,6 +244,10 @@ def start(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: objec
 
 MILESTONE_RUN = RunMilestone(MILESTONE, PREFIX)
 STORY_3_BLOCKED = f'story "Story 3" ({C}) is blocked by "Story 1" ({A}) — run them first, or run the milestone'
+CARD_CLAIMED = (
+    f"card {A1} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for it, or"
+    f" `unlit pause {OTHER_RUN}`"
+)
 CLAIMED = (
     f"card {MILESTONE} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for it, or"
     f" `unlit pause {OTHER_RUN}`"
@@ -246,6 +274,17 @@ RUN = [
                  id="a board with nothing open is reported"),
     pytest.param(a_one_milestone_board, start(RunBoard(a_board_prefix)), RunReported(board_done(a_one_milestone_board())),
                  id="a board run with one milestone done is reported"),
+    pytest.param(a_rig, start(RunCard(A1, PREFIX), detach=True), RunDetached(handed(CARD_RUN_ID)),
+                 id="a detached card run is handed off"),
+    pytest.param(a_rig, start(RunStory(A, PREFIX), detach=True), RunDetached(handed(RUN_ID)),
+                 id="a detached story run is handed off"),
+    pytest.param(a_milestone_rig, start(MILESTONE_RUN, detach=True), RunDetached(handed(MILESTONE_RUN_ID)),
+                 id="a detached milestone run is handed off"),
+    pytest.param(a_one_milestone_board, start(RunBoard(a_board_prefix), detach=True),
+                 RunDetached(board_handed([{"level": 0, "milestones": [M1]}])),
+                 id="a detached board run is handed off"),
+    pytest.param(a_bare_rig, start(RunBoard(a_board_prefix), detach=True), RunDetached(board_handed([])),
+                 id="a detached board with nothing open is handed off"),
     pytest.param(a_rig, start(RunStory("no such story", PREFIX)),
                  StoryNotFound('no story card matching "no such story" — stories are: Story 1, Story 2'),
                  id="an unknown story"),
@@ -269,6 +308,8 @@ RUN = [
     pytest.param(a_rig, start(RunCard(A1, PREFIX), root=Path("repo")),
                  RunRefused("preflight needs an absolute root, got PosixPath('repo')"), id="relative-root"),
     pytest.param(a_rig, start(RunCard(MILESTONE, PREFIX)), ParentlessCard(PARENTLESS), id="a card with no parent"),
+    pytest.param(a_claimed_card, start(RunCard(A1, PREFIX)), Claimed(f"card:{A1}", OTHER_RUN, CARD_CLAIMED),
+                 id="a card another run claims"),
     pytest.param(a_claimed_milestone, start(MILESTONE_RUN), Claimed(f"card:{MILESTONE}", OTHER_RUN, CLAIMED),
                  id="a milestone another run claims"),
     pytest.param(a_live_milestone_run, start(MILESTONE_RUN), RunIsLive(MILESTONE_RUN_ID, LIVE),
@@ -315,3 +356,54 @@ def test_a_board_run_with_a_failed_milestone_is_still_reported():
     assert (type(answer), answer.report["ok"], answer.report["milestones"][0]["status"]) == (
         RunReported, False, "escalated",
     )
+
+
+REFUSED_BEFORE_THE_HAND_OFF = [
+    "an unknown story",
+    "a story behind an open blocker",
+    "an unknown milestone",
+    "stories that block each other",
+    "milestones that block each other",
+    "a milestone behind two open milestones",
+    "milestone-bound-zero",
+    "board-blank-base",
+    "relative-root",
+    "a card with no parent",
+    "a card another run claims",
+    "a milestone another run claims",
+    "a run another live process holds",
+    "a board that is down",
+    "a busy repository",
+    "a failed fetch",
+]
+"""The ids of the `RUN` rows whose refusal comes before anything is opened or detached."""
+
+
+@pytest.mark.parametrize("row", REFUSED_BEFORE_THE_HAND_OFF)
+def test_a_refusal_is_the_same_with_or_without_detach(row):
+    given, when, then = next(each.values for each in RUN if each.id == row)
+    rig = given()
+
+    answer = controller(rig).run(dataclasses.replace(when, detach=True))
+
+    assert (answer, {"open_run_log", "open_board_log", "detach"} & {entry[0] for entry in rig.journal}) == (then, set())
+
+
+def test_an_existing_board_log_is_a_refused_run():
+    rig = a_one_milestone_board()
+    rig.detacher.taken.add(board_stem(NOW, ROOT))
+
+    answer = controller(rig).run(start(RunBoard(a_board_prefix), detach=True))
+
+    assert answer == RunRefused(str(BoardLogExistsError(Path(f"/data/boards/{board_stem(NOW, ROOT)}.log"))))
+
+
+def test_a_refused_detach_propagates_from_run():
+    rig = a_rig()
+    refused = DetachRefusedError("BlockingIOError", "[Errno 11] Resource temporarily unavailable")
+    rig.detacher.refusals["detach"] = refused
+
+    with pytest.raises(DetachRefusedError) as caught:
+        controller(rig).run(start(RunCard(A1, PREFIX), detach=True))
+
+    assert (caught.value, rig.journal[-1]) == (refused, ("release_handed_off", CARD_RUN_ID, "lease-token"))
