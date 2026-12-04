@@ -2,6 +2,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from unlit.modules.runstore.domain.published import ControlRecord
+
 
 @dataclass(frozen=True)
 class StatusShown:
@@ -191,3 +193,22 @@ RecordPhaseResult = Recorded | RecordRefused
 RecordSubtaskResult = Recorded | RecordRefused
 
 SaveCheckpointResult = Recorded | RecordRefused
+
+
+@dataclass(frozen=True)
+class ControlRecorded:
+    """The request is recorded, or an earlier one of the lease's life already covers it: `record` says which, with the
+    request reported and the command now in effect."""
+
+    record: ControlRecord
+
+
+@dataclass(frozen=True)
+class ControlRequestRefused:
+    """The request was refused and nothing was written: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+RequestControlResult = ControlRecorded | ControlRequestRefused

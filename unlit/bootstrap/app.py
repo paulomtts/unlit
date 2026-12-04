@@ -81,6 +81,7 @@ from unlit.modules.projects.adapters.local_document_backups import LocalDocument
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.modules.runstore.adapters.closed_run_journal import ClosedRunJournal
+from unlit.modules.runstore.adapters.db_control_requests import DbControlRequests
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_events_reader import DbEventsReader
 from unlit.modules.runstore.adapters.db_leases import DbLeases
@@ -99,6 +100,7 @@ from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
 from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.backup_service import BackupService
+from unlit.modules.runstore.application.services.control_service import ControlService
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
@@ -364,6 +366,14 @@ def _runstore(
         clock=clock,
     )
     store_folders_service = StoreFoldersService(layout, LocalRunTree(layout, files))
+    control_service = ControlService(
+        reader=DbControlRequests(
+            client=run_store, database=database, projects=projects, queries=queries, leases=leases, events=events
+        ),
+        folders=folders,
+        clock=clock,
+        processes=processes,
+    )
 
     return (
         RunstoreController(
@@ -375,6 +385,7 @@ def _runstore(
             backup=backup_service,
             folders=store_folders_service,
             journal=JournalService(ClosedRunJournal()),
+            control=control_service,
         ),
         run_store,
     )

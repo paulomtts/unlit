@@ -1,6 +1,7 @@
 from collections.abc import Callable, Iterator
 
 from unlit.modules.runstore.application.services.backup_service import BackupService
+from unlit.modules.runstore.application.services.control_service import ControlService
 from unlit.modules.runstore.application.services.events_service import EventsService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
@@ -12,6 +13,8 @@ from unlit.modules.runstore.contract import (
     BackupRefused,
     BackupResult,
     BackupTaken,
+    ControlRecorded,
+    ControlRequestRefused,
     EventsRefused,
     EventsResult,
     EventsShown,
@@ -33,6 +36,8 @@ from unlit.modules.runstore.contract import (
     RecordRefused,
     RecordSubtask,
     RecordSubtaskResult,
+    RequestControl,
+    RequestControlResult,
     RunsRefused,
     RunsResult,
     RunsShown,
@@ -91,6 +96,7 @@ class RunstoreController:
         folders: StoreFoldersService,
         *,
         journal: JournalService,
+        control: ControlService,
     ) -> None:
         self._status = status
         self._runs = runs
@@ -100,6 +106,7 @@ class RunstoreController:
         self._backup = backup
         self._folders = folders
         self._journal = journal
+        self._control = control
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -198,6 +205,18 @@ class RunstoreController:
         except (StoreBusyError, NoRunOpenError) as error:
             return RecordRefused(kind=type(error).__name__, message=str(error))
         return Recorded()
+
+    def request_control(self, cmd: RequestControl) -> RequestControlResult:
+        """`ControlRecorded` with the store's record once the request is recorded or found already covered;
+        `ControlRequestRefused` with the error's class name and text for every refusal (`UnknownRunError`,
+        `NotRunningError`, `DeadRunError`, `NotAcceptingError`, `RepoDirError`, an unknown command's `ValueError`, the
+        store's schema, column, read and busy errors), nothing written. Any other exception, a busy write's
+        `sqlite3.OperationalError` included, propagates."""
+        try:
+            record = self._control.request(cmd.run_id, cmd.command, cmd.repo_dir)
+        except _REFUSED as error:
+            return ControlRequestRefused(kind=type(error).__name__, message=str(error))
+        return ControlRecorded(record)
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:

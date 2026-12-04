@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from unlit.kernel.stop import Command
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
 
@@ -115,3 +116,13 @@ class SaveCheckpoint:
 
     card_id: str
     checkpoint: CheckpointEntry
+
+
+@dataclass(frozen=True)
+class RequestControl:
+    """Ask the process that holds the run `run_id` to `pause` or `cancel` it at its next phase boundary, as the
+    repository `repo_dir` (as typed) asks."""
+
+    run_id: str
+    command: Command
+    repo_dir: Path

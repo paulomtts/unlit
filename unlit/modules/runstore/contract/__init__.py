@@ -4,6 +4,7 @@ from unlit.modules.runstore.contract.commands import (
     OpenRunFolder,
     RecordPhase,
     RecordSubtask,
+    RequestControl,
     SaveCheckpoint,
     ShowEvents,
     ShowLogs,
@@ -15,6 +16,8 @@ from unlit.modules.runstore.contract.results import (
     BackupRefused,
     BackupResult,
     BackupTaken,
+    ControlRecorded,
+    ControlRequestRefused,
     EventsRefused,
     EventsResult,
     EventsShown,
@@ -31,6 +34,7 @@ from unlit.modules.runstore.contract.results import (
     RecordPhaseResult,
     RecordRefused,
     RecordSubtaskResult,
+    RequestControlResult,
     RunsRefused,
     RunsResult,
     RunsShown,
@@ -44,7 +48,7 @@ from unlit.modules.runstore.contract.results import (
     WatchResult,
     WatchShown,
 )
-from unlit.modules.runstore.domain.published import CheckpointEntry, FloorEntry, PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.published import CheckpointEntry, ControlRecord, FloorEntry, PhaseEntry, SubtaskEntry
 
 __all__ = [
     "ShowStatus",
@@ -93,4 +97,9 @@ __all__ = [
     "CheckpointEntry",
     "SaveCheckpoint",
     "SaveCheckpointResult",
+    "RequestControl",
+    "ControlRecorded",
+    "ControlRequestRefused",
+    "RequestControlResult",
+    "ControlRecord",
 ]
