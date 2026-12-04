@@ -28,6 +28,7 @@ from unlit.modules.runs.application.logic.comments import (
 )
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.comment import Comment
@@ -40,6 +41,7 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
 )
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
 ROOT = Path("/w/repo")
@@ -365,3 +367,48 @@ def test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome
     assert (caught.value, rig.outcome(), rig.names()[-1], len(rig.posts())) == (
         lost, ("done", "done", "done"), "release", 1,
     )
+
+
+def a_preflight(rig: Rig, **overrides: Any) -> CardPreflight:
+    return CardPreflightService(rig.records, rig.board, rig.clock).preflight(
+        SUBTASK, root=ROOT, branch_prefix=PREFIX, base_branch="main", **overrides,
+    )
+
+
+def test_recorded_holds_then_records_started_and_yields_the_token():
+    rig = a_rig()
+    pre = a_preflight(rig)
+
+    with rig.service().recorded(pre) as token:
+        inside = list(rig.records.journal)
+
+    branch = rig.branch()
+    assert (token, inside, rig.records.journal[len(inside):], rig.built) == (
+        TOKEN,
+        [
+            ("hold", RUN_ID, (CLAIM,)),
+            ("record_run", started_run()),
+            ("record_story", started_story(branch)),
+            ("record_subtask", STORY, started_subtask(branch)),
+        ],
+        [("release", TOKEN)],
+        [],
+    )
+
+
+def test_engine_inside_recorded_answers_what_run_answers():
+    through_run, split = a_rig(), a_rig()
+
+    answer = through_run.run(commands=("pytest",), allow_no_verification=True)
+    service = split.service()
+    pre = a_preflight(split, commands=("pytest",), allow_no_verification=True)
+    with service.recorded(pre) as token:
+        payload = service.engine(pre, token, commands=("pytest",), allow_no_verification=True)
+
+    run_journal, split_journal = through_run.records.journal, split.records.journal
+    assert (payload, len(split_journal), split.outcome(), split.posts()) == (
+        answer, len(run_journal), through_run.outcome(), through_run.posts(),
+    )
+    assert [entry for entry in split_journal if entry[0] != "drive"] == [
+        entry for entry in run_journal if entry[0] != "drive"
+    ]
