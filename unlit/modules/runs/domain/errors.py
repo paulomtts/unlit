@@ -42,6 +42,27 @@ class MilestoneBlockersError(ValueError):
     chained instead. The message is the caller's."""
 
 
+class BoardLockError(RuntimeError):
+    """The board's write lock was not taken, and nothing is held: `kind` names the lock's failure (`LockTimeoutError`
+    when the wait ran out, or the class name of the error that refused it), `message` says why; `str(error)` is exactly
+    `message`. Never a `BoardError`."""
+
+    def __init__(self, message: str, *, kind: str) -> None:
+        self.message = message
+        self.kind = kind
+        super().__init__(message)
+
+
+class RecordsRefusedError(RuntimeError):
+    """The run store refused a write or a read: `kind` is the refusal's name as the store reports it (`StoreBusyError`
+    or `NoRunOpenError`), `message` says why; `str(error)` is `f"{kind}: {message}"`."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(f"{kind}: {message}")
+
+
 class BaseBranchError(RuntimeError):
     """The branch a run would start from is not a branch of the repository, or no default branch could be derived.
 
