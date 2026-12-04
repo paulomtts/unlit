@@ -903,7 +903,7 @@ Not built here:
 | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the factory's arguments (Finding 14) |
 | `ME::test_a_fresh_run_takes_over_nothing_and_reports_no_resume_even_over_a_displaced_lease` | a fresh run never reads `took_over`: `None` on the recorded run, neither `resumed` nor `took_over` in the report |
 | `tests/modules/runs/contract/test_commands.py::test_start_run_defaults_and_field_order` | `StartRun`'s field order and defaults, a new `harness_timeouts` per command |
-| `tests/modules/runs/contract/test_commands.py::test_the_bounded_targets_default_to_one_lane` | `RunMilestone` and `RunBoard` default to one lane |
+| `tests/modules/runs/contract/test_commands.py::test_the_bounded_targets_default_to_one_lane_and_the_board_to_no_prefix` | `RunMilestone` and `RunBoard` default to one lane |
 | `tests/modules/runs/contract/test_commands.py::test_a_command_compares_by_value` | the run commands compare by value |
 | `tests/modules/runs/contract/test_commands.py::test_commands_differ_by_any_field` | a run command differs by any field |
 | `tests/modules/runs/contract/test_results.py::test_run_result_variants_compare_by_value` | every `RunResult` variant compares by value |
@@ -940,6 +940,6 @@ Not built here:
 | `HO::test_a_refused_adopt_runs_no_engine_and_writes_no_report` | a refused adopt |
 | `HO::test_a_refused_report_write_propagates_and_still_releases` | a refused report write |
 | `DB::test_a_refused_board_detach_raises_and_lets_nothing_go` | a refused board detach |
-| `RN::test_an_existing_board_log_is_a_refused_run` | `BoardLogExistsError` is `RunRefused` through `Run` |
+| `RN::test_an_existing_board_log_is_a_refused_run_naming_its_class` | `BoardLogExistsError` is `RunRefused` through `Run` |
 | `RN::test_a_refused_detach_propagates_from_run` | `DetachRefusedError` leaves the controller, the lease released |
 | `tests/modules/runs/contract/test_results.py::test_a_detached_run_is_a_run_result` | `RunDetached` is a `RunResult` |

@@ -1140,7 +1140,7 @@ For run's flags and settings: `HT` is `tests/modules/runs/application/logic/test
 | `VS::test_a_bare_default_is_never_refused` | a bare `--harness-timeout` is never an undispatchable phase |
 | `FS::test_resume_flags_take_the_suite_from_the_environment` | `resume_flags` reads the suite from `UNLIT_VERIFY_JSON` |
 | `FS::test_resume_flags_refuse_a_bad_flag` | the suite is checked before the timeouts; nothing is read |
-| `FS::test_a_refused_locate_reads_no_profile` | a `--repo-dir` that names no folder reads no profile |
+| `FS::test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git` | a `--repo-dir` that names no folder reads no profile, probes no isolation and runs no git |
 | `FS::test_the_profile_is_read_once_at_the_located_root` | one profile read, at the located root |
 | `FS::test_the_timeouts_are_checked_against_the_target_s_agent_phases` | card and story: task phases; milestone and board: milestone phases |
 | `FS::test_a_flag_beats_the_profile_and_the_profile_beats_the_default` | flag over profile over default for suite, timeouts, bound, isolation, base branch, limit wait |
