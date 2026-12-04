@@ -103,6 +103,33 @@ _RUN_LOG = _APP + textwrap.dedent(
     """
 )
 
+_LOST_LEASE = _APP + textwrap.dedent(
+    """
+    import sqlite3
+    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
+    from unlit.modules.runs.contract import Run
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    records = RunstoreRunRecords(app.runstore)
+    records.locate(repo)
+    raised = []
+    try:
+        with records.hold(run_id, ()):
+            with sqlite3.connect(app.settings.data_dir / "runs.db") as thief:
+                thief.execute("DELETE FROM run_leases WHERE run_id = ?", (run_id,))
+            try:
+                records.record_run(Run(
+                    id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+                    status="started", started_at="2026-12-04T09:00:00Z",
+                ))
+            except BaseException as error:
+                raised.append(type(error).__name__)
+                raise
+    except BaseException as error:
+        raised.append(type(error).__name__)
+    print(json.dumps(raised), flush=True)
+    """
+)
+
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
@@ -195,3 +222,9 @@ def test_a_walk_reads_the_repositorys_documents_through_the_reader(tmp_path: Pat
 def test_a_detached_runs_log_lands_in_runstores_run_folder(tmp_path: Path) -> None:
     opened = json.loads(finished(child(_RUN_LOG, str(tmp_path / "data"), "20261204T090000Z-d1d1d1d1")))
     assert Path(opened["log"]).parent == Path(opened["folder"])
+
+
+def test_a_lost_lease_crosses_the_records_adapter_untouched(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    raised = json.loads(finished(child(_LOST_LEASE, str(tmp_path / "data"), str(repo), "20261204T090000Z-e1e1e1e1")))
+    assert raised == ["LeaseLostError", "LeaseLostError"]
