@@ -1,16 +1,18 @@
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Protocol
 
-from unlit.kernel.stop import StopSignal
+from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
+from unlit.modules.runs.domain.control_request import ControlRequest
 from unlit.modules.runs.domain.models import Attempt, Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 
 
 class RunRecords(Protocol):
     """The writes `runs` makes to the records of the run it is driving (its rows, its lease and the control requests it
-    applies), and the reads a resume makes of them."""
+    applies), a control request to a run another process drives, and the reads a resume makes of them."""
 
     def record_run(self, run: Run) -> None:
         """Insert or update the row of `run`."""
@@ -116,4 +118,11 @@ class RunRecords(Protocol):
         a heartbeat no older than the stale limit, and another host or a live pid on this one. The rows of the run
         `excluding` are never a conflict. Reads only: never creates the project, takes no lease, claim or lock.
         """
+        ...
+
+    def request_control(self, run_id: str, command: Command, repo_dir: Path) -> ControlRequest:
+        """Record `command` for the process that holds the run `run_id`, as the repository `repo_dir` (as typed) asks,
+        to apply at its next phase boundary, and answer what is now requested. When an earlier request of the lease's
+        life covers it, nothing is recorded and that one is answered. A refusal raises `ControlRefusedError` with the
+        store's kind and message, and nothing is recorded."""
         ...

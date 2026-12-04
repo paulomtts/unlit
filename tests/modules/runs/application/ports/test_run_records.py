@@ -9,7 +9,8 @@ from tests.modules.runs.builders import a_checkpoint, a_milestone_run, an_attemp
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError
+from unlit.modules.runs.domain.control_request import ControlRequest
+from unlit.modules.runs.domain.errors import ClaimHeldError, ControlRefusedError, LeaseHeldError
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 
 STORY = StoryRun(card_id="bases", title="Merged bases", level=0, status="started")
@@ -317,3 +318,28 @@ def test_release_handed_off_is_journalled():
     port.release_handed_off("r1", "t-7")
 
     assert fake.journal == [("release_handed_off", "r1", "t-7")]
+
+
+REQUESTED = ControlRequest("pause", "pause", BEAT, False)
+
+REFUSAL = ControlRefusedError("NotRunningError", "run r1 is stopped")
+
+UNSCRIPTED = ("UnknownRunError", "run 'r9' is not in the projection (`unlit runs` lists the ones that are)")
+
+
+def _answer(port: RunRecords, run_id: str) -> object:
+    try:
+        return port.request_control(run_id, "pause", Path("rel/repo"))
+    except ControlRefusedError as error:
+        return error if error is REFUSAL else (error.kind, error.message)
+
+
+@pytest.mark.parametrize("run_id, answer", [
+    pytest.param("r1", REQUESTED, id="answered"),
+    pytest.param("r2", REFUSAL, id="refused"),
+    pytest.param("r9", UNSCRIPTED, id="unscripted"),
+])
+def test_a_control_request_answers_its_script_and_is_journalled(run_id, answer):
+    fake = FakeRunRecords(control_answers={"r1": REQUESTED, "r2": REFUSAL})
+
+    assert (_answer(fake, run_id), fake.journal) == (answer, [("request_control", run_id, "pause", Path("rel/repo"))])

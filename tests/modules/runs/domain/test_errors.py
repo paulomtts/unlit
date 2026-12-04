@@ -15,6 +15,7 @@ from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
+    ControlRefusedError,
     DependencyCycleError,
     DetachRefusedError,
     InvalidProfileError,
@@ -308,4 +309,11 @@ def test_a_refused_detach_keeps_its_kind_and_message():
 
     assert (str(error), error.kind, error.message, isinstance(error, RuntimeError), isinstance(error, ValueError)) == (
         "PermissionError: [Errno 13] Permission denied", "PermissionError", "[Errno 13] Permission denied", True, False,
+    )
+
+
+def test_a_control_refusal_keeps_its_kind_and_reads_as_its_message():
+    error = ControlRefusedError("NotRunningError", "run r1 is stopped")
+    assert (error.kind, error.message, str(error), isinstance(error, RuntimeError)) == (
+        "NotRunningError", "run r1 is stopped", "run r1 is stopped", True
     )

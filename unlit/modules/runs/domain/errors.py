@@ -63,6 +63,17 @@ class RecordsRefusedError(RuntimeError):
         super().__init__(f"{kind}: {message}")
 
 
+class ControlRefusedError(RuntimeError):
+    """The run store refused a pause or cancel request and recorded nothing: `kind` is the refusal's name as the store
+    reports it (`UnknownRunError`, `NotRunningError`, `DeadRunError`, `NotAcceptingError`, `RepoDirError`, ...),
+    `message` its text; `str(error)` is exactly `message`."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(message)
+
+
 class BaseBranchError(RuntimeError):
     """The branch a run would start from is not a branch of the repository, or no default branch could be derived.
 

@@ -1,9 +1,11 @@
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
 
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError
+from unlit.modules.runs.domain.control_request import ControlRequest
+from unlit.modules.runs.domain.errors import ClaimHeldError, ControlRefusedError, LeaseHeldError
 from unlit.modules.runs.domain.models import Attempt, Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 
@@ -34,6 +36,10 @@ class FakeRunRecords:
     `adopt_refusal` is set it raises it, appending nothing more; otherwise it yields `None` and on every exit appends
     `("release", token)`. `set_holder(run_id, token, pid)` appends `("set_holder", run_id, token, pid)`, then raises
     `holder_refusal` when set. `release_handed_off(run_id, token)` appends `("release_handed_off", run_id, token)`.
+    `request_control(run_id, command, repo_dir)` appends `("request_control", run_id, command, repo_dir)` and answers
+    `control_answers[run_id]`, raising it when it is a `ControlRefusedError`; a run with no entry raises
+    `ControlRefusedError("UnknownRunError", "run '<run_id>' is not in the projection (`unlit runs` lists the ones that
+    are)")`.
     """
 
     def __init__(
@@ -50,8 +56,10 @@ class FakeRunRecords:
         took_over: LeaseHolder | None = None,
         adopt_refusal: Exception | None = None,
         holder_refusal: Exception | None = None,
+        control_answers: Mapping[str, ControlRequest | ControlRefusedError] | None = None,
     ) -> None:
         self.journal: list[tuple] = journal if journal is not None else []
+        self.control_answers: dict[str, ControlRequest | ControlRefusedError] = dict(control_answers or {})
         self.runs: dict[str, Run] = dict(runs or {})
         self.checkpoints: tuple[RunCheckpoint, ...] = tuple(checkpoints)
         self.claims: tuple[ClaimHolder, ...] = tuple(claims)
@@ -160,6 +168,17 @@ class FakeRunRecords:
             if holder.run_id != excluding:
                 held.setdefault(holder.key, holder)
         return next((held[key] for key in keys if key in held), None)
+
+    def request_control(self, run_id: str, command: Command, repo_dir: Path) -> ControlRequest:
+        self.journal.append(("request_control", run_id, command, repo_dir))
+        answer = self.control_answers.get(run_id)
+        if answer is None:
+            raise ControlRefusedError(
+                "UnknownRunError", f"run {run_id!r} is not in the projection (`unlit runs` lists the ones that are)"
+            )
+        if isinstance(answer, ControlRefusedError):
+            raise answer
+        return answer
 
 
 def highest(found: Iterable[RunCheckpoint]) -> RunCheckpoint | None:
