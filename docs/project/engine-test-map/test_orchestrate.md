@@ -238,10 +238,11 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 43. The adapter of `RunRecords.took_over` (over `runstore`'s `Lease.displaced`) and the production wiring of
     `PosterFactory` (`RunCommentService` over the run's outbox and clock) and `IntegrationFactory` (the run's walker over `workflow`, with the run's launcher and timeouts) are not built; the
     engine is proved over `FakeRunRecords` and `IntegrationService` on `FakeSubtaskWalker`. Closed by card `67fd98f3`.
-44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): `--dry-run`, the
-    `run` command's `--detach` flag and its usage errors, the profile's values and the `Resume` use case are S7's and
-    S8's; the `Run` use case's `detach` is card `bfe79a91`'s
-    (`RN::test_a_refusal_is_the_same_with_or_without_detach`). Closed by card `76c49443`.
+44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): its `detach` is card
+    `bfe79a91`'s (`RN::test_a_refusal_is_the_same_with_or_without_detach`) and its `dry_run` is card `f809f3cb`'s
+    (`RN::test_run` rows `a milestone is previewed`, `a story is previewed`, `a board is previewed`, `a detached dry
+    run is refused`, `a card dry run is refused`); the `run` command's `--detach` and `--dry-run` flags and their usage
+    errors, the profile's values and the `Resume` use case are S8's. Closed by card `76c49443`.
 45. The `RunResult` variants (`RN::test_run`, one row per variant) are not yet rendered as the envelope's `type` and
     exit code; the `run` command does that. Closed by card `76c49443`.
 46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have a fake and no adapter (`RP`); `runstore`'s

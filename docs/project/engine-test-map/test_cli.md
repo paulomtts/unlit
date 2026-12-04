@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`.
 
 ## Findings
 
@@ -111,6 +111,17 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 35. `RunsBoard.show` has a fake and no adapter; card `bf93cdf1`'s `runs_board.py`, `fake_runs_board.py` and
     `test_runs_board.py` merge with this card's `show` as a union (`test_orchestrate.md` Finding 17). Closed by card
     `67fd98f3`.
+36. A preview's refusals of `detach`, of a card target, of a bound below 1 and of a relative root are the use case's
+    (`RN::test_run`), where `am` made the first three usage errors of the command; the `run` command keeps the usage
+    errors. Closed by card `76c49443`.
+37. A git failure of a board or story preview's branch lookup is `WorkflowStepFailed`
+    (`DY::test_a_board_preview_lets_a_failed_lookup_propagate`, `RN`), where `am` let `GitError` crash the command
+    with no envelope (`t:4130`); how the command renders it is the `run` command's. Closed by card `76c49443`.
+38. `board_prefix_of` has no production caller yet: the `run` command builds `RunBoard.branch_prefix_of` with it
+    (`BX`). Closed by card `76c49443`.
+39. The preview's default bound (`max_concurrent` 4 when no flag) is the profile's and the command's, not the use
+    case's (`DY::test_a_milestone_preview_echoes_its_bound`); the profile's value is read by card 03.5.8.4's run
+    settings and handed over by the command. Closed by card `76c49443`.
 
 ## Where each name went
 
@@ -174,6 +185,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `run_card`, `recorded_card_run`, `run_card_engine`, `RecordedRun` | `CardRunService.run` in `unlit/modules/runs/application/services/card_run_service.py` (the recorded stage is the hold, its token what `RecordedRun` carried) |
 | `drive_subtask`, `drive_subtask_async` | `SubtaskDriveService.drive` over `SubtaskWalker.walk_task`, synchronous (`test_orchestrate.md` Finding 33) |
 | `RunnerFactory`, `runner_factory_for`, `default_runner_factory` | `DriverFactory` in `card_run_service.py`, given the recorded run row (`test_runs.md` Finding 5) |
+| `already_done_entries` | `unlit/modules/runs/application/logic/already_done_entries.py` |
+| `dry_run_payload` | `unlit/modules/runs/application/logic/dry_run_payload.py` |
+| `board_prefix_of` | `unlit/modules/runs/application/logic/board_prefix_of.py` (Finding 38) |
+| `dry_run_milestone`, `dry_run_story`, `dry_run_board` | `DryRunService.milestone`, `.story`, `.board` in `unlit/modules/runs/application/services/dry_run_service.py`, answered as `RunPreviewed` by `RunsController.run` |
+| `orchestrate._local_branch_exists` (for the previews) | `WorkflowSteps.ref_exists(root, "refs/heads/<branch>")` |
 
 ## Tests
 
@@ -212,6 +228,13 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 For the detached runs: `HO` is `tests/modules/runs/application/services/test_hand_off_service.py`; `DX` is
 `tests/modules/runs/application/services/test_detach_run_service.py`; `RN` is
 `tests/modules/runs/application/test_run.py`.
+
+For the dry runs: `AD` is `tests/modules/runs/application/logic/test_already_done_entries.py`; `PY` is
+`tests/modules/runs/application/logic/test_dry_run_payload.py`; `BX` is
+`tests/modules/runs/application/logic/test_board_prefix_of.py`; `PD` is
+`tests/modules/runs/application/logic/test_dry_run_plan.py`; `BF` is
+`tests/modules/runs/application/services/test_board_preflight_service.py`; `DY` is
+`tests/modules/runs/application/services/test_dry_run_service.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -262,18 +285,18 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_a_result_json_that_is_not_valid_json_comes_back_as_raw_text:881` | reshaped | `FL::test_read_text` | row `bad-json-is-raw` |
 | `test_undecodable_bytes_in_an_artifact_are_replaced_not_raised:892` | reshaped | `FL::test_read_text` | row `bad-utf8-replaced` |
 | `test_the_logs_payload_survives_render_with_its_paths_and_newlines:905` | reshaped | `LL::test_the_logs_payload_survives_the_engine_text`, `CL::test_logs_renders_the_controllers_answer` | row `shown` |
-| `test_the_dry_run_payload_lists_remaining_subtasks_on_full_list_bases:955` | left | | `run`: milestone 5 |
-| `test_the_dry_run_payload_keeps_census_order_across_and_within_levels:1018` | left | | `run`: milestone 5 |
-| `test_the_dry_run_checks_for_blocker_cycles_before_any_geometry:1035` | left | | `run`: milestone 5 |
-| `test_the_dry_run_roots_a_story_with_two_in_milestone_blockers_on_a_merged_base:1047` | left | | `run`: milestone 5 |
-| `test_a_milestone_with_nothing_left_has_no_levels_and_lists_every_story_as_done:1079` | left | | `run`: milestone 5 |
-| `test_the_dry_run_payload_plans_integrate_over_every_story_in_integrate_order:1113` | left | | `run`: milestone 5 |
-| `test_the_dry_run_payload_reports_the_bound_and_each_levels_concurrency:1150` | left | | `run`: milestone 5 |
-| `test_the_dry_run_payload_defaults_to_four_lanes:1168` | left | | `run`: milestone 5 |
-| `test_the_dry_run_payload_keeps_every_key_order:1175` | left | | `run`: milestone 5 |
-| `test_the_dry_run_payload_accepts_a_one_shot_iterator:1209` | left | | `run`: milestone 5 |
-| `test_an_empty_census_gives_an_empty_dry_run_payload:1229` | left | | `run`: milestone 5 |
-| `test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch:1245` | left | | `run`: milestone 5 |
+| `test_the_dry_run_payload_lists_remaining_subtasks_on_full_list_bases:955` | moved | `PY::test_the_payload_lists_remaining_subtasks_on_full_list_bases` | |
+| `test_the_dry_run_payload_keeps_census_order_across_and_within_levels:1018` | moved | `PY::test_the_payload_keeps_census_order_across_and_within_levels` | |
+| `test_the_dry_run_checks_for_blocker_cycles_before_any_geometry:1035` | moved | `PY::test_a_blocker_cycle_is_refused_before_any_geometry` | |
+| `test_the_dry_run_roots_a_story_with_two_in_milestone_blockers_on_a_merged_base:1047` | moved | `PY::test_a_story_with_two_in_milestone_blockers_roots_on_a_merged_base` | `cli.render` round trip → `json` round trip |
+| `test_a_milestone_with_nothing_left_has_no_levels_and_lists_every_story_as_done:1079` | moved | `PY::test_a_milestone_with_nothing_left_has_no_levels_and_lists_every_story_as_done` | |
+| `test_the_dry_run_payload_plans_integrate_over_every_story_in_integrate_order:1113` | moved | `PY::test_integrate_covers_every_story_in_integrate_order` | |
+| `test_the_dry_run_payload_reports_the_bound_and_each_levels_concurrency:1150` | moved | `PY::test_the_payload_reports_the_bound_and_each_levels_concurrency` | |
+| `test_the_dry_run_payload_defaults_to_four_lanes:1168` | moved | `PY::test_the_payload_defaults_to_four_lanes` | |
+| `test_the_dry_run_payload_keeps_every_key_order:1175` | moved | `PY::test_the_payload_keeps_every_key_order` | |
+| `test_the_dry_run_payload_accepts_a_one_shot_iterator:1209` | moved | `PY::test_the_payload_accepts_a_one_shot_iterator` | |
+| `test_an_empty_census_gives_an_empty_dry_run_payload:1229` | moved | `PY::test_an_empty_census_gives_an_empty_payload` | |
+| `test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch:1245` | moved | `PY::test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch` | |
 | `test_run_card_drives_the_task_workflow_to_done:1378` | reshaped | `KR::test_a_card_run_ends` | row `done`: the run, story and subtask rows end `done` and the payload says so; the walk itself is the walker adapter's (card `67fd98f3`) |
 | `test_run_card_really_moves_the_card_on_the_board:1395` | left | | the card's board status is written by the walk's steps in `workflow`; end to end it is the replay's, `one_card_run` |
 | `test_run_card_derives_its_branch_and_worktree_from_dag:1415` | reshaped | `KR::test_a_card_run_ends`, `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | row `done`: the payload's branch and worktree are the ones the preflight derived |
@@ -313,19 +336,19 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_run_without_branch_prefix_is_a_usage_error_not_an_envelope:2503` | left | | `run`: milestone 5 |
 | `test_the_branch_prefix_the_operator_gave_lands_in_the_payloads_branch:2532` | left | | `run`: milestone 5 |
 | `test_the_run_success_envelope_keys_are_frozen:2562` | left | | `run`: milestone 5 |
-| `test_the_milestone_dry_run_stacks_each_story_on_the_previous_ones_tip:2728` | left | | `run`: milestone 5 |
-| `test_done_work_is_already_done_and_still_anchors_the_stack:2776` | left | | `run`: milestone 5 |
-| `test_the_milestone_dry_run_shows_the_integrate_plan_and_writes_nothing:2821` | left | | `run`: milestone 5 |
-| `test_a_title_substring_names_the_same_milestone_as_its_id:2855` | left | | `run`: milestone 5 |
-| `test_the_milestone_dry_run_echoes_the_lane_bound_and_writes_nothing:2870` | left | | `run`: milestone 5 |
-| `test_a_milestone_dry_run_passes_the_lane_bound_to_the_preview:2891` | left | | `run`: milestone 5 |
-| `test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories:2934` | left | | `run`: milestone 5 |
-| `test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check:2980` | left | | `run`: milestone 5 |
-| `test_a_story_blocked_by_two_stories_dry_runs_on_a_merged_base:3005` | left | | `run`: milestone 5 |
-| `test_an_unknown_milestone_is_an_envelope:3041` | left | | `run`: milestone 5 |
-| `test_a_milestone_dry_run_with_a_missing_repo_dir_is_an_envelope:3050` | left | | `run`: milestone 5 |
-| `test_a_milestone_dry_run_outside_a_brd_project_is_a_board_error:3061` | left | | `run`: milestone 5 |
-| `test_bad_run_targets_are_usage_errors_that_start_nothing:3093` | left | | `run`: milestone 5 |
+| `test_the_milestone_dry_run_stacks_each_story_on_the_previous_ones_tip:2728` | reshaped | `DY::test_a_milestone_preview_stacks_each_story_on_the_previous_ones_tip`, `RN::test_run` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes`; row `a milestone is previewed` |
+| `test_done_work_is_already_done_and_still_anchors_the_stack:2776` | reshaped | `DY::test_done_work_is_already_done_and_still_anchors_the_stack` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_milestone_dry_run_shows_the_integrate_plan_and_writes_nothing:2821` | reshaped | `DY::test_a_milestone_preview_shows_the_integrate_plan_over_every_story` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_a_title_substring_names_the_same_milestone_as_its_id:2855` | reshaped | `DY::test_a_title_piece_names_the_same_milestone_as_its_id` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_milestone_dry_run_echoes_the_lane_bound_and_writes_nothing:2870` | reshaped | `DY::test_a_milestone_preview_echoes_its_bound` | row `4`; the default 4 is the profile's (card 03.5.8.4) |
+| `test_a_milestone_dry_run_passes_the_lane_bound_to_the_preview:2891` | reshaped | `DY::test_a_milestone_preview_echoes_its_bound` | row `3`; the default 4 is the profile's (card 03.5.8.4) |
+| `test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories:2934` | reshaped | `DY::test_a_milestone_preview_refusal_reads_and_writes_nothing` | row `sibling-cycle` |
+| `test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check:2980` | reshaped | `PY::test_a_blocker_cycle_is_refused_before_any_geometry`, `RN::test_run` | row `stories that block each other`; through the board a sibling cycle is `CensusOrderError`, the trail is the payload's |
+| `test_a_story_blocked_by_two_stories_dry_runs_on_a_merged_base:3005` | reshaped | `DY::test_a_story_blocked_by_two_stories_previews_on_a_merged_base` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_an_unknown_milestone_is_an_envelope:3041` | reshaped | `DY::test_a_milestone_preview_refusal_reads_and_writes_nothing` | row `unknown-milestone` |
+| `test_a_milestone_dry_run_with_a_missing_repo_dir_is_an_envelope:3050` | left | | card 03.5.8.5: the `run` command |
+| `test_a_milestone_dry_run_outside_a_brd_project_is_a_board_error:3061` | left | | card 03.5.8.5: the `run` command |
+| `test_bad_run_targets_are_usage_errors_that_start_nothing:3093` | left | | card 03.5.8.5: the `run` command |
 | `test_a_milestone_run_calls_run_milestone_once_with_the_run_options:3195` | left | | `run`: milestone 5 |
 | `test_an_explicit_max_concurrent_reaches_run_milestone:3234` | left | | `run`: milestone 5 |
 | `test_the_cli_default_lane_count_is_the_models_default:3249` | left | | milestone 5 |
@@ -334,24 +357,24 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_an_integrate_escalation_exits_one_with_an_ok_envelope:3284` | left | | `run`: milestone 5 |
 | `test_a_handled_error_from_a_milestone_run_is_an_envelope:3310` | left | | `run`: milestone 5 |
 | `test_an_unhandled_error_from_a_milestone_run_crashes_loudly:3321` | left | | `run`: milestone 5 |
-| `test_board_prefix_of_without_a_prefix_is_the_milestones_own_stem:3336` | left | | milestone 5 |
-| `test_board_prefix_of_with_a_prefix_joins_it_to_the_stem_and_never_reuses_it_verbatim:3344` | left | | milestone 5 |
-| `test_board_prefix_of_ignores_status_so_a_finished_milestone_keeps_its_prefix:3354` | left | | milestone 5 |
-| `test_check_run_targets_words_each_board_refusal_like_the_card_milestone_conflict:3430` | left | | `run`: milestone 5 |
-| `test_check_run_targets_accepts_board_with_or_without_a_prefix_and_with_dry_run:3450` | left | | `run`: milestone 5 |
-| `test_bad_board_targets_are_usage_errors_that_start_nothing:3482` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_previews_every_open_milestone_by_level_and_writes_nothing:3575` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_derives_prefixes_from_a_given_prefix_and_drops_done_milestones:3681` | left | | `run`: milestone 5 |
-| `test_an_empty_board_dry_runs_to_no_levels_and_exits_zero:3735` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_data_has_exactly_its_keys_and_no_ok_or_run_id:3750` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_puts_independent_milestones_on_the_base_branch:3788` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_stacks_a_milestone_on_its_open_blockers_integrate_branch:3826` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_stacks_on_a_done_blockers_branch_only_while_it_exists_locally:3891` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_never_stacks_on_or_asks_git_about_a_landed_blocker:3932` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_stacks_on_the_one_open_blocker_among_landed_and_unknown_ones:3970` | left | | `run`: milestone 5 |
-| `test_a_board_dry_run_refusal_is_an_envelope_and_writes_nothing:4051` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_asks_real_git_for_a_done_blockers_local_integrate_branch:4086` | left | | `run`: milestone 5 |
-| `test_the_board_dry_run_lets_a_git_error_from_a_non_repository_propagate:4130` | left | | `run`: milestone 5 |
+| `test_board_prefix_of_without_a_prefix_is_the_milestones_own_stem:3336` | moved | `BX::test_without_a_prefix_it_is_the_milestones_own_stem` | |
+| `test_board_prefix_of_with_a_prefix_joins_it_to_the_stem_and_never_reuses_it_verbatim:3344` | moved | `BX::test_a_given_prefix_is_joined_to_the_stem_and_never_used_verbatim` | |
+| `test_board_prefix_of_ignores_status_so_a_finished_milestone_keeps_its_prefix:3354` | moved | `BX::test_status_is_ignored_so_a_finished_milestone_keeps_its_prefix` | |
+| `test_check_run_targets_words_each_board_refusal_like_the_card_milestone_conflict:3430` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_accepts_board_with_or_without_a_prefix_and_with_dry_run:3450` | left | | card 03.5.8.5: the `run` command |
+| `test_bad_board_targets_are_usage_errors_that_start_nothing:3482` | left | | card 03.5.8.5: the `run` command |
+| `test_the_board_dry_run_previews_every_open_milestone_by_level_and_writes_nothing:3575` | reshaped | `DY::test_a_board_preview_shows_every_open_milestone_by_level` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_board_dry_run_derives_prefixes_from_a_given_prefix_and_drops_done_milestones:3681` | reshaped | `DY::test_a_board_preview_derives_prefixes_from_a_given_prefix_and_drops_done_milestones` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_an_empty_board_dry_runs_to_no_levels_and_exits_zero:3735` | reshaped | `DY::test_an_empty_board_previews_no_levels` | the exit code is the `run` command's |
+| `test_the_board_dry_run_data_has_exactly_its_keys_and_no_ok_or_run_id:3750` | reshaped | `DY::test_a_board_preview_shows_every_open_milestone_by_level` | the key lists and `keys_anywhere` |
+| `test_the_board_dry_run_puts_independent_milestones_on_the_base_branch:3788` | reshaped | `DY::test_independent_milestones_preview_on_the_base_branch` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_board_dry_run_stacks_a_milestone_on_its_open_blockers_integrate_branch:3826` | reshaped | `DY::test_a_milestone_previews_on_its_open_blockers_integrate_branch` | rows `derived-prefix`, `given-prefix` |
+| `test_the_board_dry_run_stacks_on_a_done_blockers_branch_only_while_it_exists_locally:3891` | reshaped | `DY::test_a_milestone_previews_on_a_done_blockers_branch_only_while_it_exists_locally` | rows `branch-kept`, `branch-gone` |
+| `test_the_board_dry_run_never_stacks_on_or_asks_git_about_a_landed_blocker:3932` | reshaped | `DY::test_a_landed_blocker_is_never_looked_up` | rows `merged`, `canceled`, `archived` |
+| `test_the_board_dry_run_stacks_on_the_one_open_blocker_among_landed_and_unknown_ones:3970` | reshaped | `DY::test_the_one_open_blocker_among_landed_and_unknown_ones_is_the_base` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_a_board_dry_run_refusal_is_an_envelope_and_writes_nothing:4051` | reshaped | `DY::test_a_board_preview_refusal_writes_nothing` | the envelope's `type` and exit code are the `run` command's |
+| `test_the_board_dry_run_asks_real_git_for_a_done_blockers_local_integrate_branch:4086` | reshaped | `DY::test_a_milestone_previews_on_a_done_blockers_branch_only_while_it_exists_locally` | the lookup is `refs/heads/<branch>`, so a tag does not count; real git is `workflow`'s `ref_exists` tests and the replay |
+| `test_the_board_dry_run_lets_a_git_error_from_a_non_repository_propagate:4130` | reshaped | `DY::test_a_board_preview_lets_a_failed_lookup_propagate` | a git failure is `WorkflowStepError`, answered `WorkflowStepFailed` (Finding 37) |
 | `test_a_board_run_calls_run_board_once_with_the_run_options:4203` | left | | `run`: milestone 5 |
 | `test_a_board_run_with_a_prefix_hands_run_board_prefix_dash_stem:4235` | left | | `run`: milestone 5 |
 | `test_an_explicit_max_concurrent_reaches_run_board:4249` | left | | `run`: milestone 5 |
@@ -629,7 +652,7 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_a_resume_refuses_a_claimed_card_before_opening_the_store:11981` | left | | `run`: milestone 5 |
 | `test_a_resume_that_loses_the_lease_race_is_run_is_live_and_writes_nothing:12007` | left | | `run`: milestone 5 |
 | `test_status_lists_the_claims_of_the_live_lease:12044` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
-| `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run: milestone 5 |
+| `test_readers_never_take_a_lease_or_a_lock:12064` | reshaped | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_dry_run`, `DY::test_a_board_preview_checks_no_claim` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run half: no `hold`, no claim read |
 | `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `done`: one comment, on the card only |
 | `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `escalated`: keyed by the hold's token |
 | `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | reshaped | `KR::test_a_card_run_ends`, `KC::test_a_cancel_comment_relaunches_with_unlit_run_card` | row `canceled`: `unlit run --card <id>`; the `cancel` command itself is story S8's |
@@ -697,10 +720,10 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
 | `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | `controlled` runs the drive under the hold's token; the comment is posted before the release |
 | `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | rows `runtime-error`, `keyboard-interrupt` |
-| `test_check_run_targets_refuses_detach_with_dry_run:14288` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_refuses_detach_with_dry_run:14288` | left | | card 03.5.8.5: the `run` command; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
 | `test_check_run_targets_accepts_detach_with_board:14304` | left | | card 03.5.8.5: the `run` command |
 | `test_check_run_targets_accepts_detach_with_card_or_milestone:14321` | left | | card 03.5.8.5: the `run` command |
-| `test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing:14334` | left | | card 03.5.8.5: the `run` command |
+| `test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing:14334` | left | | card 03.5.8.5: the `run` command; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
 | `test_a_board_detach_preflight_refusal_is_an_envelope_that_forks_nothing:14398` | left | | card 03.5.8.5: the `run` command |
 | `test_a_board_detach_calls_detach_board_once_with_the_run_options:14420` | left | | card 03.5.8.5: the `run` command |
 | `test_a_board_detach_exits_0_even_when_its_payload_reads_as_escalated:14458` | left | | card 03.5.8.5: the `run` command |
@@ -761,22 +784,22 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_check_run_targets_refuses_story_without_branch_prefix:15914` | left | | `run`: milestone 5 |
 | `test_check_run_targets_refuses_max_concurrent_with_story:15930` | left | | `run`: milestone 5 |
 | `test_check_run_targets_accepts_story_with_dry_run_or_detach:15953` | left | | card 03.5.8.5: the `run` command |
-| `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | left | | card 03.5.8.5: the `run` command; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
 | `test_check_run_targets_names_story_when_no_target_is_given:15977` | left | | `run`: milestone 5 |
-| `test_dry_run_story_previews_only_that_story_with_no_integrate:16060` | left | | milestone 5 |
-| `test_dry_run_story_roots_the_story_where_the_real_run_would:16120` | left | | milestone 5 |
-| `test_dry_run_story_roots_on_a_merged_base_for_two_done_blockers:16168` | left | | milestone 5 |
-| `test_dry_run_story_with_nothing_to_run_has_no_level:16202` | left | | milestone 5 |
-| `test_dry_run_story_refuses_an_open_blocker_before_any_lookup:16225` | left | | milestone 5 |
-| `test_dry_run_story_refuses_a_needle_that_is_not_one_story:16245` | left | | milestone 5 |
-| `test_dry_run_story_refuses_a_blocker_cycle_anywhere_in_the_milestone:16266` | left | | milestone 5 |
+| `test_dry_run_story_previews_only_that_story_with_no_integrate:16060` | reshaped | `DY::test_a_story_preview_shows_only_that_story_with_no_integrate` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_dry_run_story_roots_the_story_where_the_real_run_would:16120` | reshaped | `DY::test_a_story_preview_roots_the_story_where_the_real_run_would` | rows `done-tip-local`, `done-tip-gone`, `canceled-blocker` |
+| `test_dry_run_story_roots_on_a_merged_base_for_two_done_blockers:16168` | reshaped | `DY::test_a_story_preview_roots_on_a_merged_base_for_two_done_blockers` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_dry_run_story_with_nothing_to_run_has_no_level:16202` | reshaped | `DY::test_a_story_with_nothing_to_run_previews_no_level` | rows `todo-done`, `done-done`, `canceled-todo` |
+| `test_dry_run_story_refuses_an_open_blocker_before_any_lookup:16225` | reshaped | `DY::test_a_story_preview_refuses_an_open_blocker_before_any_lookup` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_dry_run_story_refuses_a_needle_that_is_not_one_story:16245` | reshaped | `DY::test_a_story_preview_refuses_a_needle_that_is_not_one_story` | rows `none`, `several`, `milestone`, `milestone title`, `subtask` |
+| `test_dry_run_story_refuses_a_blocker_cycle_anywhere_in_the_milestone:16266` | reshaped | `DY::test_a_story_preview_refuses_a_cycle_anywhere_in_the_milestone` | two stories block each other on the board, so the census refuses with `CensusOrderError`; `am` patched the census |
 | `test_story_usage_errors_exit_2_and_dispatch_nothing:16412` | left | | `run`: milestone 5 |
 | `test_a_story_run_calls_run_story_once_with_the_run_options:16431` | left | | `run`: milestone 5 |
 | `test_an_escalated_story_run_exits_escalated:16465` | left | | `run`: milestone 5 |
 | `test_a_stopped_or_nothing_to_run_story_exits_0:16478` | left | | `run`: milestone 5 |
 | `test_story_refusals_are_the_error_envelope_with_exit_3:16500` | left | | `run`: milestone 5 |
-| `test_a_story_dry_run_prints_its_preview_and_writes_nothing:16539` | left | | `run`: milestone 5 |
-| `test_a_story_dry_run_refusal_is_an_envelope_with_exit_3:16562` | left | | `run`: milestone 5 |
+| `test_a_story_dry_run_prints_its_preview_and_writes_nothing:16539` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_run` rows `a story is previewed` / `an unknown story`, `a story behind an open blocker` |
+| `test_a_story_dry_run_refusal_is_an_envelope_with_exit_3:16562` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_run` rows `a story is previewed` / `an unknown story`, `a story behind an open blocker` |
 | `test_story_detach_dispatches_detach_story_with_the_run_options:16582` | left | | card 03.5.8.5: the `run` command |
 | `test_run_help_and_examples_document_the_story_option:16620` | left | | `run`: milestone 5 |
 | `test_verify_from_env_reaches_run_card:16667` | left | | `run`: milestone 5 |
@@ -804,7 +827,7 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_run_refuses_an_unknown_isolation_mode_as_a_usage_error:17073` | left | | `run`: milestone 5 |
 | `test_run_hands_the_isolation_request_to_resolve_isolation:17097` | left | | `run`: milestone 5 |
 | `test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written:17125` | left | | `run`: milestone 5 |
-| `test_a_dry_run_accepts_isolation_and_probes_nothing:17163` | left | | `run`: milestone 5 |
+| `test_a_dry_run_accepts_isolation_and_probes_nothing:17163` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_a_dry_run_reads_no_run_only_value` |
 | `test_a_card_run_records_the_resolved_mode_and_warning:17190` | left | | `run`: milestone 5 |
 | `test_the_fallback_warning_reaches_every_run_envelope_once:17234` | left | | `run`: milestone 5 |
 | `test_run_hands_the_resolved_mode_and_warning_to_every_run_branch:17269` | left | | `run`: milestone 5 |
@@ -835,8 +858,8 @@ For the detached runs: `HO` is `tests/modules/runs/application/services/test_han
 | `test_run_refuses_an_unknown_phase_and_lists_the_agent_phases:17841` | left | | `run`: milestone 5 |
 | `test_milestone_and_board_runs_accept_resolve:17859` | left | | `run`: milestone 5 |
 | `test_a_milestone_run_lists_resolve_among_the_agent_phases:17872` | left | | `run`: milestone 5 |
-| `test_run_dry_run_ignores_a_valid_harness_timeout:17892` | left | | `run`: milestone 5 |
-| `test_run_dry_run_still_refuses_a_malformed_harness_timeout:17916` | left | | `run`: milestone 5 |
+| `test_run_dry_run_ignores_a_valid_harness_timeout:17892` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_a_dry_run_reads_no_run_only_value` |
+| `test_run_dry_run_still_refuses_a_malformed_harness_timeout:17916` | left | | card 03.5.8.5: the `run` command |
 | `test_a_bad_run_target_is_refused_before_the_harness_timeout:17928` | left | | `run`: milestone 5 |
 | `test_resume_accepts_and_validates_harness_timeout:17941` | left | | `resume`: milestone 5 |
 | `test_resume_refuses_a_bad_harness_timeout_with_exit_2_and_loads_nothing:17976` | left | | `resume`: milestone 5 |
