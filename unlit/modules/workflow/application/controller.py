@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from unlit.modules.workflow.application.logic.repository_git import required_repo
+from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
@@ -14,6 +15,7 @@ from unlit.modules.workflow.contract import (
     CheckpointMismatched,
     CheckRef,
     CheckRefResult,
+    DescribeWorkflows,
     EnsureWorktree,
     EnsureWorktreeResult,
     GitFailed,
@@ -43,6 +45,7 @@ from unlit.modules.workflow.contract import (
     WalkRefused,
     WalkSubtask,
     WalkSubtaskResult,
+    WorkflowsDescribed,
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.errors import (
@@ -70,6 +73,7 @@ class WorkflowController:
         repository: RepositoryGitService,
         suite: SuiteVerdictService,
         rollup: RollupService,
+        workflows: DeclaredWorkflowsService,
     ) -> None:
         self._walk = walk
         self._worktree = worktree
@@ -78,6 +82,12 @@ class WorkflowController:
         self._repository = repository
         self._suite = suite
         self._rollup = rollup
+        self._workflows = workflows
+
+    def describe_workflows(self, cmd: DescribeWorkflows) -> WorkflowsDescribed:
+        """Every declared workflow, `task` then `integrate`, with its name, current digest and agent phase names. Reads
+        no file and compiles nothing."""
+        return WorkflowsDescribed(self._workflows.describe())
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.

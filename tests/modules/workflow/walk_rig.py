@@ -467,9 +467,10 @@ class Rig:
                                      settings=settings, cancelled=ThreadBridge.cancelled)
 
         worktree = WorktreeService(self.git, self.files, lock, StaleBaseService(self.git, lock))
+        workflows = declared_over(self.git, self.files, self.board, self.runner, self.logs)
         service = WalkService(
             engine=PygentsEngine(),
-            workflows=declared_over(self.git, self.files, self.board, self.runner, self.logs),
+            workflows=workflows,
             worktree=worktree,
             files=self.files,
             repo_docs=FakeRepoDocReader({Path(REPO): {}}),
@@ -486,6 +487,7 @@ class Rig:
             repository=RepositoryGitService(self.git, lock),
             suite=SuiteVerdictService(VerifyService(self.runner, self.logs)),
             rollup=RollupService(self.board),
+            workflows=workflows,
         )
 
     def record(self, walked: Walked) -> None:
