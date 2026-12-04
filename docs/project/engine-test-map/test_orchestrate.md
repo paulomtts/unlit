@@ -23,7 +23,13 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/services/test_plan_record_service.py`, `US` is
 `tests/modules/runs/application/services/test_repository_upkeep_service.py`, `RR` is
 `tests/modules/workflow/application/test_refresh_repository.py`, `SC` is
-`tests/modules/workflow/application/test_set_card_status.py`.
+`tests/modules/workflow/application/test_set_card_status.py`, `CK` is
+`tests/modules/runs/application/logic/test_claim_keys.py`, `MC` is
+`tests/modules/runs/application/logic/test_milestone_card_ids.py`, `SB` is
+`tests/modules/runs/application/logic/test_story_blockers.py`, `PF` is
+`tests/modules/runs/application/services/test_milestone_preflight_service.py`, `SN` is
+`tests/modules/runs/application/services/test_story_census_service.py`, `RB` is
+`tests/modules/runs/application/ports/test_runs_board.py`.
 
 ## Findings
 
@@ -58,13 +64,37 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
    `resolver_card_id`; the first card whose base holds both points `open_cards` at `resolver_card_id`. Closed by card
    `06229e10`.
 10. The milestone run's preflight calls `refresh_git` once, after its read-only refusals and before any record, so a
-    failed fetch leaves no run (`t:2129`, `t:2142`, `t:2180` drive a whole run). Closed by card `977475a8`.
+    failed fetch leaves no run: the preflight's half is proved by
+    `PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record` and
+    `PF::test_a_failed_refresh_propagates_with_no_clock_read_and_no_record`; the whole runs of `t:2129`, `t:2142`,
+    `t:2180`, and the refresh a resume makes under its lease (`t:9618`), are the milestone engine's. Closed by card
+    `75120e02`.
 11. The milestone engine records the plan before the first subtask's drive (`t:1599`'s snapshot), and re-rolls stale
     stories so the run ends `done` with any warning in its result (`t:2270`, `t:2290`). Closed by card `75120e02`.
 12. `RunCheckpoint` holds what a resume reads; what the walker needs besides to continue it (its saved time and turn
     floor) is added with the walker's adapter. Closed by card `67fd98f3`.
 13. The unknown-run refusal names `` `unlit runs` `` (`MR::test_a_run_the_records_do_not_hold_is_an_unknown_run`).
     Closed by `adace35`: see [engine-deviations.md](../engine-deviations.md).
+14. `MilestonePreflight.drive` and the `driver` argument are not built: `Driver` (Finding 3) and
+    `drive_subtask_async` do not exist yet, and the dead-code guard refuses a field typed by a missing Protocol. The
+    engine card adds the drive to what it reads from the preflight. Closed by card `75120e02`.
+15. `RunRecords.live_claim` has a fake and no adapter: `runstore`'s contract has no read-only claim query, and the
+    liveness judgement (`LeaseRow.is_live` at the read's own now, the host, the pid) is the adapter's, as for
+    Finding 7. Closed by card `67fd98f3`.
+16. `RunsBoard`'s `roots` and `tree` have a fake and no adapter (the shape is `workflow`'s `BoardModuleBoard`).
+    Closed by card `67fd98f3`.
+17. Card `bf93cdf1` (not in this card's base) also creates `runs_board.py`, `fake_runs_board.py`,
+    `test_runs_board.py` and `BoardError`, and card `b97774ca` adds `WorkflowSteps.ref_exists` and the fake's
+    `refs`; both sides are written to merge as a union (same names, signatures, docstrings, constructor and
+    attributes), the class docstring of `RunsBoard` being widened to name both reads and comments. Closed by card
+    `53aec9f1`.
+18. `--repo-dir` is resolved and checked by the command, not by the preflight: the service takes an absolute root
+    (`ValueError` for a relative one). Closed by card `76c49443`.
+19. A dead holder's claims taken over, and `took_over` reported on a resume, are the lease's (`t:5979`, `t:6151`).
+    Closed by card `75120e02`.
+20. A fresh preflight refuses a missing milestone, base or prefix before anything runs
+    (`PF::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything`). Closed by
+    `3a82cb2`: see [engine-deviations.md](../engine-deviations.md).
 
 ## Where each name went
 
@@ -92,12 +122,22 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `stale_story_anchors` (779) | each stale story and its anchor subtask | `runs/application/logic/stale_story_anchors.py` |
 | `refresh_git` (571), `reroll_stale_stories` (805) | fetch and prune; the stale stories' rollup | `runs/application/services/repository_upkeep_service.py` |
 | `record_plan` (826) | the pending plan written before the walk | `runs/application/services/plan_record_service.py` |
+| `control.card_claim`, `control.branch_claim` | the two claim key shapes | `runs/application/logic/claim_keys.py`: `card_claim`, `branch_claim` |
+| `milestone_claims` (1541), `story_claims` (1561) | the keys a milestone run and a story run claim | `runs/application/logic/claim_keys.py` |
+| `milestone_card_ids` (1585) | the cards a run's start flush covers | `runs/application/logic/milestone_card_ids.py` |
+| `MilestonePreflight` (1601) | what stage 1 read and decided; no `drive` (Finding 14) | `runs/domain/preflight.py` |
+| `preflight_milestone` (1625) | the sequence: reads, refusals, `refresh_git`, the record | `runs/application/services/milestone_preflight_service.py`: `MilestonePreflightService.preflight` |
+| `cli.refuse_claimed`, `cli.ClaimedError`, `cli._claimed_error` | the read-only claim refusal | `RunRecords.live_claim` (read); `runs/domain/errors.py`: `ClaimedError` (refusal and message); `runs/domain/claims.py`: `ClaimHolder` |
+| `_restricted_stories` (1786) | a story run's stories: the done blockers it stacks on, then itself | `runs/application/logic/story_blockers.py`: `blocker_tips` (the refusal and the lookups to make), `restricted_stories` (the cut) |
+| `_local_branch_exists` (2885), the lookup only | is a done blocker's tip a local branch | `WorkflowSteps.ref_exists(root, "refs/heads/<branch>")`, asked by `StoryCensusService` |
+| `story_census` (1832), `_story_plan` (1856) | a story run's census and its `(plan, levels, tips, keys)` | `runs/application/services/story_census_service.py`: `StoryCensusService.story_census`, `.story_plan` |
 
 Not built here:
 
 - `integrated_payload` (281), `integrate_escalated_payload` (296): card `da5cbc72` (Finding 1).
 - `_utcnow` (340), `post_comment` (346), `post_comment_async` (364): card `bf93cdf1` (Finding 2).
 - `Driver` (371): card `008d8ced` (Finding 3).
+- `MilestonePreflight.drive` and `preflight_milestone`'s `driver`: card `75120e02` (Finding 14).
 
 ## Tests
 
@@ -118,12 +158,12 @@ Not built here:
 | `test_build_dag_tree_never_runs_an_item_whose_blocker_raised:335` | left | — | card 03.5.5.4: `build_dag_tree`: an item whose blocker raised never runs |
 | `test_build_dag_tree_four_node_shape_completes:370` | left | — | card 03.5.5.4: `build_dag_tree`: the four-node shape completes under grafo |
 | `test_story_tips_name_every_story_with_subtasks_in_census_order:418` | moved | `ST::test_story_tips_name_every_story_with_subtasks_in_census_order` |  |
-| `test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431` | left | — | card 03.5.4.3: `milestone_claims`: milestone, remaining subtasks, then integration branch |
-| `test_milestone_claims_has_no_duplicates:451` | left | — | card 03.5.4.3: `milestone_claims`: a card under two stories is claimed once |
-| `test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467` | left | — | card 03.5.4.3: `story_claims`: milestone, story, remaining subtasks, then their branches |
-| `test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` | left | — | card 03.5.4.3: `story_claims`: a closed story claims milestone and story only |
-| `test_story_claims_has_no_duplicates:509` | left | — | card 03.5.4.3: `story_claims`: a repeated subtask is claimed once |
-| `test_milestone_card_ids_cover_the_milestone_every_story_and_every_subtask:526` | left | — | card 03.5.4.3: `milestone_card_ids`: milestone, every story and every subtask |
+| `test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431` | moved | `CK::test_milestone_claims_lists_the_milestone_the_remaining_subtasks_then_the_integration_branch` |  |
+| `test_milestone_claims_has_no_duplicates:451` | moved | `CK::test_milestone_claims_has_no_duplicates` |  |
+| `test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467` | moved | `CK::test_story_claims_lists_the_milestone_the_story_the_remaining_subtasks_then_their_branches` |  |
+| `test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` | moved | `CK::test_story_claims_of_a_closed_or_finished_story_are_the_milestone_and_story_cards_only` |  |
+| `test_story_claims_has_no_duplicates:509` | moved | `CK::test_story_claims_has_no_duplicates` |  |
+| `test_milestone_card_ids_cover_the_milestone_every_story_and_every_subtask:526` | moved | `MC::test_milestone_card_ids_cover_the_milestone_every_story_and_every_subtask` |  |
 | `test_the_escalated_payload_names_the_primary_and_lists_the_rest_in_census_order:548` | moved | `EP::test_the_primary_is_named_and_the_rest_are_listed_in_census_order` | also the key order and the `warnings` object |
 | `test_a_lone_escalation_payload_is_exactly_the_sequential_one:597` | moved | `EP::test_a_lone_escalation_has_no_also_escalated_stopped_or_completed_key` |  |
 | `test_an_unnamed_primary_falls_back_to_the_first_escalation_in_census_order:619` | moved | `EP::test_an_unnamed_primary_falls_back_to_the_first_escalation_in_census_order` |  |
@@ -269,14 +309,14 @@ Not built here:
 | `test_a_cancel_with_an_escalated_lane_records_cancelled_and_lists_escalations:5648` | left | — | card 03.5.6.4: `run_milestone`: a cancel with an escalated lane lists escalations |
 | `test_a_resumed_paused_run_reports_resumed_and_bases_through_report:5698` | left | — | card 03.5.6.4: `run_milestone` resume: a paused resume reports resumed and bases |
 | `test_a_pause_lets_the_running_phase_finish_and_parks_before_the_next:5724` | left | — | card 03.5.5.3: `lane`: a pause lets the running phase finish and parks before the next |
-| `test_a_milestone_run_is_refused_while_a_live_run_claims_one_of_its_cards:5912` | left | — | card 03.5.4.3: `preflight_milestone`: refused while a live run claims one of its cards |
-| `test_a_milestone_run_is_refused_while_a_live_run_claims_its_integration_branch:5947` | left | — | card 03.5.4.3: `preflight_milestone`: refused while a live run claims its integration branch |
-| `test_a_dead_claim_does_not_refuse_a_milestone_run:5979` | left | — | card 03.5.4.3: `preflight_milestone`: a dead claim does not refuse the run |
-| `test_a_milestone_run_holds_its_claims_while_driving:6002` | left | — | card 03.5.4.3: `milestone_claims`: exactly these are held by the lease mid-run |
+| `test_a_milestone_run_is_refused_while_a_live_run_claims_one_of_its_cards:5912` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | rows `a live claim on the milestone card`, `a live claim on a remaining subtask`: the fake's held claim stands for the planted live lease; "nothing made" is `steps.journal == []`, `records.journal == []` |
+| `test_a_milestone_run_is_refused_while_a_live_run_claims_its_integration_branch:5947` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | row `a live claim on the integration branch` |
+| `test_a_dead_claim_does_not_refuse_a_milestone_run:5979` | left | `PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record` | card 03.5.6.3: the take-over of a dead holder's claims is `take_lease`'s, in the recorded stage; the liveness judgement is the adapter's (Findings 15, 19) |
+| `test_a_milestone_run_holds_its_claims_while_driving:6002` | left | — | card 03.5.6.3: the keys held mid-run are the lease's; this card proves only the preflight's `keys` (`PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record`) |
 | `test_a_milestone_run_releases_its_claims_on_every_exit:6032` | left | — | card 03.5.6.3: `recorded_milestone_run`: claims released with the lease on every exit |
-| `test_a_milestone_resume_is_refused_before_the_store_opens_while_a_live_run_claims_its_card:6071` | left | — | card 03.5.4.3: `preflight_milestone`: a resume refused before the store opens on a live claim |
+| `test_a_milestone_resume_is_refused_before_the_store_opens_while_a_live_run_claims_its_card:6071` | reshaped | `PF::test_a_resume_is_refused_by_another_live_runs_claim` | "before the store opens" is `records.journal == []` |
 | `test_refresh_git_and_first_write_run_inside_the_lease_on_resume:6103` | left | — | card 03.5.6.3: `recorded_milestone_run`: a resume refreshes git and writes under the lease |
-| `test_a_milestone_resume_excludes_its_own_claims_and_reports_took_over:6151` | left | — | card 03.5.4.3: `preflight_milestone`: a resume excludes its own claims, reports `took_over` |
+| `test_a_milestone_resume_excludes_its_own_claims_and_reports_took_over:6151` | left | `PF::test_a_resume_is_not_refused_by_its_own_claims` | card 03.5.6.3: `took_over` is the lease's report (Finding 19) |
 | `test_a_still_live_milestone_run_refuses_its_resume_before_touching_git:6185` | left | — | card 03.5.6.3: `recorded_milestone_run`: a still-live run refuses its resume before git |
 | `test_a_clean_run_leaves_one_done_comment_on_each_subtask_and_none_on_a_story:6245` | left | — | card 03.5.5.3: `lane`: one done comment per subtask, none on a story |
 | `test_a_clean_run_leaves_one_done_run_end_comment_on_the_milestone:6274` | left | — | card 03.5.6.4: `run_milestone`: a clean run leaves one done run-end comment |
@@ -380,16 +420,16 @@ Not built here:
 | `test_run_board_engine_on_an_empty_preflight_starts_no_event_loop:8437` | left | — | card 03.5.6.4: `run_board_engine`: an empty preflight starts no event loop |
 | `test_local_branch_exists_answers_only_for_local_branches:8478` | left | — | card 03.5.4.5: `_local_branch_exists` (for `preflight_board`): answers only for local branches |
 | `test_local_branch_exists_propagates_a_git_error_that_is_not_an_answer:8489` | left | — | card 03.5.4.5: `_local_branch_exists` (for `preflight_board`): a git error propagates |
-| `test_preflight_milestone_refuses_a_blocker_cycle_before_refreshing_git:8528` | left | — | card 03.5.4.3: `preflight_milestone`: a blocker cycle refused before refreshing git |
-| `test_preflight_milestone_refuses_an_ambiguous_needle_before_refreshing_git:8551` | left | — | card 03.5.4.3: `preflight_milestone`: an ambiguous needle refused before refreshing git |
-| `test_preflight_milestone_refuses_a_claimed_key_before_refreshing_git:8565` | left | — | card 03.5.4.3: `preflight_milestone`: a claimed key refused before refreshing git |
-| `test_a_fresh_milestone_preflight_refreshes_git_once_after_every_refusal:8589` | left | — | card 03.5.4.3: `preflight_milestone`: a fresh run refreshes git once after every refusal |
-| `test_preflight_milestone_records_the_suite_and_the_opt_out:8624` | left | — | card 03.5.4.3: `preflight_milestone`: records the suite and the opt-out |
+| `test_preflight_milestone_refuses_a_blocker_cycle_before_refreshing_git:8528` | reshaped | `PF::test_a_refusal_leaves_nothing_behind` | row `a sibling cycle`: through the board a sibling cycle is `CensusOrderError` from the census, as `am`'s docstring says; `DependencyCycleError` of `plan_levels` is `PL`'s |
+| `test_preflight_milestone_refuses_an_ambiguous_needle_before_refreshing_git:8551` | moved | `PF::test_a_refusal_leaves_nothing_behind` | row `an ambiguous needle` |
+| `test_preflight_milestone_refuses_a_claimed_key_before_refreshing_git:8565` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | row `a live claim on the milestone card` |
+| `test_a_fresh_milestone_preflight_refreshes_git_once_after_every_refusal:8589` | reshaped | `PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record` | no `drive` (Finding 14) |
+| `test_preflight_milestone_records_the_suite_and_the_opt_out:8624` | moved | `PF::test_a_fresh_run_records_the_suite_and_the_opt_out` |  |
 | `test_preflight_story_selects_a_story_by_exact_id_under_its_milestone:8715` | left | — | card 03.5.4.4: `preflight_story`: selects a story by exact id under its milestone |
 | `test_preflight_story_records_the_suite_and_the_opt_out:8747` | left | — | card 03.5.4.4: `preflight_story`: records the suite and the opt-out |
 | `test_every_fresh_milestone_story_and_board_entry_hands_the_suite_to_its_preflight:8771` | left | — | card 03.5.6.4: `run_milestone` and sibling entries hand the suite to their preflight |
-| `test_preflight_milestone_records_the_launcher_and_its_warning:8823` | left | — | card 03.5.4.3: `preflight_milestone`: records the launcher and its warning |
-| `test_a_resumed_milestone_preflight_applies_a_passed_launcher_and_keeps_the_record_otherwise:8846` | left | — | card 03.5.4.3: `preflight_milestone`: a resume applies a passed launcher, else keeps the record |
+| `test_preflight_milestone_records_the_launcher_and_its_warning:8823` | moved | `PF::test_a_fresh_run_records_the_launcher_and_its_warning` |  |
+| `test_a_resumed_milestone_preflight_applies_a_passed_launcher_and_keeps_the_record_otherwise:8846` | moved | `PF::test_a_resume_applies_a_passed_launcher_and_keeps_the_record_otherwise` |  |
 | `test_preflight_story_records_the_launcher_and_its_warning:8873` | left | — | card 03.5.4.4: `preflight_story`: records the launcher and its warning |
 | `test_every_fresh_entry_hands_the_launcher_and_its_warning_to_its_preflight:8895` | left | — | card 03.5.6.4: `run_milestone` and sibling entries hand the launcher to their preflight |
 | `test_a_resumed_run_milestone_hands_the_launcher_to_its_preflight:8941` | left | — | card 03.5.6.4: `run_milestone`: a resume hands the launcher to its preflight |
@@ -421,9 +461,9 @@ Not built here:
 | `test_preflight_story_judges_only_direct_blockers:9516` | left | — | card 03.5.4.4: `preflight_story`: judges only direct blockers |
 | `test_inside_recorded_milestone_run_the_plan_is_recorded_and_leased_but_nothing_driven:9571` | left | — | card 03.5.6.3: `recorded_milestone_run`: plan recorded and leased, nothing driven |
 | `test_leaving_recorded_milestone_run_on_an_error_releases_claims_and_lease_before_closing:9599` | left | — | card 03.5.6.3: `recorded_milestone_run`: an error releases claims and lease before closing |
-| `test_a_resumed_milestone_preflight_leaves_refresh_git_to_the_recorded_stage:9618` | left | — | card 03.5.4.3: `preflight_milestone`: a resume leaves `refresh_git` to the recorded stage |
-| `test_a_resumed_milestone_keeps_its_recorded_stacked_base:9648` | left | — | card 03.5.4.3: `preflight_milestone`: a resume keeps its recorded stacked base |
-| `test_a_resumed_milestone_preflight_writes_the_passed_suite_into_the_record:9668` | left | — | card 03.5.4.3: `preflight_milestone`: a resume writes the passed suite into the record |
+| `test_a_resumed_milestone_preflight_leaves_refresh_git_to_the_recorded_stage:9618` | reshaped | `PF::test_a_resume_refreshes_no_git_and_takes_its_base_prefix_and_bound_from_the_record` | the refresh under the lease is card 03.5.6.3's (Finding 10) |
+| `test_a_resumed_milestone_keeps_its_recorded_stacked_base:9648` | moved | `PF::test_a_resume_keeps_its_recorded_stacked_base_and_ignores_the_passed_inputs` |  |
+| `test_a_resumed_milestone_preflight_writes_the_passed_suite_into_the_record:9668` | moved | `PF::test_a_resume_writes_the_passed_suite_into_the_record` |  |
 | `test_a_resume_checkpoint_under_another_digest_is_refused_before_the_lease:9690` | left | — | card 03.5.6.3: `recorded_milestone_run`: a checkpoint under another digest refused before the lease |
 | `test_the_milestone_engine_drives_a_recorded_run_under_its_lease:9717` | left | — | card 03.5.6.3: `run_milestone_engine`: drives a recorded run under its lease |
 | `test_a_crashing_milestone_engine_still_releases_its_lease_before_closing:9765` | left | — | card 03.5.6.3: `recorded_milestone_run`: a crashing engine still releases the lease first |
@@ -450,17 +490,17 @@ Not built here:
 | `test_an_out_of_play_story_runs_nothing_and_is_recorded_done:10445` | left | — | card 03.5.6.2: `run_story`: an out-of-play story runs nothing, recorded done |
 | `test_a_story_run_on_a_done_blocker_names_only_its_own_story_in_levels_and_tips:10464` | left | — | card 03.5.6.2: `run_story`: on a done blocker names only its own story |
 | `test_a_cancelled_story_run_records_cancelled_skips_integrate_and_is_not_resumable:10490` | left | — | card 03.5.6.2: `run_story`: a cancel records canceled, skips Integrate, not resumable |
-| `test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run cuts its plan to the story |
-| `test_a_resumed_story_preflight_writes_the_passed_suite_and_keeps_its_story:10596` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run writes the suite, keeps its story |
-| `test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone:10619` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run roots on base when the tip is gone |
-| `test_a_resumed_milestone_run_without_a_story_keeps_the_whole_milestone_plan:10638` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed run without a story keeps the whole plan |
-| `test_a_resumed_story_run_whose_story_left_the_milestone_is_not_resumable:10660` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run whose story left is refused |
-| `test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git:10682` | left | — | card 03.5.4.3: `preflight_milestone`: a resumed story run with a reopened blocker refused |
+| `test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` | reshaped | `PF::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
+| `test_a_resumed_story_preflight_writes_the_passed_suite_and_keeps_its_story:10596` | reshaped | `PF::test_a_resumed_story_run_writes_the_passed_suite_and_keeps_its_story` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
+| `test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone:10619` | reshaped | `PF::test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
+| `test_a_resumed_milestone_run_without_a_story_keeps_the_whole_milestone_plan:10638` | reshaped | `PF::test_a_resumed_run_without_a_story_keeps_the_whole_milestone_plan` | "the story path is not taken" is that no `ref_exists` is asked and `keys` are `milestone_claims` |
+| `test_a_resumed_story_run_whose_story_left_the_milestone_is_not_resumable:10660` | moved | `PF::test_a_resumed_story_run_whose_story_left_the_milestone_is_not_resumable` | rows `deleted`, `reparented` |
+| `test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git:10682` | moved | `PF::test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git` | "before git": no `ref_exists`, no refresh |
 | `test_am_resume_of_an_escalated_story_run_finishes_only_that_story:10702` | left | — | card 03.5.6.4: `run_milestone` resume: an escalated story run finishes only that story |
 | `test_a_paused_story_run_parks_and_its_resume_finishes_only_that_story:10728` | left | — | card 03.5.6.4: `run_milestone` resume: a paused story run's resume finishes only that story |
 | `test_resuming_a_story_run_whose_escalated_subtask_was_finished_by_hand_is_a_no_op:10762` | left | — | card 03.5.6.4: `run_milestone` resume: a story run whose subtask was finished by hand is a no-op |
-| `test_story_census_is_the_preflight_storys_plan_on_a_done_blockers_tip:10798` | left | — | card 03.5.4.3: `story_census`: is `preflight_story`'s plan on a done blocker's tip |
-| `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | left | — | card 03.5.4.3: `story_census`: an out-of-play story is empty, as the preflight's plan |
+| `test_story_census_is_the_preflight_storys_plan_on_a_done_blockers_tip:10798` | reshaped | `SN::test_a_done_blocker_whose_tip_is_local_is_kept_with_no_edges_and_the_story_stacks_on_it` | the equality with `preflight_story`'s plan is card 03.5.4.4's to assert when it lands |
+| `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git` | the equality with `preflight_story`'s plan is card 03.5.4.4's to assert when it lands |
 | `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | left | — | card 03.5.7.1: `detach_story`: the child drives only the story, no Integrate |
 | `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | left | — | card 03.5.7.1: `detach_story`: an open blocker refused before any fork or write |
 | `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | left | — | card 03.5.7.1: `cli` detach: `--story --detach` records and leases the plan, drives nothing |
@@ -526,3 +566,38 @@ Not built here:
 | `US::test_a_failure_that_is_not_the_boards_propagates` | only a board failure becomes a warning |
 | `SC::test_set_card_status` | rows `an unknown card is a board failure`, `a relative repo is refused before the board` |
 | `SC::test_a_lock_not_taken_propagates` | the board's write lock not taken propagates, nothing written |
+| `DE::test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause` | the claim refusal's message: `unlit pause`, the age in whole seconds, a key with no `:`; `key` and `run_id` kept |
+| `DE::test_a_board_error_keeps_the_boards_message_and_kind` | `BoardError` keeps `message` and `error_type` |
+| `tests/modules/runs/domain/test_preflight.py::test_a_preflight_is_frozen_and_equal_by_value` | `MilestonePreflight` is frozen and equal by value |
+| `CK::test_the_claim_keys_are_card_and_branch_texts` | the key texts the store's claim rows hold |
+| `SB::test_an_open_blocker_refuses_naming_every_open_blocker_in_census_order` | every open status refuses, naming every open blocker in census order |
+| `SB::test_a_story_with_nothing_to_run_is_carried_alone_and_never_refused` | a story with nothing to run is carried alone, even with an open blocker |
+| `SB::test_only_a_done_blocker_with_subtasks_gives_a_tip` | `merged`, `canceled`, `archived` and subtask-less blockers give no tip; `Done` in any case does |
+| `SB::test_a_blocker_outside_the_stories_is_ignored` | a blocker id outside the milestone is ignored |
+| `SB::test_a_blocker_named_twice_gives_its_tip_once` | a blocker named twice is looked up once |
+| `SB::test_restricted_stories_keeps_a_done_blocker_only_when_its_tip_is_local` | only a local tip keeps its blocker; the inputs are unchanged |
+| `SB::test_kept_blockers_follow_census_order_not_the_blocked_by_order` | kept blockers in census order |
+| `RB::test_roots_and_tree_answer_runs_card_nodes_with_their_children` | the fake's reads answer `runs`' nested `CardNode`s |
+| `RB::test_a_missing_card_is_runs_board_error` | the board's error re-raised as `runs`' with its kind |
+| `RB::test_a_down_or_failing_board_reaches_nothing` | a scripted failure is raised before the board is called |
+| `RP::test_live_claim_answers_the_first_held_key_in_the_order_asked` | the fake's `live_claim`, in the order asked |
+| `RP::test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims` | the fake's `live_claim` skips the excluded run |
+| `WS::test_a_ref_lookup_is_journalled_and_answers_its_script` | the fake's `ref_exists` |
+| `WS::test_a_scripted_ref_failure_is_raised_after_its_lookup_is_journalled` | a scripted ref failure is raised |
+| `WS::test_an_unscripted_ref_lookup_is_a_bug_of_the_test` | an unscripted ref is a `LookupError` |
+| `SN::test_a_done_blocker_whose_tip_is_gone_is_dropped_and_the_story_has_no_blocker` | a gone tip drops its blocker |
+| `SN::test_an_open_blocker_refuses_before_any_ref_lookup` | an open blocker refuses before any git |
+| `SN::test_a_cycle_elsewhere_in_the_milestone_refuses_before_any_git` | a cycle the story is not part of refuses, before any git |
+| `SN::test_a_ref_lookup_failure_propagates` | a git failure of the lookup is never read as absent |
+| `SN::test_story_plan_names_only_its_story_in_tips_and_claims_no_integration_branch` | `story_plan`'s tips and keys |
+| `SN::test_story_plan_of_an_out_of_play_story_claims_its_milestone_and_story_cards_only` | an out-of-play story plans nothing and claims two cards |
+| `PF::test_a_refusal_leaves_nothing_behind` | rows `an unknown milestone`, `the board down`, `a resume of an unknown run`, `a resume of a finished run`, `a resume whose milestone left the board` |
+| `PF::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything` | the fix (Finding 20), and a relative root (Finding 18) |
+| `PF::test_a_failed_refresh_propagates_with_no_clock_read_and_no_record` | a failed refresh leaves no clock read and no record |
+| `PF::test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override` | a fresh run records its timeouts and never reads an override |
+| `PF::test_a_resume_with_a_harness_override_replaces_both_timeouts_and_leaves_the_loaded_run_unchanged` | a resume's override replaces both timeouts; `resumed` is the loaded run |
+| `PF::test_a_resume_stamps_the_milestone_on_a_run_recorded_without_one` | a run recorded with no `milestone_id` gets its milestone stamped |
+| `PF::test_a_resume_is_not_refused_by_its_own_claims` | a resume's own claims never refuse it |
+| `PF::test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run` | a claim on a done subtask is not one of the run's keys |
+| `PF::test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch` | a milestone with no story still claims its card and integration branch |
+| `PF::test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_cards` | a resumed story run whose story was canceled plans nothing |

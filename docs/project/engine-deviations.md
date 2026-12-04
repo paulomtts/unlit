@@ -809,3 +809,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/domain/test_errors.py::test_an_unknown_run_names_the_run_the_repository_and_unlit_runs`.
 - **Commit.** `adace35`.
 - **Milestone 5.** The replay must expect `` `unlit runs` `` where the recording says `` `agent-manager runs` ``.
+
+## A fresh milestone preflight refuses a missing milestone, base or prefix before anything runs
+
+- **`am`.** `preflight_milestone(None, ...)` on a fresh run looks for a milestone named `"None"`; a fresh run with
+  `base_branch` or `branch_prefix` `None` plans, refreshes git (fetch and prune), then fails building the `Run` record
+  (a pydantic `ValidationError`), so a fetch runs for a run that could never start.
+- **`unlit`.** A fresh preflight with any of the three `None` raises `ValueError` naming each missing one before
+  anything is read or run.
+- **Differs from.** No recording: the command line always passes all three on a fresh run. The pin is
+  `tests/modules/runs/application/services/test_milestone_preflight_service.py::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything`.
+- **Commit.** `3a82cb2`.
+- **Milestone 5.** The replay expects nothing different.
