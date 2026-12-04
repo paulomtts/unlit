@@ -682,7 +682,7 @@ Not built here:
 | `SR::test_done_records_the_story_done_and_answers_its_outcome` | the story `done` row and the whole `done` outcome |
 | `SR::test_a_stop_before_any_subtask_records_only_the_story` | a stop with no subtask row writes the story alone |
 | `SR::test_a_stop_of_a_started_subtask_records_it_stopped_then_the_story` | the started subtask `stopped`, then the story |
-| `SR::test_an_escalation_records_the_named_subtask_row_then_the_story` | rows `the started row`, `the planned row of a subtask never started`, `the planned row of a started subtask`, `no subtask row` |
+| `SR::test_an_escalation_records_the_named_subtask_row_then_the_story` | rows `the started row`, `the planned row of a subtask never started`, `the planned row of a started subtask`, `no subtask row`; a started row changed after `started` tells the two sources apart |
 | `SR::test_an_outcome_keeps_what_was_true_when_it_was_built` | an outcome already returned keeps its `completed`, `warnings` and `base` |
 | `SR::test_warnings_are_kept_in_arrival_order_across_calls` | warnings in arrival order across calls |
 | `SR::test_a_recorder_without_rows_writes_nothing_and_its_outcomes_have_no_level` | `without_rows` writes nothing; every outcome has `level=None` |

@@ -35,6 +35,11 @@ def with_status(row, status: str):
     return row.model_copy(update={"status": status})
 
 
+def a_driven(row: SubtaskRun) -> SubtaskRun:
+    row.worktree_path = Path(f"/elsewhere/{row.card_id}")
+    return row
+
+
 def test_the_first_started_subtask_records_the_subtask_then_the_story_started():
     recorder, records, story, subtasks = a_recorder()
 
@@ -69,9 +74,9 @@ def test_a_later_started_subtask_records_only_the_subtask():
 
 
 def test_a_done_subtask_is_recorded_done_from_its_started_row_and_counted_in_order():
-    recorder, records, story, subtasks = a_recorder()
-    recorder.started(subtask_id=FIRST, first=True)
-    recorder.started(subtask_id=SECOND, first=False)
+    recorder, records, story, _ = a_recorder()
+    first = a_driven(recorder.started(subtask_id=FIRST, first=True))
+    second = a_driven(recorder.started(subtask_id=SECOND, first=False))
     del records.journal[:]
 
     recorder.subtask_done(SECOND, "tip-of-second")
@@ -79,8 +84,8 @@ def test_a_done_subtask_is_recorded_done_from_its_started_row_and_counted_in_ord
     outcome = recorder.done()
 
     assert records.journal == [
-        ("record_subtask", STORY, with_status(subtasks[SECOND], "done")),
-        ("record_subtask", STORY, with_status(subtasks[FIRST], "done")),
+        ("record_subtask", STORY, with_status(second, "done")),
+        ("record_subtask", STORY, with_status(first, "done")),
         ("record_story", with_status(story, "done")),
     ]
     assert (outcome.completed, "tip-of" in repr(records.journal)) == ((SECOND, FIRST), False)
@@ -125,15 +130,15 @@ def test_a_stop_before_any_subtask_records_only_the_story():
 
 
 def test_a_stop_of_a_started_subtask_records_it_stopped_then_the_story():
-    recorder, records, story, subtasks = a_recorder()
-    recorder.started(subtask_id=FIRST, first=True)
+    recorder, records, story, _ = a_recorder()
+    row = a_driven(recorder.started(subtask_id=FIRST, first=True))
     del records.journal[:]
 
     outcome = recorder.stopped(FIRST, "review", subtask_row="started")
 
     assert (records.journal, outcome) == (
         [
-            ("record_subtask", STORY, with_status(subtasks[FIRST], "stopped")),
+            ("record_subtask", STORY, with_status(row, "stopped")),
             ("record_story", with_status(story, "stopped")),
         ],
         LaneOutcome(kind="stopped", story=STORY, level=LEVEL, subtask=FIRST, before_phase="review"),
@@ -141,21 +146,22 @@ def test_a_stop_of_a_started_subtask_records_it_stopped_then_the_story():
 
 
 @pytest.mark.parametrize("started, subtask_row, written", [
-    pytest.param([FIRST], "started", [FIRST], id="the started row"),
-    pytest.param([], "planned", [FIRST], id="the planned row of a subtask never started"),
-    pytest.param([FIRST], "planned", [FIRST], id="the planned row of a started subtask"),
-    pytest.param([FIRST], None, [], id="no subtask row"),
+    pytest.param([FIRST], "started", "started", id="the started row"),
+    pytest.param([], "planned", "planned", id="the planned row of a subtask never started"),
+    pytest.param([FIRST], "planned", "planned", id="the planned row of a started subtask"),
+    pytest.param([FIRST], None, None, id="no subtask row"),
 ])
 def test_an_escalation_records_the_named_subtask_row_then_the_story(started, subtask_row, written):
     recorder, records, story, subtasks = a_recorder()
+    rows = {"planned": subtasks[FIRST]}
     for each in started:
-        recorder.started(subtask_id=each, first=False)
+        rows["started"] = a_driven(recorder.started(subtask_id=each, first=False))
     del records.journal[:]
 
     outcome = recorder.escalated(FIRST, "review", "gate failed", subtask_row=subtask_row)
 
     assert (records.journal, outcome) == (
-        [("record_subtask", STORY, with_status(subtasks[each], "escalated")) for each in written]
+        [("record_subtask", STORY, with_status(rows[each], "escalated")) for each in [written] if each is not None]
         + [("record_story", with_status(story, "escalated"))],
         LaneOutcome(kind="escalated", story=STORY, level=LEVEL, subtask=FIRST, failed_phase="review", detail="gate failed"),
     )
@@ -221,6 +227,8 @@ def test_a_recorder_without_rows_refuses_every_subtask_write(call):
                  id="escalated planned of an unplanned subtask"),
     pytest.param(lambda recorder: recorder.escalated(None, "plan", "x", subtask_row="planned"),
                  id="a subtask row with no subtask id"),
+    pytest.param(lambda recorder: recorder.stopped(None, "plan", subtask_row="started"),
+                 id="a started subtask row with no subtask id"),
 ])
 def test_a_subtask_it_cannot_find_raises_and_writes_nothing(call):
     recorder, records, _, _ = a_recorder()
