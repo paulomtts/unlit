@@ -1,0 +1,305 @@
+import asyncio
+import logging
+
+import grafo
+import pytest
+
+from tests.modules.runs.graph_works import Killed, a_node, blocked, calls, events, setting, starts, working, yielding
+from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
+from unlit.modules.runs.application.ports.graph_runner import GraphNode, GraphRun
+
+
+class Captured(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_a_blocker_forwards_its_answer_to_its_dependent():
+    timeline: list[tuple] = []
+    nodes = [a_node("a", working(timeline, "a")), a_node("b", working(timeline, "b"), "a")]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert calls(timeline) == {"a": {}, "b": {"from_a": "out-a"}}
+    assert run == GraphRun(frozenset({"a", "b"}), ())
+
+
+def test_a_join_runs_once_after_every_blocker_with_each_answer():
+    timeline: list[tuple] = []
+    nodes = [
+        a_node("a", working(timeline, "a")),
+        a_node("b", working(timeline, "b")),
+        a_node("c", working(timeline, "c"), "a", "b"),
+        a_node("d", working(timeline, "d"), "c"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert starts(timeline) == ["a", "b", "c", "d"]
+    assert calls(timeline) == {"a": {}, "b": {}, "c": {"from_a": "out-a", "from_b": "out-b"}, "d": {"from_c": "out-c"}}
+    assert run == GraphRun(frozenset({"a", "b", "c", "d"}), ())
+
+
+def test_a_blocker_with_no_forward_name_forwards_nothing():
+    timeline: list[tuple] = []
+    nodes = [
+        GraphNode(id="a", blockers=(), work=working(timeline, "a"), forward_as=None),
+        a_node("b", working(timeline, "b"), "a"),
+        a_node("c", working(timeline, "c")),
+        a_node("d", working(timeline, "d"), "c"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert calls(timeline) == {"a": {}, "c": {}, "b": {}, "d": {"from_c": "out-c"}}
+    assert run == GraphRun(frozenset({"a", "b", "c", "d"}), ())
+
+
+def test_every_root_starts_at_once_in_nodes_order():
+    timeline: list[tuple] = []
+    roots = asyncio.Barrier(3)
+    nodes = [
+        a_node("a", working(timeline, "a", roots.wait)),
+        a_node("c", working(timeline, "c"), "a", "b"),
+        a_node("b", working(timeline, "b", roots.wait)),
+        a_node("e", working(timeline, "e", roots.wait)),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    order = events(timeline)
+    assert starts(timeline) == ["a", "b", "e", "c"]
+    assert order.index(("start", "c")) > max(order.index(("answer", "a")), order.index(("answer", "b")))
+    assert calls(timeline)["c"] == {"from_a": "out-a", "from_b": "out-b"}
+    assert run.succeeded == {"a", "b", "c", "e"}
+
+
+def test_a_dependent_starts_when_its_blocker_answers_while_another_root_still_runs():
+    timeline: list[tuple] = []
+    c_started = asyncio.Event()
+    nodes = [
+        a_node("a", working(timeline, "a")),
+        a_node("b", working(timeline, "b", c_started.wait)),
+        a_node("c", working(timeline, "c", setting(c_started)), "a"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    order = events(timeline)
+    assert order.index(("start", "c")) < order.index(("answer", "b"))
+    assert run == GraphRun(frozenset({"a", "b", "c"}), ())
+
+
+def test_a_node_whose_blocker_raised_never_runs():
+    timeline: list[tuple] = []
+    error = RuntimeError("lane bug")
+    nodes = [
+        a_node("a", working(timeline, "a", yielding(1), raises=error)),
+        a_node("b", working(timeline, "b")),
+        a_node("c", working(timeline, "c"), "a", "b"),
+        a_node("e", working(timeline, "e"), "c"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert starts(timeline) == ["a", "b"]
+    assert run == GraphRun(frozenset({"b"}), (error,))
+    assert run.errors[0] is error
+
+
+def test_after_an_error_no_node_that_has_not_started_starts():
+    timeline: list[tuple] = []
+    b_started, a_raising = asyncio.Event(), asyncio.Event()
+    error = RuntimeError("lane bug")
+    nodes = [
+        a_node("a", working(timeline, "a", b_started.wait, setting(a_raising), raises=error)),
+        a_node("b", working(timeline, "b", setting(b_started), a_raising.wait)),
+        a_node("d", working(timeline, "d"), "b"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert starts(timeline) == ["a", "b"]
+    assert run == GraphRun(frozenset({"b"}), (error,))
+
+
+def test_a_node_answering_none_is_not_succeeded():
+    timeline: list[tuple] = []
+    nodes = [a_node("a", working(timeline, "a", answers=False)), a_node("b", working(timeline, "b"), "a")]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert calls(timeline) == {"a": {}, "b": {"from_a": None}}
+    assert run == GraphRun(frozenset({"b"}), ())
+
+
+def test_the_four_node_shape_completes():
+    timeline: list[tuple] = []
+    b_answering = asyncio.Event()
+    nodes = [
+        a_node("a", working(timeline, "a", b_answering.wait, yielding(10))),
+        a_node("b", working(timeline, "b", setting(b_answering))),
+        a_node("d", working(timeline, "d"), "a"),
+        a_node("c", working(timeline, "c"), "b", "d"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert run == GraphRun(frozenset({"a", "b", "c", "d"}), ())
+    assert calls(timeline)["c"] == {"from_b": "out-b", "from_d": "out-d"}
+
+
+def test_every_node_is_built_with_no_time_limit_and_its_id(monkeypatch):
+    built: list[tuple[object, object]] = []
+
+    class Recording(grafo.Node):
+        def __init__(self, *args, **kwargs):
+            built.append((kwargs.get("uuid"), kwargs.get("timeout", "not given")))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(grafo, "Node", Recording)
+    timeline: list[tuple] = []
+    nodes = [a_node("a", working(timeline, "a")), a_node("b", working(timeline, "b"), "a")]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert built == [("a", None), ("b", None)]
+    assert run.succeeded == {"a", "b"}
+
+
+def test_an_empty_graph_builds_no_executor(monkeypatch):
+    built: list[object] = []
+
+    class Recording(grafo.TreeExecutor):
+        def __init__(self, *args, **kwargs):
+            built.append(kwargs.get("roots"))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(grafo, "TreeExecutor", Recording)
+
+    empty = asyncio.run(GrafoGraphRunner().run([]))
+    built_for_empty = list(built)
+    one = asyncio.run(GrafoGraphRunner().run([a_node("a", working([], "a"))]))
+
+    assert (empty, built_for_empty) == (GraphRun(frozenset(), ()), [])
+    assert (one.succeeded, len(built)) == ({"a"}, 1)
+
+
+@pytest.mark.parametrize("raised", [
+    pytest.param(KeyboardInterrupt(), id="a KeyboardInterrupt"),
+    pytest.param(Killed(), id="a plain BaseException"),
+])
+def test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes(raised):
+    timeline: list[tuple] = []
+    cancelled: list[str] = []
+    b_running = asyncio.Event()
+    nodes = [
+        a_node("a", working(timeline, "a", b_running.wait, raises=raised)),
+        a_node("b", working(timeline, "b", setting(b_running), blocked(cancelled, "b"))),
+        a_node("c", working(timeline, "c"), "b"),
+    ]
+
+    with pytest.raises(type(raised)) as caught:
+        asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert caught.value is raised
+    assert cancelled == ["b"]
+    assert starts(timeline) == ["a", "b"]
+
+
+def test_a_killed_run_has_cancelled_every_other_running_node_when_it_raises():
+    timeline: list[tuple] = []
+    cancelled: list[str] = []
+    b_running = asyncio.Event()
+    killed = Killed()
+    nodes = [
+        a_node("a", working(timeline, "a", b_running.wait, raises=killed)),
+        a_node("b", working(timeline, "b", setting(b_running), blocked(cancelled, "b"))),
+    ]
+
+    async def main() -> list[str]:
+        with pytest.raises(Killed) as caught:
+            await GrafoGraphRunner().run(nodes)
+        assert caught.value is killed
+        return list(cancelled)
+
+    assert asyncio.run(main()) == ["b"]
+
+
+def test_cancelling_the_run_cancels_every_running_node():
+    timeline: list[tuple] = []
+    cancelled: list[str] = []
+    a_running = asyncio.Event()
+    nodes = [
+        a_node("a", working(timeline, "a", setting(a_running), blocked(cancelled, "a"))),
+        a_node("b", working(timeline, "b"), "a"),
+    ]
+
+    async def main() -> list[str]:
+        task = asyncio.ensure_future(GrafoGraphRunner().run(nodes))
+        await a_running.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return list(cancelled)
+
+    assert asyncio.run(main()) == ["a"]
+    assert starts(timeline) == ["a"]
+
+
+def test_a_blocker_that_names_no_node_raises_key_error_before_any_work():
+    timeline: list[tuple] = []
+
+    with pytest.raises(KeyError):
+        asyncio.run(GrafoGraphRunner().run([a_node("b", working(timeline, "b"), "x")]))
+
+    assert timeline == []
+
+
+async def a_node_raises(runner: GrafoGraphRunner) -> None:
+    run = await runner.run([a_node("a", working([], "a", raises=RuntimeError("lane bug")))])
+    assert len(run.errors) == 1
+
+
+async def a_node_is_killed(runner: GrafoGraphRunner) -> None:
+    with pytest.raises(Killed):
+        await runner.run([a_node("a", working([], "a", raises=Killed()))])
+
+
+async def the_run_is_cancelled(runner: GrafoGraphRunner) -> None:
+    a_running = asyncio.Event()
+    task = asyncio.ensure_future(runner.run([a_node("a", working([], "a", setting(a_running), blocked([], "a")))]))
+    await a_running.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def a_blocker_names_no_node(runner: GrafoGraphRunner) -> None:
+    with pytest.raises(KeyError):
+        await runner.run([a_node("b", working([], "b"), "x")])
+
+
+@pytest.mark.parametrize("scenario", [
+    pytest.param(a_node_raises, id="a node raises"),
+    pytest.param(a_node_is_killed, id="a node is killed"),
+    pytest.param(the_run_is_cancelled, id="the run is cancelled"),
+    pytest.param(a_blocker_names_no_node, id="a blocker names no node"),
+])
+def test_the_run_logs_nothing_and_restores_the_grafo_logger_level(scenario):
+    logger = logging.getLogger("grafo")
+    level, captured = logger.level, Captured()
+    logger.setLevel(logging.DEBUG)
+    logger.addHandler(captured)
+    try:
+        asyncio.run(scenario(GrafoGraphRunner()))
+        after = logger.level
+    finally:
+        logger.removeHandler(captured)
+        logger.setLevel(level)
+
+    assert (captured.records, after) == ([], logging.DEBUG)
