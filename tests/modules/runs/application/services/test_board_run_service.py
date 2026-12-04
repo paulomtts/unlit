@@ -253,3 +253,14 @@ def test_engine_gives_the_payload_run_gives():
     through_engine = second.board_runs().engine(pre)
 
     assert (through_engine, through_engine["ok"]) == (through_run, True)
+
+
+def test_a_board_run_without_harness_timeouts_hands_none_to_each_milestone():
+    rig = a_board((901, ()), (902, (901,)))
+    milestones = RecordingMilestones(rig.milestone_runs().run_async)
+
+    run_board(rig, milestones)
+
+    assert [(given["harness_timeout"], given["harness_timeouts"]) for given in milestones.calls.values()] == [
+        (None, None), (None, None),
+    ]

@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`.
 
 ## Findings
 
@@ -200,6 +200,22 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `IsolationProbe` and `FakeIsolationProbe` exist and `ResumeService` is proved over the fake (`VQ`, `VS`). The
     composition root cannot build `ResumeService` without a real `IsolationProbe`, so the card that builds
     `RunsController` supplies one over `harness`'s `ResolveIsolation` where no cycle forms. Closed by card `67fd98f3`.
+62. `runs` does not ask `workflow` for the agent phase names (an adapter over `workflow`'s controller closes an import
+    cycle, [test_runs.md](test_runs.md) Finding 4); `ResumeService` and `RunFlagsService` receive `AgentPhases`, and
+    `AN` pins the declared names. The composition root builds `AgentPhases` with `agent_phase_names` over the declared
+    `task` and `integrate` workflows. Closed by card `67fd98f3`.
+63. `UNLIT_VERIFY_JSON` is read once when the program starts and removed from its environment for every command
+    (`BS::test_forget_verify_json_removes_only_the_variable`), where `am` popped it inside `run` and `resume`; no process
+    either starts inherits it. None, by design.
+64. An empty suite from `--verify-from-env` (`[]`) is "not given", so a run takes the profile's `verify.commands`
+    (`SE::test_settle` row `from-env-empty-list`); `am` had no profile and ran with no suite. The argv guard never
+    writes an empty list. None, by design.
+65. The `run` command's halves (its hidden `--verify-from-env` and `--harness-timeout` help, rendering `RunFlagRefused`
+    as exit 2, handing the settled values to every branch, the dry run ignoring a valid timeout) are not in this card;
+    `Settle` proves the rules (`SE`). Closed by card `76c49443`.
+66. Usage errors are the result variant `RunFlagRefused(option, message)`, which the command raises as Typer's
+    `BadParameter` with `am`'s hint and text (`CV::test_a_flag_refusal_is_a_usage_error_naming_the_option`), where `am`
+    raised `BadParameter` from its helpers. None, by design.
 
 ## Where each name went
 
@@ -297,6 +313,14 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `EXIT_ESCALATED` and the escalated exit | `EXIT_ESCALATED`, `engine_report` in `unlit/cli/terminal.py` |
 | `resume` (the command) | `unlit/cli/commands/resume.py` |
 | `HANDLED` (for `resume`) | `RunsController.resume`'s mapping |
+| `verify_commands`, `AM_VERIFY_JSON` | `verify_commands`, `VERIFY_VARIABLE` (`UNLIT_VERIFY_JSON`) in `unlit/modules/runs/application/logic/verify_commands.py`; the variable is read by `Settings.from_env` and removed by `forget_verify_json` in `unlit/bootstrap/settings.py` |
+| `parse_harness_timeouts`, `_harness_seconds`, `HARNESS_TIMEOUT_MIN`, `HARNESS_TIMEOUT_MAX` | `unlit/modules/runs/application/logic/harness_timeouts.py` |
+| `_check_run_targets` | `check_run_targets` in `unlit/modules/runs/application/logic/run_targets.py` |
+| `run_agent_phases`, `refuse_undispatchable_harness_phases` | `unlit/modules/runs/application/logic/run_agent_phases.py`, over an injected `AgentPhases` |
+| `agent_phase_names` | `unlit/modules/workflow/application/logic/agent_phase_names.py` |
+| `TASK_AGENT_PHASES`, `MILESTONE_AGENT_PHASES` | `AgentPhases.task`, `AgentPhases.milestone` in `unlit/modules/runs/domain/settings.py`, built by the composition root (Finding 62) |
+| `typer.BadParameter` from the helpers | `RunFlagError` in `unlit/modules/runs/domain/errors.py`, answered as `RunFlagRefused` (Finding 66) |
+| `run`'s flag checks before `HANDLED`, and its settings | `RunFlagsService.settle`, answered by `RunsController.settle` (`SettleRun` → `SettleResult`) |
 
 ## Tests
 
@@ -365,6 +389,14 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 `CV` is `tests/cli/commands/test_resume.py`; `MN` is `tests/modules/runs/application/services/test_milestone_run_service.py`;
 `MP` is `tests/modules/runs/application/services/test_milestone_preflight_service.py`; `WS` is
 `tests/modules/workflow/application/test_walk_subtask.py`.
+
+For run's flags and settings: `HT` is `tests/modules/runs/application/logic/test_harness_timeouts.py`; `VE` is
+`tests/modules/runs/application/logic/test_verify_commands.py`; `TG` is
+`tests/modules/runs/application/logic/test_run_targets.py`; `AP` is
+`tests/modules/runs/application/logic/test_run_agent_phases.py`; `AN` is
+`tests/modules/workflow/application/logic/test_agent_phase_names.py`; `FS` is
+`tests/modules/runs/application/services/test_run_flags_service.py`; `SE` is
+`tests/modules/runs/application/test_settle.py`; `BS` is `tests/acceptance/test_settings.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -442,30 +474,30 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_two_async_drives_on_one_loop_each_hand_their_own_stop:1881` | reshaped | `KD::test_two_drives_each_hand_their_own_stop` | two synchronous drives, no event loop |
 | `test_drive_subtask_async_lets_an_engine_error_out:1909` | reshaped | `KD::test_a_walk_failure_propagates_as_the_same_object` | row `runtime-error` |
 | `test_drive_subtask_inside_a_running_loop_still_raises:1931` | left | | there is no async drive and no `asyncio.run` form: the drive is synchronous and lanes run it on worker threads (`test_orchestrate.md` Finding 33); none, by design |
-| `test_the_command_prints_an_ok_envelope_and_exits_zero:1981` | left | | `run`: milestone 5 |
-| `test_an_escalated_subtask_is_ok_true_and_exit_one:1993` | left | | `run`: milestone 5 |
-| `test_a_failed_best_effort_board_phase_shows_up_in_warnings:2015` | left | | `run`: milestone 5 |
-| `test_the_runners_own_warnings_join_the_summarys_in_the_payload:2036` | left | | `run`: milestone 5 |
-| `test_the_run_id_is_minted_from_the_clock_the_caller_injected:2069` | left | | `run`: milestone 5 |
-| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | left | | `run`: milestone 5 |
-| `test_no_run_artifact_is_written_inside_the_repository:2123` | left | | `run`: milestone 5 |
-| `test_the_events_open_with_the_run_story_and_subtask_lines:2147` | left | | `run`: milestone 5 |
-| `test_the_rows_exist_even_when_the_first_agent_phase_blows_up:2165` | left | | `run`: milestone 5 |
-| `test_an_unknown_card_is_an_envelope_with_brds_own_message:2198` | left | | `run`: milestone 5 |
-| `test_a_parentless_card_is_refused_before_a_run_exists:2211` | left | | `run`: milestone 5 |
-| `test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory:2223` | left | | `run`: milestone 5 |
-| `test_a_repo_dir_that_is_not_a_directory_is_an_envelope:2245` | left | | `run`: milestone 5 |
-| `test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback:2267` | left | | `run`: milestone 5 |
-| `test_an_engine_error_escaping_the_walk_reaches_the_operator:2292` | left | | `run`: milestone 5 |
-| `test_no_harness_is_ever_launched:2311` | left | | `run`: milestone 5 |
-| `test_allow_no_verification_flips_the_gate_the_cli_supplies_arguments_for:2333` | left | | `run`: milestone 5 |
-| `test_repeated_verify_options_reach_run_card_in_command_line_order:2403` | left | | `run`: milestone 5 |
-| `test_no_verify_option_means_an_empty_command_list_not_none:2428` | left | | `run`: milestone 5 |
-| `test_a_verify_value_is_passed_through_verbatim_including_spaces_and_empties:2446` | left | | `run`: milestone 5 |
-| `test_verify_values_reach_the_gate_context_through_the_real_run_card:2474` | left | | `run`: milestone 5 |
-| `test_run_without_branch_prefix_is_a_usage_error_not_an_envelope:2503` | left | | `run`: milestone 5 |
-| `test_the_branch_prefix_the_operator_gave_lands_in_the_payloads_branch:2532` | left | | `run`: milestone 5 |
-| `test_the_run_success_envelope_keys_are_frozen:2562` | left | | `run`: milestone 5 |
+| `test_the_command_prints_an_ok_envelope_and_exits_zero:1981` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_escalated_subtask_is_ok_true_and_exit_one:1993` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_failed_best_effort_board_phase_shows_up_in_warnings:2015` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_runners_own_warnings_join_the_summarys_in_the_payload:2036` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_run_id_is_minted_from_the_clock_the_caller_injected:2069` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_no_run_artifact_is_written_inside_the_repository:2123` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_events_open_with_the_run_story_and_subtask_lines:2147` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_rows_exist_even_when_the_first_agent_phase_blows_up:2165` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_unknown_card_is_an_envelope_with_brds_own_message:2198` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_parentless_card_is_refused_before_a_run_exists:2211` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory:2223` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_repo_dir_that_is_not_a_directory_is_an_envelope:2245` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback:2267` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_engine_error_escaping_the_walk_reaches_the_operator:2292` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_no_harness_is_ever_launched:2311` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_allow_no_verification_flips_the_gate_the_cli_supplies_arguments_for:2333` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_repeated_verify_options_reach_run_card_in_command_line_order:2403` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_no_verify_option_means_an_empty_command_list_not_none:2428` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_verify_value_is_passed_through_verbatim_including_spaces_and_empties:2446` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_verify_values_reach_the_gate_context_through_the_real_run_card:2474` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_run_without_branch_prefix_is_a_usage_error_not_an_envelope:2503` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_branch_prefix_the_operator_gave_lands_in_the_payloads_branch:2532` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_run_success_envelope_keys_are_frozen:2562` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_the_milestone_dry_run_stacks_each_story_on_the_previous_ones_tip:2728` | reshaped | `DY::test_a_milestone_preview_stacks_each_story_on_the_previous_ones_tip`, `RN::test_run` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes`; row `a milestone is previewed` |
 | `test_done_work_is_already_done_and_still_anchors_the_stack:2776` | reshaped | `DY::test_done_work_is_already_done_and_still_anchors_the_stack` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
 | `test_the_milestone_dry_run_shows_the_integrate_plan_and_writes_nothing:2821` | reshaped | `DY::test_a_milestone_preview_shows_the_integrate_plan_over_every_story` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
@@ -479,19 +511,19 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_milestone_dry_run_with_a_missing_repo_dir_is_an_envelope:3050` | left | | card 03.5.8.5: the `run` command |
 | `test_a_milestone_dry_run_outside_a_brd_project_is_a_board_error:3061` | left | | card 03.5.8.5: the `run` command |
 | `test_bad_run_targets_are_usage_errors_that_start_nothing:3093` | left | | card 03.5.8.5: the `run` command |
-| `test_a_milestone_run_calls_run_milestone_once_with_the_run_options:3195` | left | | `run`: milestone 5 |
-| `test_an_explicit_max_concurrent_reaches_run_milestone:3234` | left | | `run`: milestone 5 |
-| `test_the_cli_default_lane_count_is_the_models_default:3249` | left | | milestone 5 |
-| `test_a_milestone_run_without_verify_passes_an_empty_list_and_no_opt_out:3256` | left | | `run`: milestone 5 |
-| `test_an_escalated_milestone_exits_one_with_an_ok_envelope:3272` | left | | `run`: milestone 5 |
-| `test_an_integrate_escalation_exits_one_with_an_ok_envelope:3284` | left | | `run`: milestone 5 |
-| `test_a_handled_error_from_a_milestone_run_is_an_envelope:3310` | left | | `run`: milestone 5 |
-| `test_an_unhandled_error_from_a_milestone_run_crashes_loudly:3321` | left | | `run`: milestone 5 |
+| `test_a_milestone_run_calls_run_milestone_once_with_the_run_options:3195` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_explicit_max_concurrent_reaches_run_milestone:3234` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_cli_default_lane_count_is_the_models_default:3249` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_milestone_run_without_verify_passes_an_empty_list_and_no_opt_out:3256` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_escalated_milestone_exits_one_with_an_ok_envelope:3272` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_integrate_escalation_exits_one_with_an_ok_envelope:3284` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_handled_error_from_a_milestone_run_is_an_envelope:3310` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_unhandled_error_from_a_milestone_run_crashes_loudly:3321` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_board_prefix_of_without_a_prefix_is_the_milestones_own_stem:3336` | moved | `BX::test_without_a_prefix_it_is_the_milestones_own_stem` | |
 | `test_board_prefix_of_with_a_prefix_joins_it_to_the_stem_and_never_reuses_it_verbatim:3344` | moved | `BX::test_a_given_prefix_is_joined_to_the_stem_and_never_used_verbatim` | |
 | `test_board_prefix_of_ignores_status_so_a_finished_milestone_keeps_its_prefix:3354` | moved | `BX::test_status_is_ignored_so_a_finished_milestone_keeps_its_prefix` | |
-| `test_check_run_targets_words_each_board_refusal_like_the_card_milestone_conflict:3430` | left | | card 03.5.8.5: the `run` command |
-| `test_check_run_targets_accepts_board_with_or_without_a_prefix_and_with_dry_run:3450` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_words_each_board_refusal_like_the_card_milestone_conflict:3430` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | rows `board-and-card`, `board-and-milestone`, `no-target`, `no-prefix-milestone`, `no-prefix-card`, `empty-board-prefix`, `blank-board-prefix`, `max-concurrent-with-card`, `max-concurrent-zero-board`; the hint is `RunFlagError.option` |
+| `test_check_run_targets_accepts_board_with_or_without_a_prefix_and_with_dry_run:3450` | moved | `TG::test_an_accepted_combination_passes` | rows `board`, `board-with-prefix-and-bound`, `board-dry-run` |
 | `test_bad_board_targets_are_usage_errors_that_start_nothing:3482` | left | | card 03.5.8.5: the `run` command |
 | `test_the_board_dry_run_previews_every_open_milestone_by_level_and_writes_nothing:3575` | reshaped | `DY::test_a_board_preview_shows_every_open_milestone_by_level` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
 | `test_the_board_dry_run_derives_prefixes_from_a_given_prefix_and_drops_done_milestones:3681` | reshaped | `DY::test_a_board_preview_derives_prefixes_from_a_given_prefix_and_drops_done_milestones` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
@@ -505,16 +537,16 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_board_dry_run_refusal_is_an_envelope_and_writes_nothing:4051` | reshaped | `DY::test_a_board_preview_refusal_writes_nothing` | the envelope's `type` and exit code are the `run` command's |
 | `test_the_board_dry_run_asks_real_git_for_a_done_blockers_local_integrate_branch:4086` | reshaped | `DY::test_a_milestone_previews_on_a_done_blockers_branch_only_while_it_exists_locally` | the lookup is `refs/heads/<branch>`, so a tag does not count; real git is `workflow`'s `ref_exists` tests and the replay |
 | `test_the_board_dry_run_lets_a_git_error_from_a_non_repository_propagate:4130` | reshaped | `DY::test_a_board_preview_lets_a_failed_lookup_propagate` | a git failure is `WorkflowStepError`, answered `WorkflowStepFailed` (Finding 37) |
-| `test_a_board_run_calls_run_board_once_with_the_run_options:4203` | left | | `run`: milestone 5 |
-| `test_a_board_run_with_a_prefix_hands_run_board_prefix_dash_stem:4235` | left | | `run`: milestone 5 |
-| `test_an_explicit_max_concurrent_reaches_run_board:4249` | left | | `run`: milestone 5 |
-| `test_a_board_run_without_verify_passes_an_empty_list_and_no_opt_out:4261` | left | | `run`: milestone 5 |
-| `test_a_board_run_prints_run_boards_payload_in_the_ok_envelope:4273` | left | | `run`: milestone 5 |
-| `test_a_board_run_envelope_wraps_run_boards_keys_unchanged:4290` | left | | `run`: milestone 5 |
-| `test_a_board_run_exits_escalated_only_when_some_milestone_escalated:4345` | left | | `run`: milestone 5 |
-| `test_a_handled_error_from_a_board_run_is_an_envelope:4375` | left | | `run`: milestone 5 |
-| `test_an_unhandled_error_from_a_board_run_crashes_loudly:4386` | left | | `run`: milestone 5 |
-| `test_the_run_examples_and_help_show_the_board_mode:4397` | left | | `run`: milestone 5 |
+| `test_a_board_run_calls_run_board_once_with_the_run_options:4203` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_board_run_with_a_prefix_hands_run_board_prefix_dash_stem:4235` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_explicit_max_concurrent_reaches_run_board:4249` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_board_run_without_verify_passes_an_empty_list_and_no_opt_out:4261` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_board_run_prints_run_boards_payload_in_the_ok_envelope:4273` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_board_run_envelope_wraps_run_boards_keys_unchanged:4290` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_board_run_exits_escalated_only_when_some_milestone_escalated:4345` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_handled_error_from_a_board_run_is_an_envelope:4375` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_unhandled_error_from_a_board_run_crashes_loudly:4386` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_run_examples_and_help_show_the_board_mode:4397` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_cli_and_orchestrate_import_cleanly_in_either_order:4410` | left | | milestone 5 |
 | `test_status_prints_a_row_for_every_recorded_attempt:4538` | reshaped | `R::test_a_run_reads_as_its_dumped_tree_at_the_events_head`, `I::test_status` | row `by-id-in-project` |
 | `test_status_with_no_run_id_renders_the_most_recent_run:4562` | reshaped | `R::test_the_default_run_is_the_projects_most_recent`, `I::test_status` | row `latest-of-project` |
@@ -665,7 +697,7 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_resume_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:8447` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing`, `VC::test_resume` | row `repo-dir`; row `repo-dir`; the located text is the adapter's (Finding 50) |
 | `test_resume_writes_nothing_when_it_refuses:8462` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing` | every row: journal `[]`, the probe not asked |
 | `test_status_rows_and_header_show_a_stopped_run_verbatim:8479` | reshaped | `L::test_status_rows_follow_the_tree`, `L::test_the_header_is_the_runs_identity_plus_story_id` | row `stopped-run-verbatim`; row `stopped` |
-| `test_a_stopped_card_run_is_ok_true_and_exit_zero:8514` | left | | `run`: milestone 5 |
+| `test_a_stopped_card_run_is_ok_true_and_exit_zero:8514` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_resumed_walk_that_stops_is_ok_true_and_exit_zero:8528` | reshaped | `CV::test_resume_renders_the_controllers_answer`, `TL::test_engine_report_prints_and_exits_by_the_report` | row `stopped`; row `stopped` |
 | `test_select_resumable_on_pygents_returns_a_lone_stopped_subtask:8546` | reshaped | `SR::test_select_resumable_returns_the_one_subtask_in_flight` | row `stopped-after-a-done-story` |
 | `test_select_resumable_on_pygents_still_returns_a_lone_started_subtask:8557` | reshaped | `SR::test_select_resumable_returns_the_one_subtask_in_flight` | row `a-lone-started` |
@@ -698,8 +730,8 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_task_resume_without_verify_after_a_replacement_says_nothing_of_the_suite:9354` | reshaped | `VW::test_kept_suite_warnings`, `VS::test_the_recorded_suite_and_opt_out_are_used_and_a_passed_one_replaces_them` | row `no-verify`; row `task-no-verify` |
 | `test_a_refused_resume_with_a_differing_verify_leaves_the_record_unchanged:9370` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing` | row `canceled-with-differing-verify` |
 | `test_a_task_resume_without_verify_hands_the_walk_the_recorded_suite:9391` | reshaped | `VT::test_the_walk_gets_the_recorded_suite_and_the_run_s_opt_out` | row `recorded-suite` |
-| `test_a_card_runs_first_run_upsert_records_its_suite:9418` | left | | `run`: milestone 5 |
-| `test_a_card_runs_first_run_upsert_records_its_opt_out:9428` | left | | `run`: milestone 5 |
+| `test_a_card_runs_first_run_upsert_records_its_suite:9418` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_card_runs_first_run_upsert_records_its_opt_out:9428` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_parked_milestone_subtask_resumes_on_pygents_instead_of_being_refused:9438` | reshaped | `VS::test_a_task_run_goes_to_the_task_resume_and_a_milestone_run_to_the_milestone_run`, `MN::test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on` | row `milestone`; the open checkpoint handed on; the `run` half is the setup |
 | `test_a_pygents_resume_of_a_done_checkpoint_writes_nothing:9462` | reshaped | `VT::test_a_refused_checkpoint_writes_nothing_under_the_released_hold` | row `done` |
 | `test_a_pygents_resume_refuses_a_phase_escalation_and_writes_nothing:9487` | reshaped | `VT::test_a_refused_checkpoint_writes_nothing_under_the_released_hold` | row `escalated-no-turn` |
@@ -709,7 +741,7 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_resumed_walk_that_escalates_is_ok_true_and_exit_one:9578` | reshaped | `CV::test_resume_renders_the_controllers_answer`, `TL::test_engine_report_prints_and_exits_by_the_report` | row `escalated-status`; row `escalated` |
 | `test_resume_launches_no_harness:9597` | left | | the walk is a port of `runs` (`SubtaskDriver`); no harness is reachable from these tests. None, by design |
 | `test_the_removed_engine_flag_is_a_usage_error_that_starts_nothing:9615` | reshaped | `CV::test_a_usage_error_calls_nothing` | row `engine-flag` |
-| `test_the_help_offers_no_engine_flag:9637` | left | | `run`: milestone 5 |
+| `test_the_help_offers_no_engine_flag:9637` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_resume_help_says_the_recorded_suite_is_used:9644` | reshaped | `CV::test_resume_help_says_the_recorded_settings_are_used` | |
 | `test_a_milestone_that_escalated_resumes_under_its_own_run_id:9802` | reshaped | `VS::test_a_task_run_goes_to_the_task_resume_and_a_milestone_run_to_the_milestone_run`, `MN::test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on` | row `milestone` |
 | `test_a_milestone_resume_marks_an_orphan_attempt_harness_error:9841` | reshaped | `tests/modules/runs/application/services/test_milestone_resume_service.py::test_reopening_marks_orphans_harness_error_and_open_rows_started` | |
@@ -753,14 +785,14 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_resume_refuses_a_run_whose_lease_is_live_and_writes_nothing:10926` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing` | row `live`; liveness over real rows: Finding 44 |
 | `test_resume_is_not_blocked_by_a_dead_lease:10952` | reshaped | `VS::test_a_dead_lease_does_not_block_a_resume` | |
 | `test_card_run_status_follows_c6_precedence:10990` | reshaped | `KS::test_a_cancel_closes_the_run_and_nothing_else_changes_the_walk_s_status` | the walk's status is `SubtaskDrive.status`; plus row `triggered-with-no-request` |
-| `test_a_paused_card_run_parks_after_the_running_phase:11116` | left | | `run`: milestone 5 |
+| `test_a_paused_card_run_parks_after_the_running_phase:11116` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_paused_card_run_resumes_from_the_parked_phase_to_done:11146` | reshaped | `VT::test_the_run_ends_as_the_walk_and_the_stop_say` | row `parked-checkpoint-to-done`; the `run` half is the setup |
 | `test_a_cancelled_card_run_closes_the_run_and_resume_refuses_it:11172` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing` | row `canceled`; the cancel half is `KR`'s (card run) |
-| `test_card_cancel_journals_canceled:11210` | left | | `run`: milestone 5 |
-| `test_a_cancel_that_meets_an_escalation_closes_the_run_but_keeps_the_rows:11227` | left | | `run`: milestone 5 |
-| `test_a_control_and_an_escalation_follow_c6_at_the_command:11257` | left | | `run`: milestone 5 |
-| `test_an_uncontrolled_card_run_holds_its_lease_then_releases_it:11285` | left | | `run`: milestone 5 |
-| `test_a_card_walk_that_raises_releases_its_lease:11324` | left | | `run`: milestone 5 |
+| `test_card_cancel_journals_canceled:11210` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_cancel_that_meets_an_escalation_closes_the_run_but_keeps_the_rows:11227` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_control_and_an_escalation_follow_c6_at_the_command:11257` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_uncontrolled_card_run_holds_its_lease_then_releases_it:11285` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_card_walk_that_raises_releases_its_lease:11324` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_resumed_card_run_paused_mid_phase_parks_and_releases_its_lease:11368` | reshaped | `VT::test_the_run_ends_as_the_walk_and_the_stop_say` | row `paused`; labelled `run`, but the subject is the resume |
 | `test_a_resumed_card_run_cancelled_mid_phase_is_closed_for_good:11402` | reshaped | `VT::test_the_run_ends_as_the_walk_and_the_stop_say` | row `canceled` |
 | `test_a_resumed_card_walk_that_raises_releases_its_lease:11428` | reshaped | `VT::test_a_drive_that_raises_releases_the_hold_and_leaves_the_started_rows` | labelled `run`, but the subject is the resume |
@@ -770,13 +802,13 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight`; that the adapter takes nothing on a refusal is card `67fd98f3`'s (Finding 33) |
 | `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written`, `DE::test_a_run_still_live_names_its_holder_its_heartbeat_age_and_unlit_status` | row `lease-held`; the text names `unlit status` |
 | `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, is the adapter's order (Finding 33) |
-| `test_a_card_run_is_refused_while_another_live_run_claims_the_card:11620` | left | | `run`: milestone 5 |
-| `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir:11662` | left | | `run`: milestone 5 |
-| `test_a_dead_claim_does_not_refuse:11692` | left | | `run`: milestone 5 |
-| `test_the_lease_is_bound_before_the_first_journal_line:11718` | left | | `run`: milestone 5 |
-| `test_a_card_run_releases_its_claims_on_every_exit:11753` | left | | `run`: milestone 5 |
-| `test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3:11797` | left | | `run`: milestone 5 |
-| `test_a_busy_store_mid_walk_is_a_store_busy_envelope_at_exit_3:11858` | left | | `run`: milestone 5 |
+| `test_a_card_run_is_refused_while_another_live_run_claims_the_card:11620` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir:11662` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_dead_claim_does_not_refuse:11692` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_lease_is_bound_before_the_first_journal_line:11718` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_card_run_releases_its_claims_on_every_exit:11753` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3:11797` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_busy_store_mid_walk_is_a_store_busy_envelope_at_exit_3:11858` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_resume_takes_over_a_dead_lease_and_says_so:11919` | reshaped | `VT::test_a_displaced_dead_holder_is_reported_under_took_over`, `VS::test_a_dead_lease_does_not_block_a_resume` | |
 | `test_a_resume_refuses_a_card_another_live_run_claims_and_writes_nothing:11946` | reshaped | `VT::test_a_refusal_before_the_hold_holds_and_writes_nothing` | row `claimed` |
 | `test_a_resume_refuses_a_claimed_card_before_opening_the_store:11981` | reshaped | `VT::test_a_refusal_before_the_hold_holds_and_writes_nothing` | row `claimed`: `hold` never asked |
@@ -850,9 +882,9 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
 | `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | `controlled` runs the drive under the hold's token; the comment is posted before the release |
 | `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | rows `runtime-error`, `keyboard-interrupt` |
-| `test_check_run_targets_refuses_detach_with_dry_run:14288` | left | | card 03.5.8.5: the `run` command; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
-| `test_check_run_targets_accepts_detach_with_board:14304` | left | | card 03.5.8.5: the `run` command |
-| `test_check_run_targets_accepts_detach_with_card_or_milestone:14321` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_refuses_detach_with_dry_run:14288` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | rows `detach-and-dry-run-milestone`, `detach-and-dry-run-card`, `detach-and-dry-run-board`; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
+| `test_check_run_targets_accepts_detach_with_board:14304` | moved | `TG::test_an_accepted_combination_passes` | rows `board-detach`, `board-detach-with-prefix` |
+| `test_check_run_targets_accepts_detach_with_card_or_milestone:14321` | moved | `TG::test_an_accepted_combination_passes` | rows `card-detach`, `milestone-detach` |
 | `test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing:14334` | left | | card 03.5.8.5: the `run` command; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
 | `test_a_board_detach_preflight_refusal_is_an_envelope_that_forks_nothing:14398` | left | | card 03.5.8.5: the `run` command |
 | `test_a_board_detach_calls_detach_board_once_with_the_run_options:14420` | left | | card 03.5.8.5: the `run` command |
@@ -907,15 +939,15 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_card_run_without_detach_still_prints_its_full_payload:15812` | left | | card 03.5.8.5: the `run` command |
 | `test_run_help_and_examples_document_detach:15833` | left | | card 03.5.8.5: the `run` command |
 | `test_already_done_lists_finished_stories_and_subtasks:15843` | left | | milestone 5 |
-| `test_already_done_omits_out_of_play_cards_and_they_never_run:15853` | left | | `run`: milestone 5 |
+| `test_already_done_omits_out_of_play_cards_and_they_never_run:15853` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_already_done_omits_an_out_of_play_story_even_with_finished_subtasks:15865` | left | | milestone 5 |
-| `test_check_run_targets_refuses_story_with_another_target:15885` | left | | `run`: milestone 5 |
-| `test_check_run_targets_refuses_a_blank_story:15902` | left | | `run`: milestone 5 |
-| `test_check_run_targets_refuses_story_without_branch_prefix:15914` | left | | `run`: milestone 5 |
-| `test_check_run_targets_refuses_max_concurrent_with_story:15930` | left | | `run`: milestone 5 |
-| `test_check_run_targets_accepts_story_with_dry_run_or_detach:15953` | left | | card 03.5.8.5: the `run` command |
-| `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | left | | card 03.5.8.5: the `run` command; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
-| `test_check_run_targets_names_story_when_no_target_is_given:15977` | left | | `run`: milestone 5 |
+| `test_check_run_targets_refuses_story_with_another_target:15885` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | rows `story-and-board`, `story-and-card`, `story-and-milestone` |
+| `test_check_run_targets_refuses_a_blank_story:15902` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | rows `empty-story`, `blank-story` |
+| `test_check_run_targets_refuses_story_without_branch_prefix:15914` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | row `no-prefix-story` |
+| `test_check_run_targets_refuses_max_concurrent_with_story:15930` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | rows `max-concurrent-one-with-story`, `max-concurrent-four-with-story`, `max-concurrent-zero-with-story` |
+| `test_check_run_targets_accepts_story_with_dry_run_or_detach:15953` | moved | `TG::test_an_accepted_combination_passes` | rows `story`, `story-dry-run`, `story-detach` |
+| `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | row `detach-and-dry-run-story`; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
+| `test_check_run_targets_names_story_when_no_target_is_given:15977` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | row `no-target` |
 | `test_dry_run_story_previews_only_that_story_with_no_integrate:16060` | reshaped | `DY::test_a_story_preview_shows_only_that_story_with_no_integrate` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
 | `test_dry_run_story_roots_the_story_where_the_real_run_would:16120` | reshaped | `DY::test_a_story_preview_roots_the_story_where_the_real_run_would` | rows `done-tip-local`, `done-tip-gone`, `canceled-blocker` |
 | `test_dry_run_story_roots_on_a_merged_base_for_two_done_blockers:16168` | reshaped | `DY::test_a_story_preview_roots_on_a_merged_base_for_two_done_blockers` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
@@ -923,44 +955,44 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_dry_run_story_refuses_an_open_blocker_before_any_lookup:16225` | reshaped | `DY::test_a_story_preview_refuses_an_open_blocker_before_any_lookup` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
 | `test_dry_run_story_refuses_a_needle_that_is_not_one_story:16245` | reshaped | `DY::test_a_story_preview_refuses_a_needle_that_is_not_one_story` | rows `none`, `several`, `milestone`, `milestone title`, `subtask` |
 | `test_dry_run_story_refuses_a_blocker_cycle_anywhere_in_the_milestone:16266` | reshaped | `DY::test_a_story_preview_refuses_a_cycle_anywhere_in_the_milestone` | two stories block each other on the board, so the census refuses with `CensusOrderError`; `am` patched the census |
-| `test_story_usage_errors_exit_2_and_dispatch_nothing:16412` | left | | `run`: milestone 5 |
-| `test_a_story_run_calls_run_story_once_with_the_run_options:16431` | left | | `run`: milestone 5 |
-| `test_an_escalated_story_run_exits_escalated:16465` | left | | `run`: milestone 5 |
-| `test_a_stopped_or_nothing_to_run_story_exits_0:16478` | left | | `run`: milestone 5 |
-| `test_story_refusals_are_the_error_envelope_with_exit_3:16500` | left | | `run`: milestone 5 |
+| `test_story_usage_errors_exit_2_and_dispatch_nothing:16412` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_story_run_calls_run_story_once_with_the_run_options:16431` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_escalated_story_run_exits_escalated:16465` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_a_stopped_or_nothing_to_run_story_exits_0:16478` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_story_refusals_are_the_error_envelope_with_exit_3:16500` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_story_dry_run_prints_its_preview_and_writes_nothing:16539` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_run` rows `a story is previewed` / `an unknown story`, `a story behind an open blocker` |
 | `test_a_story_dry_run_refusal_is_an_envelope_with_exit_3:16562` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_run` rows `a story is previewed` / `an unknown story`, `a story behind an open blocker` |
 | `test_story_detach_dispatches_detach_story_with_the_run_options:16582` | left | | card 03.5.8.5: the `run` command |
-| `test_run_help_and_examples_document_the_story_option:16620` | left | | `run`: milestone 5 |
-| `test_verify_from_env_reaches_run_card:16667` | left | | `run`: milestone 5 |
-| `test_verify_from_env_round_trips_hostile_values_to_run_card:16679` | left | | `run`: milestone 5 |
-| `test_verify_from_env_accepts_an_empty_list:16695` | left | | `run`: milestone 5 |
-| `test_resume_verify_from_env_reaches_resume_run:16707` | left | | card 03.5.8.4 (`6770729a`): `--verify-from-env` |
-| `test_verify_from_env_with_the_variable_unset_is_a_usage_error:16731` | left | | `run`: milestone 5 |
-| `test_verify_from_env_with_a_bad_value_is_a_usage_error_that_never_echoes_it:16746` | left | | `run`: milestone 5 |
-| `test_resume_verify_from_env_with_a_bad_value_is_a_usage_error:16760` | left | | card 03.5.8.4 (`6770729a`): `--verify-from-env` |
-| `test_verify_from_env_and_verify_together_are_a_usage_error:16774` | left | | `run`: milestone 5 |
-| `test_am_verify_json_is_popped_before_run_card_runs:16785` | left | | `run`: milestone 5 |
-| `test_a_stray_am_verify_json_is_popped_and_ignored_without_the_flag:16797` | left | | `run`: milestone 5 |
-| `test_verify_from_env_is_hidden_from_help:16811` | left | | card 03.5.8.4 (`6770729a`): `--verify-from-env`; `run`: card 03.5.8.5 |
-| `test_the_argv_warning_ends_a_card_payloads_warnings:16841` | left | | `run`: milestone 5 |
+| `test_run_help_and_examples_document_the_story_option:16620` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_verify_from_env_reaches_run_card:16667` | reshaped | `SE::test_settle`, `VE::test_with_the_flag_the_suite_is_the_variable_s_list` | `SE` row `from-env-suite`; the command's rendering is Finding 65 |
+| `test_verify_from_env_round_trips_hostile_values_to_run_card:16679` | reshaped | `SE::test_settle`, `VE::test_with_the_flag_the_suite_is_the_variable_s_list` | `SE` row `from-env-hostile`; `VE` row `hostile-values-round-trip` |
+| `test_verify_from_env_accepts_an_empty_list:16695` | reshaped | `SE::test_settle`, `VE::test_with_the_flag_the_suite_is_the_variable_s_list` | `SE` row `from-env-empty-list` (Finding 64); `VE` row `empty-list` |
+| `test_resume_verify_from_env_reaches_resume_run:16707` | reshaped | `CV::test_the_flag_options_reach_the_command`, `VC::test_resume`, `VC::test_a_suite_from_the_environment_reaches_the_resumed_run` | `CV` row `verify-from-env-before-run-id`; `VC` row `from-env-suite` |
+| `test_verify_from_env_with_the_variable_unset_is_a_usage_error:16731` | reshaped | `SE::test_settle`, `VE::test_a_bad_from_env_is_refused_and_never_echoes_the_value` | `SE` row `from-env-unset`; `VE` row `unset` |
+| `test_verify_from_env_with_a_bad_value_is_a_usage_error_that_never_echoes_it:16746` | reshaped | `SE::test_settle`, `VE::test_a_bad_from_env_is_refused_and_never_echoes_the_value` | `SE` row `from-env-bad-value` |
+| `test_resume_verify_from_env_with_a_bad_value_is_a_usage_error:16760` | reshaped | `VE::test_a_bad_from_env_is_refused_and_never_echoes_the_value`, `CV::test_a_flag_refusal_is_a_usage_error_naming_the_option` | `CV` row `from-env`: exit 2, the value not printed |
+| `test_verify_from_env_and_verify_together_are_a_usage_error:16774` | reshaped | `SE::test_settle`, `VE::test_a_bad_from_env_is_refused_and_never_echoes_the_value` | `SE` row `from-env-with-verify`; `VE` row `with-verify` |
+| `test_am_verify_json_is_popped_before_run_card_runs:16785` | reshaped | `BS::test_forget_verify_json_removes_only_the_variable` | `main` removes `UNLIT_VERIFY_JSON` for every command (Finding 63) |
+| `test_a_stray_am_verify_json_is_popped_and_ignored_without_the_flag:16797` | reshaped | `BS::test_forget_verify_json_removes_only_the_variable`, `VE::test_without_the_flag_the_suite_is_verify` | `VE` rows `a-stray-raw-is-not-read`, `a-stray-bad-raw-is-not-refused` |
+| `test_verify_from_env_is_hidden_from_help:16811` | reshaped | `CV::test_the_harness_timeout_help_and_the_hidden_verify_from_env` | the `run` half is Finding 65 |
+| `test_the_argv_warning_ends_a_card_payloads_warnings:16841` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_the_argv_warning_reaches_a_detached_hand_off_payload:16858` | left | | card 03.5.8.5: the `run` command |
 | `test_the_argv_warning_ends_a_resume_payloads_warnings:16879` | left | | card 03.5.8.5 (`76c49443`): `add_argv_warnings` |
 | `test_without_an_obj_payloads_are_unchanged:16891` | left | | card 03.5.8.5 (`76c49443`): `add_argv_warnings` |
-| `test_argv_warnings_never_reach_an_error_envelope:16907` | left | | `run`: milestone 5 |
-| `test_entry_runs_the_guard_first_and_hands_its_warning_to_the_command:16924` | left | | `run`: milestone 5 |
+| `test_argv_warnings_never_reach_an_error_envelope:16907` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_entry_runs_the_guard_first_and_hands_its_warning_to_the_command:16924` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_the_am_script_targets_entry:16949` | left | | milestone 5: the console script is `unlit`; the `am` entry point is not carried |
-| `test_verify_from_env_reaches_every_run_branch:16970` | left | | `run`: milestone 5 |
+| `test_verify_from_env_reaches_every_run_branch:16970` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_the_production_runner_factory_launches_through_the_recorded_mode:17008` | left | | the recorded launcher reaching the harness is the walker adapter's (card `67fd98f3`); the run row reaching the driver is `KR::test_the_driver_is_built_once_from_the_recorded_started_run` |
 | `test_the_production_runner_factory_refuses_a_run_with_no_row:17041` | left | | by construction: the driver is built from the run row the card run recorded, so no run without a row reaches it; none, by design |
-| `test_cli_imports_the_launcher_module_and_not_run_direct:17054` | left | | `run`: milestone 5 |
-| `test_run_refuses_an_unknown_isolation_mode_as_a_usage_error:17073` | left | | `run`: milestone 5 |
-| `test_run_hands_the_isolation_request_to_resolve_isolation:17097` | left | | `run`: milestone 5 |
-| `test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written:17125` | left | | `run`: milestone 5 |
+| `test_cli_imports_the_launcher_module_and_not_run_direct:17054` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_run_refuses_an_unknown_isolation_mode_as_a_usage_error:17073` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_run_hands_the_isolation_request_to_resolve_isolation:17097` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_an_isolation_mode_this_host_cannot_start_is_refused_before_anything_is_written:17125` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_dry_run_accepts_isolation_and_probes_nothing:17163` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_a_dry_run_reads_no_run_only_value` |
-| `test_a_card_run_records_the_resolved_mode_and_warning:17190` | left | | `run`: milestone 5 |
-| `test_the_fallback_warning_reaches_every_run_envelope_once:17234` | left | | `run`: milestone 5 |
-| `test_run_hands_the_resolved_mode_and_warning_to_every_run_branch:17269` | left | | `run`: milestone 5 |
+| `test_a_card_run_records_the_resolved_mode_and_warning:17190` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_the_fallback_warning_reaches_every_run_envelope_once:17234` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
+| `test_run_hands_the_resolved_mode_and_warning_to_every_run_branch:17269` | left | | card 03.5.8.5 (`76c49443`): the `run` command |
 | `test_a_task_resume_re_probes_the_recorded_mode_and_keeps_it:17327` | reshaped | `VS::test_the_isolation_is_decided_before_anything_is_written` | row `task-bwrap-re-probed`; the adapter's own translation is Finding 61 |
 | `test_a_milestone_resume_re_probes_the_recorded_mode_and_hands_it_on:17343` | reshaped | `VS::test_the_isolation_is_decided_before_anything_is_written` | row `milestone-unshare-re-probed` |
 | `test_a_resume_whose_recorded_mode_cannot_start_is_refused_and_writes_nothing:17361` | reshaped | `VS::test_an_isolation_this_host_cannot_start_is_refused_before_anything_is_written`, `DE::test_an_unavailable_isolation_names_the_probe_and_the_way_out`, `VC::test_resume` | rows `task`, `milestone`; row `isolation-unavailable` |
@@ -970,30 +1002,30 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_resume_of_an_auto_fallback_run_keeps_its_warning_before_the_replaced_suite:17461` | reshaped | `VS::test_the_isolation_is_decided_before_anything_is_written`, `VW::test_with_trailing_warnings` | row `milestone-direct-keeps-its-fallback-warning`; row `appended-in-order` |
 | `test_resume_isolation_accepts_only_none:17485` | reshaped | `CV::test_a_usage_error_calls_nothing` | rows `isolation-bwrap`, `isolation-unshare`, `isolation-auto`, `isolation-bogus` |
 | `test_resume_without_isolation_hands_none_to_resume_run:17498` | reshaped | `CV::test_the_options_reach_the_command` | row `no-isolation` |
-| `test_the_agent_phase_sets_are_the_declared_workflows_agent_phases:17527` | left | | milestone 5 |
-| `test_harness_timeout_parse_no_flag_is_none_and_empty:17545` | left | | milestone 5 |
-| `test_harness_timeout_parse_bare:17552` | left | | milestone 5 |
-| `test_harness_timeout_parse_per_phase:17556` | left | | milestone 5 |
-| `test_harness_timeout_parse_repeated_mixes_bare_and_phases:17560` | left | | milestone 5 |
-| `test_harness_timeout_parse_is_order_independent:17567` | left | | milestone 5 |
-| `test_harness_timeout_parse_accepts_the_bounds:17572` | left | | milestone 5 |
-| `test_harness_timeout_parse_accepts_resolve_only_with_the_milestone_phases:17577` | left | | milestone 5 |
-| `test_harness_timeout_parse_refuses_each_bad_value:17624` | left | | milestone 5 |
-| `test_harness_timeout_parse_lists_the_milestone_phases_in_declared_order:17632` | left | | milestone 5 |
+| `test_the_agent_phase_sets_are_the_declared_workflows_agent_phases:17527` | reshaped | `AN::test_agent_phase_names_are_the_agent_phases_in_declared_order_each_once`, `tests/modules/workflow/application/services/test_declared_workflows_service.py::test_the_agent_phase_names_are_the_declared_workflows_agent_phases` | `runs` receives the sets injected as `AgentPhases` (Finding 62) |
+| `test_harness_timeout_parse_no_flag_is_none_and_empty:17545` | moved | `HT::test_no_value_gives_no_default_and_no_phase` | |
+| `test_harness_timeout_parse_bare:17552` | moved | `HT::test_a_bare_value_is_the_run_default` | |
+| `test_harness_timeout_parse_per_phase:17556` | moved | `HT::test_a_phase_value_sets_that_phase` | |
+| `test_harness_timeout_parse_repeated_mixes_bare_and_phases:17560` | moved | `HT::test_bare_and_phase_values_mix` | |
+| `test_harness_timeout_parse_is_order_independent:17567` | moved | `HT::test_the_order_does_not_matter` | |
+| `test_harness_timeout_parse_accepts_the_bounds:17572` | moved | `HT::test_the_bounds_are_accepted` | |
+| `test_harness_timeout_parse_accepts_resolve_only_with_the_milestone_phases:17577` | moved | `HT::test_resolve_is_accepted_only_with_the_milestone_phases` | |
+| `test_harness_timeout_parse_refuses_each_bad_value:17624` | moved | `HT::test_each_bad_value_is_refused_naming_the_option` | the hint is `RunFlagError.option` |
+| `test_harness_timeout_parse_lists_the_milestone_phases_in_declared_order:17632` | moved | `HT::test_an_unknown_phase_lists_the_milestone_phases_in_declared_order` | |
 | `test_preflight_card_records_the_harness_timeouts:17646` | moved | `CF::test_a_card_run_records_its_harness_timeouts` |  |
 | `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` rows `default-and-per-phase`, `per-phase-alone`; the detach half: `DX` |
-| `test_run_passes_harness_timeouts_through:17769` | left | | `run`: milestone 5 |
-| `test_run_without_harness_timeout_passes_no_new_keys:17783` | left | | `run`: milestone 5 |
-| `test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing:17820` | left | | `run`: milestone 5 |
-| `test_run_refuses_an_unknown_phase_and_lists_the_agent_phases:17841` | left | | `run`: milestone 5 |
-| `test_milestone_and_board_runs_accept_resolve:17859` | left | | `run`: milestone 5 |
-| `test_a_milestone_run_lists_resolve_among_the_agent_phases:17872` | left | | `run`: milestone 5 |
+| `test_run_passes_harness_timeouts_through:17769` | reshaped | `SE::test_settle` | row `harness-timeouts`; handing them to every branch is Finding 65 |
+| `test_run_without_harness_timeout_passes_no_new_keys:17783` | reshaped | `SE::test_settle` | row `no-harness-timeout` |
+| `test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing:17820` | reshaped | `SE::test_settle`, `FS::test_a_flag_refusal_locates_nothing_and_reads_no_profile` | `SE` row `flag-refused-timeout`; `FS` row `timeout`; the exit 2 is Finding 65 |
+| `test_run_refuses_an_unknown_phase_and_lists_the_agent_phases:17841` | reshaped | `SE::test_settle` | rows `card-refuses-resolve`, `story-refuses-resolve` |
+| `test_milestone_and_board_runs_accept_resolve:17859` | reshaped | `SE::test_settle` | rows `milestone-accepts-resolve`, `board-accepts-resolve` |
+| `test_a_milestone_run_lists_resolve_among_the_agent_phases:17872` | reshaped | `SE::test_settle` | row `milestone-lists-resolve` |
 | `test_run_dry_run_ignores_a_valid_harness_timeout:17892` | left | | card 03.5.8.5: the `run` command; the use case's half is `RN::test_a_dry_run_reads_no_run_only_value` |
-| `test_run_dry_run_still_refuses_a_malformed_harness_timeout:17916` | left | | card 03.5.8.5: the `run` command |
-| `test_a_bad_run_target_is_refused_before_the_harness_timeout:17928` | left | | `run`: milestone 5 |
-| `test_resume_accepts_and_validates_harness_timeout:17941` | left | | card 03.5.8.4 (`6770729a`): `--harness-timeout` |
-| `test_resume_refuses_a_bad_harness_timeout_with_exit_2_and_loads_nothing:17976` | left | | card 03.5.8.4 (`6770729a`): `--harness-timeout` |
-| `test_the_harness_timeout_help_texts:18001` | left | | milestone 5 |
+| `test_run_dry_run_still_refuses_a_malformed_harness_timeout:17916` | reshaped | `SE::test_settle` | row `dry-run-refuses-a-malformed-timeout`; the command's half is Finding 65 |
+| `test_a_bad_run_target_is_refused_before_the_harness_timeout:17928` | reshaped | `SE::test_settle`, `FS::test_a_flag_refusal_locates_nothing_and_reads_no_profile` | `SE` row `flag-refused-target`; `FS` row `target-before-timeout` |
+| `test_resume_accepts_and_validates_harness_timeout:17941` | reshaped | `CV::test_the_flag_options_reach_the_command`, `FS::test_resume_flags_parse_the_timeouts_against_the_milestone_phases_and_read_nothing` | `CV` row `harness-timeouts-in-order` |
+| `test_resume_refuses_a_bad_harness_timeout_with_exit_2_and_loads_nothing:17976` | reshaped | `VC::test_resume`, `VC::test_a_flag_refusal_locates_nothing`, `CV::test_a_flag_refusal_is_a_usage_error_naming_the_option` | `VC` row `flag-refused-timeout`; `CV` row `timeout` |
+| `test_the_harness_timeout_help_texts:18001` | reshaped | `CV::test_the_harness_timeout_help_and_the_hidden_verify_from_env` | the `run` half is Finding 65 |
 | `test_runner_factory_for_returns_an_injected_factory_unchanged:18044` | left | | no injectable runner factory and no call-time lookup: `drivers` is always given; none, by design |
 | `test_runner_factory_for_is_none_when_the_config_sets_no_timeout:18054` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `no-timeout` |
 | `test_runner_factory_for_binds_the_recorded_timeouts:18058` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `default-and-per-phase` |
@@ -1008,11 +1040,11 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `test_a_task_resume_override_replaces_both_values_and_is_recorded:18261` | reshaped | `VT::test_the_driver_is_built_from_the_started_record`, `VS::test_a_harness_override_replaces_both_recorded_timeouts` | row `overridden`; row `task` |
 | `test_resume_run_hands_a_harness_override_to_the_task_path:18296` | reshaped | `VS::test_a_harness_override_replaces_both_recorded_timeouts` | row `task` |
 | `test_resume_run_hands_a_harness_override_to_the_milestone_path:18314` | reshaped | `VS::test_a_harness_override_replaces_both_recorded_timeouts` | row `milestone` |
-| `test_resume_run_refuses_a_phase_the_run_cannot_dispatch:18335` | left | | card 03.5.8.4 (`6770729a`): `refuse_undispatchable_harness_phases` (Finding 53) |
-| `test_resume_run_accepts_resolve_on_a_milestone_run:18365` | left | | card 03.5.8.4 (`6770729a`): `refuse_undispatchable_harness_phases` (Finding 53) |
-| `test_resume_run_refuses_an_unknown_or_canceled_run_before_judging_the_override:18379` | left | | card 03.5.8.4 (`6770729a`): `refuse_undispatchable_harness_phases` (Finding 53) |
-| `test_am_resume_of_a_task_run_refuses_resolve_with_exit_2_and_writes_nothing:18394` | left | | card 03.5.8.4 (`6770729a`): `refuse_undispatchable_harness_phases` (Finding 53) |
-| `test_run_agent_phases_follow_the_run_shape:18422` | left | | milestone 5 |
+| `test_resume_run_refuses_a_phase_the_run_cannot_dispatch:18335` | reshaped | `VS::test_a_phase_the_run_cannot_dispatch_is_refused_before_anything_is_probed_or_written`, `AP::test_a_phase_the_run_cannot_dispatch_is_refused_naming_the_run_and_its_phases` | rows `task`, `story` |
+| `test_resume_run_accepts_resolve_on_a_milestone_run:18365` | reshaped | `VS::test_a_milestone_run_accepts_a_resolve_timeout`, `AP::test_a_dispatchable_or_empty_map_is_never_refused` | `AP` row `milestone-resolve` |
+| `test_resume_run_refuses_an_unknown_or_canceled_run_before_judging_the_override:18379` | reshaped | `VS::test_an_unknown_canceled_or_live_run_is_refused_before_the_override_is_judged` | |
+| `test_am_resume_of_a_task_run_refuses_resolve_with_exit_2_and_writes_nothing:18394` | reshaped | `VC::test_resume`, `CV::test_a_flag_refusal_is_a_usage_error_naming_the_option` | `VC` row `undispatchable-phase`; `CV` row `undispatchable`: exit 2 |
+| `test_run_agent_phases_follow_the_run_shape:18422` | moved | `AP::test_the_phases_follow_the_run_shape` | |
 | `test_journal_check_with_any_arguments_is_no_such_command:18442` | left | | milestone 5: `journal-check` is no command of `unlit`; the command surface closes with the write commands |
 | `test_journal_check_is_no_longer_a_command:18454` | left | | milestone 5: `journal-check` is no command of `unlit`; the command surface closes with the write commands |
 | `test_help_lists_no_journal_check:18459` | left | | milestone 5: `journal-check` is no command of `unlit`; the command surface closes with the write commands |
@@ -1095,3 +1127,26 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 | `tests/modules/runs/contract/test_commands.py::test_the_resume_command_is_frozen_and_compares_by_value` | `ResumeRun` and its defaults |
 | `tests/modules/runs/contract/test_results.py::test_the_resume_results_are_frozen_and_compare_by_value` | `RunResumed`, `ResumeRefused` |
 | `tests/modules/runs/contract/test_results.py::test_a_resume_is_resumed_or_refused` | the members of `ResumeResult` |
+| `HT::test_the_bounds_and_the_option` | the bounds 60 and 86400 and the option hint |
+| `VE::test_the_variable_and_the_option` | `UNLIT_VERIFY_JSON` and the option hint |
+| `DE::test_a_run_flag_error_keeps_its_option_and_message` | `RunFlagError` is a `ValueError` keeping its option and message |
+| `tests/modules/runs/domain/test_settings.py::test_agent_phases_keep_their_tuples_and_are_frozen` | `AgentPhases` |
+| `tests/modules/runs/domain/test_published.py::test_published_hands_out_the_recorded_settings_and_the_isolation_request` | the published settings record and literal are the domain's own |
+| `tests/modules/runs/contract/test_commands.py::test_the_settle_command_defaults_and_field_order` | `SettleRun` and its defaults |
+| `tests/modules/runs/contract/test_commands.py::test_the_verify_json_never_shows_in_the_settle_command_s_repr` | `SettleRun.verify_json` is not in its `repr` |
+| `tests/modules/runs/contract/test_commands.py::test_the_verify_json_never_shows_in_the_resume_command_s_repr` | `ResumeRun.verify_json` is not in its `repr` |
+| `tests/modules/runs/contract/test_results.py::test_the_settle_results_are_frozen_and_compare_by_value` | `RunSettled`, `RunFlagRefused`, `SettleRefused` |
+| `tests/modules/runs/contract/test_results.py::test_a_settle_is_settled_or_refused` | the members of `SettleResult` |
+| `VS::test_a_bare_default_is_never_refused` | a bare `--harness-timeout` is never an undispatchable phase |
+| `FS::test_resume_flags_take_the_suite_from_the_environment` | `resume_flags` reads the suite from `UNLIT_VERIFY_JSON` |
+| `FS::test_resume_flags_refuse_a_bad_flag` | the suite is checked before the timeouts; nothing is read |
+| `FS::test_a_refused_locate_reads_no_profile` | a `--repo-dir` that names no folder reads no profile |
+| `FS::test_the_profile_is_read_once_at_the_located_root` | one profile read, at the located root |
+| `FS::test_the_timeouts_are_checked_against_the_target_s_agent_phases` | card and story: task phases; milestone and board: milestone phases |
+| `FS::test_a_flag_beats_the_profile_and_the_profile_beats_the_default` | flag over profile over default for suite, timeouts, bound, isolation, base branch, limit wait |
+| `FS::test_with_a_silent_profile_the_defaults_apply` | the built-in defaults |
+| `FS::test_a_profile_refusal_propagates` | `InvalidProfileError`, `UnreadableProfileError` |
+| `FS::test_a_flag_that_breaks_a_settings_rule_is_a_value_error_after_the_read` | a value out of a settings bound is a `ValueError` after the read |
+| `SE::test_settle` | rows `settled`, `settled-from-profile`, `flags-over-profile`, `repo-dir`, `invalid-profile`, `unreadable-profile` |
+| `BS::test_the_verify_json_is_read_as_given_and_nothing_is_changed` | `Settings.verify_json` as given; `from_env` changes nothing |
+| `BS::test_the_app_hands_on_the_verify_json` | `App.verify_json` |

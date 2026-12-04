@@ -2,7 +2,7 @@
 
 Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Cards
 `74a873fc`, `736d7362`, `75120e02`, `87bdacd7`,
-`bfe79a91`, `625b4209`.
+`bfe79a91`, `625b4209`, `6770729a`.
 
 Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/modules/runs/domain/test_supervisor_plan.py`,
 `LR` is `tests/modules/runs/application/logic/test_lane_rows.py`, `CP` is
@@ -700,22 +700,22 @@ Not built here:
 | `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git`, `SY::test_the_plan_of_an_out_of_play_story_is_its_story_census` | the equality with the story preflight's plan is `SY`'s |
 | `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | reshaped | `DX::test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate` | the child's body is run in the test; a real fork is the replay's (Finding 48) |
 | `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing` | row `blocked` |
-| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` the command resolved is card `6770729a`'s |
+| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` the command resolved is card `76c49443`'s |
 | `test_a_refused_detached_story_run_forks_nothing:10995` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_detach` | `DX` rows `blocked`, `unknown`; `RN` rows `a story behind an open blocker`, `an unknown story` |
 | `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | reshaped | `BR::test_every_run_argument_reaches_each_milestone`, `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the board half is `BR`'s, the `detach_board` half `DB`'s |
-| `test_preflight_milestone_records_the_harness_timeouts:11043` | left | — | card 03.5.8.4: harness timeouts: `preflight_milestone` records them |
+| `test_preflight_milestone_records_the_harness_timeouts:11043` | moved | `PF::test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override` |  |
 | `test_preflight_story_records_the_harness_timeouts:11064` | moved | `SY::test_a_story_run_records_its_harness_timeouts` |  |
-| `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | left | — | card 03.5.8.4: harness timeouts: milestone and story entries forward them to their preflight |
-| `test_run_board_forwards_harness_timeouts_to_each_milestone:11126` | left | — | card 03.5.8.4: harness timeouts: `run_board` forwards them to each milestone |
-| `test_run_board_without_harness_timeouts_forwards_none:11139` | left | — | card 03.5.8.4: harness timeouts: `run_board` without them forwards None |
-| `test_the_detached_board_child_forwards_harness_timeouts_to_each_milestone:11149` | left | — | card 03.5.8.4: harness timeouts: the detached board child forwards them to each milestone |
-| `test_a_resumed_milestone_preflight_keeps_or_replaces_the_harness_timeouts:11208` | left | — | card 03.5.8.4: harness timeouts: a resumed milestone preflight keeps or replaces them |
-| `test_a_resumed_story_preflight_keeps_or_replaces_the_harness_timeouts:11233` | left | — | card 03.5.8.4: harness timeouts: a resumed story preflight keeps or replaces them |
-| `test_a_fresh_milestone_preflight_ignores_harness_override:11251` | left | — | card 03.5.8.4: harness timeouts: a fresh milestone preflight ignores `harness_override` |
-| `test_run_milestone_forwards_harness_override_to_preflight:11269` | left | — | card 03.5.8.4: harness timeouts: `run_milestone` forwards `harness_override` to preflight |
-| `test_the_milestone_engine_hands_on_no_factory_when_no_timeout_is_recorded:11319` | left | — | card 03.5.8.4: harness timeouts: the engine hands on no factory when none recorded |
-| `test_the_milestone_engine_binds_the_recorded_timeouts_for_lanes_and_integrate:11330` | left | — | card 03.5.8.4: harness timeouts: the engine binds recorded timeouts for lanes and Integrate |
-| `test_the_milestone_engine_hands_an_injected_factory_on_unchanged:11349` | left | — | card 03.5.8.4: harness timeouts: the engine hands an injected factory on unchanged |
+| `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | reshaped | `MN::test_every_run_input_reaches_the_recorded_run`, `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row` | both rows `harness-timeouts` |
+| `test_run_board_forwards_harness_timeouts_to_each_milestone:11126` | reshaped | `BR::test_every_run_argument_reaches_each_milestone` |  |
+| `test_run_board_without_harness_timeouts_forwards_none:11139` | moved | `BR::test_a_board_run_without_harness_timeouts_hands_none_to_each_milestone` |  |
+| `test_the_detached_board_child_forwards_harness_timeouts_to_each_milestone:11149` | reshaped | `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` |  |
+| `test_a_resumed_milestone_preflight_keeps_or_replaces_the_harness_timeouts:11208` | reshaped | `PF::test_a_resume_keeps_or_replaces_the_recorded_harness_timeouts`, `PF::test_a_resume_with_a_harness_override_replaces_both_timeouts_and_leaves_the_loaded_run_unchanged` | rows `milestone-kept`, `milestone-replaced` |
+| `test_a_resumed_story_preflight_keeps_or_replaces_the_harness_timeouts:11233` | reshaped | `PF::test_a_resume_keeps_or_replaces_the_recorded_harness_timeouts` | rows `story-kept`, `story-replaced`: a story run is resumed by the milestone preflight with `story_id` set |
+| `test_a_fresh_milestone_preflight_ignores_harness_override:11251` | moved | `PF::test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override` |  |
+| `test_run_milestone_forwards_harness_override_to_preflight:11269` | reshaped | `tests/modules/runs/application/services/test_resume_service.py::test_a_harness_override_replaces_both_recorded_timeouts` | row `milestone` |
+| `test_the_milestone_engine_hands_on_no_factory_when_no_timeout_is_recorded:11319` | reshaped | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the run row carries the recorded timeouts; binding them is the walker adapter's (card `67fd98f3`), as `test_cli.md`'s `KR` rows say |
+| `test_the_milestone_engine_binds_the_recorded_timeouts_for_lanes_and_integrate:11330` | reshaped | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the run row carries the recorded timeouts; binding them is the walker adapter's (card `67fd98f3`), as `test_cli.md`'s `KR` rows say |
+| `test_the_milestone_engine_hands_an_injected_factory_on_unchanged:11349` | left | — | no injectable runner factory; none, by design (as `test_cli.md`'s `test_run_card_engine_hands_an_injected_factory_on_unchanged:18159`) |
 
 ## Added
 

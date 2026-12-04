@@ -23,8 +23,12 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
    `not-a-git-repository`). None, by design.
 3. `worktree_for` and `BaseBranchService.resolve` take an absolute path and refuse a relative one, where `am` resolved
    theirs against the current folder; the profile bans `.resolve()` there, and every `am` caller passes a resolved
-   root. The `run` command resolves `--repo-dir` first (through `RepoFolders.locate`), so a missing `--repo-dir` is
-   refused as `RepoDirError` before `BaseBranchError`, as in `am`. Closed by card `6770729a`.
+   root. `Settle` locates `--repo-dir` through `RunRecords.locate` before it reads anything else
+   (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`,
+   `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile`), so a
+   missing `--repo-dir` is refused as `RepoDirError` before any profile is read; the `run` command resolves the base
+   branch from the located root after `Settle`, so `RepoDirError` comes before `BaseBranchError`, as in `am`. Closed
+   by card `76c49443`.
 4. The adapter `WorkflowModuleSteps`, which carries out `WorkflowSteps.run_git` by sending `workflow`'s `RunGit` once
    (`GitRan(stdout)` → `stdout` untouched, any `GitFailed` → `None`, `StepRefused(message)` → `ValueError(message)`),
    is not built: its import of `unlit.modules.workflow.contract` closes the import cycle `runs → workflow → runstore →
