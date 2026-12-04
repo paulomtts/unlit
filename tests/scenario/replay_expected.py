@@ -37,6 +37,12 @@ TIMED_KEYS = frozenset({"started_at", "ended_at"})
 SPACE_OFFSET = re.compile(r"<time:(?P<rank>\d+):space-offset>")
 """A masked time in the space form with an offset, as a whole string."""
 
+LANE_SPACE_OFFSET = "<lane-time:space-offset>"
+"""A time the mask writes unranked in a lane-form body, in the space form with an offset, as a whole string."""
+
+LANE_ISO_OFFSET = "<lane-time:iso-offset>"
+"""What `iso-datetime` turns `LANE_SPACE_OFFSET` into under a key of `TIMED_KEYS`."""
+
 WORKTREE_DOCS_ROOT = re.compile(r"(?P<root>no CLAUDE\.md or AGENTS\.md at <tmp>/sandbox/project)/\.claude/worktrees/[^\n]*")
 """The `repo_docs` line of a brief that names the worktree, up to the end of its line."""
 
@@ -147,6 +153,13 @@ def _run_tree(text: str) -> str:
     return text.replace(AM_RUN_TREE, UNLIT_RUN_TREE)
 
 
+def _iso_time(text: str) -> str | None:
+    if text == LANE_SPACE_OFFSET:
+        return LANE_ISO_OFFSET
+    found = SPACE_OFFSET.fullmatch(text)
+    return None if found is None else f"<time:{found['rank']}:iso-offset>"
+
+
 def _iso_datetimes(value: object) -> object:
     if isinstance(value, list):
         return [_iso_datetimes(item) for item in value]
@@ -154,8 +167,8 @@ def _iso_datetimes(value: object) -> object:
         return value
     rebuilt: dict[str, object] = {}
     for key, item in value.items():
-        found = SPACE_OFFSET.fullmatch(item) if key in TIMED_KEYS and isinstance(item, str) else None
-        rebuilt[key] = f"<time:{found['rank']}:iso-offset>" if found is not None else _iso_datetimes(item)
+        changed = _iso_time(item) if key in TIMED_KEYS and isinstance(item, str) else None
+        rebuilt[key] = changed if changed is not None else _iso_datetimes(item)
     return rebuilt
 
 
