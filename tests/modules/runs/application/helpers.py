@@ -7,8 +7,8 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 
 def controller(rig: Rig) -> RunsController:
     """A `RunsController` over `rig`'s fakes, its control requests, resets and resumes asked of `rig.records`, a
-    resume's isolation of `rig.isolation`, its flags checked against `rig.phases` and its settings read from
-    `rig.profiles`."""
+    resume's and a settle's isolation of `rig.isolation`, a settle's base branch of `rig.steps`, its flags checked
+    against `rig.phases` and its settings read from `rig.profiles`."""
     return RunsController(
         rig.card_runs(), StoryRunService(rig.preflights(), rig.engine()), rig.milestone_runs(), rig.board_runs(),
         rig.detach_runs(), rig.detach_boards(), rig.dry_runs(), control=ControlService(rig.records),

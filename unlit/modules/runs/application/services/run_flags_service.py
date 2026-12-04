@@ -1,24 +1,37 @@
 from collections.abc import Sequence
-from pathlib import Path
 
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.logic.harness_timeouts import parse_harness_timeouts
 from unlit.modules.runs.application.logic.run_targets import check_run_targets
 from unlit.modules.runs.application.logic.verify_commands import verify_commands
+from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
 from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
-from unlit.modules.runs.contract import SettleRun
-from unlit.modules.runs.domain.settings import AgentPhases, RecordedSettings, SettingFlags
+from unlit.modules.runs.contract import RunSettled, SettleRun
+from unlit.modules.runs.domain.models import Launcher
+from unlit.modules.runs.domain.settings import AgentPhases, SettingFlags
 
 
 class RunFlagsService:
-    """Checks the flags `run` and `resume` are given before any run is touched, and settles the settings a new run
-    starts with from `run`'s. Construction does nothing."""
+    """Checks the flags `run` and `resume` are given before any run is touched, and settles what a new run starts
+    with from `run`'s: its settings, the launcher its isolation gives and the branch it starts from. Construction does
+    nothing."""
 
-    def __init__(self, records: RunRecords, settings: RunSettingsService, phases: AgentPhases) -> None:
+    def __init__(
+        self,
+        records: RunRecords,
+        settings: RunSettingsService,
+        phases: AgentPhases,
+        *,
+        isolation: IsolationProbe,
+        base: BaseBranchService,
+    ) -> None:
         self._records = records
         self._settings = settings
         self._phases = phases
+        self._isolation = isolation
+        self._base = base
 
     def resume_flags(
         self, verify: Sequence[str], *, from_env: bool, verify_json: str | None, harness_timeouts: Sequence[str],
@@ -32,15 +45,21 @@ class RunFlagsService:
             return commands, None
         return commands, (default, per_phase)
 
-    def settle(self, cmd: SettleRun) -> tuple[Path, RecordedSettings]:
-        """The located repository and the settings a new run of `cmd`'s target starts with.
+    def settle(self, cmd: SettleRun) -> RunSettled:
+        """The located repository, the settings a new run of `cmd`'s target starts with, the branch it starts from and
+        the launcher its isolation gives.
 
         In this order, an earlier refusal winning and nothing after it running: the suite (`verify_commands`), the
         target combination (`check_run_targets`), the timeouts (against the task phases for a card or story target,
         the milestone phases otherwise), all three reading nothing and refusing with `RunFlagError`; then
         `cmd.repo_dir` located (`RecordsRefusedError` propagates, no profile read); then the settings resolved at the
-        located root with one profile read, each the flag's when given, else the profile's, else the default; an empty
-        suite is not given. `InvalidProfileError`, `UnreadableProfileError` and `ValueError` propagate.
+        located root with one profile read, each the flag's when given, else the profile's, else the default, an empty
+        suite not given (`InvalidProfileError`, `UnreadableProfileError` and `ValueError` propagate); then, unless
+        `cmd.dry_run`, the settled isolation resolved through `IsolationProbe` (`IsolationUnavailableError` propagates
+        and no git runs), a dry run probing nothing and answering no launcher and no warning; last, the settled base
+        branch resolved at the located root through `BaseBranchService`, reading git only (`BaseBranchError`
+        propagates). `RunSettled.settings.base_branch` stays what was asked; `RunSettled.base_branch` is the branch
+        that exists.
         """
         commands = verify_commands(cmd.verify, from_env=cmd.verify_from_env, raw=cmd.verify_json)
         check_run_targets(
@@ -59,4 +78,9 @@ class RunFlagsService:
             harness_timeouts=per_phase or None,
             max_limit_wait_hours=cmd.max_limit_wait_hours,
         ))
-        return root, resolved
+        launcher: Launcher | None = None
+        warning: str | None = None
+        if not cmd.dry_run:
+            launcher, warning = self._isolation.resolve(resolved.isolation)
+        base_branch = self._base.resolve(root, resolved.base_branch)
+        return RunSettled(root, resolved, base_branch, launcher, warning)

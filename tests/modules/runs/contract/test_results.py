@@ -168,20 +168,28 @@ def test_a_resume_is_resumed_or_refused():
 
 
 def test_the_settle_results_are_frozen_and_compare_by_value():
+    settled = RunSettled(Path("/r"), RecordedSettings(), "main")
+
     with pytest.raises(dataclasses.FrozenInstanceError):
         RunFlagRefused("'--board' / '--card'", "m").option = "x"
 
+    assert ([field.name for field in dataclasses.fields(RunSettled)], settled.launcher, settled.isolation_warning) == (
+        ["root", "settings", "base_branch", "launcher", "isolation_warning"], None, None,
+    )
     assert [
-        RunSettled(Path("/r"), RecordedSettings()) == RunSettled(Path("/r"), RecordedSettings()),
-        RunSettled(Path("/r"), RecordedSettings()) != RunSettled(Path("/s"), RecordedSettings()),
-        RunSettled(Path("/r"), RecordedSettings()) != RunSettled(Path("/r"), RecordedSettings(max_concurrent=2)),
+        settled == RunSettled(Path("/r"), RecordedSettings(), "main"),
+        settled != RunSettled(Path("/s"), RecordedSettings(), "main"),
+        settled != RunSettled(Path("/r"), RecordedSettings(max_concurrent=2), "main"),
+        settled != RunSettled(Path("/r"), RecordedSettings(), "trunk"),
+        settled != RunSettled(Path("/r"), RecordedSettings(), "main", "bwrap"),
+        settled != RunSettled(Path("/r"), RecordedSettings(), "main", None, "weak"),
         RunFlagRefused("a", "m") == RunFlagRefused("a", "m"),
         RunFlagRefused("a", "m") != RunFlagRefused("b", "m"),
         RunFlagRefused("a", "m") != RunFlagRefused("a", "n"),
         SettleRefused("RepoDirError", "m") == SettleRefused("RepoDirError", "m"),
         SettleRefused("RepoDirError", "m") != SettleRefused("InvalidProfileError", "m"),
         SettleRefused("RepoDirError", "m") != ResumeRefused("RepoDirError", "m"),
-    ] == [True] * 9
+    ] == [True] * 12
 
 
 def test_a_settle_is_settled_or_refused():

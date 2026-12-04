@@ -3,17 +3,32 @@ from pathlib import Path
 import pytest
 
 from tests.modules.runs.application.services.story_rig import ROOT, TASK_PHASES, a_settle_rig
-from unlit.modules.runs.contract import SettleRun
-from unlit.modules.runs.domain.errors import InvalidProfileError, RecordsRefusedError, RunFlagError, UnreadableProfileError
+from unlit.modules.runs.application.logic.base_branch import CHECKED_OUT, ORIGIN_HEAD, branch_probes
+from unlit.modules.runs.contract import RunSettled, SettleRun
+from unlit.modules.runs.domain.errors import (
+    BaseBranchError,
+    InvalidProfileError,
+    IsolationUnavailableError,
+    RecordsRefusedError,
+    RunFlagError,
+    UnreadableProfileError,
+)
 from unlit.modules.runs.domain.settings import ProfileValues, RecordedSettings
 
 FOLDER = Path("rel/repo")
 REPO_DIR = "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo)"
 TASK_TEXT = ", ".join(TASK_PHASES)
+UNAVAILABLE = IsolationUnavailableError("bwrap", "bwrap --ro-bind / / true: exit 1")
 PROFILE = ProfileValues(
     base_branch="trunk", max_concurrent=3, isolation="bwrap", verify=("profile suite",), harness_timeout=900.0,
     harness_timeouts={"review": 1200.0},
 )
+
+
+def heads(name: str) -> tuple[str, ...]:
+    return branch_probes(name)[0]
+
+
 FROM_PROFILE = RecordedSettings(
     base_branch="trunk", max_concurrent=3, isolation="bwrap", verify=("profile suite",), harness_timeout=900.0,
     harness_timeouts={"review": 1200.0},
@@ -72,24 +87,28 @@ def test_a_flag_refusal_locates_nothing_and_reads_no_profile(when, option):
     with pytest.raises(RunFlagError) as caught:
         rig.flags().settle(when)
 
-    assert (caught.value.option, rig.records.located_from, rig.profiles.calls) == (option, [], [])
+    assert (caught.value.option, rig.records.located_from, rig.profiles.calls, rig.isolation.asked, rig.steps.calls) == (
+        option, [], [], [], [],
+    )
 
 
-def test_a_refused_locate_reads_no_profile():
+def test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git():
     rig = a_settle_rig(located=RecordsRefusedError("RepoDirError", REPO_DIR))
 
     with pytest.raises(RecordsRefusedError) as caught:
         rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p"))
 
-    assert (caught.value.kind, rig.records.located_from, rig.profiles.calls) == ("RepoDirError", [FOLDER], [])
+    assert (caught.value.kind, rig.records.located_from, rig.profiles.calls, rig.isolation.asked, rig.steps.calls) == (
+        "RepoDirError", [FOLDER], [], [], [],
+    )
 
 
 def test_the_profile_is_read_once_at_the_located_root():
     rig = a_settle_rig()
 
-    root, _settings = rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p"))
+    settled = rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p"))
 
-    assert (root, rig.records.located_from, rig.profiles.calls) == (ROOT, [FOLDER], [ROOT])
+    assert (settled.root, rig.records.located_from, rig.profiles.calls) == (ROOT, [FOLDER], [ROOT])
 
 
 @pytest.mark.parametrize("when, listed", [
@@ -124,11 +143,13 @@ def test_the_timeouts_are_checked_against_the_target_s_agent_phases(when, listed
                  id="a-per-phase-flag-replaces-both-timeouts"),
 ])
 def test_a_flag_beats_the_profile_and_the_profile_beats_the_default(when, settled):
-    assert a_settle_rig(PROFILE).flags().settle(when) == (ROOT, settled)
+    assert a_settle_rig(PROFILE).flags().settle(when).settings == settled
 
 
 def test_with_a_silent_profile_the_defaults_apply():
-    assert a_settle_rig().flags().settle(SettleRun(FOLDER, board=True)) == (ROOT, RecordedSettings())
+    assert a_settle_rig().flags().settle(SettleRun(FOLDER, board=True)) == RunSettled(
+        ROOT, RecordedSettings(), "main", "bwrap",
+    )
 
 
 @pytest.mark.parametrize("refusal", [
@@ -149,3 +170,53 @@ def test_a_flag_that_breaks_a_settings_rule_is_a_value_error_after_the_read():
         rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p", max_limit_wait_hours=-1.0))
 
     assert rig.profiles.calls == [ROOT]
+
+
+def test_an_unavailable_isolation_runs_no_git():
+    rig = a_settle_rig(isolation={"bwrap": UNAVAILABLE})
+
+    with pytest.raises(IsolationUnavailableError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p", isolation="bwrap"))
+
+    assert (caught.value, rig.isolation.asked, rig.steps.calls) == (UNAVAILABLE, ["bwrap"], [])
+
+
+@pytest.mark.parametrize("profile, when, asked", [
+    pytest.param(None, SettleRun(FOLDER, milestone="m", branch_prefix="p"), ["auto"], id="default-auto"),
+    pytest.param(PROFILE, SettleRun(FOLDER, milestone="m", branch_prefix="p"), ["bwrap"], id="profile"),
+    pytest.param(PROFILE, SettleRun(FOLDER, milestone="m", branch_prefix="p", isolation="none"), ["none"], id="flag"),
+    pytest.param(PROFILE, SettleRun(FOLDER, milestone="m", branch_prefix="p", dry_run=True), [],
+                 id="dry-run-probes-nothing"),
+])
+def test_the_isolation_asked_is_the_settled_one(profile, when, asked):
+    rig = a_settle_rig(profile)
+
+    rig.flags().settle(when)
+
+    assert rig.isolation.asked == asked
+
+
+@pytest.mark.parametrize("profile, when, argvs, base", [
+    pytest.param(None, SettleRun(FOLDER, milestone="m", branch_prefix="p"), [ORIGIN_HEAD, CHECKED_OUT, heads("main")],
+                 "main", id="derived"),
+    pytest.param(PROFILE, SettleRun(FOLDER, milestone="m", branch_prefix="p"), [heads("trunk")], "trunk", id="profile"),
+    pytest.param(PROFILE, SettleRun(FOLDER, milestone="m", branch_prefix="p", base_branch="main"), [heads("main")],
+                 "main", id="flag"),
+    pytest.param(None, SettleRun(FOLDER, milestone="m", branch_prefix="p", dry_run=True),
+                 [ORIGIN_HEAD, CHECKED_OUT, heads("main")], "main", id="dry-run-still-resolves"),
+])
+def test_the_base_asked_is_the_settled_one_at_the_located_root(profile, when, argvs, base):
+    rig = a_settle_rig(profile)
+
+    settled = rig.flags().settle(when)
+
+    assert (settled.base_branch, rig.steps.calls) == (base, [(ROOT, argv) for argv in argvs])
+
+
+def test_a_missing_base_branch_is_refused_after_the_probe():
+    rig = a_settle_rig()
+
+    with pytest.raises(BaseBranchError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p", base_branch="nope"))
+
+    assert (caught.value.branches, rig.isolation.asked) == (("main", "trunk"), ["auto"])

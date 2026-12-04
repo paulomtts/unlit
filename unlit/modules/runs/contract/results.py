@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from unlit.modules.runs.domain.published import RecordedSettings
+from unlit.modules.runs.domain.published import Launcher, RecordedSettings
 
 
 @dataclass(frozen=True)
@@ -258,11 +258,16 @@ fit the loaded run."""
 
 @dataclass(frozen=True)
 class RunSettled:
-    """`run`'s flags are fine: `root` is the located repository and `settings` the settings a new run there starts
-    with."""
+    """`run`'s flags are fine: `root` is the located repository, `settings` the settings a new run there starts with,
+    and `base_branch` the existing branch it starts from. `launcher` is the mode the settled isolation gives on this
+    host and `isolation_warning` why it is weaker than asked, or `None`; both are `None` for a dry run, which probes
+    nothing."""
 
     root: Path
     settings: RecordedSettings
+    base_branch: str
+    launcher: Launcher | None = None
+    isolation_warning: str | None = None
 
 
 @dataclass(frozen=True)

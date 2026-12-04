@@ -8,7 +8,7 @@ from typing import Any
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
-from tests.fakes.fake_isolation_probe import FakeIsolationProbe
+from tests.fakes.fake_isolation_probe import Answer, FakeIsolationProbe
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
@@ -19,11 +19,13 @@ from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_milestone, seed_story
 from tests.modules.runs.builders import a_plan_id
+from unlit.modules.runs.application.logic.base_branch import CHECKED_OUT, LOCAL_BRANCHES, ORIGIN_HEAD, branch_probes
 from unlit.modules.runs.application.logic.comments import compose_run_end
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
@@ -93,6 +95,16 @@ RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "su
 
 TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
 PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
+SHA = "a" * 40 + "\n"
+SETTLE_GIT: dict[tuple[str, ...], str | None] = {
+    ORIGIN_HEAD: None,
+    CHECKED_OUT: "main\n",
+    branch_probes("main")[0]: SHA,
+    branch_probes("trunk")[0]: SHA,
+    branch_probes("nope")[0]: None,
+    branch_probes("nope")[1]: None,
+    LOCAL_BRANCHES: "main\ntrunk\n",
+}
 
 
 def a_silent_profile() -> FakeRunSettings:
@@ -208,7 +220,10 @@ class Rig:
         )
 
     def flags(self) -> RunFlagsService:
-        return RunFlagsService(self.records, RunSettingsService(self.profiles), self.phases)
+        return RunFlagsService(
+            self.records, RunSettingsService(self.profiles), self.phases, isolation=self.isolation,
+            base=BaseBranchService(self.steps),
+        )
 
     def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
         return DetachBoardService(self.board_preflights(), self.board_runs(milestones), self.detacher, self.clock)
@@ -424,9 +439,16 @@ def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID) -> Com
     return compose_run_end(run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total})
 
 
-def a_settle_rig(profile: ProfileValues | Exception | None = None, located: Path | RecordsRefusedError = ROOT) -> Rig:
+def a_settle_rig(
+    profile: ProfileValues | Exception | None = None,
+    located: Path | RecordsRefusedError = ROOT,
+    isolation: Mapping[str, Answer] | None = None,
+    git: Mapping[tuple[str, ...], str | None] | None = None,
+) -> Rig:
     rig = a_bare_rig()
     rig.records.located = located
+    rig.steps.answers.update({**SETTLE_GIT, **(git or {})})
+    rig.isolation.answers.update(isolation or {})
     if profile is not None:
         rig.profiles.answers[ROOT] = profile
     return rig

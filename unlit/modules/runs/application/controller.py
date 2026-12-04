@@ -49,7 +49,6 @@ from unlit.modules.runs.contract import (
     RunReset,
     RunResult,
     RunResumed,
-    RunSettled,
     RunStory,
     SettleRefused,
     SettleResult,
@@ -62,6 +61,7 @@ from unlit.modules.runs.contract import (
     WorkflowStepFailed,
 )
 from unlit.modules.runs.domain.errors import (
+    BaseBranchError,
     BoardError,
     CensusOrderError,
     CheckpointMismatchError,
@@ -258,21 +258,25 @@ class RunsController:
             return ResumeRefused(type(error).__name__, str(error))
 
     def settle(self, cmd: SettleRun) -> SettleResult:
-        """Check `run`'s flags and settle the settings a new run of `cmd`'s target starts with: `RunSettled` with the
-        located repository and the settings (each the flag's when given, else the profile's, else the default),
+        """Check `run`'s flags and settle what a new run of `cmd`'s target starts with: `RunSettled` with the located
+        repository, the settings (each the flag's when given, else the profile's, else the default), the existing
+        branch it starts from, and the launcher and warning its isolation gives (both `None` for a dry run);
         `RunFlagRefused` with the option and text of a flag that is malformed or does not fit, decided before anything
-        is located or read, or `SettleRefused` with the store's kind and message for a repository it cannot locate (no
-        profile read), or with the error's class name and text for an invalid or unreadable profile or a value that
-        breaks a settings rule. Writes nothing and starts no event loop; any other exception propagates."""
+        is located or read; or `SettleRefused` with the store's kind and message for a repository it cannot locate (no
+        profile read), or with the error's class name and text for an invalid or unreadable profile, a value that
+        breaks a settings rule, an isolation this host cannot start (`IsolationUnavailableError`, no git run) or a base
+        branch that does not exist (`BaseBranchError`). Writes nothing and starts no event loop; any other exception
+        propagates."""
         try:
-            root, settings = self._flags.settle(cmd)
+            return self._flags.settle(cmd)
         except RunFlagError as error:
             return RunFlagRefused(error.option, error.message)
         except RecordsRefusedError as error:
             return SettleRefused(error.kind, error.message)
+        except BaseBranchError as error:
+            return SettleRefused("BaseBranchError", str(error))
         except (InvalidProfileError, UnreadableProfileError, ValueError) as error:
             return SettleRefused(type(error).__name__, str(error))
-        return RunSettled(root, settings)
 
     def _requested(self, command: Command, run_id: str, repo_dir: Path) -> ControlRequested | ControlRefused:
         try:
