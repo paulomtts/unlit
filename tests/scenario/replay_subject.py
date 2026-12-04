@@ -41,7 +41,18 @@ UNLIT_BACKUP_STAMP = re.compile(r"(?<![A-Za-z0-9])(?:unlit-\d{8}T\d{6}Z\.db)(?![
 UNLIT_BACKUP_PLACEHOLDER = "unlit-<stamp>.db"
 """What `UNLIT_BACKUP_STAMP` is replaced by."""
 
-REPLAYED: tuple[str, ...] = ("one_card_run", "wiring_card_run")
+REPLAYED: tuple[str, ...] = (
+    "one_card_run",
+    "wiring_card_run",
+    "feed_snapshot_race",
+    "feed_cursor_above_head",
+    "feed_cursor_at_head",
+    "feed_replaced_larger",
+    "feed_replaced_smaller",
+    "feed_from_now",
+    "feed_refusals",
+    "feed_since_seq_resume",
+)
 """The scenarios the replay runs and compares with their recordings."""
 
 AM_SHIM = """import os

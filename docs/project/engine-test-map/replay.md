@@ -30,14 +30,14 @@ None: the replays of this card show no difference that a mask hid.
 | `story_blocked_refused` | left | | card 03.5.9.4, milestone, story and parallel |
 | `story_two_in_sequence` | left | | card 03.5.9.4, milestone, story and parallel |
 | `story_detached_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
-| `feed_snapshot_race` | left | | card 03.5.9.2, contract and feed |
-| `feed_cursor_above_head` | left | | card 03.5.9.2, contract and feed |
-| `feed_cursor_at_head` | left | | card 03.5.9.2, contract and feed |
-| `feed_replaced_larger` | left | | card 03.5.9.2, contract and feed |
-| `feed_replaced_smaller` | left | | card 03.5.9.2, contract and feed |
-| `feed_from_now` | left | | card 03.5.9.2, contract and feed |
-| `feed_refusals` | left | | card 03.5.9.2, contract and feed |
-| `feed_since_seq_resume` | left | | card 03.5.9.2, contract and feed |
+| `feed_snapshot_race` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_snapshot_race]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
+| `feed_cursor_above_head` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_cursor_above_head]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
+| `feed_cursor_at_head` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_cursor_at_head]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
+| `feed_replaced_larger` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_replaced_larger]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am), [runs.db](../engine-deviations.md#the-run-database-is-runsdb) |
+| `feed_replaced_smaller` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_replaced_smaller]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am), [runs.db](../engine-deviations.md#the-run-database-is-runsdb) |
+| `feed_from_now` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_from_now]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
+| `feed_refusals` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_refusals]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `feed_since_seq_resume` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_since_seq_resume]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
 | `milestone_review_fail_relaunch` | left | | card 03.5.9.4, milestone, story and parallel |
 | `milestone_card_killed_in_plan` | left | | card 03.5.9.4, milestone, story and parallel |
 | `milestone_parked_continues` | left | | card 03.5.9.4, milestone, story and parallel |
