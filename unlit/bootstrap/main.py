@@ -1,11 +1,13 @@
 import os
 
 from unlit.bootstrap.app import build_app
-from unlit.bootstrap.settings import Settings
+from unlit.bootstrap.settings import Settings, forget_verify_json
 
 
 def main() -> None:
-    app = build_app(Settings.from_env(os.environ))
+    settings = Settings.from_env(os.environ)
+    forget_verify_json(os.environ)
+    app = build_app(settings)
     try:
         app.cli(obj=app)
     finally:

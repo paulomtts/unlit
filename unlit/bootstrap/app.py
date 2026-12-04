@@ -126,6 +126,11 @@ class App:
     harness: HarnessController
     workflow_board: BoardModuleBoard
 
+    @property
+    def verify_json(self) -> str | None:
+        """`UNLIT_VERIFY_JSON` as the program found it at start; `None` when it was unset."""
+        return self.settings.verify_json
+
 
 def build_app(settings: Settings) -> App:
     version = importlib.metadata.version("unlit")

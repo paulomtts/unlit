@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from unlit.bootstrap.app import build_app
-from unlit.bootstrap.settings import Settings
+from unlit.bootstrap.settings import Settings, forget_verify_json
 
 
 def _filled(value: str, tmp: Path) -> str:
@@ -62,3 +62,32 @@ def test_building_the_settings_and_the_app_creates_nothing(tmp_path: Path):
 
 def test_the_app_carries_the_settings_it_was_built_from(settings):
     assert build_app(settings).settings is settings
+
+
+@pytest.mark.parametrize("env, verify_json", [
+    pytest.param({}, None, id="unset"),
+    pytest.param({"UNLIT_VERIFY_JSON": '["uv run pytest"]'}, '["uv run pytest"]', id="as-given"),
+    pytest.param({"UNLIT_VERIFY_JSON": ""}, "", id="an-empty-value-is-kept"),
+    pytest.param({"UNLIT_VERIFY_JSON": "not json"}, "not json", id="not-checked-here"),
+])
+def test_the_verify_json_is_read_as_given_and_nothing_is_changed(env, verify_json):
+    given = {"XDG_DATA_HOME": "x", **env}
+
+    assert (Settings.from_env(given).verify_json, given) == (verify_json, {"XDG_DATA_HOME": "x", **env})
+
+
+@pytest.mark.parametrize("env, left", [
+    pytest.param({"UNLIT_VERIFY_JSON": "[]", "HOME": "/h"}, {"HOME": "/h"}, id="removed"),
+    pytest.param({"UNLIT_VERIFY_JSON": "", "HOME": "/h"}, {"HOME": "/h"}, id="an-empty-value-is-removed"),
+    pytest.param({"HOME": "/h"}, {"HOME": "/h"}, id="unset"),
+])
+def test_forget_verify_json_removes_only_the_variable(env, left):
+    forget_verify_json(env)
+
+    assert env == left
+
+
+def test_the_app_hands_on_the_verify_json(tmp_path: Path):
+    settings = Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "xdg"), "UNLIT_VERIFY_JSON": '["a"]'})
+
+    assert build_app(settings).verify_json == '["a"]'
