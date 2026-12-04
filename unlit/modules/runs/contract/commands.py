@@ -50,6 +50,9 @@ class StartRun:
     when `None`), `isolation_warning` says why it is weaker than asked, or is `None`; `harness_timeout` is the default
     attempt timeout in seconds, or `None`, and `harness_timeouts` its overrides per phase name. Each command has its own
     `harness_timeouts`. With `detach`, a fresh run's engine runs in a detached child and the start answers at once.
+    With `dry_run`, nothing runs and nothing is written: the answer is a preview of the target's run, and every run-only
+    value (`commands`, `allow_no_verification`, `launcher`, `isolation_warning`, `harness_timeout`, `harness_timeouts`)
+    is not read.
     """
 
     target: RunCard | RunStory | RunMilestone | RunBoard
@@ -62,3 +65,4 @@ class StartRun:
     harness_timeout: float | None = None
     harness_timeouts: Mapping[str, float] = field(default_factory=dict)
     detach: bool = False
+    dry_run: bool = False

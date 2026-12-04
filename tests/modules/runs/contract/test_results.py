@@ -16,6 +16,7 @@ from unlit.modules.runs.contract import (
     RepositoryBusy,
     RunDetached,
     RunIsLive,
+    RunPreviewed,
     RunRefused,
     RunReported,
     RunResult,
@@ -31,6 +32,7 @@ from unlit.modules.runs.contract import (
     pytest.param(lambda: RunReported({"ok": False, "board": True, "levels": [], "milestones": []}), id="a report"),
     pytest.param(lambda: RunDetached({"run_id": "r1", "pid": 4242, "log": "/data/runs/r1/run.log", "detached": True}),
                  id="a detached run"),
+    pytest.param(lambda: RunPreviewed({"board": True, "max_concurrent": 4, "levels": []}), id="a previewed run"),
     pytest.param(lambda: StoryNotFound("m"), id="an unknown story"),
     pytest.param(lambda: StoryBlocked("s1", ("s0",), "m"), id="a blocked story"),
     pytest.param(lambda: MilestoneNotFound("m"), id="an unknown milestone"),
@@ -57,6 +59,8 @@ def test_run_results_differ_by_any_field():
         RunReported({"ok": True}) != RunReported({"ok": False}),
         RunDetached({"pid": 1}) != RunDetached({"pid": 2}),
         RunDetached({"pid": 1}) != RunReported({"pid": 1}),
+        RunPreviewed({"levels": []}) != RunPreviewed({"levels": [{"level": 0}]}),
+        RunPreviewed({"levels": []}) != RunReported({"levels": []}),
         StoryNotFound("a") != StoryNotFound("b"),
         StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s2", ("s0",), "m"),
         StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s1", ("s9",), "m"),
@@ -81,8 +85,12 @@ def test_run_results_differ_by_any_field():
         WorkflowStepFailed("a") != WorkflowStepFailed("b"),
         WalkFailed("a") != WalkFailed("b"),
         CheckpointMismatched("a") != CheckpointMismatched("b"),
-    ] == [True] * 27
+    ] == [True] * 29
 
 
 def test_a_detached_run_is_a_run_result():
     assert RunDetached in get_args(RunResult)
+
+
+def test_a_previewed_run_is_a_run_result():
+    assert RunPreviewed in get_args(RunResult)

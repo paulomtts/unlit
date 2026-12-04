@@ -8,7 +8,7 @@ import pytest
 from unlit.modules.runs.contract import CardNode, RunBoard, RunCard, RunMilestone, RunStory, StartRun
 
 FIELDS = ["target", "root", "base_branch", "commands", "allow_no_verification", "launcher", "isolation_warning",
-          "harness_timeout", "harness_timeouts", "detach"]
+          "harness_timeout", "harness_timeouts", "detach", "dry_run"]
 
 
 def prefix_of(card: CardNode) -> str:
@@ -20,7 +20,7 @@ def test_start_run_defaults_and_field_order():
 
     assert [each.name for each in dataclasses.fields(StartRun)] == FIELDS
     assert (first.commands, first.allow_no_verification, first.launcher, first.isolation_warning, first.harness_timeout,
-            first.harness_timeouts, first.detach) == ((), False, None, None, None, {}, False)
+            first.harness_timeouts, first.detach, first.dry_run) == ((), False, None, None, None, {}, False, False)
     assert first.harness_timeouts is not second.harness_timeouts
 
 
@@ -53,4 +53,5 @@ def test_commands_differ_by_any_field():
         start != dataclasses.replace(start, commands=("uv run pytest",)),
         start != dataclasses.replace(start, harness_timeouts={"review": 900.0}),
         start != dataclasses.replace(start, detach=True),
-    ] == [True] * 9
+        start != dataclasses.replace(start, dry_run=True),
+    ] == [True] * 10

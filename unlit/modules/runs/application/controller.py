@@ -5,6 +5,7 @@ from unlit.modules.runs.application.services.board_run_service import BoardRunSe
 from unlit.modules.runs.application.services.card_run_service import CardRunService
 from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
@@ -21,6 +22,7 @@ from unlit.modules.runs.contract import (
     RunDetached,
     RunIsLive,
     RunMilestone,
+    RunPreviewed,
     RunRefused,
     RunReported,
     RunResult,
@@ -62,6 +64,7 @@ class RunsController:
         board: BoardRunService,
         detached: DetachRunService,
         detached_board: DetachBoardService,
+        dry: DryRunService,
     ) -> None:
         self._card = card
         self._story = story
@@ -69,6 +72,7 @@ class RunsController:
         self._board = board
         self._detached = detached
         self._detached_board = detached_board
+        self._dry = dry
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -81,8 +85,16 @@ class RunsController:
         Every refusal and what is written are the run's, with or without `detach`: each `runs` error a fresh run can
         raise becomes its variant, its message `str(error)`; any other exception, `DetachRefusedError` included, and
         every `BaseException` that is not an `Exception`, propagates unchanged.
+
+        With `cmd.dry_run` nothing runs and nothing is written: `detach` is refused first, as `RunRefused("a dry run
+        writes nothing and cannot be detached")`, then a card target, as `RunRefused("a dry run previews a milestone, a
+        story or the board and does not apply to a card")`, both before anything is read; otherwise the answer is
+        `RunPreviewed` with the preview of the target's fresh run. A preview reads no run-only value, checks no claim
+        and starts no event loop; its refusals are the run's, each mapped to the variant the run's gets.
         """
         try:
+            if cmd.dry_run:
+                return self._previewed(cmd)
             if cmd.detach:
                 return RunDetached(self._detach(cmd))
             return RunReported(self._started(cmd))
@@ -118,6 +130,26 @@ class RunsController:
             return WalkFailed(str(error))
         except CheckpointMismatchError as error:
             return CheckpointMismatched(str(error))
+
+    def _previewed(self, cmd: StartRun) -> RunResult:
+        target = cmd.target
+        if cmd.detach:
+            return RunRefused("a dry run writes nothing and cannot be detached")
+        if isinstance(target, RunCard):
+            return RunRefused("a dry run previews a milestone, a story or the board and does not apply to a card")
+        if isinstance(target, RunStory):
+            return RunPreviewed(self._dry.story(
+                target.story, root=cmd.root, base_branch=cmd.base_branch, branch_prefix=target.branch_prefix,
+            ))
+        if isinstance(target, RunMilestone):
+            return RunPreviewed(self._dry.milestone(
+                target.milestone, root=cmd.root, base_branch=cmd.base_branch, branch_prefix=target.branch_prefix,
+                max_concurrent=target.max_concurrent,
+            ))
+        return RunPreviewed(self._dry.board(
+            root=cmd.root, base_branch=cmd.base_branch, branch_prefix_of=target.branch_prefix_of,
+            max_concurrent=target.max_concurrent,
+        ))
 
     def _started(self, cmd: StartRun) -> dict[str, Any]:
         given = _arguments(cmd)
