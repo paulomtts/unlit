@@ -159,9 +159,9 @@ class MilestoneEngineService:
         lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
         start flush's, the re-roll's, the lanes' in wave order, then the engine's comments'. An exception of the
         supervisor, the lanes, the integration factory or Integrate propagates unchanged, with no final run row and no
-        comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation that
-        arrives while Integrate's thread runs is held until the thread returns, then propagates, its result dropped,
-        no final row written and no comment posted.
+        run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation
+        that arrives while Integrate's thread runs is held until the thread returns, then propagates, its result
+        dropped, no final row written and no cancel or run-end comment posted.
         """
         warnings = self._comments.flush(pre.root, card_ids=milestone_card_ids(pre.milestone_card.id, pre.plan.stories))
         warnings.extend(self._upkeep.reroll_stale_stories(pre.plan.stories, pre.root))
