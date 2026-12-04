@@ -84,3 +84,11 @@ class CancelRun:
 
     run_id: str
     repo_dir: Path
+
+
+@dataclass(frozen=True)
+class ResetRun:
+    """Close the run `run_id` nobody is driving, as the repository `repo_dir` (as typed) recorded it."""
+
+    run_id: str
+    repo_dir: Path

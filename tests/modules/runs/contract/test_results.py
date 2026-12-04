@@ -19,11 +19,14 @@ from unlit.modules.runs.contract import (
     PauseResult,
     RecordsRefused,
     RepositoryBusy,
+    ResetRefused,
+    ResetResult,
     RunDetached,
     RunIsLive,
     RunPreviewed,
     RunRefused,
     RunReported,
+    RunReset,
     RunResult,
     SiblingsUnordered,
     StoryBlocked,
@@ -116,3 +119,21 @@ def test_the_control_results_are_frozen_and_compare_by_value():
 
 def test_a_pause_or_a_cancel_is_requested_or_refused():
     assert (set(get_args(PauseResult)), set(get_args(CancelResult))) == ({ControlRequested, ControlRefused},) * 2
+
+
+def test_the_reset_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ResetRefused("NotResettableError", "m").kind = "UnknownRunError"
+
+    assert [
+        RunReset({"run_id": "r1"}) == RunReset({"run_id": "r1"}),
+        RunReset({"run_id": "r1"}) != RunReset({"run_id": "r2"}),
+        ResetRefused("NotResettableError", "m") == ResetRefused("NotResettableError", "m"),
+        ResetRefused("NotResettableError", "m") != ResetRefused("UnknownRunError", "m"),
+        ResetRefused("NotResettableError", "m") != ResetRefused("NotResettableError", "n"),
+        ResetRefused("NotResettableError", "m") != ControlRefused("NotResettableError", "m"),
+    ] == [True] * 6
+
+
+def test_a_reset_is_done_or_refused():
+    assert set(get_args(ResetResult)) == {RunReset, ResetRefused}

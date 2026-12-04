@@ -10,6 +10,7 @@ from unlit.modules.runs.application.services.detach_board_service import DetachB
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
 from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
+from unlit.modules.runs.application.services.reset_service import ResetService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
     BlockerCycle,
@@ -27,6 +28,9 @@ from unlit.modules.runs.contract import (
     PauseRun,
     RecordsRefused,
     RepositoryBusy,
+    ResetRefused,
+    ResetResult,
+    ResetRun,
     RunCard,
     RunDetached,
     RunIsLive,
@@ -34,6 +38,7 @@ from unlit.modules.runs.contract import (
     RunPreviewed,
     RunRefused,
     RunReported,
+    RunReset,
     RunResult,
     RunStory,
     SiblingsUnordered,
@@ -52,13 +57,16 @@ from unlit.modules.runs.domain.errors import (
     DependencyCycleError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
+    NotResettableError,
     ParentlessCardError,
     RecordsRefusedError,
     RepositoryBusyError,
+    ResetOfLiveRunError,
     RunIsLiveError,
     StoryBlockedError,
     StoryNotFoundError,
     SubtaskWalkError,
+    UnknownRunError,
     WorkflowStepError,
 )
 
@@ -77,6 +85,7 @@ class RunsController:
         dry: DryRunService,
         *,
         control: ControlService,
+        reset: ResetService,
     ) -> None:
         self._card = card
         self._story = story
@@ -86,6 +95,7 @@ class RunsController:
         self._detached_board = detached_board
         self._dry = dry
         self._control = control
+        self._reset = reset
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -157,6 +167,25 @@ class RunsController:
         refusal (its kind and message), nothing recorded. Reads no setting, no clock and no board, and starts no event
         loop; any other exception propagates."""
         return self._requested("cancel", cmd.run_id, cmd.repo_dir)
+
+    def reset(self, cmd: ResetRun) -> ResetResult:
+        """Close the run `cmd.run_id` nobody is driving, as the repository `cmd.repo_dir` (as typed) recorded it:
+        `RunReset` with the answer's payload, or `ResetRefused` with the refusal's kind and message, nothing written.
+
+        The kinds are `UnknownRunError`, `RunIsLiveError` (a live lease, whether seen before the hold or met on
+        entering it), `NotResettableError`, and the store's own (`RepoDirError`, `StoreBusyError`, ...) with its
+        message alone. Reads no setting and no board, and starts no event loop; any other exception propagates.
+        """
+        try:
+            return RunReset(self._reset.reset(cmd.run_id, cmd.repo_dir))
+        except UnknownRunError as error:
+            return ResetRefused("UnknownRunError", str(error))
+        except (ResetOfLiveRunError, RunIsLiveError) as error:
+            return ResetRefused("RunIsLiveError", str(error))
+        except NotResettableError as error:
+            return ResetRefused("NotResettableError", str(error))
+        except RecordsRefusedError as error:
+            return ResetRefused(error.kind, error.message)
 
     def _requested(self, command: Command, run_id: str, repo_dir: Path) -> ControlRequested | ControlRefused:
         try:

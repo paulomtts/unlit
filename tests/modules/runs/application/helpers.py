@@ -1,12 +1,14 @@
 from tests.modules.runs.application.services.story_rig import Rig
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.control_service import ControlService
+from unlit.modules.runs.application.services.reset_service import ResetService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 
 
 def controller(rig: Rig) -> RunsController:
-    """A `RunsController` over `rig`'s fakes, its control requests asked of `rig.records`."""
+    """A `RunsController` over `rig`'s fakes, its control requests and resets asked of `rig.records`."""
     return RunsController(
         rig.card_runs(), StoryRunService(rig.preflights(), rig.engine()), rig.milestone_runs(), rig.board_runs(),
         rig.detach_runs(), rig.detach_boards(), rig.dry_runs(), control=ControlService(rig.records),
+        reset=ResetService(rig.records, rig.clock),
     )

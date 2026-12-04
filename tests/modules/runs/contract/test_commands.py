@@ -5,7 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.runs.contract import CancelRun, CardNode, PauseRun, RunBoard, RunCard, RunMilestone, RunStory, StartRun
+from unlit.modules.runs.contract import (
+    CancelRun,
+    CardNode,
+    PauseRun,
+    ResetRun,
+    RunBoard,
+    RunCard,
+    RunMilestone,
+    RunStory,
+    StartRun,
+)
 
 FIELDS = ["target", "root", "base_branch", "commands", "allow_no_verification", "launcher", "isolation_warning",
           "harness_timeout", "harness_timeouts", "detach", "dry_run"]
@@ -72,3 +82,17 @@ def test_the_control_commands_are_frozen_and_compare_by_value():
         cancel != CancelRun("r1", Path("rel/dir")),
         pause != cancel,
     ] == [True] * 7
+
+
+def test_the_reset_command_is_frozen_and_compares_by_value():
+    reset = ResetRun("r1", Path("."))
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        reset.run_id = "r2"
+
+    assert [
+        reset == ResetRun("r1", Path(".")),
+        reset != ResetRun("r2", Path(".")),
+        reset != ResetRun("r1", Path("rel/dir")),
+        reset != CancelRun("r1", Path(".")),
+    ] == [True] * 4

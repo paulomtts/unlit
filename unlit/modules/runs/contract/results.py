@@ -194,3 +194,24 @@ PauseResult = ControlRequested | ControlRefused
 
 CancelResult = ControlRequested | ControlRefused
 """What asking a run to cancel answers."""
+
+
+@dataclass(frozen=True)
+class RunReset:
+    """The run is canceled, or already was: `data` is the answer, with `run_id`, `previous_status`, `status`,
+    `already_canceled`, `cards` (each `card_id`, `workflow` and `open_in`), `message`, and `took_over` when a dead
+    holder's lease was taken over."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class ResetRefused:
+    """The reset was refused and nothing was written: `kind` is the envelope's error type, `message` its text."""
+
+    kind: str
+    message: str
+
+
+ResetResult = RunReset | ResetRefused
+"""What closing a run nobody is driving answers."""
