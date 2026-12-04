@@ -36,7 +36,8 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_board_claims.py`, `MS` is
 `tests/modules/runs/application/logic/test_milestone_status.py`, `BF` is
 `tests/modules/runs/application/services/test_board_preflight_service.py`, `DP` is
-`tests/modules/runs/domain/test_preflight.py`.
+`tests/modules/runs/domain/test_preflight.py`, `SR` is
+`tests/modules/runs/application/services/test_story_recorder_service.py`.
 
 ## Findings
 
@@ -132,6 +133,14 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `WorkflowStepError` wins over an earlier milestone's `MilestoneBlockersError`, and a branch two milestones need is
     looked up once, not once per milestone (`MB::test_a_branch_two_milestones_need_is_looked_up_once`,
     `BF::test_a_branch_two_milestones_need_is_looked_up_once`). None, by design.
+28. No `am` test names `StoryRecorder`; its writes, outcomes and `KeyError` refusals are proved by the `SR` tests, and
+    that each lane makes the right calls in the right order (the rows a lane's run leaves behind) by the lane rows of
+    `test_orchestrate.md`. A `subtask_row` given with no subtask id raises `KeyError` instead of failing an `assert`;
+    no lane makes that call. None, by design.
+29. That the merged-base lane and the base-only lane write their rows and build their outcomes through the recorder
+    (`base_only_lane` on `StoryRecorderService.without_rows`) is the lanes' to prove. Closed by card `06229e10`.
+30. That `lane` writes a story's rows through the recorder (started on the first subtask, done, stopped, escalated with
+    the started or the planned row) is the lane's to prove. Closed by card `008d8ced`.
 
 ## Where each name went
 
@@ -159,6 +168,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `stale_story_anchors` (779) | each stale story and its anchor subtask | `runs/application/logic/stale_story_anchors.py` |
 | `refresh_git` (571), `reroll_stale_stories` (805) | fetch and prune; the stale stories' rollup | `runs/application/services/repository_upkeep_service.py` |
 | `record_plan` (826) | the pending plan written before the walk | `runs/application/services/plan_record_service.py` |
+| `StoryRecorder` (907), `without_rows` (965) | every row one story's lane writes and every outcome it builds; a row-less one for a story with no subtasks | `runs/application/services/story_recorder_service.py`: `StoryRecorderService` |
 | `control.card_claim`, `control.branch_claim` | the two claim key shapes | `runs/application/logic/claim_keys.py`: `card_claim`, `branch_claim` |
 | `milestone_claims` (1541), `story_claims` (1561) | the keys a milestone run and a story run claim | `runs/application/logic/claim_keys.py` |
 | `milestone_card_ids` (1585) | the cards a run's start flush covers | `runs/application/logic/milestone_card_ids.py` |
@@ -666,3 +676,15 @@ Not built here:
 | `BF::test_a_board_that_is_down_is_refused_leaving_nothing_behind` | a board failure refuses a board run before anything |
 | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a negative max_concurrent`, `a relative root` (Finding 24), `max_concurrent before the base branch`, `the base branch before the root` |
 | `BF::test_a_blocker_that_is_a_story_card_is_ignored` | a `blocked_by` id naming a story card stacks on the base with no lookup |
+| `SR::test_the_first_started_subtask_records_the_subtask_then_the_story_started` | the subtask row then the story row, `started`; the answer is the written row; the planned rows stay `pending` |
+| `SR::test_a_later_started_subtask_records_only_the_subtask` | no story row after the first subtask; `first=True` twice writes the story `started` twice |
+| `SR::test_a_done_subtask_is_recorded_done_from_its_started_row_and_counted_in_order` | each `done` subtask row; `completed` in call order; `tip` written nowhere |
+| `SR::test_done_records_the_story_done_and_answers_its_outcome` | the story `done` row and the whole `done` outcome |
+| `SR::test_a_stop_before_any_subtask_records_only_the_story` | a stop with no subtask row writes the story alone |
+| `SR::test_a_stop_of_a_started_subtask_records_it_stopped_then_the_story` | the started subtask `stopped`, then the story |
+| `SR::test_an_escalation_records_the_named_subtask_row_then_the_story` | rows `the started row`, `the planned row of a subtask never started`, `the planned row of a started subtask`, `no subtask row` |
+| `SR::test_an_outcome_keeps_what_was_true_when_it_was_built` | an outcome already returned keeps its `completed`, `warnings` and `base` |
+| `SR::test_warnings_are_kept_in_arrival_order_across_calls` | warnings in arrival order across calls |
+| `SR::test_a_recorder_without_rows_writes_nothing_and_its_outcomes_have_no_level` | `without_rows` writes nothing; every outcome has `level=None` |
+| `SR::test_a_recorder_without_rows_refuses_every_subtask_write` | every subtask write of a row-less recorder is a `KeyError`, nothing written |
+| `SR::test_a_subtask_it_cannot_find_raises_and_writes_nothing` | a missing subtask is a `KeyError` with nothing written and nothing counted (Finding 28) |
