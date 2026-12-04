@@ -1,9 +1,12 @@
 from pathlib import Path
 
+import pytest
+
 from tests.fakes.fake_run_records import FakeRunRecords
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
+from unlit.modules.runs.domain.stack import RootPlan
 
 STORY = "s1"
 LEVEL = 2
@@ -108,3 +111,125 @@ def test_warnings_are_kept_in_arrival_order_across_calls():
     recorder.add_warnings(["c"])
 
     assert (recorder.done().warnings, len(records.journal)) == (("a", "b", "c"), 1)
+
+
+def test_a_stop_before_any_subtask_records_only_the_story():
+    recorder, records, story, _ = a_recorder()
+
+    outcome = recorder.stopped(FIRST, "plan")
+
+    assert (records.journal, outcome) == (
+        [("record_story", with_status(story, "stopped"))],
+        LaneOutcome(kind="stopped", story=STORY, level=LEVEL, subtask=FIRST, before_phase="plan"),
+    )
+
+
+def test_a_stop_of_a_started_subtask_records_it_stopped_then_the_story():
+    recorder, records, story, subtasks = a_recorder()
+    recorder.started(subtask_id=FIRST, first=True)
+    del records.journal[:]
+
+    outcome = recorder.stopped(FIRST, "review", subtask_row="started")
+
+    assert (records.journal, outcome) == (
+        [
+            ("record_subtask", STORY, with_status(subtasks[FIRST], "stopped")),
+            ("record_story", with_status(story, "stopped")),
+        ],
+        LaneOutcome(kind="stopped", story=STORY, level=LEVEL, subtask=FIRST, before_phase="review"),
+    )
+
+
+@pytest.mark.parametrize("started, subtask_row, written", [
+    pytest.param([FIRST], "started", [FIRST], id="the started row"),
+    pytest.param([], "planned", [FIRST], id="the planned row of a subtask never started"),
+    pytest.param([FIRST], "planned", [FIRST], id="the planned row of a started subtask"),
+    pytest.param([FIRST], None, [], id="no subtask row"),
+])
+def test_an_escalation_records_the_named_subtask_row_then_the_story(started, subtask_row, written):
+    recorder, records, story, subtasks = a_recorder()
+    for each in started:
+        recorder.started(subtask_id=each, first=False)
+    del records.journal[:]
+
+    outcome = recorder.escalated(FIRST, "review", "gate failed", subtask_row=subtask_row)
+
+    assert (records.journal, outcome) == (
+        [("record_subtask", STORY, with_status(subtasks[each], "escalated")) for each in written]
+        + [("record_story", with_status(story, "escalated"))],
+        LaneOutcome(kind="escalated", story=STORY, level=LEVEL, subtask=FIRST, failed_phase="review", detail="gate failed"),
+    )
+
+
+def test_an_outcome_keeps_what_was_true_when_it_was_built():
+    recorder, _, _, _ = a_recorder()
+    recorder.started(subtask_id=FIRST, first=True)
+    early = recorder.stopped(FIRST, "review", subtask_row="started")
+    base = RootPlan(kind="merged", branch="m3/s1-base", blockers=("a", "b"))
+
+    recorder.subtask_done(FIRST, "m3/t1")
+    recorder.add_warnings(["slow gate"])
+    recorder.base_built(base)
+    late = recorder.done()
+
+    assert (early, (late.completed, late.warnings, late.base)) == (
+        LaneOutcome(kind="stopped", story=STORY, level=LEVEL, subtask=FIRST, before_phase="review"),
+        ((FIRST,), ("slow gate",), base),
+    )
+
+
+def test_a_recorder_without_rows_writes_nothing_and_its_outcomes_have_no_level():
+    records = FakeRunRecords()
+    recorder = StoryRecorderService.without_rows(records, STORY)
+
+    outcomes = (recorder.stopped(None, None), recorder.escalated(None, "base", "x"), recorder.done())
+
+    assert (records.journal, outcomes) == ([], (
+        LaneOutcome(kind="stopped", story=STORY, level=None),
+        LaneOutcome(kind="escalated", story=STORY, level=None, failed_phase="base", detail="x"),
+        LaneOutcome(kind="done", story=STORY, level=None),
+    ))
+
+
+@pytest.mark.parametrize("call", [
+    pytest.param(lambda recorder: recorder.started(subtask_id=FIRST, first=True), id="started"),
+    pytest.param(lambda recorder: recorder.subtask_done(FIRST, "m3/t1"), id="subtask_done"),
+    pytest.param(lambda recorder: recorder.stopped(FIRST, "plan", subtask_row="started"), id="stopped of a started subtask"),
+    pytest.param(lambda recorder: recorder.escalated(FIRST, "plan", "x", subtask_row="started"),
+                 id="escalated of a started subtask"),
+    pytest.param(lambda recorder: recorder.escalated(FIRST, "plan", "x", subtask_row="planned"),
+                 id="escalated of a planned subtask"),
+])
+def test_a_recorder_without_rows_refuses_every_subtask_write(call):
+    records = FakeRunRecords()
+    recorder = StoryRecorderService.without_rows(records, STORY)
+
+    with pytest.raises(KeyError):
+        call(recorder)
+
+    assert records.journal == []
+
+
+@pytest.mark.parametrize("call", [
+    pytest.param(lambda recorder: recorder.started(subtask_id=UNPLANNED, first=True), id="started of an unplanned subtask"),
+    pytest.param(lambda recorder: recorder.subtask_done(SECOND, "m3/t2"), id="subtask_done of a subtask never started"),
+    pytest.param(lambda recorder: recorder.stopped(SECOND, "plan", subtask_row="started"),
+                 id="stopped of a subtask never started"),
+    pytest.param(lambda recorder: recorder.escalated(SECOND, "plan", "x", subtask_row="started"),
+                 id="escalated started of a subtask never started"),
+    pytest.param(lambda recorder: recorder.escalated(UNPLANNED, "plan", "x", subtask_row="planned"),
+                 id="escalated planned of an unplanned subtask"),
+    pytest.param(lambda recorder: recorder.escalated(None, "plan", "x", subtask_row="planned"),
+                 id="a subtask row with no subtask id"),
+])
+def test_a_subtask_it_cannot_find_raises_and_writes_nothing(call):
+    recorder, records, _, _ = a_recorder()
+    recorder.started(subtask_id=FIRST, first=True)
+    recorder.subtask_done(FIRST, "m3/t1")
+    before = list(records.journal)
+
+    with pytest.raises(KeyError):
+        call(recorder)
+
+    unchanged = records.journal == before
+    assert (unchanged, recorder.done().completed) == (True, (FIRST,))

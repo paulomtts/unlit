@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from typing import Literal, Self
 
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.domain.lane import LaneKind, LaneOutcome
@@ -18,7 +19,10 @@ class StoryRecorderService:
     `level=level` and `primary=False`, and holds that state as tuples taken when the outcome is built; a later call
     never changes an outcome already returned. The recorder never triggers a stop and raises no lane exception.
 
-    A subtask it cannot find raises `KeyError` and writes nothing.
+    `stopped` and `escalated` take a keyword-only `subtask_row` naming the subtask row to write before the story row,
+    if any: `"started"` is the row `started` answered, `"planned"` the row given at construction. A subtask it cannot
+    find (not among the planned rows for `started` and `"planned"`, never started for `subtask_done` and `"started"`,
+    or a `subtask_row` given with no subtask id) raises `KeyError` and writes nothing.
     """
 
     def __init__(
@@ -38,6 +42,12 @@ class StoryRecorderService:
         self._completed: list[str] = []
         self._warnings: list[str] = []
         self._base: RootPlan | None = None
+
+    @classmethod
+    def without_rows(cls, records: RunRecords, story_id: str) -> Self:
+        """The recorder of a story with no rows: it writes nothing, every subtask write raises `KeyError`, and its
+        outcomes all have `level=None`."""
+        return cls(records, story_id, None, None, {})
 
     def started(self, *, subtask_id: str, first: bool) -> SubtaskRun:
         """Record the planned row of `subtask_id` as `started`, then, when `first`, the story row as `started`.
@@ -61,6 +71,36 @@ class StoryRecorderService:
         self._records.record_subtask(self._story_id, row.model_copy(update={"status": "done"}))
         self._completed.append(subtask_id)
 
+    def stopped(
+        self,
+        subtask_id: str | None,
+        before_phase: str | None,
+        *,
+        subtask_row: Literal["started"] | None = None,
+    ) -> LaneOutcome:
+        """Record the started row of `subtask_id` as `stopped` when `subtask_row` is `"started"`, then the story row as
+        `stopped`; answer the `stopped` outcome with `subtask_id` and `before_phase`."""
+        if subtask_row == "started":
+            self._record_subtask(self._started[subtask_id], "stopped")
+        self._record_story("stopped")
+        return self._outcome("stopped", subtask_id, before_phase=before_phase)
+
+    def escalated(
+        self,
+        subtask_id: str | None,
+        phase: str | None,
+        detail: str | None,
+        *,
+        subtask_row: Literal["started", "planned"] | None = None,
+    ) -> LaneOutcome:
+        """Record the row `subtask_row` names of `subtask_id` as `escalated`, when it names one, then the story row as
+        `escalated`; answer the `escalated` outcome with `subtask_id`, `failed_phase=phase` and `detail`."""
+        if subtask_row is not None:
+            source = self._started if subtask_row == "started" else self._subtask_rows
+            self._record_subtask(source[subtask_id], "escalated")
+        self._record_story("escalated")
+        return self._outcome("escalated", subtask_id, failed_phase=phase, detail=detail)
+
     def base_built(self, base: RootPlan) -> None:
         """Every outcome built from now on carries `base`. Writes nothing."""
         self._base = base
@@ -78,6 +118,9 @@ class StoryRecorderService:
         if self._story_row is None:
             return
         self._records.record_story(self._story_row.model_copy(update={"status": status}))
+
+    def _record_subtask(self, row: SubtaskRun, status: str) -> None:
+        self._records.record_subtask(self._story_id, row.model_copy(update={"status": status}))
 
     def _outcome(
         self,
