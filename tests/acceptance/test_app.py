@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 
 import pytest
@@ -75,3 +76,22 @@ def test_the_run_store_is_closed_even_when_closing_the_board_store_raises(settin
     with pytest.raises(RuntimeError, match="cannot close the board store"):
         main()
     assert closed == ["run_store"]
+
+
+def test_the_program_reads_the_verify_json_once_and_no_command_inherits_it(settings, monkeypatch):
+    app = build_app(settings)
+    built_from = []
+
+    def recording_build(given):
+        built_from.append(given)
+        return app
+
+    monkeypatch.setattr("unlit.bootstrap.main.build_app", recording_build)
+    monkeypatch.setattr(sys, "argv", ["unlit", "--version"])
+    monkeypatch.setenv("XDG_DATA_HOME", str(settings.data_dir.parent))
+    monkeypatch.setenv("UNLIT_VERIFY_JSON", '["uv run pytest"]')
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert (stopped.value.code, [given.verify_json for given in built_from], "UNLIT_VERIFY_JSON" in os.environ) == (
+        0, ['["uv run pytest"]'], False,
+    )
