@@ -80,16 +80,21 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
-from unlit.modules.runstore.adapters.closed_run_journal import ClosedRunJournal
+from unlit.modules.runstore.adapters.busy_retry import BusyRetry
+from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_control_requests import DbControlRequests
 from unlit.modules.runstore.adapters.db_events import DbEvents
 from unlit.modules.runstore.adapters.db_events_reader import DbEventsReader
 from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_logs_reader import DbLogsReader
+from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.db_run_holds import DbRunHolds
+from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
 from unlit.modules.runstore.adapters.db_watch_reader import DbWatchReader
+from unlit.modules.runstore.adapters.live_control import Lease, LiveControl
 from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFiles
 from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
 from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
@@ -98,10 +103,12 @@ from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
 from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
+from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.control_service import ControlService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.hold_service import HoldService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
@@ -336,6 +343,25 @@ def _runstore(
     attempt_files = LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout)
     folders = LocalRepoFolders(files)
     processes = LocalProcesses()
+    holds = DbRunHolds(
+        client=run_store,
+        database=database,
+        projects=projects,
+        leases=leases,
+        events=events,
+        rows=DbRunRows(run_store),
+        checkpoints=DbCheckpoints(run_store),
+        outbox=DbOutbox(run_store),
+        queries=queries,
+        clock=clock,
+        ids=ids,
+        processes=processes,
+        replay=RunReplay(),
+        retry=BusyRetry(),
+        lease=Lease,
+        control=LiveControl,
+        journal=StoreRunJournal,
+    )
 
     status_service = StatusService(
         reader=status_reader,
@@ -390,8 +416,9 @@ def _runstore(
             watch=watch_service,
             backup=backup_service,
             folders=store_folders_service,
-            journal=JournalService(ClosedRunJournal()),
+            journal=JournalService(holds),
             control=control_service,
+            holds=HoldService(holds, folders),
         ),
         run_store,
     )

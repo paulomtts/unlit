@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from unlit.modules.runstore.domain.published import ControlRecord
+from unlit.modules.runstore.domain.published import ClaimEntry, ControlRecord, HolderEntry, SavedEntry
 
 
 @dataclass(frozen=True)
@@ -212,3 +212,84 @@ class ControlRequestRefused:
 
 
 RequestControlResult = ControlRecorded | ControlRequestRefused
+
+
+@dataclass(frozen=True)
+class RunHeld:
+    """The lease is taken under `token` and the run's records are open for writing."""
+
+    token: str
+
+
+@dataclass(frozen=True)
+class LeaseHeld:
+    """Another live process holds the run's lease, `holder`; nothing was taken or written."""
+
+    holder: HolderEntry
+
+
+@dataclass(frozen=True)
+class ClaimHeld:
+    """Another run's live lease holds a claim of the hold, `claim`; nothing was taken or written."""
+
+    claim: ClaimEntry
+
+
+@dataclass(frozen=True)
+class HoldRefused:
+    """The store refused the hold and nothing was taken: `kind` is the refusing error's class name, `message` its
+    text."""
+
+    kind: str
+    message: str
+
+
+HoldRunResult = RunHeld | LeaseHeld | ClaimHeld | HoldRefused
+
+
+@dataclass(frozen=True)
+class RunAdopted:
+    """The lease is taken over and the run's records are open for writing."""
+
+
+@dataclass(frozen=True)
+class LeaseNotHeld:
+    """The lease is no longer under the token given; nothing was opened: `kind` is the error's class name, `message`
+    its text."""
+
+    kind: str
+    message: str
+
+
+AdoptRunResult = RunAdopted | LeaseNotHeld | HoldRefused
+
+
+@dataclass(frozen=True)
+class Applied:
+    """The change happened."""
+
+
+@dataclass(frozen=True)
+class TakeoverShown:
+    """The lease the hold displaced, `None` when the lease was free."""
+
+    holder: HolderEntry | None
+
+
+@dataclass(frozen=True)
+class ControlsApplied:
+    """The work's value."""
+
+    value: object
+
+
+@dataclass(frozen=True)
+class CheckpointShown:
+    """The checkpoint asked for, `None` when there is none."""
+
+    saved: SavedEntry | None
+
+
+ShowCheckpointResult = CheckpointShown | RecordRefused
+
+RecordRowResult = Recorded | RecordRefused

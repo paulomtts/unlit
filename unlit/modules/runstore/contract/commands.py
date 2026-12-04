@@ -1,7 +1,8 @@
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from unlit.kernel.stop import Command
+from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
 
@@ -126,3 +127,130 @@ class RequestControl:
     run_id: str
     command: Command
     repo_dir: Path
+
+
+@dataclass(frozen=True)
+class HoldRun:
+    """Take the lease of the run `run_id` of the repository `repo_dir` (as typed) with every key of `claims`, and open
+    the run's records for writing until `ReleaseRun`."""
+
+    repo_dir: Path
+    run_id: str
+    claims: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AdoptRun:
+    """Take over the handed-off lease `token` of the run `run_id` of the repository `repo_dir` (as typed), with no
+    claim, and open the run's records for writing until `ReleaseRun`."""
+
+    repo_dir: Path
+    run_id: str
+    token: str
+
+
+@dataclass(frozen=True)
+class ReleaseRun:
+    """End the hold `token`: release its claims, then its lease, then close its records; a handed-off hold only closes
+    its records. `failed` says the work done under the hold raised."""
+
+    token: str
+    failed: bool = False
+
+
+@dataclass(frozen=True)
+class HandOffRun:
+    """Stop the heartbeat of the open hold `token` and keep its lease and claims for an adopter."""
+
+    token: str
+
+
+@dataclass(frozen=True)
+class ShowTakeover:
+    """Name the lease the open hold `token` displaced when it was taken."""
+
+    token: str
+
+
+@dataclass(frozen=True)
+class SetLeaseHolder:
+    """Record the process `pid` on this host as the holder of the lease `token` of the run `run_id` of the repository
+    `repo_dir` (as typed)."""
+
+    repo_dir: Path
+    run_id: str
+    token: str
+    pid: int
+
+
+@dataclass(frozen=True)
+class ReleaseHandedOff:
+    """Release the claims, then the lease `token` of the run `run_id` of the repository `repo_dir` (as typed)."""
+
+    repo_dir: Path
+    run_id: str
+    token: str
+
+
+@dataclass(frozen=True)
+class ApplyControls:
+    """Run `work` and answer its value, applying each control request addressed to the open hold `token` to `stop`."""
+
+    token: str
+    work: Callable[[], object]
+    stop: StopSignal
+
+
+@dataclass(frozen=True)
+class ApplyControlsAsync:
+    """Await `work` and answer its value, applying each control request addressed to the open hold `token` to `stop`;
+    a control never cancels `work`."""
+
+    token: str
+    work: Awaitable[object]
+    stop: StopSignal
+
+
+@dataclass(frozen=True)
+class RecordRun:
+    """Insert or update the row of `run`, a run as `Run.model_dump(mode="json")` gives it, in the run this process
+    holds."""
+
+    run: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class RecordStory:
+    """Insert or update the row of `story`, as `StoryRun.model_dump(mode="json")` gives it, in the run this process
+    holds."""
+
+    story: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class RecordSubtaskRow:
+    """Insert or update the row of `subtask` under the story `story_id`, as `SubtaskRun.model_dump(mode="json")` gives
+    it, in the run this process holds."""
+
+    story_id: str
+    subtask: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class RecordAttempt:
+    """Insert or update the row of `attempt`, keyed by its `n`, under the phase `phase_name` of the card `card_id` of
+    the story `story_id`, as `Attempt.model_dump(mode="json")` gives it, in the run this process holds."""
+
+    story_id: str
+    card_id: str
+    phase_name: str
+    attempt: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class ShowCheckpoint:
+    """Show the highest-`seq` checkpoint of the card `card_id` in the run this process holds; of reason `turn` only
+    with `turn_only`."""
+
+    card_id: str
+    turn_only: bool = False

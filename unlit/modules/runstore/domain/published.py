@@ -69,3 +69,43 @@ class ControlRecord:
     row: ControlRow
     already: bool
     effective: Command
+
+
+@dataclass(frozen=True)
+class HolderEntry:
+    """The lease that holds a run: the run, the holder's pid and host, and its last heartbeat."""
+
+    run_id: str
+    pid: int
+    host: str
+    heartbeat_at: datetime
+
+
+@dataclass(frozen=True)
+class ClaimEntry:
+    """A claim key and the live lease of the run that holds it."""
+
+    key: str
+    holder: HolderEntry
+
+
+@dataclass(frozen=True)
+class SavedEntry:
+    """One saved checkpoint as the store holds it: its run, its card, its sequence number, and the checkpoint."""
+
+    run_id: str
+    card_id: str
+    seq: int
+    checkpoint: CheckpointEntry
+
+
+@dataclass(frozen=True)
+class QueuedEntry:
+    """One queued board comment: the run that queued it, its card, its key, its body as queued, and how many posts of it
+    failed."""
+
+    run_id: str
+    card_id: str
+    key: str
+    body: str
+    failed_attempts: int

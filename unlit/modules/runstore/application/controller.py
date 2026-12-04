@@ -1,8 +1,10 @@
 from collections.abc import Callable, Iterator
 
+from unlit.modules.runstore.application.logic.holders import holder_entry
 from unlit.modules.runstore.application.services.backup_service import BackupService
 from unlit.modules.runstore.application.services.control_service import ControlService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.hold_service import HoldService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.runs_service import RunsService
@@ -10,16 +12,31 @@ from unlit.modules.runstore.application.services.status_service import StatusSer
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.contract import (
+    AdoptRun,
+    AdoptRunResult,
+    Applied,
+    ApplyControls,
+    ApplyControlsAsync,
     BackupRefused,
     BackupResult,
     BackupTaken,
+    CheckpointShown,
+    ClaimEntry,
+    ClaimHeld,
     ControlRecorded,
     ControlRequestRefused,
+    ControlsApplied,
     EventsRefused,
     EventsResult,
     EventsShown,
     FolderOpened,
     FolderRefused,
+    HandOffRun,
+    HoldRefused,
+    HoldRun,
+    HoldRunResult,
+    LeaseHeld,
+    LeaseNotHeld,
     ListRuns,
     LogsBroken,
     LogsFollowing,
@@ -30,26 +47,40 @@ from unlit.modules.runstore.contract import (
     OpenBoardsFolderResult,
     OpenRunFolder,
     OpenRunFolderResult,
+    RecordAttempt,
     Recorded,
     RecordPhase,
     RecordPhaseResult,
     RecordRefused,
+    RecordRowResult,
+    RecordRun,
+    RecordStory,
     RecordSubtask,
     RecordSubtaskResult,
+    RecordSubtaskRow,
+    ReleaseHandedOff,
+    ReleaseRun,
     RequestControl,
     RequestControlResult,
+    RunAdopted,
+    RunHeld,
     RunsRefused,
     RunsResult,
     RunsShown,
     SaveCheckpoint,
     SaveCheckpointResult,
+    SetLeaseHolder,
+    ShowCheckpoint,
+    ShowCheckpointResult,
     ShowEvents,
     ShowLogs,
     ShowStatus,
+    ShowTakeover,
     StatusRefused,
     StatusResult,
     StatusShown,
     TakeBackup,
+    TakeoverShown,
     WatchBroken,
     WatchEvents,
     WatchFollowing,
@@ -59,8 +90,11 @@ from unlit.modules.runstore.contract import (
 )
 from unlit.modules.runstore.domain.errors import (
     BackupRefusedError,
+    ClaimHeldError,
     CliError,
     CorruptJournalError,
+    LeaseHeldError,
+    LeaseLostError,
     NoRunOpenError,
     RepoDirError,
     StoreBusyError,
@@ -97,6 +131,7 @@ class RunstoreController:
         *,
         journal: JournalService,
         control: ControlService,
+        holds: HoldService,
     ) -> None:
         self._status = status
         self._runs = runs
@@ -107,6 +142,7 @@ class RunstoreController:
         self._folders = folders
         self._journal = journal
         self._control = control
+        self._holds = holds
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -217,6 +253,108 @@ class RunstoreController:
         except _REFUSED as error:
             return ControlRequestRefused(kind=type(error).__name__, message=str(error))
         return ControlRecorded(record)
+
+    def hold_run(self, cmd: HoldRun) -> HoldRunResult:
+        """`RunHeld(token)` once the lease is taken and the run's records are open; `LeaseHeld` when another live
+        process holds the lease, `ClaimHeld` for the first claim another run's live lease holds, `HoldRefused` for a
+        repository that is no folder or a store refusal; nothing taken. Any other exception propagates."""
+        try:
+            return RunHeld(self._holds.hold(cmd))
+        except LeaseHeldError as error:
+            return LeaseHeld(holder_entry(error.holder))
+        except ClaimHeldError as error:
+            return ClaimHeld(ClaimEntry(error.key, holder_entry(error.holder)))
+        except _REFUSED as error:
+            return HoldRefused(type(error).__name__, str(error))
+
+    def adopt_run(self, cmd: AdoptRun) -> AdoptRunResult:
+        """`RunAdopted()` once the lease is taken over and the run's records are open; `LeaseNotHeld` when the lease
+        is no longer under the token; `HoldRefused` for a repository that is no folder or a store refusal. Any other
+        exception propagates."""
+        try:
+            self._holds.adopt(cmd)
+        except LeaseLostError as error:
+            return LeaseNotHeld(type(error).__name__, str(error))
+        except _REFUSED as error:
+            return HoldRefused(type(error).__name__, str(error))
+        return RunAdopted()
+
+    def release_run(self, cmd: ReleaseRun) -> Applied:
+        """`Applied()` once the hold is ended; every error propagates."""
+        self._holds.release(cmd)
+        return Applied()
+
+    def hand_off_run(self, cmd: HandOffRun) -> Applied:
+        """`Applied()` once the hold is handed off; every error propagates."""
+        self._holds.hand_off(cmd)
+        return Applied()
+
+    def show_takeover(self, cmd: ShowTakeover) -> TakeoverShown:
+        """The lease the hold displaced, or `None`; reads only."""
+        return TakeoverShown(self._holds.took_over(cmd))
+
+    def set_lease_holder(self, cmd: SetLeaseHolder) -> Applied:
+        """`Applied()` once the holder is recorded; every error propagates."""
+        self._holds.set_holder(cmd)
+        return Applied()
+
+    def release_handed_off(self, cmd: ReleaseHandedOff) -> Applied:
+        """`Applied()` once the claims and the lease are released; every error propagates."""
+        self._holds.release_handed_off(cmd)
+        return Applied()
+
+    def apply_controls(self, cmd: ApplyControls) -> ControlsApplied:
+        """The work's value, each control addressed to the hold applied while it ran; the work's error propagates."""
+        return ControlsApplied(self._holds.controlled(cmd))
+
+    async def apply_controls_async(self, cmd: ApplyControlsAsync) -> ControlsApplied:
+        """The awaited work's value, each control addressed to the hold applied while it ran; the work's error and a
+        cancellation propagate."""
+        return ControlsApplied(await self._holds.controlled_async(cmd))
+
+    def record_run(self, cmd: RecordRun) -> RecordRowResult:
+        """`Recorded()` once the run row is written; `RecordRefused` when the store gave up after its retries or this
+        process holds no run. Any other exception, `LeaseLostError` among them, propagates."""
+        try:
+            self._holds.record_run(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def record_story(self, cmd: RecordStory) -> RecordRowResult:
+        """`Recorded()` once the story row is written; `RecordRefused` when the store gave up after its retries or this
+        process holds no run. Any other exception, `LeaseLostError` among them, propagates."""
+        try:
+            self._holds.record_story(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def record_subtask_row(self, cmd: RecordSubtaskRow) -> RecordRowResult:
+        """`Recorded()` once the subtask row is written; `RecordRefused` when the store gave up after its retries or this
+        process holds no run. Any other exception, `LeaseLostError` among them, propagates."""
+        try:
+            self._holds.record_subtask_row(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def record_attempt(self, cmd: RecordAttempt) -> RecordRowResult:
+        """`Recorded()` once the attempt row is written; `RecordRefused` when the store gave up after its retries or this
+        process holds no run. Any other exception, `LeaseLostError` among them, propagates."""
+        try:
+            self._holds.record_attempt(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
+        return Recorded()
+
+    def show_checkpoint(self, cmd: ShowCheckpoint) -> ShowCheckpointResult:
+        """`CheckpointShown` with the held run's checkpoint or `None`; `RecordRefused` when this process holds no run
+        or the store gave up. Any other exception propagates."""
+        try:
+            return CheckpointShown(self._holds.latest_checkpoint(cmd))
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=type(error).__name__, message=str(error))
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:
