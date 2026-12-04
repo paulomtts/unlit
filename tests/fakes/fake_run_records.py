@@ -26,7 +26,8 @@ class FakeRunRecords:
     exception through. `controlled(work, token=..., stop=...)` appends `("controlled", token)`, calls
     `stop.request(command)` for each of `controls` in order, runs `work`, then appends `("closed", token)` and answers
     its result; an exception of `work` propagates with `("closed", token)` not appended. `controlled_async` does the
-    same, awaiting `work` in place of calling it, and writes the same journal entries.
+    same, awaiting `work` in place of calling it, and writes the same journal entries. `took_over(token)` answers
+    `displaced`, the `took_over` given (`None` by default), whatever the token, and appends nothing.
     """
 
     def __init__(
@@ -40,6 +41,7 @@ class FakeRunRecords:
         token: str = "lease-token",
         refusal: LeaseHolder | ClaimHolder | None = None,
         controls: Sequence[Command] = (),
+        took_over: LeaseHolder | None = None,
     ) -> None:
         self.journal: list[tuple] = journal if journal is not None else []
         self.runs: dict[str, Run] = dict(runs or {})
@@ -49,6 +51,7 @@ class FakeRunRecords:
         self.token = token
         self.refusal = refusal
         self.controls: tuple[Command, ...] = tuple(controls)
+        self.displaced = took_over
 
     def record_run(self, run: Run) -> None:
         self.journal.append(("record_run", run))
@@ -76,6 +79,9 @@ class FakeRunRecords:
             yield self.token
         finally:
             self.journal.append(("release", self.token))
+
+    def took_over(self, token: str) -> LeaseHolder | None:
+        return self.displaced
 
     def controlled[T](self, work: Callable[[], T], *, token: str, stop: StopSignal) -> T:
         self.journal.append(("controlled", token))

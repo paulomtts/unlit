@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager
 from typing import Protocol
 
 from unlit.kernel.stop import StopSignal
-from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.models import Attempt, Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 
@@ -25,6 +25,11 @@ class RunRecords(Protocol):
         held: `LeaseHeldError` when another live process holds the run's lease, `ClaimHeldError` for the first claim, in
         the order given, that another run's live lease holds.
         """
+        ...
+
+    def took_over(self, token: str) -> LeaseHolder | None:
+        """The holder whose lease the hold `token` displaced when it was entered: a lease of this run no longer live, as
+        it was (its pid, host and last heartbeat); `None` when the lease was free. Asked inside the hold. Reads only."""
         ...
 
     def controlled[T](self, work: Callable[[], T], *, token: str, stop: StopSignal) -> T:

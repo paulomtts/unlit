@@ -26,16 +26,19 @@ from tests.modules.runs.application.services.story_rig import (
     NOW,
     ROOT,
     RUN_ID,
+    TASK_DIGEST,
     TOKEN,
     A,
     B,
     Rig,
     a_bare_rig,
     a_milestone_rig,
+    a_recorded_milestone_run,
     a_rig,
     post,
     run_end,
 )
+from tests.modules.runs.builders import a_checkpoint, a_plan_id, an_attempt
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_done, compose_escalated
@@ -49,12 +52,14 @@ from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import (
     BoardLockError,
     CardStatusError,
+    CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
     LeaseHeldError,
     RunIsLiveError,
+    WorkflowStepError,
 )
-from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import PhaseRun, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
 
 OTHER_RUN = "20260930T075900Z-0000beef"
@@ -142,6 +147,16 @@ GAVE_UP = WalkEnd("escalated", "resolve", "could not finish the merge")
 RED = "verification failed: uv run pytest — exit 1 — 1 failed"
 INTEGRATE_NAMES = frozenset({"integrations", "merge_tip", "verify_suite"})
 TURNS = 20
+C = a_plan_id(3)
+DEAD_LEASE = LeaseHolder(run_id=MILESTONE_RUN_ID, pid=4141, host="old-box", heartbeat_at=NOW - timedelta(minutes=5))
+TOOK_OVER = {"pid": 4141, "host": "old-box", "heartbeat_at": (NOW - timedelta(minutes=5)).isoformat()}
+ORPHAN = an_attempt(1, "started")
+INTERRUPTED_A1 = SubtaskRun(
+    card_id=A1, branch=A1_BRANCH, base_branch="main", status="escalated", worktree_path=worktree_for(ROOT, A1_BRANCH),
+    phases=[PhaseRun(name="review", kind="agent", status="started", attempts=[ORPHAN])],
+)
+INTERRUPTED_A = StoryRun(card_id=A, title="Story 1", level=0, status="escalated", subtasks=[INTERRUPTED_A1])
+TURN_A1 = a_checkpoint(A1, 4, "turn", phase="review", digest=TASK_DIGEST, run_id=MILESTONE_RUN_ID)
 
 
 class CountingSlots(asyncio.Semaphore):
@@ -238,33 +253,27 @@ def test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pend
     ) == (RUN_ID, TOKEN, {A: (story_row, {A1: a1_row, A2: a2_row})}, None, [], [], [], ("release", TOKEN))
 
 
-@pytest.mark.parametrize("refusal, resumed, error, cause, message, holds", [
-    pytest.param(LIVE_LEASE, False, RunIsLiveError, LeaseHeldError,
+@pytest.mark.parametrize("refusal, error, cause, message", [
+    pytest.param(LIVE_LEASE, RunIsLiveError, LeaseHeldError,
                  f"run {RUN_ID} is still running in pid 4242 on box (heartbeat 12s ago); wait for it to exit, or"
                  f" `unlit status {RUN_ID}`",
-                 True, id="lease-held"),
-    pytest.param(CLAIM_AFTER, False, ClaimedError, ClaimHeldError,
+                 id="lease-held"),
+    pytest.param(CLAIM_AFTER, ClaimedError, ClaimHeldError,
                  f"card {MILESTONE} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for"
                  f" it, or `unlit pause {OTHER_RUN}`",
-                 True, id="claim-taken"),
-    pytest.param(None, True, ValueError, type(None),
-                 f"run {RUN_ID} is a resume: the recorded stage of a resume is not built",
-                 False, id="resumed"),
+                 id="claim-taken"),
 ])
-def test_recorded_refuses_on_entry_with_nothing_written(refusal, resumed, error, cause, message, holds):
+def test_recorded_refuses_on_entry_with_nothing_written(refusal, error, cause, message):
     rig = a_rig()
     rig.records.refusal = refusal
     pre = rig.preflight()
-    if resumed:
-        pre = replace(pre, resumed=pre.run_record)
     before = len(rig.journal)
 
     with pytest.raises(error) as raised, rig.engine().recorded(pre):
         pass
 
-    held = [("hold", RUN_ID, tuple(pre.keys))] if holds else []
     assert (str(raised.value), type(raised.value.__cause__), rig.journal[before:], rig.built, rig.outbox.calls) == (
-        message, cause, held, [], [],
+        message, cause, [("hold", RUN_ID, tuple(pre.keys))], [], [],
     )
 
 
@@ -621,3 +630,105 @@ def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock, exp
     )
     end = run_end(report, total=3, run_id=MILESTONE_RUN_ID)
     assert (rig.posts(), report["warnings"]) == expected(escalation, end)
+
+
+def test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (TURN_A1,)
+    pre = rig.resumed_preflight(a_recorded_milestone_run([INTERRUPTED_A]))
+    before = len(rig.journal)
+
+    with rig.engine().recorded(pre) as recorded:
+        inside = rig.journal[before:]
+
+    assert [entry[0] for entry in inside] == [
+        "hold", "refresh_repository", "record_run", "record_story", "record_subtask", "record_subtask",
+        "record_story", "record_subtask", "record_attempt", "record_subtask",
+    ]
+    assert (inside[0], inside[1], inside[2]) == (
+        ("hold", MILESTONE_RUN_ID, tuple(pre.keys)), ("refresh_repository", ROOT), ("record_run", pre.run_record),
+    )
+    assert inside[-2:] == [
+        ("record_attempt", A, A1, "review", ORPHAN.model_copy(update={"status": "harness_error"})),
+        ("record_subtask", A, INTERRUPTED_A1.model_copy(update={"status": "started"})),
+    ]
+    assert (recorded.checkpoints, recorded.took_over, rig.journal[-1]) == ({A1: TURN_A1}, None, ("release", TOKEN))
+
+
+@pytest.mark.parametrize("checkpoint", [
+    pytest.param(a_checkpoint(A1, 4, "turn", phase="review", digest="task-digest-0", run_id=MILESTONE_RUN_ID),
+                 id="task"),
+    pytest.param(a_checkpoint(f"base-{C}", 2, "turn", phase="resolve", workflow="integrate",
+                              digest="integrate-digest-0", run_id=MILESTONE_RUN_ID), id="integrate-resolver"),
+])
+def test_a_stale_checkpoint_refuses_the_resume_before_the_hold(checkpoint):
+    rig = a_milestone_rig()
+    seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[A, B])
+    rig.records.checkpoints = (checkpoint,)
+    pre = rig.resumed_preflight(a_recorded_milestone_run())
+    before = len(rig.journal)
+
+    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
+        pass
+
+    assert (rig.journal[before:], rig.outbox.calls, rig.built) == ([], [], [])
+
+
+def test_a_resume_of_a_live_run_is_refused_before_git():
+    rig = a_milestone_rig()
+    rig.records.refusal = LeaseHolder(run_id=MILESTONE_RUN_ID, pid=4242, host="box", heartbeat_at=BEAT)
+    pre = rig.resumed_preflight(a_recorded_milestone_run())
+    before = len(rig.journal)
+
+    with pytest.raises(RunIsLiveError) as raised, rig.engine().recorded(pre):
+        pass
+
+    assert (type(raised.value.__cause__), rig.journal[before:]) == (
+        LeaseHeldError, [("hold", MILESTONE_RUN_ID, tuple(pre.keys))],
+    )
+
+
+def test_a_failed_refresh_on_resume_propagates_with_nothing_recorded_and_the_hold_released():
+    rig = a_milestone_rig()
+    failure = WorkflowStepError("fetch failed")
+    rig.steps.refreshed = failure
+    pre = rig.resumed_preflight(a_recorded_milestone_run())
+    before = len(rig.journal)
+
+    with pytest.raises(WorkflowStepError) as raised, rig.engine().recorded(pre):
+        pass
+
+    assert (raised.value, rig.journal[before:]) == (
+        failure, [("hold", MILESTONE_RUN_ID, tuple(pre.keys)), ("refresh_repository", ROOT), ("release", TOKEN)],
+    )
+
+
+@pytest.mark.parametrize("arrange", [
+    pytest.param(lambda rig: None, id="clean"),
+    pytest.param(lambda rig: setattr(rig.records, "controls", ("pause",)), id="paused"),
+    pytest.param(lambda rig: rig.driver.drives.update({A1: requesting("cancel", STOPPED_AT_IMPLEMENT)}), id="canceled"),
+    pytest.param(lambda rig: rig.driver.drives.update({A1: ESCALATED}), id="escalated"),
+    pytest.param(lambda rig: setattr(rig.steps, "verdict", SuiteVerdict("failed", RED)), id="integrate-escalated"),
+])
+@pytest.mark.parametrize("displaced, reported", [
+    pytest.param(None, None, id="a-free-lease"),
+    pytest.param(DEAD_LEASE, TOOK_OVER, id="a-dead-lease"),
+])
+def test_a_resume_reports_resumed_and_took_over_on_every_shape(arrange, displaced, reported):
+    rig = a_milestone_rig()
+    arrange(rig)
+    rig.records.displaced = displaced
+
+    report = rig.run_engine(rig.resumed_preflight(a_recorded_milestone_run()))
+
+    assert (report["resumed"], report.get("took_over"), "took_over" in report) == (True, reported, reported is not None)
+    assert rig.posts()[-1] == post(run_end(report, total=3, run_id=MILESTONE_RUN_ID))
+
+
+def test_a_resumed_lane_is_handed_the_validated_checkpoint():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (TURN_A1,)
+
+    rig.run_engine(rig.resumed_preflight(a_recorded_milestone_run()))
+
+    assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, TURN_A1), (A2, None), (B1, None)]

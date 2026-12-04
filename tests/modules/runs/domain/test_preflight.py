@@ -100,3 +100,7 @@ def test_a_recorded_milestone_run_is_frozen_and_equal_by_value():
         recorded.token = "other"  # type: ignore[misc]
 
     assert (recorded == a_recorded_run(), recorded.token, recorded.checkpoints) == (True, "lease-token", None)
+
+
+def test_a_recorded_milestone_run_took_over_nothing_by_default():
+    assert a_recorded_run().took_over is None

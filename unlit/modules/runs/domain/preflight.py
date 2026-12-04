@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from unlit.modules.runs.domain.census import Census
+from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import Card, CardNode
 from unlit.modules.runs.domain.resume import RunCheckpoint
@@ -39,13 +40,15 @@ class RecordedMilestoneRun:
 
     `run_id` is the run, `token` the lease token its hold yielded, `rows` the plan rows recorded, keyed by story id and,
     within a story, by subtask id. `checkpoints` are what a resume continues, keyed by card id, and `None` on a fresh
-    run. Equal by value.
+    run. `took_over` is the lease of this run that the hold displaced on a resume, `None` when it displaced none and
+    always on a fresh run. Equal by value.
     """
 
     run_id: str
     token: str
     rows: dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
     checkpoints: dict[str, RunCheckpoint] | None
+    took_over: LeaseHolder | None = None
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Mapping, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -39,7 +39,7 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.models import Run, RunConfig
+from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
 from unlit.modules.runs.domain.steps import TipMerge, WalkEnd
@@ -107,6 +107,7 @@ class Rig:
             self.records,
             PlanRecordService(self.records),
             RepositoryUpkeepService(self.steps),
+            MilestoneResumeService(self.records),
             CommentOutboxService(self.outbox, self.board, self.clock),
             partial(RunCommentService, CommentOutboxService(self.outbox, self.board, self.clock), self.clock),
             self.supervisors,
@@ -125,6 +126,10 @@ class Rig:
         given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
         given.update(overrides)
         return self.milestone_preflights().preflight(MILESTONE, **given)
+
+    def resumed_preflight(self, run: Run) -> MilestonePreflight:
+        self.records.runs[run.id] = run
+        return self.milestone_preflights().preflight(None, root=ROOT, resume_run_id=run.id)
 
     def preflight(self, story: str = A, **overrides: Any) -> MilestonePreflight:
         given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
@@ -215,6 +220,21 @@ def started_run(story: str = A, config: RunConfig | None = None) -> Run:
         started_at=NOW,
         config=RunConfig(max_concurrent_stories=1, story_id=story) if config is None else config,
         milestone_id=MILESTONE,
+    )
+
+
+def a_recorded_milestone_run(stories: Sequence[StoryRun] = ()) -> Run:
+    return Run(
+        id=MILESTONE_RUN_ID,
+        workflow=MILESTONE_WORKFLOW,
+        repo_dir=ROOT,
+        base_branch="main",
+        branch_prefix=PREFIX,
+        status="escalated",
+        started_at=NOW,
+        config=RunConfig(max_concurrent_stories=1),
+        milestone_id=MILESTONE,
+        stories=list(stories),
     )
 
 

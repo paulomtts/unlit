@@ -15,10 +15,13 @@ from unlit.modules.runs.application.logic.escalated_payload import escalated_pay
 from unlit.modules.runs.application.logic.integrate_escalated_payload import integrate_escalated_payload
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
+from unlit.modules.runs.application.logic.open_cards import open_cards
+from unlit.modules.runs.application.logic.resume_report import with_resume
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -28,7 +31,7 @@ from unlit.modules.runs.domain.integration import IntegrateEscalation
 from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.preflight import MilestonePreflight, RecordedMilestoneRun
-from unlit.modules.runs.domain.resume import CARD_WORKFLOW
+from unlit.modules.runs.domain.resume import CARD_WORKFLOW, RunCheckpoint
 
 SuperviseFactory = Callable[[Run, RunCommentService], SuperviseService]
 """Builds the lanes' supervisor bound to the run `run`: its lanes write through the run's records, post their comments
@@ -57,6 +60,7 @@ class MilestoneEngineService:
         records: RunRecords,
         plans: PlanRecordService,
         upkeep: RepositoryUpkeepService,
+        resume: MilestoneResumeService,
         comments: CommentOutboxService,
         posters: PosterFactory,
         supervisors: SuperviseFactory,
@@ -70,6 +74,7 @@ class MilestoneEngineService:
         self._records = records
         self._plans = plans
         self._upkeep = upkeep
+        self._resume = resume
         self._comments = comments
         self._posters = posters
         self._supervisors = supervisors
@@ -81,15 +86,29 @@ class MilestoneEngineService:
     def recorded(self, pre: MilestonePreflight) -> Iterator[RecordedMilestoneRun]:
         """Hold the run's lease with `pre.keys`, record the run and its plan, and yield the recorded run.
 
-        A resumed `pre` raises `ValueError` on entry, nothing held or written. A lease another live process holds is
-        `RunIsLiveError` and a key another run took since the preflight is `ClaimedError`, each raised on entry from
-        the records' refusal, nothing written. Under the hold, `pre.run_record` is recorded, then every planned story
-        and its remaining subtasks `pending`; the yielded value carries the lease token, those rows and no checkpoints.
-        On every exit, an exception or a `BaseException` raised in the block included, the hold is released and the
-        exception propagates unchanged; the recorded rows stay.
+        On a resume (`pre.resumed` set), the checkpoints of every open card of the plan are read first, against
+        `digests`: a checkpoint saved under another digest of `task`, or of `integrate` for a resolver
+        `base-<story>`, raises `CheckpointMismatchError` (the first in card order) with nothing held, refreshed or
+        written. Then the hold is taken: a lease another live process holds is `RunIsLiveError` and a key another run
+        took since the preflight is `ClaimedError`, each raised on entry from the records' refusal and chained from
+        it, before git and with nothing written.
+
+        Under the hold, on a resume: the lease the hold displaced is read, git is refreshed (a failed refresh
+        propagates with nothing recorded), `pre.run_record` and the plan are recorded, then every orphan attempt of the
+        resumed run is recorded `harness_error` and every open row of it `started` again. On a fresh run git is not
+        refreshed: `pre.run_record` is recorded, then every planned story and its remaining subtasks `pending`. The
+        yielded value carries the lease token, the plan rows, the checkpoints read (`None` on a fresh run) and the
+        displaced lease (`None` on a fresh run, or when the lease was free). On every exit, an exception or a
+        `BaseException` raised in the block included, the hold is released and the exception propagates unchanged;
+        the recorded rows stay.
         """
-        if pre.resumed is not None:
-            raise ValueError(f"run {pre.run_id} is a resume: the recorded stage of a resume is not built")
+        resumed = pre.resumed
+        checkpoints: dict[str, RunCheckpoint] | None = None
+        reopened: set[str] = set()
+        if resumed is not None:
+            cards = open_cards(pre.plan.stories, branch_prefix=pre.branch_prefix, base_branch=pre.base_branch)
+            checkpoints = self._resume.resume_checkpoints(cards, self._digests)
+            reopened = {card.card_id for card in cards}
         with ExitStack() as stack:
             try:
                 token = stack.enter_context(self._records.hold(pre.run_id, pre.keys))
@@ -97,9 +116,17 @@ class MilestoneEngineService:
                 raise RunIsLiveError(error.holder, self._clock.now()) from error
             except ClaimHeldError as error:
                 raise ClaimedError(error.holder, self._clock.now()) from error
+            took_over = None
+            if resumed is not None:
+                took_over = self._records.took_over(token)
+                self._upkeep.refresh_git(pre.root)
             self._records.record_run(pre.run_record)
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)
-            yield RecordedMilestoneRun(run_id=pre.run_id, token=token, rows=rows, checkpoints=None)
+            if resumed is not None:
+                self._resume.reopen_rows(resumed, reopened)
+            yield RecordedMilestoneRun(
+                run_id=pre.run_id, token=token, rows=rows, checkpoints=checkpoints, took_over=took_over,
+            )
 
     async def run(
         self,
@@ -127,7 +154,9 @@ class MilestoneEngineService:
 
         The report is `controlled_payload`'s on a cancel or pause, `escalated_payload`'s on a lane escalation,
         `integrate_escalated_payload`'s on an Integrate escalation, else `done_payload`'s, with `integrated` as its
-        last key on a milestone run; `bases` is added when a lane built a merged base. Its `warnings` is one list: the
+        last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
+        `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
+        lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
         start flush's, the re-roll's, the lanes' in wave order, then the engine's comments'. An exception of the
         supervisor, the lanes, the integration factory or Integrate propagates unchanged, with no final run row and no
         comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation that
@@ -159,7 +188,7 @@ class MilestoneEngineService:
         total = sum(len(story.subtasks) for story in pre.plan.stories)
         if stop.requested == "cancel":
             self._records.record_run(pre.run_record.model_copy(update={"status": CANCELED}))
-            payload = with_bases(controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
+            payload = _report(pre, recorded, controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
             _comment_cancels(pre, poster, recorded, outcomes, payload)
             return _run_end(pre, poster, recorded, payload, total)
         if any(outcome.kind == "escalated" for outcome in outcomes):
@@ -168,14 +197,14 @@ class MilestoneEngineService:
             payload = escalated_payload(pre.run_id, primary, outcomes, warnings)
             if stop.requested == "pause":
                 payload["control"] = "pause"
-            return _run_end(pre, poster, recorded, with_bases(payload, built), total)
+            return _run_end(pre, poster, recorded, _report(pre, recorded, payload, built), total)
         if stop.requested == "pause":
             self._records.record_run(pre.run_record.model_copy(update={"status": "stopped"}))
-            payload = with_bases(controlled_payload(pre.run_id, "pause", outcomes, warnings), built)
+            payload = _report(pre, recorded, controlled_payload(pre.run_id, "pause", outcomes, warnings), built)
             return _run_end(pre, poster, recorded, payload, total)
         if pre.run_record.config.story_id is not None:
             self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
-            payload = with_bases(done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings), built)
+            payload = _report(pre, recorded, done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings), built)
             return _run_end(pre, poster, recorded, payload, total)
         integration = self._integrations(pre.run_record)
         result = await _to_completion(partial(
@@ -191,7 +220,7 @@ class MilestoneEngineService:
                 **done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings),
                 "integrated": integrated_payload(result),
             }
-        return _run_end(pre, poster, recorded, with_bases(payload, built), total)
+        return _run_end(pre, poster, recorded, _report(pre, recorded, payload, built), total)
 
 
 def _comment_cancels(
@@ -212,6 +241,13 @@ def _comment_cancels(
             relaunch=f"unlit run --milestone {pre.milestone_card.id}",
         )
         payload["warnings"].extend(poster.post(comment, pre.root))
+
+
+def _report(
+    pre: MilestonePreflight, recorded: RecordedMilestoneRun, payload: dict[str, Any], built: list[dict[str, Any]],
+) -> dict[str, Any]:
+    resumed = with_resume(payload, resumed=pre.resumed is not None, took_over=recorded.took_over)
+    return with_bases(resumed, built)
 
 
 def _run_end(

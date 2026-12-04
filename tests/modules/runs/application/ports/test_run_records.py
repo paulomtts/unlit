@@ -229,3 +229,22 @@ def test_controlled_async_lets_an_exception_of_the_work_through():
         asyncio.run(port.controlled_async(work(), token="t-7", stop=StopSignal()))
 
     assert (caught.value, fake.journal) == (failure, [("controlled", "t-7")])
+
+
+DISPLACED = LeaseHolder(run_id="r1", pid=4242, host="box", heartbeat_at=datetime(2026, 9, 30, 7, 59, tzinfo=UTC))
+
+
+@pytest.mark.parametrize("given", [
+    pytest.param({"took_over": DISPLACED}, id="a-dead-lease-taken-over"),
+    pytest.param({}, id="a-free-lease"),
+])
+def test_took_over_answers_the_displaced_holder_and_journals_nothing(given):
+    fake = FakeRunRecords(**given)
+    port: RunRecords = fake
+
+    with port.hold("r1", ["card:c1"]) as token:
+        found = port.took_over(token)
+
+    assert (found, fake.journal) == (
+        given.get("took_over"), [("hold", "r1", ("card:c1",)), ("release", "lease-token")],
+    )
