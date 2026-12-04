@@ -152,7 +152,7 @@ FOLLOWED = frozenset({
 
 CONTRACT_HELPS = frozenset({
     "contract_am", "contract_run", "contract_status", "contract_runs", "contract_events", "contract_logs",
-    "contract_watch", "contract_backup", "contract_pause", "contract_cancel", "contract_reset",
+    "contract_watch", "contract_pause", "contract_cancel", "contract_reset",
 })
 """The recordings whose help commands `HELP_TEXTS` pins."""
 
@@ -163,7 +163,6 @@ NEW_SCOPES: dict[str, frozenset[str]] = {
     "store-file": frozenset({"contract_backup"}),
     "backup-name": frozenset({"contract_backup"}),
     "hello-version": FOLLOWED,
-    "backup-size": frozenset({"contract_backup"}),
     "help-text": CONTRACT_HELPS,
     "usage-width": frozenset({"contract_resume", "contract_run"}),
 }
@@ -230,9 +229,6 @@ TEXT_LINE = "│" + "y" * 101 + "│"
 
 
 @pytest.mark.parametrize("name, before, after", [
-    pytest.param("backup-size", {"data": {"path": "p", "size_bytes": 258048}}, {"data": {"path": "p", "size_bytes": 253952}},
-                 id="backup-size-rewrites-ams-size"),
-    pytest.param("backup-size", {"size_bytes": 4096}, {"size_bytes": 4096}, id="backup-size-leaves-another-size"),
     pytest.param("help-text", {"argv": ["status", "--help"], "stdout": "am's help"},
                  {"argv": ["status", "--help"], "stdout": HELP_TEXTS[("status", "--help")]}, id="help-text-pins-a-help-command"),
     pytest.param("help-text", {"argv": ["status"], "stdout": "x"}, {"argv": ["status"], "stdout": "x"},
@@ -244,7 +240,7 @@ TEXT_LINE = "│" + "y" * 101 + "│"
     pytest.param("usage-width", {"argv": ["run"], "exit_code": 0, "stderr": f"{BOX_LINE}\n"},
                  {"argv": ["run"], "exit_code": 0, "stderr": f"{BOX_LINE}\n"}, id="usage-width-leaves-another-exit"),
 ])
-def test_each_help_and_size_expectation_rewrites_only_its_form(name, before, after):
+def test_each_help_and_width_expectation_rewrites_only_its_form(name, before, after):
     expectation = {each.name: each for each in EXPECTATIONS}[name]
     kept = copy.deepcopy(before)
 

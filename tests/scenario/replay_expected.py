@@ -120,15 +120,6 @@ HELLO_RENAMED_KEY = "unlit"
 UNLIT_VERSION = importlib.metadata.version("unlit")
 """The version of the `unlit` the replay runs: this interpreter's."""
 
-AM_BACKUP_SIZE = 258048
-"""The size of `am.db`'s backups, unmasked in `contract_backup`'s recording."""
-
-UNLIT_BACKUP_SIZE = 253952
-"""The size of `runs.db`'s backups after the same commands."""
-
-BACKUP_SIZE_KEY = "size_bytes"
-"""The key of a backup's size in `backup`'s envelope."""
-
 TERMINAL_WIDTH = int(dict(TERMINAL_PINS)["COLUMNS"])
 """The width the drive renders help and usage text to."""
 
@@ -211,17 +202,6 @@ def _hello_version(value: object) -> object:
     }
 
 
-def _backup_size(value: object) -> object:
-    if isinstance(value, list):
-        return [_backup_size(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    return {
-        key: UNLIT_BACKUP_SIZE if key == BACKUP_SIZE_KEY and item == AM_BACKUP_SIZE else _backup_size(item)
-        for key, item in value.items()
-    }
-
-
 def _help_text(value: object) -> object:
     if isinstance(value, list):
         return [_help_text(item) for item in value]
@@ -263,7 +243,6 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("store-file", "the-run-database-is-runsdb", _in_strings(_store_file)),
     Expectation("backup-name", "the-default-backup-is-named-for-unlit", _in_strings(_backup_name)),
     Expectation("hello-version", "the-followers-hello-carries-unlits-version-under-the-key-am", _hello_version),
-    Expectation("backup-size", "a-backups-size-is-runsdbs", _backup_size),
     Expectation("help-text", "help-and-usage-text-is-unlits-own", _help_text),
     Expectation("usage-width", "help-and-usage-text-is-unlits-own", _usage_width),
 )
