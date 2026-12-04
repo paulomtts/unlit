@@ -12,6 +12,7 @@ from tests.fakes.fake_isolation_probe import FakeIsolationProbe
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
+from tests.fakes.fake_run_settings import FakeRunSettings
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
@@ -44,6 +45,8 @@ from unlit.modules.runs.application.services.plan_record_service import PlanReco
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
+from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
@@ -52,9 +55,11 @@ from unlit.modules.runs.application.services.supervise_service import SuperviseS
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
+from unlit.modules.runs.domain.errors import RecordsRefusedError
 from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW, RunCheckpoint
+from unlit.modules.runs.domain.settings import AgentPhases, ProfileValues
 from unlit.modules.runs.domain.steps import TipMerge, WalkEnd
 
 ROOT = Path("/w/repo")
@@ -86,6 +91,13 @@ MILESTONE_CLEAN = {
 }
 RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "supervisors", "controlled", "closed", "release"})
 
+TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
+PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
+
+
+def a_silent_profile() -> FakeRunSettings:
+    return FakeRunSettings({ROOT: ProfileValues()})
+
 
 @dataclass
 class Rig:
@@ -105,6 +117,8 @@ class Rig:
     integration_error: BaseException | None = None
     driven_from: list[Run] = field(default_factory=list)
     isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
+    profiles: FakeRunSettings = field(default_factory=a_silent_profile)
+    phases: AgentPhases = PHASES
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         self.journal.append(("supervisors", run.id))
@@ -192,6 +206,9 @@ class Rig:
             self.records, self.clock, self.isolation if isolation is None else isolation, self.task_resumes(),
             self.milestone_runs(),
         )
+
+    def flags(self) -> RunFlagsService:
+        return RunFlagsService(self.records, RunSettingsService(self.profiles), self.phases)
 
     def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
         return DetachBoardService(self.board_preflights(), self.board_runs(milestones), self.detacher, self.clock)
@@ -405,3 +422,11 @@ def post(comment: Comment) -> tuple:
 
 def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID) -> Comment:
     return compose_run_end(run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total})
+
+
+def a_settle_rig(profile: ProfileValues | Exception | None = None, located: Path | RecordsRefusedError = ROOT) -> Rig:
+    rig = a_bare_rig()
+    rig.records.located = located
+    if profile is not None:
+        rig.profiles.answers[ROOT] = profile
+    return rig

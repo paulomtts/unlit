@@ -7,6 +7,7 @@ from unlit.modules.runs.contract.commands import (
     RunCard,
     RunMilestone,
     RunStory,
+    SettleRun,
     StartRun,
 )
 from unlit.modules.runs.contract.results import (
@@ -103,6 +104,7 @@ __all__ = [
     "RunResumed",
     "RunResult",
     "RunStory",
+    "SettleRun",
     "SiblingsUnordered",
     "StartRun",
     "Status",

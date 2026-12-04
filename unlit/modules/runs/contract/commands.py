@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from unlit.modules.runs.domain.published import CardNode, Launcher
+from unlit.modules.runs.domain.published import CardNode, IsolationRequest, Launcher
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,34 @@ class StartRun:
     harness_timeouts: Mapping[str, float] = field(default_factory=dict)
     detach: bool = False
     dry_run: bool = False
+
+
+@dataclass(frozen=True)
+class SettleRun:
+    """Check `run`'s flags and settle the settings a new run of that target in the repository `repo_dir` (as typed)
+    starts with. `None` and empty mean "not given": a setting not given is the profile's, else the built-in default.
+
+    `harness_timeouts` are the `--harness-timeout` values as typed (each `SECONDS` or `PHASE=SECONDS`); with
+    `verify_from_env` the suite is the JSON list `verify_json` holds and `verify` must be empty. `verify_json` is not in
+    the command's `repr`.
+    """
+
+    repo_dir: Path
+    card: str | None = None
+    milestone: str | None = None
+    story: str | None = None
+    board: bool = False
+    branch_prefix: str | None = None
+    dry_run: bool = False
+    detach: bool = False
+    max_concurrent: int | None = None
+    base_branch: str | None = None
+    isolation: IsolationRequest | None = None
+    verify: tuple[str, ...] = ()
+    verify_from_env: bool = False
+    verify_json: str | None = field(default=None, repr=False)
+    harness_timeouts: tuple[str, ...] = ()
+    max_limit_wait_hours: float | None = None
 
 
 @dataclass(frozen=True)

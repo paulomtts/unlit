@@ -15,6 +15,7 @@ from unlit.modules.runs.contract import (
     RunCard,
     RunMilestone,
     RunStory,
+    SettleRun,
     StartRun,
 )
 
@@ -115,3 +116,29 @@ def test_the_resume_command_is_frozen_and_compares_by_value():
         resume != ResumeRun("r1", Path("."), harness_override=(60.0, {})),
         resume != ResetRun("r1", Path(".")),
     ] == [True] * 8
+
+
+SETTLE_FIELDS = [
+    "repo_dir", "card", "milestone", "story", "board", "branch_prefix", "dry_run", "detach", "max_concurrent",
+    "base_branch", "isolation", "verify", "verify_from_env", "verify_json", "harness_timeouts", "max_limit_wait_hours",
+]
+
+
+def test_the_settle_command_defaults_and_field_order():
+    settle = SettleRun(Path("rel/repo"))
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        settle.card = "c1"
+
+    assert ([each.name for each in dataclasses.fields(SettleRun)], dataclasses.astuple(settle)) == (
+        SETTLE_FIELDS,
+        (Path("rel/repo"), None, None, None, False, None, False, False, None, None, None, (), False, None, (), None),
+    )
+
+
+def test_the_verify_json_never_shows_in_the_settle_command_s_repr():
+    settle = SettleRun(Path("."), verify_from_env=True, verify_json='["SECRET"]')
+
+    assert ("SECRET" in repr(settle), settle.verify_json, settle == SettleRun(Path("."), verify_from_env=True)) == (
+        False, '["SECRET"]', False,
+    )
