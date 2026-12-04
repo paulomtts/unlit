@@ -17,7 +17,7 @@ from tests.scenario.replay_seams import (
     replace_unlit_database,
     stamp_read_as_am,
 )
-from tests.scenario.replay_subject import as_am
+from tests.scenario.replay_subject import as_am, mask_unlit_backups
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -113,3 +113,19 @@ def test_the_replaced_database_seam_removes_runs_db_and_its_siblings_only(tmp_pa
 @pytest.mark.parametrize("name", ["feed_replaced_larger", "feed_replaced_smaller"])
 def test_the_replaced_feeds_remove_unlits_store(name):
     assert [seam.wrap(feed_contract.Feed.replace_database) for seam in SEAMS[name]] == [replace_unlit_database]
+
+
+@pytest.mark.parametrize("value, expected", [
+    pytest.param("<tmp>/sandbox/data/unlit/backups/unlit-20261204T184137Z.db",
+                 "<tmp>/sandbox/data/unlit/backups/unlit-<stamp>.db", id="the-default-backup"),
+    pytest.param({"unlit-20261204T184137Z.db": ["unlit-20261204T184137Z.db", 7]}, {"unlit-<stamp>.db": ["unlit-<stamp>.db", 7]},
+                 id="in-keys-and-lists"),
+    pytest.param("unlit-2026.db", "unlit-2026.db", id="not-a-stamp"),
+    pytest.param("xunlit-20261204T184137Z.db", "xunlit-20261204T184137Z.db", id="not-after-a-letter"),
+    pytest.param("unlit-20261204T184137Z.dbx", "unlit-20261204T184137Z.dbx", id="not-before-a-letter"),
+    pytest.param("am-20261204T184137Z.db", "am-20261204T184137Z.db", id="not-ams-name"),
+])
+def test_the_renamed_backup_mask(value, expected):
+    kept = copy.deepcopy(value)
+
+    assert (mask_unlit_backups(value), value) == (expected, kept)

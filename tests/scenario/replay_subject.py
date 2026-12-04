@@ -35,6 +35,12 @@ UNLIT_DATA = "unlit"
 UNLIT_VERIFY_VARIABLE = "UNLIT_VERIFY_JSON"
 """The variable `unlit` reads the verification list from, which the `am` shim sets from `VERIFY_VARIABLE`."""
 
+UNLIT_BACKUP_STAMP = re.compile(r"(?<![A-Za-z0-9])(?:unlit-\d{8}T\d{6}Z\.db)(?![A-Za-z0-9])")
+"""`unlit backup`'s default file name, `unlit-` and a UTC stamp, with the boundaries of `masking.BACKUP_STAMP`."""
+
+UNLIT_BACKUP_PLACEHOLDER = "unlit-<stamp>.db"
+"""What `UNLIT_BACKUP_STAMP` is replaced by."""
+
 REPLAYED: tuple[str, ...] = ("one_card_run", "wiring_card_run")
 """The scenarios the replay runs and compares with their recordings."""
 
@@ -132,13 +138,29 @@ CHECK_SEAMS: dict[str, tuple[ModuleType, str]] = {"one_card_run": (recorder, "on
 names, to that `(module, attribute)`: the replay sets it to `in_am_form` of itself while the scenario runs."""
 
 
+def _masked_backup_text(text: str) -> str:
+    return UNLIT_BACKUP_STAMP.sub(UNLIT_BACKUP_PLACEHOLDER, text)
+
+
+def mask_unlit_backups(value: object) -> object:
+    """`value` with every `UNLIT_BACKUP_STAMP` in its strings and keys replaced by `UNLIT_BACKUP_PLACEHOLDER`: lists and
+    dicts are rebuilt, other values returned as they are, `value` unchanged."""
+    if isinstance(value, str):
+        return _masked_backup_text(value)
+    if isinstance(value, list):
+        return [mask_unlit_backups(item) for item in value]
+    if isinstance(value, dict):
+        return {_masked_backup_text(key): mask_unlit_backups(item) for key, item in value.items()}
+    return value
+
+
 def replay(name: str, folder: Path) -> dict:
-    """Run the scenario `name` in a replay sandbox under `folder` and return its masked body stamped with `format` and
-    `scenario`, as a recording is, without `am`.
+    """Run the scenario `name` in a replay sandbox under `folder` and return its body masked as a recording is, and with
+    `unlit`'s default backup name masked by `mask_unlit_backups`, stamped with `format` and `scenario`, without `am`.
 
     `folder` is the temporary root the mask is given. A `RecordingError`, `SandboxError` or `MaskError` the scenario
     raises propagates.
     """
     body = recorder.SCENARIOS[name](build_replay_sandbox(folder), replay_pin())
-    masked = masking.mask(body, folder)
+    masked = mask_unlit_backups(masking.mask(body, folder))
     return {**masked, "format": recording.format_of(masked), "scenario": name}
