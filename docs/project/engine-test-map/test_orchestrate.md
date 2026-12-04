@@ -2,7 +2,7 @@
 
 Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Cards
 `74a873fc`, `736d7362`, `75120e02`, `87bdacd7`,
-`bfe79a91`.
+`bfe79a91`, `625b4209`.
 
 Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/modules/runs/domain/test_supervisor_plan.py`,
 `LR` is `tests/modules/runs/application/logic/test_lane_rows.py`, `CP` is
@@ -68,7 +68,8 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_report_text.py`, `RE` is
 `tests/modules/runs/application/logic/test_reported_errors.py`, `AF` is
 `tests/modules/runs/application/logic/test_assert_fresh_milestone_run.py`, `DT` is
-`tests/modules/runs/domain/test_detach.py`.
+`tests/modules/runs/domain/test_detach.py`, `ZS` is `tests/modules/runs/application/services/test_reset_service.py`, `ZK`
+is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
 
 ## Findings
 
@@ -444,9 +445,9 @@ Not built here:
 | `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending`, `GG::test_after_an_error_no_node_that_has_not_started_starts` | the parked agent is a registered stand-in; real pygents agents are the replay's |
 | `test_a_pygents_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh:3710` | reshaped | `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | the closed-card rule (`done` newest) is `latest_open_checkpoint`'s adapter's (Finding 36) |
 | `test_a_checkpoint_lookup_that_fails_escalates_that_subtask:3740` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message` | row `the checkpoint read fails` |
-| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | left | — | card 03.5.8.2: `reset`: a relaunch after `reset_run` starts the card fresh at worktree |
-| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | left | — | card 03.5.8.2: `reset`: a relaunch after reset ignores an older run's open row |
-| `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | left | — | card 03.5.8.2: `reset`: a relaunch after reset continues the run `open_in` names |
+| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `own-row`; row `none`; both worktree rows and both reasons: after the reset `latest_open_checkpoint` answers `None` (Finding 36), so the lane starts the card fresh |
+| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | row `own-row`; the newest-row rule is `runstore`'s |
+| `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `another-run`; row `a turn under the task digest` |
 | `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | reshaped | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask`, `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base` | the base before the first subtask; after both blockers is the graph's (Finding 34). The base-only half is the `BO` test |
 | `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story` |
 | `test_a_merged_root_story_behind_an_edge_child_completes_instead_of_hanging:4047` | reshaped | `SU::test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it`, `GG::test_the_four_node_shape_completes` |  |

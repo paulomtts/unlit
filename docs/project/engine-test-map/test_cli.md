@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`.
 
 ## Findings
 
@@ -142,6 +142,26 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     without a lease (`QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one`). `runs`' results are
     `PauseResult` and `CancelResult` (`scenario-coverage` asks for `test_pause.py` and `test_cancel.py`). None, by
     design.
+44. `RunRecords.locate`, `live_lease` and `checkpoint_cards` have a fake and no adapter. Locating `--repo-dir` and its
+    `RepoDirError`, judging a lease live over real rows (stale heartbeat, a dead pid on this host, another host whatever
+    its pid), the pairs' order over real rows, and binding the records a reset reads and writes through to the
+    repository `locate` answered are the `RunRecords` adapter's. Closed by card `67fd98f3`.
+45. No acceptance test runs `unlit reset` through the real wiring: `bootstrap` builds no `RunsController`, so the command
+    is registered in the rendering tests' `client` only. The composition root registers it in `_cli()` and adds
+    `tests/acceptance/test_reset.py` (rows: unknown run, done, a reset, already canceled, `--pretty`, `--repo-dir`
+    missing). Closed by card `67fd98f3`.
+46. What a reset leaves in the store (exactly one `run_upsert` event carrying `canceled`, its `seq` after the lease's own
+    event, no checkpoint row changed, the lease row gone after the release, the status rebuilt from the events
+    `canceled`, and a relaunch reading the card closed once the run is canceled) is `record_run`'s, `hold`'s and
+    `latest_open_checkpoint`'s over real rows; `ZS` proves the calls and their order. Closed by card `67fd98f3`.
+47. The read-only check's liveness is judged by the records at the time of their read, and the heartbeat age in the
+    refusal by the service's clock, where `am` used one `now` for both; under an injected clock they agree. None, by
+    design.
+48. The reset texts name `unlit cancel`, `unlit reset`, `unlit resume`, `unlit run` and `unlit runs` where `am` named
+    `am` and `agent-manager runs` (design §5) (`DE`, `ZL`). None, by design.
+49. Every reset refusal is one variant, `ResetRefused(kind, message)`, as pause and cancel's `ControlRefused`; both live
+    wordings are kind `RunIsLiveError`, the recorded `type` (`ZC::test_reset`). The fake's `held_runs` maps a run to
+    `Run | None`, so a run that vanished under the hold can be scripted. None, by design.
 
 ## Where each name went
 
@@ -216,6 +236,16 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `NotRunningError`, `DeadRunError`, `NotAcceptingError` | `unlit/modules/runstore/domain/errors.py` |
 | `_control_message` and the payload | `control_payload` in `unlit/modules/runs/application/logic/control_payload.py` |
 | `_control`, `pause`, `cancel` (the commands) | `unlit/cli/commands/pause.py`, `cancel.py` over `RunsController.pause` / `.cancel` |
+| `reset_run` | `ResetService.reset` in `unlit/modules/runs/application/services/reset_service.py`, answered by `RunsController.reset` |
+| `NotResettableError`, `_not_resettable_error` | `NotResettableError` in `unlit/modules/runs/domain/errors.py` |
+| `_reset_live_error` | `ResetOfLiveRunError` in `unlit/modules/runs/domain/errors.py`, reported as `RunIsLiveError` |
+| `_reset_message` and the payload | `reset_payload` in `unlit/modules/runs/application/logic/reset_payload.py` |
+| `resolve_repo_dir` (for `reset`) | `RunRecords.locate` (Finding 44) |
+| `store_leases.read_lease` + `control.lease_is_live` (for `reset`) | `RunRecords.live_lease` (Finding 44) |
+| `Store.checkpoint_cards` | `RunRecords.checkpoint_cards` (Finding 44) |
+| `run_lease` (for `reset`) | `RunRecords.hold(run_id, ())` |
+| `HANDLED` (for `reset`) | `RunsController.reset`'s mapping |
+| `reset` (the command) | `unlit/cli/commands/reset.py` |
 
 ## Tests
 
@@ -268,6 +298,11 @@ For pause and cancel: `QD` is `tests/modules/runstore/domain/test_control_reques
 `tests/modules/runs/application/logic/test_control_payload.py`; `QP` is `tests/modules/runs/application/test_pause.py`;
 `QC` is `tests/modules/runs/application/test_cancel.py`; `CP` is `tests/cli/commands/test_pause.py`; `CC` is
 `tests/cli/commands/test_cancel.py`.
+
+For reset: `ZL` is `tests/modules/runs/application/logic/test_reset_payload.py`; `ZS` is
+`tests/modules/runs/application/services/test_reset_service.py`; `ZC` is `tests/modules/runs/application/test_reset.py`;
+`CZ` is `tests/cli/commands/test_reset.py`; `ZK` is `tests/modules/runstore/adapters/test_db_checkpoints.py`; `ZE` is
+`tests/modules/runstore/domain/test_lease_row.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -765,29 +800,29 @@ For pause and cancel: `QD` is `tests/modules/runstore/domain/test_control_reques
 | `test_the_detached_child_reports_a_handled_error_and_releases:14537` | reshaped | `HO::test_the_child_reports_a_reported_error_under_the_lease_and_returns` | `am`'s `UnknownCardError` is not a `runs` error: rows `a-value-error`, `a-claim`, `a-refused-store` stand for `HANDLED` |
 | `test_a_crashing_detached_child_writes_no_report_and_still_releases:14559` | reshaped | `HO::test_a_crashing_child_writes_no_report_and_still_releases` | |
 | `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | reshaped | `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises`, `PR::test_release_handed_off_is_journalled` | claims, then lease, then the records closed is the adapter's (`test_orchestrate.md` Finding 46) |
-| `test_reset_records_a_stopped_run_canceled_through_one_journal_line:14660` | left | | `reset`: milestone 5 |
-| `test_reset_closes_a_run_that_never_saved_a_checkpoint:14711` | left | | `reset`: milestone 5 |
-| `test_reset_journals_canceled:14725` | left | | `reset`: milestone 5 |
-| `test_reset_closes_every_resettable_status_of_either_workflow:14745` | left | | `reset`: milestone 5 |
-| `test_reset_pretty_prints_an_indented_envelope:14762` | left | | `reset`: milestone 5 |
-| `test_reset_refuses_an_unknown_run_and_creates_no_run_directory:14781` | left | | `reset`: milestone 5 |
-| `test_reset_refuses_a_run_whose_lease_is_live_and_points_at_am_cancel:14811` | left | | `reset`: milestone 5 |
-| `test_reset_refuses_a_finished_run_and_writes_nothing:14840` | left | | `reset`: milestone 5 |
-| `test_not_resettable_error_is_a_handled_cli_error:14864` | left | | milestone 5 |
-| `test_reset_takes_over_a_dead_lease_and_names_its_holder:14874` | left | | `reset`: milestone 5 |
-| `test_reset_reports_already_for_either_spelling:14904` | left | | `reset`: milestone 5 |
-| `test_two_resets_of_one_run_leave_exactly_one_run_upsert:14928` | left | | `reset`: milestone 5 |
-| `test_a_repeated_reset_reports_the_same_cards_and_writes_nothing:14954` | left | | `reset`: milestone 5 |
-| `test_reset_lists_every_pair_it_checkpointed_in_order_a_done_card_included:14978` | left | | `reset`: milestone 5 |
-| `test_reset_reports_open_in_null_when_its_own_row_is_the_newest:15000` | left | | `reset`: milestone 5 |
-| `test_reset_names_the_run_a_newer_bases_row_keeps_the_card_open_in:15031` | left | | `reset`: milestone 5 |
-| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | left | | `reset`: milestone 5 |
-| `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | left | | `reset`: milestone 5 |
-| `test_reset_of_a_run_whose_journal_is_torn_mid_file_succeeds_and_leaves_the_file:15145` | left | | `reset`: milestone 5 |
+| `test_reset_records_a_stopped_run_canceled_through_one_journal_line:14660` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards`, `ZC::test_reset` | row `reset`; both worktree rows: reset has no worktree port, so it cannot touch one; the one `run_upsert`, its `seq`, the lease row gone and the rebuilt status are the adapter's (Finding 46) |
+| `test_reset_closes_a_run_that_never_saved_a_checkpoint:14711` | reshaped | `ZC::test_reset` | row `no-checkpoint` |
+| `test_reset_journals_canceled:14725` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards` | `record_run` gets `canceled`; the raw line is the adapter's (Finding 46) |
+| `test_reset_closes_every_resettable_status_of_either_workflow:14745` | reshaped | `ZS::test_every_resettable_status_of_either_workflow_is_closed` | six rows |
+| `test_reset_pretty_prints_an_indented_envelope:14762` | reshaped | `CZ::test_reset_renders_the_controllers_answer` | row `reset-pretty` |
+| `test_reset_refuses_an_unknown_run_and_creates_no_run_directory:14781` | reshaped | `ZS::test_a_refused_reset_holds_and_writes_nothing`, `ZC::test_reset` | row `unknown-run`; no hold is "no run directory" |
+| `test_reset_refuses_a_run_whose_lease_is_live_and_points_at_am_cancel:14811` | reshaped | `ZS::test_a_refused_reset_holds_and_writes_nothing`, `DE::test_a_reset_of_a_live_run_names_its_holder_its_heartbeat_age_and_unlit_cancel`, `ZE::test_is_live` | rows `live-this-host`, `live-another-host`; the liveness over real rows is the adapter's (Finding 44) |
+| `test_reset_refuses_a_finished_run_and_writes_nothing:14840` | reshaped | `ZS::test_a_refused_reset_holds_and_writes_nothing` | rows `done-task`, `done-milestone` |
+| `test_not_resettable_error_is_a_handled_cli_error:14864` | reshaped | `ZC::test_reset`, `DE::test_a_finished_run_is_not_resettable_and_points_at_unlit_run` | row `done`: handled is the controller's mapping |
+| `test_reset_takes_over_a_dead_lease_and_names_its_holder:14874` | reshaped | `ZS::test_a_displaced_dead_holder_is_reported_under_took_over`, `ZC::test_reset` | row `took-over`; which lease is dead is the adapter's (Finding 44) |
+| `test_reset_reports_already_for_either_spelling:14904` | reshaped | `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written` | rows `canceled`, `cancelled` |
+| `test_two_resets_of_one_run_leave_exactly_one_run_upsert:14928` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards`, `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written` | the second reset is the already-canceled row |
+| `test_a_repeated_reset_reports_the_same_cards_and_writes_nothing:14954` | reshaped | `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written` | the cards are still reported |
+| `test_reset_lists_every_pair_it_checkpointed_in_order_a_done_card_included:14978` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_checkpoint_cards_lists_each_card_and_workflow_once_in_order` | rows `done-card-included`, `ordered` |
+| `test_reset_reports_open_in_null_when_its_own_row_is_the_newest:15000` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | rows `own-row-is-open`, `none-open`; the newest-row rule is `runstore`'s |
+| `test_reset_names_the_run_a_newer_bases_row_keeps_the_card_open_in:15031` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue` | rows `another-run-keeps-it-open`, `another-run`, `only-its-own-pairs` |
+| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | reshaped | `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry`, `ZC::test_reset` | row `live-at-hold` |
+| `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | reshaped | `ZS::test_the_status_is_reread_under_the_hold_and_a_done_run_is_never_overwritten` | |
+| `test_reset_of_a_run_whose_journal_is_torn_mid_file_succeeds_and_leaves_the_file:15145` | left | | no journal file exists in `unlit`: the events are rows of `runs.db` (Finding 8) |
 | `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left | `I::test_status` rows `corrupt-journal` and `store-busy` | `status`'s members of `HANDLED` proved; `HANDLED` itself: milestone 5 |
 | `test_handled_takes_store_busy_error:15178` | left | `I::test_status` rows `corrupt-journal` and `store-busy` | `status`'s members of `HANDLED` proved; `HANDLED` itself: milestone 5 |
-| `test_a_cancel_of_a_dead_run_points_at_am_resume_and_am_reset:15189` | left | | milestone 5 |
-| `test_resume_refuses_a_reset_run_as_cancelled_and_writes_nothing:15219` | left | | `resume`: milestone 5; `reset`: milestone 5 |
+| `test_a_cancel_of_a_dead_run_points_at_am_resume_and_am_reset:15189` | reshaped | `ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`, `QA::test_a_refused_request_writes_nothing`, `QC::test_cancel` | rows `dead-no-lease`, `dead-lease`; rows `no-lease`, `dead-lease`; row `dead-run` |
+| `test_resume_refuses_a_reset_run_as_cancelled_and_writes_nothing:15219` | left | `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written` | the reset half (a second reset is `already_canceled`) is proved; the resume refusal: card 03.5.8.3 (`37e1719b`) |
 | `test_status_of_a_clean_run_is_checked_and_otherwise_unchanged:15380` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live`, `I::test_status` | row `clean`; row `by-id-in-project` |
 | `test_status_reports_a_run_hand_edited_to_cancelled_as_one_foreign_mismatch:15410` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `hand-edited-cancelled` |
 | `test_the_integrity_check_writes_no_row_and_no_file:15429` | reshaped | `R::test_reading_writes_nothing` | |
@@ -973,3 +1008,17 @@ For pause and cancel: `QD` is `tests/modules/runstore/domain/test_control_reques
 | `tests/modules/runs/contract/test_commands.py::test_the_control_commands_are_frozen_and_compare_by_value` | `PauseRun`, `CancelRun` |
 | `tests/modules/runs/contract/test_results.py::test_the_control_results_are_frozen_and_compare_by_value` | `ControlRequested`, `ControlRefused` |
 | `tests/modules/runs/contract/test_results.py::test_a_pause_or_a_cancel_is_requested_or_refused` | the members of `PauseResult` and `CancelResult` |
+| `PR::test_locate_answers_the_located_folder_or_raises_its_refusal` | the fake's `locate`: rows `located`, `refused`; `located_from` keeps the folder as typed |
+| `PR::test_live_lease_answers_the_runs_holder_and_none_for_another_run` | the fake's `live_lease`: rows `held`, `another-run`, `none` |
+| `PR::test_checkpoint_cards_lists_the_runs_pairs_once_in_order_and_is_journalled` | the fake's `checkpoint_cards`: the run's sorted distinct pairs, journalled |
+| `PR::test_load_run_answers_the_held_run_inside_a_hold` | the fake's `held_runs`: outside, inside and after the hold |
+| `PR::test_a_hold_refusal_is_raised_on_entry_after_the_hold_is_journalled` | the fake's `hold_refusal`: raised on entry, nothing released |
+| `ZS::test_a_store_refusal_on_entry_propagates_with_nothing_written` | a `StoreBusyError` entering the hold propagates as it is |
+| `ZS::test_a_run_missing_under_the_hold_is_closed_from_the_first_read` | the run closed from the read before the hold |
+| `ZS::test_a_refusal_reading_the_cards_propagates_after_the_status_is_recorded` | the `canceled` write stays when reading the cards fails |
+| `ZC::test_a_reset_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
+| `CZ::test_reset_without_a_run_id_is_a_usage_error` | exit 2, the controller never asked |
+| `CZ::test_reset_help_names_its_argument_and_options` | the help's two sentences, `RUN_ID`, `--repo-dir`, `--pretty` |
+| `tests/modules/runs/contract/test_commands.py::test_the_reset_command_is_frozen_and_compares_by_value` | `ResetRun` |
+| `tests/modules/runs/contract/test_results.py::test_the_reset_results_are_frozen_and_compare_by_value` | `RunReset`, `ResetRefused` |
+| `tests/modules/runs/contract/test_results.py::test_a_reset_is_done_or_refused` | the members of `ResetResult` |
