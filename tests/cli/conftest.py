@@ -18,6 +18,7 @@ from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
 from unlit.cli.commands import refs as refs_commands
+from unlit.cli.commands import reset as reset_commands
 from unlit.cli.commands import runs as runs_commands
 from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
@@ -66,5 +67,6 @@ def client():
         backup_commands.register(cli)
         pause_commands.register(cli)
         cancel_commands.register(cli)
+        reset_commands.register(cli)
         return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore, runs))
     return build
