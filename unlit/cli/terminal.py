@@ -45,6 +45,9 @@ def refuse(type: str, message: str, *, pretty: bool) -> NoReturn:
 EXIT_ERROR = 3
 """The exit code of an engine command that refused; `2` is Typer's usage error and `1` a board command's refusal."""
 
+EXIT_ESCALATED = 1
+"""The exit code of an engine command whose run escalated; its envelope is still `{"ok": true, ...}`."""
+
 
 def _json_default(value: object) -> str:
     if isinstance(value, datetime):
@@ -62,6 +65,14 @@ def engine_show(data: object, *, pretty: bool) -> None:
     """Show an engine command's answer: `{"ok": true, "data": data}` as one line of compact JSON with sorted keys, or
     indented by 2 with `pretty`; a value JSON has no type for is printed as its `str()`, a `datetime` as its `isoformat()`."""
     typer.echo(_engine_text({"ok": True, "data": data}, pretty))
+
+
+def engine_report(data: Mapping[str, object], *, pretty: bool) -> None:
+    """Show an engine command's run report as `engine_show` does; then exit with `EXIT_ESCALATED` when the report's
+    `status` is `escalated` or its `escalated` is `True` (that very value), and return otherwise."""
+    engine_show(data, pretty=pretty)
+    if data.get("status") == "escalated" or data.get("escalated") is True:
+        raise typer.Exit(EXIT_ESCALATED)
 
 
 def engine_fail(kind: str, message: str, *, pretty: bool) -> NoReturn:

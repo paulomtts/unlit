@@ -10,7 +10,9 @@ import typer
 
 from unlit.cli.terminal import (
     EXIT_ERROR,
+    EXIT_ESCALATED,
     engine_fail,
+    engine_report,
     engine_show,
     fail,
     refuse,
@@ -141,3 +143,26 @@ def _a_pipe(monkeypatch: pytest.MonkeyPatch) -> object:
 ])
 def test_silence_stdout(monkeypatch, case, observed):
     assert case(monkeypatch) == observed
+
+
+def _exit_of(data: dict[str, object], pretty: bool) -> int:
+    try:
+        engine_report(data, pretty=pretty)
+    except typer.Exit as stopped:
+        return stopped.exit_code
+    return 0
+
+
+@pytest.mark.parametrize("data, pretty, printed, code", [
+    pytest.param({"status": "done"}, False, '{"data":{"status":"done"},"ok":true}\n', 0, id="done"),
+    pytest.param({"status": "stopped"}, False, '{"data":{"status":"stopped"},"ok":true}\n', 0, id="stopped"),
+    pytest.param({"status": "escalated"}, False, '{"data":{"status":"escalated"},"ok":true}\n', 1, id="escalated"),
+    pytest.param({"escalated": True}, False, '{"data":{"escalated":true},"ok":true}\n', 1, id="escalated-flag"),
+    pytest.param({"escalated": False}, False, '{"data":{"escalated":false},"ok":true}\n', 0, id="escalated-false"),
+    pytest.param({"escalated": "yes"}, False, '{"data":{"escalated":"yes"},"ok":true}\n', 0,
+                 id="escalated-truthy-string"),
+    pytest.param({"status": "escalated"}, True, '{\n  "data": {\n    "status": "escalated"\n  },\n  "ok": true\n}\n', 1,
+                 id="pretty"),
+])
+def test_engine_report_prints_and_exits_by_the_report(capsys, data, pretty, printed, code):
+    assert (_exit_of(data, pretty), capsys.readouterr().out, EXIT_ESCALATED) == (code, printed, 1)
