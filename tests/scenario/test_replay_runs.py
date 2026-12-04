@@ -46,6 +46,18 @@ sys.exit(3 if sys.argv[1:2] == ["fail"] else 0)
 DEVIATIONS = REPOSITORY / "docs" / "project" / "engine-deviations.md"
 """The document whose sections decide every expectation."""
 
+REPLAY_MAP = REPOSITORY / "docs" / "project" / "engine-test-map" / "replay.md"
+"""The replay map: one row per scenario."""
+
+VERDICTS = frozenset({"replayed", "deviation", "left"})
+"""The verdicts a row of the replay map may hold."""
+
+LEFT_NOTE = re.compile(r"card 03\.5\.9\.[2-7], ")
+"""How a `left` row's note starts: the card of S9 that replays it."""
+
+DEVIATION_LINK = re.compile(r"\(\.\./engine-deviations\.md#(?P<anchor>[^)\s]+)\)")
+"""A link from the replay map into a section of `engine-deviations.md`."""
+
 
 def _anchors(text: str) -> set[str]:
     return {re.sub(r"[^\w\- ]", "", line[3:].strip().lower()).replace(" ", "-") for line in text.splitlines() if line.startswith("## ")}
@@ -59,6 +71,13 @@ def _strings(value: object) -> list[str]:
     if isinstance(value, dict):
         return [text for key, item in value.items() for text in [key, *_strings(item)]]
     return []
+
+
+def _map_rows() -> list[dict[str, str]]:
+    lines = REPLAY_MAP.read_text(encoding="utf-8").split("\n## Scenarios\n", 1)[1].split("\n## ", 1)[0].splitlines()
+    table = [line for line in lines if line.startswith("|")]
+    header = [cell.strip().replace("`", "") for cell in table[0].strip("|").split("|")]
+    return [dict(zip(header, (cell.strip() for cell in line.strip("|").split("|")), strict=True)) for line in table[2:]]
 
 
 @pytest.mark.parametrize("name", list(REPLAYED))
@@ -209,3 +228,15 @@ def test_every_schema_description_pair_is_found_in_a_replayed_recording():
     ]
 
     assert [am_text for am_text, _ in SCHEMA_DESCRIPTIONS if not any(am_text in text for text in texts)] == []
+
+
+def test_the_replay_map_has_one_row_per_scenario():
+    rows = _map_rows()
+    anchors = _anchors(DEVIATIONS.read_text(encoding="utf-8"))
+
+    assert [row["scenario"].strip("`") for row in rows] == list(recorder.SCENARIOS)
+    assert [row["verdict"] for row in rows if row["verdict"] not in VERDICTS] == []
+    assert tuple(row["scenario"].strip("`") for row in rows if row["verdict"] != "left") == REPLAYED
+    assert [row["scenario"] for row in rows if row["verdict"] == "left" and not LEFT_NOTE.match(row["note"])] == []
+    linked = [found["anchor"] for row in rows if row["verdict"] == "deviation" for found in DEVIATION_LINK.finditer(row["note"])]
+    assert linked != [] and [anchor for anchor in linked if anchor not in anchors] == []
