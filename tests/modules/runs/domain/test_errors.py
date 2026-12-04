@@ -19,6 +19,7 @@ from unlit.modules.runs.domain.errors import (
     DependencyCycleError,
     DetachRefusedError,
     InvalidProfileError,
+    IsolationUnavailableError,
     LeaseHeldError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
@@ -355,4 +356,15 @@ def test_a_reset_of_a_live_run_names_its_holder_its_heartbeat_age_and_unlit_canc
 
     assert (shown, error.run_id, isinstance(error, RuntimeError), "unlit resume" in shown, "unlit status" in shown) == (
         message, "r1", True, False, False,
+    )
+
+
+def test_an_unavailable_isolation_names_the_probe_and_the_way_out():
+    error = IsolationUnavailableError("bwrap", "bwrap --ro-bind / / true: exit 1")
+
+    assert (str(error), error.mode, error.detail, isinstance(error, ValueError)) == (
+        "isolation bwrap is unavailable: bwrap --ro-bind / / true: exit 1 — pass --isolation none to run without it",
+        "bwrap",
+        "bwrap --ro-bind / / true: exit 1",
+        True,
     )

@@ -106,6 +106,19 @@ class CheckpointMismatchError(RuntimeError):
     recorded."""
 
 
+class IsolationUnavailableError(ValueError):
+    """An isolation mode a run records cannot start on this host; nothing was written.
+
+    `mode` is the mode and `detail` the failed probe's reason, which starts with the probe's argv; both are kept as
+    given. The message is `isolation <mode> is unavailable: <detail> — pass --isolation none to run without it`.
+    """
+
+    def __init__(self, mode: str, detail: str) -> None:
+        self.mode = mode
+        self.detail = detail
+        super().__init__(f"isolation {mode} is unavailable: {detail} — pass --isolation none to run without it")
+
+
 class InvalidProfileError(RuntimeError):
     """The repository's profile breaks the profile's rules.
 
