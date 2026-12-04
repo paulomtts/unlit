@@ -975,3 +975,34 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `24d38c1` (milestone 2, `watch`).
 - **Milestone 5.** `as_unlit` renames every key, so the expected hello holds `unlit`; the replay expects the key `am`
   again with `importlib.metadata.version("unlit")` (`replay_expected.py`, `hello-version`).
+
+## A backup's size is `runs.db`'s
+
+- **`am`.** `am backup` reports `size_bytes` of a copy of `am.db`: `258048` after `contract_backup`'s commands.
+- **`unlit`.** `unlit backup` copies `runs.db`, whose schema and pages are `unlit`'s: `253952` after the same commands,
+  the same on every run.
+- **Differs from.** `contract_backup.json:244,293,311`, where the size is unmasked.
+- **Commit.** `300f085` (milestone 2, `runs.db` and `backup`).
+- **Milestone 5.** The replay expects `253952` where the recording holds `258048` (`replay_expected.py`, `backup-size`).
+  The scenario's own check still compares the reported size with the file's (`size_matches`).
+
+## Help and usage text is `unlit`'s own
+
+- **`am`.** Its help is `am`'s program, rendered by Typer 0.27.2.
+- **`unlit`.** Its help is `unlit`'s, rendered by Typer 0.29: the root help is the whole program, board and engine
+  (`A dark software factory.`; `contract_am.json:141`); a type column shows `<bool>` on a flag
+  (`contract_backup.json:180`); options backed by the profile say "Omitted: the profile's ..." and show no
+  `[default: ...]` (`contract_run.json:199`, `run --help`); `brd board` reads `unlit board`; `backup`'s help names
+  `runs.db` and `unlit-<UTC stamp>.db`; an optional argument's row in the Arguments panel shows its bare name, `RUN_ID`,
+  as `am`'s `events` already showed `RUN` (`contract_status.json:272`); and Rich re-wraps and re-pads lines the longer
+  name lengthens (`contract_logs.json:216`, `logs --help`). In a usage error, Rich pads the box to the terminal's 100
+  characters, where the rename (`AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`) lengthened the recorded line past it
+  (`contract_run`'s `--verify-from-env` refusals).
+- **Differs from.** Every `--help` command of `contract_am`, `contract_run`, `contract_status`, `contract_runs`,
+  `contract_events`, `contract_logs`, `contract_watch`, `contract_backup`, `contract_pause`, `contract_cancel` and
+  `contract_reset`, and the usage errors above.
+- **Commit.** `8c48462` (phase 01, the root help); each command's help since.
+- **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
+  (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
+  box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
+  help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check requires.

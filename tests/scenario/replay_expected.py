@@ -11,7 +11,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from tests.scenario import recording
+from tests.scenario.drive import TERMINAL_PINS
 from tests.scenario.masking import as_unlit
+from tests.scenario.replay_help import HELP_TEXTS
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,24 @@ HELLO_RENAMED_KEY = "unlit"
 UNLIT_VERSION = importlib.metadata.version("unlit")
 """The version of the `unlit` the replay runs: this interpreter's."""
 
+AM_BACKUP_SIZE = 258048
+"""The size of `am.db`'s backups, unmasked in `contract_backup`'s recording."""
+
+UNLIT_BACKUP_SIZE = 253952
+"""The size of `runs.db`'s backups after the same commands."""
+
+BACKUP_SIZE_KEY = "size_bytes"
+"""The key of a backup's size in `backup`'s envelope."""
+
+TERMINAL_WIDTH = int(dict(TERMINAL_PINS)["COLUMNS"])
+"""The width the drive renders help and usage text to."""
+
+BOX_EDGE = "│"
+"""The right edge of a Rich box line."""
+
+USAGE_EXIT = 2
+"""The exit code of a usage error."""
+
 
 def _in_strings(change: Callable[[str], str]) -> Callable[[object], object]:
     def rewrite(value: object) -> object:
@@ -191,6 +211,47 @@ def _hello_version(value: object) -> object:
     }
 
 
+def _backup_size(value: object) -> object:
+    if isinstance(value, list):
+        return [_backup_size(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: UNLIT_BACKUP_SIZE if key == BACKUP_SIZE_KEY and item == AM_BACKUP_SIZE else _backup_size(item)
+        for key, item in value.items()
+    }
+
+
+def _help_text(value: object) -> object:
+    if isinstance(value, list):
+        return [_help_text(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rebuilt = {key: _help_text(item) for key, item in value.items()}
+    argv = value.get("argv")
+    if isinstance(argv, list) and "stdout" in value and tuple(argv) in HELP_TEXTS:
+        rebuilt["stdout"] = HELP_TEXTS[tuple(argv)]
+    return rebuilt
+
+
+def _narrowed(line: str) -> str:
+    excess = len(line) - TERMINAL_WIDTH
+    if excess <= 0 or not line.endswith(BOX_EDGE) or line[-1 - excess:-1] != " " * excess:
+        return line
+    return line[:-1 - excess] + BOX_EDGE
+
+
+def _usage_width(value: object) -> object:
+    if isinstance(value, list):
+        return [_usage_width(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rebuilt = {key: _usage_width(item) for key, item in value.items()}
+    if "argv" in value and value.get("exit_code") == USAGE_EXIT and isinstance(value.get("stderr"), str):
+        rebuilt["stderr"] = "\n".join(_narrowed(line) for line in value["stderr"].split("\n"))
+    return rebuilt
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
@@ -202,6 +263,9 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("store-file", "the-run-database-is-runsdb", _in_strings(_store_file)),
     Expectation("backup-name", "the-default-backup-is-named-for-unlit", _in_strings(_backup_name)),
     Expectation("hello-version", "the-followers-hello-carries-unlits-version-under-the-key-am", _hello_version),
+    Expectation("backup-size", "a-backups-size-is-runsdbs", _backup_size),
+    Expectation("help-text", "help-and-usage-text-is-unlits-own", _help_text),
+    Expectation("usage-width", "help-and-usage-text-is-unlits-own", _usage_width),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

@@ -11,6 +11,7 @@ import pytest
 from tests.scenario import contract_reads, feed_contract, recording
 from tests.scenario.masking import as_unlit
 from tests.scenario.replay_expected import EXPECTATIONS
+from tests.scenario.replay_help import HELP_TEXTS
 from tests.scenario.replay_seams import (
     CONTRACT_NAMES,
     SEAMS,
@@ -149,6 +150,12 @@ FOLLOWED = frozenset({
 })
 """The recordings holding a follower's hello."""
 
+CONTRACT_HELPS = frozenset({
+    "contract_am", "contract_run", "contract_status", "contract_runs", "contract_events", "contract_logs",
+    "contract_watch", "contract_backup", "contract_pause", "contract_cancel", "contract_reset",
+})
+"""The recordings whose help commands `HELP_TEXTS` pins."""
+
 NEW_SCOPES: dict[str, frozenset[str]] = {
     "refusals-name-unlit": CONTRACT_REFUSALS,
     "board-error-argv": frozenset({"board_down_comments", "contract_run"}),
@@ -156,6 +163,9 @@ NEW_SCOPES: dict[str, frozenset[str]] = {
     "store-file": frozenset({"contract_backup"}),
     "backup-name": frozenset({"contract_backup"}),
     "hello-version": FOLLOWED,
+    "backup-size": frozenset({"contract_backup"}),
+    "help-text": CONTRACT_HELPS,
+    "usage-width": frozenset({"contract_resume", "contract_run"}),
 }
 """Each expectation of this card, to every recording whose expected form it changes."""
 
@@ -207,3 +217,37 @@ def test_each_new_expectation_changes_only_the_recordings_it_names():
             value = rewritten
 
     assert changed == {name: set(scope) for name, scope in NEW_SCOPES.items()}
+
+
+BOX_LINE = "│ x" + " " * 99 + "│"
+"""A 103-character box line padded with spaces before its edge."""
+
+NARROWED = "│ x" + " " * 96 + "│"
+"""`BOX_LINE` at the terminal's 100 characters."""
+
+TEXT_LINE = "│" + "y" * 101 + "│"
+"""A 103-character box line with text up to its edge."""
+
+
+@pytest.mark.parametrize("name, before, after", [
+    pytest.param("backup-size", {"data": {"path": "p", "size_bytes": 258048}}, {"data": {"path": "p", "size_bytes": 253952}},
+                 id="backup-size-rewrites-ams-size"),
+    pytest.param("backup-size", {"size_bytes": 4096}, {"size_bytes": 4096}, id="backup-size-leaves-another-size"),
+    pytest.param("help-text", {"argv": ["status", "--help"], "stdout": "am's help"},
+                 {"argv": ["status", "--help"], "stdout": HELP_TEXTS[("status", "--help")]}, id="help-text-pins-a-help-command"),
+    pytest.param("help-text", {"argv": ["status"], "stdout": "x"}, {"argv": ["status"], "stdout": "x"},
+                 id="help-text-leaves-another-command"),
+    pytest.param("usage-width", {"argv": ["run"], "exit_code": 2, "stderr": f"Usage: unlit run\n{BOX_LINE}\n"},
+                 {"argv": ["run"], "exit_code": 2, "stderr": f"Usage: unlit run\n{NARROWED}\n"}, id="usage-width-trims-the-padding"),
+    pytest.param("usage-width", {"argv": ["run"], "exit_code": 2, "stderr": f"{TEXT_LINE}\n"},
+                 {"argv": ["run"], "exit_code": 2, "stderr": f"{TEXT_LINE}\n"}, id="usage-width-leaves-a-line-of-text"),
+    pytest.param("usage-width", {"argv": ["run"], "exit_code": 0, "stderr": f"{BOX_LINE}\n"},
+                 {"argv": ["run"], "exit_code": 0, "stderr": f"{BOX_LINE}\n"}, id="usage-width-leaves-another-exit"),
+])
+def test_each_help_and_size_expectation_rewrites_only_its_form(name, before, after):
+    expectation = {each.name: each for each in EXPECTATIONS}[name]
+    kept = copy.deepcopy(before)
+
+    rewritten = expectation.rewrite(before)
+
+    assert (rewritten, before) == (after, kept)
