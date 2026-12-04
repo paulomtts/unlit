@@ -9,7 +9,7 @@ from unlit.modules.runstore.contract import ShowStatus, StatusRefused, StatusSho
 
 def status(
     ctx: typer.Context,
-    run_id: str | None = typer.Argument(None, metavar="[RUN_ID]", help="The run to report on. Defaults to the most recent."),
+    run_id: str | None = typer.Argument(None, metavar="RUN_ID", help="The run to report on. Defaults to the most recent."),
     repo_dir: Path | None = typer.Option(
         None,
         "--repo-dir",

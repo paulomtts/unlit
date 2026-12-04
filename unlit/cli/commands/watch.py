@@ -12,7 +12,7 @@ def watch(
     ctx: typer.Context,
     run_id: str | None = typer.Argument(
         None,
-        metavar="[RUN_ID]",
+        metavar="RUN_ID",
         help="The run whose events are read. Omit it and pass --all,"
         " --all-projects or --project.",
     ),
