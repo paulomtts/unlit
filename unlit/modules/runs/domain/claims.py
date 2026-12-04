@@ -15,3 +15,14 @@ class ClaimHolder:
     pid: int
     host: str
     heartbeat_at: datetime
+
+
+@dataclass(frozen=True)
+class LeaseHolder:
+    """The live lease that holds a run: `run_id` the run, `pid` and `host` its process, `heartbeat_at` its last
+    heartbeat, an aware UTC datetime. Equal by value."""
+
+    run_id: str
+    pid: int
+    host: str
+    heartbeat_at: datetime

@@ -27,3 +27,14 @@ def test_the_defaults():
         None, None, None, None, {}, (),
     )
     assert drive.results is not other.results
+
+
+def test_a_drive_s_skipped_phases_default_to_empty_and_take_part_in_equality():
+    plain = SubtaskDrive("done")
+    skipped = SubtaskDrive("done", skipped=("plan", "plan_check"))
+    positional = SubtaskDrive("stopped", None, None, "verify", None, {"plan": "ok"}, ("w1",))
+
+    assert (
+        plain.skipped, skipped.skipped, plain == skipped,
+        positional.before_phase, positional.results, positional.warnings, positional.skipped,
+    ) == ((), ("plan", "plan_check"), False, "verify", {"plan": "ok"}, ("w1",), ())
