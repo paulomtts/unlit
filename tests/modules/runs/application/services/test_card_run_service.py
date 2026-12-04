@@ -359,3 +359,16 @@ def test_a_preflight_refusal_holds_nothing():
         rig.run(MILESTONE)
 
     assert (rig.records.journal, rig.built, rig.outbox.calls) == ([], [], [])
+
+
+def test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome_rows_and_the_release():
+    rig = a_rig()
+    lost = RuntimeError("the lease was lost")
+    rig.outbox.errors["mark_comment_posted"] = [lost]
+
+    with pytest.raises(RuntimeError) as caught:
+        rig.run()
+
+    assert (caught.value, rig.outcome(), rig.names()[-1], len(rig.posts())) == (
+        lost, ("done", "done", "done"), "release", 1,
+    )

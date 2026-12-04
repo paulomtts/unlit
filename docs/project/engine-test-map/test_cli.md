@@ -893,3 +893,4 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list` | a list of commands |
 | `KR::test_the_warnings_are_a_new_list_the_drive_s_first` | the payload's `warnings` is a new list, the drive's first |
 | `KR::test_a_preflight_refusal_holds_nothing` | a preflight refusal takes no hold |
+| `KR::test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome_rows_and_the_release` | a flush failure that is not a board refusal propagates after the outcome rows, the hold released |
