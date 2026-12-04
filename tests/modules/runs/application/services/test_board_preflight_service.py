@@ -424,3 +424,57 @@ def test_a_blocker_that_is_a_story_card_is_ignored():
     assert ([ids(level) for level in pre.levels], list(pre.prefixes), pre.bases, rig.lookups(), rig.behind()) == (
         [[first, second]], [first, second], {first: "main", second: "main"}, [], NOTHING_BEHIND,
     )
+
+
+def test_read_answers_what_preflight_answers_without_the_claim_check():
+    unclaimed = a_rig()
+    unclaimed.seed(1)
+    unclaimed.seed(2, blocked_by=(1,))
+    expected = unclaimed.run()
+    rig = a_rig()
+    rig.seed(1)
+    rig.seed(2, blocked_by=(1,))
+    rig.records.claims = (a_holder(f"card:{a_plan_id(1)}"),)
+
+    pre = rig.service().read(root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix, max_concurrent=2)
+
+    assert (pre, rig.behind()) == (expected, NOTHING_BEHIND)
+    with pytest.raises(ClaimedError):
+        rig.run()
+
+
+def a_board_down(rig: Rig) -> None:
+    rig.seed(1)
+    rig.board.down = True
+
+
+def a_failing_lookup(rig: Rig) -> None:
+    a_done_blocker_root(rig)
+    rig.branch(1, WorkflowStepError("fatal: not a git repository (or any of the parent directories): .git"))
+
+
+@pytest.mark.parametrize("seed, overrides, error", [
+    pytest.param(two_independent, {"max_concurrent": 0}, ValueError, id="bound-zero"),
+    pytest.param(two_independent, {"base_branch": ""}, ValueError, id="blank-base"),
+    pytest.param(two_independent, {"root": Path("repo")}, ValueError, id="relative-root"),
+    pytest.param(a_board_down, {}, BoardError, id="board-down"),
+    pytest.param(a_cycle, {}, DependencyCycleError, id="a-milestone-cycle"),
+    pytest.param(two_independent, {"branch_prefix_of": lambda card: "same"}, ValueError, id="a-shared-prefix"),
+    pytest.param(two_open_blockers, {}, MilestoneBlockersError, id="two-open-blockers"),
+    pytest.param(a_failing_lookup, {}, WorkflowStepError, id="a-failing-lookup"),
+])
+def test_read_refuses_what_preflight_refuses_before_the_claim_check(seed, overrides, error):
+    given: dict[str, object] = {
+        "root": ROOT, "base_branch": "main", "branch_prefix_of": a_board_prefix, "max_concurrent": 2,
+    }
+    given.update(overrides)
+    refusals = []
+    for call in ("read", "preflight"):
+        rig = a_rig()
+        seed(rig)
+        rig.hold_every_card()
+        with pytest.raises(error) as caught:
+            getattr(rig.service(), call)(**given)
+        refusals.append((type(caught.value), str(caught.value), rig.behind()))
+
+    assert refusals == [(error, refusals[0][1], NOTHING_BEHIND)] * 2

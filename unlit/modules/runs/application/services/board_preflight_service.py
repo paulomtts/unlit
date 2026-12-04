@@ -17,7 +17,8 @@ from unlit.modules.runs.domain.published import CardNode
 class BoardPreflightService:
     """Stage 1 of a board run: every read and refusal it makes before anything is started or written. Reads the board
     through `RunsBoard`, each needed blocker's integrate branch through `WorkflowSteps.ref_exists` and the claims through
-    `RunRecords`, with time from `Clock`; it writes nothing through any of them and refreshes nothing."""
+    `RunRecords`, with time from `Clock`; it writes nothing through any of them and refreshes nothing. `read` is the same
+    stage without the claim check, for a preview."""
 
     def __init__(self, records: RunRecords, board: RunsBoard, steps: WorkflowSteps, clock: Clock) -> None:
         self._records = records
@@ -33,7 +34,8 @@ class BoardPreflightService:
         branch_prefix_of: Callable[[CardNode], str],
         max_concurrent: int = 1,
     ) -> BoardPreflight:
-        """What stage 1 of a board run of the repository at `root`, an absolute path, read and decided.
+        """What stage 1 of a board run of the repository at `root`, an absolute path, read and decided: `read`, then the
+        claim check.
 
         In this order, an earlier refusal winning and each leaving nothing written, no git refresh and the clock unread:
         `ValueError` for a `max_concurrent` below 1, for a `base_branch` that is `None` or empty, and for a relative
@@ -51,6 +53,28 @@ class BoardPreflightService:
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
         [ids]}` per level. With nothing open every collection is empty and the claims are not asked.
         """
+        pre = self.read(root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent)
+        if pre.milestones:
+            holder = self._records.live_claim(board_claims(pre.milestones, pre.prefixes), excluding=None)
+            if holder is not None:
+                raise ClaimedError(holder, self._clock.now())
+        return pre
+
+    def read(
+        self,
+        *,
+        root: Path,
+        base_branch: str | None,
+        branch_prefix_of: Callable[[CardNode], str],
+        max_concurrent: int = 1,
+    ) -> BoardPreflight:
+        """Everything `preflight` reads, refuses and answers, in the same order, except the claim check.
+
+        `RunRecords` and the clock are never read, and nothing is written through any port: the board is read once,
+        and each unlanded, not open direct blocker's integrate branch is looked up once, as `ref_exists(root,
+        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `MilestoneBlockersError`, with the same texts, and
+        the answer is the `BoardPreflight` `preflight` answers for the same board when no claim is held.
+        """
         if max_concurrent < 1:
             raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
         if not base_branch:
@@ -64,11 +88,6 @@ class BoardPreflightService:
         lookups = bases_lookups(all_roots, prefixes)
         local = {branch for branch in lookups if self._steps.ref_exists(root, f"refs/heads/{branch}")}
         bases = milestone_bases(all_roots, prefixes, local, base_branch)
-        levels_payload = [{"level": index, "milestones": [card.id for card in level]} for index, level in enumerate(levels)]
-        if milestones:
-            holder = self._records.live_claim(board_claims(milestones, prefixes), excluding=None)
-            if holder is not None:
-                raise ClaimedError(holder, self._clock.now())
         return BoardPreflight(
             root=root,
             base_branch=base_branch,
@@ -77,5 +96,7 @@ class BoardPreflightService:
             milestones=milestones,
             prefixes=prefixes,
             bases=bases,
-            levels_payload=levels_payload,
+            levels_payload=[
+                {"level": index, "milestones": [card.id for card in level]} for index, level in enumerate(levels)
+            ],
         )
