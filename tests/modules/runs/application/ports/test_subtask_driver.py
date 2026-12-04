@@ -67,3 +67,29 @@ def test_a_trigger_fires_the_stop_during_the_drive():
 
     assert (stop.triggered, stop.primary) == (True, "K")
     assert (answer, untouched.triggered, untouched.primary) == (SubtaskDrive("done"), False, None)
+
+
+def test_a_callable_answer_is_called_with_the_stop_after_the_journal_entry():
+    journal: list[tuple] = []
+    stop = StopSignal()
+    interrupt = KeyboardInterrupt()
+    seen: list[tuple[int, StopSignal, str | None]] = []
+
+    def answering(given: StopSignal) -> SubtaskDrive:
+        seen.append((len(journal), given, given.primary))
+        return ESCALATED
+
+    def interrupting(given: StopSignal) -> SubtaskDrive:
+        raise interrupt
+
+    port = FakeSubtaskDriver({"s1": answering, "s2": interrupting}, journal, triggers={"s1": "K"})
+
+    answer = drive(port, "s1", stop)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        drive(port, "s2", stop)
+
+    assert answer is ESCALATED
+    assert seen == [(1, stop, "K")]
+    assert seen[0][1] is stop
+    assert caught.value is interrupt
+    assert [entry[1] for entry in journal] == ["s1", "s2"]
