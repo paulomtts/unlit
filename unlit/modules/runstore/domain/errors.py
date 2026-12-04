@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -150,11 +151,15 @@ class UnknownRunError(RuntimeError):
 
     `run_id` `None` means the most recent run of `root`'s project was asked for and it has none. `root` is the resolved
     repository folder the lookup was scoped to, or `None` for a lookup by id across every project. With `cursor`,
-    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. With `gone`
-    and a `root`, the run was found earlier and is not found any more. The message says which.
+    `run_id` is a `--before` value that is neither a run id nor an ISO 8601 timestamp, whatever `root` is. With
+    `control`, a pause or cancel was asked of a run the requesting repository's project does not hold, and the message
+    names `unlit runs`. With `gone` and a `root`, the run was found earlier and is not found any more. The message says
+    which.
     """
 
-    def __init__(self, run_id: str | None, root: Path | None, *, cursor: bool = False, gone: bool = False) -> None:
+    def __init__(
+        self, run_id: str | None, root: Path | None, *, cursor: bool = False, gone: bool = False, control: bool = False
+    ) -> None:
         if cursor:
             message = (
                 f"--before {run_id!r} is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous"
@@ -165,6 +170,8 @@ class UnknownRunError(RuntimeError):
                 f"no run has been recorded for {root}, so there is no most recent run to report on; pass a run id or start"
                 " one with `run --card`"
             )
+        elif control:
+            message = f"run {run_id!r} is not in the projection (`unlit runs` lists the ones that are)"
         elif root is None:
             message = f"run {run_id!r} is not in the projection (`unlit runs --all-projects` lists the ones that are)"
         elif gone:
@@ -203,6 +210,57 @@ class UnknownAttemptError(CliError):
 
 BackupRefusal = Literal["no_database", "target_exists", "no_target_dir"]
 """Which check refused a backup."""
+
+
+class NotRunningError(CliError):
+    """A pause or cancel (`command`) was asked of the run `run_id`, whose recorded `status` is not `started`.
+
+    The message names the run, its status, `command`, `unlit status` and `unlit resume`. `run_id` and `status` are kept.
+    """
+
+    def __init__(self, run_id: str, status: str, command: str) -> None:
+        super().__init__(
+            f"run {run_id} is {status}, not started, so there is nothing to {command}; `unlit status {run_id}` shows it,"
+            f" and `unlit resume {run_id}` continues a stopped or escalated run"
+        )
+        self.run_id = run_id
+        self.status = status
+
+
+class DeadRunError(CliError):
+    """A pause or cancel was asked of the run `run_id`, recorded `started`, that no live process holds.
+
+    `lease` `None`: no process holds its lease. Otherwise `lease` is the dead lease, and the message names its pid, its
+    host and its heartbeat's age at `now` in whole seconds, truncated toward zero. The message points at `unlit resume`
+    and `unlit reset`. `run_id` and `lease` are kept.
+    """
+
+    def __init__(self, run_id: str, lease: LeaseRow | None, now: datetime) -> None:
+        if lease is None:
+            message = (
+                f"run {run_id} is recorded started but no process holds its lease; it is not running, so"
+                f" `unlit resume {run_id}` picks it up, or `unlit reset {run_id}` closes it"
+            )
+        else:
+            age = int((now - lease.heartbeat_at).total_seconds())
+            message = (
+                f"run {run_id} is not running: its lease is held by pid {lease.pid} on {lease.host}, last heartbeat"
+                f" {age}s ago; `unlit resume {run_id}` picks it up, or `unlit reset {run_id}` closes it"
+            )
+        super().__init__(message)
+        self.run_id = run_id
+        self.lease = lease
+
+
+class NotAcceptingError(CliError):
+    """A pause or cancel was asked of the run `run_id`, whose lease is live but no longer accepts requests: it is
+    finishing. The message names `unlit status`. `run_id` is kept."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(
+            f"run {run_id} is finishing and no longer accepts pause or cancel; `unlit status {run_id}` shows how it ends"
+        )
+        self.run_id = run_id
 
 
 class BackupRefusedError(RuntimeError):

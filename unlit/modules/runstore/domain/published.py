@@ -1,8 +1,11 @@
-"""The records a run's journal writes, as the module hands them out."""
+"""The values the module hands out as they are: the records a run's journal writes, and the answer to a control request."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+from unlit.kernel.stop import Command
+from unlit.modules.runstore.domain.lease_row import ControlRow
 
 
 @dataclass(frozen=True)
@@ -53,3 +56,14 @@ class CheckpointEntry:
     agent: dict
     saved_at: datetime
     floor: FloorEntry | None
+
+
+@dataclass(frozen=True)
+class ControlRecord:
+    """The answer to a pause or cancel request: `row` is the request reported (the one just recorded, or the earlier one
+    of the lease's life that covers it), `already` whether an earlier one covered it (then nothing was recorded), and
+    `effective` the strongest command now recorded for the lease's life, `cancel` over `pause`."""
+
+    row: ControlRow
+    already: bool
+    effective: Command
