@@ -54,8 +54,8 @@ class BoardLockError(RuntimeError):
 
 
 class RecordsRefusedError(RuntimeError):
-    """The run store refused a write or a read: `kind` is the refusal's name as the store reports it (`StoreBusyError`
-    or `NoRunOpenError`), `message` says why; `str(error)` is `f"{kind}: {message}"`."""
+    """The run store refused a write or a read: `kind` is the refusal's name as the store reports it (`StoreBusyError`,
+    `NoRunOpenError` or `RepoDirError`), `message` says why; `str(error)` is `f"{kind}: {message}"`."""
 
     def __init__(self, kind: str, message: str) -> None:
         self.kind = kind
@@ -259,6 +259,35 @@ class RunIsLiveError(RuntimeError):
             f"run {holder.run_id} is still running in pid {holder.pid} on {holder.host} (heartbeat {age}s ago);"
             f" wait for it to exit, or `unlit status {holder.run_id}`"
         )
+
+
+class ResetOfLiveRunError(RuntimeError):
+    """A reset was asked of a run a live process still drives; nothing was held or written.
+
+    `run_id` is the run, kept so a script acts on the refusal without parsing the message. With `age` the whole seconds
+    from the holder's heartbeat to `now`, truncated, the message is `run <run_id> is still running in pid <pid> on
+    <host> (heartbeat <age>s ago); `unlit cancel <run_id>` stops it, and `unlit reset` is for a run nobody is driving`.
+    """
+
+    def __init__(self, holder: LeaseHolder, now: datetime) -> None:
+        self.run_id = holder.run_id
+        age = int((now - holder.heartbeat_at).total_seconds())
+        super().__init__(
+            f"run {holder.run_id} is still running in pid {holder.pid} on {holder.host} (heartbeat {age}s ago);"
+            f" `unlit cancel {holder.run_id}` stops it, and `unlit reset` is for a run nobody is driving"
+        )
+
+
+class NotResettableError(RuntimeError):
+    """The run finished (`done`), so a reset has nothing to close; nothing was held or written.
+
+    `run_id` is kept as given. The message is `run <run_id> finished (done), so there is nothing to close; start new
+    work with `unlit run``.
+    """
+
+    def __init__(self, run_id: str) -> None:
+        self.run_id = run_id
+        super().__init__(f"run {run_id} finished (done), so there is nothing to close; start new work with `unlit run`")
 
 
 class ParentlessCardError(RuntimeError):
