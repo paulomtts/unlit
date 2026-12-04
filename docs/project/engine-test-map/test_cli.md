@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`.
 
 ## Findings
 
@@ -98,11 +98,16 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 32. `refuse_claimed` is not a function: its read is `RunRecords.live_claim`, whose fake counts every holder live; the
     liveness judgement, the exclusion of the run's own rows over real rows, and creating no project row are the
     adapter's. Closed by card `67fd98f3`.
-33. `run_lease` and `RunIsLiveError` are not built: no lease operation exists on `RunRecords`, and the dead-code guard
-    refuses a port method no application file uses. The card run, the first code to take a lease, adds both, with
-    `RunIsLiveError`'s text naming `unlit status`. Closed by card `0a562e16`.
-34. `card_outcome_comment` is not built: the comment composers (card `96279f00`) are not in this card's base, and its
-    only caller is the card run. Its relaunch text becomes `unlit run --card <id>`. Closed by card `0a562e16`.
+33. `run_lease` is not a function: `RunRecords.hold` refuses on entry with `LeaseHeldError` or `ClaimHeldError`, and
+    `CardRunService` turns them into `RunIsLiveError`, its text naming `unlit status`, and `ClaimedError`
+    (`KR::test_a_refused_hold_is_translated_with_nothing_written`,
+    `DE::test_a_run_still_live_names_its_holder_its_heartbeat_age_and_unlit_status`). That the adapter releases the
+    claims, then the lease, then closes the records, and judges liveness over real rows, is the `RunRecords`
+    adapter's. Closed by card `67fd98f3`.
+34. `card_outcome_comment` is built in `unlit/modules/runs/application/logic/card_outcome_comment.py`, chosen by the
+    walk's status first, its relaunch text `unlit run --card <id>`
+    (`KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first`, `KR::test_a_card_run_ends`). Closed by card
+    `0a562e16`.
 35. `RunsBoard.show` has a fake and no adapter; card `bf93cdf1`'s `runs_board.py`, `fake_runs_board.py` and
     `test_runs_board.py` merge with this card's `show` as a union (`test_orchestrate.md` Finding 17). Closed by card
     `67fd98f3`.
@@ -159,8 +164,12 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `WORKFLOW_NAME` (for a card run) | `CARD_WORKFLOW` in `unlit/modules/runs/domain/resume.py` |
 | `refuse_claimed`, `_claimed_error` | `RunRecords.live_claim` (the read) and `ClaimedError` in `unlit/modules/runs/domain/errors.py` (the refusal and its text) (Finding 32) |
 | `board.show` (as `preflight_card` calls it) | `RunsBoard.show` (Finding 35) |
-| `run_lease`, `_run_is_live_error`, `RunIsLiveError` | not built (Finding 33) |
-| `card_outcome_comment` | not built (Finding 34) |
+| `run_lease`, `_run_is_live_error`, `RunIsLiveError` | `RunRecords.hold` (the lease and claims, refused with `LeaseHeldError` / `ClaimHeldError`), translated by `CardRunService.run` into `RunIsLiveError` / `ClaimedError` in `unlit/modules/runs/domain/errors.py` (Finding 33) |
+| `card_outcome_comment` | `unlit/modules/runs/application/logic/card_outcome_comment.py` (Finding 34) |
+| `card_run_status` | `unlit/modules/runs/application/logic/card_run_status.py` |
+| `run_card`, `recorded_card_run`, `run_card_engine`, `RecordedRun` | `CardRunService.run` in `unlit/modules/runs/application/services/card_run_service.py` (the recorded stage is the hold, its token what `RecordedRun` carried) |
+| `drive_subtask`, `drive_subtask_async` | `SubtaskDriveService.drive` over `SubtaskWalker.walk_task`, synchronous (`test_orchestrate.md` Finding 33) |
+| `RunnerFactory`, `runner_factory_for`, `default_runner_factory` | `DriverFactory` in `card_run_service.py`, given the recorded run row (`test_runs.md` Finding 5) |
 
 ## Tests
 
@@ -188,6 +197,13 @@ For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selectio
 For the card preflight: `CF` is `tests/modules/runs/application/services/test_card_preflight_service.py`; `RB` is
 `tests/modules/runs/application/ports/test_runs_board.py`; `DE` is `tests/modules/runs/domain/test_errors.py`; `DP` is
 `tests/modules/runs/domain/test_preflight.py`.
+
+For the card run: `KR` is `tests/modules/runs/application/services/test_card_run_service.py`; `KD` is
+`tests/modules/runs/application/services/test_subtask_drive_service.py`; `KS` is
+`tests/modules/runs/application/logic/test_card_run_status.py`; `KC` is
+`tests/modules/runs/application/logic/test_card_outcome_comment.py`; `DC` is `tests/modules/runs/domain/test_claims.py`;
+`DS` is `tests/modules/runs/domain/test_steps.py`; `PR` is `tests/modules/runs/application/ports/test_run_records.py`;
+`PW` is `tests/modules/runs/application/ports/test_subtask_walker.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -250,21 +266,21 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_the_dry_run_payload_accepts_a_one_shot_iterator:1209` | left | | `run`: milestone 5 |
 | `test_an_empty_census_gives_an_empty_dry_run_payload:1229` | left | | `run`: milestone 5 |
 | `test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch:1245` | left | | `run`: milestone 5 |
-| `test_run_card_drives_the_task_workflow_to_done:1378` | left | | `run`: milestone 5 |
-| `test_run_card_really_moves_the_card_on_the_board:1395` | left | | `run`: milestone 5 |
-| `test_run_card_derives_its_branch_and_worktree_from_dag:1415` | left | | `run`: milestone 5 |
-| `test_a_relative_repo_dir_still_produces_an_absolute_worktree:1435` | left | | `run`: milestone 5 |
-| `test_run_card_hands_the_engine_the_gate_parameters_task_yaml_binds:1451` | left | | `run`: milestone 5 |
-| `test_drive_subtask_drives_two_subtasks_under_one_store_and_run:1472` | left | | `run`: milestone 5 |
-| `test_drive_subtask_async_hands_a_triggered_stop_to_the_engine:1552` | left | | `run`: milestone 5 |
-| `test_drive_subtask_walks_task_with_the_same_arguments:1678` | left | | `run`: milestone 5 |
-| `test_the_drivers_take_a_stop_signal_and_no_other_stop:1738` | left | | `run`: milestone 5 |
-| `test_drive_subtask_async_runs_inside_a_running_loop:1756` | left | | `run`: milestone 5 |
-| `test_drive_subtask_async_hands_stop_to_the_engine:1807` | left | | `run`: milestone 5 |
-| `test_drive_subtask_async_hands_stop_and_resume_from_together:1857` | left | | `run`: milestone 5 |
-| `test_two_async_drives_on_one_loop_each_hand_their_own_stop:1881` | left | | `run`: milestone 5 |
-| `test_drive_subtask_async_lets_an_engine_error_out:1909` | left | | `run`: milestone 5 |
-| `test_drive_subtask_inside_a_running_loop_still_raises:1931` | left | | `run`: milestone 5 |
+| `test_run_card_drives_the_task_workflow_to_done:1378` | reshaped | `KR::test_a_card_run_ends` | row `done`: the run, story and subtask rows end `done` and the payload says so; the walk itself is the walker adapter's (card `67fd98f3`) |
+| `test_run_card_really_moves_the_card_on_the_board:1395` | left | | the card's board status is written by the walk's steps in `workflow`; end to end it is the replay's, `one_card_run` |
+| `test_run_card_derives_its_branch_and_worktree_from_dag:1415` | reshaped | `KR::test_a_card_run_ends`, `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | row `done`: the payload's branch and worktree are the ones the preflight derived |
+| `test_a_relative_repo_dir_still_produces_an_absolute_worktree:1435` | left | | the `run` command resolves `--repo-dir` (story S8); the service takes an absolute root, `CF::test_a_relative_root_is_refused_before_the_board_is_asked` |
+| `test_run_card_hands_the_engine_the_gate_parameters_task_yaml_binds:1451` | reshaped | `KD::test_the_drive_walks_task_with_the_gate_parameters` | rows `with-suite`, `opted-out` |
+| `test_drive_subtask_drives_two_subtasks_under_one_store_and_run:1472` | reshaped | `KD::test_two_subtasks_each_walk_their_own_row_and_card` | one service over one walker bound to one run |
+| `test_drive_subtask_async_hands_a_triggered_stop_to_the_engine:1552` | reshaped | `KD::test_the_stop_handed_to_the_walk_is_the_one_given` | row `triggered` |
+| `test_drive_subtask_walks_task_with_the_same_arguments:1678` | reshaped | `KD::test_the_drive_walks_task_with_the_gate_parameters` | the keyword arguments of the `task` walk, the whole journal entry |
+| `test_the_drivers_take_a_stop_signal_and_no_other_stop:1738` | reshaped | `KD::test_the_stop_handed_to_the_walk_is_the_one_given` | the walk's only stop is the `StopSignal` given, the same object |
+| `test_drive_subtask_async_runs_inside_a_running_loop:1756` | left | | there is no async drive and no `asyncio.run` form: the drive is synchronous and lanes run it on worker threads (`test_orchestrate.md` Finding 33); none, by design |
+| `test_drive_subtask_async_hands_stop_to_the_engine:1807` | reshaped | `KD::test_the_stop_handed_to_the_walk_is_the_one_given` | row `untriggered` |
+| `test_drive_subtask_async_hands_stop_and_resume_from_together:1857` | reshaped | `KD::test_a_checkpoint_reaches_the_walk_beside_the_stop` | row `checkpoint` |
+| `test_two_async_drives_on_one_loop_each_hand_their_own_stop:1881` | reshaped | `KD::test_two_drives_each_hand_their_own_stop` | two synchronous drives, no event loop |
+| `test_drive_subtask_async_lets_an_engine_error_out:1909` | reshaped | `KD::test_a_walk_failure_propagates_as_the_same_object` | row `runtime-error` |
+| `test_drive_subtask_inside_a_running_loop_still_raises:1931` | left | | there is no async drive and no `asyncio.run` form: the drive is synchronous and lanes run it on worker threads (`test_orchestrate.md` Finding 33); none, by design |
 | `test_the_command_prints_an_ok_envelope_and_exits_zero:1981` | left | | `run`: milestone 5 |
 | `test_an_escalated_subtask_is_ok_true_and_exit_one:1993` | left | | `run`: milestone 5 |
 | `test_a_failed_best_effort_board_phase_shows_up_in_warnings:2015` | left | | `run`: milestone 5 |
@@ -495,7 +511,7 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_select_resumable_on_pygents_refuses_nothing_in_flight_without_the_relaunch_remedy:8567` | reshaped | `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | row `done-and-escalated` (no `run --milestone`) |
 | `test_select_resumable_on_pygents_refuses_a_lone_escalated_subtask:8582` | reshaped | `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | row `escalated` |
 | `test_select_resumable_on_pygents_refuses_a_started_and_a_stopped_subtask_together:8592` | reshaped | `SR::test_select_resumable_refuses_more_than_one_subtask_in_flight` | row `started-and-stopped-across-stories` |
-| `test_drive_subtask_hands_resume_from_to_the_pygents_walk:8630` | left | | `run`: milestone 5 |
+| `test_drive_subtask_hands_resume_from_to_the_pygents_walk:8630` | reshaped | `KD::test_a_checkpoint_reaches_the_walk_beside_the_stop` | row `checkpoint`: the checkpoint reaches the walk as `resume_from` |
 | `test_checkpoint_resume_phase_is_the_queue_head_of_a_parked_row:8651` | left | | `resume`: milestone 5 |
 | `test_checkpoint_resume_phase_prefers_the_turn_in_flight:8661` | left | | `resume`: milestone 5 |
 | `test_checkpoint_resume_phase_refuses_a_card_with_no_checkpoint:8671` | left | | `resume`: milestone 5 |
@@ -575,7 +591,7 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_resume_refuses_run_canceled_in_either_spelling:10898` | left | | `resume`: milestone 5 |
 | `test_resume_refuses_a_run_whose_lease_is_live_and_writes_nothing:10926` | left | | `resume`: milestone 5 |
 | `test_resume_is_not_blocked_by_a_dead_lease:10952` | left | | `resume`: milestone 5 |
-| `test_card_run_status_follows_c6_precedence:10990` | left | | milestone 5 |
+| `test_card_run_status_follows_c6_precedence:10990` | reshaped | `KS::test_a_cancel_closes_the_run_and_nothing_else_changes_the_walk_s_status` | the walk's status is `SubtaskDrive.status`; plus row `triggered-with-no-request` |
 | `test_a_paused_card_run_parks_after_the_running_phase:11116` | left | | `pause`: milestone 5; `run`: milestone 5 |
 | `test_a_paused_card_run_resumes_from_the_parked_phase_to_done:11146` | left | | `resume`: milestone 5; `run`: milestone 5; `pause`: milestone 5 |
 | `test_a_cancelled_card_run_closes_the_run_and_resume_refuses_it:11172` | left | | `resume`: milestone 5; `pause`: milestone 5; `cancel`: milestone 5; `run`: milestone 5 |
@@ -590,9 +606,9 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_refuse_claimed_names_the_kind_and_the_live_holder:11460` | reshaped | `DE::test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause`, `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | the liveness of the holder is the adapter's (Finding 32) |
 | `test_refuse_claimed_passes_the_runs_own_claims_unclaimed_keys_and_dead_ones:11481` | left | | card `67fd98f3`: liveness, own-run exclusion over real rows and "no project row created" are the `RunRecords` adapter's (Finding 32) |
 | `test_refuse_claimed_for_an_unseen_project_creates_no_project_row:11495` | left | | card `67fd98f3`: liveness, own-run exclusion over real rows and "no project row created" are the `RunRecords` adapter's (Finding 32) |
-| `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | left | | card `0a562e16`: `run_lease` and `RunIsLiveError` (Finding 33) |
-| `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | left | | card `0a562e16`: `run_lease` and `RunIsLiveError` (Finding 33) |
-| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | left | | card `0a562e16`: `run_lease` and `RunIsLiveError` (Finding 33) |
+| `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight`; that the adapter takes nothing on a refusal is card `67fd98f3`'s (Finding 33) |
+| `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written`, `DE::test_a_run_still_live_names_its_holder_its_heartbeat_age_and_unlit_status` | row `lease-held`; the text names `unlit status` |
+| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, is the adapter's order (Finding 33) |
 | `test_a_card_run_is_refused_while_another_live_run_claims_the_card:11620` | left | | `run`: milestone 5 |
 | `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir:11662` | left | | `run`: milestone 5 |
 | `test_a_dead_claim_does_not_refuse:11692` | left | | `run`: milestone 5 |
@@ -606,12 +622,12 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_a_resume_that_loses_the_lease_race_is_run_is_live_and_writes_nothing:12007` | left | | `run`: milestone 5 |
 | `test_status_lists_the_claims_of_the_live_lease:12044` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
 | `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run: milestone 5 |
-| `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34) |
-| `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34) |
-| `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34); `pause`: milestone 5 |
-| `test_a_paused_card_run_leaves_no_comment:12199` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34); `pause`: milestone 5 |
-| `test_a_card_cancel_that_meets_an_escalation_comments_the_escalation:12214` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34); `pause`: milestone 5 |
-| `test_a_card_comment_the_board_refuses_is_a_warning_and_changes_nothing_else:12233` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34) |
+| `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `done`: one comment, on the card only |
+| `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `escalated`: keyed by the hold's token |
+| `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | reshaped | `KR::test_a_card_run_ends`, `KC::test_a_cancel_comment_relaunches_with_unlit_run_card` | row `canceled`: `unlit run --card <id>`; the `cancel` command itself is story S8's |
+| `test_a_paused_card_run_leaves_no_comment:12199` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `paused`, `stopped-by-a-pause`; the `pause` command itself is story S8's |
+| `test_a_card_cancel_that_meets_an_escalation_comments_the_escalation:12214` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `cancel-meets-escalation`, `escalated-under-a-cancel` |
+| `test_a_card_comment_the_board_refuses_is_a_warning_and_changes_nothing_else:12233` | reshaped | `KR::test_a_card_run_ends` | row `board-refuses-comment`: one warning after the drive's; status, rows and the other keys unchanged |
 | `test_watch_single_run_lines_are_journal_lines_plus_gseq:12327` | reshaped | `RW::test_read`, `LW::test_watch_lines`, `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer` | row `one-run`; row `since-zero-keeps-every-row`, `LW::test_a_lines_keys_are_the_journal_lines_then_gseq`; row `run`; row `shown-pretty` |
 | `test_watch_since_filters_each_runs_own_seq:12358` | reshaped | `LW::test_watch_lines`, `IW::test_watch` | row `since-filters-each-runs-own-seq`; row `since` |
 | `test_watch_refuses_a_negative_since:12386` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | row `since-negative`; rows `since-negative`, `since-negative-follow` |
@@ -666,13 +682,13 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | reshaped | `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | `fake_board.writes == []` is `board.board.writes == []`; no run directory, recorded run or claim row is `records.journal == []` |
 | `test_preflight_card_records_the_suite_and_the_opt_out:13916` | moved | `CF::test_a_card_run_records_the_suite_and_the_opt_out` |  |
 | `test_preflight_card_records_the_launcher_and_its_warning:13937` | moved | `CF::test_a_card_run_records_the_launcher_and_its_warning` |  |
-| `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | left | | card `0a562e16` (`run`) and card 03.5.7.1 (detach): the entry points hand their flags to the preflight |
-| `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | left | | card `0a562e16` (`run`) and card 03.5.7.1 (detach): the entry points hand their flags to the preflight |
-| `test_inside_recorded_card_run_the_run_is_recorded_and_leased_but_not_driven:14051` | left | | `run`: milestone 5 |
-| `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | left | | `run`: milestone 5 |
-| `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | left | | `run`: milestone 5 |
-| `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | left | | `run`: milestone 5 |
-| `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | left | | `run`: milestone 5 |
+| `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | left | | the `run_card` half: `KR::test_a_card_run_ends` and `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list` (the service hands every flag to the preflight); the detach half: card 03.5.7.1 |
+| `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | left | | the `run_card` half: `KR::test_the_driver_is_built_once_from_the_recorded_started_run` row `launcher-and-warning`; the detach half: card 03.5.7.1 |
+| `test_inside_recorded_card_run_the_run_is_recorded_and_leased_but_not_driven:14051` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | the `started` rows are written under the hold before the driver is built |
+| `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, then the records closed is the adapter's (Finding 33) |
+| `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
+| `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | `controlled` runs the drive under the hold's token; the comment is posted before the release |
+| `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | rows `runtime-error`, `keyboard-interrupt` |
 | `test_check_run_targets_refuses_detach_with_dry_run:14288` | left | | `run`: milestone 5 |
 | `test_check_run_targets_accepts_detach_with_board:14304` | left | | `run`: milestone 5 |
 | `test_check_run_targets_accepts_detach_with_card_or_milestone:14321` | left | | `run`: milestone 5 |
@@ -774,8 +790,8 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_entry_runs_the_guard_first_and_hands_its_warning_to_the_command:16924` | left | | `run`: milestone 5 |
 | `test_the_am_script_targets_entry:16949` | left | | milestone 5: the console script is `unlit`; the `am` entry point is not carried |
 | `test_verify_from_env_reaches_every_run_branch:16970` | left | | `run`: milestone 5 |
-| `test_the_production_runner_factory_launches_through_the_recorded_mode:17008` | left | | `run`: milestone 5 |
-| `test_the_production_runner_factory_refuses_a_run_with_no_row:17041` | left | | milestone 5 |
+| `test_the_production_runner_factory_launches_through_the_recorded_mode:17008` | left | | the recorded launcher reaching the harness is the walker adapter's (card `67fd98f3`); the run row reaching the driver is `KR::test_the_driver_is_built_once_from_the_recorded_started_run` |
+| `test_the_production_runner_factory_refuses_a_run_with_no_row:17041` | left | | by construction: the driver is built from the run row the card run recorded, so no run without a row reaches it; none, by design |
 | `test_cli_imports_the_launcher_module_and_not_run_direct:17054` | left | | `run`: milestone 5 |
 | `test_run_refuses_an_unknown_isolation_mode_as_a_usage_error:17073` | left | | `run`: milestone 5 |
 | `test_run_hands_the_isolation_request_to_resolve_isolation:17097` | left | | `run`: milestone 5 |
@@ -804,7 +820,7 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_harness_timeout_parse_refuses_each_bad_value:17624` | left | | milestone 5 |
 | `test_harness_timeout_parse_lists_the_milestone_phases_in_declared_order:17632` | left | | milestone 5 |
 | `test_preflight_card_records_the_harness_timeouts:17646` | moved | `CF::test_a_card_run_records_its_harness_timeouts` |  |
-| `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | left | | card `0a562e16` (`run`) and card 03.5.7.1 (detach): the entry points hand their flags to the preflight |
+| `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | left | | the `run_card` half: `KR::test_the_driver_is_built_once_from_the_recorded_started_run` rows `default-and-per-phase`, `per-phase-alone`; the detach half: card 03.5.7.1 |
 | `test_run_passes_harness_timeouts_through:17769` | left | | `run`: milestone 5 |
 | `test_run_without_harness_timeout_passes_no_new_keys:17783` | left | | `run`: milestone 5 |
 | `test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing:17820` | left | | `run`: milestone 5 |
@@ -817,15 +833,15 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `test_resume_accepts_and_validates_harness_timeout:17941` | left | | `resume`: milestone 5 |
 | `test_resume_refuses_a_bad_harness_timeout_with_exit_2_and_loads_nothing:17976` | left | | `resume`: milestone 5 |
 | `test_the_harness_timeout_help_texts:18001` | left | | milestone 5 |
-| `test_runner_factory_for_returns_an_injected_factory_unchanged:18044` | left | | milestone 5 |
-| `test_runner_factory_for_is_none_when_the_config_sets_no_timeout:18054` | left | | milestone 5 |
-| `test_runner_factory_for_binds_the_recorded_timeouts:18058` | left | | milestone 5 |
-| `test_runner_factory_for_binds_a_per_phase_map_alone:18071` | left | | milestone 5 |
-| `test_runner_factory_for_reads_default_runner_factory_at_call_time:18081` | left | | milestone 5 |
-| `test_default_runner_factory_without_timeouts_keeps_the_default:18104` | left | | milestone 5 |
-| `test_run_card_engine_hands_on_no_factory_when_no_timeout_is_recorded:18137` | left | | `run`: milestone 5 |
-| `test_run_card_engine_binds_the_recorded_harness_timeouts:18146` | left | | `run`: milestone 5 |
-| `test_run_card_engine_hands_an_injected_factory_on_unchanged:18159` | left | | `run`: milestone 5 |
+| `test_runner_factory_for_returns_an_injected_factory_unchanged:18044` | left | | no injectable runner factory and no call-time lookup: `drivers` is always given; none, by design |
+| `test_runner_factory_for_is_none_when_the_config_sets_no_timeout:18054` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `no-timeout` |
+| `test_runner_factory_for_binds_the_recorded_timeouts:18058` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `default-and-per-phase` |
+| `test_runner_factory_for_binds_a_per_phase_map_alone:18071` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `per-phase-alone` |
+| `test_runner_factory_for_reads_default_runner_factory_at_call_time:18081` | left | | no injectable runner factory and no call-time lookup: `drivers` is always given; none, by design |
+| `test_default_runner_factory_without_timeouts_keeps_the_default:18104` | left | | the default timeout when the run sets none is the walker adapter's (card `67fd98f3`) |
+| `test_run_card_engine_hands_on_no_factory_when_no_timeout_is_recorded:18137` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `no-timeout`: the run row carries no timeout |
+| `test_run_card_engine_binds_the_recorded_harness_timeouts:18146` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `default-and-per-phase` |
+| `test_run_card_engine_hands_an_injected_factory_on_unchanged:18159` | left | | no injectable runner factory and no call-time lookup: `drivers` is always given; none, by design |
 | `test_a_resumed_task_run_keeps_its_recorded_harness_timeout:18217` | left | | `run`: milestone 5 |
 | `test_a_resumed_task_run_without_a_timeout_hands_on_no_factory:18239` | left | | `run`: milestone 5 |
 | `test_a_task_resume_override_replaces_both_values_and_is_recorded:18261` | left | | `run`: milestone 5 |
@@ -856,3 +872,24 @@ For the card preflight: `CF` is `tests/modules/runs/application/services/test_ca
 | `CF::test_an_omitted_base_branch_is_master_on_the_record_the_subtask_and_the_preflight` | the default base branch |
 | `CF::test_a_card_under_a_root_card_is_run_with_that_root_as_its_story` | a story-level card run keys its story row by the root card |
 | `CF::test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch` | a title with no slug gives `<prefix>/task-<short id>` |
+| `DC::test_a_lease_holder_is_frozen_and_equal_by_value` | `LeaseHolder` is frozen and equal by value |
+| `DE::test_a_held_lease_or_claim_keeps_its_holder` | `LeaseHeldError` and `ClaimHeldError` keep their holder and name it |
+| `DS::test_a_drive_s_skipped_phases_default_to_empty_and_take_part_in_equality` | `SubtaskDrive.skipped`: its default, its equality, and last so positional constructions keep their meaning |
+| `PR::test_a_run_write_is_journalled` | the fake journals `record_run` |
+| `PR::test_hold_yields_the_token_and_releases_it_on_leaving` | the fake's `hold` yields its token and journals `hold` then `release` |
+| `PR::test_hold_releases_on_an_exception_and_lets_it_through` | rows `runtime-error`, `keyboard-interrupt` |
+| `PR::test_a_refused_hold_raises_before_yielding_and_releases_nothing` | rows `lease-held`, `claim-held` |
+| `PR::test_controlled_applies_its_controls_in_order_then_runs_the_work` | the fake's controls reach the stop before the work, in order |
+| `PR::test_controlled_lets_an_exception_of_the_work_through` | no `closed` after a failing work |
+| `PW::test_task_walks_answer_their_drives_in_order_and_are_journalled` | the fake's `walk_task` journals every argument |
+| `PW::test_a_scripted_task_walk_exception_is_raised` | a refused walk and a checkpoint of another digest |
+| `PW::test_a_task_walk_past_the_last_drive_is_a_bug_of_the_test` | a `LookupError` past the last scripted drive |
+| `PW::test_task_walks_leave_the_integrate_ends_alone` | `drives` and `ends` are consumed apart |
+| `KD::test_the_walk_s_drive_comes_back_unchanged` | every field of the walk's drive, `warnings` and `skipped` included |
+| `KD::test_a_walk_failure_propagates_as_the_same_object` | rows `checkpoint-mismatch`, `walk-refused` |
+| `KR::test_a_card_run_ends` | row `late-cancel-after-done`: the run `canceled`, the rows and the comment `done` |
+| `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | row `keyboard-interrupt` |
+| `KR::test_an_error_inside_the_hold_is_never_translated` | only entering the hold is translated |
+| `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list` | a list of commands |
+| `KR::test_the_warnings_are_a_new_list_the_drive_s_first` | the payload's `warnings` is a new list, the drive's first |
+| `KR::test_a_preflight_refusal_holds_nothing` | a preflight refusal takes no hold |

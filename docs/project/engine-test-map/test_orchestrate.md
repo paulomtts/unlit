@@ -45,7 +45,8 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/ports/test_graph_runner.py`, `GG` is
 `tests/modules/runs/adapters/test_grafo_graph_runner.py`, `SU` is
 `tests/modules/runs/application/services/test_supervise_service.py`, `TS` is
-`tests/modules/runs/application/logic/test_lane_slot.py`.
+`tests/modules/runs/application/logic/test_lane_slot.py`, `KD` is
+`tests/modules/runs/application/services/test_subtask_drive_service.py`.
 
 ## Findings
 
@@ -167,8 +168,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base`,
     `SU::test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it`,
     `SU::test_a_done_merged_storys_dependent_waits_for_its_blockers`. Closed by card `2fe248df`.
-35. `SubtaskDriver` has a fake and no adapter: the drive over `workflow`'s walk (the board marks, the runner,
-    `SubtaskSummary` mapped onto `SubtaskDrive`) is the card run's. Closed by card `0a562e16`.
+35. The drive is `SubtaskDriveService` over `SubtaskWalker.walk_task` (`KD`); the walker's adapter over `workflow`'s
+    `walk_subtask`, mapping `SubtaskSummary` onto `SubtaskDrive`, is blocked by the import cycle of `test_runs.md`
+    Finding 4. Closed by card `67fd98f3`.
 36. `RunRecords.latest_open_checkpoint` has a fake and no adapter: the closed-card rule (newest row `done` or in a
     canceled run) and the across-runs read are `runstore`'s (`test_checkpoints.md`) and the adapter's. Closed by card
     `67fd98f3`.
@@ -294,9 +296,9 @@ Not built here:
 | `test_a_story_blocked_by_a_done_story_roots_on_that_storys_tip:1644` | left | — | card 03.5.6.4: `run_milestone`: a story behind a done story roots on its tip |
 | `test_every_drivers_warnings_reach_the_result_in_order:1665` | left | — | card 03.5.6.4: `run_milestone`: every driver's warnings reach the result in order |
 | `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | left | — | card 03.5.6.4: `run_milestone`: no driver resolves to `cli.drive_subtask_async` at call time |
-| `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | reshaped | `SD::test_a_drive_is_journalled_and_answers_the_scripted_drive` | the port is `runs`' own; that the adapter over the card run's drive fits it is card 03.5.6.1's (Finding 35) |
+| `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | reshaped | `SD::test_a_drive_is_journalled_and_answers_the_scripted_drive`, `KD::test_the_drive_walks_task_with_the_gate_parameters` | the port is `runs`' own; `SubtaskDriveService` is the drive that fits it (Finding 35) |
 | `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | left | — | card 03.5.6.4: `run_milestone`: no runner factory gives Integrate the cli default |
-| `test_the_engine_selecting_modules_never_import_pygents:1735` | left | — | card 03.5.6.1: import guard: `cli`, `orchestrate`, `integration` never import pygents (engine selection) |
+| `test_the_engine_selecting_modules_never_import_pygents:1735` | left | — | held by `xarch check --strict`: `pygents-only-in-workflow` (`architecture/unlit/unlit.yaml:393`), run by `tests/architecture/test_rules.py`; no `runs` file imports pygents |
 | `test_an_integrate_escalation_is_recorded_and_reported_with_its_story_and_files:1747` | left | — | card 03.5.6.4: `run_milestone`: an Integrate escalation is recorded and reported |
 | `test_an_integrate_that_raises_propagates_and_the_run_is_never_recorded_done:1782` | left | — | card 03.5.6.4: `run_milestone`: an Integrate that raises leaves the run not done |
 | `test_a_clean_milestone_is_integrated_before_the_run_is_recorded_done:1799` | left | — | card 03.5.6.4: `run_milestone`: a clean milestone is integrated before recorded done |
