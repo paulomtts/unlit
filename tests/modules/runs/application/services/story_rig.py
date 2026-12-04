@@ -9,6 +9,7 @@ from typing import Any
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
+from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
@@ -28,6 +29,8 @@ from unlit.modules.runs.application.services.board_run_service import BoardRunSe
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
@@ -87,6 +90,7 @@ class Rig:
     outbox: FakeOutboxRecords
     clock: FakeClock
     graph: FakeGraphRunner = field(default_factory=FakeGraphRunner)
+    detacher: FakeRunDetacher = field(default_factory=FakeRunDetacher)
     built: list[Run] = field(default_factory=list)
     factory_error: BaseException | None = None
     posters: list[RunCommentService] = field(default_factory=list)
@@ -163,6 +167,21 @@ class Rig:
 
     def card_runs(self) -> CardRunService:
         return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
+
+    def hand_offs(self) -> HandOffService:
+        return HandOffService(self.records, self.detacher)
+
+    def detach_runs(self) -> DetachRunService:
+        return DetachRunService(
+            self.card_runs(),
+            CardPreflightService(self.records, self.board, self.clock),
+            self.preflights(),
+            self.milestone_preflights(),
+            self.engine(),
+            self.records,
+            self.detacher,
+            self.hand_offs(),
+        )
 
     def resume_milestone(self, run: Run, **overrides: Any) -> dict[str, Any]:
         self.records.runs[run.id] = run
@@ -242,6 +261,7 @@ def a_bare_rig() -> Rig:
         FakeSubtaskDriver({}, journal),
         FakeOutboxRecords(witness=lambda: len(journal)),
         FakeClock(NOW),
+        detacher=FakeRunDetacher(journal),
     )
 
 
