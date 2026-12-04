@@ -8,6 +8,30 @@ design `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md` (cited **P*
 card `76c49443` (03.5.8.5, the run command), spec `docs/superpowers/specs/03-5-8-5-runs-the-run-76c49443.md` (cited
 **S5**). Repository rules: `CLAUDE.md`, `AGENTS.md`, `docs/project/testing.md`.
 
+## 0a. Amendment after the Task 5 escalation: the import cycle (this overrides everything below it)
+
+`runstore`'s adapters already import the run models from `unlit.modules.runs.contract` (`Run`, `StoryRun`, `SubtaskRun`,
+`PhaseRun`, `Attempt`, `RunConfig`). An adapter of `runs` that imports `unlit.modules.runstore.contract` therefore makes
+`xarch check --strict` report the `cycles` guard (`modules/runs and modules/runstore import each other in a cycle`).
+Do not loosen the guard, do not move the run models, do not copy them.
+
+**Decision (D8).** The two adapters that wrap `RunstoreController` (`RunstoreRunRecords`, `RunstoreOutboxRecords`) live in
+`unlit/bootstrap/`, not in `unlit/modules/runs/adapters/`: the profile's litmus for `bootstrap/` says it is where "one
+module's controller is wrapped in another's adapter", and a wrap that would close a cycle between two modules has no
+other legal home. Read every "unlit/modules/runs/adapters/runstore_run_records.py" and
+"unlit/modules/runs/adapters/runstore_outbox_records.py" in this plan as "unlit/bootstrap/runstore_run_records.py" and
+"unlit/bootstrap/runstore_outbox_records.py". They import `runs`' ports and domain types and `runstore`'s contract; neither
+module imports them. Everything else of Tasks 5 and 6 (the behaviour, the error translation, `RunCheckpoint.saved_at` and
+`floor`, the runstore use cases of Tasks 1-4, which stay as written) is unchanged. The other five adapters of Part B wrap
+`board`, `harness` and `workflow`, which do not import `runs`, so they stay in `runs/adapters/`.
+
+**Tests.** `bootstrap/` has no tier of its own. For each of the two adapters ask `uv run xarch where` which tier its tests
+fall in and put them where the profile allows: first choice, an acceptance test through `build_app` with the real
+`RunstoreController` over a temporary data folder (it proves the lost-lease, refusal and error translations end to end);
+a unit test with a fake controller only where `xarch where` allows it. If neither is possible, stop and escalate with the
+exact `xarch` message; never edit the profile. The dead-code guard follows the move: the two adapters are called from
+Task 12's `_runs`, so commit them with Task 12 as the guard section above says.
+
 ## 0. Size: read this first
 
 The card reads as "wire two controllers into `app.py`". It is not. What the code holds today (checked on this branch):
