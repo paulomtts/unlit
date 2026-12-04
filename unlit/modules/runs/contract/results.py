@@ -75,10 +75,12 @@ class MilestoneBlockers:
 
 @dataclass(frozen=True)
 class RunRefused:
-    """An input was refused before anything ran: a bad bound, a missing or relative input, a blank or shared prefix, or
-    a refused step input; `message` says which and why."""
+    """An input was refused before anything ran: a bad bound, a missing or relative input, a blank or shared prefix, an
+    isolation this host cannot start, an existing board log, or a refused step input; `message` says which and why,
+    and `kind` is the refusing error's class name."""
 
     message: str
+    kind: str = "ValueError"
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,8 @@ class BoardFailed:
 
 @dataclass(frozen=True)
 class RecordsRefused:
-    """The run store refused a write or a read; `kind` is the refusal's name as the store reports it."""
+    """The run store refused a write or a read; `kind` is the refusal's name as the store reports it and `message` the
+    store's text alone."""
 
     kind: str
     message: str

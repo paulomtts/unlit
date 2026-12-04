@@ -7,7 +7,6 @@ import pytest
 
 from unlit.modules.runs.contract import (
     CancelRun,
-    CardNode,
     PauseRun,
     ResetRun,
     ResumeRun,
@@ -23,10 +22,6 @@ FIELDS = ["target", "root", "base_branch", "commands", "allow_no_verification", 
           "harness_timeout", "harness_timeouts", "detach", "dry_run"]
 
 
-def prefix_of(card: CardNode) -> str:
-    return f"p-{card.id}"
-
-
 def test_start_run_defaults_and_field_order():
     first, second = StartRun(RunCard("c1", "m1"), Path("/abs/repo"), "main"), StartRun(RunCard("c1", "m1"), Path("/abs/repo"), "main")
 
@@ -36,15 +31,15 @@ def test_start_run_defaults_and_field_order():
     assert first.harness_timeouts is not second.harness_timeouts
 
 
-def test_the_bounded_targets_default_to_one_lane():
-    assert (RunMilestone("m", "m1").max_concurrent, RunBoard(prefix_of).max_concurrent) == (1, 1)
+def test_the_bounded_targets_default_to_one_lane_and_the_board_to_no_prefix():
+    assert (RunMilestone("m", "m1").max_concurrent, dataclasses.astuple(RunBoard())) == (1, (None, 1))
 
 
 @pytest.mark.parametrize("make", [
     pytest.param(lambda: RunCard("c1", "m1"), id="a card"),
     pytest.param(lambda: RunStory("Story 1", "m1"), id="a story"),
     pytest.param(lambda: RunMilestone("Milestone 3", "m3", 2), id="a milestone"),
-    pytest.param(lambda: RunBoard(prefix_of, 2), id="the board"),
+    pytest.param(lambda: RunBoard("sprint9", 2), id="the board"),
     pytest.param(lambda: StartRun(RunStory("s", "m1"), Path("/abs/repo"), "main", ("uv run pytest",), True, "bwrap",
                                   "bwrap is old", 600.0, {"review": 900.0}), id="a start with every value"),
 ])
@@ -60,13 +55,14 @@ def test_commands_differ_by_any_field():
         RunCard("c1", "m1") != RunCard("c1", "m2"),
         RunStory("s", "m1") != RunStory("t", "m1"),
         RunMilestone("m", "m1") != RunMilestone("m", "m1", 2),
-        RunBoard(prefix_of) != RunBoard(prefix_of, 2),
+        RunBoard() != RunBoard(max_concurrent=2),
+        RunBoard() != RunBoard("sprint9"),
         start != dataclasses.replace(start, base_branch="trunk"),
         start != dataclasses.replace(start, commands=("uv run pytest",)),
         start != dataclasses.replace(start, harness_timeouts={"review": 900.0}),
         start != dataclasses.replace(start, detach=True),
         start != dataclasses.replace(start, dry_run=True),
-    ] == [True] * 10
+    ] == [True] * 11
 
 
 def test_the_control_commands_are_frozen_and_compare_by_value():

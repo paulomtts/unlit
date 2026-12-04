@@ -3,6 +3,8 @@ from pathlib import Path
 from typing import Any
 
 from unlit.kernel.stop import Command
+from unlit.modules.runs.application.logic.board_prefix_of import board_prefix_of
+from unlit.modules.runs.application.logic.suite_warnings import with_trailing_warnings
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_run_service import CardRunService
 from unlit.modules.runs.application.services.control_service import ControlService
@@ -124,9 +126,13 @@ class RunsController:
         story run is driven in one event loop of its own, so calling `run` with a story target inside a running loop
         raises `RuntimeError`. With `cmd.detach` the run's engine runs in a detached child instead and the answer is
         `RunDetached` with the hand-off's payload; a detached run, a story run included, starts no event loop here.
+        When `cmd.isolation_warning` is not `None`, a reported or detached payload's `warnings` (created when missing)
+        ends with it, once, at the top level only. Each milestone of a board run runs on the prefix `<stem>`, or
+        `<branch_prefix>-<stem>` when the target's `branch_prefix` is given, `<stem>` the milestone card's own.
         Every refusal and what is written are the run's, with or without `detach`: each `runs` error a fresh run can
-        raise becomes its variant, its message `str(error)`; any other exception, `DetachRefusedError` included, and
-        every `BaseException` that is not an `Exception`, propagates unchanged.
+        raise becomes its variant, its message `str(error)`, except `RecordsRefused`, which carries the store's kind
+        and message alone; a `ValueError` is `RunRefused` with its class name as `kind`. Any other exception,
+        `DetachRefusedError` included, and every `BaseException` that is not an `Exception`, propagates unchanged.
 
         With `cmd.dry_run` nothing runs and nothing is written: `detach` is refused first, as `RunRefused("a dry run
         writes nothing and cannot be detached")`, then a card target, as `RunRefused("a dry run previews a milestone, a
@@ -138,8 +144,8 @@ class RunsController:
             if cmd.dry_run:
                 return self._previewed(cmd)
             if cmd.detach:
-                return RunDetached(self._detach(cmd))
-            return RunReported(self._started(cmd))
+                return RunDetached(with_trailing_warnings(self._detach(cmd), cmd.isolation_warning))
+            return RunReported(with_trailing_warnings(self._started(cmd), cmd.isolation_warning))
         except StoryNotFoundError as error:
             return StoryNotFound(str(error))
         except StoryBlockedError as error:
@@ -153,7 +159,7 @@ class RunsController:
         except MilestoneBlockersError as error:
             return MilestoneBlockers(str(error))
         except ValueError as error:
-            return RunRefused(str(error))
+            return RunRefused(str(error), type(error).__name__)
         except ParentlessCardError as error:
             return ParentlessCard(str(error))
         except ClaimedError as error:
@@ -163,7 +169,7 @@ class RunsController:
         except BoardError as error:
             return BoardFailed(str(error), error.error_type)
         except RecordsRefusedError as error:
-            return RecordsRefused(error.kind, str(error))
+            return RecordsRefused(error.kind, error.message)
         except RepositoryBusyError as error:
             return RepositoryBusy(error.repo, str(error))
         except WorkflowStepError as error:
@@ -290,7 +296,7 @@ class RunsController:
                 max_concurrent=target.max_concurrent,
             ))
         return RunPreviewed(self._dry.board(
-            root=cmd.root, base_branch=cmd.base_branch, branch_prefix_of=target.branch_prefix_of,
+            root=cmd.root, base_branch=cmd.base_branch, branch_prefix_of=board_prefix_of(target.branch_prefix),
             max_concurrent=target.max_concurrent,
         ))
 
@@ -305,7 +311,7 @@ class RunsController:
             return self._milestone.run(
                 target.milestone, branch_prefix=target.branch_prefix, max_concurrent=target.max_concurrent, **given,
             )
-        return self._board.run(branch_prefix_of=target.branch_prefix_of, max_concurrent=target.max_concurrent, **given)
+        return self._board.run(branch_prefix_of=board_prefix_of(target.branch_prefix), max_concurrent=target.max_concurrent, **given)
 
     def _detach(self, cmd: StartRun) -> dict[str, Any]:
         given = _arguments(cmd)
@@ -319,7 +325,7 @@ class RunsController:
                 target.milestone, branch_prefix=target.branch_prefix, max_concurrent=target.max_concurrent, **given,
             )
         return self._detached_board.run(
-            branch_prefix_of=target.branch_prefix_of, max_concurrent=target.max_concurrent, **given,
+            branch_prefix_of=board_prefix_of(target.branch_prefix), max_concurrent=target.max_concurrent, **given,
         )
 
 

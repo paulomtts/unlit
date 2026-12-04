@@ -1,9 +1,9 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from unlit.modules.runs.domain.published import CardNode, IsolationRequest, Launcher
+from unlit.modules.runs.domain.published import IsolationRequest, Launcher
 
 
 @dataclass(frozen=True)
@@ -35,10 +35,11 @@ class RunMilestone:
 
 @dataclass(frozen=True)
 class RunBoard:
-    """Run every open milestone on the board, each on the branch prefix `branch_prefix_of` gives its card, all of them
-    sharing at most `max_concurrent` lanes at once."""
+    """Run every open milestone on the board, each on the branch prefix `<stem>`, or `<branch_prefix>-<stem>` when
+    `branch_prefix` is given, `<stem>` the milestone card's own, all of them sharing at most `max_concurrent` lanes at
+    once."""
 
-    branch_prefix_of: Callable[[CardNode], str]
+    branch_prefix: str | None = None
     max_concurrent: int = 1
 
 

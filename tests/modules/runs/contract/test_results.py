@@ -87,6 +87,7 @@ def test_run_results_differ_by_any_field():
         BlockerCycle("a") != BlockerCycle("b"),
         MilestoneBlockers("a") != MilestoneBlockers("b"),
         RunRefused("a") != RunRefused("b"),
+        RunRefused("a") != RunRefused("a", "BoardLogExistsError"),
         ParentlessCard("a") != ParentlessCard("b"),
         Claimed("card:c1", "r1", "m") != Claimed("card:c2", "r1", "m"),
         Claimed("card:c1", "r1", "m") != Claimed("card:c1", "r2", "m"),
@@ -102,7 +103,7 @@ def test_run_results_differ_by_any_field():
         WorkflowStepFailed("a") != WorkflowStepFailed("b"),
         WalkFailed("a") != WalkFailed("b"),
         CheckpointMismatched("a") != CheckpointMismatched("b"),
-    ] == [True] * 29
+    ] == [True] * 30
 
 
 def test_a_detached_run_is_a_run_result():
@@ -185,3 +186,9 @@ def test_the_settle_results_are_frozen_and_compare_by_value():
 
 def test_a_settle_is_settled_or_refused():
     assert set(get_args(SettleResult)) == {RunSettled, RunFlagRefused, SettleRefused}
+
+
+def test_a_refused_run_names_value_error_unless_told_otherwise():
+    assert ([field.name for field in dataclasses.fields(RunRefused)], RunRefused("m").kind) == (
+        ["message", "kind"], "ValueError",
+    )
