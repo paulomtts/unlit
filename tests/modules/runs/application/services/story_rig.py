@@ -28,6 +28,7 @@ from unlit.modules.runs.application.services.repository_upkeep_service import Re
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
+from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
@@ -102,6 +103,11 @@ class Rig:
                 return await engine.run(preflight, recorded, **given)
 
         return asyncio.run(whole())
+
+    def run_story(self, story: str = A, **overrides: Any) -> dict[str, Any]:
+        given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
+        given.update(overrides)
+        return asyncio.run(StoryRunService(self.preflights(), self.engine()).run(story, **given))
 
     def names(self, kept: Set[str]) -> list[str]:
         return [entry[0] for entry in self.journal if entry[0] in kept]
