@@ -4,6 +4,7 @@ rests on (the shims, the sandbox, the renaming back, the expectations, the repla
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,16 @@ import pytest
 
 from tests.scenario import drive, recording, sandbox
 from tests.scenario.masking import as_unlit
-from tests.scenario.replay_subject import REPLAYED, SHIM_FOLDER, as_am, build_replay_sandbox, install_shims, replay_pin
+from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS
+from tests.scenario.replay_subject import (
+    REPLAYED,
+    REPOSITORY,
+    SHIM_FOLDER,
+    as_am,
+    build_replay_sandbox,
+    install_shims,
+    replay_pin,
+)
 
 REPORTED = ("AM_VERIFY_JSON", "UNLIT_VERIFY_JSON", "REPLAY_PROBE")
 """The variables the shims' test target reports."""
@@ -25,6 +35,23 @@ import sys
 print(json.dumps({"argv": sys.argv[1:], "env": {name: os.environ.get(name) for name in NAMES}}))
 sys.exit(3 if sys.argv[1:2] == ["fail"] else 0)
 """
+
+DEVIATIONS = REPOSITORY / "docs" / "project" / "engine-deviations.md"
+"""The document whose sections decide every expectation."""
+
+
+def _anchors(text: str) -> set[str]:
+    return {re.sub(r"[^\w\- ]", "", line[3:].strip().lower()).replace(" ", "-") for line in text.splitlines() if line.startswith("## ")}
+
+
+def _strings(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [text for item in value for text in _strings(item)]
+    if isinstance(value, dict):
+        return [text for key, item in value.items() for text in [key, *_strings(item)]]
+    return []
 
 
 @pytest.mark.parametrize(
@@ -113,3 +140,52 @@ def test_as_am_rebuilds_lists_and_dicts_and_leaves_its_input():
     renamed = as_am(value)
 
     assert (renamed, value) == ({"AM_X": ["am", 3, None, True, {"am": 1.5}]}, kept)
+
+
+CRITIC_AM, CRITIC_UNLIT = SCHEMA_DESCRIPTIONS[3]
+
+
+@pytest.mark.parametrize(
+    "name, before, after",
+    [
+        pytest.param("run-tree", "<tmp>/sandbox/data/agent-manager/runs/x", "<tmp>/sandbox/data/unlit/runs/x",
+                     id="run-tree-rewrites-the-run-tree"),
+        pytest.param("run-tree", "<tmp>/sandbox/agent-manager", "<tmp>/sandbox/agent-manager",
+                     id="run-tree-leaves-another-agent-manager"),
+        pytest.param("iso-datetime", {"started_at": "<time:3:space-offset>"}, {"started_at": "<time:3:iso-offset>"},
+                     id="iso-datetime-rewrites-a-started-at"),
+        pytest.param("iso-datetime", {"at": "<time:3:space-offset>"}, {"at": "<time:3:space-offset>"},
+                     id="iso-datetime-leaves-another-key"),
+        pytest.param("repo-docs-root",
+                     "## repo_docs\nno CLAUDE.md or AGENTS.md at <tmp>/sandbox/project/.claude/worktrees/m1/task-subtask-<uuid8:3>\n",
+                     "## repo_docs\nno CLAUDE.md or AGENTS.md at <tmp>/sandbox/project\n",
+                     id="repo-docs-root-rewrites-the-worktree"),
+        pytest.param("repo-docs-root", "no CLAUDE.md or AGENTS.md at <tmp>/sandbox/project\n",
+                     "no CLAUDE.md or AGENTS.md at <tmp>/sandbox/project\n", id="repo-docs-root-leaves-the-repository"),
+        pytest.param("result-schemas", [f'"description": "{CRITIC_AM}"'], [f'"description": "{CRITIC_UNLIT}"'],
+                     id="result-schemas-rewrites-an-am-description"),
+        pytest.param("result-schemas", ["The `critic` phase's result file."], ["The `critic` phase's result file."],
+                     id="result-schemas-leaves-an-unrelated-string"),
+    ],
+)
+def test_each_expectation_rewrites_only_its_form(name, before, after):
+    expectation = {each.name: each for each in EXPECTATIONS}[name]
+    kept = copy.deepcopy(before)
+
+    rewritten = expectation.rewrite(before)
+
+    assert (rewritten, before) == (after, kept)
+
+
+def test_each_expectation_names_a_section_of_the_deviations():
+    anchors = _anchors(DEVIATIONS.read_text(encoding="utf-8"))
+
+    assert [each.deviation for each in EXPECTATIONS if each.deviation not in anchors] == []
+
+
+def test_every_schema_description_pair_is_found_in_a_replayed_recording():
+    texts = [
+        text for name in REPLAYED for text in _strings(as_unlit(recording.load(recording.RECORDINGS_DIR / f"{name}.json")))
+    ]
+
+    assert [am_text for am_text, _ in SCHEMA_DESCRIPTIONS if not any(am_text in text for text in texts)] == []
