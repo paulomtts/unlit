@@ -192,10 +192,11 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     that lane's agent was cancelled where it stood and its rows stayed as they were. Whether the engine kills the walk's
     agents of an abandoned lane (through the stop, or a launch handle reaching the driver) belongs to whoever owns the
     process's exit. Milestone 5, the maintainer's call.
-39. `MilestoneEngineService.recorded` refuses a resumed preflight and `run` a preflight without a story, each with
-    `ValueError` before anything is held or written: the resume half of the recorded stage and Integrate are not built
-    (`ME::test_recorded_refuses_on_entry_with_nothing_written`, row `resumed`;
-    `ME::test_run_refuses_a_preflight_without_a_story`). Closed by card `75120e02`.
+39. `MilestoneEngineService.recorded` still refuses a resumed preflight with `ValueError` before anything is held or
+    written: the resume half of the recorded stage is not built (`ME::test_recorded_refuses_on_entry_with_nothing_written`,
+    row `resumed`). `run` integrates a milestone run
+    (`ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`) and never
+    builds Integrate for a story run (`ME::test_a_story_run_never_builds_integrate`). Closed by card `75120e02`.
 40. A cancelled story run's subtask comment and the run-end comment's next command name
     `unlit run --milestone <milestone id>`, as `am` names `am run --milestone`, though relaunching a story is
     `run --story`. Milestone 5, the maintainer's call.
@@ -612,7 +613,7 @@ Not built here:
 | `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | left | — | card 03.5.7.1: `detach_board`: refuses an existing log and forks nothing |
 | `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | reshaped | `YR::test_a_preflight_refusal_propagates_with_nothing_held_or_driven` | no run folder or row is nothing held, recorded, built or driven, through the fakes |
 | `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | reshaped | `YR::test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before` | the sibling story's rows never written, in place of its board status |
-| `test_a_story_run_never_calls_integrate:10367` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate`, `ME::test_run_refuses_a_preflight_without_a_story` | no `integrated` key; the engine refuses to reach Integrate (Finding 39); no integration branch is row `10379`'s |
+| `test_a_story_run_never_calls_integrate:10367` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate`, `ME::test_a_story_run_never_builds_integrate` | no `integrated` key; the engine never builds Integrate for a story run (Finding 39); no integration branch is row `10379`'s |
 | `test_a_story_run_with_the_real_integrate_leaves_no_integration_branch:10379` | left | — | no integration branch exists without Integrate, which this engine refuses to reach for a story run; that real git shows no `<prefix>-integrate` branch after a story run is the replay's (`story_two_in_sequence`) |
 | `test_a_story_runs_report_and_record_are_a_milestone_runs_without_integrate:10401` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate` | the lease released is the journal's last `release`, in place of the lease and claim rows |
 | `test_a_finished_story_runs_nothing_and_is_recorded_done:10427` | reshaped | `YR::test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done` | row `finished` |
@@ -809,7 +810,6 @@ Not built here:
 | `ME::test_a_refused_run_end_comment_is_one_more_warning` | a refused run-end comment is one more warning, nothing else changed |
 | `ME::test_the_warnings_are_one_list_start_flush_lanes_then_comments` | the report's warnings in order: start flush, lanes, comments |
 | `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment` | the factory's exception or a lane's `BaseException`: propagated, no final row, no comment, the hold released |
-| `ME::test_run_refuses_a_preflight_without_a_story` | a milestone run's end is refused before anything (Finding 39) |
 | `ME::test_slots_given_are_the_supervisors_slots` | the slots given are the lanes' slots |
 | `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row` | the supervisor built once from the `started` row, after the plan rows (Findings 14, 21) |
 | `YR::test_commands_given_as_a_list_reach_the_lanes_as_a_tuple_and_the_run_row_as_a_list` | `commands` a tuple for the lanes, a list in `RunConfig.verify` |
