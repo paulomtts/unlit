@@ -25,7 +25,7 @@ from tests.modules.runs.application.services.story_rig import (
 )
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command, StopSignal
-from unlit.modules.runs.application.logic.comments import compose_canceled
+from unlit.modules.runs.application.logic.comments import compose_canceled, compose_done, compose_escalated
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
@@ -51,6 +51,11 @@ RELAUNCH = f"unlit run --milestone {MILESTONE}"
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 STOPPED_AT_IMPLEMENT = SubtaskDrive("stopped", before_phase="implement")
 CANCEL_A1 = compose_canceled(run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=RELAUNCH)
+ESCALATION_A1 = compose_escalated(
+    run_id=RUN_ID, card_id=A1, token=TOKEN, failed_phase="review", detail="gave up", reason=None,
+)
+DONE_A1 = compose_done(run_id=RUN_ID, card_id=A1, results={}, branch=A1_BRANCH, resumed_at=None)
+DONE_A2 = compose_done(run_id=RUN_ID, card_id=A2, results={}, branch=A2_BRANCH, resumed_at=None)
 ESCALATION = {"level": 0, "story": A, "subtask": A1, "failed_phase": "review", "detail": "gave up"}
 ORDERED = frozenset({
     "hold", "record_run", "pending_comments", "set_card_status", "supervisors", "controlled", "closed",
@@ -129,8 +134,8 @@ def board_back(rig: Rig) -> Callable[[StopSignal], SubtaskDrive]:
     return drive
 
 
-def refused(key: str, attempt: int) -> str:
-    return f"board comment {key} on card {MILESTONE} not posted (attempt {attempt} of 3), will retry: the board lock is busy"
+def refused(key: str, attempt: int, card: str = MILESTONE) -> str:
+    return f"board comment {key} on card {card} not posted (attempt {attempt} of 3), will retry: the board lock is busy"
 
 
 def a_stale_rig() -> Rig:
@@ -227,17 +232,17 @@ def test_a_clean_run_flushes_rerolls_and_drives_before_it_records_and_comments()
     )
 
 
-@pytest.mark.parametrize("drive, controls, status, report, cancels", [
-    pytest.param(requesting("cancel", STOPPED_AT_IMPLEMENT), (), "canceled", CANCELED, [CANCEL_A1], id="canceled"),
-    pytest.param(None, ("pause",), "stopped", PAUSED, [], id="paused"),
-    pytest.param(ESCALATED, (), "escalated", ESCALATED_REPORT, [], id="escalated"),
-    pytest.param(requesting("pause", ESCALATED), (), "escalated", {**ESCALATED_REPORT, "control": "pause"}, [],
-                 id="escalated-under-pause"),
-    pytest.param(requesting("cancel", ESCALATED), (), "canceled", CANCELED_WITH_AN_ESCALATION, [],
+@pytest.mark.parametrize("drive, controls, status, report, lanes, cancels", [
+    pytest.param(requesting("cancel", STOPPED_AT_IMPLEMENT), (), "canceled", CANCELED, [], [CANCEL_A1], id="canceled"),
+    pytest.param(None, ("pause",), "stopped", PAUSED, [], [], id="paused"),
+    pytest.param(ESCALATED, (), "escalated", ESCALATED_REPORT, [ESCALATION_A1], [], id="escalated"),
+    pytest.param(requesting("pause", ESCALATED), (), "escalated", {**ESCALATED_REPORT, "control": "pause"},
+                 [ESCALATION_A1], [], id="escalated-under-pause"),
+    pytest.param(requesting("cancel", ESCALATED), (), "canceled", CANCELED_WITH_AN_ESCALATION, [ESCALATION_A1], [],
                  id="cancel-with-an-escalated-lane"),
-    pytest.param(None, (), "done", CLEAN, [], id="clean"),
+    pytest.param(None, (), "done", CLEAN, [DONE_A1, DONE_A2], [], id="clean"),
 ])
-def test_a_story_run_ends(drive, controls, status, report, cancels):
+def test_a_story_run_ends(drive, controls, status, report, lanes, cancels):
     rig = a_rig()
     if drive is not None:
         rig.driver.drives[A1] = drive
@@ -246,7 +251,7 @@ def test_a_story_run_ends(drive, controls, status, report, cancels):
     answer = rig.run_engine()
 
     assert (list(answer.items()), rig.runs()[-1].status, rig.posts()) == (
-        list(report.items()), status, [post(comment) for comment in cancels] + [post(run_end(report))],
+        list(report.items()), status, [post(comment) for comment in [*lanes, *cancels]] + [post(run_end(report))],
     )
 
 
@@ -289,7 +294,8 @@ def test_a_start_flush_the_board_refuses_is_a_warning_and_the_run_goes_on():
     report = rig.run_engine()
 
     assert (report["warnings"], report["completed"], rig.runs()[-1].status, [write[1:3] for write in rig.posts()]) == (
-        [refused(LEFTOVER, 1)], [A1, A2], "done", [(MILESTONE, "left over"), (MILESTONE, run_end(report).body)],
+        [refused(LEFTOVER, 1)], [A1, A2], "done",
+        [(A1, DONE_A1.body), (A2, DONE_A2.body), (MILESTONE, "left over"), (MILESTONE, run_end(report).body)],
     )
 
 
@@ -300,7 +306,9 @@ def test_a_refused_run_end_comment_is_one_more_warning():
     report = rig.run_engine()
 
     assert (list(report.items()), rig.runs()[-1].status, rig.posts()) == (
-        list({**CLEAN, "warnings": [refused(RUN_END_KEY, 1)]}.items()), "done", [],
+        list({**CLEAN, "warnings": [
+            refused(DONE_A1.key, 1, A1), refused(DONE_A2.key, 1, A2), refused(RUN_END_KEY, 1),
+        ]}.items()), "done", [],
     )
 
 
@@ -312,7 +320,10 @@ def test_the_warnings_are_one_list_start_flush_lanes_then_comments():
 
     report = rig.run_engine()
 
-    assert report["warnings"] == [refused(LEFTOVER, 1), "w1", refused(LEFTOVER, 2), refused(RUN_END_KEY, 1)]
+    assert report["warnings"] == [
+        refused(LEFTOVER, 1), "w1", refused(DONE_A1.key, 1, A1), refused(DONE_A2.key, 1, A2), refused(LEFTOVER, 2),
+        refused(RUN_END_KEY, 1),
+    ]
 
 
 @pytest.mark.parametrize("where, raised", [

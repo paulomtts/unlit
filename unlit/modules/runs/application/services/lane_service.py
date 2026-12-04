@@ -1,8 +1,15 @@
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.builds_a_base_alone import builds_a_base_alone
+from unlit.modules.runs.application.logic.comments import (
+    agent_reason,
+    compose_base_failed,
+    compose_done,
+    compose_escalated,
+)
 from unlit.modules.runs.application.logic.continuable_checkpoint import is_continuable
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
@@ -11,6 +18,7 @@ from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.errors import BaseFailed
@@ -31,8 +39,9 @@ class LaneService:
 
     A story the plan holds no pending entry for runs no lane of its own: it answers its tip, or, when it must still
     build its merged base alone, is handed to `base_only`. Every row the lane writes and every outcome it builds go
-    through one recorder per call, built by `recorders` over `records`. The lane is synchronous and takes no concurrency
-    slot: the caller holds one around `run` when the lane runs work. Construction does nothing.
+    through one recorder per call, built by `recorders` over `records`. Every comment the lane leaves goes through
+    `comments`, the run's poster, after the outcome it reports is recorded. The lane is synchronous and takes no
+    concurrency slot: the caller holds one around `run` when the lane runs work. Construction does nothing.
     """
 
     def __init__(
@@ -43,6 +52,7 @@ class LaneService:
         base_only: BaseOnlyLaneService,
         driver: SubtaskDriver,
         recorders: RecorderFactory,
+        comments: RunCommentService,
     ) -> None:
         self._records = records
         self._board = board
@@ -50,6 +60,7 @@ class LaneService:
         self._base_only = base_only
         self._driver = driver
         self._recorders = recorders
+        self._comments = comments
 
     def run(
         self,
@@ -73,9 +84,10 @@ class LaneService:
 
         On a merged root the base is built from the blockers' tips before the first subtask, its resolver continuing
         from `plan.checkpoints[base-<story id>]` when the plan holds one; once built, every outcome carries the root as
-        its base. A failed base triggers the stop for the story, then raises `LaneEscalated` with no subtask,
-        `failed_phase="base"` and the failure's detail; a base whose resolver a stop parked raises `LaneStopped` with no
-        subtask, the stop left as it was.
+        its base. A failed base triggers the stop for the story, records the story `escalated`, posts the base-failed
+        comment on the story card (the base's branch and the failure's detail), then raises `LaneEscalated` with no
+        subtask, `failed_phase="base"`, the failure's detail and the comment's warnings after the recorder's. A base
+        whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it was and no comment posted.
 
         Before the base and before each subtask, a stop already triggered raises `LaneStopped` at that subtask (the
         first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. For
@@ -84,16 +96,22 @@ class LaneService:
         `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is the subtask's newest open
         `task` checkpoint when it was saved under `task_digest` and still holds a turn, else `None`. The drive's
         warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the phase it names, the
-        stop left as it was; an `escalated` drive triggers the stop for the story, then raises `LaneEscalated` at its
-        phase with its detail.
+        stop left as it was, no comment posted. An `escalated` drive triggers the stop for the story, records it
+        `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its phase the
+        drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the drive's
+        phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its done
+        comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the walk
+        continued from a checkpoint), the comment's warnings kept for every later outcome. A board refusal of any
+        comment is one more warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
-        Any other `Exception` triggers the stop for the story, then raises `LaneEscalated` with no phase and the detail
-        `<type name>: <message>`, writing the planned row of the subtask in hand `escalated` when there is one. A
-        `LaneEscalated` or `LaneStopped` is never wrapped; a `BaseException` that is not an `Exception` propagates
-        untouched, nothing more written and the stop left as it was. Every lane exception raised for an error is
-        chained from it. Every outcome carries the subtasks completed and the warnings kept before it, in order, and the
-        story's planned level. Only a lane that drove every remaining subtask writes `finished[story.id]`, the `done`
-        outcome, and answers the planned tip; every other key of `finished` is left as it was.
+        Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
+        story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
+        row of the subtask in hand `escalated` when there is one; no comment is posted for it. A `LaneEscalated` or
+        `LaneStopped` is never wrapped; a `BaseException` that is not an `Exception` propagates untouched, nothing more
+        written or posted and the stop left as it was. Every lane exception raised for an error is chained from it.
+        Every outcome carries the subtasks completed and the warnings kept before it, in order, and the story's planned
+        level. Only a lane that drove every remaining subtask writes `finished[story.id]`, the `done` outcome, and
+        answers the planned tip; every other key of `finished` is left as it was.
         """
         root_plan = plan.roots[story.id]
         planned = plan.planned.get(story.id)
@@ -169,7 +187,11 @@ class LaneService:
             if error.stopped:
                 raise LaneStopped(recorder.stopped(None, None)) from error
             stop.trigger(story_id)
-            raise LaneEscalated(recorder.escalated(None, "base", error.detail)) from error
+            outcome = recorder.escalated(None, "base", error.detail)
+            comment = compose_base_failed(
+                run_id=self._comments.run_id, story_id=story_id, base_branch=root_plan.branch, detail=error.detail,
+            )
+            raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir))) from error
         recorder.base_built(root_plan)
 
     def _run_subtask(
@@ -201,11 +223,26 @@ class LaneService:
             raise LaneStopped(recorder.stopped(subtask.id, result.before_phase, subtask_row="started"))
         if result.status == "escalated":
             stop.trigger(story_id)
-            raise LaneEscalated(recorder.escalated(subtask.id, result.failed_phase, result.detail, subtask_row="started"))
+            outcome = recorder.escalated(subtask.id, result.failed_phase, result.detail, subtask_row="started")
+            phase = result.failed_phase or ""
+            comment = compose_escalated(
+                run_id=self._comments.run_id, card_id=subtask.id, token=self._comments.token, failed_phase=phase,
+                detail=result.detail, reason=agent_reason(result.results, phase),
+            )
+            raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
         recorder.subtask_done(subtask.id, row.branch)
+        done = compose_done(
+            run_id=self._comments.run_id, card_id=subtask.id, results=result.results, branch=row.branch,
+            resumed_at=result.resumed_at,
+        )
+        recorder.add_warnings(self._comments.post(done, repo_dir))
 
     def _open_checkpoint(self, card_id: str, task_digest: str) -> RunCheckpoint | None:
         found = self._records.latest_open_checkpoint(card_id, CARD_WORKFLOW)
         if found is not None and is_continuable(found.digest, found.agent, task_digest):
             return found
         return None
+
+
+def _warned(outcome: LaneOutcome, warnings: Sequence[str]) -> LaneOutcome:
+    return replace(outcome, warnings=(*outcome.warnings, *warnings))

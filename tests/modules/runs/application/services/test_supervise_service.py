@@ -1,12 +1,15 @@
 import asyncio
 import threading
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 import pytest
 
+from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
+from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver, ScriptedDrive
@@ -18,7 +21,9 @@ from unlit.kernel.logic.short_id import short_id
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.census import StoryPlan
@@ -39,6 +44,8 @@ ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 A, B, C, D, E, F = (a_card_uuid(letter * 8) for letter in "abcdef")
 J, N, Q, S, X = (a_card_uuid(digit * 8) for digit in "12345")
 GHOST = a_card_uuid("99999999")
+NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
+RUN_ID = "20260930T080030Z-0000000a"
 Gate = Callable[[StopSignal], SubtaskDrive]
 
 
@@ -197,7 +204,12 @@ def a_service(
     steps = FakeWorkflowSteps(refs=dict.fromkeys(tips, True), merges=dict.fromkeys(tips, CLEAN), journal=journal)
     bases = BasesService(steps, FakeSubtaskWalker((), journal), records)
     driver = FakeSubtaskDriver(drives, journal)
-    lane = LaneService(records, board, bases, BaseOnlyLaneService(bases, records), driver, StoryRecorderService)
+    poster = RunCommentService(
+        CommentOutboxService(FakeOutboxRecords(), board, FakeClock(NOW)), FakeClock(NOW), RUN_ID, "lease-token",
+    )
+    lane = LaneService(
+        records, board, bases, BaseOnlyLaneService(bases, records, poster), driver, StoryRecorderService, poster,
+    )
     graph = FakeGraphRunner()
     return SuperviseService(graph, lane), graph, journal
 

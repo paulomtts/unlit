@@ -25,6 +25,7 @@ from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
@@ -67,9 +68,11 @@ class Rig:
         if self.factory_error is not None:
             raise self.factory_error
         self.built.append(run)
+        poster = RunCommentService(CommentOutboxService(self.outbox, self.board, self.clock), self.clock, run.id, TOKEN)
         bases = BasesService(self.steps, FakeSubtaskWalker((), self.journal), self.records)
         lane = LaneService(
-            self.records, self.board, bases, BaseOnlyLaneService(bases, self.records), self.driver, StoryRecorderService,
+            self.records, self.board, bases, BaseOnlyLaneService(bases, self.records, poster), self.driver,
+            StoryRecorderService, poster,
         )
         return SuperviseService(self.graph, lane)
 
