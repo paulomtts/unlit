@@ -37,7 +37,7 @@ class RunstoreOutboxRecords:
         self._runstore = runstore
 
     def enqueue_comment(self, *, run_id: str, card_id: str, key: str, body: str, now: datetime) -> None:
-        _written(self._runstore.enqueue_comment(EnqueueComment(run_id, card_id, key, body, now)))
+        _written(self._runstore.enqueue_comment(EnqueueComment(run_id=run_id, key=key, card_id=card_id, now=now, body=body)))
 
     def pending_comments(self, run_id: str | None, card_ids: Sequence[str] | None) -> list[PendingComment]:
         match self._runstore.pending_comments(PendingComments(run_id, None if card_ids is None else tuple(card_ids))):
