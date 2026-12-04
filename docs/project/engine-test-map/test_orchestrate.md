@@ -41,7 +41,11 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_builds_a_base_alone.py`, `BO` is
 `tests/modules/runs/application/services/test_base_only_lane_service.py`, `LS` is
 `tests/modules/runs/application/services/test_lane_service.py`, `SD` is
-`tests/modules/runs/application/ports/test_subtask_driver.py`.
+`tests/modules/runs/application/ports/test_subtask_driver.py`, `GR` is
+`tests/modules/runs/application/ports/test_graph_runner.py`, `GG` is
+`tests/modules/runs/adapters/test_grafo_graph_runner.py`, `SU` is
+`tests/modules/runs/application/services/test_supervise_service.py`, `TS` is
+`tests/modules/runs/application/logic/test_lane_slot.py`.
 
 ## Findings
 
@@ -59,8 +63,8 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 4. `escalated_payload` with `primary_story=None` no longer picks an escalation tied to no story over a lane's
    (`EP::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story`). Closed by `2f62ae6`: see
    [engine-deviations.md](../engine-deviations.md).
-5. `collect_outcomes` takes the ids of the nodes that produced an output, not the `grafo` nodes; that the adapter gives
-   exactly those ids is proved with the real graph. Closed by card `2fe248df`.
+5. `collect_outcomes` takes the ids of the nodes that produced an output, not the `grafo` nodes; the adapter answers
+   exactly those (`GG::test_a_node_answering_none_is_not_succeeded`). Closed by card `2fe248df`.
 6. `t:732` is proved here only for the payload; the board status is `milestone_status`'s
    (`MS::test_either_cancel_key_reads_as_canceled`), and the run-end comment (`compose_run_end`) is another card's.
    Closed by card `321468e4`.
@@ -153,13 +157,16 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     composers and the outbox (cards `96279f00`, `bf93cdf1`, story S2) are not in story S5's base. The milestone engine,
     after both, wires them into `LaneService` and `BaseOnlyLaneService`, keyed by the run id and the lease token.
     Closed by card `75120e02`.
-33. The base-only lane and the lane are synchronous, as `BasesService.build` is, and take no slot: the caller holds
-    the slot around the whole call, the nothing-left and base-only paths included, so every stop check made after
-    taking the slot is made on entry. That the graph holds a slot around each lane is the graph's to prove. Closed by
-    card `2fe248df`.
+33. The lane and the base-only lane are synchronous and take no slot; `SuperviseService` takes one around every lane
+    that drives subtasks or builds a base alone, for the whole call, and runs it on a worker thread; a story with
+    nothing left answers its tip on the loop with no slot (`SU::test_a_story_with_nothing_left_takes_no_slot`). Every
+    stop check made after taking the slot is made on entry. Closed by card `2fe248df`.
 34. What a whole run of merged-root stories shows (a base built only after both blockers returned, a dependent started
     only after it, no lane started behind a failed blocker, the run's `bases` and statuses) is proved here only for the
-    lane; the order and the gate are the graph's. Closed by card `2fe248df`.
+    lane; the order and the gate are the graph's:
+    `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base`,
+    `SU::test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it`,
+    `SU::test_a_done_merged_storys_dependent_waits_for_its_blockers`. Closed by card `2fe248df`.
 35. `SubtaskDriver` has a fake and no adapter: the drive over `workflow`'s walk (the board marks, the runner,
     `SubtaskSummary` mapped onto `SubtaskDrive`) is the card run's. Closed by card `0a562e16`.
 36. `RunRecords.latest_open_checkpoint` has a fake and no adapter: the closed-card rule (newest row `done` or in a
@@ -167,6 +174,12 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `67fd98f3`.
 37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and is proved
     end to end only by the replay. Milestone 5: the replay.
+38. A lane runs on a worker thread, which cannot be stopped. When the graph's run is killed (a lane's
+    `KeyboardInterrupt` or other `BaseException`) or cancelled, `supervise` ends at once, but another lane's thread runs
+    on to its next stop check or its end, writing its rows, and the process's executor waits for it at exit; before,
+    that lane's agent was cancelled where it stood and its rows stayed as they were. Whether the engine kills the walk's
+    agents of an abandoned lane (through the stop, or a launch handle reaching the driver) belongs to whoever owns the
+    process's exit. Milestone 5, the maintainer's call.
 
 ## Where each name went
 
@@ -219,6 +232,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `milestone_status` (2864) | a milestone run's payload read as a board status | `runs/application/logic/milestone_status.py` |
 | `BoardPreflight` (2918) | what stage 1 of a board run read and decided | `runs/domain/preflight.py` |
 | `preflight_board` (2941) | stage 1 of a board run: the argument checks, the board read, the refusals, the claim check | `runs/application/services/board_preflight_service.py`: `BoardPreflightService.preflight` |
+| `GRAFO_LOGGER` (99) | the logger silenced for a graph's run | inside `runs/adapters/grafo_graph_runner.py`: `GrafoGraphRunner.run` |
+| `run_until_killed` (1366), `build_dag_tree` (1398) | the graph's wait and its nodes and edges | inside `runs/adapters/grafo_graph_runner.py`: `GrafoGraphRunner.run`, behind `runs/application/ports/graph_runner.py`: `GraphRunner` |
+| `supervise` (1439) | every lane as a graph node under the slots; the outcomes | `runs/application/services/supervise_service.py`: `SuperviseService.supervise`; the slot rule `runs/application/logic/lane_slot.py`: `takes_a_slot` (Findings 5, 33, 38) |
 
 Not built here:
 
@@ -237,15 +253,15 @@ Not built here:
 | `test_plan_levels_refuses_a_blocker_cycle_before_any_geometry:144` | moved | `PL::test_a_blocker_cycle_is_refused_before_any_geometry` |  |
 | `test_plan_levels_roots_a_story_behind_a_subtask_less_two_blocker_story_on_that_base:152` | moved | `PL::test_a_story_behind_a_subtask_less_two_blocker_story_stacks_on_that_base` | the stories given as a tuple |
 | `test_a_milestone_with_nothing_pending_plans_no_levels:169` | moved | `PL::test_a_milestone_with_nothing_pending_plans_no_levels` |  |
-| `test_build_dag_tree_single_blocker_wires_edge:217` | left | — | card 03.5.5.4: `build_dag_tree`: a single blocker wires one forwarding edge |
-| `test_build_dag_tree_multi_blocker_gets_an_edge_from_every_parent:238` | left | — | card 03.5.5.4: `build_dag_tree`: a multi-blocker item gets an edge per parent |
-| `test_build_dag_tree_no_forward_connects_without_kwarg:260` | left | — | card 03.5.5.4: `build_dag_tree`: no `forward` connects without a kwarg |
-| `test_build_dag_tree_forward_returning_none_connects_without_kwarg:277` | left | — | card 03.5.5.4: `build_dag_tree`: `forward` returning None skips that edge's kwarg |
-| `test_build_dag_tree_roots_follow_items_order:298` | left | — | card 03.5.5.4: `build_dag_tree`: roots are zero-blocker items in items order |
-| `test_build_dag_tree_merged_item_still_forwards_to_its_dependent:313` | left | — | card 03.5.5.4: `build_dag_tree`: a merged item still forwards to its dependent |
-| `test_build_dag_tree_empty_items:331` | left | — | card 03.5.5.4: `build_dag_tree`: empty items give no nodes and no roots |
-| `test_build_dag_tree_never_runs_an_item_whose_blocker_raised:335` | left | — | card 03.5.5.4: `build_dag_tree`: an item whose blocker raised never runs |
-| `test_build_dag_tree_four_node_shape_completes:370` | left | — | card 03.5.5.4: `build_dag_tree`: the four-node shape completes under grafo |
+| `test_build_dag_tree_single_blocker_wires_edge:217` | reshaped | `GG::test_a_blocker_forwards_its_answer_to_its_dependent`, `GG::test_every_node_is_built_with_no_time_limit_and_its_id` | the edge and roots by behaviour, not `grafo`'s private fields |
+| `test_build_dag_tree_multi_blocker_gets_an_edge_from_every_parent:238` | reshaped | `GG::test_a_join_runs_once_after_every_blocker_with_each_answer` |  |
+| `test_build_dag_tree_no_forward_connects_without_kwarg:260` | reshaped | `GG::test_a_blocker_with_no_forward_name_forwards_nothing` | `forward` is each node's `forward_as` |
+| `test_build_dag_tree_forward_returning_none_connects_without_kwarg:277` | reshaped | `GG::test_a_blocker_with_no_forward_name_forwards_nothing` |  |
+| `test_build_dag_tree_roots_follow_items_order:298` | reshaped | `GG::test_every_root_starts_at_once_in_nodes_order` |  |
+| `test_build_dag_tree_merged_item_still_forwards_to_its_dependent:313` | reshaped | `GG::test_a_join_runs_once_after_every_blocker_with_each_answer` |  |
+| `test_build_dag_tree_empty_items:331` | reshaped | `GG::test_an_empty_graph_builds_no_executor` |  |
+| `test_build_dag_tree_never_runs_an_item_whose_blocker_raised:335` | reshaped | `GG::test_a_node_whose_blocker_raised_never_runs` |  |
+| `test_build_dag_tree_four_node_shape_completes:370` | reshaped | `GG::test_the_four_node_shape_completes` | the wall-clock gap is an event and loop turns |
 | `test_story_tips_name_every_story_with_subtasks_in_census_order:418` | moved | `ST::test_story_tips_name_every_story_with_subtasks_in_census_order` |  |
 | `test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431` | moved | `CK::test_milestone_claims_lists_the_milestone_the_remaining_subtasks_then_the_integration_branch` |  |
 | `test_milestone_claims_has_no_duplicates:451` | moved | `CK::test_milestone_claims_has_no_duplicates` |  |
@@ -306,43 +322,43 @@ Not built here:
 | `test_a_bound_below_one_is_refused_before_anything_is_written:2360` | left | — | card 03.5.6.4: `run_milestone`: a bound below one is refused before any write |
 | `test_the_bound_is_recorded_in_the_run_config:2374` | left | — | card 03.5.6.4: `run_milestone`: the bound is recorded in the run config |
 | `test_a_fresh_run_records_its_milestones_full_id:2384` | left | — | card 03.5.6.4: `run_milestone`: a fresh run records its milestone's full id |
-| `test_every_story_of_a_level_runs_at_once_and_each_keeps_its_subtask_order:2394` | left | — | card 03.5.5.4: `supervise`: every story of a level runs at once, subtasks in order |
-| `test_at_most_max_concurrent_lanes_run:2434` | left | — | card 03.5.5.4: `supervise`: at most `max_concurrent` lanes run |
-| `test_two_supervise_calls_sharing_one_semaphore_never_exceed_it_combined:2534` | left | — | card 03.5.5.4: `supervise`: two calls sharing one semaphore never exceed it |
-| `test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots:2598` | left | — | card 03.5.5.4: `supervise`: an escalation in one sharing call leaves the other its slots |
+| `test_every_story_of_a_level_runs_at_once_and_each_keeps_its_subtask_order:2394` | reshaped | `SU::test_every_ready_story_runs_at_once_and_each_keeps_its_subtask_order` |  |
+| `test_at_most_max_concurrent_lanes_run:2434` | reshaped | `SU::test_no_more_than_max_concurrent_lanes_run` | the window is a barrier |
+| `test_two_supervise_calls_sharing_one_semaphore_never_exceed_it_combined:2534` | reshaped | `SU::test_two_calls_sharing_one_semaphore_never_exceed_it_combined` |  |
+| `test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots:2598` | reshaped | `SU::test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots` |  |
 | `test_the_async_core_takes_run_milestones_parameters_plus_slots:2658` | left | — | card 03.5.6.4: `_run_milestone_async`: takes `run_milestone`'s parameters plus `slots` |
 | `test_run_milestone_refuses_bad_arguments_before_starting_an_event_loop:2675` | left | — | card 03.5.6.4: `run_milestone`: bad arguments refused before an event loop starts |
 | `test_the_async_core_awaited_in_a_running_loop_is_bounded_by_the_callers_semaphore:2701` | left | — | card 03.5.6.4: `_run_milestone_async`: bounded by the caller's semaphore in a running loop |
 | `test_cancelling_the_async_core_mid_integrate_waits_for_integrate_before_closing_the_store:2779` | left | — | card 03.5.6.4: `_run_milestone_async`: a cancel mid-Integrate waits before closing the store |
-| `test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837` | left | — | card 03.5.5.4: `supervise`: an escalation parks the other lane, dependent stays pending |
+| `test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending` |  |
 | `test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next:2882` | reshaped | `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the other lane's escalation is the fake driver's trigger |
 | `test_two_escalations_in_one_tick_give_one_primary:2913` | left | — | card 03.5.6.4: `run_milestone`: two escalations in one tick give one primary |
 | `test_a_lane_that_raises_escalates_and_parks_its_sibling:2967` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message`, `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the stop triggered, and a lane seeing it; two lanes side by side is the graph's (Finding 34) |
-| `test_stop_while_waiting_for_a_slot_ends_stopped:3002` | left | — | card 03.5.5.4: `supervise`: a lane stopped while waiting for a slot ends stopped |
-| `test_a_keyboard_interrupt_in_one_lane_cancels_the_other_and_propagates:3037` | left | — | card 03.5.5.4: `run_until_killed`: a KeyboardInterrupt in one lane cancels the other |
-| `test_a_plain_base_exception_in_one_lane_cancels_the_other_and_propagates:3123` | left | — | card 03.5.5.4: `run_until_killed`: a plain BaseException in one lane cancels the other |
-| `test_cancelling_run_until_killed_cancels_the_work_it_awaits:3166` | left | — | card 03.5.5.4: `run_until_killed`: cancelling the caller cancels the awaited work |
+| `test_stop_while_waiting_for_a_slot_ends_stopped:3002` | reshaped | `SU::test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped` | row `an escalation` |
+| `test_a_keyboard_interrupt_in_one_lane_cancels_the_other_and_propagates:3037` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_ends_supervise_at_once` | the other lane's thread is not stopped (Finding 38) |
+| `test_a_plain_base_exception_in_one_lane_cancels_the_other_and_propagates:3123` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_ends_supervise_at_once` | Integrate never running is the engine's (card 03.5.6.4) |
+| `test_cancelling_run_until_killed_cancels_the_work_it_awaits:3166` | reshaped | `GG::test_cancelling_the_run_cancels_every_running_node` |  |
 | `test_warnings_and_completed_follow_census_order_not_finish_order:3195` | left | — | card 03.5.6.4: `run_milestone`: warnings and completed follow census order, not finish order |
-| `test_a_story_starts_when_its_blocker_finishes_not_its_level:3223` | left | — | card 03.5.5.4: `supervise`: a story starts when its blocker finishes, not its level |
-| `test_a_chain_finishes_with_one_slot:3255` | left | — | card 03.5.5.4: `supervise`: a chain finishes with one slot, no deadlock |
-| `test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath:3279` | left | — | card 03.5.5.4: `supervise`: a story behind a subtask-less story waits for the blocker beneath |
-| `test_a_milestone_with_no_stories_finishes_without_a_tree:3301` | left | — | card 03.5.5.4: `supervise`: a milestone with no stories finishes without a tree |
+| `test_a_story_starts_when_its_blocker_finishes_not_its_level:3223` | reshaped | `GG::test_a_dependent_starts_when_its_blocker_answers_while_another_root_still_runs`, `SU::test_a_story_starts_when_its_blocker_finishes_not_after_its_wave` |  |
+| `test_a_chain_finishes_with_one_slot:3255` | moved | `SU::test_a_chain_finishes_with_one_slot` |  |
+| `test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath:3279` | reshaped | `SU::test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath` |  |
+| `test_a_milestone_with_no_stories_finishes_without_a_tree:3301` | reshaped | `SU::test_a_milestone_with_no_stories_has_nothing_to_run`, `GG::test_an_empty_graph_builds_no_executor` | the clean `done` that integrates is the engine's (card 03.5.6.4) |
 | `test_a_lane_bug_becomes_escalated_with_type_and_message:3317` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message` | row `the second subtasks driver raises` |
-| `test_every_node_has_no_timeout:3344` | left | — | card 03.5.5.4: `supervise`: every node is built with no timeout |
-| `test_each_blocker_forwards_its_tip_to_its_dependent:3371` | left | — | card 03.5.5.4: `supervise`: each blocker forwards its tip to its dependent |
-| `test_a_lane_outlives_the_default_node_timeout:3420` | left | — | card 03.5.5.4: `supervise`: a lane outlives grafo's default node timeout |
+| `test_every_node_has_no_timeout:3344` | reshaped | `GG::test_every_node_is_built_with_no_time_limit_and_its_id` |  |
+| `test_each_blocker_forwards_its_tip_to_its_dependent:3371` | reshaped | `SU::test_each_story_is_a_node_forwarding_its_tip_to_its_dependents` |  |
+| `test_a_lane_outlives_the_default_node_timeout:3420` | reshaped | `GG::test_every_node_is_built_with_no_time_limit_and_its_id` | no wall clock: a node built with `timeout=None` is never timed out by `grafo` |
 | `test_report_keeps_levels_as_waves:3442` | left | — | card 03.5.6.4: `run_milestone`: the report keeps levels as waves |
-| `test_only_orchestrate_imports_grafo:3460` | left | — | card 03.5.5.4: import guard: only `orchestrate` imports grafo (`supervise`, `build_dag_tree`) |
-| `test_a_lane_bug_keeps_stdout_one_json_line:3479` | left | — | card 03.5.5.4: `supervise`: grafo's logger silenced, stdout stays one JSON line |
-| `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | left | — | card 03.5.5.4: real agents side by side under the graph (Finding 34); the lane's half is `LS::test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase` and `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` |
+| `test_only_orchestrate_imports_grafo:3460` | left | — | held by `xarch check --strict`: `grafo-only-in-runs` (`architecture/unlit/unlit.yaml:405`) and `adapters/`' libraries (l. 112); the service and the port are `libraries: none` |
+| `test_a_lane_bug_keeps_stdout_one_json_line:3479` | reshaped | `GG::test_the_run_logs_nothing_and_restores_the_grafo_logger_level` | stdout through the command line is the replay's |
+| `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending`, `GG::test_after_an_error_no_node_that_has_not_started_starts` | the parked agent is a registered stand-in; real pygents agents are the replay's |
 | `test_a_pygents_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh:3710` | reshaped | `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | the closed-card rule (`done` newest) is `latest_open_checkpoint`'s adapter's (Finding 36) |
 | `test_a_checkpoint_lookup_that_fails_escalates_that_subtask:3740` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message` | row `the checkpoint read fails` |
 | `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | left | — | card 03.5.8.2: `reset`: a relaunch after `reset_run` starts the card fresh at worktree |
 | `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | left | — | card 03.5.8.2: `reset`: a relaunch after reset ignores an older run's open row |
 | `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | left | — | card 03.5.8.2: `reset`: a relaunch after reset continues the run `open_in` names |
 | `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | reshaped | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask`, `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base` | the base before the first subtask; after both blockers is the graph's (Finding 34). The base-only half is the `BO` test |
-| `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | left | — | card 03.5.5.4: the graph starts no lane whose blocker failed (Finding 34) |
-| `test_a_merged_root_story_behind_an_edge_child_completes_instead_of_hanging:4047` | left | — | card 03.5.5.4: `supervise`: a merged root behind an edge child completes, no hang |
+| `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story` |
+| `test_a_merged_root_story_behind_an_edge_child_completes_instead_of_hanging:4047` | reshaped | `SU::test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it`, `GG::test_the_four_node_shape_completes` |  |
 | `test_a_given_runner_factory_reaches_the_base_builder:4085` | reshaped | `BO::test_a_conflicting_tip_is_resolved_through_the_walker_the_bases_were_built_with` | the factory is the walker `BasesService` holds (Finding 31) |
 | `test_a_done_blockers_existing_tip_goes_into_the_base:4096` | reshaped | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask` | the tips read from `plan.tips` in blocker order |
 | `test_a_run_with_no_merged_root_builds_no_base_and_reports_no_bases:4120` | reshaped | `BA::test_builds_a_base_alone` | rows `one on a tip root`, `one on a base root`; the absent `bases` key is `bases_payload`'s (`BP`), the run's is card 03.5.6.3 |
@@ -352,13 +368,13 @@ Not built here:
 | `test_a_base_whose_resolver_was_stopped_ends_stopped_not_escalated:4226` | reshaped | `LS::test_a_base_whose_resolver_was_stopped_ends_stopped_not_escalated`, `BO::test_a_parked_resolver_stops_the_lane_without_triggering_the_stop` | the base-only half is the `BO` test |
 | `test_a_merged_lane_that_finds_the_stop_fired_never_builds_its_base:4281` | reshaped | `LS::test_a_merged_lane_that_finds_the_stop_fired_never_builds_its_base`, `BO::test_a_lane_that_finds_the_stop_fired_builds_nothing` | the slot order is the graph's (Finding 33). The base-only half is the `BO` test |
 | `test_any_other_error_from_the_base_is_a_lane_escalation_with_no_subtask:4309` | reshaped | `LS::test_any_other_error_from_the_base_is_a_lane_escalation_with_no_subtask` | no subtask row; the stop triggered for the story |
-| `test_a_failed_blocker_leaves_the_merged_story_pending_and_builds_no_base:4334` | left | — | card 03.5.5.4: the graph's gate (Finding 34) |
+| `test_a_failed_blocker_leaves_the_merged_story_pending_and_builds_no_base:4334` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story` |
 | `test_a_subtask_less_story_on_two_blockers_builds_its_base_and_its_dependent_stacks_on_it:4356` | reshaped | `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base`, `PL::test_a_story_behind_a_subtask_less_two_blocker_story_stacks_on_that_base` | the build and the tip answered; the dependent's geometry is `plan_levels`'; started only after the base is the graph's (Finding 34) |
 | `test_a_subtask_less_storys_failed_base_escalates_the_run_and_its_dependent_stays_pending:4393` | reshaped | `BO::test_a_failed_base_escalates_at_base_and_triggers_the_stop` | the escalation (`level` None, subtask None, `base`) and the stop; the run's payload and the dependent left `pending` are the graph's and the engine's (Finding 34) |
 | `test_a_closed_subtask_less_story_builds_no_base:4437` | reshaped | `BA::test_builds_a_base_alone`, `LS::test_a_story_with_nothing_left_answers_its_tip_and_does_nothing` | rows `a done one`, `a Done one, any case`, `a merged one`; and the `LS` row `a closed subtask-less story on a merged root` |
-| `test_a_merged_storys_dependent_stays_pending_when_a_blocker_failed:4455` | left | — | card 03.5.5.4: `supervise`: a merged story's dependent stays pending when a blocker failed |
-| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | left | — | card 03.5.5.4: the graph's gate (Finding 34) |
-| `test_a_done_merged_storys_dependent_waits_for_its_blockers:4506` | left | — | card 03.5.5.4: `supervise`: a done merged story's dependent waits for its blockers |
+| `test_a_merged_storys_dependent_stays_pending_when_a_blocker_failed:4455` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story`: `E` |
+| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a subtask-less merged story` |
+| `test_a_done_merged_storys_dependent_waits_for_its_blockers:4506` | reshaped | `SU::test_a_done_merged_storys_dependent_waits_for_its_blockers` |  |
 | `test_a_resumable_milestone_run_is_the_recorded_run:4600` | reshaped | `MR::test_a_resumable_milestone_run_is_the_recorded_run`, `RU::test_a_resumable_milestone_run_is_the_run_given` |  |
 | `test_a_finished_milestone_run_is_refused_with_the_relaunch_remedy:4611` | reshaped | `RU::test_resumable_run` | row `a finished run is refused with the relaunch remedy`; `unlit run --milestone` |
 | `test_a_task_run_and_an_unknown_run_are_not_milestone_resumes:4623` | reshaped | `RU::test_resumable_run`, `MR::test_a_run_the_records_do_not_hold_is_an_unknown_run` |  |
@@ -390,7 +406,7 @@ Not built here:
 | `test_an_integrate_that_raises_still_releases_the_lease:5386` | left | — | card 03.5.6.3: `recorded_milestone_run`: an Integrate that raises still releases the lease |
 | `test_a_paused_milestone_parks_records_stopped_and_skips_integrate:5399` | left | — | card 03.5.6.4: `run_milestone`: a pause parks, records stopped, skips Integrate |
 | `test_a_pause_applied_after_the_last_lane_already_finished_still_skips_integrate:5436` | left | — | card 03.5.6.4: `run_milestone`: a pause after the last lane finished still skips Integrate |
-| `test_a_lane_waiting_for_a_slot_ends_stopped_on_a_pause:5473` | left | — | card 03.5.5.4: `supervise`: a lane waiting for a slot ends stopped on a pause |
+| `test_a_lane_waiting_for_a_slot_ends_stopped_on_a_pause:5473` | reshaped | `SU::test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped` | row `a pause` |
 | `test_a_cancelled_milestone_records_cancelled_and_skips_integrate:5512` | left | — | card 03.5.6.4: `run_milestone`: a cancel records canceled and skips Integrate |
 | `test_milestone_cancel_journals_canceled:5559` | left | — | card 03.5.6.4: `run_milestone`: a cancel journals `canceled`, never the legacy spelling |
 | `test_cancel_after_pause_wins_and_records_cancelled:5577` | left | — | card 03.5.6.4: `run_milestone`: a cancel after a pause wins |
@@ -736,3 +752,18 @@ Not built here:
 | `SD::test_a_trigger_fires_the_stop_during_the_drive` | the fake driver's trigger fires the stop for the named story before it answers |
 | `RP::test_the_open_checkpoint_is_answered_per_card_and_workflow` | the fake's `latest_open_checkpoint`, by card and workflow, a scripted failure raised |
 | `RB::test_each_show_is_journalled_into_a_shared_journal_before_it_is_answered_or_refused` | the fake board's `show` journalled into a shared journal, a refused one too |
+| `TS::test_takes_a_slot` | which story's lane takes a slot: a planned story and a base-only story do, a story with nothing left does not |
+| `TS::test_a_story_missing_from_the_roots_raises_key_error` | a story with no pending entry and no root is the caller's bug |
+| `GG::test_a_node_answering_none_is_not_succeeded` | a node answering `None` still unblocks its dependent but is not in `succeeded` (Finding 5) |
+| `GG::test_a_blocker_that_names_no_node_raises_key_error_before_any_work` | a bad graph raises before any work |
+| `GG::test_a_killed_run_has_cancelled_every_other_running_node_when_it_raises` | a kill cancels the other running nodes before `run` raises, not only when the loop closes |
+| `GR::test_the_graph_forwards_answers_and_joins` | the fake: forwarding, a join, a blocker forwarding nothing, the graph journalled |
+| `GR::test_an_error_stops_new_starts_and_gates_dependents` | the fake: an error gates its dependents and stops new starts |
+| `GR::test_a_base_exception_ends_the_run_at_once` | the fake: a kill propagates as the very object, the other node cancelled |
+| `GR::test_a_killed_run_has_cancelled_every_other_running_node_when_it_raises` | the fake: the other nodes are cancelled before `run` raises |
+| `GR::test_an_empty_graph_and_a_bad_blocker` | the fake: an empty graph answers empty; a bad blocker raises `KeyError` with no work, the graph still journalled |
+| `GR::test_errors_keep_the_order_they_were_raised_in` | errors in the order raised, not the order of the nodes |
+| `SU::test_a_story_with_nothing_left_takes_no_slot` | only lanes that drive subtasks or build a base alone take a slot (Finding 33) |
+| `SU::test_a_story_missing_from_the_plans_roots_raises_before_any_lane` | a story missing from the plan's roots: `KeyError` before the graph runs, nothing journalled |
+| `SU::test_a_blocker_that_is_no_story_raises_before_any_lane` | a blocker naming no census story: `KeyError` from the graph before any lane, nothing journalled |
+| `SD::test_a_callable_answer_is_called_with_the_stop_after_the_journal_entry` | the fake driver's callable answer: called with the drive's stop after the journal entry and the trigger, a `KeyboardInterrupt` it raises propagated |
