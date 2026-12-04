@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from unittest.mock import Mock
@@ -5,6 +6,11 @@ from unittest.mock import Mock
 import pytest
 
 from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
+from unlit.modules.runstore.contract import LeaseLostError
+
+ARGV = "argv: verification commands visible in the process command line"
+ISOLATION = "isolation: none (bwrap and unshare are unavailable): agents can signal the engine"
+REPLACED = "verification: replaced in run record: ['uv run pytest']"
 
 
 def _done(cmd: ResumeRun) -> RunResumed:
@@ -176,3 +182,42 @@ def test_the_harness_timeout_help_and_the_hidden_verify_from_env(client):
 
     assert (HARNESS_HELP in shown, "--harness-timeout" in shown, "[PHASE=]SECONDS" in shown, "--verify-from-env" in shown,
             "--verify " in shown) == (True, True, True, False, True)
+
+
+def test_the_argv_warning_ends_a_resume_payloads_warnings(client):
+    runs = Mock(resume=Mock(return_value=RunResumed({"run_id": "r1", "status": "done", "warnings": [ISOLATION, REPLACED]})))
+
+    result = client(runs=runs, argv_warnings=(ARGV,))(["resume", "r1"])
+
+    assert (result.exit_code, json.loads(result.stdout)["data"]["warnings"]) == (0, [ISOLATION, REPLACED, ARGV])
+
+
+def test_an_escalated_resume_with_the_argv_warning_still_exits_1(client):
+    runs = Mock(resume=Mock(side_effect=_escalated))
+
+    result = client(runs=runs, argv_warnings=(ARGV,))(["resume", "r1"])
+
+    assert (result.exit_code, json.loads(result.stdout)["data"]) == (
+        1, {"run_id": "r1", "status": "escalated", "warnings": [ARGV]},
+    )
+
+
+def test_a_resume_refusal_carries_no_argv_warning(client):
+    runs = Mock(resume=Mock(side_effect=_refused))
+
+    result = client(runs=runs, argv_warnings=(ARGV,))(["resume", "r1"])
+
+    assert (result.exit_code, result.stdout) == (
+        3, '{"error":{"message":"run r1 was canceled","type":"NotResumableError"},"ok":false}\n',
+    )
+
+
+def test_a_lost_lease_in_resume_is_an_envelope_at_exit_3(client):
+    runs = Mock(resume=Mock(side_effect=LeaseLostError("r1", None)))
+
+    result = client(runs=runs, argv_warnings=(ARGV,))(["resume", "r1"])
+
+    assert (result.exit_code, result.stdout) == (
+        3, '{"error":{"message":"this process lost the lease of run \'r1\': no process holds it now",'
+           '"type":"LeaseLostError"},"ok":false}\n',
+    )

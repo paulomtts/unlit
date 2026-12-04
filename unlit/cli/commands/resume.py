@@ -3,9 +3,10 @@ from typing import Literal
 
 import typer
 
-from unlit.cli.dependencies import runs_controller, verify_json
-from unlit.cli.terminal import engine_fail, engine_report
+from unlit.cli.dependencies import argv_warnings, runs_controller, verify_json
+from unlit.cli.terminal import engine_fail, engine_report, with_warnings
 from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
+from unlit.modules.runstore.contract import LeaseLostError
 
 
 def resume(
@@ -60,9 +61,13 @@ def resume(
         run_id, repo_dir, verify=tuple(verify), allow_no_verification=allow_no_verification, isolation=isolation,
         harness_timeouts=tuple(harness_timeouts), verify_from_env=verify_from_env, verify_json=verify_json(ctx),
     )
-    match runs_controller(ctx).resume(cmd):
+    try:
+        answer = runs_controller(ctx).resume(cmd)
+    except LeaseLostError as error:
+        engine_fail("LeaseLostError", str(error), pretty=pretty)
+    match answer:
         case RunResumed(data):
-            engine_report(data, pretty=pretty)
+            engine_report(with_warnings(data, argv_warnings(ctx)), pretty=pretty)
         case ResumeRefused(kind, message):
             engine_fail(kind, message, pretty=pretty)
         case RunFlagRefused(option, message):
