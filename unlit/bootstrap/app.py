@@ -90,6 +90,7 @@ from unlit.modules.runstore.adapters.db_logs_reader import DbLogsReader
 from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_holds import DbRunHolds
+from unlit.modules.runstore.adapters.db_run_reads import DbRunReads
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
@@ -111,6 +112,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.hold_service import HoldService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
+from unlit.modules.runstore.application.services.record_read_service import RecordReadService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
@@ -362,6 +364,16 @@ def _runstore(
         control=LiveControl,
         journal=StoreRunJournal,
     )
+    reads = DbRunReads(
+        database=database,
+        projects=projects,
+        leases=leases,
+        events=events,
+        checkpoints=DbCheckpoints(run_store),
+        outbox=DbOutbox(run_store),
+        queries=queries,
+        replay=RunReplay(),
+    )
 
     status_service = StatusService(
         reader=status_reader,
@@ -419,6 +431,7 @@ def _runstore(
             journal=JournalService(holds),
             control=control_service,
             holds=HoldService(holds, folders),
+            reads=RecordReadService(reader=reads, folders=folders, clock=clock, processes=processes),
         ),
         run_store,
     )

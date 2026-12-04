@@ -254,3 +254,58 @@ class ShowCheckpoint:
 
     card_id: str
     turn_only: bool = False
+
+
+@dataclass(frozen=True)
+class LocateRepo:
+    """Locate the repository `repo_dir` (as typed): `~` expanded, made absolute, symlinks followed."""
+
+    repo_dir: Path
+
+
+@dataclass(frozen=True)
+class LoadRun:
+    """Read the run `run_id` of the project of the repository `repo_dir` (as typed) as its projection holds it."""
+
+    repo_dir: Path
+    run_id: str
+
+
+@dataclass(frozen=True)
+class ReadRecordedRun:
+    """Read the run `run_id` as its events last recorded it, never a projection."""
+
+    run_id: str
+
+
+@dataclass(frozen=True)
+class ShowOpenCheckpoint:
+    """Show the newest open checkpoint of the card `card_id` saved under `workflow`, across every run."""
+
+    card_id: str
+    workflow: str
+
+
+@dataclass(frozen=True)
+class ListCheckpointCards:
+    """List each `(card_id, workflow)` the run `run_id` saved a checkpoint under."""
+
+    run_id: str
+
+
+@dataclass(frozen=True)
+class FindLiveClaim:
+    """Find the first key of `keys` another run of the project of `repo_dir` (as typed) holds under a live lease; the
+    rows of the run `excluding` are never a conflict."""
+
+    repo_dir: Path
+    keys: tuple[str, ...]
+    excluding: str | None
+
+
+@dataclass(frozen=True)
+class ShowLiveLease:
+    """Show the lease of the run `run_id` while it is live, as the repository `repo_dir` (as typed) asks."""
+
+    repo_dir: Path
+    run_id: str

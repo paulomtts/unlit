@@ -7,6 +7,7 @@ from unlit.modules.runstore.application.services.events_service import EventsSer
 from unlit.modules.runstore.application.services.hold_service import HoldService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
+from unlit.modules.runstore.application.services.record_read_service import RecordReadService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
@@ -20,8 +21,10 @@ from unlit.modules.runstore.contract import (
     BackupRefused,
     BackupResult,
     BackupTaken,
+    CheckpointCardsShown,
     CheckpointShown,
     ClaimEntry,
+    ClaimFound,
     ClaimHeld,
     ControlRecorded,
     ControlRequestRefused,
@@ -29,6 +32,8 @@ from unlit.modules.runstore.contract import (
     EventsRefused,
     EventsResult,
     EventsShown,
+    FindLiveClaim,
+    FindLiveClaimResult,
     FolderOpened,
     FolderRefused,
     HandOffRun,
@@ -37,7 +42,14 @@ from unlit.modules.runstore.contract import (
     HoldRunResult,
     LeaseHeld,
     LeaseNotHeld,
+    LeaseShown,
+    ListCheckpointCards,
+    ListCheckpointCardsResult,
     ListRuns,
+    LoadRun,
+    LoadRunResult,
+    LocateRepo,
+    LocateRepoResult,
     LogsBroken,
     LogsFollowing,
     LogsRefused,
@@ -47,8 +59,12 @@ from unlit.modules.runstore.contract import (
     OpenBoardsFolderResult,
     OpenRunFolder,
     OpenRunFolderResult,
+    ReadRecordedRun,
+    ReadRecordedRunResult,
+    ReadRefused,
     RecordAttempt,
     Recorded,
+    RecordedUnreadable,
     RecordPhase,
     RecordPhaseResult,
     RecordRefused,
@@ -60,10 +76,13 @@ from unlit.modules.runstore.contract import (
     RecordSubtaskRow,
     ReleaseHandedOff,
     ReleaseRun,
+    RepoLocated,
     RequestControl,
     RequestControlResult,
     RunAdopted,
     RunHeld,
+    RunLoaded,
+    RunRecorded,
     RunsRefused,
     RunsResult,
     RunsShown,
@@ -73,7 +92,11 @@ from unlit.modules.runstore.contract import (
     ShowCheckpoint,
     ShowCheckpointResult,
     ShowEvents,
+    ShowLiveLease,
+    ShowLiveLeaseResult,
     ShowLogs,
+    ShowOpenCheckpoint,
+    ShowOpenCheckpointResult,
     ShowStatus,
     ShowTakeover,
     StatusRefused,
@@ -93,6 +116,7 @@ from unlit.modules.runstore.domain.errors import (
     ClaimHeldError,
     CliError,
     CorruptJournalError,
+    JournalError,
     LeaseHeldError,
     LeaseLostError,
     NoRunOpenError,
@@ -132,6 +156,7 @@ class RunstoreController:
         journal: JournalService,
         control: ControlService,
         holds: HoldService,
+        reads: RecordReadService,
     ) -> None:
         self._status = status
         self._runs = runs
@@ -143,6 +168,7 @@ class RunstoreController:
         self._journal = journal
         self._control = control
         self._holds = holds
+        self._reads = reads
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -355,6 +381,58 @@ class RunstoreController:
             return CheckpointShown(self._holds.latest_checkpoint(cmd))
         except (StoreBusyError, NoRunOpenError) as error:
             return RecordRefused(kind=type(error).__name__, message=str(error))
+
+    def locate_repo(self, cmd: LocateRepo) -> LocateRepoResult:
+        """`RepoLocated(root)`; `ReadRefused` with `RepoDirError` for a repository that is no folder."""
+        try:
+            return RepoLocated(self._reads.locate(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def load_run(self, cmd: LoadRun) -> LoadRunResult:
+        """`RunLoaded` with the run or `None`; `ReadRefused` for a repository that is no folder or a store refusal."""
+        try:
+            return RunLoaded(self._reads.load_run(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def read_recorded_run(self, cmd: ReadRecordedRun) -> ReadRecordedRunResult:
+        """`RunRecorded` with the replayed run; `RecordedUnreadable("<class>: <text>")` when its records cannot be
+        read, a run with no events included."""
+        try:
+            return RunRecorded(self._reads.recorded_run(cmd))
+        except (*_REFUSED, JournalError) as error:
+            return RecordedUnreadable(f"{type(error).__name__}: {error}")
+
+    def show_open_checkpoint(self, cmd: ShowOpenCheckpoint) -> ShowOpenCheckpointResult:
+        """`CheckpointShown` with the newest open checkpoint or `None`; `ReadRefused` for a store refusal."""
+        try:
+            return CheckpointShown(self._reads.open_checkpoint(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def list_checkpoint_cards(self, cmd: ListCheckpointCards) -> ListCheckpointCardsResult:
+        """`CheckpointCardsShown` with the pairs; `ReadRefused` for a store refusal."""
+        try:
+            return CheckpointCardsShown(self._reads.checkpoint_cards(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def find_live_claim(self, cmd: FindLiveClaim) -> FindLiveClaimResult:
+        """`ClaimFound` with the first live conflict or `None`; `ReadRefused` for a repository that is no folder or a
+        store refusal. Never creates the project."""
+        try:
+            return ClaimFound(self._reads.live_claim(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def show_live_lease(self, cmd: ShowLiveLease) -> ShowLiveLeaseResult:
+        """`LeaseShown` with the live lease or `None`; `ReadRefused` for a repository that is no folder or a store
+        refusal. Never creates the project."""
+        try:
+            return LeaseShown(self._reads.live_lease(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:

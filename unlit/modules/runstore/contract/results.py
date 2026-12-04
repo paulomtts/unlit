@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -293,3 +293,75 @@ class CheckpointShown:
 ShowCheckpointResult = CheckpointShown | RecordRefused
 
 RecordRowResult = Recorded | RecordRefused
+
+
+@dataclass(frozen=True)
+class ReadRefused:
+    """The read was refused: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class RepoLocated:
+    """The repository folder, absolute and real."""
+
+    root: Path
+
+
+@dataclass(frozen=True)
+class RunLoaded:
+    """The run as `Run.model_dump(mode="json")` gives it, `None` when the project holds no such run."""
+
+    run: Mapping[str, object] | None
+
+
+@dataclass(frozen=True)
+class RunRecorded:
+    """The run as its events last recorded it, as `Run.model_dump(mode="json")` gives it."""
+
+    run: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class RecordedUnreadable:
+    """The run's records cannot be read, a run with no events included: `reason` is `"<class>: <text>"`."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class CheckpointCardsShown:
+    """Each `(card_id, workflow)` pair, once, ordered by card then workflow."""
+
+    pairs: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class ClaimFound:
+    """The first key held by another run's live lease, with its holder, or `None`."""
+
+    claim: ClaimEntry | None
+
+
+@dataclass(frozen=True)
+class LeaseShown:
+    """The run's live lease, or `None`."""
+
+    holder: HolderEntry | None
+
+
+LocateRepoResult = RepoLocated | ReadRefused
+
+LoadRunResult = RunLoaded | ReadRefused
+
+ReadRecordedRunResult = RunRecorded | RecordedUnreadable
+
+ShowOpenCheckpointResult = CheckpointShown | ReadRefused
+
+ListCheckpointCardsResult = CheckpointCardsShown | ReadRefused
+
+FindLiveClaimResult = ClaimFound | ReadRefused
+
+ShowLiveLeaseResult = LeaseShown | ReadRefused
