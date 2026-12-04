@@ -378,6 +378,15 @@ def test_a_story_preview_refuses_a_needle_that_is_not_one_story(needle):
     assert (rig.board.board.calls, rig.journal, behind(rig)) == ([("roots", False)], [], NOTHING_WRITTEN)
 
 
+def test_a_story_preview_refuses_a_relative_root_before_reading_the_board():
+    rig = a_story_rig()
+
+    with pytest.raises(ValueError, match=re.escape("preflight needs an absolute root, got PosixPath('repo')")):
+        story_preview(rig, root=Path("repo"))
+
+    assert (rig.board.board.calls, rig.journal, behind(rig)) == ([], [], NOTHING_WRITTEN)
+
+
 def test_a_story_preview_refuses_a_cycle_anywhere_in_the_milestone():
     rig = a_story_rig()
     board = rig.board.board
