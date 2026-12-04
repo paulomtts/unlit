@@ -166,8 +166,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     lease taken and released around a checkpoint refusal with no event, nothing written for a refusal before the hold,
     the located `RepoDirError` text) is the `RunRecords` adapter's; `VT` and `VS` prove the calls and their order.
     Closed by card `67fd98f3`.
-51. No acceptance test runs `unlit resume` through the real wiring, and `bootstrap` builds no `RunsController`, so the command is registered in the rendering tests' `client` only. Closed by
-    card `67fd98f3`.
+51. No acceptance test runs `unlit resume` through the real wiring, and `bootstrap` builds no `RunsController`, so the
+    command is registered in the rendering tests' `client` only. Closed by card `67fd98f3`.
 52. A resumed `task` walk's worktree re-check, its continue-at-the-pending-phase and its declined checkpoint are
     `workflow`'s walk (`WS::test_walk_subtask`); `runs` hands the checkpoint on and reports `resumed_at` and the walk's
     warnings. None, by design.
@@ -197,8 +197,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 61. `HarnessIsolation`, the adapter of `IsolationProbe` over `harness`'s `ResolveIsolation`, is not built: an adapter of
     `runs` importing `harness`'s `contract/` closes a cycle (`harness` imports `runstore`, `runstore` imports `runs`),
     which `xarch check --strict` refuses (`cycles`), and a unit test of an adapter may not call `.resolve()`.
-    `IsolationProbe` and `FakeIsolationProbe` exist and `ResumeService` is proved over the fake (`VQ`, `VS`).
-    Milestone 5, the maintainer's call.
+    `IsolationProbe` and `FakeIsolationProbe` exist and `ResumeService` is proved over the fake (`VQ`, `VS`). The
+    composition root cannot build `ResumeService` without a real `IsolationProbe`, so the card that builds
+    `RunsController` supplies one over `harness`'s `ResolveIsolation` where no cycle forms. Closed by card `67fd98f3`.
 
 ## Where each name went
 
