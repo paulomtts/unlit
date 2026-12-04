@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.lane import LaneKind, LaneOutcome
 from unlit.modules.runs.domain.models import Attempt, Dispatch, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
@@ -183,3 +184,26 @@ def a_resume_census() -> list[StoryPlan]:
     c = a_plan_story(3, [a_plan_subtask(31)], blocked_by=[a.id, b.id])
     d = a_plan_story(4, [a_plan_subtask(41, "done")], status="done", blocked_by=[a.id, b.id])
     return [a, b, c, d]
+
+
+def a_board_milestone(
+    n: int,
+    *,
+    blocked_by: tuple[int, ...] = (),
+    status: str = "todo",
+    done_children: bool = False,
+) -> CardNode:
+    child_status = "done" if done_children else "todo"
+    subtask = CardNode(id=a_plan_id(n * 100 + 2), title=f"subtask of milestone {n}", status=child_status)
+    story = CardNode(id=a_plan_id(n * 100 + 1), title=f"story of milestone {n}", status=child_status, children=[subtask])
+    return CardNode(
+        id=a_plan_id(n),
+        title=f"milestone {n}",
+        status=status,
+        blocked_by=[a_plan_id(blocker) for blocker in blocked_by],
+        children=[story],
+    )
+
+
+def a_board_prefix(card: CardNode) -> str:
+    return f"p{short_id(card.id)}"
