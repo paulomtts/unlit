@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import Protocol
 
@@ -31,6 +31,13 @@ class RunRecords(Protocol):
         """Run `work` and answer its result, applying every control request (`unlit pause`, `unlit cancel`) addressed
         to the lease `token` as `stop.request(command)` while it runs. When `work` returns, the lease stops accepting
         requests and the ones still unhandled are applied once more. An exception of `work` propagates unchanged."""
+        ...
+
+    async def controlled_async[T](self, work: Awaitable[T], *, token: str, stop: StopSignal) -> T:
+        """Await `work` and answer its result, applying every control request (`unlit pause`, `unlit cancel`)
+        addressed to the lease `token` as `stop.request(command)` while it runs; a control never cancels `work`. When
+        `work` returns, the lease stops accepting requests and the ones still unhandled are applied once more. An
+        exception of `work`, a cancellation included, propagates unchanged."""
         ...
 
     def record_story(self, story: StoryRun) -> None:

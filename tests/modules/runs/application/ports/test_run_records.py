@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -194,5 +195,37 @@ def test_controlled_lets_an_exception_of_the_work_through():
 
     with pytest.raises(RuntimeError) as caught:
         port.controlled(work, token="t-7", stop=StopSignal())
+
+    assert (caught.value, fake.journal) == (failure, [("controlled", "t-7")])
+
+
+def test_controlled_async_applies_its_controls_in_order_then_awaits_the_work():
+    fake = FakeRunRecords(controls=("pause", "cancel"))
+    port: RunRecords = fake
+    stop = RecordingStop()
+    seen: list[tuple] = []
+
+    async def work() -> str:
+        seen.append((list(stop.commands), list(fake.journal)))
+        return "answer"
+
+    answer = asyncio.run(port.controlled_async(work(), token="t-7", stop=stop))
+
+    assert (answer, seen, stop.requested, fake.journal) == (
+        "answer", [(["pause", "cancel"], [("controlled", "t-7")])], "cancel",
+        [("controlled", "t-7"), ("closed", "t-7")],
+    )
+
+
+def test_controlled_async_lets_an_exception_of_the_work_through():
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+    failure = RuntimeError("the lanes crashed")
+
+    async def work() -> str:
+        raise failure
+
+    with pytest.raises(RuntimeError) as caught:
+        asyncio.run(port.controlled_async(work(), token="t-7", stop=StopSignal()))
 
     assert (caught.value, fake.journal) == (failure, [("controlled", "t-7")])

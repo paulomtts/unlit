@@ -1,0 +1,177 @@
+import asyncio
+from collections.abc import Set
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_graph_runner import FakeGraphRunner
+from tests.fakes.fake_outbox_records import FakeOutboxRecords
+from tests.fakes.fake_run_records import FakeRunRecords
+from tests.fakes.fake_runs_board import FakeRunsBoard
+from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
+from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
+from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
+from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_milestone, seed_story
+from tests.modules.runs.builders import a_plan_id
+from unlit.modules.runs.application.logic.comments import compose_run_end
+from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
+from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
+from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
+from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.story_census_service import StoryCensusService
+from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
+from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
+from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.domain.census import SubtaskPlan
+from unlit.modules.runs.domain.comment import Comment
+from unlit.modules.runs.domain.models import Run, RunConfig
+from unlit.modules.runs.domain.preflight import MilestonePreflight
+from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
+
+ROOT = Path("/w/repo")
+NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
+TOKEN = "lease-token"
+TASK_DIGEST = "task-digest-1"
+A, B = a_plan_id(1), a_plan_id(2)
+A1, A2, B1 = a_plan_id(11), a_plan_id(12), a_plan_id(21)
+A1_BRANCH = subtask_branch(PREFIX, SubtaskPlan(A1, "Story 1 subtask 1", "todo"))
+A2_BRANCH = subtask_branch(PREFIX, SubtaskPlan(A2, "Story 1 subtask 2", "todo"))
+B1_BRANCH = subtask_branch(PREFIX, SubtaskPlan(B1, "Story 2 subtask 1", "todo"))
+RUN_ID = mint_run_id(A, NOW)
+RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "supervisors", "controlled", "closed", "release"})
+
+
+@dataclass
+class Rig:
+    journal: list[tuple]
+    board: FakeRunsBoard
+    records: FakeRunRecords
+    steps: FakeWorkflowSteps
+    driver: FakeSubtaskDriver
+    outbox: FakeOutboxRecords
+    clock: FakeClock
+    graph: FakeGraphRunner = field(default_factory=FakeGraphRunner)
+    built: list[Run] = field(default_factory=list)
+    factory_error: BaseException | None = None
+
+    def supervisors(self, run: Run) -> SuperviseService:
+        self.journal.append(("supervisors", run.id))
+        if self.factory_error is not None:
+            raise self.factory_error
+        self.built.append(run)
+        bases = BasesService(self.steps, FakeSubtaskWalker((), self.journal), self.records)
+        lane = LaneService(
+            self.records, self.board, bases, BaseOnlyLaneService(bases, self.records), self.driver, StoryRecorderService,
+        )
+        return SuperviseService(self.graph, lane)
+
+    def preflights(self) -> StoryPreflightService:
+        return StoryPreflightService(
+            self.records, self.board, self.clock, RepositoryUpkeepService(self.steps), StoryCensusService(self.steps),
+        )
+
+    def engine(self) -> MilestoneEngineService:
+        return MilestoneEngineService(
+            self.records,
+            PlanRecordService(self.records),
+            RepositoryUpkeepService(self.steps),
+            CommentOutboxService(self.outbox, self.board, self.clock),
+            self.supervisors,
+            self.clock,
+            TASK_DIGEST,
+        )
+
+    def preflight(self, story: str = A, **overrides: Any) -> MilestonePreflight:
+        given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
+        given.update(overrides)
+        return self.preflights().preflight(story, **given)
+
+    def run_engine(self, pre: MilestonePreflight | None = None, **given: Any) -> dict[str, Any]:
+        preflight = self.preflight() if pre is None else pre
+        engine = self.engine()
+
+        async def whole() -> dict[str, Any]:
+            with engine.recorded(preflight) as recorded:
+                return await engine.run(preflight, recorded, **given)
+
+        return asyncio.run(whole())
+
+    def names(self, kept: Set[str]) -> list[str]:
+        return [entry[0] for entry in self.journal if entry[0] in kept]
+
+    def timeline(self, kept: Set[str]) -> list[str]:
+        names = [entry[0] for entry in self.journal]
+        for offset, (name, _key, witnessed) in enumerate(self.outbox.calls):
+            names.insert(int(witnessed) + offset, name)
+        return [name for name in names if name in kept]
+
+    def driven(self) -> list[tuple]:
+        return [entry for entry in self.journal if entry[0] == "drive"]
+
+    def runs(self) -> list[Run]:
+        return [entry[1] for entry in self.journal if entry[0] == "record_run"]
+
+    def statuses(self) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for entry in self.journal:
+            if entry[0] == "record_run":
+                found["run"] = entry[1].status
+            elif entry[0] == "record_story":
+                found[entry[1].card_id] = entry[1].status
+            elif entry[0] == "record_subtask":
+                found[entry[2].card_id] = entry[2].status
+        return found
+
+    def posts(self) -> list[tuple]:
+        return [write for write in self.board.board.writes if write[0] == "comment_add"]
+
+
+def a_bare_rig() -> Rig:
+    journal: list[tuple] = []
+    board = FakeRunsBoard()
+    seed_milestone(board.board)
+    return Rig(
+        journal,
+        board,
+        FakeRunRecords(journal),
+        FakeWorkflowSteps(journal=journal),
+        FakeSubtaskDriver({}, journal),
+        FakeOutboxRecords(witness=lambda: len(journal)),
+        FakeClock(NOW),
+    )
+
+
+def a_rig() -> Rig:
+    rig = a_bare_rig()
+    seed_story(rig.board.board, MILESTONE, 1, subtasks=2)
+    seed_story(rig.board.board, MILESTONE, 2, subtasks=1)
+    return rig
+
+
+def started_run(story: str = A, config: RunConfig | None = None) -> Run:
+    return Run(
+        id=mint_run_id(story, NOW),
+        workflow=MILESTONE_WORKFLOW,
+        repo_dir=ROOT,
+        base_branch="main",
+        branch_prefix=PREFIX,
+        status="started",
+        started_at=NOW,
+        config=RunConfig(max_concurrent_stories=1, story_id=story) if config is None else config,
+        milestone_id=MILESTONE,
+    )
+
+
+def post(comment: Comment) -> tuple:
+    return ("comment_add", comment.card_id, comment.body, "unlit")
+
+
+def run_end(report: dict[str, Any], total: int = 2) -> Comment:
+    return compose_run_end(run_id=RUN_ID, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total})

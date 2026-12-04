@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 
 from unlit.kernel.stop import Command, StopSignal
@@ -25,7 +25,8 @@ class FakeRunRecords:
     otherwise it yields `token` and on every exit, an exception included, appends `("release", token)` and lets the
     exception through. `controlled(work, token=..., stop=...)` appends `("controlled", token)`, calls
     `stop.request(command)` for each of `controls` in order, runs `work`, then appends `("closed", token)` and answers
-    its result; an exception of `work` propagates with `("closed", token)` not appended.
+    its result; an exception of `work` propagates with `("closed", token)` not appended. `controlled_async` does the
+    same, awaiting `work` in place of calling it, and writes the same journal entries.
     """
 
     def __init__(
@@ -81,6 +82,14 @@ class FakeRunRecords:
         for command in self.controls:
             stop.request(command)
         answer = work()
+        self.journal.append(("closed", token))
+        return answer
+
+    async def controlled_async[T](self, work: Awaitable[T], *, token: str, stop: StopSignal) -> T:
+        self.journal.append(("controlled", token))
+        for command in self.controls:
+            stop.request(command)
+        answer = await work
         self.journal.append(("closed", token))
         return answer
 
