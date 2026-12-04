@@ -29,6 +29,7 @@ from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
+from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -59,6 +60,16 @@ DIGESTS = {"task": TASK_DIGEST, "integrate": "integrate-digest-1"}
 INTEGRATION = integration_branch(PREFIX)
 INTEGRATION_WORKTREE = worktree_for(ROOT, INTEGRATION)
 CLEAN_MERGE = TipMerge(conflict=False, already_merged=False, files=())
+INTEGRATED = {"branch": INTEGRATION, "worktree": str(INTEGRATION_WORKTREE), "merged": [A, B], "resolved": []}
+MILESTONE_CLEAN = {
+    "done": True,
+    "run_id": MILESTONE_RUN_ID,
+    "levels": [{"level": 0, "stories": [A, B]}],
+    "completed": [A1, A2, B1],
+    "tips": [{"story": A, "tip": A2_BRANCH}, {"story": B, "tip": B1_BRANCH}],
+    "warnings": [],
+    "integrated": INTEGRATED,
+}
 RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "supervisors", "controlled", "closed", "release"})
 
 
@@ -126,6 +137,14 @@ class Rig:
         given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
         given.update(overrides)
         return self.milestone_preflights().preflight(MILESTONE, **given)
+
+    def milestone_runs(self) -> MilestoneRunService:
+        return MilestoneRunService(self.milestone_preflights(), self.engine())
+
+    def run_milestone(self, milestone: str | None = MILESTONE, **overrides: Any) -> dict[str, Any]:
+        given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
+        given.update(overrides)
+        return self.milestone_runs().run(milestone, **given)
 
     def resumed_preflight(self, run: Run) -> MilestonePreflight:
         self.records.runs[run.id] = run
