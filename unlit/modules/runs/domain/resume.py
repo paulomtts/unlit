@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Literal
 
 MILESTONE_WORKFLOW = "milestone"
@@ -22,12 +23,24 @@ class OpenCard:
 
 
 @dataclass(frozen=True)
+class CheckpointFloor:
+    """The agent-phase turn a checkpoint names, `phase` on loop `loop`, and the run `source_run` and attempt count
+    `floor` its floor came from. Equal by value."""
+
+    phase: str
+    loop: int
+    source_run: str
+    floor: int
+
+
+@dataclass(frozen=True)
 class RunCheckpoint:
     """What a resume reads of one saved checkpoint of the card `card_id` in the run `run_id`.
 
     `seq` orders the card's checkpoints in the run; `workflow` and `digest` name the workflow and its digest it was saved
     under; `reason` is why it was saved (`turn`, `parked`, `done` or `escalated`); `agent` is the agent's state as saved.
-    Equal by value.
+    `saved_at` is when it was saved and `floor` the turn floor saved beside it, each `None` when the reader did not give
+    it. Equal by value.
     """
 
     run_id: str
@@ -37,3 +50,5 @@ class RunCheckpoint:
     digest: str
     reason: str
     agent: Mapping[str, Any]
+    saved_at: datetime | None = None
+    floor: CheckpointFloor | None = None
