@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_runs.py`
 
-Source: `am` at `74cc2a0`, `tests/test_runs.py`, which tests `src/agent_manager/runs.py`. Cards `7cccc24d`, `ad21bc77`.
+Source: `am` at `74cc2a0`, `tests/test_runs.py`, which tests `src/agent_manager/runs.py`. Cards `7cccc24d`, `ad21bc77`, `37e1719b`.
 
 Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `WP` is
 `tests/modules/runs/application/logic/test_worktree_path.py`, `SE` is `tests/modules/runstore/domain/test_errors.py`,
@@ -103,7 +103,7 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 | `test_compute_dry_run_plan_runs_in_a_fresh_interpreter_that_imported_runs_first:364` | left | — | no import cycle to guard: the plan imports only `runs`' own logic; the layering is held by `xarch check --strict` |
 | `test_cli_dry_run_payload_delegates_the_plan_to_runs:379` | reshaped | `PY::test_the_payload_is_the_plan_wrapped_with_the_bound_and_already_done` | behaviour, not a source scan |
 | `test_cli_dry_run_payload_is_the_plan_wrapped_in_the_envelope:408` | moved | `PY::test_the_payload_is_the_plan_wrapped_with_the_bound_and_already_done` | |
-| `test_checkpoint_resume_phase_stays_in_cli:427` | left | — | `checkpoint_resume_phase` is the `resume` command's, card 03.5.8.3; no `cli` re-export exists |
+| `test_checkpoint_resume_phase_stays_in_cli:427` | reshaped | `tests/modules/runs/application/logic/test_checkpoint_resume_phase.py::test_checkpoint_resume_phase` | lives in `runs`' logic, not a `cli` re-export |
 | `test_with_harness_override_none_keeps_the_run:446` | moved | `HO::test_no_override_keeps_the_run_itself` | |
 | `test_with_harness_override_replaces_both_values_wholesale:460` | moved | `HO::test_an_override_replaces_both_recorded_timeouts_wholesale` | |
 | `test_with_harness_override_copies_the_map:475` | moved | `HO::test_the_override_map_is_copied` | |

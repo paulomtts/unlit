@@ -8,7 +8,10 @@ busy-store matrix are card `6215a331`'s.
 
 1. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built: the
    use case is tested over fakes and the adapter over stubs. Milestone 5.
-2. `SavedCheckpoint.kept_commands` has no caller outside tests: its caller is the resume report. Milestone 5.
+2. `SavedCheckpoint.kept_commands` has no caller outside tests: the resume report reads the kept suite with `runs`'
+   `kept_suite` (same rule over `RunCheckpoint.agent`,
+   `tests/modules/runs/application/logic/test_kept_suite.py::test_kept_suite`), because `runs` may not import
+   `workflow`'s domain; `SavedCheckpoint.kept_commands` stays `workflow`'s. None, by design.
 3. `am`'s default clock is not brought over: the walk is always given its `Clock`, and the system clock is composed in
    milestone 5's root. Milestone 5.
 

@@ -1158,7 +1158,8 @@ close.
 
 54. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built.
     Milestone 5. [test_engine.md, Finding 1](test_engine.md#findings)
-55. `SavedCheckpoint.kept_commands` has no caller outside tests: its caller is the resume report. Milestone 5.
+55. `SavedCheckpoint.kept_commands` has no caller outside tests: the resume report reads the kept suite with `runs`'
+    `kept_suite`, the same rule, because `runs` may not import `workflow`'s domain. None, by design.
     [test_engine.md, Finding 2](test_engine.md#findings)
 56. `am`'s default clock is not brought over: the walk is always given its `Clock`. Milestone 5.
     [test_engine.md, Finding 3](test_engine.md#findings)
@@ -1178,8 +1179,9 @@ close.
 
 **test_exactly_once.md**
 
-60. Orphaned `started` attempts are not marked `harness_error` on resume, which is the resume command's; a `started`
-    attempt is proved never adopted. Milestone 5. [test_exactly_once.md, Finding 1](test_exactly_once.md#findings)
+60. Orphaned `started` attempts are marked `harness_error` on resume, by the task resume and by the milestone resume's
+    `reopen_rows`; a `started` attempt is proved never adopted. Closed by card `37e1719b`.
+    [test_exactly_once.md, Finding 1](test_exactly_once.md#findings)
 61. The source run is read through a fake `RecordedRuns` folded from the earlier walks' journal writes; whether the
     journal file or the events are read is the adapter's. None, by design.
     [test_exactly_once.md, Finding 2](test_exactly_once.md#findings)
@@ -1270,15 +1272,16 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
+| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b` | 32 | 24 | 8 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c`, `625b4209` | 108 | 95 | 13 | 51 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c`, `625b4209`, `37e1719b` | 204 | 191 | 13 | 62 |
 | [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209` | 376 | 357 | 19 | 222 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
-`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eighteen by `2dbf639c`, twenty-one by `625b4209`, thirteen
-of them `left`, with 51 `## Added` rows); later cards add theirs. The `left` rows `bfe79a91` only re-noted for card 03.5.8.5 are not counted.
+`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eighteen by `2dbf639c`, twenty-one by `625b4209`,
+ninety-six by `37e1719b`, thirteen of them `left`, with 62 `## Added` rows); later cards add theirs. The `left` rows
+`bfe79a91` and `37e1719b` only re-noted for cards 03.5.8.4 and 03.5.8.5 are not counted.
 
 ## Milestone 5: use cases added to workflow
 
