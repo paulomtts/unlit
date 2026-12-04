@@ -146,6 +146,10 @@ class Rig:
         given.update(overrides)
         return self.milestone_runs().run(milestone, **given)
 
+    def resume_milestone(self, run: Run, **overrides: Any) -> dict[str, Any]:
+        self.records.runs[run.id] = run
+        return self.milestone_runs().run(None, root=ROOT, resume_run_id=run.id, **overrides)
+
     def resumed_preflight(self, run: Run) -> MilestonePreflight:
         self.records.runs[run.id] = run
         return self.milestone_preflights().preflight(None, root=ROOT, resume_run_id=run.id)

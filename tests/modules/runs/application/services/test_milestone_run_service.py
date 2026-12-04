@@ -19,19 +19,23 @@ from tests.modules.runs.application.services.story_rig import (
     MILESTONE_CLEAN,
     MILESTONE_RUN_ID,
     ROOT,
+    RUN_ID,
+    TASK_DIGEST,
     TOKEN,
     A,
     B,
     Rig,
     a_bare_rig,
     a_milestone_rig,
+    a_recorded_milestone_run,
     post,
     run_end,
+    started_run,
 )
-from tests.modules.runs.builders import a_plan_id
+from tests.modules.runs.builders import a_checkpoint, a_plan_id
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command, StopSignal
-from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
+from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated, compose_run_end
 from unlit.modules.runs.domain.errors import BoardLockError
 from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
 
@@ -45,6 +49,8 @@ RED = SuiteVerdict("failed", "verification failed: uv run pytest — exit 1 — 
 LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
 RELAUNCH = f"unlit run --milestone {MILESTONE}"
 INTEGRATE_NAMES = frozenset({"integrations", "merge_tip", "verify_suite"})
+TURN_A1 = a_checkpoint(A1, 4, "turn", phase="review", digest=TASK_DIGEST, run_id=MILESTONE_RUN_ID)
+STALE_A1 = a_checkpoint(A1, 4, "turn", phase="review", digest="task-digest-0", run_id=MILESTONE_RUN_ID)
 CLEAN_ORDER = frozenset({
     "refresh_repository", "hold", "record_run", "controlled", "drive", "closed", "merge_tip", "verify_suite", "release",
 })
@@ -533,3 +539,139 @@ def test_a_lane_escalation_comments_its_subtask_and_the_run_end_names_the_parked
         True, [{"story": B, "subtask": B1, "before_phase": "review"}], [ESCALATION_A1, post(end)],
     )
     assert f"parked: [[{B1}]]" in end.body.splitlines()
+
+
+def test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (TURN_A1,)
+
+    report = rig.resume_milestone(a_recorded_milestone_run())
+
+    recorded = rig.runs()[0]
+    assert (recorded.base_branch, recorded.branch_prefix, recorded.config.max_concurrent_stories) == ("main", PREFIX, 1)
+    assert ([(entry[1], entry[-1]) for entry in rig.driven()], report["resumed"], report["done"]) == (
+        [(A1, TURN_A1), (A2, None), (B1, None)], True, True,
+    )
+
+
+def test_a_resume_hands_its_launcher_and_warning_to_the_preflight():
+    rig = a_milestone_rig()
+
+    rig.resume_milestone(a_recorded_milestone_run(), launcher="bwrap", isolation_warning="bwrap is old")
+
+    assert rig.runs()[0].config.model_dump(include={"launcher", "isolation_warning"}) == {
+        "launcher": "bwrap", "isolation_warning": "bwrap is old",
+    }
+
+
+def test_a_resume_reuses_the_interrupted_runs_merged_base():
+    rig = a_based_rig()
+    rig.driver.drives[C1] = ESCALATED
+    first = rig.run_milestone()
+    finish_on_board(rig, A1, A2, A, B1, B)
+    rig.driver.drives[C1] = SubtaskDrive("done")
+    before = len(rig.journal)
+
+    again = rig.resume_milestone(rig.runs()[-1])
+
+    assert (first["bases"], again["done"], again["resumed"], again["completed"], driven_on(rig)[-1:], again["bases"]) == (
+        [base_of_c(rig)], True, True, [C1], [(C1, base_of_c(rig)["branch"])], [base_of_c(rig)],
+    )
+    assert [entry[1:3] for entry in rig.journal[before:] if entry[0] == "ensure_worktree"] == [
+        (base_of_c(rig)["branch"], A2_BRANCH),
+    ]
+
+
+def test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven():
+    rig = a_bare_rig()
+    seed_story(rig.board.board, MILESTONE, 1, subtasks=2)
+    rig.steps.merges[A2_BRANCH] = CLEAN_MERGE
+    rig.records.checkpoints = (STALE_A1,)
+    finish_on_board(rig, A1)
+
+    report = rig.resume_milestone(a_recorded_milestone_run())
+
+    assert (report["done"], report["resumed"], [entry[1] for entry in rig.driven()], report["completed"]) == (
+        True, True, [A2], [A2],
+    )
+
+
+def test_a_resume_after_an_integrate_escalation_retries_integrate():
+    rig = a_bare_rig()
+    seed_story(rig.board.board, MILESTONE, 1, subtasks=1)
+    rig.steps.merges[A1_BRANCH] = CLEAN_MERGE
+    rig.steps.verdict = RED
+    first = rig.run_milestone()
+    finish_on_board(rig, A1, A)
+    rig.steps.verdict = SuiteVerdict("verified")
+
+    again = rig.resume_milestone(rig.runs()[-1])
+
+    assert (first["phase"], again["done"], again["resumed"], again["completed"], again["run_id"]) == (
+        "integrate", True, True, [], first["run_id"],
+    )
+    assert (len(rig.driven()), rig.names(frozenset({"integrations"})), rig.runs()[-1].status) == (
+        1, ["integrations", "integrations"], "done",
+    )
+
+
+def pause_after_the_base(rig: Rig) -> None:
+    rig.driver.drives[C1] = requesting("pause", answer=STOPPED_AT_REVIEW)
+
+
+@pytest.mark.parametrize("arrange, shape", [
+    pytest.param(lambda rig: rig.driver.drives.update({C1: ESCALATED}), {"escalated": True, "detail": "gave up"},
+                 id="escalated"),
+    pytest.param(pause_after_the_base, {"paused": True}, id="paused"),
+])
+def test_every_resumed_report_says_resumed(arrange, shape):
+    rig = a_based_rig()
+    arrange(rig)
+
+    report = rig.resume_milestone(a_recorded_milestone_run())
+
+    assert ({key: report[key] for key in shape}, report["resumed"], report["run_id"], report["bases"]) == (
+        shape, True, MILESTONE_RUN_ID, [base_of_c(rig)],
+    )
+    assert list(report)[-2:] == ["resumed", "bases"]
+
+
+def test_resuming_a_run_recorded_before_milestone_id_stamps_it():
+    rig = a_milestone_rig()
+
+    rig.resume_milestone(a_recorded_milestone_run().model_copy(update={"milestone_id": None}))
+
+    assert [run.milestone_id for run in rig.runs()] == [MILESTONE, MILESTONE]
+
+
+def test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end():
+    rig = a_milestone_rig()
+    rig.records.controls = ("pause",)
+    first = rig.run_milestone()
+    rig.records.controls = ()
+    rig.records.token = "lease-token-2"
+
+    again = rig.resume_milestone(rig.runs()[-1])
+
+    first_end = run_end(first, total=3, run_id=MILESTONE_RUN_ID)
+    again_end = compose_run_end(
+        run_id=MILESTONE_RUN_ID, milestone_id=MILESTONE, token="lease-token-2", payload={**again, "total": 3},
+    )
+    assert (first["paused"], again["done"], run_ends(rig)) == (True, True, [first_end.body, again_end.body])
+
+
+@pytest.mark.parametrize("status, finished, driven", [
+    pytest.param("escalated", (), [A1, A2], id="escalated"),
+    pytest.param("stopped", (), [A1, A2], id="paused"),
+    pytest.param("escalated", (A1, A2), [], id="finished-by-hand"),
+])
+def test_resuming_a_story_run_finishes_only_that_story(status, finished, driven):
+    rig = a_milestone_rig()
+    finish_on_board(rig, *finished)
+
+    report = rig.resume_milestone(started_run(A).model_copy(update={"status": status}))
+
+    assert (
+        report["done"], report["resumed"], report["run_id"], [entry[1] for entry in rig.driven()], report["completed"],
+        "integrated" in report, rig.names(INTEGRATE_NAMES), rig.runs()[-1].status,
+    ) == (True, True, RUN_ID, driven, driven, False, [], "done")
