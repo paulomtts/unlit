@@ -2,7 +2,7 @@ from pathlib import Path
 
 from tests.fakes.fake_board_port import FakeBoardPort
 from unlit.modules.runs.domain.errors import BoardError
-from unlit.modules.runs.domain.published import CardNode
+from unlit.modules.runs.domain.published import Card, CardNode
 from unlit.modules.workflow.domain.board import CardNode as WorkflowCardNode
 from unlit.modules.workflow.domain.errors import BoardError as WorkflowBoardError
 
@@ -12,9 +12,9 @@ class FakeRunsBoard:
     `runs`' `CardNode` (same fields, nested), its `BoardError` re-raised as `runs`' with the same message and
     `error_type`. `board`'s `calls`, `call_dirs` and its seeding read and work as on `FakeBoardPort`.
 
-    Scripted failures: while `down` is true, every operation raises `BoardError("the board is down")`; a `tree` of a
-    card in `failing` raises `BoardError(f"card {card_id} is failing")`. Each is raised before `board` is reached, so
-    nothing is recorded.
+    Scripted failures: while `down` is true, every operation raises `BoardError("the board is down")`; a `tree` or
+    `show` of a card in `failing` raises `BoardError(f"card {card_id} is failing")`. Each is raised before `board` is
+    reached, so nothing is recorded.
     """
 
     def __init__(self, board: FakeBoardPort | None = None) -> None:
@@ -38,6 +38,14 @@ class FakeRunsBoard:
         except WorkflowBoardError as error:
             raise BoardError(error.message, error_type=error.error_type) from error
         return as_runs_node(node)
+
+    def show(self, card_id: str, *, repo_dir: Path | None = None) -> Card:
+        self.refuse(card_id)
+        try:
+            found = self.board.show(card_id, repo_dir=repo_dir)
+        except WorkflowBoardError as error:
+            raise BoardError(error.message, error_type=error.error_type) from error
+        return Card.model_validate(found.model_dump())
 
     def refuse(self, card_id: str) -> None:
         if self.down:
