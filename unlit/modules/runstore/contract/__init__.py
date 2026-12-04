@@ -48,7 +48,14 @@ from unlit.modules.runstore.contract.results import (
     WatchResult,
     WatchShown,
 )
-from unlit.modules.runstore.domain.published import CheckpointEntry, ControlRecord, FloorEntry, PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.published import (
+    CheckpointEntry,
+    ControlRecord,
+    FloorEntry,
+    LeaseLostError,
+    PhaseEntry,
+    SubtaskEntry,
+)
 
 __all__ = [
     "ShowStatus",
@@ -102,4 +109,5 @@ __all__ = [
     "ControlRequestRefused",
     "RequestControlResult",
     "ControlRecord",
+    "LeaseLostError",
 ]

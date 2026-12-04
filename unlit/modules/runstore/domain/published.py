@@ -1,10 +1,12 @@
-"""The values the module hands out as they are: the records a run's journal writes, and the answer to a control request."""
+"""The values the module hands out as they are: the records a run's journal writes, the answer to a control request,
+and the error a bound store raises when its lease is lost."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from unlit.kernel.stop import Command
+from unlit.modules.runstore.domain.errors import LeaseLostError as LeaseLostError
 from unlit.modules.runstore.domain.lease_row import ControlRow
 
 
