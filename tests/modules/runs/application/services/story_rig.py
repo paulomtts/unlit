@@ -31,6 +31,7 @@ from unlit.modules.runs.application.services.card_run_service import CardRunServ
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
@@ -157,6 +158,9 @@ class Rig:
 
     def board_preflights(self) -> BoardPreflightService:
         return BoardPreflightService(self.records, self.board, self.steps, self.clock)
+
+    def dry_runs(self) -> DryRunService:
+        return DryRunService(self.board, StoryCensusService(self.steps), self.board_preflights())
 
     def board_runs(self, milestones: MilestoneRun | None = None) -> BoardRunService:
         run = self.milestone_runs().run_async if milestones is None else milestones
