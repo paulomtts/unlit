@@ -14,7 +14,7 @@ from unlit.modules.runs.application.services.base_only_lane_service import BaseO
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
-from unlit.modules.runs.domain.errors import BoardError
+from unlit.modules.runs.domain.errors import BaseFailed, BoardError, WorkflowStepError
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
@@ -344,3 +344,144 @@ def test_a_story_with_nothing_left_answers_its_tip_and_does_nothing(story, tip):
     assert (answer, journal) == (tip, [])
     assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+@pytest.mark.parametrize("checkpoints, resumed", [
+    pytest.param({}, False, id="no resolver checkpoint"),
+    pytest.param({"base-J": RESOLVER_CHECKPOINT, "base-K": OTHER_RESOLVER_CHECKPOINT}, True, id="the storys resolver checkpoint"),
+    pytest.param({"base-K": OTHER_RESOLVER_CHECKPOINT}, False, id="only another cards resolver checkpoint"),
+])
+def test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask(checkpoints, resumed):
+    lane, journal = a_lane(resolved={"MERGE_HEAD": None}, ends=[DONE])
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    tip = run(lane, STORY_J, a_plan(PLANNED_J, checkpoints=checkpoints), stop, finished)
+
+    resume = [HEAD, ("record_story", BASES), ("record_subtask", "bases", RESOLVER), walk(RESUMED, (), stop, RESOLVER_CHECKPOINT)]
+    assert journal == [
+        *CUT, *(resume if resumed else []), MERGE_A, VERIFY, *clean(J_ROW, J1_ROW, stop, first=True),
+        story_written(J_ROW, "done"),
+    ]
+    assert all(entry[-1] != OTHER_RESOLVER_CHECKPOINT for entry in journal if entry[0] == "walk_integrate")
+    assert tip == J_TIP
+    assert finished == {
+        OTHER_STORY: OTHERS_OUTCOME, J: LaneOutcome(kind="done", story=J, level=1, completed=("j1",), base=ROOT),
+    }
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_merged_lane_that_finds_the_stop_fired_never_builds_its_base():
+    lane, journal = a_lane()
+    stop = StopSignal()
+    stop.trigger(OTHER_STORY)
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with pytest.raises(LaneStopped) as caught:
+        run(lane, STORY_J, a_plan(PLANNED_J), stop, finished)
+
+    assert caught.value.outcome == LaneOutcome(kind="stopped", story=J, level=1, subtask="j1")
+    assert caught.value.outcome.base is None
+    assert journal == [story_written(J_ROW, "stopped")]
+    assert (stop.triggered, stop.primary) == (True, OTHER_STORY)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+@pytest.mark.parametrize("lane_given, detail, before", [
+    pytest.param({"refs": {A: False, B: True}},
+                 "cannot build the merged base m7/base-j: blocker tip m7/a does not exist in /w/repo",
+                 [("ref_exists", REPO, B), ("ref_exists", REPO, A)], id="a missing tip"),
+    pytest.param({"verdict": SuiteVerdict("failed", RED)}, f"the merged base m7/base-j failed its verification in {WT}: {RED}",
+                 [*CUT, MERGE_A, VERIFY], id="a red suite"),
+])
+def test_a_failed_base_escalates_the_story_at_base(lane_given, detail, before):
+    lane, journal = a_lane(**lane_given)
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(lane, STORY_J, a_plan(PLANNED_J), stop, finished)
+
+    assert caught.value.outcome == LaneOutcome(kind="escalated", story=J, level=1, failed_phase="base", detail=detail)
+    assert (caught.value.outcome.subtask, caught.value.outcome.base) == (None, None)
+    cause = caught.value.__cause__
+    assert isinstance(cause, BaseFailed)
+    assert (cause.detail, cause.stopped) == (detail, False)
+    assert journal == [*before, story_written(J_ROW, "escalated")]
+    assert (stop.triggered, stop.primary) == (True, J)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+def test_a_base_whose_resolver_was_stopped_ends_stopped_not_escalated():
+    lane, journal = a_lane(merges={A: CONFLICT}, ends=[PARKED])
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with pytest.raises(LaneStopped) as caught:
+        run(lane, STORY_J, a_plan(PLANNED_J), stop, finished)
+
+    assert caught.value.outcome == LaneOutcome(kind="stopped", story=J, level=1)
+    cause = caught.value.__cause__
+    assert isinstance(cause, BaseFailed)
+    assert cause.stopped is True
+    assert journal == [
+        *CUT, MERGE_A, ("record_story", BASES), ("record_subtask", "bases", RESOLVER), walk(A, CONFLICT.files, stop),
+        story_written(J_ROW, "stopped"),
+    ]
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+def test_any_other_error_from_the_base_is_a_lane_escalation_with_no_subtask():
+    lane, journal = a_lane(ensured=WorkflowStepError("git fell over"))
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(lane, STORY_J, a_plan(PLANNED_J), stop, finished)
+
+    assert caught.value.outcome == LaneOutcome(kind="escalated", story=J, level=1, detail="WorkflowStepError: git fell over")
+    assert (caught.value.outcome.subtask, caught.value.outcome.failed_phase) == (None, None)
+    assert type(caught.value.__cause__) is WorkflowStepError
+    assert journal == [*CUT, story_written(J_ROW, "escalated")]
+    assert (stop.triggered, stop.primary) == (True, J)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+def test_an_escalation_after_the_base_keeps_the_base_on_its_outcome():
+    lane, journal = a_lane(drives={"j1": SubtaskDrive("escalated", "verify", "red suite")})
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(lane, STORY_J, a_plan(PLANNED_J), stop, finished)
+
+    assert caught.value.outcome == LaneOutcome(
+        kind="escalated", story=J, level=1, subtask="j1", failed_phase="verify", detail="red suite", base=ROOT,
+    )
+    assert journal == [
+        *CUT, MERGE_A, VERIFY, *started(J_ROW, J1_ROW, stop, first=True), subtask_written(J, J1_ROW, "escalated"),
+        story_written(J_ROW, "escalated"),
+    ]
+    assert (stop.triggered, stop.primary) == (True, J)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+def test_an_open_subtask_less_merged_story_runs_the_base_only_lane():
+    lane, journal = a_lane()
+    failing, _ = a_lane(verdict=SuiteVerdict("failed", RED))
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    tip = run(lane, STORY_J0, a_plan(PLANNED_S), stop, finished)
+    with pytest.raises(LaneEscalated) as caught:
+        run(failing, STORY_J0, a_plan(PLANNED_S), StopSignal(), {})
+
+    assert tip == J0_TIP
+    assert journal == [*CUT0, MERGE0, VERIFY0]
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME, J0: LaneOutcome(kind="done", story=J0, level=None, base=ROOT0)}
+    assert caught.value.outcome == LaneOutcome(
+        kind="escalated", story=J0, level=None, failed_phase="base",
+        detail=f"the merged base {BRANCH0} failed its verification in {WT0}: {RED}",
+    )
+    assert (stop.triggered, stop.primary) == (False, None)
