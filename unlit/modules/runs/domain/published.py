@@ -12,6 +12,7 @@ from unlit.modules.runs.domain.models import (
     StoryRun,
     SubtaskRun,
 )
+from unlit.modules.runs.domain.settings import IsolationRequest, RecordedSettings
 
 __all__ = [
     "Attempt",
@@ -19,8 +20,10 @@ __all__ = [
     "CardNode",
     "Dispatch",
     "HarnessAssignment",
+    "IsolationRequest",
     "Launcher",
     "PhaseRun",
+    "RecordedSettings",
     "Run",
     "RunConfig",
     "Status",

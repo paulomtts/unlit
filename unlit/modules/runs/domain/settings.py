@@ -94,3 +94,13 @@ class RecordedSettings(BaseModel):
 
     max_limit_wait_hours: float = Field(default=DEFAULT_MAX_LIMIT_WAIT_HOURS, ge=0, allow_inf_nan=False)
     """The longest wait for a usage-limit reset before a phase escalates, in hours; 0 never waits."""
+
+
+@dataclass(frozen=True)
+class AgentPhases:
+    """The agent phase names a run of each shape can dispatch, each in declared order and kept as given: `task` is what
+    a `task` run and a story run dispatch; `milestone` is what a milestone or board run dispatches, which ends in
+    Integrate."""
+
+    task: tuple[str, ...]
+    milestone: tuple[str, ...]

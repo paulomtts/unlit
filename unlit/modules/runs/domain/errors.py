@@ -328,3 +328,16 @@ class DetachRefusedError(RuntimeError):
         self.kind = kind
         self.message = message
         super().__init__(f"{kind}: {message}")
+
+
+class RunFlagError(ValueError):
+    """A flag of `run` or `resume` is malformed or does not fit the run; nothing was read or written.
+
+    `option` is the option hint a usage error names (`'--harness-timeout'`, `--verify-from-env`, `'--card' /
+    '--milestone'`, ...) and `message` the text; both are kept as given, and `str(error)` is exactly `message`.
+    """
+
+    def __init__(self, option: str, message: str) -> None:
+        self.option = option
+        self.message = message
+        super().__init__(message)

@@ -29,6 +29,7 @@ from unlit.modules.runs.domain.errors import (
     RecordsRefusedError,
     RepositoryBusyError,
     ResetOfLiveRunError,
+    RunFlagError,
     RunIsLiveError,
     StoryBlockedError,
     StoryNotFoundError,
@@ -367,4 +368,13 @@ def test_an_unavailable_isolation_names_the_probe_and_the_way_out():
         "bwrap",
         "bwrap --ro-bind / / true: exit 1",
         True,
+    )
+
+
+def test_a_run_flag_error_keeps_its_option_and_message():
+    error = RunFlagError("'--harness-timeout'", "'59': seconds must be from 60 to 86400 inclusive")
+
+    assert (error.option, error.message, str(error), isinstance(error, ValueError)) == (
+        "'--harness-timeout'", "'59': seconds must be from 60 to 86400 inclusive",
+        "'59': seconds must be from 60 to 86400 inclusive", True,
     )

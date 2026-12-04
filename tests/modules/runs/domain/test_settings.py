@@ -10,6 +10,7 @@ from unlit.modules.runs.domain.settings import (
     DEFAULT_MAX_LIMIT_WAIT_HOURS,
     DEFAULT_PLANS_DIR,
     DEFAULT_SPECS_DIR,
+    AgentPhases,
     ProfileValues,
     RecordedSettings,
     SettingFlags,
@@ -100,4 +101,15 @@ def test_no_flag_and_a_silent_profile_are_all_none():
             "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
             "specs_dir", "plans_dir",
         )),
+    )
+
+
+def test_agent_phases_keep_their_tuples_and_are_frozen():
+    phases = AgentPhases(task=("plan",), milestone=("plan", "resolve"))
+
+    with pytest.raises(FrozenInstanceError):
+        phases.task = ()
+
+    assert (phases.task, phases.milestone, phases == AgentPhases(("plan",), ("plan", "resolve"))) == (
+        ("plan",), ("plan", "resolve"), True,
     )
