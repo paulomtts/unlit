@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunResumed
+from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
 
 
 def _done(cmd: ResumeRun) -> RunResumed:
@@ -37,6 +37,13 @@ def _changed(cmd: ResumeRun) -> ResumeRefused:
 
 def _plain(output: str) -> str:
     return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", output).replace("│", " ").split())
+
+
+HARNESS_HELP = (
+    "The harness timeout in seconds (60 to 86400), repeatable: a bare value is the run's default, PHASE=SECONDS"
+    " overrides one agent phase. Replaces both recorded values and is recorded; without it the run keeps the timeouts"
+    " it was started with."
+)
 
 
 @pytest.mark.parametrize("answer, args, code, printed", [
@@ -123,3 +130,49 @@ def test_resume_help_says_the_recorded_settings_are_used(client):
     )
     flags = ("RUN_ID", "--repo-dir", "--allow-no-verification", "--verify", "--isolation", "--pretty")
     assert ([text in shown for text in texts], [flag in shown for flag in flags]) == ([True] * 8, [True] * 6)
+
+
+@pytest.mark.parametrize("args, verify_json, sent", [
+    pytest.param(
+        ["resume", "r1", "--harness-timeout=900", "--harness-timeout=implement=3600", "--harness-timeout=resolve=600"], None,
+        ResumeRun("r1", Path("."), harness_timeouts=("900", "implement=3600", "resolve=600")), id="harness-timeouts-in-order",
+    ),
+    pytest.param(["resume", "r1", "--harness-timeout", "59"], None, ResumeRun("r1", Path("."), harness_timeouts=("59",)),
+                 id="harness-timeout-as-typed"),
+    pytest.param(["resume", "--verify-from-env", "r1"], '["uv run pytest"]',
+                 ResumeRun("r1", Path("."), verify_from_env=True, verify_json='["uv run pytest"]'),
+                 id="verify-from-env-before-run-id"),
+    pytest.param(["resume", "r1", "--verify-from-env"], None, ResumeRun("r1", Path("."), verify_from_env=True),
+                 id="verify-from-env-with-the-variable-unset"),
+])
+def test_the_flag_options_reach_the_command(client, args, verify_json, sent):
+    runs = Mock(resume=Mock(side_effect=_done))
+
+    result = client(runs=runs, verify_json=verify_json)(args)
+
+    assert (result.exit_code, runs.resume.call_args.args) == (0, (sent,))
+
+
+@pytest.mark.parametrize("refusal", [
+    pytest.param(RunFlagRefused("'--harness-timeout'", "'59': seconds must be from 60 to 86400 inclusive"), id="timeout"),
+    pytest.param(RunFlagRefused("'--harness-timeout'",
+                                "run r1 cannot dispatch phase 'resolve'; its agent phases are: explore, spec, review"),
+                 id="undispatchable"),
+    pytest.param(RunFlagRefused("--verify-from-env", "UNLIT_VERIFY_JSON is not a JSON list of strings"), id="from-env"),
+])
+def test_a_flag_refusal_is_a_usage_error_naming_the_option(client, refusal):
+    runs = Mock(resume=Mock(return_value=refusal))
+
+    result = client(runs=runs, verify_json='["SECRET", 1]')(["resume", "--verify-from-env", "r1"])
+
+    assert (
+        result.exit_code, '"ok"' in result.stdout, f"Invalid value for {refusal.option}: {refusal.message}" in _plain(result.output),
+        "SECRET" in result.output,
+    ) == (2, False, True, False)
+
+
+def test_the_harness_timeout_help_and_the_hidden_verify_from_env(client):
+    shown = _plain(client()(["resume", "--help"]).output)
+
+    assert (HARNESS_HELP in shown, "--harness-timeout" in shown, "[PHASE=]SECONDS" in shown, "--verify-from-env" in shown,
+            "--verify " in shown) == (True, True, True, False, True)

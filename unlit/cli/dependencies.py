@@ -25,3 +25,7 @@ def runstore_controller(ctx: typer.Context) -> RunstoreController:
 
 def runs_controller(ctx: typer.Context) -> RunsController:
     return ctx.obj.runs
+
+
+def verify_json(ctx: typer.Context) -> str | None:
+    return ctx.obj.verify_json

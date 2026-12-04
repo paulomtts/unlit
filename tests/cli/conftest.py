@@ -34,20 +34,22 @@ from unlit.modules.runstore.application.controller import RunstoreController
 
 class _Obj:
     def __init__(self, version: str, profile: ProfileController | None, projects: ProjectsController | None,
-                 board: BoardController | None, runstore: RunstoreController | None, runs: RunsController | None) -> None:
+                 board: BoardController | None, runstore: RunstoreController | None, runs: RunsController | None,
+                 verify_json: str | None = None) -> None:
         self.version = version
         self.profile = profile
         self.projects = projects
         self.board = board
         self.runstore = runstore
         self.runs = runs
+        self.verify_json = verify_json
 
 
 @pytest.fixture
 def client():
     def build(profile: ProfileController | None = None, version: str = "0.0.0", projects: ProjectsController | None = None,
               board: BoardController | None = None, runstore: RunstoreController | None = None,
-              runs: RunsController | None = None):
+              runs: RunsController | None = None, verify_json: str | None = None):
         cli = Typer()
         root.register(cli)
         cli.add_typer(profile_commands.app, name="profile")
@@ -70,5 +72,5 @@ def client():
         cancel_commands.register(cli)
         reset_commands.register(cli)
         resume_commands.register(cli)
-        return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore, runs))
+        return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore, runs, verify_json))
     return build
