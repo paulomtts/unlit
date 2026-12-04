@@ -1,0 +1,125 @@
+"""The replay's subject: `unlit` answering every `am` and `brd` command a scenario runs, and the names a check written
+for `am` reads.
+
+A scenario runs `uv run --project <pin> am <args>`; with `replay_pin` naming this repository, whose environment holds no
+`am`, `uv` finds the `am` shim first on the sandbox's `PATH`, and the shim replaces itself with `unlit`. `unlit` is only
+ever reached as a process.
+"""
+
+import os
+import re
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+from tests.scenario.drive import VERIFY_VARIABLE, Pin
+from tests.scenario.sandbox import Sandbox, build_sandbox, git
+
+UNLIT = Path(sys.executable).with_name("unlit")
+"""The `unlit` entry point of this interpreter's environment."""
+
+REPOSITORY = Path(__file__).parents[2]
+"""This repository's root: the project `uv run --project` is given in place of the pinned `am`."""
+
+SHIM_FOLDER = "subject"
+"""The folder, beside the sandbox in the replay's temporary folder, holding the `am` and `brd` shims."""
+
+RUN_TREE_LINK = "agent-manager"
+"""The name under the sandbox's data folder that `drive.run_dir` reads, linked to `unlit`'s data folder."""
+
+UNLIT_DATA = "unlit"
+"""`unlit`'s folder under the sandbox's data folder."""
+
+UNLIT_VERIFY_VARIABLE = "UNLIT_VERIFY_JSON"
+"""The variable `unlit` reads the verification list from, which the `am` shim sets from `VERIFY_VARIABLE`."""
+
+REPLAYED: tuple[str, ...] = ("one_card_run", "wiring_card_run")
+"""The scenarios the replay runs and compares with their recordings."""
+
+AM_SHIM = """import os
+import sys
+
+target = {target!r}
+environment = dict(os.environ)
+if {source!r} in environment:
+    environment[{renamed!r}] = environment.pop({source!r})
+os.execve(target, [target, *sys.argv[1:]], environment)
+"""
+
+BRD_SHIM = """import os
+import sys
+
+target = {target!r}
+os.execve(target, [target, *sys.argv[1:]], dict(os.environ))
+"""
+
+KEY_PREFIX = re.compile(r"(?<![A-Za-z0-9_-])unlit-key:")
+VARIABLE_PREFIX = re.compile(r"(?<![A-Za-z0-9_])UNLIT_(?=[A-Z])")
+PROGRAM = re.compile(r"(?<![A-Za-z0-9_-])unlit(?![A-Za-z0-9_-])")
+
+
+def _write_shim(path: Path, source: str) -> Path:
+    path.write_text(f"#!{sys.executable}\n{source}", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def install_shims(folder: Path, target: Path = UNLIT) -> tuple[Path, Path]:
+    """Write the executables `folder / "am"` and `folder / "brd"`, making `folder` if missing, and return them.
+
+    Each replaces itself with `target`, its own arguments after `target`, in the same working folder. `brd` keeps its
+    environment; `am` moves a present `AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`, an empty value kept empty, and changes
+    nothing else.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    am = _write_shim(
+        folder / "am", AM_SHIM.format(target=str(target), source=VERIFY_VARIABLE, renamed=UNLIT_VERIFY_VARIABLE)
+    )
+    brd = _write_shim(folder / "brd", BRD_SHIM.format(target=str(target)))
+    return am, brd
+
+
+def replay_pin() -> Pin:
+    """This repository and the full sha of its `HEAD`, standing where a scenario expects the pinned `am`."""
+    return Pin(REPOSITORY, git(os.environ, REPOSITORY, "rev-parse", "HEAD").strip())
+
+
+def build_replay_sandbox(folder: Path) -> Sandbox:
+    """A sandbox under `folder / "sandbox"` whose `am` and `brd` are the shims of `folder / SHIM_FOLDER`.
+
+    Its `PATH` is the stand-in's folder, then the shims, then the inherited `PATH`, so an installed `am` or `brd` is
+    never reached. Its data folder holds `agent-manager`, a relative link to `unlit`, so a scenario reading `am`'s run
+    tree reads `unlit`'s.
+    """
+    shims = folder / SHIM_FOLDER
+    install_shims(shims)
+    data = folder / "sandbox" / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / RUN_TREE_LINK).symlink_to(UNLIT_DATA, target_is_directory=True)
+    return build_sandbox(folder / "sandbox", search_path=f"{shims}{os.pathsep}{os.environ['PATH']}")
+
+
+def _as_am_text(text: str) -> str:
+    text = KEY_PREFIX.sub("am-key:", text)
+    text = VARIABLE_PREFIX.sub("AM_", text)
+    return PROGRAM.sub("am", text)
+
+
+def as_am(value: object) -> object:
+    """`value` with `masking.as_unlit`'s renaming undone in every string and key: `unlit-key:` to `am-key:`, `UNLIT_X` to
+    `AM_X`, the word `unlit` to `am`, with `as_unlit`'s boundaries.
+
+    Lists and dicts are rebuilt, other values returned as they are; `value` is not changed.
+    """
+    if isinstance(value, str):
+        return _as_am_text(value)
+    if isinstance(value, list):
+        return [as_am(item) for item in value]
+    if isinstance(value, dict):
+        return {_as_am_text(key): as_am(item) for key, item in value.items()}
+    return value
+
+
+def in_am_form(check: Callable[[dict], list[str]]) -> Callable[[dict], list[str]]:
+    """`check` run over its body renamed back with `as_am`."""
+    return lambda body: check(as_am(body))
