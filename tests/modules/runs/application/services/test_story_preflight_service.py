@@ -19,7 +19,7 @@ from tests.modules.runs.application.services.board_seeds import (
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.claim_keys import story_claims
 from unlit.modules.runs.application.logic.run_id import mint_run_id
-from unlit.modules.runs.application.logic.stack_geometry import story_root
+from unlit.modules.runs.application.logic.stack_geometry import base_branch_name, story_root
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
@@ -31,6 +31,7 @@ from unlit.modules.runs.domain.errors import (
     CensusOrderError,
     ClaimedError,
     RepositoryBusyError,
+    StoryBlockedError,
     StoryNotFoundError,
     WorkflowStepError,
 )
@@ -360,3 +361,268 @@ def test_a_relative_root_is_refused_before_the_board_is_asked():
         rig.run(root=Path("repo"))
 
     assert (rig.behind(), rig.board.board.calls) == (([], [], 0), [])
+
+
+def test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_is_asked():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, (_b1, b2) = seed_story(board, MILESTONE, 1, subtasks=2, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+    seed_story(board, MILESTONE, 3, status="done")
+    tip = rig.script_tip(b2)
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == (
+        [(blocker, []), (story, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip)],
+    )
+
+
+def test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base():
+    rig = a_rig()
+    board = rig.board.board
+    a, (a1,) = seed_story(board, MILESTONE, 1, status="done")
+    b, (b1,) = seed_story(board, MILESTONE, 2, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 3, blocked_by=[b, a])
+    tip_a, tip_b = rig.script_tip(a1), rig.script_tip(b1)
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == (
+        [(a, []), (b, []), (story, [a, b])],
+        RootPlan("merged", base_branch_name(PREFIX, pre.plan.stories[-1]), (a, b)),
+        [lookup(tip_a), lookup(tip_b)],
+    )
+
+
+def test_a_done_blocker_whose_tip_is_absent_is_dropped():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, (b1,) = seed_story(board, MILESTONE, 1, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+    tip = rig.script_tip(b1, present=False)
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == (
+        [(story, [])], RootPlan("base", "main", ()), [lookup(tip)],
+    )
+
+
+def test_a_merged_blocker_is_dropped_without_a_lookup():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, _chain = seed_story(board, MILESTONE, 1, status="merged")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == ([(story, [])], RootPlan("base", "main", ()), [])
+
+
+def test_only_kept_blockers_count_toward_a_merged_base():
+    rig = a_rig()
+    board = rig.board.board
+    a, (a1,) = seed_story(board, MILESTONE, 1, status="done")
+    b, (b1,) = seed_story(board, MILESTONE, 2, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 3, blocked_by=[a, b])
+    tip_a, tip_b = rig.script_tip(a1), rig.script_tip(b1, present=False)
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == (
+        [(a, []), (story, [a])], RootPlan("tip", tip_a, (a,)), [lookup(tip_a), lookup(tip_b)],
+    )
+
+
+@pytest.mark.parametrize("status", ["canceled", "archived"])
+def test_an_out_of_play_blocker_is_ignored_without_a_lookup(status):
+    rig = a_rig()
+    board = rig.board.board
+    blocker, _chain = seed_story(board, MILESTONE, 1, status=status)
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == ([(story, [])], RootPlan("base", "main", ()), [])
+
+
+@pytest.mark.parametrize("status", ["todo", "started"])
+def test_an_open_blocker_refuses_before_any_lookup_or_claim_leaving_nothing_behind(status):
+    rig = a_rig()
+    board = rig.board.board
+    blocker, _chain = seed_story(board, MILESTONE, 1, status=status)
+    story, (s1,) = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+    rig.records.claims = tuple(
+        a_holder(key)
+        for key in (f"card:{MILESTONE}", f"card:{story}", f"card:{s1}", f"branch:{branch_of(board, s1)}")
+    )
+
+    with pytest.raises(StoryBlockedError) as raised:
+        rig.run(story)
+
+    assert (raised.value.story_id, raised.value.blockers, str(raised.value), rig.behind()) == (
+        story,
+        (blocker,),
+        f'story "Story 2" ({story}) is blocked by "Story 1" ({blocker}) — run them first, or run the milestone',
+        ([], [], 0),
+    )
+
+
+def test_a_blocker_the_board_derives_as_blocked_is_open_and_only_the_direct_one_is_named():
+    rig = a_rig()
+    board = rig.board.board
+    first, _first_chain = seed_story(board, MILESTONE, 1)
+    blocker, _chain = seed_story(board, MILESTONE, 2, blocked_by=[first])
+    story, _subtasks = seed_story(board, MILESTONE, 3, blocked_by=[blocker])
+    derived = rig.board.show(blocker).status
+
+    with pytest.raises(StoryBlockedError) as raised:
+        rig.run(story)
+
+    assert (derived, raised.value.blockers, rig.behind()) == ("blocked", (blocker,), ([], [], 0))
+
+
+def test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_is_not_asked():
+    rig = a_rig()
+    board = rig.board.board
+    a, _a_chain = seed_story(board, MILESTONE, 1)
+    b, _b_chain = seed_story(board, MILESTONE, 2, status="done")
+    c, _c_chain = seed_story(board, MILESTONE, 3)
+    story, _subtasks = seed_story(board, MILESTONE, 4, blocked_by=[c, b, a])
+
+    with pytest.raises(StoryBlockedError) as raised:
+        rig.run(story)
+
+    assert (raised.value.blockers, f'"Story 1" ({a}), "Story 3" ({c})' in str(raised.value), rig.behind()) == (
+        (a, c), True, ([], [], 0),
+    )
+
+
+def test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup():
+    rig = a_rig()
+    board = rig.board.board
+    elsewhere = seed_milestone(board, 901, "Milestone 4: later")
+    outside, _chain = seed_story(board, elsewhere, 5)
+    story, _subtasks = seed_story(board, MILESTONE, 1, blocked_by=[outside])
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == ([(story, [])], RootPlan("base", "main", ()), [])
+
+
+@pytest.mark.parametrize("status, subtask_status", [
+    pytest.param("done", "done", id="done/done"),
+    pytest.param("todo", "done", id="todo/done"),
+])
+def test_a_story_with_nothing_to_run_is_not_refused_for_an_open_blocker(status, subtask_status):
+    rig = a_rig()
+    board = rig.board.board
+    blocker, _chain = seed_story(board, MILESTONE, 1)
+    story, _subtasks = seed_story(
+        board, MILESTONE, 2, status=status, subtask_status=subtask_status, blocked_by=[blocker],
+    )
+
+    pre = rig.run(story)
+
+    assert (pre.levels, edges(pre.plan), rig.lookups()) == ([], [(story, [])], [])
+
+
+def test_a_blocker_listed_twice_counts_once():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, (b1,) = seed_story(board, MILESTONE, 1, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker, blocker])
+    tip = rig.script_tip(b1)
+
+    pre = rig.run(story)
+
+    assert ([each.id for each in pre.plan.stories], root_of(pre, story), rig.lookups()) == (
+        [blocker, story], RootPlan("tip", tip, (blocker,)), [lookup(tip)],
+    )
+
+
+def test_blocker_statuses_are_read_case_insensitively():
+    rig = a_rig()
+    board = rig.board.board
+    done, (d1,) = seed_story(board, MILESTONE, 1, status="Done", subtask_status="done")
+    merged, _m_chain = seed_story(board, MILESTONE, 2, status="MERGED", subtask_status="merged")
+    story, _subtasks = seed_story(board, MILESTONE, 3, blocked_by=[done, merged])
+    tip = rig.script_tip(d1)
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == (
+        [(done, []), (story, [done])], RootPlan("tip", tip, (done,)), [lookup(tip)],
+    )
+
+
+def test_a_done_blocker_with_no_subtasks_is_dropped_without_a_lookup():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, _none = seed_story(board, MILESTONE, 1, subtasks=0, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story), rig.lookups()) == ([(story, [])], RootPlan("base", "main", ()), [])
+
+
+def test_a_failed_tip_lookup_propagates_leaving_nothing_behind():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, (b1,) = seed_story(board, MILESTONE, 1, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+    tip = branch_of(board, b1)
+    broke = WorkflowStepError("fatal: not a git repository")
+    rig.steps.refs[f"refs/heads/{tip}"] = broke
+
+    with pytest.raises(WorkflowStepError) as raised:
+        rig.run(story)
+
+    assert (raised.value is broke, rig.behind()) == (True, ([lookup(tip)], [], 0))
+
+
+def test_only_direct_blockers_are_judged():
+    rig = a_rig()
+    board = rig.board.board
+    first, _first_chain = seed_story(board, MILESTONE, 1)
+    blocker, (b1,) = seed_story(board, MILESTONE, 2, status="done", blocked_by=[first])
+    story, _subtasks = seed_story(board, MILESTONE, 3, blocked_by=[blocker])
+    tip = rig.script_tip(b1)
+
+    pre = rig.run(story)
+
+    assert (edges(pre.plan), root_of(pre, story)) == (
+        [(blocker, []), (story, [blocker])], RootPlan("tip", tip, (blocker,)),
+    )
+
+
+def test_the_plan_is_the_story_census_on_a_done_blockers_tip():
+    rig = a_rig()
+    board = rig.board.board
+    blocker, (b1,) = seed_story(board, MILESTONE, 1, status="done")
+    story, _subtasks = seed_story(board, MILESTONE, 2, blocked_by=[blocker])
+    seed_story(board, MILESTONE, 3)
+    rig.script_tip(b1)
+
+    pre = rig.run(story)
+    census = StoryCensusService(rig.steps).story_census(
+        rig.board.tree(MILESTONE), rig.board.tree(story), root=ROOT, branch_prefix=PREFIX,
+    )
+
+    assert (pre.plan == census, edges(census)) == (True, [(blocker, []), (story, [blocker])])
+
+
+def test_the_plan_of_an_out_of_play_story_is_its_story_census():
+    rig = a_rig()
+    board = rig.board.board
+    story, _subtasks = seed_story(board, MILESTONE, 1, status="canceled")
+    seed_story(board, MILESTONE, 2)
+
+    pre = rig.run(story)
+    census = StoryCensusService(rig.steps).story_census(
+        rig.board.tree(MILESTONE), rig.board.tree(story), root=ROOT, branch_prefix=PREFIX,
+    )
+
+    assert (pre.plan == census, census) == (True, Census(MILESTONE_TITLE, []))
