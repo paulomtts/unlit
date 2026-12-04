@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
-from tests.scenario import masking, recorder, recording
+from tests.scenario import detached_board_pause_resume, masking, recorder, recording
 from tests.scenario.drive import VERIFY_VARIABLE, Pin
 from tests.scenario.sandbox import Sandbox, build_sandbox, git
 
@@ -180,7 +180,10 @@ def in_am_form(check: Callable[[dict], list[str]]) -> Callable[[dict], list[str]
     return lambda body: check(as_am(body))
 
 
-CHECK_SEAMS: dict[str, tuple[ModuleType, str]] = {"one_card_run": (recorder, "one_card_run_failures")}
+CHECK_SEAMS: dict[str, tuple[ModuleType, str]] = {
+    "one_card_run": (recorder, "one_card_run_failures"),
+    "detached_board_pause_resume": (detached_board_pause_resume, "detached_board_pause_resume_failures"),
+}
 """Each replayed scenario whose function calls its own check through a module attribute and whose check reads `am`'s
 names, to that `(module, attribute)`: the replay sets it to `in_am_form` of itself while the scenario runs."""
 

@@ -12,7 +12,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from tests.scenario import contract_control, contract_reads, contract_run, detached_run, store_contention
+from tests.scenario import (
+    contract_control,
+    contract_reads,
+    contract_run,
+    detached_board_pause_resume,
+    detached_run,
+    store_contention,
+)
 from tests.scenario.contract_setup import DATA_FOLDER
 from tests.scenario.feed_contract import Feed
 from tests.scenario.replay_subject import RUN_TREE_LINK, UNLIT_DATA, as_am
@@ -119,10 +126,19 @@ def unlit_boards_folder(sandbox: Sandbox) -> Path:
 UNLIT_BOARDS = Seam(detached_run, "boards_folder", lambda _: unlit_boards_folder)
 """`detached_run.boards_folder`, which names `am`'s boards folder, made to name `unlit`'s."""
 
+def unlit_runs_folder(sandbox: Sandbox) -> Path:
+    """The folder `unlit` keeps every run's folder in, under the sandbox's data folder."""
+    return sandbox.data_home / UNLIT_DATA / "runs"
+
+
+UNLIT_RUNS = Seam(detached_board_pause_resume, "runs_folder", lambda _: unlit_runs_folder)
+"""`detached_board_pause_resume.runs_folder`, which names `am`'s runs folder, made to name `unlit`'s."""
+
 SEAMS: dict[str, tuple[Seam, ...]] = {
     "feed_replaced_larger": (REPLACED_DATABASE,),
     "feed_replaced_smaller": (REPLACED_DATABASE,),
     "detached_board": (UNLIT_BOARDS,),
+    "detached_board_pause_resume": (UNLIT_RUNS,),
     "contract_am": (Seam(contract_run.CHECKS, "contract_am", reads_as_am),),
     "contract_run": (Seam(contract_run, "contract_run_failures", reads_as_am),),
     "contract_status": (
@@ -148,5 +164,6 @@ SEAMS: dict[str, tuple[Seam, ...]] = {
 `as_am_read`; `contract_status`'s store entry and locked file are `runs.db` (deviation "The run database is
 `runs.db`"); `contract_backup`'s stamp reads `unlit`'s default backup name and its backups folder is `unlit`'s (deviations
 "The default backup is named for `unlit`" and "The run tree lies in `unlit`'s data folder"); the two replaced-database
-feeds remove `runs.db`; `detached_board`'s check looks for the board's log and report in `unlit`'s boards folder
-(deviation "The run tree lies in `unlit`'s data folder")."""
+feeds remove `runs.db`; `detached_board`'s check looks for the board's log and report in `unlit`'s boards folder, and
+`detached_board_pause_resume`'s for the watch's runs folder in `unlit`'s runs folder (deviation "The run tree lies in
+`unlit`'s data folder")."""

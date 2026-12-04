@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario import detached_run, drive, recorder, recording, sandbox
+from tests.scenario import detached_board_pause_resume, detached_run, drive, recorder, recording, sandbox
 from tests.scenario.masking import as_unlit
 from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
-from tests.scenario.replay_seams import SEAMS, UNLIT_BOARDS, check_form, unlit_boards_folder
+from tests.scenario.replay_seams import SEAMS, UNLIT_BOARDS, UNLIT_RUNS, check_form, unlit_boards_folder, unlit_runs_folder
 from tests.scenario.replay_subject import (
     CHECK_SEAMS,
     CHECKED_ONLY,
@@ -291,3 +291,22 @@ def test_the_replay_map_has_one_row_per_scenario():
     assert [row["scenario"] for row in rows if row["verdict"] == "left" and not LEFT_NOTE.match(row["note"])] == []
     linked = [found["anchor"] for row in rows if row["verdict"] == "deviation" for found in DEVIATION_LINK.finditer(row["note"])]
     assert linked != [] and [anchor for anchor in linked if anchor not in anchors] == []
+
+
+def test_the_paused_and_resumed_detached_board_reads_unlits_runs_folder(tmp_path):
+    built = build_replay_sandbox(tmp_path)
+
+    assert (
+        unlit_runs_folder(built),
+        SEAMS["detached_board_pause_resume"],
+        (UNLIT_RUNS.owner, UNLIT_RUNS.name),
+        UNLIT_RUNS.wrap(detached_board_pause_resume.runs_folder),
+    ) == (built.data_home / "unlit" / "runs", (UNLIT_RUNS,), (detached_board_pause_resume, "runs_folder"), unlit_runs_folder)
+
+
+def test_the_paused_and_resumed_detached_board_check_is_given_am_s_names():
+    module, attribute = CHECK_SEAMS["detached_board_pause_resume"]
+
+    assert (module, attribute, callable(getattr(module, attribute))) == (
+        detached_board_pause_resume, "detached_board_pause_resume_failures", True,
+    )
