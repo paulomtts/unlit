@@ -122,7 +122,7 @@ def test_a_story_selected_by_its_exact_id_is_planned_as_a_one_story_milestone_ru
 
     assert (
         pre.root, pre.resumed, pre.milestone_card.id, pre.plan.milestone_title, pre.plan.stories[-1].id, pre.run_id,
-        pre.run_record, (pre.base_branch, pre.branch_prefix, pre.max_concurrent),
+        pre.run_record, (pre.base_branch, pre.branch_prefix, pre.max_concurrent), rig.board.board.call_dirs,
     ) == (
         ROOT, None, MILESTONE, MILESTONE_TITLE, STORY, mint_run_id(STORY, NOW),
         Run(
@@ -130,7 +130,7 @@ def test_a_story_selected_by_its_exact_id_is_planned_as_a_one_story_milestone_ru
             branch_prefix=PREFIX, status="started", started_at=NOW,
             config=RunConfig(max_concurrent_stories=1, story_id=STORY), milestone_id=MILESTONE,
         ),
-        ("main", PREFIX, 1),
+        ("main", PREFIX, 1), [ROOT, ROOT],
     )
 
 

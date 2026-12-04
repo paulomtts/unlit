@@ -83,7 +83,7 @@ def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
 
     assert (
         pre.root, pre.card.id, pre.parent.id, pre.branch, pre.worktree, pre.base_branch, pre.claims, pre.run_id,
-        pre.run_record, pre.story, pre.subtask, CARD_WORKFLOW, rig.behind(), rig.shown(),
+        pre.run_record, pre.story, pre.subtask, CARD_WORKFLOW, rig.behind(), rig.shown(), rig.board.board.call_dirs,
     ) == (
         ROOT, SUBTASK, STORY, branch, worktree, "main", [f"card:{SUBTASK}"], run_id,
         Run(
@@ -92,7 +92,7 @@ def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
         ),
         StoryRun(card_id=STORY, title="Story 1", level=0, status="started", tip_branch=branch),
         SubtaskRun(card_id=SUBTASK, branch=branch, base_branch="main", status="started", worktree_path=worktree),
-        "task", ([], [], 1), ["show", "show"],
+        "task", ([], [], 1), ["show", "show"], [ROOT, ROOT],
     )
 
 
