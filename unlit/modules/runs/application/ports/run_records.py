@@ -94,7 +94,14 @@ class RunRecords(Protocol):
         ...
 
     def latest_checkpoint(self, card_id: str) -> RunCheckpoint | None:
-        """The highest-`seq` checkpoint of `card_id` in the run, any reason, or `None`. Reads only."""
+        """The highest-`seq` checkpoint of `card_id` in the run this process holds, any reason, or `None`. Reads only.
+        Outside a `hold` it raises `RecordsRefusedError` with kind `NoRunOpenError`."""
+        ...
+
+    def run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool = False) -> RunCheckpoint | None:
+        """The highest-`seq` checkpoint of `card_id` in the run `run_id`, any reason, or of reason `turn` only with
+        `turn_only`; `None` when there is none, an unknown run included. Reads only and needs no hold: the answer is
+        the same inside or outside one. A store refusal raises `RecordsRefusedError` with its kind and message."""
         ...
 
     def latest_turn_checkpoint(self, card_id: str) -> RunCheckpoint | None:

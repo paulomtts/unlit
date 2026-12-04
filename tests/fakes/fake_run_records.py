@@ -19,7 +19,9 @@ class FakeRunRecords:
     while a `hold` block is open a run id present in `held_runs` is answered `held_runs[run_id]` (a `None` value
     answers `None`); `latest_checkpoint` answers the
     highest-`seq` checkpoint of the card among `checkpoints`, `latest_turn_checkpoint` the highest-`seq` one whose
-    `reason` is `turn`, each `None` when there is none; `latest_open_checkpoint` answers `open_checkpoints[(card_id,
+    `reason` is `turn`, each `None` when there is none; `run_checkpoint(run_id, card_id, turn_only=...)` answers the
+    highest-`seq` checkpoint of `checkpoints` whose `run_id` and `card_id` match (of reason `turn` only with `turn_only`),
+    `None` when there is none, whether or not a `hold` block is open; `latest_open_checkpoint` answers `open_checkpoints[(card_id,
     workflow)]`, raising it when it is an exception, `None` when there is no entry; `live_claim` answers the first key
     of `keys`, in order, held by a holder of `claims` whose `run_id` is not `excluding`, else `None`. Every holder of
     `claims` counts as live. `locate(repo_dir)` appends `repo_dir` to `located_from` (a list, not the journal) and
@@ -178,6 +180,12 @@ class FakeRunRecords:
 
     def latest_turn_checkpoint(self, card_id: str) -> RunCheckpoint | None:
         return highest(each for each in self.checkpoints if each.card_id == card_id and each.reason == "turn")
+
+    def run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool = False) -> RunCheckpoint | None:
+        return highest(
+            each for each in self.checkpoints
+            if each.run_id == run_id and each.card_id == card_id and (not turn_only or each.reason == "turn")
+        )
 
     def latest_open_checkpoint(self, card_id: str, workflow: str) -> RunCheckpoint | None:
         found = self.open_checkpoints.get((card_id, workflow))

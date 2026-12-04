@@ -152,6 +152,44 @@ _QUEUED = _APP + textwrap.dedent(
     """
 )
 
+_RUN_CHECKPOINT = _APP + textwrap.dedent(
+    """
+    from datetime import UTC, datetime
+    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
+    from unlit.modules.runs.contract import Run, StoryRun, SubtaskRun
+    from unlit.modules.runs.domain.errors import RecordsRefusedError
+    from unlit.modules.runstore.contract import CheckpointEntry, Recorded, SaveCheckpoint
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    records = RunstoreRunRecords(app.runstore)
+    records.locate(repo)
+    at = datetime(2026, 12, 4, 9, tzinfo=UTC)
+    with records.hold(run_id, ()):
+        records.record_run(Run(
+            id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+            status="started", started_at="2026-12-04T09:00:00Z",
+        ))
+        records.record_story(StoryRun(card_id="s1", title="Story", level=0))
+        records.record_subtask("s1", SubtaskRun(card_id="c1", branch="m5/c1", base_branch="main"))
+        for reason, name in (("turn", "first"), ("escalated", "second")):
+            saved = app.runstore.save_checkpoint(SaveCheckpoint("c1", CheckpointEntry("task", "d1", reason, {"name": name}, at, None)))
+            assert isinstance(saved, Recorded), saved
+    newest = records.run_checkpoint(run_id, "c1")
+    turn = records.run_checkpoint(run_id, "c1", turn_only=True)
+    unknown = records.run_checkpoint("20261204T090000Z-0000aaaa", "c1")
+    try:
+        records.latest_checkpoint("c1")
+        refused = None
+    except RecordsRefusedError as error:
+        refused = error.kind
+    print(json.dumps({
+        "newest": [newest.run_id, newest.reason, newest.agent],
+        "turn": [turn.run_id, turn.reason, turn.agent],
+        "unknown": unknown,
+        "held_read_outside_a_hold": refused,
+    }), flush=True)
+    """
+)
+
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
@@ -256,3 +294,14 @@ def test_a_queued_comment_is_pending_with_the_fields_it_was_queued_with(tmp_path
     repo, run_id = a_repository(tmp_path), "20261204T090000Z-f1f1f1f1"
     pending = json.loads(finished(child(_QUEUED, str(tmp_path / "data"), str(repo), run_id)))
     assert pending == [[run_id, "card-1", "key-1", "the run ended"]]
+
+
+def test_a_run_checkpoint_saved_under_a_hold_is_read_back_with_nothing_held(tmp_path: Path) -> None:
+    repo, run_id = a_repository(tmp_path), "20261204T090000Z-a2a2a2a2"
+    read = json.loads(finished(child(_RUN_CHECKPOINT, str(tmp_path / "data"), str(repo), run_id)))
+    assert read == {
+        "newest": [run_id, "escalated", {"name": "second"}],
+        "turn": [run_id, "turn", {"name": "first"}],
+        "unknown": None,
+        "held_read_outside_a_hold": "NoRunOpenError",
+    }
