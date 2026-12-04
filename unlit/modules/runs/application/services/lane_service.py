@@ -32,7 +32,7 @@ class LaneService:
     A story the plan holds no pending entry for runs no lane of its own: it answers its tip, or, when it must still
     build its merged base alone, is handed to `base_only`. Every row the lane writes and every outcome it builds go
     through one recorder per call, built by `recorders` over `records`. The lane is synchronous and takes no concurrency
-    slot: the caller holds one around `run` when it needs one, the paths that run no lane included. Construction does nothing.
+    slot: the caller holds one around `run` when the lane runs work. Construction does nothing.
     """
 
     def __init__(
