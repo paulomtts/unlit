@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario import drive, recorder, recording, sandbox
+from tests.scenario import detached_run, drive, recorder, recording, sandbox
 from tests.scenario.masking import as_unlit
 from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
-from tests.scenario.replay_seams import SEAMS, check_form
+from tests.scenario.replay_seams import SEAMS, UNLIT_BOARDS, check_form, unlit_boards_folder
 from tests.scenario.replay_subject import (
     CHECK_SEAMS,
     CHECKED_ONLY,
@@ -115,6 +115,17 @@ def test_a_scenario_whose_form_is_left_still_passes_its_checks(name, tmp_path, m
 
 def test_a_checked_only_scenario_is_never_also_replayed():
     assert set(CHECKED_ONLY) & set(REPLAYED) == set()
+
+
+def test_the_detached_board_reads_unlits_boards_folder(tmp_path):
+    built = build_replay_sandbox(tmp_path)
+
+    assert (
+        unlit_boards_folder(built),
+        SEAMS["detached_board"],
+        (UNLIT_BOARDS.owner, UNLIT_BOARDS.name),
+        UNLIT_BOARDS.wrap(detached_run.boards_folder),
+    ) == (built.data_home / "unlit" / "boards", (UNLIT_BOARDS,), (detached_run, "boards_folder"), unlit_boards_folder)
 
 
 @pytest.mark.parametrize(
