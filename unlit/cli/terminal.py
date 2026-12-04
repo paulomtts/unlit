@@ -1,7 +1,7 @@
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import NoReturn
 
@@ -80,6 +80,15 @@ def engine_fail(kind: str, message: str, *, pretty: bool) -> NoReturn:
     `engine_show` prints; then exit with `EXIT_ERROR`."""
     typer.echo(_engine_text({"ok": False, "error": {"type": kind, "message": message}}, pretty))
     raise typer.Exit(EXIT_ERROR)
+
+
+def with_warnings(data: Mapping[str, object], warnings: Sequence[str]) -> dict[str, object]:
+    """A copy of `data`. When `warnings` is not empty, the copy's `warnings` is a new list: `data`'s own (none when it
+    has no `warnings` key), then `warnings` in order; a missing key is added last. Every other key is kept in place,
+    and `data` is not changed."""
+    if not warnings:
+        return dict(data)
+    return {**data, "warnings": [*data.get("warnings", []), *warnings]}
 
 
 def stream_line(obj: Mapping[str, object]) -> None:

@@ -1,3 +1,4 @@
+import copy
 import io
 import json
 import os
@@ -21,6 +22,7 @@ from unlit.cli.terminal import (
     silence_stdout,
     stream_fail,
     stream_line,
+    with_warnings,
 )
 
 
@@ -166,3 +168,25 @@ def _exit_of(data: dict[str, object], pretty: bool) -> int:
 ])
 def test_engine_report_prints_and_exits_by_the_report(capsys, data, pretty, printed, code):
     assert (_exit_of(data, pretty), capsys.readouterr().out, EXIT_ESCALATED) == (code, printed, 1)
+
+
+@pytest.mark.parametrize("data, warnings, expected", [
+    pytest.param({"status": "done", "warnings": ["a"]}, (), {"status": "done", "warnings": ["a"]}, id="no-warning"),
+    pytest.param({"warnings": ["a"], "status": "done"}, ("b", "c"), {"warnings": ["a", "b", "c"], "status": "done"},
+                 id="extended-in-order"),
+    pytest.param({"status": "done"}, ("b",), {"status": "done", "warnings": ["b"]}, id="created-last"),
+])
+def test_with_warnings_appends_to_a_copy(data, warnings, expected):
+    before = copy.deepcopy(data)
+
+    answer = with_warnings(data, warnings)
+
+    assert (answer, list(answer), answer is data, data) == (expected, list(expected), False, before)
+
+
+def test_with_warnings_makes_a_new_list():
+    data = {"warnings": ["a"]}
+
+    answer = with_warnings(data, ("b",))
+
+    assert (answer["warnings"] is data["warnings"], data["warnings"]) == (False, ["a"])
