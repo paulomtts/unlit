@@ -89,3 +89,18 @@ def test_a_missing_card_shown_is_runs_board_error():
     assert (raised.value.message, raised.value.error_type) == (
         "no card, issue, or document with id nope", "CardNotFoundError",
     )
+
+
+def test_each_show_is_journalled_into_a_shared_journal_before_it_is_answered_or_refused():
+    journal: list[tuple] = [("before",)]
+    fake = FakeRunsBoard(journal=journal)
+    fake.board.add_card("Story A", card_id="a")
+    fake.failing = {"b"}
+    board: RunsBoard = fake
+
+    shown = board.show("a", repo_dir=REPO)
+    with pytest.raises(BoardError):
+        board.show("b")
+
+    assert (shown.id, fake.journal is journal) == ("a", True)
+    assert journal == [("before",), ("show", "a", REPO), ("show", "b", None)]
