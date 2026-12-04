@@ -21,6 +21,8 @@ from unlit.modules.runs.contract import (
     RepositoryBusy,
     ResetRefused,
     ResetResult,
+    ResumeRefused,
+    ResumeResult,
     RunDetached,
     RunIsLive,
     RunPreviewed,
@@ -28,6 +30,7 @@ from unlit.modules.runs.contract import (
     RunReported,
     RunReset,
     RunResult,
+    RunResumed,
     SiblingsUnordered,
     StoryBlocked,
     StoryNotFound,
@@ -137,3 +140,21 @@ def test_the_reset_results_are_frozen_and_compare_by_value():
 
 def test_a_reset_is_done_or_refused():
     assert set(get_args(ResetResult)) == {RunReset, ResetRefused}
+
+
+def test_the_resume_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ResumeRefused("NotResumableError", "m").kind = "UnknownRunError"
+
+    assert [
+        RunResumed({"run_id": "r1"}) == RunResumed({"run_id": "r1"}),
+        RunResumed({"run_id": "r1"}) != RunResumed({"run_id": "r2"}),
+        ResumeRefused("NotResumableError", "m") == ResumeRefused("NotResumableError", "m"),
+        ResumeRefused("NotResumableError", "m") != ResumeRefused("UnknownRunError", "m"),
+        ResumeRefused("NotResumableError", "m") != ResumeRefused("NotResumableError", "n"),
+        ResumeRefused("NotResumableError", "m") != ResetRefused("NotResumableError", "m"),
+    ] == [True] * 6
+
+
+def test_a_resume_is_resumed_or_refused():
+    assert set(get_args(ResumeResult)) == {RunResumed, ResumeRefused}

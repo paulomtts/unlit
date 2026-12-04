@@ -10,6 +10,7 @@ from unlit.modules.runs.contract import (
     CardNode,
     PauseRun,
     ResetRun,
+    ResumeRun,
     RunBoard,
     RunCard,
     RunMilestone,
@@ -96,3 +97,21 @@ def test_the_reset_command_is_frozen_and_compares_by_value():
         reset != ResetRun("r1", Path("rel/dir")),
         reset != CancelRun("r1", Path(".")),
     ] == [True] * 4
+
+
+def test_the_resume_command_is_frozen_and_compares_by_value():
+    resume = ResumeRun("r1", Path("."))
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        resume.run_id = "r2"
+
+    assert [
+        (resume.verify, resume.allow_no_verification, resume.isolation, resume.harness_override) == ((), False, None, None),
+        resume == ResumeRun("r1", Path(".")),
+        resume != ResumeRun("r2", Path(".")),
+        resume != ResumeRun("r1", Path("."), verify=("x",)),
+        resume != ResumeRun("r1", Path("."), allow_no_verification=True),
+        resume != ResumeRun("r1", Path("."), isolation="none"),
+        resume != ResumeRun("r1", Path("."), harness_override=(60.0, {})),
+        resume != ResetRun("r1", Path(".")),
+    ] == [True] * 8

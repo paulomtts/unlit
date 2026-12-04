@@ -11,6 +11,7 @@ from unlit.modules.runs.application.services.detach_run_service import DetachRun
 from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.reset_service import ResetService
+from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
     BlockerCycle,
@@ -31,6 +32,9 @@ from unlit.modules.runs.contract import (
     ResetRefused,
     ResetResult,
     ResetRun,
+    ResumeRefused,
+    ResumeResult,
+    ResumeRun,
     RunCard,
     RunDetached,
     RunIsLive,
@@ -40,6 +44,7 @@ from unlit.modules.runs.contract import (
     RunReported,
     RunReset,
     RunResult,
+    RunResumed,
     RunStory,
     SiblingsUnordered,
     StartRun,
@@ -58,6 +63,7 @@ from unlit.modules.runs.domain.errors import (
     MilestoneBlockersError,
     MilestoneNotFoundError,
     NotResettableError,
+    NotResumableError,
     ParentlessCardError,
     RecordsRefusedError,
     RepositoryBusyError,
@@ -86,6 +92,7 @@ class RunsController:
         *,
         control: ControlService,
         reset: ResetService,
+        resume: ResumeService,
     ) -> None:
         self._card = card
         self._story = story
@@ -96,6 +103,7 @@ class RunsController:
         self._dry = dry
         self._control = control
         self._reset = reset
+        self._resume = resume
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -186,6 +194,43 @@ class RunsController:
             return ResetRefused("NotResettableError", str(error))
         except RecordsRefusedError as error:
             return ResetRefused(error.kind, error.message)
+
+    def resume(self, cmd: ResumeRun) -> ResumeResult:
+        """Pick the run `cmd.run_id` of the repository `cmd.repo_dir` (as typed) back up from its checkpoints and drive
+        it to an end, with the run's recorded settings and only `cmd`'s flags over them: `RunResumed` with its report,
+        or `ResumeRefused` with the refusal's kind and message.
+
+        The kinds are the store's own (`RepoDirError`, `StoreBusyError`, ...) with its message alone, and otherwise the
+        refusing error's class name with its text: `UnknownRunError`, `NotResumableError`, `RunIsLiveError`,
+        `ClaimedError`, `CheckpointMismatchError`, `BoardError`, `RepositoryBusyError`, `WorkflowStepError`,
+        `SubtaskWalkError`, and every `ValueError` (`IsolationUnavailableError` among them). Reads no profile. A
+        milestone run is driven in one event loop of its own, so resuming one inside a running loop raises
+        `RuntimeError`; any other exception propagates.
+        """
+        try:
+            return RunResumed(self._resume.resume(
+                cmd.run_id,
+                cmd.repo_dir,
+                commands=cmd.verify,
+                allow_no_verification=cmd.allow_no_verification,
+                isolation=cmd.isolation,
+                harness_override=cmd.harness_override,
+            ))
+        except RecordsRefusedError as error:
+            return ResumeRefused(error.kind, error.message)
+        except (
+            UnknownRunError,
+            NotResumableError,
+            RunIsLiveError,
+            ClaimedError,
+            CheckpointMismatchError,
+            BoardError,
+            RepositoryBusyError,
+            WorkflowStepError,
+            SubtaskWalkError,
+            ValueError,
+        ) as error:
+            return ResumeRefused(type(error).__name__, str(error))
 
     def _requested(self, command: Command, run_id: str, repo_dir: Path) -> ControlRequested | ControlRefused:
         try:

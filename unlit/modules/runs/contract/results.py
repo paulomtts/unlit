@@ -215,3 +215,26 @@ class ResetRefused:
 
 ResetResult = RunReset | ResetRefused
 """What closing a run nobody is driving answers."""
+
+
+@dataclass(frozen=True)
+class RunResumed:
+    """The run was picked back up and driven to an end: `data` is its report. A `task` run's has `run_id`, `card_id`,
+    `story_id`, `branch`, `base_branch`, `worktree`, `status`, `failed_phase`, `detail`, `skipped`, `warnings`,
+    `resumed_from`, `discarded_attempts`, and `took_over` when a dead holder's lease was taken over; a `milestone` run's
+    is its run's report with `resumed: true`. Either's `warnings` ends with the isolation warning, then the
+    replaced-suite warning, when there are."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class ResumeRefused:
+    """The resume was refused or stopped short: `kind` is the envelope's error type, `message` its text."""
+
+    kind: str
+    message: str
+
+
+ResumeResult = RunResumed | ResumeRefused
+"""What picking a run back up from its checkpoints answers."""

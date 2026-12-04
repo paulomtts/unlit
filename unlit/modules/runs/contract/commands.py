@@ -1,6 +1,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from unlit.modules.runs.domain.published import CardNode, Launcher
 
@@ -92,3 +93,18 @@ class ResetRun:
 
     run_id: str
     repo_dir: Path
+
+
+@dataclass(frozen=True)
+class ResumeRun:
+    """Continue the run `run_id` of the repository `repo_dir` (as typed) from its checkpoints, with its recorded
+    settings: a non-empty `verify` replaces the recorded suite; `allow_no_verification` adds the opt-out;
+    `isolation="none"` runs the rest direct; a `harness_override` (run default, per-phase map) replaces both recorded
+    timeouts."""
+
+    run_id: str
+    repo_dir: Path
+    verify: tuple[str, ...] = ()
+    allow_no_verification: bool = False
+    isolation: Literal["none"] | None = None
+    harness_override: tuple[float | None, Mapping[str, float]] | None = None
