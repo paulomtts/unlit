@@ -2,12 +2,15 @@
 help pins and the renamed backup mask) does what it says, without running `unlit`."""
 
 import copy
+import importlib.metadata
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
-from tests.scenario import contract_reads, feed_contract
+from tests.scenario import contract_reads, feed_contract, recording
+from tests.scenario.masking import as_unlit
+from tests.scenario.replay_expected import EXPECTATIONS
 from tests.scenario.replay_seams import (
     CONTRACT_NAMES,
     SEAMS,
@@ -129,3 +132,78 @@ def test_the_renamed_backup_mask(value, expected):
     kept = copy.deepcopy(value)
 
     assert (mask_unlit_backups(value), value) == (expected, kept)
+
+
+INSTALLED = importlib.metadata.version("unlit")
+"""The version of the `unlit` this interpreter runs."""
+
+CONTRACT_REFUSALS = frozenset({
+    "contract_cancel", "contract_events", "contract_logs", "contract_pause", "contract_reset", "contract_resume",
+    "contract_run", "contract_runs", "contract_status", "contract_watch",
+})
+"""The recordings holding a refusal that names `agent-manager`."""
+
+FOLLOWED = frozenset({
+    "feed_snapshot_race", "feed_cursor_above_head", "feed_cursor_at_head", "feed_replaced_larger", "feed_replaced_smaller",
+    "feed_from_now", "feed_since_seq_resume", "detached_board_pause_resume", "detached_milestone_pause_resume",
+})
+"""The recordings holding a follower's hello."""
+
+NEW_SCOPES: dict[str, frozenset[str]] = {
+    "refusals-name-unlit": CONTRACT_REFUSALS,
+    "board-error-argv": frozenset({"board_down_comments", "contract_run"}),
+    "board-init-names-unlit": frozenset({"contract_run"}),
+    "store-file": frozenset({"contract_backup"}),
+    "backup-name": frozenset({"contract_backup"}),
+    "hello-version": FOLLOWED,
+}
+"""Each expectation of this card, to every recording whose expected form it changes."""
+
+
+@pytest.mark.parametrize("name, before, after", [
+    pytest.param("refusals-name-unlit", "run 'r' is not in the projection (`agent-manager runs` lists the ones that are)",
+                 "run 'r' is not in the projection (`unlit runs` lists the ones that are)", id="refusals-rewrites-a-refusal"),
+    pytest.param("refusals-name-unlit", "<tmp>/sandbox/data/agent-manager/runs", "<tmp>/sandbox/data/agent-manager/runs",
+                 id="refusals-leaves-a-path"),
+    pytest.param("board-error-argv", "no card, issue, or document with id nope (argv=['brd', 'show', 'nope'], exit_code=1)",
+                 "no card, issue, or document with id nope", id="board-error-argv-drops-the-command-line"),
+    pytest.param("board-error-argv", "a message (argv is a word here)", "a message (argv is a word here)",
+                 id="board-error-argv-leaves-a-look-alike"),
+    pytest.param("board-init-names-unlit", "no registered project at or above <tmp>/x; run `brd init` there",
+                 "no registered project at or above <tmp>/x; run `unlit init` there", id="board-init-rewrites-the-refusal"),
+    pytest.param("board-init-names-unlit", {"subject": "brd init"}, {"subject": "brd init"},
+                 id="board-init-leaves-a-commit-subject"),
+    pytest.param("store-file", "refused (no_database): <tmp>/sandbox/data/unlit/unlit.db; nothing has been written",
+                 "refused (no_database): <tmp>/sandbox/data/unlit/runs.db; nothing has been written", id="store-file-rewrites-the-store"),
+    pytest.param("store-file", "<tmp>/sandbox/project/unlit.db", "<tmp>/sandbox/project/unlit.db",
+                 id="store-file-leaves-another-unlit-db"),
+    pytest.param("backup-name", {"path": "<tmp>/sandbox/data/unlit/backups/am-<stamp>.db"},
+                 {"path": "<tmp>/sandbox/data/unlit/backups/unlit-<stamp>.db"}, id="backup-name-rewrites-the-default"),
+    pytest.param("backup-name", {"path": "<tmp>/sandbox/b1.db"}, {"path": "<tmp>/sandbox/b1.db"},
+                 id="backup-name-leaves-a-given-target"),
+    pytest.param("hello-version", [{"event": "watch", "unlit": "0.2.0", "head": 3}], [{"event": "watch", "am": INSTALLED, "head": 3}],
+                 id="hello-version-gives-the-key-am-and-the-installed-version"),
+    pytest.param("hello-version", [{"event": "lease_acquired", "unlit": "0.2.0"}], [{"event": "lease_acquired", "unlit": "0.2.0"}],
+                 id="hello-version-leaves-another-event"),
+])
+def test_each_new_expectation_rewrites_only_its_form(name, before, after):
+    expectation = {each.name: each for each in EXPECTATIONS}[name]
+    kept = copy.deepcopy(before)
+
+    rewritten = expectation.rewrite(before)
+
+    assert (rewritten, before) == (after, kept)
+
+
+def test_each_new_expectation_changes_only_the_recordings_it_names():
+    changed: dict[str, set[str]] = {name: set() for name in NEW_SCOPES}
+    for path in sorted(recording.RECORDINGS_DIR.glob("*.json")):
+        renamed = as_unlit(recording.load(path))
+        value: object = {key: item for key, item in renamed.items() if key != "am"}
+        for expectation in EXPECTATIONS:
+            rewritten = expectation.rewrite(value)
+            if expectation.name in changed and rewritten != value:
+                changed[expectation.name].add(path.stem)
+            value = rewritten
+
+    assert changed == {name: set(scope) for name, scope in NEW_SCOPES.items()}

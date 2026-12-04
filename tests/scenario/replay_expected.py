@@ -5,6 +5,7 @@
 a rewrite that matches nothing changes nothing.
 """
 
+import importlib.metadata
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -78,6 +79,45 @@ SCHEMA_DESCRIPTIONS: tuple[tuple[str, str], ...] = (
 )
 """Each `(am text, unlit text)` of a result model's description as it stands inside a brief's embedded JSON schema."""
 
+AM_REFUSAL_NAME = "`agent-manager "
+"""How `am`'s read and control refusals name the program: a backtick, the distribution's name, a space."""
+
+UNLIT_REFUSAL_NAME = "`unlit "
+"""How `unlit`'s refusals name it."""
+
+BOARD_ERROR_ARGV = re.compile(r" \(argv=\[[^\]]*\], exit_code=[^)]*\)")
+"""The ` (argv=[...], exit_code=N)` that ends `am`'s `BoardError` message."""
+
+AM_BOARD_INIT = "run `brd init` there"
+"""The end of `brd`'s refusal outside a registered project."""
+
+UNLIT_BOARD_INIT = "run `unlit init` there"
+"""The end of `unlit`'s."""
+
+AM_STORE = "<tmp>/sandbox/data/unlit/unlit.db"
+"""`am`'s store as a recording names it after `as_unlit` (which renames `am.db`) and `run-tree`."""
+
+UNLIT_STORE = "<tmp>/sandbox/data/unlit/runs.db"
+"""`unlit`'s run store, as the replay masks it."""
+
+AM_DEFAULT_BACKUP = "<tmp>/sandbox/data/unlit/backups/am-<stamp>.db"
+"""`am backup`'s default target after `run-tree`."""
+
+UNLIT_DEFAULT_BACKUP = "<tmp>/sandbox/data/unlit/backups/unlit-<stamp>.db"
+"""`unlit backup`'s default target, as the replay masks it."""
+
+HELLO_EVENT = "watch"
+"""The `event` of a follower's hello."""
+
+HELLO_KEY = "am"
+"""The hello's version key, part of the frozen stream shape (`feed_contract.HELLO_KEYS`)."""
+
+HELLO_RENAMED_KEY = "unlit"
+"""The hello's version key after `as_unlit`, which renames every key."""
+
+UNLIT_VERSION = importlib.metadata.version("unlit")
+"""The version of the `unlit` the replay runs: this interpreter's."""
+
 
 def _in_strings(change: Callable[[str], str]) -> Callable[[object], object]:
     def rewrite(value: object) -> object:
@@ -118,11 +158,50 @@ def _result_schemas(text: str) -> str:
     return text
 
 
+def _refusal_name(text: str) -> str:
+    return text.replace(AM_REFUSAL_NAME, UNLIT_REFUSAL_NAME)
+
+
+def _board_error_argv(text: str) -> str:
+    return BOARD_ERROR_ARGV.sub("", text)
+
+
+def _board_init(text: str) -> str:
+    return text.replace(AM_BOARD_INIT, UNLIT_BOARD_INIT)
+
+
+def _store_file(text: str) -> str:
+    return text.replace(AM_STORE, UNLIT_STORE)
+
+
+def _backup_name(text: str) -> str:
+    return text.replace(AM_DEFAULT_BACKUP, UNLIT_DEFAULT_BACKUP)
+
+
+def _hello_version(value: object) -> object:
+    if isinstance(value, list):
+        return [_hello_version(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("event") != HELLO_EVENT or HELLO_RENAMED_KEY not in value:
+        return {key: _hello_version(item) for key, item in value.items()}
+    return {
+        (HELLO_KEY if key == HELLO_RENAMED_KEY else key): (UNLIT_VERSION if key == HELLO_RENAMED_KEY else item)
+        for key, item in value.items()
+    }
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
     Expectation("repo-docs-root", "the-walk-seeds-repo_documents-through-the-reader", _in_strings(_repo_docs_root)),
     Expectation("result-schemas", "a-result-schemas-descriptions-state-the-contract", _in_strings(_result_schemas)),
+    Expectation("refusals-name-unlit", "every-refusal-names-the-unlit-command", _in_strings(_refusal_name)),
+    Expectation("board-error-argv", "boarderror-carries-no-argv-and-no-exit_code", _in_strings(_board_error_argv)),
+    Expectation("board-init-names-unlit", "the-boards-no-project-refusal-names-unlit-init", _in_strings(_board_init)),
+    Expectation("store-file", "the-run-database-is-runsdb", _in_strings(_store_file)),
+    Expectation("backup-name", "the-default-backup-is-named-for-unlit", _in_strings(_backup_name)),
+    Expectation("hello-version", "the-followers-hello-carries-unlits-version-under-the-key-am", _hello_version),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

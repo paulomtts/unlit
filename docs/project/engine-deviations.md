@@ -905,3 +905,73 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `48ae9e1` (milestone 1, which made the result models).
 - **Milestone 5.** The replay expects each `unlit` description where the recording holds `am`'s
   (`replay_expected.py`, `SCHEMA_DESCRIPTIONS`).
+
+## Every refusal names the `unlit` command
+
+- **`am`.** The read and control commands' refusals name the distribution, where every other refusal names `am`:
+  ``(`agent-manager runs` lists the ones that are)``, ``(`agent-manager runs --all-projects` lists the ones that
+  are)``, ``(`agent-manager status <run>` lists the cards that are)`` and ``; `agent-manager status <run>` shows the run
+  as it stands``.
+- **`unlit`.** Each names `` `unlit `` (`` `unlit runs` ``, `` `unlit status <run>` ``): the engine speaks as `unlit`
+  (P3 §5), and `as_unlit` renames only the word `am`. This generalises
+  [`resume`'s refusals name `unlit status`](#resumes-refusals-name-unlit-status) and
+  [The resumed run's unknown-run refusal names `unlit runs`](#the-resumed-runs-unknown-run-refusal-names-unlit-runs).
+- **Differs from.** `contract_status.json:283` (11 refusals), `contract_logs.json:228,307`, `contract_watch.json:240`
+  (10), `contract_events` (4), `contract_runs` (2), `contract_resume.json:515`, `contract_run.json:1819`,
+  `contract_pause`, `contract_cancel` and `contract_reset` (1 each). The `unlit` pin is
+  `tests/modules/runs/domain/test_errors.py::test_an_unknown_run_names_the_run_the_repository_and_unlit_runs`.
+- **Commit.** `300f085` (milestone 2, the read commands), `adace35` and `ed109fb` (milestone 5, `resume`).
+- **Milestone 5.** The replay expects `` `unlit `` where a recording says `` `agent-manager `` (`replay_expected.py`,
+  `refusals-name-unlit`); a check written for `am` reads the `unlit` text back through `replay_seams.READ_RENAMES`.
+
+## The board's no-project refusal names `unlit init`
+
+- **`am`.** A board command run outside a registered project fails with `brd`'s text, ``no registered project at or
+  above <dir>; run `brd init` there``, carried in a `BoardError`.
+- **`unlit`.** The board is `unlit`'s own: the refusal ends ``run `unlit init` there``
+  (`unlit/modules/workflow/adapters/board_module_board.py`, as `unlit/cli/commands/board.py` and `projects.py` say it).
+- **Differs from.** `contract_run.json:1595` (the `git-only` row). The `unlit` pin is
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_board_failure_becomes_a_board_error`, row `tree
+  outside a project`.
+- **Commit.** `480520c`.
+- **Milestone 5.** The replay expects ``run `unlit init` there`` where the recording says ``run `brd init` there``
+  (`replay_expected.py`, `board-init-names-unlit`); the recordings' commit subjects `brd init` are left.
+
+## The run database is `runs.db`
+
+- **`am`.** Keeps its store at `$XDG_DATA_HOME/agent-manager/am.db`.
+- **`unlit`.** Keeps it at `$XDG_DATA_HOME/unlit/runs.db` (`StoreLayout.database_path`,
+  `unlit/modules/runstore/domain/store_layout.py`), beside the board's `unlit.db` (P3 §6 l. 144).
+- **Differs from.** `contract_backup.json:190` (the `no_database` refusal names the store; after `as_unlit`, which
+  renames the word `am` in `am.db`, and `run-tree`, the expected form reads `<tmp>/sandbox/data/unlit/unlit.db`).
+- **Commit.** `300f085` (milestone 2, which made `StoreLayout`).
+- **Milestone 5.** The replay expects `<tmp>/sandbox/data/unlit/runs.db` (`replay_expected.py`, `store-file`). Three
+  frozen attributes name `am.db` and are replaced while a replay runs (`replay_seams.SEAMS`):
+  `contract_reads.STORE_ENTRY` and `store_contention.STORE_NAME` for `contract_status` (the store's creation and the
+  write lock another process holds), and `feed_contract.Feed.replace_database` for `feed_replaced_larger` and
+  `feed_replaced_smaller` (which remove the store and its `-wal` and `-shm` files).
+
+## The default backup is named for `unlit`
+
+- **`am`.** `am backup` with no `--out` writes `$XDG_DATA_HOME/agent-manager/backups/am-<UTC stamp>.db`.
+- **`unlit`.** `unlit backup` writes `$XDG_DATA_HOME/unlit/backups/unlit-<UTC stamp>.db` (`StoreLayout.backup_path`).
+- **Differs from.** `contract_backup.json:292`.
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay masks `unlit-<UTC stamp>.db` to `unlit-<stamp>.db` (`replay_subject.mask_unlit_backups`,
+  the `as_unlit` image of `masking.BACKUP_STAMP`) and expects `<tmp>/sandbox/data/unlit/backups/unlit-<stamp>.db`
+  (`replay_expected.py`, `backup-name`). `contract_reads.stamp_near` reads the path with `/backups/unlit-` as
+  `/backups/am-`, and `contract_reads.DATA_FOLDER` is `unlit` while `contract_backup` runs, so the recorded backups
+  folder is `unlit`'s (`replay_seams.SEAMS`).
+
+## The follower's hello carries `unlit`'s version under the key `am`
+
+- **`am`.** `watch --follow`'s first line is `{"event": "watch", "schema": 2, "am": "<am's version>", ...}`.
+- **`unlit`.** The key stays `am`, part of the frozen stream shape (`tests/scenario/feed_contract.py:41`); its value is
+  `unlit`'s installed version, which `bootstrap/` hands to `WatchService`.
+- **Differs from.** `feed_cursor_above_head.json:3578`, `feed_replaced_larger.json:3230`, `feed_snapshot_race.json:2379`,
+  and the hellos of `feed_cursor_at_head`, `feed_from_now`, `feed_replaced_smaller`, `feed_since_seq_resume` (two),
+  `detached_board_pause_resume` and `detached_milestone_pause_resume`, which hold `am`'s `0.2.0` unmasked. The `unlit`
+  pin is `tests/modules/runstore/application/logic/test_watch.py::test_watch_hello_is_schema_2`.
+- **Commit.** `24d38c1` (milestone 2, `watch`).
+- **Milestone 5.** `as_unlit` renames every key, so the expected hello holds `unlit`; the replay expects the key `am`
+  again with `importlib.metadata.version("unlit")` (`replay_expected.py`, `hello-version`).

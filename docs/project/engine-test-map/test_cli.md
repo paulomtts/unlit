@@ -71,7 +71,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `broken`). None, by design.
 26. The hello keeps the key `am`. Its value is `unlit`'s installed version, handed to `WatchService` by `bootstrap/`
     (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
-    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. Milestone 5: its replay compares this value with `am`'s `0.2.0`, which the recordings hold unmasked.
+    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. The replay expects `unlit`'s installed version where the recordings hold `am`'s `0.2.0`. Closed by
+    [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
 27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`), and the reads `am` spied on
     (`store_events.read` `after_seq`, `store_events.head` count) are `FakeWatchReader`'s recorded calls
     (`IW::test_watch_follows`). None, by design.

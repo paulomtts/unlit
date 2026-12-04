@@ -676,8 +676,9 @@ close.
      [test_cli.md, Finding 24](test_cli.md#findings)
 141. `watch`'s "exactly one" text names `unlit watch`; its stderr prefix is `unlit watch:`. None, by design.
      [test_cli.md, Finding 25](test_cli.md#findings)
-142. The hello keeps the key `am`, its value `unlit`'s installed version; milestone 5's replay compares that value
-     with the `0.2.0` the recordings hold. Milestone 5. [test_cli.md, Finding 26](test_cli.md#findings)
+142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expects where the recordings
+     hold `0.2.0`. Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
+     [test_cli.md, Finding 26](test_cli.md#findings)
 143. The polls are counted through `Polls`; the reads `am` spied on are `FakeWatchReader`'s recorded calls. None, by
      design. [test_cli.md, Finding 27](test_cli.md#findings)
 144. No acceptance test shows a recorded event or a stream through the real wiring, and the recordings hold no
