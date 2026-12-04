@@ -1,6 +1,7 @@
 # Test map: `am` `tests/test_orchestrate.py`
 
-Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Card `74a873fc`.
+Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Cards
+`74a873fc`, `736d7362`.
 
 Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/modules/runs/domain/test_supervisor_plan.py`,
 `LR` is `tests/modules/runs/application/logic/test_lane_rows.py`, `CP` is
@@ -46,7 +47,10 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/adapters/test_grafo_graph_runner.py`, `SU` is
 `tests/modules/runs/application/services/test_supervise_service.py`, `TS` is
 `tests/modules/runs/application/logic/test_lane_slot.py`, `KD` is
-`tests/modules/runs/application/services/test_subtask_drive_service.py`.
+`tests/modules/runs/application/services/test_subtask_drive_service.py`, `YR` is
+`tests/modules/runs/application/services/test_story_run_service.py`, `ME` is
+`tests/modules/runs/application/services/test_milestone_engine_service.py`, `DN` is
+`tests/modules/runs/application/logic/test_done_payload.py`.
 
 ## Findings
 
@@ -87,15 +91,20 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `PF::test_a_failed_refresh_propagates_with_no_clock_read_and_no_record`; the whole runs of `t:2129`, `t:2142`,
     `t:2180`, and the refresh a resume makes under its lease (`t:9618`), are the milestone engine's. Closed by card
     `75120e02`.
-11. The milestone engine records the plan before the first subtask's drive (`t:1599`'s snapshot), and re-rolls stale
-    stories so the run ends `done` with any warning in its result (`t:2270`, `t:2290`). Closed by card `75120e02`.
+11. For a story run, the plan recorded before the first drive and the stale-story re-roll, a refused re-roll ending as
+    a warning in a `done` result, are proved by
+    `ME::test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pending`,
+    `ME::test_a_clean_run_flushes_rerolls_and_drives_before_it_records_and_comments` and
+    `ME::test_a_stale_story_is_rerolled_and_its_warning_reported`; the milestone run's (`t:1599`'s snapshot, `t:2270`,
+    `t:2290`) are the milestone engine's. Closed by card `75120e02`.
 12. `RunCheckpoint` holds what a resume reads; what the walker needs besides to continue it (its saved time and turn
     floor) is added with the walker's adapter. Closed by card `67fd98f3`.
 13. The unknown-run refusal names `` `unlit runs` `` (`MR::test_a_run_the_records_do_not_hold_is_an_unknown_run`).
     Closed by `adace35`: see [engine-deviations.md](../engine-deviations.md).
-14. `MilestonePreflight.drive` and the `driver` argument are not built: `Driver` (Finding 3) and
-    `drive_subtask_async` do not exist yet, and the dead-code guard refuses a field typed by a missing Protocol. The
-    engine card adds the drive to what it reads from the preflight. Closed by card `75120e02`.
+14. `MilestonePreflight` carries no drive and the preflight takes no `driver`: the engine builds the lanes' supervisor,
+    and with it the driver, from the recorded run row through `SuperviseFactory`, so the lanes drive with the run's
+    launcher, harness timeouts and limit wait
+    (`YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row`). Closed by card `736d7362`.
 15. `RunRecords.live_claim` has a fake and no adapter: `runstore`'s contract has no read-only claim query, and the
     liveness judgement (`LeaseRow.is_live` at the read's own now, the host, the pid) is the adapter's, as for
     Finding 7. Closed by card `67fd98f3`.
@@ -113,8 +122,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 20. A fresh preflight refuses a missing milestone, base or prefix before anything runs
     (`PF::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything`). Closed by
     `3a82cb2`: see [engine-deviations.md](../engine-deviations.md).
-21. `preflight_story`'s `driver` argument and the preflight's `drive` are not built, for Finding 14's reason: `Driver`
-    and `drive_subtask_async` do not exist yet. Closed by card `75120e02`.
+21. `preflight_story`'s `driver` argument and the preflight's `drive` are not built: as in Finding 14, the story run's
+    lanes get their driver from the engine's `SuperviseFactory`
+    (`YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row`). Closed by card `736d7362`.
 22. The story preflight takes an absolute root and refuses a relative one
     (`SY::test_a_relative_root_is_refused_before_the_board_is_asked`), as the milestone preflight does; resolving
     `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
@@ -182,6 +192,16 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     that lane's agent was cancelled where it stood and its rows stayed as they were. Whether the engine kills the walk's
     agents of an abandoned lane (through the stop, or a launch handle reaching the driver) belongs to whoever owns the
     process's exit. Milestone 5, the maintainer's call.
+39. `MilestoneEngineService.recorded` refuses a resumed preflight and `run` a preflight without a story, each with
+    `ValueError` before anything is held or written: the resume half of the recorded stage and Integrate are not built
+    (`ME::test_recorded_refuses_on_entry_with_nothing_written`, row `resumed`;
+    `ME::test_run_refuses_a_preflight_without_a_story`). Closed by card `75120e02`.
+40. A cancelled story run's subtask comment and the run-end comment's next command name
+    `unlit run --milestone <milestone id>`, as `am` names `am run --milestone`, though relaunching a story is
+    `run --story`. Milestone 5, the maintainer's call.
+41. The `RunRecords.controlled_async` adapter (over `runstore`'s `LiveControl.controlled`, the poll interval `am`'s
+    `control_interval`) is not built, for `test_runs.md` Finding 4's import cycle; its fake is proved by
+    `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work`. Closed by card `67fd98f3`.
 
 ## Where each name went
 
@@ -237,14 +257,16 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `GRAFO_LOGGER` (99) | the logger silenced for a graph's run | inside `runs/adapters/grafo_graph_runner.py`: `GrafoGraphRunner.run` |
 | `run_until_killed` (1366), `build_dag_tree` (1398) | the graph's wait and its nodes and edges | inside `runs/adapters/grafo_graph_runner.py`: `GrafoGraphRunner.run`, behind `runs/application/ports/graph_runner.py`: `GraphRunner` |
 | `supervise` (1439) | every lane as a graph node under the slots; the outcomes | `runs/application/services/supervise_service.py`: `SuperviseService.supervise`; the slot rule `runs/application/logic/lane_slot.py`: `takes_a_slot` (Findings 5, 33, 38) |
+| `RecordedMilestoneRun` (1975) | a milestone run past its recorded stage: its id, lease token, plan rows and checkpoints; the store is the records' binding | `runs/domain/preflight.py` |
+| `recorded_milestone_run` (1991), `run_milestone_engine` (2035) | stage 2 and stage 3 of a milestone run | `runs/application/services/milestone_engine_service.py`: `MilestoneEngineService.recorded`, `.run` (the fresh run and the story end; the resume and Integrate are card `75120e02`'s, Finding 39); the lanes' driver from `SuperviseFactory` (Findings 14, 21) |
+| `control.controlled` | the live control around the lanes | `RunRecords.controlled_async` (Finding 41) |
+| `run_story` (2471), `_run_story_async` (2523) | one story through the milestone engine, no Integrate | `runs/application/services/story_run_service.py`: `StoryRunService.run` (async; the synchronous form is the `Run` use case's, card `87bdacd7`) |
 
 Not built here:
 
 - `integrated_payload` (281), `integrate_escalated_payload` (296): card `da5cbc72` (Finding 1).
 - `_utcnow` (340), `post_comment` (346), `post_comment_async` (364): card `bf93cdf1` (Finding 2).
 - `build_merged_base` (849): never built; the lanes call `BasesService.build` (Finding 31).
-- `MilestonePreflight.drive` and `preflight_milestone`'s `driver`: card `75120e02` (Finding 14).
-- `preflight_story`'s `driver` and its preflight's `drive`: card `75120e02` (Finding 21).
 
 ## Tests
 
@@ -588,15 +610,15 @@ Not built here:
 | `test_the_detached_board_child_writes_no_report_for_an_unhandled_engine_error:10254` | left | — | card 03.5.7.1: `detach_board`: an unhandled engine error writes no report |
 | `test_detach_board_on_a_board_with_nothing_open_still_hands_off:10273` | left | — | card 03.5.7.1: `detach_board`: nothing open still hands off |
 | `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | left | — | card 03.5.7.1: `detach_board`: refuses an existing log and forks nothing |
-| `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | left | — | card 03.5.6.2: `run_story`: a preflight refusal propagates with nothing written |
-| `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | left | — | card 03.5.6.2: `run_story`: drives only the selected story's subtasks in order |
-| `test_a_story_run_never_calls_integrate:10367` | left | — | card 03.5.6.2: `run_story`: never calls Integrate |
-| `test_a_story_run_with_the_real_integrate_leaves_no_integration_branch:10379` | left | — | card 03.5.6.2: `run_story`: the real Integrate leaves no integration branch |
-| `test_a_story_runs_report_and_record_are_a_milestone_runs_without_integrate:10401` | left | — | card 03.5.6.2: `run_story`: report and record are a milestone run's without Integrate |
-| `test_a_finished_story_runs_nothing_and_is_recorded_done:10427` | left | — | card 03.5.6.2: `run_story`: a finished story runs nothing, recorded done |
-| `test_an_out_of_play_story_runs_nothing_and_is_recorded_done:10445` | left | — | card 03.5.6.2: `run_story`: an out-of-play story runs nothing, recorded done |
-| `test_a_story_run_on_a_done_blocker_names_only_its_own_story_in_levels_and_tips:10464` | left | — | card 03.5.6.2: `run_story`: on a done blocker names only its own story |
-| `test_a_cancelled_story_run_records_cancelled_skips_integrate_and_is_not_resumable:10490` | left | — | card 03.5.6.2: `run_story`: a cancel records canceled, skips Integrate, not resumable |
+| `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | reshaped | `YR::test_a_preflight_refusal_propagates_with_nothing_held_or_driven` | no run folder or row is nothing held, recorded, built or driven, through the fakes |
+| `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | reshaped | `YR::test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before` | the sibling story's rows never written, in place of its board status |
+| `test_a_story_run_never_calls_integrate:10367` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate`, `ME::test_run_refuses_a_preflight_without_a_story` | no `integrated` key; the engine refuses to reach Integrate (Finding 39); no integration branch is row `10379`'s |
+| `test_a_story_run_with_the_real_integrate_leaves_no_integration_branch:10379` | left | — | no integration branch exists without Integrate, which this engine refuses to reach for a story run; that real git shows no `<prefix>-integrate` branch after a story run is the replay's (`story_two_in_sequence`) |
+| `test_a_story_runs_report_and_record_are_a_milestone_runs_without_integrate:10401` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate` | the lease released is the journal's last `release`, in place of the lease and claim rows |
+| `test_a_finished_story_runs_nothing_and_is_recorded_done:10427` | reshaped | `YR::test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done` | row `finished` |
+| `test_an_out_of_play_story_runs_nothing_and_is_recorded_done:10445` | reshaped | `YR::test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done` | row `out-of-play` |
+| `test_a_story_run_on_a_done_blocker_names_only_its_own_story_in_levels_and_tips:10464` | reshaped | `YR::test_behind_a_done_blocker_the_report_names_only_its_own_story_and_roots_on_the_blockers_tip` | the blocker's tip is a local branch through `FakeWorkflowSteps.refs` |
+| `test_a_cancelled_story_run_records_cancelled_skips_integrate_and_is_not_resumable:10490` | reshaped | `YR::test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask`, `RU::test_resumable_run` | the cancel is the drive's own `stop.request`; not resumable is `RU`'s row `a canceled run is refused` |
 | `test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` | reshaped | `PF::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
 | `test_a_resumed_story_preflight_writes_the_passed_suite_and_keeps_its_story:10596` | reshaped | `PF::test_a_resumed_story_run_writes_the_passed_suite_and_keeps_its_story` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
 | `test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone:10619` | reshaped | `PF::test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
@@ -769,3 +791,25 @@ Not built here:
 | `SU::test_a_story_missing_from_the_plans_roots_raises_before_any_lane` | a story missing from the plan's roots: `KeyError` before the graph runs, nothing journalled |
 | `SU::test_a_blocker_that_is_no_story_raises_before_any_lane` | a blocker naming no census story: `KeyError` from the graph before any lane, nothing journalled |
 | `SD::test_a_callable_answer_is_called_with_the_stop_after_the_journal_entry` | the fake driver's callable answer: called with the drive's stop after the journal entry and the trigger, a `KeyboardInterrupt` it raises propagated |
+| `DN::test_the_keys_come_in_order_and_each_wave_is_numbered_from_zero` | the clean report's keys and order; each wave numbered by its place, not its planned level |
+| `DN::test_no_wave_gives_no_levels` | no wave, `levels` `[]` |
+| `DN::test_the_three_lists_are_the_very_objects_given` | `completed`, `tips`, `warnings` kept as the objects given |
+| `DN::test_there_is_no_integrated_key` | a clean report has no `integrated` key |
+| `DP::test_a_recorded_milestone_run_is_frozen_and_equal_by_value` | `RecordedMilestoneRun` is frozen and equal by value |
+| `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work` | the fake's `controlled_async`: controls in order, then the work, journalled `controlled` then `closed` |
+| `RP::test_controlled_async_lets_an_exception_of_the_work_through` | the fake's `controlled_async`: an exception of the work through, no `closed` |
+| `ME::test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pending` | the recorded stage's order and its yielded value |
+| `ME::test_recorded_refuses_on_entry_with_nothing_written` | a held lease, a taken claim, a resume: refused on entry, nothing written (Finding 39) |
+| `ME::test_an_exception_inside_recorded_propagates_and_releases_the_hold` | an exception or a `KeyboardInterrupt` in the block: the hold released, the run row `started` |
+| `ME::test_a_clean_run_flushes_rerolls_and_drives_before_it_records_and_comments` | the engine's order: start flush, re-roll, supervisor, lanes, final row, run-end comment, release |
+| `ME::test_a_story_run_ends` | the outcome precedence, one row per end: report, final status and comments |
+| `ME::test_the_cancel_comment_names_the_branch_of_the_recorded_row` | the cancel comment's branch is the recorded row's |
+| `ME::test_a_stale_story_is_rerolled_and_its_warning_reported` | a refused re-roll is a warning of a `done` report |
+| `ME::test_a_start_flush_the_board_refuses_is_a_warning_and_the_run_goes_on` | a refused start flush is the first warning; the run goes on |
+| `ME::test_a_refused_run_end_comment_is_one_more_warning` | a refused run-end comment is one more warning, nothing else changed |
+| `ME::test_the_warnings_are_one_list_start_flush_lanes_then_comments` | the report's warnings in order: start flush, lanes, comments |
+| `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment` | the factory's exception or a lane's `BaseException`: propagated, no final row, no comment, the hold released |
+| `ME::test_run_refuses_a_preflight_without_a_story` | a milestone run's end is refused before anything (Finding 39) |
+| `ME::test_slots_given_are_the_supervisors_slots` | the slots given are the lanes' slots |
+| `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row` | the supervisor built once from the `started` row, after the plan rows (Findings 14, 21) |
+| `YR::test_commands_given_as_a_list_reach_the_lanes_as_a_tuple_and_the_run_row_as_a_list` | `commands` a tuple for the lanes, a list in `RunConfig.verify` |
