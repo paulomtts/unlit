@@ -4,7 +4,7 @@ import pytest
 
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
-from unlit.modules.runs.domain.errors import CardStatusError, RepositoryBusyError
+from unlit.modules.runs.domain.errors import CardStatusError, RepositoryBusyError, WorkflowStepError
 
 REPO = Path("/w/repo")
 OTHER = Path("/w/other")
@@ -75,4 +75,35 @@ def test_a_status_write_is_journalled_and_a_scripted_card_failure_is_raised():
 
     assert (written, raised.value is down, journal) == (
         None, True, [("before",), ("set_card_status", REPO, "c1", "done"), ("set_card_status", REPO, "c2", "done")],
+    )
+
+
+def test_a_ref_lookup_is_journalled_and_answers_its_script():
+    fake = FakeWorkflowSteps(refs={"refs/heads/m3/a": True, "refs/heads/m3/gone": False})
+    port: WorkflowSteps = fake
+
+    assert (port.ref_exists(REPO, "refs/heads/m3/a"), port.ref_exists(REPO, "refs/heads/m3/gone"), fake.journal) == (
+        True, False, [("ref_exists", REPO, "refs/heads/m3/a"), ("ref_exists", REPO, "refs/heads/m3/gone")],
+    )
+
+
+def test_a_scripted_ref_failure_is_raised_after_its_lookup_is_journalled():
+    broke = WorkflowStepError("fatal: not a git repository")
+    fake = FakeWorkflowSteps(refs={"refs/heads/m3/a": broke})
+    port: WorkflowSteps = fake
+
+    with pytest.raises(WorkflowStepError) as raised:
+        port.ref_exists(REPO, "refs/heads/m3/a")
+
+    assert (raised.value is broke, fake.journal) == (True, [("ref_exists", REPO, "refs/heads/m3/a")])
+
+
+def test_an_unscripted_ref_lookup_is_a_bug_of_the_test():
+    fake = FakeWorkflowSteps()
+
+    with pytest.raises(LookupError) as raised:
+        fake.ref_exists(REPO, "refs/heads/m3/x")
+
+    assert (str(raised.value), fake.journal) == (
+        "no ref answer scripted for 'refs/heads/m3/x'", [("ref_exists", REPO, "refs/heads/m3/x")],
     )

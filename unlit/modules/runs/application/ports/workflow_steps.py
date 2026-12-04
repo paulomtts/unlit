@@ -13,6 +13,14 @@ class WorkflowSteps(Protocol):
         """
         ...
 
+    def ref_exists(self, repo: Path, ref: str) -> bool:
+        """Whether `ref` resolves in the repository at `repo` (`rev-parse --verify --quiet <ref>`), with no lock.
+
+        `ValueError` for a relative `repo` or a blank `ref`; `WorkflowStepError` for any git failure other than git's
+        exit 1, which is never read as absent.
+        """
+        ...
+
     def refresh_repository(self, repo: Path) -> bool:
         """Under the git lock of the repository at `repo`: list its remotes, fetch `origin` when it is exactly one of
         them, then prune its worktree records; whether `origin` was fetched.

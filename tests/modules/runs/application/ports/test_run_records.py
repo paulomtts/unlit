@@ -1,8 +1,10 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, an_attempt
 from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 
 STORY = StoryRun(card_id="bases", title="Merged bases", level=0, status="started")
@@ -49,3 +51,32 @@ def test_the_latest_checkpoint_is_the_highest_seq_and_the_latest_turn_the_highes
         port.latest_checkpoint("c1"), port.latest_turn_checkpoint("c1"),
         port.latest_checkpoint("c3"), port.latest_turn_checkpoint("c3"), fake.journal,
     ) == (escalated, second_turn, None, None, [])
+
+
+BEAT = datetime(2026, 9, 30, 8, 0, 0, tzinfo=UTC)
+
+
+def test_live_claim_answers_the_first_held_key_in_the_order_asked():
+    card = ClaimHolder(key="card:a", run_id="r2", pid=1, host="box", heartbeat_at=BEAT)
+    branch = ClaimHolder(key="branch:m3-integrate", run_id="r3", pid=2, host="box", heartbeat_at=BEAT)
+    fake = FakeRunRecords(claims=[branch, card])
+    port: RunRecords = fake
+
+    assert (
+        port.live_claim(["card:z", "card:a", "branch:m3-integrate"], excluding=None),
+        port.live_claim(["branch:m3-integrate", "card:a"], excluding=None),
+        fake.journal,
+    ) == (card, branch, [])
+
+
+def test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims():
+    own = ClaimHolder(key="card:a", run_id="r1", pid=1, host="box", heartbeat_at=BEAT)
+    other = ClaimHolder(key="card:b", run_id="r2", pid=2, host="box", heartbeat_at=BEAT)
+    port: RunRecords = FakeRunRecords(claims=[own, other])
+    bare: RunRecords = FakeRunRecords()
+
+    assert (
+        port.live_claim(["card:a", "card:b"], excluding="r1"),
+        port.live_claim(["card:a"], excluding="r1"),
+        bare.live_claim(["card:a"], excluding=None),
+    ) == (other, None, None)
