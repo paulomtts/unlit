@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`.
 
 ## Findings
 
@@ -122,6 +122,26 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 39. The preview's default bound (`max_concurrent` 4 when no flag) is the profile's and the command's, not the use
     case's (`DY::test_a_milestone_preview_echoes_its_bound`); the profile's value is read by card 03.5.8.4's run
     settings and handed over by the command. Closed by card `76c49443`.
+40. `request_control` is `runstore`'s use case `RequestControl`, and `runs` reaches it through
+    `RunRecords.request_control`, whose fake answers scripted values (`QP::test_pause`, `QC::test_cancel`). The adapter
+    that calls `RunstoreController.request_control` is the `RunRecords` adapter's. It turns `ControlRecorded(record)`
+    and the command it asked for into `ControlRequest`, and `ControlRequestRefused(kind, message)` into
+    `ControlRefusedError(kind, message)`. Closed by card `67fd98f3`.
+41. No acceptance test runs `unlit pause` or `unlit cancel` through the real wiring: `bootstrap` builds no
+    `RunsController` yet, so the commands are registered in the rendering tests' `client` only. The composition root
+    registers them in `_cli()` and adds `tests/acceptance/test_pause.py` and `test_cancel.py` (rows: unknown run, not
+    started, dead run, a recorded request, `--pretty`, `--repo-dir` missing). Closed by card `67fd98f3`.
+42. The control refusals name `unlit status`, `unlit resume`, `unlit reset` and `unlit runs` where `am` named `am` and
+    `agent-manager runs` (design §5) (`ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`). None, by
+    design.
+43. Three shapes differ from the card's design because guards require it; no behaviour differs.
+    `ControlRecorded` carries `runstore`'s `ControlRecord` (the row reported, `already`, `effective`), not the
+    payload's four fields, because the `no-twins` guard refuses a copy of `runs`' `ControlRequest` in `runstore`'s
+    contract. The adapter judges the lease's liveness once and hands the answer to the domain rule as `live`, because
+    the `no-callbacks` guard refuses a callable called in `domain/`; `is_live` is still asked at most once and never
+    without a lease (`QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one`). `runs`' results are
+    `PauseResult` and `CancelResult` (`scenario-coverage` asks for `test_pause.py` and `test_cancel.py`). None, by
+    design.
 
 ## Where each name went
 
@@ -190,6 +210,12 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `board_prefix_of` | `unlit/modules/runs/application/logic/board_prefix_of.py` (Finding 38) |
 | `dry_run_milestone`, `dry_run_story`, `dry_run_board` | `DryRunService.milestone`, `.story`, `.board` in `unlit/modules/runs/application/services/dry_run_service.py`, answered as `RunPreviewed` by `RunsController.run` |
 | `orchestrate._local_branch_exists` (for the previews) | `WorkflowSteps.ref_exists(root, "refs/heads/<branch>")` |
+| `request_control` | `RunstoreController.request_control` over `ControlService.request` and `DbControlRequests.request`, answered to `runs` through `RunRecords.request_control` (Finding 40) |
+| `_controllable_lease`, `CONTROL_SUBSUMES`, `_record_control`'s rule, `_effective_command` | `ControlTarget.lease_for`, `CONTROL_SUBSUMES`, `ControlLife.covering`, `ControlLife.effective` in `unlit/modules/runstore/domain/control_request.py` |
+| `_heartbeat_age` | `DeadRunError`'s text |
+| `NotRunningError`, `DeadRunError`, `NotAcceptingError` | `unlit/modules/runstore/domain/errors.py` |
+| `_control_message` and the payload | `control_payload` in `unlit/modules/runs/application/logic/control_payload.py` |
+| `_control`, `pause`, `cancel` (the commands) | `unlit/cli/commands/pause.py`, `cancel.py` over `RunsController.pause` / `.cancel` |
 
 ## Tests
 
@@ -235,6 +261,13 @@ For the dry runs: `AD` is `tests/modules/runs/application/logic/test_already_don
 `tests/modules/runs/application/logic/test_dry_run_plan.py`; `BF` is
 `tests/modules/runs/application/services/test_board_preflight_service.py`; `DY` is
 `tests/modules/runs/application/services/test_dry_run_service.py`.
+
+For pause and cancel: `QD` is `tests/modules/runstore/domain/test_control_request.py`; `QA` is
+`tests/modules/runstore/adapters/test_db_control_requests.py`; `QI` is
+`tests/modules/runstore/application/test_request_control.py`; `QL` is
+`tests/modules/runs/application/logic/test_control_payload.py`; `QP` is `tests/modules/runs/application/test_pause.py`;
+`QC` is `tests/modules/runs/application/test_cancel.py`; `CP` is `tests/cli/commands/test_pause.py`; `CC` is
+`tests/cli/commands/test_cancel.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -598,24 +631,24 @@ For the dry runs: `AD` is `tests/modules/runs/application/logic/test_already_don
 | `test_the_replacement_warning_creates_a_missing_warnings_key:10156` | left | | `resume`: milestone 5 |
 | `test_resume_refuses_a_run_of_a_workflow_it_does_not_know:10170` | left | | `resume`: milestone 5 |
 | `test_the_resume_command_reads_a_milestone_payloads_escalated_flag:10188` | left | | `resume`: milestone 5 |
-| `test_a_request_to_an_unknown_run_is_refused:10362` | left | | `pause`: milestone 5 |
-| `test_a_request_to_a_run_that_is_not_started_is_refused_and_names_its_status:10378` | left | | `pause`: milestone 5 |
-| `test_a_request_to_a_started_run_with_no_live_lease_is_refused:10409` | left | | milestone 5 |
-| `test_a_request_to_a_run_whose_window_has_closed_is_refused:10430` | left | | `pause`: milestone 5 |
-| `test_a_dead_lease_is_refused_as_dead_even_when_its_window_has_closed:10448` | left | | `pause`: milestone 5 |
-| `test_a_request_to_a_live_accepting_run_is_recorded_under_its_lease:10475` | left | | `pause`: milestone 5 |
-| `test_request_control_stamps_the_row_with_the_injected_clock:10503` | left | | `pause`: milestone 5 |
-| `test_request_control_refuses_a_command_it_does_not_know_and_records_nothing:10515` | left | | `pause`: milestone 5 |
-| `test_request_control_writes_the_projects_id:10531` | left | | `pause`: milestone 5 |
-| `test_a_refused_request_control_creates_no_project_row:10556` | left | | `pause`: milestone 5 |
-| `test_a_repeated_pause_is_a_no_op_that_reports_the_first_request:10571` | left | | milestone 5 |
-| `test_a_pause_after_a_cancel_is_a_no_op_and_the_cancel_stays_effective:10589` | left | | milestone 5 |
-| `test_a_cancel_after_a_pause_upgrades_it_and_a_repeated_cancel_is_a_no_op:10608` | left | | milestone 5 |
-| `test_requests_sent_to_an_earlier_life_do_not_make_a_new_pause_a_no_op:10638` | left | | milestone 5 |
-| `test_a_recorded_pause_and_cancel_each_insert_one_control_requested_event:10691` | left | | `pause`: milestone 5 |
-| `test_a_no_op_request_inserts_no_control_requested_event:10727` | left | | `pause`: milestone 5 |
-| `test_a_refused_request_inserts_no_control_requested_event:10769` | left | | `pause`: milestone 5 |
-| `test_a_failed_control_requested_insert_rolls_the_request_back:10781` | left | | `pause`: milestone 5 |
+| `test_a_request_to_an_unknown_run_is_refused:10362` | reshaped | `QA::test_a_refused_request_writes_nothing`, `ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`, `QP::test_pause`, `QC::test_cancel`, `CP::test_pause_renders_the_controllers_answer`, `CC::test_cancel_renders_the_controllers_answer` | rows `unknown-run`, `unknown-run-control`; `refused`; no run folder is made: the adapter touches only the database (`QA::test_a_missing_database_is_created_and_the_request_refused_as_unknown`) |
+| `test_a_request_to_a_run_that_is_not_started_is_refused_and_names_its_status:10378` | reshaped | `QD::test_the_controllable_lease_is_judged_in_c8_order`, `QA::test_a_refused_request_writes_nothing`, `ER::test_a_control_refusal_names_the_run_and_what_to_run_instead` | rows `stopped`, `escalated`, `done`, `canceled`, each with a live accepting lease; `not-started-*` (a stored `cancelled` reads `canceled`); `not-running` |
+| `test_a_request_to_a_started_run_with_no_live_lease_is_refused:10409` | reshaped | `QA::test_a_refused_request_writes_nothing`, `QI::test_liveness_is_judged_on_this_host`, `ER::test_a_control_refusal_names_the_run_and_what_to_run_instead` | rows `no-lease`, `dead-lease`; `fresh-here-dead-pid`, `stale-31s`; `dead-no-lease`, `dead-lease`, `stale-heartbeat-age-truncates` (pid, host and age in the text) |
+| `test_a_request_to_a_run_whose_window_has_closed_is_refused:10430` | reshaped | `QD::test_the_controllable_lease_is_judged_in_c8_order`, `QA::test_a_refused_request_writes_nothing` | rows `closed-window` |
+| `test_a_dead_lease_is_refused_as_dead_even_when_its_window_has_closed:10448` | reshaped | `QD::test_the_controllable_lease_is_judged_in_c8_order`, `QA::test_a_refused_request_writes_nothing` | rows `dead-lease-with-closed-window`, `dead-lease-closed-window` |
+| `test_a_request_to_a_live_accepting_run_is_recorded_under_its_lease:10475` | reshaped | `QA::test_an_accepted_request_is_recorded_under_its_lease`, `QI::test_request_control`, `QI::test_liveness_is_judged_on_this_host`, `QL::test_the_payload_names_the_request_and_says_what_happens_next`, `QP::test_pause`, `QC::test_cancel`, `CP::test_pause_renders_the_controllers_answer`, `CC::test_cancel_renders_the_controllers_answer` | rows `pause`, `cancel`; `recorded`; `heartbeat-on-the-boundary`, `fresh-other-host-dead-pid`; `new-pause`, `new-cancel`; `requested` (compact JSON) |
+| `test_request_control_stamps_the_row_with_the_injected_clock:10503` | reshaped | `QI::test_one_now_judges_liveness_and_stamps_the_request`, `QA::test_an_accepted_request_is_recorded_under_its_lease` | one clock read per request reaches the store; the row's `requested_at` is that `now` |
+| `test_request_control_refuses_a_command_it_does_not_know_and_records_nothing:10515` | reshaped | `QI::test_request_control`, `QI::test_nothing_is_asked_before_the_command_and_the_folder_are_checked` | row `unknown-command`: `ValueError`, the store never asked |
+| `test_request_control_writes_the_projects_id:10531` | reshaped | `QA::test_an_accepted_request_is_recorded_under_its_lease` | the row carries the run's `project_id`; no `projects` row is added |
+| `test_a_refused_request_control_creates_no_project_row:10556` | reshaped | `QA::test_a_refused_request_writes_nothing`, `QA::test_a_missing_database_is_created_and_the_request_refused_as_unknown` | row `unseen-repository` |
+| `test_a_repeated_pause_is_a_no_op_that_reports_the_first_request:10571` | moved | `QA::test_a_repeated_pause_is_a_no_op_that_reports_the_first_request` | |
+| `test_a_pause_after_a_cancel_is_a_no_op_and_the_cancel_stays_effective:10589` | moved | `QA::test_a_pause_after_a_cancel_is_a_no_op_and_the_cancel_stays_effective` | |
+| `test_a_cancel_after_a_pause_upgrades_it_and_a_repeated_cancel_is_a_no_op:10608` | moved | `QA::test_a_cancel_after_a_pause_upgrades_it_and_a_repeated_cancel_is_a_no_op` | |
+| `test_requests_sent_to_an_earlier_life_do_not_make_a_new_pause_a_no_op:10638` | moved | `QA::test_requests_sent_to_an_earlier_life_do_not_make_a_new_pause_a_no_op` | |
+| `test_a_recorded_pause_and_cancel_each_insert_one_control_requested_event:10691` | reshaped | `QA::test_each_recorded_request_inserts_one_control_requested_event` | |
+| `test_a_no_op_request_inserts_no_control_requested_event:10727` | reshaped | `QA::test_a_no_op_request_inserts_no_event` | |
+| `test_a_refused_request_inserts_no_control_requested_event:10769` | reshaped | `QA::test_a_refused_request_writes_nothing`, `QI::test_nothing_is_asked_before_the_command_and_the_folder_are_checked` | `events` unchanged by every refusal; row `unknown-command` in `QI` |
+| `test_a_failed_control_requested_insert_rolls_the_request_back:10781` | reshaped | `QA::test_a_failed_event_insert_rolls_the_request_back` | |
 | `test_the_status_payload_defaults_to_an_empty_control:10799` | reshaped | `L::test_control_view_shapes_the_lease_requests_and_claims` | row `no-lease` |
 | `test_status_of_a_run_with_no_lease_shows_an_empty_control:10807` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | row `no-lease`; row `latest-of-project` |
 | `test_status_shows_the_lease_and_every_lifes_requests_in_seq_order:10831` | reshaped | `L::test_control_view_shapes_the_lease_requests_and_claims`, `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; requests of every lease in `seq` order; row `live-local-lease` |
@@ -623,16 +656,16 @@ For the dry runs: `AD` is `tests/modules/runs/application/logic/test_already_don
 | `test_resume_refuses_a_run_whose_lease_is_live_and_writes_nothing:10926` | left | | `resume`: milestone 5 |
 | `test_resume_is_not_blocked_by_a_dead_lease:10952` | left | | `resume`: milestone 5 |
 | `test_card_run_status_follows_c6_precedence:10990` | reshaped | `KS::test_a_cancel_closes_the_run_and_nothing_else_changes_the_walk_s_status` | the walk's status is `SubtaskDrive.status`; plus row `triggered-with-no-request` |
-| `test_a_paused_card_run_parks_after_the_running_phase:11116` | left | | `pause`: milestone 5; `run`: milestone 5 |
-| `test_a_paused_card_run_resumes_from_the_parked_phase_to_done:11146` | left | | `resume`: milestone 5; `run`: milestone 5; `pause`: milestone 5 |
-| `test_a_cancelled_card_run_closes_the_run_and_resume_refuses_it:11172` | left | | `resume`: milestone 5; `pause`: milestone 5; `cancel`: milestone 5; `run`: milestone 5 |
-| `test_card_cancel_journals_canceled:11210` | left | | `run`: milestone 5; `pause`: milestone 5 |
-| `test_a_cancel_that_meets_an_escalation_closes_the_run_but_keeps_the_rows:11227` | left | | `run`: milestone 5; `pause`: milestone 5 |
-| `test_a_control_and_an_escalation_follow_c6_at_the_command:11257` | left | | `run`: milestone 5; `pause`: milestone 5 |
-| `test_an_uncontrolled_card_run_holds_its_lease_then_releases_it:11285` | left | | `run`: milestone 5; `pause`: milestone 5 |
+| `test_a_paused_card_run_parks_after_the_running_phase:11116` | left | | `run`: milestone 5 |
+| `test_a_paused_card_run_resumes_from_the_parked_phase_to_done:11146` | left | | `resume`: milestone 5; `run`: milestone 5 |
+| `test_a_cancelled_card_run_closes_the_run_and_resume_refuses_it:11172` | left | | `resume`: milestone 5; `run`: milestone 5 |
+| `test_card_cancel_journals_canceled:11210` | left | | `run`: milestone 5 |
+| `test_a_cancel_that_meets_an_escalation_closes_the_run_but_keeps_the_rows:11227` | left | | `run`: milestone 5 |
+| `test_a_control_and_an_escalation_follow_c6_at_the_command:11257` | left | | `run`: milestone 5 |
+| `test_an_uncontrolled_card_run_holds_its_lease_then_releases_it:11285` | left | | `run`: milestone 5 |
 | `test_a_card_walk_that_raises_releases_its_lease:11324` | left | | `run`: milestone 5 |
-| `test_a_resumed_card_run_paused_mid_phase_parks_and_releases_its_lease:11368` | left | | `pause`: milestone 5; `run`: milestone 5 |
-| `test_a_resumed_card_run_cancelled_mid_phase_is_closed_for_good:11402` | left | | `resume`: milestone 5; `pause`: milestone 5; `run`: milestone 5 |
+| `test_a_resumed_card_run_paused_mid_phase_parks_and_releases_its_lease:11368` | left | | `run`: milestone 5 |
+| `test_a_resumed_card_run_cancelled_mid_phase_is_closed_for_good:11402` | left | | `resume`: milestone 5; `run`: milestone 5 |
 | `test_a_resumed_card_walk_that_raises_releases_its_lease:11428` | left | | `run`: milestone 5 |
 | `test_refuse_claimed_names_the_kind_and_the_live_holder:11460` | reshaped | `DE::test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause`, `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | the liveness of the holder is the adapter's (Finding 32) |
 | `test_refuse_claimed_passes_the_runs_own_claims_unclaimed_keys_and_dead_ones:11481` | left | | card `67fd98f3`: liveness, own-run exclusion over real rows and "no project row created" are the `RunRecords` adapter's (Finding 32) |
@@ -925,3 +958,17 @@ For the dry runs: `AD` is `tests/modules/runs/application/logic/test_already_don
 | `KR::test_the_warnings_are_a_new_list_the_drive_s_first` | the payload's `warnings` is a new list, the drive's first |
 | `KR::test_a_preflight_refusal_holds_nothing` | a preflight refusal takes no hold |
 | `KR::test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome_rows_and_the_release` | a flush failure that is not a board refusal propagates after the outcome rows, the hold released |
+| `QD::test_a_pause_is_covered_by_a_pause_or_a_cancel_and_a_cancel_only_by_a_cancel` | `CONTROL_SUBSUMES` alone, with the first covering row reported |
+| `QD::test_cancel_beats_pause_in_the_effective_command` | the effective command of a lease's life |
+| `QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one` | rows `lease`, `no-lease` |
+| `PR::test_a_control_request_answers_its_script_and_is_journalled` | rows `answered`, `refused`, `unscripted` |
+| `DE::test_a_control_refusal_keeps_its_kind_and_reads_as_its_message` | `ControlRefusedError` reads as its message, unlike `RecordsRefusedError` |
+| `QP::test_a_pause_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
+| `QC::test_a_cancel_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
+| `CP::test_pause_help_names_its_argument_and_options` | the help's summary, `RUN_ID`, `--repo-dir`, `--pretty` |
+| `CC::test_cancel_help_names_its_argument_and_options` | the help's summary, `RUN_ID`, `--repo-dir`, `--pretty` |
+| `CP::test_pause_without_a_run_id_is_a_usage_error` | exit 2, the controller never asked |
+| `CC::test_cancel_without_a_run_id_is_a_usage_error` | exit 2, the controller never asked |
+| `tests/modules/runs/contract/test_commands.py::test_the_control_commands_are_frozen_and_compare_by_value` | `PauseRun`, `CancelRun` |
+| `tests/modules/runs/contract/test_results.py::test_the_control_results_are_frozen_and_compare_by_value` | `ControlRequested`, `ControlRefused` |
+| `tests/modules/runs/contract/test_results.py::test_a_pause_or_a_cancel_is_requested_or_refused` | the members of `PauseResult` and `CancelResult` |

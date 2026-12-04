@@ -1272,12 +1272,12 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 |---|---|---|---|---|---|---|
 | [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91` | 69 | 58 | 11 | 22 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c` | 87 | 76 | 11 | 36 |
 | [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91` | 376 | 354 | 22 | 222 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
-`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eleven of them `left`, with 22 `## Added` rows); later
+`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eighteen by `2dbf639c`, eleven of them `left`, with 36 `## Added` rows); later
 cards add theirs. The `left` rows `bfe79a91` only re-noted for card 03.5.8.5 are not counted.
 
 ## Milestone 5: use cases added to workflow
@@ -1304,6 +1304,16 @@ mapped by milestone 4's `worktree`, `integrate` and merge-gate rows, so this lis
   wording, then `run_suite` judged by `verification_passed_gate` → `VerifySuite` over `SuiteVerdictService.judge`.
 - None of the four files → `MeasureMerge` over `MergeGateService.measure_merge`: kept because the milestone-5 design lists
   "measure a merge" among the `WorkflowSteps` operations.
+
+## Milestone 5: use cases added to runstore
+
+`runs` reaches the run database only through `runstore`'s controller. The `runstore` use cases added for it, and the `am`
+function each carries:
+
+- `RequestControl` (`RunstoreController.request_control`), carrying `am`'s `request_control` (`cli.py` l. 4312), for
+  `runs`' `Pause` and `Cancel`: the refusals, the no-op rule, the `run_controls` row and its `control_requested` event
+  in one `BEGIN IMMEDIATE` transaction. Proved by `tests/modules/runstore/adapters/test_db_control_requests.py` and
+  `tests/modules/runstore/application/test_request_control.py` ([test_cli.md](test_cli.md), Finding 40).
 
 ## Not yet brought over
 
