@@ -10,7 +10,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.control_request import ControlRequest
-from unlit.modules.runs.domain.errors import ClaimHeldError, ControlRefusedError, LeaseHeldError
+from unlit.modules.runs.domain.errors import ClaimHeldError, ControlRefusedError, LeaseHeldError, RecordsRefusedError
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 
 STORY = StoryRun(card_id="bases", title="Merged bases", level=0, status="started")
@@ -343,3 +343,81 @@ def test_a_control_request_answers_its_script_and_is_journalled(run_id, answer):
     fake = FakeRunRecords(control_answers={"r1": REQUESTED, "r2": REFUSAL})
 
     assert (_answer(fake, run_id), fake.journal) == (answer, [("request_control", run_id, "pause", Path("rel/repo"))])
+
+
+REPO_DIR_REFUSAL = RecordsRefusedError("RepoDirError", "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo)")
+
+
+def located_by(port: RunRecords, repo_dir: Path) -> Path | RecordsRefusedError:
+    try:
+        return port.locate(repo_dir)
+    except RecordsRefusedError as error:
+        return error
+
+
+@pytest.mark.parametrize("located, answer", [
+    pytest.param(Path("/work/rel/repo"), Path("/work/rel/repo"), id="located"),
+    pytest.param(REPO_DIR_REFUSAL, REPO_DIR_REFUSAL, id="refused"),
+])
+def test_locate_answers_the_located_folder_or_raises_its_refusal(located, answer):
+    fake = FakeRunRecords(located=located)
+    port: RunRecords = fake
+
+    assert (located_by(port, Path("rel/repo")), fake.located_from, fake.journal) == (answer, [Path("rel/repo")], [])
+
+
+OWN_LEASE = LeaseHolder(run_id="r1", pid=41, host="h", heartbeat_at=BEAT)
+OTHER_LEASE = LeaseHolder(run_id="r2", pid=42, host="h", heartbeat_at=BEAT)
+
+
+@pytest.mark.parametrize("leases, answer", [
+    pytest.param([OTHER_LEASE, OWN_LEASE], OWN_LEASE, id="held"),
+    pytest.param([OTHER_LEASE], None, id="another-run"),
+    pytest.param([], None, id="none"),
+])
+def test_live_lease_answers_the_runs_holder_and_none_for_another_run(leases, answer):
+    fake = FakeRunRecords(leases=leases)
+    port: RunRecords = fake
+
+    assert (port.live_lease("r1"), fake.journal) == (answer, [])
+
+
+def test_checkpoint_cards_lists_the_runs_pairs_once_in_order_and_is_journalled():
+    fake = FakeRunRecords(checkpoints=[
+        a_checkpoint("card-2", 1, "turn", run_id="r1"),
+        a_checkpoint("card-1", 2, "turn", workflow="integrate", run_id="r1"),
+        a_checkpoint("card-1", 3, "turn", run_id="r1"),
+        a_checkpoint("card-1", 4, "done", run_id="r1"),
+        a_checkpoint("card-0", 5, "turn", run_id="r2"),
+    ])
+    port: RunRecords = fake
+
+    assert (port.checkpoint_cards("r1"), fake.journal) == (
+        [("card-1", "integrate"), ("card-1", "task"), ("card-2", "task")], [("checkpoint_cards", "r1")],
+    )
+
+
+def test_load_run_answers_the_held_run_inside_a_hold():
+    stopped = a_milestone_run("r1", status="stopped")
+    done = a_milestone_run("r1", status="done")
+    other = a_milestone_run("r2", status="stopped")
+    port: RunRecords = FakeRunRecords(runs={"r1": stopped, "r2": other}, held_runs={"r1": done, "r2": None})
+    seen = [port.load_run("r1")]
+
+    with port.hold("r1", ()):
+        seen += [port.load_run("r1"), port.load_run("r2")]
+    seen.append(port.load_run("r1"))
+
+    assert seen == [stopped, done, None, stopped]
+
+
+def test_a_hold_refusal_is_raised_on_entry_after_the_hold_is_journalled():
+    refusal = RecordsRefusedError("StoreBusyError", "the store stayed busy")
+    fake = FakeRunRecords(hold_refusal=refusal)
+    port: RunRecords = fake
+    entered: list[str] = []
+
+    with pytest.raises(RecordsRefusedError) as caught, port.hold("r1", ()) as token:
+        entered.append(token)
+
+    assert (caught.value, entered, fake.journal) == (refusal, [], [("hold", "r1", ())])
