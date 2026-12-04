@@ -253,6 +253,21 @@ def test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pend
     ) == (RUN_ID, TOKEN, {A: (story_row, {A1: a1_row, A2: a2_row})}, None, [], [], [], ("release", TOKEN))
 
 
+def test_a_fresh_run_takes_over_nothing_and_reports_no_resume_even_over_a_displaced_lease():
+    rig = a_milestone_rig()
+    rig.records.displaced = DEAD_LEASE
+    pre = rig.milestone_preflight()
+    engine = rig.engine()
+
+    async def whole() -> tuple[object, dict]:
+        with engine.recorded(pre) as recorded:
+            return recorded.took_over, await engine.run(pre, recorded)
+
+    took_over, report = asyncio.run(whole())
+
+    assert (took_over, list(report.items())) == (None, list(MILESTONE_CLEAN.items()))
+
+
 @pytest.mark.parametrize("refusal, error, cause, message", [
     pytest.param(LIVE_LEASE, RunIsLiveError, LeaseHeldError,
                  f"run {RUN_ID} is still running in pid 4242 on box (heartbeat 12s ago); wait for it to exit, or"

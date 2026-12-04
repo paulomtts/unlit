@@ -858,3 +858,4 @@ Not built here:
 | `ME::test_a_failed_refresh_on_resume_propagates_with_nothing_recorded_and_the_hold_released` | a failed resume refresh records nothing, the hold released |
 | `ME::test_a_resumed_lane_is_handed_the_validated_checkpoint` | the checkpoint read before the hold reaches the driver |
 | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the factory's arguments (Finding 14) |
+| `ME::test_a_fresh_run_takes_over_nothing_and_reports_no_resume_even_over_a_displaced_lease` | a fresh run never reads `took_over`: `None` on the recorded run, neither `resumed` nor `took_over` in the report |
