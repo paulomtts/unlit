@@ -846,3 +846,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_with_no_phase_still_posts_its_comment`.
 - **Commit.** `8d6391d`.
 - **Milestone 5.** The replay must expect `phase:` with no value in that comment.
+
+## A refused detach raises `DetachRefusedError`
+
+- **`am`.** A run log that cannot be created, or a fork that fails, propagates its `OSError` (`PermissionError`,
+  `BlockingIOError`, ...) out of `detach_card`, `_detach_recorded` and `detach_board`, after releasing the claims and
+  the lease where one is held.
+- **`unlit`.** `harness` answers `DetachRefused`, and `runs` raises `DetachRefusedError(kind, message)`, its text
+  `<kind>: <message>`, after the same releases; the `Run` use case lets it propagate.
+- **Differs from.** `test_cli` `t:15741` and `t:15761` assert `isinstance(result.exception, OSError)`. The pins are
+  `tests/modules/runs/application/services/test_detach_run_service.py::test_a_run_log_that_cannot_be_opened_releases_through_the_recorded_stage`
+  and
+  `tests/modules/runs/application/services/test_hand_off_service.py::test_a_refused_detach_releases_the_handed_off_lease_and_raises`.
+- **Commit.** `9829045`.
+- **Milestone 5.** No recording holds a failed fork; the replay expects nothing.

@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`.
 
 ## Findings
 
@@ -167,6 +167,10 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `run_lease`, `_run_is_live_error`, `RunIsLiveError` | `RunRecords.hold` (the lease and claims, refused with `LeaseHeldError` / `ClaimHeldError`), translated by `CardRunService.run` into `RunIsLiveError` / `ClaimedError` in `unlit/modules/runs/domain/errors.py` (Finding 33) |
 | `card_outcome_comment` | `unlit/modules/runs/application/logic/card_outcome_comment.py` (Finding 34) |
 | `card_run_status` | `unlit/modules/runs/application/logic/card_run_status.py` |
+| `release_handed_off` | `RunRecords.release_handed_off`, called by `HandOffService.hand_off` (`test_orchestrate.md` Finding 46) |
+| `run_detached_child` | `HandOffService.child` in `unlit/modules/runs/application/services/hand_off_service.py` |
+| `hand_off_to_child` | `HandOffService.hand_off` |
+| `detach_card` | `DetachRunService.card` in `unlit/modules/runs/application/services/detach_run_service.py`, over `CardRunService.recorded` and `.engine` |
 | `run_card`, `recorded_card_run`, `run_card_engine`, `RecordedRun` | `CardRunService.run` in `unlit/modules/runs/application/services/card_run_service.py` (the recorded stage is the hold, its token what `RecordedRun` carried) |
 | `drive_subtask`, `drive_subtask_async` | `SubtaskDriveService.drive` over `SubtaskWalker.walk_task`, synchronous (`test_orchestrate.md` Finding 33) |
 | `RunnerFactory`, `runner_factory_for`, `default_runner_factory` | `DriverFactory` in `card_run_service.py`, given the recorded run row (`test_runs.md` Finding 5) |
@@ -204,6 +208,10 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 `tests/modules/runs/application/logic/test_card_outcome_comment.py`; `DC` is `tests/modules/runs/domain/test_claims.py`;
 `DS` is `tests/modules/runs/domain/test_steps.py`; `PR` is `tests/modules/runs/application/ports/test_run_records.py`;
 `PW` is `tests/modules/runs/application/ports/test_subtask_walker.py`.
+
+For the detached runs: `HO` is `tests/modules/runs/application/services/test_hand_off_service.py`; `DX` is
+`tests/modules/runs/application/services/test_detach_run_service.py`; `RN` is
+`tests/modules/runs/application/test_run.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -682,25 +690,25 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | reshaped | `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | `fake_board.writes == []` is `board.board.writes == []`; no run directory, recorded run or claim row is `records.journal == []` |
 | `test_preflight_card_records_the_suite_and_the_opt_out:13916` | moved | `CF::test_a_card_run_records_the_suite_and_the_opt_out` |  |
 | `test_preflight_card_records_the_launcher_and_its_warning:13937` | moved | `CF::test_a_card_run_records_the_launcher_and_its_warning` |  |
-| `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | left | | the `run_card` half: `KR::test_a_card_run_ends` and `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list` (the service hands every flag to the preflight); the detach half: card 03.5.7.1 |
-| `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | left | | the `run_card` half: `KR::test_the_driver_is_built_once_from_the_recorded_started_run` row `launcher-and-warning`; the detach half: card 03.5.7.1 |
+| `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | reshaped | `KR::test_a_card_run_ends`, `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` (the service hands every flag to the preflight); the detach half: `DX` |
+| `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` row `launcher-and-warning`; the detach half: `DX` |
 | `test_inside_recorded_card_run_the_run_is_recorded_and_leased_but_not_driven:14051` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | the `started` rows are written under the hold before the driver is built |
 | `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, then the records closed is the adapter's (Finding 33) |
 | `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
 | `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | `controlled` runs the drive under the hold's token; the comment is posted before the release |
 | `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | rows `runtime-error`, `keyboard-interrupt` |
-| `test_check_run_targets_refuses_detach_with_dry_run:14288` | left | | `run`: milestone 5 |
-| `test_check_run_targets_accepts_detach_with_board:14304` | left | | `run`: milestone 5 |
-| `test_check_run_targets_accepts_detach_with_card_or_milestone:14321` | left | | `run`: milestone 5 |
-| `test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing:14334` | left | | `run`: milestone 5 |
-| `test_a_board_detach_preflight_refusal_is_an_envelope_that_forks_nothing:14398` | left | | `run`: milestone 5 |
-| `test_a_board_detach_calls_detach_board_once_with_the_run_options:14420` | left | | `run`: milestone 5 |
-| `test_a_board_detach_exits_0_even_when_its_payload_reads_as_escalated:14458` | left | | `run`: milestone 5 |
-| `test_run_help_and_examples_document_the_board_detach:14473` | left | | milestone 5 |
-| `test_the_detached_child_adopts_the_lease_reports_then_releases_before_closing:14498` | left | | `run`: milestone 5 |
-| `test_the_detached_child_reports_a_handled_error_and_releases:14537` | left | | `run`: milestone 5 |
-| `test_a_crashing_detached_child_writes_no_report_and_still_releases:14559` | left | | `run`: milestone 5 |
-| `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | left | | `run`: milestone 5 |
+| `test_check_run_targets_refuses_detach_with_dry_run:14288` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_accepts_detach_with_board:14304` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_accepts_detach_with_card_or_milestone:14321` | left | | card 03.5.8.5: the `run` command |
+| `test_detach_with_dry_run_is_a_usage_error_that_detaches_nothing:14334` | left | | card 03.5.8.5: the `run` command |
+| `test_a_board_detach_preflight_refusal_is_an_envelope_that_forks_nothing:14398` | left | | card 03.5.8.5: the `run` command |
+| `test_a_board_detach_calls_detach_board_once_with_the_run_options:14420` | left | | card 03.5.8.5: the `run` command |
+| `test_a_board_detach_exits_0_even_when_its_payload_reads_as_escalated:14458` | left | | card 03.5.8.5: the `run` command |
+| `test_run_help_and_examples_document_the_board_detach:14473` | left | | card 03.5.8.5: the `run` command |
+| `test_the_detached_child_adopts_the_lease_reports_then_releases_before_closing:14498` | reshaped | `HO::test_the_child_adopts_runs_the_engine_reports_then_releases` | the records closed after the release are `RunRecords.adopt`'s contract; the adapter is card `67fd98f3`'s (`test_orchestrate.md` Finding 46) |
+| `test_the_detached_child_reports_a_handled_error_and_releases:14537` | reshaped | `HO::test_the_child_reports_a_reported_error_under_the_lease_and_returns` | `am`'s `UnknownCardError` is not a `runs` error: rows `a-value-error`, `a-claim`, `a-refused-store` stand for `HANDLED` |
+| `test_a_crashing_detached_child_writes_no_report_and_still_releases:14559` | reshaped | `HO::test_a_crashing_child_writes_no_report_and_still_releases` | |
+| `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | reshaped | `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises`, `PR::test_release_handed_off_is_journalled` | claims, then lease, then the records closed is the adapter's (`test_orchestrate.md` Finding 46) |
 | `test_reset_records_a_stopped_run_canceled_through_one_journal_line:14660` | left | | `reset`: milestone 5 |
 | `test_reset_closes_a_run_that_never_saved_a_checkpoint:14711` | left | | `reset`: milestone 5 |
 | `test_reset_journals_canceled:14725` | left | | `reset`: milestone 5 |
@@ -735,16 +743,16 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `test_an_event_of_another_kind_is_skipped_by_the_check:15537` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `other-kind-skipped` |
 | `test_a_live_lease_is_not_checked_and_a_stale_one_is:15562` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
 | `test_a_live_lease_never_reads_the_events:15577` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live` | row `live`: a `DbEvents` subclass whose `run_lines` raises is never reached |
-| `test_a_detached_card_run_prints_one_envelope_and_leaves_the_lease_to_the_child:15597` | left | | the listing it reads is `RR::test_a_projects_runs_newest_first_with_progress_and_project`'s; the detached run: milestone 5 |
-| `test_detach_honours_pretty:15636` | left | | `run`: milestone 5 |
-| `test_the_detached_card_child_reports_the_foreground_payload_then_releases:15651` | left | | `run`: milestone 5 |
-| `test_a_parentless_card_is_refused_the_same_with_or_without_detach:15691` | left | | `run`: milestone 5 |
-| `test_a_claimed_card_is_refused_the_same_with_or_without_detach:15709` | left | | `run`: milestone 5 |
-| `test_a_failed_detach_releases_the_claim_and_lease_and_prints_no_detached_envelope:15741` | left | | `run`: milestone 5 |
-| `test_a_run_log_that_cannot_be_created_releases_through_the_recorded_stage:15761` | left | | `run`: milestone 5 |
-| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | left | | `run`: milestone 5 |
-| `test_a_card_run_without_detach_still_prints_its_full_payload:15812` | left | | `run`: milestone 5 |
-| `test_run_help_and_examples_document_detach:15833` | left | | `run`: milestone 5 |
+| `test_a_detached_card_run_prints_one_envelope_and_leaves_the_lease_to_the_child:15597` | left | | the listing it reads is `RR::test_a_projects_runs_newest_first_with_progress_and_project`'s; the hand-off's order and payload are `DX::test_a_detached_card_run_records_holds_opens_hands_off_and_detaches_driving_nothing` and `HO::test_the_child_is_detached_only_after_the_hold_is_closed_then_pointed_at_then_let_go`; one envelope on stdout is card `76c49443`'s, the host in the lease row card `67fd98f3`'s |
+| `test_detach_honours_pretty:15636` | left | | card 03.5.8.5: the `run` command |
+| `test_the_detached_card_child_reports_the_foreground_payload_then_releases:15651` | reshaped | `DX::test_the_detached_card_child_reports_the_foreground_payload_then_releases` | the report is `ok_report` of the payload a foreground run of the same board answers |
+| `test_a_parentless_card_is_refused_the_same_with_or_without_detach:15691` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_card_preflight_refusal_opens_and_detaches_nothing` | `RN` row `a card with no parent`, `DX` row `parentless` |
+| `test_a_claimed_card_is_refused_the_same_with_or_without_detach:15709` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_card_preflight_refusal_opens_and_detaches_nothing` | `RN` row `a card another run claims`, `DX` row `claimed` |
+| `test_a_failed_detach_releases_the_claim_and_lease_and_prints_no_detached_envelope:15741` | reshaped | `DX::test_a_failed_detach_releases_the_claims_and_lease`, `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises` | the error is `DetachRefusedError`, not an `OSError` ([engine-deviations.md](../engine-deviations.md#a-refused-detach-raises-detachrefusederror)); no envelope is the `run` command's, card `76c49443` |
+| `test_a_run_log_that_cannot_be_created_releases_through_the_recorded_stage:15761` | reshaped | `DX::test_a_run_log_that_cannot_be_opened_releases_through_the_recorded_stage` | the error is `DetachRefusedError`, not an `OSError` ([engine-deviations.md](../engine-deviations.md#a-refused-detach-raises-detachrefusederror)) |
+| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | reshaped | `HO::test_a_failed_holder_update_aborts_the_child_and_releases` | |
+| `test_a_card_run_without_detach_still_prints_its_full_payload:15812` | left | | card 03.5.8.5: the `run` command |
+| `test_run_help_and_examples_document_detach:15833` | left | | card 03.5.8.5: the `run` command |
 | `test_already_done_lists_finished_stories_and_subtasks:15843` | left | | milestone 5 |
 | `test_already_done_omits_out_of_play_cards_and_they_never_run:15853` | left | | `run`: milestone 5 |
 | `test_already_done_omits_an_out_of_play_story_even_with_finished_subtasks:15865` | left | | milestone 5 |
@@ -752,8 +760,8 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `test_check_run_targets_refuses_a_blank_story:15902` | left | | `run`: milestone 5 |
 | `test_check_run_targets_refuses_story_without_branch_prefix:15914` | left | | `run`: milestone 5 |
 | `test_check_run_targets_refuses_max_concurrent_with_story:15930` | left | | `run`: milestone 5 |
-| `test_check_run_targets_accepts_story_with_dry_run_or_detach:15953` | left | | `run`: milestone 5 |
-| `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | left | | `run`: milestone 5 |
+| `test_check_run_targets_accepts_story_with_dry_run_or_detach:15953` | left | | card 03.5.8.5: the `run` command |
+| `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | left | | card 03.5.8.5: the `run` command |
 | `test_check_run_targets_names_story_when_no_target_is_given:15977` | left | | `run`: milestone 5 |
 | `test_dry_run_story_previews_only_that_story_with_no_integrate:16060` | left | | milestone 5 |
 | `test_dry_run_story_roots_the_story_where_the_real_run_would:16120` | left | | milestone 5 |
@@ -769,7 +777,7 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `test_story_refusals_are_the_error_envelope_with_exit_3:16500` | left | | `run`: milestone 5 |
 | `test_a_story_dry_run_prints_its_preview_and_writes_nothing:16539` | left | | `run`: milestone 5 |
 | `test_a_story_dry_run_refusal_is_an_envelope_with_exit_3:16562` | left | | `run`: milestone 5 |
-| `test_story_detach_dispatches_detach_story_with_the_run_options:16582` | left | | `run`: milestone 5 |
+| `test_story_detach_dispatches_detach_story_with_the_run_options:16582` | left | | card 03.5.8.5: the `run` command |
 | `test_run_help_and_examples_document_the_story_option:16620` | left | | `run`: milestone 5 |
 | `test_verify_from_env_reaches_run_card:16667` | left | | `run`: milestone 5 |
 | `test_verify_from_env_round_trips_hostile_values_to_run_card:16679` | left | | `run`: milestone 5 |
@@ -783,7 +791,7 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `test_a_stray_am_verify_json_is_popped_and_ignored_without_the_flag:16797` | left | | `run`: milestone 5 |
 | `test_verify_from_env_is_hidden_from_help:16811` | left | | `run`: milestone 5; `resume`: milestone 5 |
 | `test_the_argv_warning_ends_a_card_payloads_warnings:16841` | left | | `run`: milestone 5 |
-| `test_the_argv_warning_reaches_a_detached_hand_off_payload:16858` | left | | `run`: milestone 5 |
+| `test_the_argv_warning_reaches_a_detached_hand_off_payload:16858` | left | | card 03.5.8.5: the `run` command |
 | `test_the_argv_warning_ends_a_resume_payloads_warnings:16879` | left | | `resume`: milestone 5 |
 | `test_without_an_obj_payloads_are_unchanged:16891` | left | | `resume`: milestone 5; `run`: milestone 5 |
 | `test_argv_warnings_never_reach_an_error_envelope:16907` | left | | `run`: milestone 5 |
@@ -820,7 +828,7 @@ For the card run: `KR` is `tests/modules/runs/application/services/test_card_run
 | `test_harness_timeout_parse_refuses_each_bad_value:17624` | left | | milestone 5 |
 | `test_harness_timeout_parse_lists_the_milestone_phases_in_declared_order:17632` | left | | milestone 5 |
 | `test_preflight_card_records_the_harness_timeouts:17646` | moved | `CF::test_a_card_run_records_its_harness_timeouts` |  |
-| `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | left | | the `run_card` half: `KR::test_the_driver_is_built_once_from_the_recorded_started_run` rows `default-and-per-phase`, `per-phase-alone`; the detach half: card 03.5.7.1 |
+| `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` rows `default-and-per-phase`, `per-phase-alone`; the detach half: `DX` |
 | `test_run_passes_harness_timeouts_through:17769` | left | | `run`: milestone 5 |
 | `test_run_without_harness_timeout_passes_no_new_keys:17783` | left | | `run`: milestone 5 |
 | `test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing:17820` | left | | `run`: milestone 5 |
