@@ -25,6 +25,11 @@ class RunReads(Protocol):
         """The newest open checkpoint of `card_id` under `workflow`, across every run, or `None`."""
         ...
 
+    def latest_run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool) -> Checkpoint | None:
+        """The highest-`seq` checkpoint of `card_id` in the run `run_id`, of reason `turn` only with `turn_only`, or
+        `None`; an unknown run is `None`."""
+        ...
+
     def checkpoint_cards(self, run_id: str) -> list[tuple[str, str]]:
         """Each `(card_id, workflow)` with a checkpoint under `run_id`, once, ordered by card then workflow."""
         ...

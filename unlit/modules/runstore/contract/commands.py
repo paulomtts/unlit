@@ -258,6 +258,16 @@ class ShowCheckpoint:
 
 
 @dataclass(frozen=True)
+class ShowRunCheckpoint:
+    """Show the highest-`seq` checkpoint of the card `card_id` in the run `run_id`, any reason, or of reason `turn`
+    only with `turn_only`. Needs no hold and reads no other run."""
+
+    run_id: str
+    card_id: str
+    turn_only: bool = False
+
+
+@dataclass(frozen=True)
 class LocateRepo:
     """Locate the repository `repo_dir` (as typed): `~` expanded, made absolute, symlinks followed."""
 

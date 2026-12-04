@@ -62,6 +62,13 @@ class DbRunReads:
         with self._database.reading() as connection:
             return self._checkpoints.latest_open_checkpoint(card_id, workflow, connection=connection)
 
+    def latest_run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool) -> Checkpoint | None:
+        """`run_id`'s newest checkpoint of `card_id`, of reason `turn` only with `turn_only`, or `None`."""
+        with self._database.reading() as connection:
+            if turn_only:
+                return self._checkpoints.latest_turn_checkpoint(run_id, card_id, connection=connection)
+            return self._checkpoints.latest_checkpoint(run_id, card_id, connection=connection)
+
     def checkpoint_cards(self, run_id: str) -> list[tuple[str, str]]:
         """The `(card, workflow)` pairs `run_id` saved checkpoints under."""
         with self._database.reading() as connection:
