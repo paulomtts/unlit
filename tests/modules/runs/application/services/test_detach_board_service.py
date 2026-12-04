@@ -36,6 +36,7 @@ EVERY_ARGUMENT: dict[str, Any] = {
     "isolation_warning": "bwrap is old",
     "harness_timeout": 600.0,
     "harness_timeouts": {"review": 900.0},
+    "max_limit_wait_hours": 6.0,
 }
 
 

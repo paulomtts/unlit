@@ -147,6 +147,8 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
                  RunConfig(max_concurrent_stories=1, story_id=A, harness_timeout=600.0,
                            harness_timeouts={"review": 900.0}),
                  id="harness-timeouts"),
+    pytest.param({"max_limit_wait_hours": 6.0},
+                 RunConfig(max_concurrent_stories=1, story_id=A, max_limit_wait_hours=6.0), id="max-limit-wait"),
 ])
 def test_the_supervisor_is_built_once_from_the_recorded_started_run_row(overrides, config):
     rig = a_rig()

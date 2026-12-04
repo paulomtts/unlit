@@ -161,6 +161,8 @@ def test_a_clean_milestone_run_drives_in_order_integrates_and_reports():
     pytest.param({"max_concurrent": 3}, {"max_concurrent_stories": 3}, ((), False), id="bound"),
     pytest.param({"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}},
                  {"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}}, ((), False), id="harness-timeouts"),
+    pytest.param({"max_limit_wait_hours": 6.0}, {"max_limit_wait_hours": 6.0}, ((), False), id="max-limit-wait"),
+    pytest.param({}, {"max_limit_wait_hours": 0.0}, ((), False), id="max-limit-wait-omitted"),
 ])
 def test_every_run_input_reaches_the_recorded_run(overrides, config, handed):
     rig = a_milestone_rig()

@@ -527,6 +527,33 @@ def test_a_refusal_is_the_same_with_or_without_dry_run(row):
     assert (answer, {"hold", "record_run", "refresh_repository"} & {entry[0] for entry in rig.journal}) == (then, set())
 
 
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
+])
+def test_the_limit_wait_reaches_the_recorded_run(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, max_limit_wait_hours=6.0))
+
+    assert rig.runs()[0].config.max_limit_wait_hours == 6.0
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+])
+def test_the_limit_wait_reaches_a_detached_run_s_record(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, max_limit_wait_hours=6.0, detach=True))
+
+    assert rig.runs()[0].config.max_limit_wait_hours == 6.0
+
+
 RUN_ONLY = {
     "commands": ("pytest",),
     "allow_no_verification": True,

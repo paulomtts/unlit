@@ -188,6 +188,19 @@ def test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override():
     assert (pre.run_record.config.harness_timeout, pre.run_record.config.harness_timeouts) == (600.0, {"review": 900.0})
 
 
+def test_a_fresh_run_records_its_limit_wait():
+    assert a_seeded_rig().fresh(max_limit_wait_hours=6.0).run_record.config.max_limit_wait_hours == 6.0
+
+
+def test_a_resume_keeps_the_recorded_limit_wait():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run(max_limit_wait_hours=2.0))
+
+    pre = rig.resume(max_limit_wait_hours=6.0)
+
+    assert pre.run_record.config.max_limit_wait_hours == 2.0
+
+
 def test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch():
     rig = a_rig()
     seed_milestone(rig.board.board)

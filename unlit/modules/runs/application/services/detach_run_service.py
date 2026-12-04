@@ -54,6 +54,7 @@ class DetachRunService:
         isolation_warning: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
     ) -> dict[str, Any]:
         """Start a run of the card `card_id` whose drive runs in a detached child, and answer the hand-off's payload.
 
@@ -76,6 +77,7 @@ class DetachRunService:
             isolation_warning=isolation_warning,
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
+            max_limit_wait_hours=max_limit_wait_hours,
         )
         with self._cards.recorded(pre) as token:
             files = self._detacher.open_run_log(pre.run_id)
@@ -102,6 +104,7 @@ class DetachRunService:
         isolation_warning: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
     ) -> dict[str, Any]:
         """Start a run of the story `story` whose engine runs in a detached child, and answer the hand-off's payload.
 
@@ -120,6 +123,7 @@ class DetachRunService:
             isolation_warning=isolation_warning,
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
+            max_limit_wait_hours=max_limit_wait_hours,
         )
         return self._recorded(pre, commands=commands, allow_no_verification=allow_no_verification)
 
@@ -137,6 +141,7 @@ class DetachRunService:
         isolation_warning: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
     ) -> dict[str, Any]:
         """Start a fresh run of the milestone `milestone` whose engine runs in a detached child, and answer the
         hand-off's payload.
@@ -164,6 +169,7 @@ class DetachRunService:
             isolation_warning=isolation_warning,
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
+            max_limit_wait_hours=max_limit_wait_hours,
         )
         return self._recorded(pre, commands=commands, allow_no_verification=allow_no_verification)
 

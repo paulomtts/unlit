@@ -33,6 +33,7 @@ class MilestoneRunService:
         resume_run_id: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
         harness_override: HarnessOverride | None = None,
     ) -> dict[str, Any]:
         """Run the milestone `milestone` of the repository at `root` in one event loop of its own, and answer the report.
@@ -61,6 +62,7 @@ class MilestoneRunService:
             resume_run_id=resume_run_id,
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
+            max_limit_wait_hours=max_limit_wait_hours,
             harness_override=harness_override,
         ))
 
@@ -79,6 +81,7 @@ class MilestoneRunService:
         resume_run_id: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
         harness_override: HarnessOverride | None = None,
         slots: asyncio.Semaphore | None = None,
     ) -> dict[str, Any]:
@@ -105,6 +108,7 @@ class MilestoneRunService:
             resume_run_id=resume_run_id,
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
+            max_limit_wait_hours=max_limit_wait_hours,
             harness_override=harness_override,
         )
         with self._engine.recorded(pre) as recorded:

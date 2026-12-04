@@ -339,4 +339,5 @@ def _arguments(cmd: StartRun) -> dict[str, Any]:
         "isolation_warning": cmd.isolation_warning,
         "harness_timeout": cmd.harness_timeout,
         "harness_timeouts": cmd.harness_timeouts,
+        "max_limit_wait_hours": cmd.max_limit_wait_hours,
     }

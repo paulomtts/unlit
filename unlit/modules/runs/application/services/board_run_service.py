@@ -38,6 +38,7 @@ class BoardRunService:
         isolation_warning: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
     ) -> dict[str, Any]:
         """Run every open milestone of the board of the repository at `root`, and answer the board's payload.
 
@@ -56,6 +57,7 @@ class BoardRunService:
             isolation_warning=isolation_warning,
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
+            max_limit_wait_hours=max_limit_wait_hours,
         )
 
     def engine(
@@ -68,6 +70,7 @@ class BoardRunService:
         isolation_warning: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
     ) -> dict[str, Any]:
         """Run the open milestones `pre` approved, and answer `{"ok", "board": True, "levels", "milestones"}`.
 
@@ -98,6 +101,7 @@ class BoardRunService:
             "max_concurrent": pre.max_concurrent,
             "harness_timeout": harness_timeout,
             "harness_timeouts": harness_timeouts,
+            "max_limit_wait_hours": max_limit_wait_hours,
         }
         entries = asyncio.run(self._board(pre, given))
         milestones = [entries[card.id] for card in pre.milestones]

@@ -123,12 +123,13 @@ def test_every_run_argument_reaches_each_milestone():
     payload = run_board(
         rig, milestones, max_concurrent=3, commands=["uv run pytest"], allow_no_verification=True, launcher="bwrap",
         isolation_warning="bwrap is old", harness_timeout=600.0, harness_timeouts={"review": 900.0},
+        max_limit_wait_hours=6.0,
     )
 
     common = {
         "root": ROOT, "commands": ["uv run pytest"], "allow_no_verification": True, "launcher": "bwrap",
         "isolation_warning": "bwrap is old", "max_concurrent": 3, "harness_timeout": 600.0,
-        "harness_timeouts": {"review": 900.0},
+        "harness_timeouts": {"review": 900.0}, "max_limit_wait_hours": 6.0,
     }
     called = {milestone: {key: value for key, value in given.items() if key != "slots"}
               for milestone, given in milestones.calls.items()}
@@ -253,6 +254,15 @@ def test_engine_gives_the_payload_run_gives():
     through_engine = second.board_runs().engine(pre)
 
     assert (through_engine, through_engine["ok"]) == (through_run, True)
+
+
+def test_a_board_run_without_a_limit_wait_hands_zero_to_each_milestone():
+    rig = a_board((901, ()), (902, (901,)))
+    milestones = RecordingMilestones(rig.milestone_runs().run_async)
+
+    run_board(rig, milestones)
+
+    assert [given["max_limit_wait_hours"] for given in milestones.calls.values()] == [0.0, 0.0]
 
 
 def test_a_board_run_without_harness_timeouts_hands_none_to_each_milestone():

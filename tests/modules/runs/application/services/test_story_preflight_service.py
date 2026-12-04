@@ -216,6 +216,15 @@ def test_a_story_run_records_its_harness_timeouts():
     ) == ((600.0, {"review": 900.0}), (None, {}))
 
 
+def test_a_story_run_records_its_limit_wait():
+    rig = a_seeded_rig()
+
+    pre = rig.run(max_limit_wait_hours=6.0)
+    default = rig.run()
+
+    assert (pre.run_record.config.max_limit_wait_hours, default.run_record.config.max_limit_wait_hours) == (6.0, 0.0)
+
+
 def test_the_plan_levels_and_tips_are_cut_to_the_selected_story():
     rig = a_rig()
     board = rig.board.board
