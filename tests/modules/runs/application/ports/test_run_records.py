@@ -5,8 +5,10 @@ import pytest
 
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, an_attempt
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.ports.run_records import RunRecords
-from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
+from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 
 STORY = StoryRun(card_id="bases", title="Merged bases", level=0, status="started")
@@ -98,3 +100,99 @@ def test_the_open_checkpoint_is_answered_per_card_and_workflow():
     with pytest.raises(RuntimeError) as caught:
         port.latest_open_checkpoint("c2", "task")
     assert caught.value is failure
+
+
+def test_a_run_write_is_journalled():
+    run = a_milestone_run("20260924T120000Z-00000009")
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+
+    port.record_run(run)
+
+    assert fake.journal == [("record_run", run)]
+
+
+def test_hold_yields_the_token_and_releases_it_on_leaving():
+    fake = FakeRunRecords(token="t-7")
+    port: RunRecords = fake
+
+    with port.hold("r1", ["card:a", "branch:m3"]) as token:
+        inside = list(fake.journal)
+
+    assert (token, inside, fake.journal) == (
+        "t-7",
+        [("hold", "r1", ("card:a", "branch:m3"))],
+        [("hold", "r1", ("card:a", "branch:m3")), ("release", "t-7")],
+    )
+
+
+@pytest.mark.parametrize("raised", [
+    pytest.param(RuntimeError("the drive failed"), id="runtime-error"),
+    pytest.param(KeyboardInterrupt(), id="keyboard-interrupt"),
+])
+def test_hold_releases_on_an_exception_and_lets_it_through(raised):
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+
+    with pytest.raises(type(raised)) as caught, port.hold("r1", ["card:a"]):
+        raise raised
+
+    assert (caught.value, fake.journal) == (raised, [("hold", "r1", ("card:a",)), ("release", "lease-token")])
+
+
+@pytest.mark.parametrize("refusal, error", [
+    pytest.param(LeaseHolder(run_id="r1", pid=7, host="box", heartbeat_at=BEAT), LeaseHeldError, id="lease-held"),
+    pytest.param(ClaimHolder(key="card:a", run_id="r2", pid=8, host="box", heartbeat_at=BEAT), ClaimHeldError,
+                 id="claim-held"),
+])
+def test_a_refused_hold_raises_before_yielding_and_releases_nothing(refusal, error):
+    fake = FakeRunRecords(refusal=refusal)
+    port: RunRecords = fake
+    entered: list[str] = []
+
+    with pytest.raises(error) as caught, port.hold("r1", ["card:a"]) as token:
+        entered.append(token)
+
+    assert (caught.value.holder, entered, fake.journal) == (refusal, [], [("hold", "r1", ("card:a",))])
+
+
+class RecordingStop(StopSignal):
+    def __init__(self) -> None:
+        super().__init__()
+        self.commands: list[str] = []
+
+    def request(self, command):
+        self.commands.append(command)
+        return super().request(command)
+
+
+def test_controlled_applies_its_controls_in_order_then_runs_the_work():
+    fake = FakeRunRecords(controls=("pause", "cancel"))
+    port: RunRecords = fake
+    stop = RecordingStop()
+    seen: list[tuple] = []
+
+    def work() -> str:
+        seen.append((list(stop.commands), list(fake.journal)))
+        return "answer"
+
+    answer = port.controlled(work, token="t-7", stop=stop)
+
+    assert (answer, seen, stop.requested, fake.journal) == (
+        "answer", [(["pause", "cancel"], [("controlled", "t-7")])], "cancel",
+        [("controlled", "t-7"), ("closed", "t-7")],
+    )
+
+
+def test_controlled_lets_an_exception_of_the_work_through():
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+    failure = RuntimeError("the walk crashed")
+
+    def work() -> str:
+        raise failure
+
+    with pytest.raises(RuntimeError) as caught:
+        port.controlled(work, token="t-7", stop=StopSignal())
+
+    assert (caught.value, fake.journal) == (failure, [("controlled", "t-7")])
