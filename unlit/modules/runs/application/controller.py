@@ -1,8 +1,11 @@
 import asyncio
+from pathlib import Path
 from typing import Any
 
+from unlit.kernel.stop import Command
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_run_service import CardRunService
+from unlit.modules.runs.application.services.control_service import ControlService
 from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
 from unlit.modules.runs.application.services.dry_run_service import DryRunService
@@ -11,11 +14,17 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
+    CancelResult,
+    CancelRun,
     CheckpointMismatched,
     Claimed,
+    ControlRefused,
+    ControlRequested,
     MilestoneBlockers,
     MilestoneNotFound,
     ParentlessCard,
+    PauseResult,
+    PauseRun,
     RecordsRefused,
     RepositoryBusy,
     RunCard,
@@ -39,6 +48,7 @@ from unlit.modules.runs.domain.errors import (
     CensusOrderError,
     CheckpointMismatchError,
     ClaimedError,
+    ControlRefusedError,
     DependencyCycleError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
@@ -65,6 +75,8 @@ class RunsController:
         detached: DetachRunService,
         detached_board: DetachBoardService,
         dry: DryRunService,
+        *,
+        control: ControlService,
     ) -> None:
         self._card = card
         self._story = story
@@ -73,6 +85,7 @@ class RunsController:
         self._detached = detached
         self._detached_board = detached_board
         self._dry = dry
+        self._control = control
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -130,6 +143,26 @@ class RunsController:
             return WalkFailed(str(error))
         except CheckpointMismatchError as error:
             return CheckpointMismatched(str(error))
+
+    def pause(self, cmd: PauseRun) -> PauseResult:
+        """Ask the process that holds `cmd.run_id` to park the run at its next phase boundary, with `cmd.repo_dir` as
+        given: `ControlRequested` with the answer's payload, or `ControlRefused` with the store's refusal (its kind and
+        message), nothing recorded. Reads no setting, no clock and no board, and starts no event loop; any other
+        exception propagates."""
+        return self._requested("pause", cmd.run_id, cmd.repo_dir)
+
+    def cancel(self, cmd: CancelRun) -> CancelResult:
+        """Ask the process that holds `cmd.run_id` to stop the run at its next phase boundary and close it for good, with
+        `cmd.repo_dir` as given: `ControlRequested` with the answer's payload, or `ControlRefused` with the store's
+        refusal (its kind and message), nothing recorded. Reads no setting, no clock and no board, and starts no event
+        loop; any other exception propagates."""
+        return self._requested("cancel", cmd.run_id, cmd.repo_dir)
+
+    def _requested(self, command: Command, run_id: str, repo_dir: Path) -> ControlRequested | ControlRefused:
+        try:
+            return ControlRequested(self._control.request(run_id, command, repo_dir))
+        except ControlRefusedError as error:
+            return ControlRefused(error.kind, error.message)
 
     def _previewed(self, cmd: StartRun) -> RunResult:
         target = cmd.target

@@ -171,3 +171,26 @@ RunResult = (
 )
 """What starting a run answers: `RunReported` with the run's report, `RunDetached` with a detached run's hand-off,
 `RunPreviewed` with a dry run's preview, or the one variant naming why it stopped short."""
+
+
+@dataclass(frozen=True)
+class ControlRequested:
+    """The request is recorded, or an earlier one already covers it: `data` is the answer, with `run_id`, `command`,
+    `effective`, `requested_at`, `already_requested` and `message`."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class ControlRefused:
+    """The request was refused and nothing was recorded: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+PauseResult = ControlRequested | ControlRefused
+"""What asking a run to pause answers."""
+
+CancelResult = ControlRequested | ControlRefused
+"""What asking a run to cancel answers."""

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.modules.runs.application.helpers import controller
 from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
@@ -41,12 +42,10 @@ from tests.modules.runs.application.services.story_rig import (
 )
 from tests.modules.runs.builders import a_board_prefix, a_plan_id
 from tests.modules.runs.graph_works import Killed
-from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.logic.board_stem import board_stem
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
@@ -293,13 +292,6 @@ def an_integrate_walk_ending(error: Exception) -> Rig:
     rig.steps.merges[A2_BRANCH] = CONFLICT
     rig.integrate_ends.append(error)
     return rig
-
-
-def controller(rig: Rig) -> RunsController:
-    return RunsController(
-        rig.card_runs(), StoryRunService(rig.preflights(), rig.engine()), rig.milestone_runs(), rig.board_runs(),
-        rig.detach_runs(), rig.detach_boards(), rig.dry_runs(),
-    )
 
 
 def start(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: object) -> StartRun:

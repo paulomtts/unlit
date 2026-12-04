@@ -1,5 +1,6 @@
 """Contract: what comes back from starting a run."""
 
+import dataclasses
 from typing import get_args
 
 import pytest
@@ -7,11 +8,15 @@ import pytest
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
+    CancelResult,
     CheckpointMismatched,
     Claimed,
+    ControlRefused,
+    ControlRequested,
     MilestoneBlockers,
     MilestoneNotFound,
     ParentlessCard,
+    PauseResult,
     RecordsRefused,
     RepositoryBusy,
     RunDetached,
@@ -94,3 +99,20 @@ def test_a_detached_run_is_a_run_result():
 
 def test_a_previewed_run_is_a_run_result():
     assert RunPreviewed in get_args(RunResult)
+
+
+def test_the_control_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ControlRefused("NotRunningError", "m").kind = "DeadRunError"
+
+    assert [
+        ControlRequested({"run_id": "r1"}) == ControlRequested({"run_id": "r1"}),
+        ControlRequested({"run_id": "r1"}) != ControlRequested({"run_id": "r2"}),
+        ControlRefused("NotRunningError", "m") == ControlRefused("NotRunningError", "m"),
+        ControlRefused("NotRunningError", "m") != ControlRefused("DeadRunError", "m"),
+        ControlRefused("NotRunningError", "m") != ControlRefused("NotRunningError", "n"),
+    ] == [True] * 5
+
+
+def test_a_pause_or_a_cancel_is_requested_or_refused():
+    assert (set(get_args(PauseResult)), set(get_args(CancelResult))) == ({ControlRequested, ControlRefused},) * 2

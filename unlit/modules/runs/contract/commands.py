@@ -66,3 +66,21 @@ class StartRun:
     harness_timeouts: Mapping[str, float] = field(default_factory=dict)
     detach: bool = False
     dry_run: bool = False
+
+
+@dataclass(frozen=True)
+class PauseRun:
+    """Ask the process that holds the run `run_id` to park it at its next phase boundary, as the repository `repo_dir`
+    (as typed) asks."""
+
+    run_id: str
+    repo_dir: Path
+
+
+@dataclass(frozen=True)
+class CancelRun:
+    """Ask the process that holds the run `run_id` to stop it at its next phase boundary and close it for good, as the
+    repository `repo_dir` (as typed) asks."""
+
+    run_id: str
+    repo_dir: Path
