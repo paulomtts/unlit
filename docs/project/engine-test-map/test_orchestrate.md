@@ -30,7 +30,13 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/services/test_milestone_preflight_service.py`, `SN` is
 `tests/modules/runs/application/services/test_story_census_service.py`, `RB` is
 `tests/modules/runs/application/ports/test_runs_board.py`, `SY` is
-`tests/modules/runs/application/services/test_story_preflight_service.py`.
+`tests/modules/runs/application/services/test_story_preflight_service.py`, `BX` is
+`tests/modules/runs/application/logic/test_board_prefixes.py`, `MB` is
+`tests/modules/runs/application/logic/test_milestone_bases.py`, `BC` is
+`tests/modules/runs/application/logic/test_board_claims.py`, `MS` is
+`tests/modules/runs/application/logic/test_milestone_status.py`, `BF` is
+`tests/modules/runs/application/services/test_board_preflight_service.py`, `DP` is
+`tests/modules/runs/domain/test_preflight.py`.
 
 ## Findings
 
@@ -50,8 +56,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
    [engine-deviations.md](../engine-deviations.md).
 5. `collect_outcomes` takes the ids of the nodes that produced an output, not the `grafo` nodes; that the adapter gives
    exactly those ids is proved with the real graph. Closed by card `2fe248df`.
-6. `t:732` is proved here only for the payload; the board status (`milestone_status`) and the run-end comment
-   (`compose_run_end`) are other cards'. Closed by card `321468e4`.
+6. `t:732` is proved here only for the payload; the board status is `milestone_status`'s
+   (`MS::test_either_cancel_key_reads_as_canceled`), and the run-end comment (`compose_run_end`) is another card's.
+   Closed by card `321468e4`.
 7. `RunRecords` and the two new `WorkflowSteps` methods have a fake and no adapter: `runstore`'s contract has no story
    or attempt write, no run load and no checkpoint read yet, and `workflow`'s `RefreshRepository` and `SetCardStatus`
    are not yet wired to `runs`. That a run of another repository's project is absent from `load_run` (`t:4633`) is
@@ -101,6 +108,30 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 22. The story preflight takes an absolute root and refuses a relative one
     (`SY::test_a_relative_root_is_refused_before_the_board_is_asked`), as the milestone preflight does; resolving
     `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
+23. `_local_branch_exists` is not built: the board preflight's lookup is `WorkflowSteps.ref_exists(root,
+    "refs/heads/<branch>")`, whose adapter is proved over a scripted git
+    (`tests/modules/workflow/application/test_check_ref.py`); that a real git answers `False` for a same-named tag or
+    remote-tracking ref and fails with exit 128 outside a repository is proved by real git only in the board scenarios,
+    whose replay is card `5ca8f66f`'s. Closed by card `5ca8f66f`.
+24. The board preflight takes an absolute root and refuses a relative one
+    (`BF::test_bad_arguments_are_refused_before_the_board_is_read`), as the milestone and story preflights do;
+    resolving `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
+25. `board_prefix_of` (how `run --board` derives each milestone's prefix from `--branch-prefix` and the card) is not
+    built: the preflight takes the derivation as `branch_prefix_of`, and its only caller is the command. Closed by card
+    `76c49443`.
+26. What a board run dispatches after its preflight (each milestone run, its `base_branch`, the order, nothing dispatched
+    after a refusal) is the board run's; the `run_board` rows prove only the preflight half here. Closed by card
+    `87bdacd7`.
+27. `logic/` takes no callback (the `no-callbacks` guard), so the two rules that call one each come in two steps, the
+    caller asking in between, as `blocker_tips` and `restricted_stories` do: `prefix_cards` lists the cards whose prefix
+    is derived and `board_prefixes` checks the `(card id, prefix)` pairs; `bases_lookups` lists the integrate branches
+    to look up and `milestone_bases` takes the local ones. Through `BoardPreflightService` the cards derived, the
+    branches looked up, the answer and every refusal are the same; only the order differs where a call fails: every
+    prefix is derived before any is checked, so a derivation that raises wins over an earlier card's blank or shared
+    prefix; and every needed branch is looked up before any milestone's blockers are judged, so a lookup's
+    `WorkflowStepError` wins over an earlier milestone's `MilestoneBlockersError`, and a branch two milestones need is
+    looked up once, not once per milestone (`MB::test_a_branch_two_milestones_need_is_looked_up_once`,
+    `BF::test_a_branch_two_milestones_need_is_looked_up_once`). None, by design.
 
 ## Where each name went
 
@@ -136,8 +167,16 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `preflight_story` (1889) | the sequence of a fresh story run: reads, refusals, `refresh_git`, the record; no `drive` (Finding 21) | `runs/application/services/story_preflight_service.py`: `StoryPreflightService.preflight` |
 | `cli.refuse_claimed`, `cli.ClaimedError`, `cli._claimed_error` | the read-only claim refusal | `RunRecords.live_claim` (read); `runs/domain/errors.py`: `ClaimedError` (refusal and message); `runs/domain/claims.py`: `ClaimHolder` |
 | `_restricted_stories` (1786) | a story run's stories: the done blockers it stacks on, then itself | `runs/application/logic/story_blockers.py`: `blocker_tips` (the refusal and the lookups to make), `restricted_stories` (the cut) |
-| `_local_branch_exists` (2885), the lookup only | is a done blocker's tip a local branch | `WorkflowSteps.ref_exists(root, "refs/heads/<branch>")`, asked by `StoryCensusService` |
+| `_local_branch_exists` (2885), the lookup only | is a done blocker's tip, or a blocker's integrate branch, a local branch | `WorkflowSteps.ref_exists(root, "refs/heads/<branch>")`, asked by `StoryCensusService` and by `BoardPreflightService` |
 | `story_census` (1832), `_story_plan` (1856) | a story run's census and its `(plan, levels, tips, keys)` | `runs/application/services/story_census_service.py`: `StoryCensusService.story_census`, `.story_plan` |
+| `BoardStatus` (2710) | how one milestone of a board run ended | `runs/domain/models.py` |
+| `board_prefixes` (2715) | each open milestone's branch prefix, then its direct blocker roots' | `runs/application/logic/board_prefixes.py`: `prefix_cards` (the cards to derive), `board_prefixes` (the derived pairs checked) (Finding 27) |
+| `MilestoneBlockersError` (2766) | a milestone that would stack on two branches | `runs/domain/errors.py` |
+| `milestone_bases` (2792), `_blocker_branch` (2776) | the branch each open milestone stacks on; a needed blocker's `<prefix>-integrate`, private to it | `runs/application/logic/milestone_bases.py`: `bases_lookups` (the branches to look up), `milestone_bases` (the bases, given the local ones) (Finding 27) |
+| `board_claims` (2848) | every open milestone's claim keys, deduplicated | `runs/application/logic/board_claims.py` |
+| `milestone_status` (2864) | a milestone run's payload read as a board status | `runs/application/logic/milestone_status.py` |
+| `BoardPreflight` (2918) | what stage 1 of a board run read and decided | `runs/domain/preflight.py` |
+| `preflight_board` (2941) | stage 1 of a board run: the argument checks, the board read, the refusals, the claim check | `runs/application/services/board_preflight_service.py`: `BoardPreflightService.preflight` |
 
 Not built here:
 
@@ -178,7 +217,7 @@ Not built here:
 | `test_controlled_payload_on_pause_lists_stopped_completed_pending_and_the_resume_hint:635` | reshaped | `CP::test_a_pause_lists_stopped_completed_pending_and_the_resume_hint` | the hint reads `unlit resume run-1` |
 | `test_controlled_payload_on_cancel_has_no_resume_and_lists_escalations_primary_first:671` | reshaped | `CP::test_a_cancel_lists_escalations_primary_first_and_has_no_resume_hint`, `CP::test_an_unmarked_cancel_leads_with_the_first_escalation` | split in two: the marked and the unmarked primary |
 | `test_controlled_payload_on_cancel_without_escalations_omits_escalations_and_never_has_escalated:712` | reshaped | `CP::test_a_control_payload` | a table, one row per set of absent keys |
-| `test_a_controlled_cancel_payload_reads_as_canceled_on_board_and_comment:732` | left | — | card 03.5.4.5: the canceled board status is `milestone_status`, and the run-end comment is card 03.5.2.1's `compose_run_end`; the payload half is `CP::test_a_cancel_payload_leads_with_the_canceled_status` (Finding 6) |
+| `test_a_controlled_cancel_payload_reads_as_canceled_on_board_and_comment:732` | reshaped | `CP::test_a_cancel_payload_leads_with_the_canceled_status`, `MS::test_either_cancel_key_reads_as_canceled` | the payload is `CP`'s, the canceled board status `MS`'s; the run-end comment is card 03.5.2.1's `compose_run_end` (Finding 6) |
 | `test_the_integrated_payload_is_plain_json_with_the_worktree_as_a_string:748` | left | — | card 03.5.3.2: `IntegrateSuccess` and `integrated_payload` (Finding 1) |
 | `test_the_integrate_escalation_payload_names_the_phase_story_and_files:764` | left | — | card 03.5.3.2: `IntegrateEscalation` and `integrate_escalated_payload` (Finding 1) |
 | `test_a_final_verification_escalation_payload_has_no_story:782` | left | — | card 03.5.3.2: `IntegrateEscalation` and `integrate_escalated_payload` (Finding 1) |
@@ -349,53 +388,53 @@ Not built here:
 | `test_a_cancel_whose_comments_the_board_refuses_is_still_cancelled_with_warnings:6862` | left | — | card 03.5.6.4: `run_milestone`: refused cancel comments still cancel, with warnings |
 | `test_a_pause_leaves_exactly_one_paused_run_end_on_the_milestone:6890` | left | — | card 03.5.6.4: `run_milestone`: a pause leaves exactly one paused run-end comment |
 | `test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end:6920` | left | — | card 03.5.6.4: `run_milestone` resume: a paused then resumed run leaves two run-ends |
-| `test_board_prefixes_maps_each_milestone_to_its_callers_prefix_in_order:6980` | left | — | card 03.5.4.5: `board_prefixes`: maps each milestone to its caller's prefix in order |
-| `test_board_prefixes_refuses_a_blank_prefix:6989` | left | — | card 03.5.4.5: `board_prefixes`: refuses a blank prefix |
-| `test_board_prefixes_refuses_two_milestones_on_one_prefix:6994` | left | — | card 03.5.4.5: `board_prefixes`: refuses two milestones on one prefix |
-| `test_board_prefixes_keys_a_done_blocker_root_after_the_given_milestones:7015` | left | — | card 03.5.4.5: `board_prefixes`: keys a done blocker root after the given milestones |
-| `test_board_prefixes_keys_a_blocker_root_of_any_non_open_status:7034` | left | — | card 03.5.4.5: `board_prefixes`: keys a blocker root of any non-open status |
-| `test_board_prefixes_never_derives_a_root_nobody_blocks_on:7045` | left | — | card 03.5.4.5: `board_prefixes`: never derives a root nobody blocks on |
-| `test_board_prefixes_keys_only_direct_blockers_of_the_given_milestones:7066` | left | — | card 03.5.4.5: `board_prefixes`: keys only direct blockers |
-| `test_board_prefixes_ignores_a_blocker_id_that_is_not_a_root:7077` | left | — | card 03.5.4.5: `board_prefixes`: ignores a blocker id that is not a root |
-| `test_board_prefixes_keys_a_blocker_named_twice_once:7087` | left | — | card 03.5.4.5: `board_prefixes`: keys a blocker named twice once |
-| `test_board_prefixes_refuses_a_blank_prefix_for_a_blocker_root:7107` | left | — | card 03.5.4.5: `board_prefixes`: refuses a blank prefix for a blocker root |
-| `test_board_prefixes_refuses_a_blocker_root_sharing_an_open_milestones_prefix:7118` | left | — | card 03.5.4.5: `board_prefixes`: refuses a blocker root sharing an open milestone's prefix |
-| `test_board_prefixes_with_roots_but_no_non_open_blocker_is_todays_result:7138` | left | — | card 03.5.4.5: `board_prefixes`: roots without a non-open blocker change nothing |
-| `test_a_blocker_keeps_its_prefix_once_done_and_milestone_bases_stacks_on_it:7153` | left | — | card 03.5.4.5: `board_prefixes`: a done blocker keeps its prefix for `milestone_bases` |
-| `test_board_claims_unions_each_milestones_claims_first_occurrence_first:7170` | left | — | card 03.5.4.5: `board_claims`: unions each milestone's claims, first occurrence first |
-| `test_board_claims_takes_each_milestones_keys_from_milestone_claims:7186` | left | — | card 03.5.4.5: `board_claims`: takes each milestone's keys from `milestone_claims` |
-| `test_milestone_status_reads_a_run_milestone_payload:7206` | left | — | card 03.5.4.5: `milestone_status`: reads a `run_milestone` payload |
-| `test_milestone_status_reads_either_cancel_key:7223` | left | — | card 03.5.4.5: `milestone_status`: reads either cancel key |
-| `test_milestone_status_never_returns_the_legacy_spelling:7227` | left | — | card 03.5.4.5: `milestone_status`: never returns the legacy spelling |
-| `test_milestone_bases_puts_unblocked_open_milestones_on_the_base_branch_in_input_order:7252` | left | — | card 03.5.4.5: `milestone_bases`: unblocked open milestones on the base branch, input order |
-| `test_milestone_bases_of_no_open_milestones_is_empty:7263` | left | — | card 03.5.4.5: `milestone_bases`: no open milestones is empty |
-| `test_milestone_bases_ignores_a_landed_blocker_without_checking_its_branch:7278` | left | — | card 03.5.4.5: `milestone_bases`: a landed blocker is ignored without a branch check |
-| `test_milestone_bases_stacks_on_one_open_blocker_without_checking_its_branch:7293` | left | — | card 03.5.4.5: `milestone_bases`: stacks on one open blocker without a branch check |
-| `test_milestone_bases_stacks_on_a_done_blocker_whose_integrate_branch_exists:7304` | left | — | card 03.5.4.5: `milestone_bases`: stacks on a done blocker whose integrate branch exists |
-| `test_milestone_bases_treats_a_done_blocker_without_its_branch_as_landed:7316` | left | — | card 03.5.4.5: `milestone_bases`: a done blocker without its branch counts as landed |
-| `test_milestone_bases_refuses_a_milestone_with_two_open_blockers:7328` | left | — | card 03.5.4.5: `milestone_bases`: refuses a milestone with two open blockers |
-| `test_milestone_bases_refuses_an_open_blocker_plus_a_done_blocker_with_its_branch:7345` | left | — | card 03.5.4.5: `milestone_bases`: refuses an open plus a done-with-branch blocker |
-| `test_milestone_bases_stacks_on_the_one_open_blocker_when_the_others_are_satisfied:7364` | left | — | card 03.5.4.5: `milestone_bases`: stacks on the one open blocker, others satisfied |
-| `test_milestone_bases_stacks_a_chain_of_open_milestones:7380` | left | — | card 03.5.4.5: `milestone_bases`: stacks a chain of open milestones |
-| `test_milestone_bases_stacks_a_chain_whose_head_is_done_with_its_branch:7396` | left | — | card 03.5.4.5: `milestone_bases`: stacks a chain whose head is done with its branch |
-| `test_milestone_bases_ignores_a_blocker_that_is_not_a_milestone:7408` | left | — | card 03.5.4.5: `milestone_bases`: ignores a blocker that is not a milestone |
-| `test_milestone_bases_counts_a_duplicated_blocker_once:7419` | left | — | card 03.5.4.5: `milestone_bases`: counts a duplicated blocker once |
-| `test_milestone_bases_reads_blocker_statuses_in_any_case:7429` | left | — | card 03.5.4.5: `milestone_bases`: reads blocker statuses in any case |
-| `test_milestone_bases_gives_non_open_milestones_no_key:7447` | left | — | card 03.5.4.5: `milestone_bases`: non-open milestones get no key |
-| `test_milestone_bases_refuses_a_needed_blocker_with_no_prefix:7471` | left | — | card 03.5.4.5: `milestone_bases`: refuses a needed blocker with no prefix |
-| `test_milestone_bases_refuses_a_blank_prefix_for_a_needed_blocker:7486` | left | — | card 03.5.4.5: `milestone_bases`: refuses a blank prefix for a needed blocker |
-| `test_milestone_bases_needs_no_prefix_for_a_landed_blocker:7498` | left | — | card 03.5.4.5: `milestone_bases`: needs no prefix for a landed blocker |
-| `test_milestone_bases_treats_a_todo_blocker_with_nothing_open_like_done:7513` | left | — | card 03.5.4.5: `milestone_bases`: a todo blocker with nothing open counts as done |
-| `test_milestone_bases_a_repeated_milestone_checks_its_blocker_branch_once:7525` | left | — | card 03.5.4.5: `milestone_bases`: a repeated milestone checks its blocker branch once |
-| `test_milestone_bases_does_not_depend_on_input_order_for_classification:7539` | left | — | card 03.5.4.5: `milestone_bases`: classification does not depend on input order |
-| `test_milestone_bases_refuses_the_first_offending_milestone_naming_blockers_in_blocked_by_order:7555` | left | — | card 03.5.4.5: `milestone_bases`: refuses the first offender, blockers in `blocked_by` order |
-| `test_milestone_bases_leaves_its_inputs_alone:7573` | left | — | card 03.5.4.5: `milestone_bases`: leaves its inputs alone |
-| `test_run_board_refuses_bad_arguments_before_it_reads_the_board:7669` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: bad arguments refused before the board read |
-| `test_run_board_refuses_a_blank_or_shared_branch_prefix_before_any_claim_check:7687` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: blank or shared prefix refused before claims |
-| `test_run_board_lets_a_milestone_cycle_propagate_before_any_claim_check:7699` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a milestone cycle propagates before claims |
+| `test_board_prefixes_maps_each_milestone_to_its_callers_prefix_in_order:6980` | reshaped | `BX::test_each_milestone_maps_to_its_callers_prefix_in_order` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_refuses_a_blank_prefix:6989` | reshaped | `BX::test_a_blank_prefix_is_refused` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_refuses_two_milestones_on_one_prefix:6994` | reshaped | `BX::test_two_milestones_on_one_prefix_are_refused` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_keys_a_done_blocker_root_after_the_given_milestones:7015` | reshaped | `BX::test_a_done_blocker_root_is_keyed_after_the_given_milestones` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_keys_a_blocker_root_of_any_non_open_status:7034` | reshaped | `BX::test_a_blocker_root_of_any_non_open_status_is_keyed` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_never_derives_a_root_nobody_blocks_on:7045` | reshaped | `BX::test_a_root_nobody_blocks_on_is_never_derived` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_keys_only_direct_blockers_of_the_given_milestones:7066` | reshaped | `BX::test_only_direct_blockers_are_keyed` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_ignores_a_blocker_id_that_is_not_a_root:7077` | reshaped | `BX::test_a_blocker_id_that_is_not_a_root_is_ignored` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_keys_a_blocker_named_twice_once:7087` | reshaped | `BX::test_a_blocker_named_twice_is_keyed_once` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_refuses_a_blank_prefix_for_a_blocker_root:7107` | reshaped | `BX::test_a_blank_prefix_for_a_blocker_root_is_refused` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_refuses_a_blocker_root_sharing_an_open_milestones_prefix:7118` | reshaped | `BX::test_a_blocker_root_sharing_an_open_milestones_prefix_is_refused` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_board_prefixes_with_roots_but_no_non_open_blocker_is_todays_result:7138` | reshaped | `BX::test_roots_without_a_non_open_blocker_change_nothing` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
+| `test_a_blocker_keeps_its_prefix_once_done_and_milestone_bases_stacks_on_it:7153` | reshaped | `MB::test_a_blocker_keeps_its_prefix_once_done_and_its_dependent_stacks_on_it` | `cli.board_prefix_of(None)` is a prefix function that reads only the title and the id (Finding 25); the two rules are taken in their two steps (Finding 27) |
+| `test_board_claims_unions_each_milestones_claims_first_occurrence_first:7170` | moved | `BC::test_each_milestones_claims_are_unioned_first_occurrence_first` |  |
+| `test_board_claims_takes_each_milestones_keys_from_milestone_claims:7186` | moved | `BC::test_one_milestones_keys_are_its_milestone_claims` |  |
+| `test_milestone_status_reads_a_run_milestone_payload:7206` | reshaped | `MS::test_a_milestone_payload_reads_as_its_board_status` | the paused payload's resume text is `unlit resume r` |
+| `test_milestone_status_reads_either_cancel_key:7223` | moved | `MS::test_either_cancel_key_reads_as_canceled` |  |
+| `test_milestone_status_never_returns_the_legacy_spelling:7227` | moved | `MS::test_the_legacy_spelling_is_never_returned` |  |
+| `test_milestone_bases_puts_unblocked_open_milestones_on_the_base_branch_in_input_order:7252` | reshaped | `MB::test_unblocked_open_milestones_stack_on_the_base_in_input_order` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_of_no_open_milestones_is_empty:7263` | reshaped | `MB::test_no_open_milestones_give_no_bases` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_ignores_a_landed_blocker_without_checking_its_branch:7278` | reshaped | `MB::test_a_landed_blocker_is_ignored_without_a_lookup` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_stacks_on_one_open_blocker_without_checking_its_branch:7293` | reshaped | `MB::test_one_open_blocker_is_stacked_on_without_a_lookup` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_stacks_on_a_done_blocker_whose_integrate_branch_exists:7304` | reshaped | `MB::test_a_done_blocker_whose_integrate_branch_exists_is_stacked_on` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_treats_a_done_blocker_without_its_branch_as_landed:7316` | reshaped | `MB::test_a_done_blocker_without_its_branch_counts_as_landed` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_refuses_a_milestone_with_two_open_blockers:7328` | reshaped | `MB::test_two_open_blockers_are_refused` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_refuses_an_open_blocker_plus_a_done_blocker_with_its_branch:7345` | reshaped | `MB::test_an_open_blocker_and_a_done_one_with_its_branch_are_refused` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_stacks_on_the_one_open_blocker_when_the_others_are_satisfied:7364` | reshaped | `MB::test_the_one_open_blocker_is_stacked_on_when_the_others_are_satisfied` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_stacks_a_chain_of_open_milestones:7380` | reshaped | `MB::test_an_open_chain_stacks_each_on_the_one_before` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_stacks_a_chain_whose_head_is_done_with_its_branch:7396` | reshaped | `MB::test_a_chain_whose_head_is_done_with_its_branch_stacks_on_it` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_ignores_a_blocker_that_is_not_a_milestone:7408` | reshaped | `MB::test_a_blocker_that_is_not_a_milestone_is_ignored` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_counts_a_duplicated_blocker_once:7419` | reshaped | `MB::test_a_duplicated_blocker_counts_once` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_reads_blocker_statuses_in_any_case:7429` | reshaped | `MB::test_blocker_statuses_are_read_in_any_case` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_gives_non_open_milestones_no_key:7447` | reshaped | `MB::test_non_open_milestones_get_no_key` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_refuses_a_needed_blocker_with_no_prefix:7471` | reshaped | `MB::test_a_needed_blocker_with_no_prefix_is_a_value_error` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_refuses_a_blank_prefix_for_a_needed_blocker:7486` | reshaped | `MB::test_a_blank_prefix_for_a_needed_blocker_is_a_value_error` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_needs_no_prefix_for_a_landed_blocker:7498` | reshaped | `MB::test_a_landed_blocker_needs_no_prefix` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_treats_a_todo_blocker_with_nothing_open_like_done:7513` | reshaped | `MB::test_a_todo_blocker_with_nothing_open_counts_as_done` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_a_repeated_milestone_checks_its_blocker_branch_once:7525` | reshaped | `MB::test_a_repeated_milestone_looks_its_blocker_up_once` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_does_not_depend_on_input_order_for_classification:7539` | reshaped | `MB::test_classification_does_not_depend_on_input_order` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_refuses_the_first_offending_milestone_naming_blockers_in_blocked_by_order:7555` | reshaped | `MB::test_the_first_offending_milestone_is_refused_naming_its_blockers_in_blocked_by_order` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_milestone_bases_leaves_its_inputs_alone:7573` | reshaped | `MB::test_the_inputs_are_left_alone` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
+| `test_run_board_refuses_bad_arguments_before_it_reads_the_board:7669` | reshaped | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a zero max_concurrent`, `no base branch`, `an empty base branch`; `board_seams` → the fakes, the board unread is `board.board.calls == []`; nothing dispatched is the board run's (Finding 26) |
+| `test_run_board_refuses_a_blank_or_shared_branch_prefix_before_any_claim_check:7687` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | rows `an empty prefix`, `a blank prefix`, `no prefix`, `a shared prefix`; `board_seams.claims == []` → a holder on every card and the earlier refusal still raised; nothing dispatched is Finding 26 |
+| `test_run_board_lets_a_milestone_cycle_propagate_before_any_claim_check:7699` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `a cycle`; `board_seams.claims == []` → a holder on every card and the cycle still raised; nothing dispatched is Finding 26 |
 | `test_run_board_on_a_board_with_nothing_open_is_ok_and_runs_nothing:7712` | left | — | card 03.5.6.4: `run_board`: nothing open is ok and runs nothing |
-| `test_run_board_checks_every_open_milestones_claims_once_in_level_order:7722` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: every open milestone's claims checked once |
-| `test_run_board_starts_no_milestone_when_the_upfront_claim_check_refuses:7745` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a refused claim check starts no milestone |
+| `test_run_board_checks_every_open_milestones_claims_once_in_level_order:7722` | reshaped | `BF::test_the_claim_keys_are_asked_in_level_order` | `cli.refuse_claimed` recording its keys → `FakeRunRecords` holders on both milestone cards, the level-order one named; the dispatch is Finding 26 |
+| `test_run_board_starts_no_milestone_when_the_upfront_claim_check_refuses:7745` | reshaped | `BF::test_a_live_claim_is_refused_with_one_clock_read` | `cli.refuse_claimed` raising → a `FakeRunRecords` holder; no milestone started is Finding 26 |
 | `test_run_board_runs_every_milestone_on_one_shared_semaphore:7761` | left | — | card 03.5.6.4: `run_board`: every milestone runs on one shared semaphore |
 | `test_run_board_forwards_every_run_shaping_argument_to_each_milestone:7788` | left | — | card 03.5.6.4: `run_board`: forwards every run-shaping argument to each milestone |
 | `test_run_board_isolates_a_milestone_that_raises_and_blocks_only_its_dependents:7817` | left | — | card 03.5.6.4: `run_board`: a raising milestone is isolated, only its dependents blocked |
@@ -405,29 +444,29 @@ Not built here:
 | `test_run_board_treats_an_already_done_blocker_as_satisfied:7918` | left | — | card 03.5.6.4: `run_board`: an already done blocker counts as satisfied |
 | `test_run_board_payload_has_one_run_per_milestone_and_no_board_level_run:7931` | left | — | card 03.5.6.4: `run_board`: payload has one run per milestone, no board-level run |
 | `test_run_board_ends_on_a_base_exception_instead_of_hanging:7970` | left | — | card 03.5.6.4: `run_board`: ends on a BaseException instead of hanging |
-| `test_run_board_stacks_a_blocked_milestone_on_its_open_blockers_integrate_branch:7993` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: stacks on an open blocker's integrate branch |
-| `test_run_board_stacks_a_three_milestone_chain_each_on_the_one_before:8012` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: a three-milestone chain stacks in order |
-| `test_run_board_refuses_a_two_open_blocker_milestone_before_any_claim_check:8029` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: two open blockers refused before claims |
-| `test_run_board_stacks_on_an_unlanded_done_blockers_integrate_branch_only_when_it_exists:8048` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: an unlanded done blocker's branch used if present |
-| `test_run_board_never_asks_git_about_a_landed_blocker:8070` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: never asks git about a landed blocker |
-| `test_run_board_refuses_an_open_and_an_unlanded_blocker_with_its_branch:8083` | left | — | card 03.5.4.5: `milestone_bases` via `run_board`: refuses an open and an unlanded blocker |
-| `test_run_board_refuses_a_cycle_before_two_blockers:8101` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a cycle refused before two blockers |
-| `test_run_board_refuses_a_shared_prefix_before_two_blockers:8116` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a shared prefix refused before two blockers |
-| `test_run_board_refuses_two_blockers_before_the_claims_check:8130` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: two blockers refused before the claims check |
-| `test_run_board_checks_a_non_open_blocker_roots_prefix_before_any_claim_check:8147` | left | — | card 03.5.4.5: `preflight_board` via `run_board`: a done blocker root's prefix checked first |
-| `test_preflight_board_returns_the_state_the_engine_runs_on:8186` | left | — | card 03.5.4.5: `preflight_board`: returns the state the engine runs on |
-| `test_preflight_board_refuses_bad_arguments_before_it_reads_the_board:8217` | left | — | card 03.5.4.5: `preflight_board`: bad arguments refused before the board read |
-| `test_preflight_board_refuses_each_board_problem_before_the_claim_check:8262` | left | — | card 03.5.4.5: `preflight_board`: each board problem refused before the claim check |
-| `test_preflight_board_lets_a_claim_conflict_propagate_with_nothing_started:8274` | left | — | card 03.5.4.5: `preflight_board`: a claim conflict propagates with nothing started |
-| `test_preflight_board_lets_a_git_failure_from_the_branch_check_propagate:8291` | left | — | card 03.5.4.5: `preflight_board`: a git failure from the branch check propagates |
-| `test_preflight_board_on_a_board_with_nothing_open_skips_the_claim_check:8318` | left | — | card 03.5.4.5: `preflight_board`: nothing open skips the claim check |
-| `test_preflight_board_never_starts_an_event_loop:8332` | left | — | card 03.5.4.5: `preflight_board`: never starts an event loop |
+| `test_run_board_stacks_a_blocked_milestone_on_its_open_blockers_integrate_branch:7993` | reshaped | `BF::test_an_open_blockers_branch_is_stacked_on_without_a_lookup` | each milestone's `base_branch` is read from `bases`; what is dispatched with it is Finding 26 |
+| `test_run_board_stacks_a_three_milestone_chain_each_on_the_one_before:8012` | reshaped | `BF::test_a_chain_listed_backwards_stacks_each_on_the_one_before` | the order is `milestones`' level order; the dispatch order is Finding 26 |
+| `test_run_board_refuses_a_two_open_blocker_milestone_before_any_claim_check:8029` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `two open blockers`; a holder on every card and the refusal still raised; nothing dispatched is Finding 26 |
+| `test_run_board_stacks_on_an_unlanded_done_blockers_integrate_branch_only_when_it_exists:8048` | reshaped | `BF::test_an_unlanded_done_blockers_branch_is_used_only_when_present` | `runs.resolve_repo_dir(root)` → the absolute `ROOT` (Finding 24); the lookup is `refs/heads/<branch>`; the dispatch is Finding 26 |
+| `test_run_board_never_asks_git_about_a_landed_blocker:8070` | reshaped | `BF::test_a_landed_blocker_is_never_looked_up` | `board_seams.branches` → the ref scripted present; the dispatch is Finding 26 |
+| `test_run_board_refuses_an_open_and_an_unlanded_blocker_with_its_branch:8083` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `an open and an unlanded blocker with its branch`; nothing dispatched is Finding 26 |
+| `test_run_board_refuses_a_cycle_before_two_blockers:8101` | reshaped | `BF::test_a_cycle_is_refused_before_two_blockers` | `board_seams.claims == []` → a holder on every card; nothing dispatched is Finding 26 |
+| `test_run_board_refuses_a_shared_prefix_before_two_blockers:8116` | reshaped | `BF::test_a_shared_prefix_is_refused_before_two_blockers` | `board_seams.claims == []` → a holder on every card; nothing dispatched is Finding 26 |
+| `test_run_board_refuses_two_blockers_before_the_claims_check:8130` | reshaped | `BF::test_two_blockers_are_refused_before_the_claim_check` | `cli.refuse_claimed` raising → a holder on every card; nothing dispatched is Finding 26 |
+| `test_run_board_checks_a_non_open_blocker_roots_prefix_before_any_claim_check:8147` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `an empty prefix for a done blocker root`; nothing dispatched is Finding 26 |
+| `test_preflight_board_returns_the_state_the_engine_runs_on:8186` | reshaped | `BF::test_the_preflight_returns_the_state_the_engine_runs_on` | `runs.resolve_repo_dir(root)` → the absolute `ROOT` (Finding 24); `board_seams.claims` → no holder and the preflight answered |
+| `test_preflight_board_refuses_bad_arguments_before_it_reads_the_board:8217` | reshaped | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a zero max_concurrent`, `no base branch`, `an empty base branch`; `board.roots` failing the test → `board.board.calls == []` |
+| `test_preflight_board_refuses_each_board_problem_before_the_claim_check:8262` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | rows `a cycle`, `a shared prefix`, `two open blockers`; `board_seams.claims == []` → a holder on every card and the earlier refusal still raised |
+| `test_preflight_board_lets_a_claim_conflict_propagate_with_nothing_started:8274` | reshaped | `BF::test_a_live_claim_is_refused_with_one_clock_read` | `cli.refuse_claimed` raising → a `FakeRunRecords` holder; nothing started is nothing written, no refresh and one clock read |
+| `test_preflight_board_lets_a_git_failure_from_the_branch_check_propagate:8291` | reshaped | `BF::test_a_lookup_failure_propagates_unchanged` | `GitError(exit_code=128)` → a scripted `WorkflowStepError`, the same object |
+| `test_preflight_board_on_a_board_with_nothing_open_skips_the_claim_check:8318` | reshaped | `BF::test_a_board_with_nothing_open_skips_the_claim_check` | the skip is a holder on every card and no `ClaimedError` |
+| `test_preflight_board_never_starts_an_event_loop:8332` | reshaped | `BF::test_a_preflight_writes_nothing_and_starts_nothing` | no event loop to patch: nothing written, no refresh, the clock unread, only lookups in `steps.journal` |
 | `test_run_board_engine_runs_a_preflight_without_reading_the_board_again:8347` | left | — | card 03.5.6.4: `run_board_engine`: runs a preflight without reading the board again |
 | `test_run_board_engine_gives_the_same_payload_run_board_gives:8377` | left | — | card 03.5.6.4: `run_board_engine`: gives the same payload `run_board` gives |
 | `test_run_board_engine_uses_the_preflights_lane_bound_and_forwards_run_arguments:8398` | left | — | card 03.5.6.4: `run_board_engine`: uses the preflight's bound, forwards run arguments |
 | `test_run_board_engine_on_an_empty_preflight_starts_no_event_loop:8437` | left | — | card 03.5.6.4: `run_board_engine`: an empty preflight starts no event loop |
-| `test_local_branch_exists_answers_only_for_local_branches:8478` | left | — | card 03.5.4.5: `_local_branch_exists` (for `preflight_board`): answers only for local branches |
-| `test_local_branch_exists_propagates_a_git_error_that_is_not_an_answer:8489` | left | — | card 03.5.4.5: `_local_branch_exists` (for `preflight_board`): a git error propagates |
+| `test_local_branch_exists_answers_only_for_local_branches:8478` | reshaped | `BF::test_an_unlanded_done_blockers_branch_is_used_only_when_present`, `tests/modules/workflow/application/test_check_ref.py::test_check_ref` | the lookup asked is `refs/heads/<branch>`; row `a ref git answers exit 1 for does not exist`; a real git's tag and remote-tracking refs are Finding 23 |
+| `test_local_branch_exists_propagates_a_git_error_that_is_not_an_answer:8489` | reshaped | `BF::test_a_lookup_failure_propagates_unchanged`, `tests/modules/workflow/application/test_check_ref.py::test_check_ref` | row `a broken repository is a git failure never read as absent`; a real git's exit 128 is Finding 23 |
 | `test_preflight_milestone_refuses_a_blocker_cycle_before_refreshing_git:8528` | reshaped | `PF::test_a_refusal_leaves_nothing_behind` | row `a sibling cycle`: through the board a sibling cycle is `CensusOrderError` from the census, as `am`'s docstring says; `DependencyCycleError` of `plan_levels` is `PL`'s |
 | `test_preflight_milestone_refuses_an_ambiguous_needle_before_refreshing_git:8551` | moved | `PF::test_a_refusal_leaves_nothing_behind` | row `an ambiguous needle` |
 | `test_preflight_milestone_refuses_a_claimed_key_before_refreshing_git:8565` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | row `a live claim on the milestone card` |
@@ -615,3 +654,15 @@ Not built here:
 | `SY::test_a_needle_that_is_not_one_story_is_refused_leaving_nothing_behind` | row `no story at all` |
 | `SY::test_a_story_selected_by_its_title_is_the_same_story` | rows `a piece in another case with spaces around it`, `the whole title in another case` |
 | `SY::test_a_live_claim_on_a_sibling_storys_cards_does_not_refuse_the_story` | a sibling story's claims and the integration branch's are not the story run's keys |
+| `DE::test_a_milestone_blockers_refusal_is_a_value_error_carrying_its_message` | `MilestoneBlockersError` is a `ValueError` carrying its message |
+| `DP::test_a_board_preflight_is_frozen_and_equal_by_value` | `BoardPreflight` is frozen and equal by value |
+| `MB::test_the_refusal_message_is_exact` | both forms of the two-blocker refusal byte for byte, the form a board scenario recorded |
+| `BX::test_prefix_cards_lists_the_milestones_then_their_direct_blocker_roots_each_once` | `prefix_cards` alone: direct blocker roots once, an unknown id ignored, the inputs unchanged (Finding 27) |
+| `BX::test_the_first_bad_pair_in_order_is_refused` | `board_prefixes` refuses the first bad pair in order (Finding 27) |
+| `MB::test_a_branch_two_milestones_need_is_looked_up_once` | a branch two milestones need is one lookup (Finding 27) |
+| `BF::test_the_prefix_function_is_asked_only_for_the_open_milestones_and_their_direct_blocker_roots` | the derivation is asked for the open milestones in level order, then their direct blocker roots, never an unrelated root |
+| `BF::test_a_failing_prefix_derivation_propagates_before_any_lookup_or_claim` | a blocker root's failing derivation propagates unchanged, before any lookup or claim |
+| `BF::test_a_branch_two_milestones_need_is_looked_up_once` | one lookup for a branch two milestones need, through the service (Finding 27) |
+| `BF::test_a_board_that_is_down_is_refused_leaving_nothing_behind` | a board failure refuses a board run before anything |
+| `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a negative max_concurrent`, `a relative root` (Finding 24), `max_concurrent before the base branch`, `the base branch before the root` |
+| `BF::test_a_blocker_that_is_a_story_card_is_ignored` | a `blocked_by` id naming a story card stacks on the base with no lookup |
