@@ -29,10 +29,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** `unlit/cli/terminal.py` prints every `datetime` with `.isoformat()`; offsets stay `+00:00`, no `Z`.
 - **Differs from.** The recordings that mask those values as `<time:N:space-offset>`: `contract_runs`, `contract_status`
   and the other `contract_*` and `board_*` recordings holding a `runs` or `status` read (3,593 values in all), and
-  `one_card_run` (`one_card_run.json:2595`) and `wiring_card_run` (`wiring_card_run.json:291`), 30 values each.
+  `one_card_run` (`one_card_run.json:2595`) and `wiring_card_run` (`wiring_card_run.json:291`), 30 values each. The
+  lane-form recordings, whose times the mask writes unranked as `<lane-time:space-offset>`: `integrate_clean`
+  (`integrate_clean.json:507`, 58 values), `integrate_conflict_resolved` (`integrate_conflict_resolved.json:549`,
+  62 values) and `integrate_red_suite` (`integrate_red_suite.json:519`, 58 values).
 - **Commit.** `265c5ed`.
 - **Milestone 5.** The replay must expect the `T` form where a recording holds the space form for `started_at` and
-  `ended_at` (`replay_expected.py`, `iso-datetime`).
+  `ended_at`, in both the ranked `<time:N:...>` and the unranked `<lane-time:...>` placeholders (`replay_expected.py`,
+  `iso-datetime`).
 
 ## `highest_attempt` reads like `recorded_attempts`
 

@@ -12,7 +12,7 @@ the card that will.
 
 ## Findings
 
-None of the replays of cards `77cfa7d5` and `39a191fc` shows a difference that a mask hid.
+None of the replays of cards `77cfa7d5`, `39a191fc` and `7cdbb736` shows a difference that a mask hid.
 
 1. `contract_resume`'s form is left: its run L of s3 finds K's validated plan in the reused worktree and skips `spec`
    to `mark_validated` (the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to)
@@ -29,13 +29,13 @@ None of the replays of cards `77cfa7d5` and `39a191fc` shows a difference that a
 |---|---|---|---|
 | `one_card_run` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
 | `wiring_card_run` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_card_run]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
-| `wiring_critic_spec_once` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `wiring_critic_plan_once` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `wiring_critic_spec_twice` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `wiring_critic_both_once` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `wiring_ignored_documents` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `wiring_usage_limit_far` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `wiring_usage_limit_waited` | left | | card 03.5.9.3, one-card, wiring and integrate |
+| `wiring_critic_spec_once` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_critic_spec_once]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
+| `wiring_critic_plan_once` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_critic_plan_once]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
+| `wiring_critic_spec_twice` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_critic_spec_twice]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
+| `wiring_critic_both_once` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_critic_both_once]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
+| `wiring_ignored_documents` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_ignored_documents]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
+| `wiring_usage_limit_far` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_usage_limit_far]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
+| `wiring_usage_limit_waited` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_usage_limit_waited]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
 | `story_blocked_refused` | left | | card 03.5.9.4, milestone, story and parallel |
 | `story_two_in_sequence` | left | | card 03.5.9.4, milestone, story and parallel |
 | `story_detached_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
@@ -64,9 +64,9 @@ None of the replays of cards `77cfa7d5` and `39a191fc` shows a difference that a
 | `board_three_chain` | left | | card 03.5.9.5, board |
 | `board_relaunch_stacks` | left | | card 03.5.9.5, board |
 | `board_down_comments` | left | | card 03.5.9.5, board |
-| `integrate_clean` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `integrate_conflict_resolved` | left | | card 03.5.9.3, one-card, wiring and integrate |
-| `integrate_red_suite` | left | | card 03.5.9.3, one-card, wiring and integrate |
+| `integrate_clean` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `integrate_conflict_resolved` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `integrate_red_suite` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `detached_milestone` | left | | card 03.5.9.6, live, detached and signals |
 | `detached_board` | left | | card 03.5.9.5, board |
 | `detached_milestone_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
