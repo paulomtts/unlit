@@ -731,6 +731,7 @@ Not built here:
 | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask` | rows `the storys resolver checkpoint`, `only another cards resolver checkpoint`: the resolver continues from the story's own checkpoint only |
 | `LS::test_an_escalation_after_the_base_keeps_the_base_on_its_outcome` | an escalation after the base was built carries the base |
 | `LS::test_an_open_subtask_less_merged_story_runs_the_base_only_lane` | an open subtask-less story on a merged root runs the base-only lane: its answer and its escalation |
+| `LS::test_a_plan_missing_the_storys_entry_raises_key_error_before_anything_is_written` | a story missing from the plan's roots or rows, or a blocker from its tips, is the caller's bug: `KeyError`, nothing written, the stop untouched |
 | `SD::test_a_scripted_exception_is_raised` | the fake driver raises a scripted `Exception` or `KeyboardInterrupt` as it is, journalled first |
 | `SD::test_a_trigger_fires_the_stop_during_the_drive` | the fake driver's trigger fires the stop for the named story before it answers |
 | `RP::test_the_open_checkpoint_is_answered_per_card_and_workflow` | the fake's `latest_open_checkpoint`, by card and workflow, a scripted failure raised |

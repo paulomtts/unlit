@@ -330,6 +330,26 @@ def test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one():
     assert (stop.triggered, stop.primary) == (False, None)
 
 
+@pytest.mark.parametrize("story, broken", [
+    pytest.param(STORY_S, lambda plan: plan.roots.pop(S), id="a story missing from the roots"),
+    pytest.param(STORY_J, lambda plan: plan.tips.pop("a"), id="a blocker missing from the tips"),
+    pytest.param(STORY_S, lambda plan: plan.rows.pop(S), id="a story missing from the rows"),
+])
+def test_a_plan_missing_the_storys_entry_raises_key_error_before_anything_is_written(story, broken):
+    lane, journal = a_lane()
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+    plan = a_plan(PLANNED_S, PLANNED_J)
+    broken(plan)
+
+    with pytest.raises(KeyError):
+        run(lane, story, plan, stop, finished)
+
+    assert journal == []
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
 @pytest.mark.parametrize("story, tip", [
     pytest.param(STORY_D, D_TIP, id="a done story on a tip root"),
     pytest.param(STORY_C, C_TIP, id="a closed subtask-less story on a merged root"),
