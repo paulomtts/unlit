@@ -1,0 +1,171 @@
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.claim_keys import milestone_claims
+from unlit.modules.runs.application.logic.find_milestone import find_milestone
+from unlit.modules.runs.application.logic.find_run_milestone import find_run_milestone
+from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
+from unlit.modules.runs.application.logic.harness_override import HarnessOverride, with_harness_override
+from unlit.modules.runs.application.logic.plan_levels import plan_levels
+from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.logic.story_tips import story_tips
+from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
+from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.story_census_service import StoryCensusService
+from unlit.modules.runs.domain.census import Census
+from unlit.modules.runs.domain.errors import ClaimedError, NotResumableError
+from unlit.modules.runs.domain.models import Launcher, Run, RunConfig
+from unlit.modules.runs.domain.preflight import MilestonePreflight
+from unlit.modules.runs.domain.published import CardNode
+from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
+from unlit.modules.runs.domain.supervisor_plan import PlannedStory
+
+
+class MilestonePreflightService:
+    """Stage 1 of a milestone run, fresh or resumed: every read and refusal it makes before anything is written, then
+    the run record it would write. Reads the store through `RunRecords` and the board through `RunsBoard`, with time
+    from `Clock`, and reaches the resume checks, the git refresh and the story cut through the services it is given;
+    it writes nothing through any of them."""
+
+    def __init__(
+        self,
+        records: RunRecords,
+        board: RunsBoard,
+        clock: Clock,
+        resume: MilestoneResumeService,
+        upkeep: RepositoryUpkeepService,
+        stories: StoryCensusService,
+    ) -> None:
+        self._records = records
+        self._board = board
+        self._clock = clock
+        self._resume = resume
+        self._upkeep = upkeep
+        self._stories = stories
+
+    def preflight(
+        self,
+        milestone: str | None,
+        *,
+        root: Path,
+        base_branch: str | None = None,
+        branch_prefix: str | None = None,
+        max_concurrent: int = 1,
+        commands: Sequence[str] = (),
+        allow_no_verification: bool = False,
+        launcher: Launcher | None = None,
+        isolation_warning: str | None = None,
+        resume_run_id: str | None = None,
+        harness_timeout: float | None = None,
+        harness_timeouts: Mapping[str, float] | None = None,
+        harness_override: HarnessOverride | None = None,
+    ) -> MilestonePreflight:
+        """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
+
+        A fresh run (`resume_run_id` is `None`) needs `milestone`, `base_branch` and `branch_prefix`. A resume reads
+        the run `resume_run_id` and takes its base, prefix and bound from it, whatever was passed, and reads no
+        `milestone`. In this order, an earlier refusal winning and each leaving no git run, nothing written and the
+        clock unread: `ValueError` for a relative `root` or a fresh run missing an input, naming the missing ones; on a
+        resume, `UnknownRunError` or `NotResumableError` for a run it may not continue; `BoardError` from the board;
+        `MilestoneNotFoundError` for a fresh needle naming no milestone or several, `NotResumableError` for a resumed
+        run whose milestone is not on the board; `CensusOrderError` or `DependencyCycleError` for a cycle; for a
+        resumed story run, `NotResumableError` when its story is no longer a child of the milestone and
+        `StoryBlockedError` for a blocker reopened since; then `ClaimedError`, the clock read once, when another run's
+        live lease claims one of the run's keys (a resume's own claims are never a conflict).
+
+        A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
+        `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
+        `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning and harness timeouts;
+        `harness_override` is not read. A resume runs no git and reads no clock: its record is the loaded run with
+        `harness_override` applied, `started`, stamped with its milestone's id, the given suite and opt-out, and the
+        given launcher and warning only when `launcher` is not `None`. `resumed` is the loaded run, unchanged.
+        """
+        if not root.is_absolute():
+            raise ValueError(f"preflight needs an absolute root, got {root!r}")
+        resumed: Run | None = None
+        if resume_run_id is None:
+            missing = [
+                name for name, value in (("milestone", milestone), ("base_branch", base_branch), ("branch_prefix", branch_prefix))
+                if value is None
+            ]
+            if missing:
+                raise ValueError(f"a fresh milestone preflight needs {', '.join(missing)}")
+        else:
+            resumed = self._resume.resumable_milestone_run(resume_run_id, root)
+            base_branch = resumed.base_branch
+            branch_prefix = resumed.branch_prefix
+            max_concurrent = resumed.config.max_concurrent_stories
+        roots = self._board.roots(repo_dir=root)
+        milestone_card = find_milestone(roots, milestone) if resumed is None else find_run_milestone(roots, resumed)
+        tree = self._board.tree(milestone_card.id, repo_dir=root)
+        plan, levels, tips, keys = self._plan(tree, resumed, root=root, base_branch=base_branch, branch_prefix=branch_prefix)
+        holder = self._records.live_claim(keys, excluding=None if resumed is None else resumed.id)
+        if holder is not None:
+            raise ClaimedError(holder, self._clock.now())
+        if resumed is None:
+            self._upkeep.refresh_git(root)
+            started_at = self._clock.now()
+            run_id = mint_run_id(milestone_card.id, started_at)
+            run_record = Run(
+                id=run_id,
+                workflow=MILESTONE_WORKFLOW,
+                repo_dir=root,
+                base_branch=base_branch,
+                branch_prefix=branch_prefix,
+                status="started",
+                started_at=started_at,
+                config=RunConfig(
+                    max_concurrent_stories=max_concurrent,
+                    verify=list(commands),
+                    allow_no_verification=allow_no_verification,
+                    launcher="direct" if launcher is None else launcher,
+                    isolation_warning=isolation_warning,
+                    harness_timeout=harness_timeout,
+                    harness_timeouts=dict(harness_timeouts or {}),
+                ),
+                milestone_id=milestone_card.id,
+            )
+        else:
+            run_id = resumed.id
+            overridden = with_harness_override(resumed, harness_override)
+            config: dict[str, object] = {"verify": list(commands), "allow_no_verification": allow_no_verification}
+            if launcher is not None:
+                config.update(launcher=launcher, isolation_warning=isolation_warning)
+            run_record = overridden.model_copy(update={
+                "status": "started",
+                "milestone_id": milestone_card.id,
+                "config": overridden.config.model_copy(update=config),
+            })
+        return MilestonePreflight(
+            root=root,
+            resumed=resumed,
+            milestone_card=milestone_card,
+            plan=plan,
+            levels=levels,
+            tips=tips,
+            keys=keys,
+            base_branch=base_branch,
+            branch_prefix=branch_prefix,
+            max_concurrent=max_concurrent,
+            run_id=run_id,
+            run_record=run_record,
+        )
+
+    def _plan(
+        self, tree: CardNode, resumed: Run | None, *, root: Path, base_branch: str, branch_prefix: str,
+    ) -> tuple[Census, list[list[PlannedStory]], list[dict[str, str]], list[str]]:
+        story_id = None if resumed is None else resumed.config.story_id
+        if resumed is None or story_id is None:
+            plan = flatten_milestone(tree)
+            levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
+            tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
+            return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix)
+        story_card = next((card for card in tree.children if card.id == story_id), None)
+        if story_card is None:
+            raise NotResumableError(
+                f"run {resumed.id!r} runs story {story_id}, and milestone {tree.id} has no story card with that id"
+            )
+        return self._stories.story_plan(tree, story_card, root=root, base_branch=base_branch, branch_prefix=branch_prefix)

@@ -1,5 +1,8 @@
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
+
+from unlit.modules.runs.domain.claims import ClaimHolder
 
 
 class StoryNotFoundError(ValueError):
@@ -32,6 +35,11 @@ class CensusOrderError(ValueError):
 
 class DependencyCycleError(ValueError):
     """The `blocked_by` edges among stories, or among milestone roots, form a cycle, so no order exists."""
+
+
+class MilestoneBlockersError(ValueError):
+    """A milestone would have to stack on two or more blockers at once: its base is one branch, so the blockers must be
+    chained instead. The message is the caller's."""
 
 
 class BaseBranchError(RuntimeError):
@@ -104,6 +112,18 @@ class BaseFailed(Exception):
         super().__init__(detail)
 
 
+class UnknownRunError(RuntimeError):
+    """No run `run_id` is recorded for the repository at `root`.
+
+    `run_id` and `root` are kept as given. The message names both and points at `unlit runs`.
+    """
+
+    def __init__(self, run_id: str, root: Path) -> None:
+        self.run_id = run_id
+        self.root = root
+        super().__init__(f"run {run_id!r} is not in the projection for {root} (`unlit runs` lists the ones that are)")
+
+
 class WorkflowStepError(RuntimeError):
     """A workflow step failed: git failed, the repository's lock wait ran out, or a verification command could not
     start. The message is the workflow's."""
@@ -120,3 +140,56 @@ class UnfinishedMergeError(RuntimeError):
 
 class SubtaskWalkError(RuntimeError):
     """The workflow refused a walk, or a journal write of the walk gave up. The message is the workflow's."""
+
+
+class RepositoryBusyError(WorkflowStepError):
+    """The repository's git lock was not obtained within its wait; nothing that needed it ran.
+
+    `repo` is the repository as the lock was asked for it; the message is `message`, the workflow's.
+    """
+
+    def __init__(self, repo: str, message: str) -> None:
+        self.repo = repo
+        super().__init__(message)
+
+
+class CardStatusError(RuntimeError):
+    """The board failed a card's status write or its rollup; the message is the board's."""
+
+
+class BoardError(RuntimeError):
+    """A board operation failed.
+
+    `message` is the board's own message; `str(error)` is exactly `message`. `error_type` names the board's kind of
+    failure, and is `None` when the board gave none.
+    """
+
+    def __init__(self, message: str, *, error_type: str | None = None) -> None:
+        self.message = message
+        self.error_type = error_type
+        super().__init__(message)
+
+
+class ClaimedError(RuntimeError):
+    """A card or branch the run needs is claimed by another run's live lease; nothing was run or written.
+
+    `key` is the claim key and `run_id` the run that holds it, kept so a script acts on the refusal without parsing the
+    message. With `kind` and `name` the key split on its first `:` and `age` the whole seconds from the holder's
+    heartbeat to `now`, truncated, the message is `<kind> <name> is being driven by run <run_id> (pid <pid> on <host>,
+    heartbeat <age>s ago); wait for it, or `unlit pause <run_id>``.
+    """
+
+    def __init__(self, holder: ClaimHolder, now: datetime) -> None:
+        self.key = holder.key
+        self.run_id = holder.run_id
+        kind, _, name = holder.key.partition(":")
+        age = int((now - holder.heartbeat_at).total_seconds())
+        super().__init__(
+            f"{kind} {name} is being driven by run {holder.run_id} (pid {holder.pid} on {holder.host},"
+            f" heartbeat {age}s ago); wait for it, or `unlit pause {holder.run_id}`"
+        )
+
+
+class ParentlessCardError(RuntimeError):
+    """A card run was asked for a card that has no parent card: every run record is keyed by the story the card sits
+    under, so nothing was read further or written."""

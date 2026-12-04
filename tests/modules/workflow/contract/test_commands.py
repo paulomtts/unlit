@@ -17,6 +17,7 @@ from unlit.modules.workflow.contract import (
     RefreshRepository,
     RunGit,
     RunPlace,
+    SetCardStatus,
     WalkSubtask,
 )
 
@@ -68,6 +69,7 @@ STEP_COMMANDS = [
     pytest.param(lambda: EnsureWorktree("m1/task-9", "main", Path("/abs/wt"), Path("/abs/repo")), id="ensure a worktree"),
     pytest.param(lambda: MergeTip(Path("/abs/repo"), Path("/abs/wt"), "m5-integrate", "main", "m5/story-a"), id="merge a tip"),
     pytest.param(lambda: MeasureMerge(Path("/abs/wt")), id="measure a merge"),
+    pytest.param(lambda: SetCardStatus(Path("/abs/repo"), "c1", "done"), id="set a card status"),
 ]
 
 

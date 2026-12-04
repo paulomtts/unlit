@@ -12,30 +12,35 @@ class FakeWorkflowSteps:
     method first appends its call to `journal` (the list given, kept as that very object, else a new list) as a tuple
     led by the method's name and followed by its arguments in order, then answers: `ref_exists` from `refs` and
     `resolve_ref` from `resolved`, each keyed by the ref; `merge_tip` from `merges`, keyed by the tip; `ensure_worktree`
-    with `None`, or by raising `ensured` when it is set; `verify_suite` with `verdict`. A scripted exception is raised
-    instead of answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git
-    failure.
+    with `None`, or by raising `ensured` when it is set; `verify_suite` with `verdict`; `refresh_repository` with
+    `refreshed`; `set_card_status` by raising `status_failures[card_id]` when the card has one, else with `None`. A
+    scripted exception is raised instead of answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the
+    test and never a git failure.
     """
 
     def __init__(
         self,
         answers: Mapping[tuple[str, ...], str | None] | None = None,
         *,
-        refs: Mapping[str, bool] | None = None,
+        refs: Mapping[str, bool | Exception] | None = None,
         resolved: Mapping[str, str | None | Exception] | None = None,
         ensured: Exception | None = None,
         merges: Mapping[str, TipMerge | Exception] | None = None,
         verdict: SuiteVerdict | Exception = SuiteVerdict("verified"),
         journal: list[tuple] | None = None,
+        refreshed: bool | Exception = False,
+        status_failures: Mapping[str, Exception] | None = None,
     ) -> None:
         self.answers: dict[tuple[str, ...], str | None] = dict(answers or {})
         self.calls: list[tuple[Path, tuple[str, ...]]] = []
-        self.refs: dict[str, bool] = dict(refs or {})
+        self.refs: dict[str, bool | Exception] = dict(refs or {})
         self.resolved: dict[str, str | None | Exception] = dict(resolved or {})
         self.ensured = ensured
         self.merges: dict[str, TipMerge | Exception] = dict(merges or {})
         self.verdict = verdict
         self.journal: list[tuple] = journal if journal is not None else []
+        self.refreshed = refreshed
+        self.status_failures: dict[str, Exception] = dict(status_failures or {})
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
         self.calls.append((repo, argv))
@@ -47,7 +52,7 @@ class FakeWorkflowSteps:
         self.journal.append(("ref_exists", repo, ref))
         if ref not in self.refs:
             raise LookupError(f"no ref answer scripted for {ref!r}")
-        return self.refs[ref]
+        return _answer(self.refs[ref])
 
     def resolve_ref(self, repo: Path, ref: str) -> str | None:
         self.journal.append(("resolve_ref", repo, ref))
@@ -69,6 +74,15 @@ class FakeWorkflowSteps:
     def verify_suite(self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool) -> SuiteVerdict:
         self.journal.append(("verify_suite", worktree, commands, allow_no_verification))
         return _answer(self.verdict)
+
+    def refresh_repository(self, repo: Path) -> bool:
+        self.journal.append(("refresh_repository", repo))
+        return _answer(self.refreshed)
+
+    def set_card_status(self, repo: Path, card_id: str, status: str) -> None:
+        self.journal.append(("set_card_status", repo, card_id, status))
+        if card_id in self.status_failures:
+            raise self.status_failures[card_id]
 
 
 def _answer[T](answer: T | Exception) -> T:
