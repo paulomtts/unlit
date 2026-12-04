@@ -140,3 +140,12 @@ def test_liveness_is_judged_on_this_host(lease, alive, verdict):
     )
 
     assert port.verdicts == [(verdict,)]
+
+
+def test_the_store_is_asked_as_the_located_repository_not_as_the_path_typed():
+    port = FakeControlRequests(NEW_PAUSE)
+    folders = FakeRepoFolders({Path("rel/repo"): REPO}, {REPO})
+
+    controller(control_requests=port, folders=folders).request_control(RequestControl(RUN, "pause", Path("rel/repo")))
+
+    assert port.calls == [(RUN, "pause", REPO, NOW)]

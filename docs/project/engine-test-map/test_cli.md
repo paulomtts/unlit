@@ -961,6 +961,7 @@ For pause and cancel: `QD` is `tests/modules/runstore/domain/test_control_reques
 | `QD::test_a_pause_is_covered_by_a_pause_or_a_cancel_and_a_cancel_only_by_a_cancel` | `CONTROL_SUBSUMES` alone, with the first covering row reported |
 | `QD::test_cancel_beats_pause_in_the_effective_command` | the effective command of a lease's life |
 | `QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one` | rows `lease`, `no-lease` |
+| `QI::test_the_store_is_asked_as_the_located_repository_not_as_the_path_typed` | the store gets the resolved repository folder, not `--repo-dir` as typed |
 | `PR::test_a_control_request_answers_its_script_and_is_journalled` | rows `answered`, `refused`, `unscripted` |
 | `DE::test_a_control_refusal_keeps_its_kind_and_reads_as_its_message` | `ControlRefusedError` reads as its message, unlike `RecordsRefusedError` |
 | `QP::test_a_pause_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
