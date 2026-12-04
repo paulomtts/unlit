@@ -1,0 +1,153 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RunReported:
+    """The run ended and `report` is its report, whatever its end: a card run's payload, a story or milestone run's
+    report, or a board run's payload, `ok` false included."""
+
+    report: dict[str, object]
+
+
+@dataclass(frozen=True)
+class StoryNotFound:
+    """No story card, or more than one, matches what was asked, or the card it names is not a story; nothing ran."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class StoryBlocked:
+    """The story `story_id` has a direct blocker that is still open, the ids in `blockers`; nothing ran."""
+
+    story_id: str
+    blockers: tuple[str, ...]
+    message: str
+
+
+@dataclass(frozen=True)
+class MilestoneNotFound:
+    """No root card, or more than one, matches the milestone asked for; nothing ran."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class SiblingsUnordered:
+    """Some sibling cards could not be ordered: their `blocked_by` edges form a cycle; nothing ran."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class BlockerCycle:
+    """The `blocked_by` edges among the stories, or among the milestones, form a cycle; nothing ran."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class MilestoneBlockers:
+    """A milestone would stack on two or more blockers at once; nothing ran."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class RunRefused:
+    """An input was refused before anything ran: a bad bound, a missing or relative input, a blank or shared prefix, or
+    a refused step input; `message` says which and why."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class ParentlessCard:
+    """The card asked for has no parent card, so it cannot be run alone; nothing ran."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class Claimed:
+    """A card or branch the run needs, the claim `key`, is held by the live run `run_id`; nothing ran."""
+
+    key: str
+    run_id: str
+    message: str
+
+
+@dataclass(frozen=True)
+class RunIsLive:
+    """The run `run_id` is still driven by another live process; nothing ran."""
+
+    run_id: str
+    message: str
+
+
+@dataclass(frozen=True)
+class BoardFailed:
+    """A board operation failed; `error_type` names the board's kind of failure, or is `None`."""
+
+    message: str
+    error_type: str | None
+
+
+@dataclass(frozen=True)
+class RecordsRefused:
+    """The run store refused a write or a read; `kind` is the refusal's name as the store reports it."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class RepositoryBusy:
+    """The repository's git lock was not obtained within its wait; `repo` is the repository as the lock was asked for
+    it."""
+
+    repo: str
+    message: str
+
+
+@dataclass(frozen=True)
+class WorkflowStepFailed:
+    """A workflow step failed: git failed or a verification command could not start."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class WalkFailed:
+    """The workflow refused a walk, or a journal write of the walk gave up."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class CheckpointMismatched:
+    """A checkpoint to continue was saved under another digest of its workflow."""
+
+    message: str
+
+
+RunResult = (
+    RunReported
+    | StoryNotFound
+    | StoryBlocked
+    | MilestoneNotFound
+    | SiblingsUnordered
+    | BlockerCycle
+    | MilestoneBlockers
+    | RunRefused
+    | ParentlessCard
+    | Claimed
+    | RunIsLive
+    | BoardFailed
+    | RecordsRefused
+    | RepositoryBusy
+    | WorkflowStepFailed
+    | WalkFailed
+    | CheckpointMismatched
+)
+"""What starting a run answers: `RunReported` with the run's report, or the one variant naming why it stopped short."""

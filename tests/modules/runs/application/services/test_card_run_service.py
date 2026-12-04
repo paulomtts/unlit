@@ -17,6 +17,7 @@ from tests.modules.runs.application.services.board_seeds import (
     seed_milestone,
     seed_story,
 )
+from tests.modules.runs.application.services.story_rig import card_run_service
 from tests.modules.runs.builders import a_plan_id
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.application.logic.comments import (
@@ -27,9 +28,7 @@ from unlit.modules.runs.application.logic.comments import (
 )
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService
-from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import (
@@ -88,13 +87,7 @@ class Rig:
         return self.driver
 
     def service(self) -> CardRunService:
-        return CardRunService(
-            CardPreflightService(self.records, self.board, self.clock),
-            self.records,
-            self.drivers,
-            CommentOutboxService(self.outbox, self.board, self.clock),
-            self.clock,
-        )
+        return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
 
     def run(self, card_id: str = SUBTASK, **overrides: object) -> dict[str, Any]:
         given: dict[str, object] = {"root": ROOT, "branch_prefix": PREFIX, "base_branch": "main"}

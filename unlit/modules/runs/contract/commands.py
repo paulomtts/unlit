@@ -1,0 +1,63 @@
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from unlit.modules.runs.domain.published import CardNode, Launcher
+
+
+@dataclass(frozen=True)
+class RunCard:
+    """Run the one card `card_id`, a subtask of a story, on a task branch under `branch_prefix`."""
+
+    card_id: str
+    branch_prefix: str
+
+
+@dataclass(frozen=True)
+class RunStory:
+    """Run every remaining subtask of the one story `story` names (an id, a title or a part of one), on branches under
+    `branch_prefix`, one lane at a time and with no Integrate."""
+
+    story: str
+    branch_prefix: str
+
+
+@dataclass(frozen=True)
+class RunMilestone:
+    """Run every remaining subtask of the one milestone `milestone` names (an id, a title or a part of one), on
+    branches under `branch_prefix`, at most `max_concurrent` stories at once, then integrate it."""
+
+    milestone: str
+    branch_prefix: str
+    max_concurrent: int = 1
+
+
+@dataclass(frozen=True)
+class RunBoard:
+    """Run every open milestone on the board, each on the branch prefix `branch_prefix_of` gives its card, all of them
+    sharing at most `max_concurrent` lanes at once."""
+
+    branch_prefix_of: Callable[[CardNode], str]
+    max_concurrent: int = 1
+
+
+@dataclass(frozen=True)
+class StartRun:
+    """Start one fresh run of the target's kind in the repository at `root`, an absolute path, from `base_branch`.
+
+    Every value is already resolved: nothing is read from a profile and no default is derived. `commands` is the
+    verification suite and `allow_no_verification` lets an empty suite pass; `launcher` contains each agent (`direct`
+    when `None`), `isolation_warning` says why it is weaker than asked, or is `None`; `harness_timeout` is the default
+    attempt timeout in seconds, or `None`, and `harness_timeouts` its overrides per phase name. Each command has its own
+    `harness_timeouts`.
+    """
+
+    target: RunCard | RunStory | RunMilestone | RunBoard
+    root: Path
+    base_branch: str
+    commands: tuple[str, ...] = ()
+    allow_no_verification: bool = False
+    launcher: Launcher | None = None
+    isolation_warning: str | None = None
+    harness_timeout: float | None = None
+    harness_timeouts: Mapping[str, float] = field(default_factory=dict)

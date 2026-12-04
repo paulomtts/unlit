@@ -25,6 +25,8 @@ from unlit.modules.runs.application.services.base_only_lane_service import BaseO
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService, MilestoneRun
+from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
+from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
@@ -155,6 +157,13 @@ class Rig:
         run = self.milestone_runs().run_async if milestones is None else milestones
         return BoardRunService(self.board_preflights(), run, self.graph)
 
+    def drivers(self, run: Run) -> FakeSubtaskDriver:
+        self.journal.append(("drivers", run.id))
+        return self.driver
+
+    def card_runs(self) -> CardRunService:
+        return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
+
     def resume_milestone(self, run: Run, **overrides: Any) -> dict[str, Any]:
         self.records.runs[run.id] = run
         return self.milestone_runs().run(None, root=ROOT, resume_run_id=run.id, **overrides)
@@ -211,6 +220,14 @@ class Rig:
 
     def posts(self) -> list[tuple]:
         return [write for write in self.board.board.writes if write[0] == "comment_add"]
+
+
+def card_run_service(
+    records: FakeRunRecords, board: FakeRunsBoard, drivers: DriverFactory, outbox: FakeOutboxRecords, clock: FakeClock,
+) -> CardRunService:
+    return CardRunService(
+        CardPreflightService(records, board, clock), records, drivers, CommentOutboxService(outbox, board, clock), clock,
+    )
 
 
 def a_bare_rig() -> Rig:

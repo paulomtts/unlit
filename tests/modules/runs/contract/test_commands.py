@@ -1,0 +1,55 @@
+"""Contract: what a caller sends to start a run."""
+
+import dataclasses
+from pathlib import Path
+
+import pytest
+
+from unlit.modules.runs.contract import CardNode, RunBoard, RunCard, RunMilestone, RunStory, StartRun
+
+FIELDS = ["target", "root", "base_branch", "commands", "allow_no_verification", "launcher", "isolation_warning",
+          "harness_timeout", "harness_timeouts"]
+
+
+def prefix_of(card: CardNode) -> str:
+    return f"p-{card.id}"
+
+
+def test_start_run_defaults_and_field_order():
+    first, second = StartRun(RunCard("c1", "m1"), Path("/abs/repo"), "main"), StartRun(RunCard("c1", "m1"), Path("/abs/repo"), "main")
+
+    assert [each.name for each in dataclasses.fields(StartRun)] == FIELDS
+    assert (first.commands, first.allow_no_verification, first.launcher, first.isolation_warning, first.harness_timeout,
+            first.harness_timeouts) == ((), False, None, None, None, {})
+    assert first.harness_timeouts is not second.harness_timeouts
+
+
+def test_the_bounded_targets_default_to_one_lane():
+    assert (RunMilestone("m", "m1").max_concurrent, RunBoard(prefix_of).max_concurrent) == (1, 1)
+
+
+@pytest.mark.parametrize("make", [
+    pytest.param(lambda: RunCard("c1", "m1"), id="a card"),
+    pytest.param(lambda: RunStory("Story 1", "m1"), id="a story"),
+    pytest.param(lambda: RunMilestone("Milestone 3", "m3", 2), id="a milestone"),
+    pytest.param(lambda: RunBoard(prefix_of, 2), id="the board"),
+    pytest.param(lambda: StartRun(RunStory("s", "m1"), Path("/abs/repo"), "main", ("uv run pytest",), True, "bwrap",
+                                  "bwrap is old", 600.0, {"review": 900.0}), id="a start with every value"),
+])
+def test_a_command_compares_by_value(make):
+    assert make() == make()
+
+
+def test_commands_differ_by_any_field():
+    start = StartRun(RunCard("c1", "m1"), Path("/abs/repo"), "main")
+
+    assert [
+        RunCard("c1", "m1") != RunCard("c2", "m1"),
+        RunCard("c1", "m1") != RunCard("c1", "m2"),
+        RunStory("s", "m1") != RunStory("t", "m1"),
+        RunMilestone("m", "m1") != RunMilestone("m", "m1", 2),
+        RunBoard(prefix_of) != RunBoard(prefix_of, 2),
+        start != dataclasses.replace(start, base_branch="trunk"),
+        start != dataclasses.replace(start, commands=("uv run pytest",)),
+        start != dataclasses.replace(start, harness_timeouts={"review": 900.0}),
+    ] == [True] * 8
