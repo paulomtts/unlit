@@ -29,7 +29,8 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_story_blockers.py`, `PF` is
 `tests/modules/runs/application/services/test_milestone_preflight_service.py`, `SN` is
 `tests/modules/runs/application/services/test_story_census_service.py`, `RB` is
-`tests/modules/runs/application/ports/test_runs_board.py`.
+`tests/modules/runs/application/ports/test_runs_board.py`, `SY` is
+`tests/modules/runs/application/services/test_story_preflight_service.py`.
 
 ## Findings
 
@@ -95,6 +96,11 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 20. A fresh preflight refuses a missing milestone, base or prefix before anything runs
     (`PF::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything`). Closed by
     `3a82cb2`: see [engine-deviations.md](../engine-deviations.md).
+21. `preflight_story`'s `driver` argument and the preflight's `drive` are not built, for Finding 14's reason: `Driver`
+    and `drive_subtask_async` do not exist yet. Closed by card `75120e02`.
+22. The story preflight takes an absolute root and refuses a relative one
+    (`SY::test_a_relative_root_is_refused_before_the_board_is_asked`), as the milestone preflight does; resolving
+    `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
 
 ## Where each name went
 
@@ -127,6 +133,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `milestone_card_ids` (1585) | the cards a run's start flush covers | `runs/application/logic/milestone_card_ids.py` |
 | `MilestonePreflight` (1601) | what stage 1 read and decided; no `drive` (Finding 14) | `runs/domain/preflight.py` |
 | `preflight_milestone` (1625) | the sequence: reads, refusals, `refresh_git`, the record | `runs/application/services/milestone_preflight_service.py`: `MilestonePreflightService.preflight` |
+| `preflight_story` (1889) | the sequence of a fresh story run: reads, refusals, `refresh_git`, the record; no `drive` (Finding 21) | `runs/application/services/story_preflight_service.py`: `StoryPreflightService.preflight` |
 | `cli.refuse_claimed`, `cli.ClaimedError`, `cli._claimed_error` | the read-only claim refusal | `RunRecords.live_claim` (read); `runs/domain/errors.py`: `ClaimedError` (refusal and message); `runs/domain/claims.py`: `ClaimHolder` |
 | `_restricted_stories` (1786) | a story run's stories: the done blockers it stacks on, then itself | `runs/application/logic/story_blockers.py`: `blocker_tips` (the refusal and the lookups to make), `restricted_stories` (the cut) |
 | `_local_branch_exists` (2885), the lookup only | is a done blocker's tip a local branch | `WorkflowSteps.ref_exists(root, "refs/heads/<branch>")`, asked by `StoryCensusService` |
@@ -138,6 +145,7 @@ Not built here:
 - `_utcnow` (340), `post_comment` (346), `post_comment_async` (364): card `bf93cdf1` (Finding 2).
 - `Driver` (371): card `008d8ced` (Finding 3).
 - `MilestonePreflight.drive` and `preflight_milestone`'s `driver`: card `75120e02` (Finding 14).
+- `preflight_story`'s `driver` and its preflight's `drive`: card `75120e02` (Finding 21).
 
 ## Tests
 
@@ -425,40 +433,40 @@ Not built here:
 | `test_preflight_milestone_refuses_a_claimed_key_before_refreshing_git:8565` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | row `a live claim on the milestone card` |
 | `test_a_fresh_milestone_preflight_refreshes_git_once_after_every_refusal:8589` | reshaped | `PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record` | no `drive` (Finding 14) |
 | `test_preflight_milestone_records_the_suite_and_the_opt_out:8624` | moved | `PF::test_a_fresh_run_records_the_suite_and_the_opt_out` |  |
-| `test_preflight_story_selects_a_story_by_exact_id_under_its_milestone:8715` | left | — | card 03.5.4.4: `preflight_story`: selects a story by exact id under its milestone |
-| `test_preflight_story_records_the_suite_and_the_opt_out:8747` | left | — | card 03.5.4.4: `preflight_story`: records the suite and the opt-out |
+| `test_preflight_story_selects_a_story_by_exact_id_under_its_milestone:8715` | reshaped | `SY::test_a_story_selected_by_its_exact_id_is_planned_as_a_one_story_milestone_run` | no `drive` (Finding 21) |
+| `test_preflight_story_records_the_suite_and_the_opt_out:8747` | moved | `SY::test_a_story_run_records_the_suite_and_the_opt_out` |  |
 | `test_every_fresh_milestone_story_and_board_entry_hands_the_suite_to_its_preflight:8771` | left | — | card 03.5.6.4: `run_milestone` and sibling entries hand the suite to their preflight |
 | `test_preflight_milestone_records_the_launcher_and_its_warning:8823` | moved | `PF::test_a_fresh_run_records_the_launcher_and_its_warning` |  |
 | `test_a_resumed_milestone_preflight_applies_a_passed_launcher_and_keeps_the_record_otherwise:8846` | moved | `PF::test_a_resume_applies_a_passed_launcher_and_keeps_the_record_otherwise` |  |
-| `test_preflight_story_records_the_launcher_and_its_warning:8873` | left | — | card 03.5.4.4: `preflight_story`: records the launcher and its warning |
+| `test_preflight_story_records_the_launcher_and_its_warning:8873` | moved | `SY::test_a_story_run_records_the_launcher_and_its_warning` |  |
 | `test_every_fresh_entry_hands_the_launcher_and_its_warning_to_its_preflight:8895` | left | — | card 03.5.6.4: `run_milestone` and sibling entries hand the launcher to their preflight |
 | `test_a_resumed_run_milestone_hands_the_launcher_to_its_preflight:8941` | left | — | card 03.5.6.4: `run_milestone`: a resume hands the launcher to its preflight |
-| `test_preflight_story_selects_a_story_by_title_piece_with_the_default_driver:8967` | left | — | card 03.5.4.4: `preflight_story`: selects by title piece with the default driver |
-| `test_preflight_story_refuses_a_needle_that_is_not_one_story_before_refreshing_git:8991` | left | — | card 03.5.4.4: `preflight_story`: a needle not naming one story refused before git |
-| `test_preflight_story_refuses_a_blocker_cycle_elsewhere_in_the_milestone_before_refreshing_git:9007` | left | — | card 03.5.4.4: `preflight_story`: a blocker cycle elsewhere refused before git |
-| `test_preflight_story_restricts_the_plan_levels_and_tips_to_the_selected_story:9034` | left | — | card 03.5.4.4: `preflight_story`: restricts plan, levels and tips to the story |
-| `test_preflight_story_roots_a_story_with_no_blockers_on_the_base_branch:9053` | left | — | card 03.5.4.4: `preflight_story`: a story with no blockers roots on the base branch |
-| `test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072` | left | — | card 03.5.4.4: `preflight_story`: a finished story has nothing to run |
-| `test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093` | left | — | card 03.5.4.4: `preflight_story`: an out-of-play story gives an empty plan |
-| `test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113` | left | — | card 03.5.4.4: `preflight_story`: claims are `story_claims`, never the integration branch |
-| `test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` | left | — | card 03.5.4.4: `preflight_story`: refused while a live run claims one of its keys |
-| `test_a_story_preflight_refreshes_git_once_after_every_refusal:9169` | left | — | card 03.5.4.4: `preflight_story`: refreshes git once after every refusal |
-| `test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` | left | — | card 03.5.4.4: `preflight_story`: roots on a done blocker's tip when its branch exists |
-| `test_preflight_story_roots_on_a_merged_base_for_two_done_blockers_with_tips:9224` | left | — | card 03.5.4.4: `preflight_story`: two done blockers with tips root on a merged base |
-| `test_preflight_story_drops_a_done_blocker_whose_tip_branch_is_absent:9245` | left | — | card 03.5.4.4: `preflight_story`: drops a done blocker whose tip branch is absent |
-| `test_preflight_story_drops_a_merged_blocker_without_a_branch_lookup:9263` | left | — | card 03.5.4.4: `preflight_story`: drops a merged blocker without a branch lookup |
-| `test_preflight_story_counts_only_kept_blockers_toward_a_merged_base:9280` | left | — | card 03.5.4.4: `preflight_story`: only kept blockers count toward a merged base |
-| `test_preflight_story_ignores_an_out_of_play_blocker:9300` | left | — | card 03.5.4.4: `preflight_story`: ignores an out-of-play blocker |
-| `test_preflight_story_refuses_a_story_with_an_open_blocker_before_anything_is_written:9316` | left | — | card 03.5.4.4: `preflight_story`: an open blocker refused before anything is written |
-| `test_preflight_story_refuses_a_blocker_brd_reports_as_blocked:9343` | left | — | card 03.5.4.4: `preflight_story`: refuses a blocker brd reports as blocked |
-| `test_preflight_story_names_every_open_blocker_and_looks_up_no_branch:9363` | left | — | card 03.5.4.4: `preflight_story`: names every open blocker, looks up no branch |
-| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | left | — | card 03.5.4.4: `preflight_story`: ignores a blocker outside the milestone |
-| `test_preflight_story_with_nothing_to_run_is_not_refused_for_an_open_blocker:9409` | left | — | card 03.5.4.4: `preflight_story`: nothing to run is not refused for an open blocker |
-| `test_preflight_story_counts_a_blocker_listed_twice_once:9432` | left | — | card 03.5.4.4: `preflight_story`: counts a blocker listed twice once |
-| `test_preflight_story_reads_blocker_statuses_case_insensitively:9450` | left | — | card 03.5.4.4: `preflight_story`: reads blocker statuses case-insensitively |
-| `test_preflight_story_drops_a_done_blocker_with_no_subtasks_without_a_lookup:9473` | left | — | card 03.5.4.4: `preflight_story`: drops a done blocker with no subtasks unasked |
-| `test_preflight_story_propagates_a_git_error_from_the_done_rule_lookup:9490` | left | — | card 03.5.4.4: `preflight_story`: a git error from the done-rule lookup propagates |
-| `test_preflight_story_judges_only_direct_blockers:9516` | left | — | card 03.5.4.4: `preflight_story`: judges only direct blockers |
+| `test_preflight_story_selects_a_story_by_title_piece_with_the_default_driver:8967` | reshaped | `SY::test_a_story_selected_by_its_title_is_the_same_story` | row `a piece of the title`; no default driver (Finding 21) |
+| `test_preflight_story_refuses_a_needle_that_is_not_one_story_before_refreshing_git:8991` | reshaped | `SY::test_a_needle_that_is_not_one_story_is_refused_leaving_nothing_behind` | rows `an ambiguous needle`, `a milestone id`, `a subtask id`; "before refreshing git" is `steps.journal == []` |
+| `test_preflight_story_refuses_a_blocker_cycle_elsewhere_in_the_milestone_before_refreshing_git:9007` | reshaped | `SY::test_a_blocker_cycle_elsewhere_in_the_milestone_is_refused_leaving_nothing_behind` | through the board a sibling cycle is `CensusOrderError` from the census, as for `PF` |
+| `test_preflight_story_restricts_the_plan_levels_and_tips_to_the_selected_story:9034` | moved | `SY::test_the_plan_levels_and_tips_are_cut_to_the_selected_story` |  |
+| `test_preflight_story_roots_a_story_with_no_blockers_on_the_base_branch:9053` | moved | `SY::test_a_story_with_no_blockers_roots_its_first_subtask_on_the_base_branch` | the root read with `story_root` and the `bases` of `levels` |
+| `test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072` | moved | `SY::test_a_finished_story_has_nothing_to_run_and_claims_only_its_cards` | rows `done/done`, `merged/merged`, `todo/done` |
+| `test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093` | moved | `SY::test_an_out_of_play_story_plans_nothing_and_still_records_its_story` |  |
+| `test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113` | moved | `SY::test_the_keys_are_the_story_claims_and_never_the_integration_branch` |  |
+| `test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` | reshaped | `SY::test_a_live_claim_on_one_of_its_keys_refuses_before_git_naming_its_holder` | `_plant_lease` is `FakeRunRecords(claims=...)`; `_claim_rows` unchanged is the fake keeping its holders; liveness is the adapter's (Finding 15) |
+| `test_a_story_preflight_refreshes_git_once_after_every_refusal:9169` | reshaped | `SY::test_a_story_run_refreshes_git_once_after_every_refusal_then_builds_its_record`, `SY::test_a_live_claim_on_one_of_its_keys_refuses_before_git_naming_its_holder` | the spied `refuse_claimed` and `refresh_git` are the fakes' journals and `clock.reads` |
+| `test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` | reshaped | `SY::test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_is_asked` | `_branches` monkeypatching is `refs` on `FakeWorkflowSteps`; the lookups are `steps.journal`'s `ref_exists` entries |
+| `test_preflight_story_roots_on_a_merged_base_for_two_done_blockers_with_tips:9224` | reshaped | `SY::test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_drops_a_done_blocker_whose_tip_branch_is_absent:9245` | reshaped | `SY::test_a_done_blocker_whose_tip_is_absent_is_dropped` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_drops_a_merged_blocker_without_a_branch_lookup:9263` | reshaped | `SY::test_a_merged_blocker_is_dropped_without_a_lookup` | no lookup is no `ref_exists` in `steps.journal` |
+| `test_preflight_story_counts_only_kept_blockers_toward_a_merged_base:9280` | reshaped | `SY::test_only_kept_blockers_count_toward_a_merged_base` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_ignores_an_out_of_play_blocker:9300` | reshaped | `SY::test_an_out_of_play_blocker_is_ignored_without_a_lookup` | rows `canceled`, `archived` |
+| `test_preflight_story_refuses_a_story_with_an_open_blocker_before_anything_is_written:9316` | reshaped | `SY::test_an_open_blocker_refuses_before_any_lookup_or_claim_leaving_nothing_behind` | rows `todo`, `started`; `_run_dirs() == []` is `records.journal == []`; no claim read is a holder on every key still giving `StoryBlockedError` |
+| `test_preflight_story_refuses_a_blocker_brd_reports_as_blocked:9343` | reshaped | `SY::test_a_blocker_the_board_derives_as_blocked_is_open_and_only_the_direct_one_is_named` | the board is `FakeBoardPort` behind `FakeRunsBoard` |
+| `test_preflight_story_names_every_open_blocker_and_looks_up_no_branch:9363` | reshaped | `SY::test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_is_not_asked` | an unscripted lookup would raise: none is made |
+| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | reshaped | `SY::test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_with_nothing_to_run_is_not_refused_for_an_open_blocker:9409` | reshaped | `SY::test_a_story_with_nothing_to_run_is_not_refused_for_an_open_blocker` | rows `done/done`, `todo/done` |
+| `test_preflight_story_counts_a_blocker_listed_twice_once:9432` | reshaped | `SY::test_a_blocker_listed_twice_counts_once` | the lookup asked once |
+| `test_preflight_story_reads_blocker_statuses_case_insensitively:9450` | reshaped | `SY::test_blocker_statuses_are_read_case_insensitively` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_drops_a_done_blocker_with_no_subtasks_without_a_lookup:9473` | reshaped | `SY::test_a_done_blocker_with_no_subtasks_is_dropped_without_a_lookup` | no lookup is no `ref_exists` in `steps.journal` |
+| `test_preflight_story_propagates_a_git_error_from_the_done_rule_lookup:9490` | reshaped | `SY::test_a_failed_tip_lookup_propagates_leaving_nothing_behind` | `_local_branch_exists` raising `GitError` is a `WorkflowStepError` scripted in `refs` |
+| `test_preflight_story_judges_only_direct_blockers:9516` | reshaped | `SY::test_only_direct_blockers_are_judged` | `_branches` is `refs` on `FakeWorkflowSteps` |
 | `test_inside_recorded_milestone_run_the_plan_is_recorded_and_leased_but_nothing_driven:9571` | left | — | card 03.5.6.3: `recorded_milestone_run`: plan recorded and leased, nothing driven |
 | `test_leaving_recorded_milestone_run_on_an_error_releases_claims_and_lease_before_closing:9599` | left | — | card 03.5.6.3: `recorded_milestone_run`: an error releases claims and lease before closing |
 | `test_a_resumed_milestone_preflight_leaves_refresh_git_to_the_recorded_stage:9618` | reshaped | `PF::test_a_resume_refreshes_no_git_and_takes_its_base_prefix_and_bound_from_the_record` | the refresh under the lease is card 03.5.6.3's (Finding 10) |
@@ -499,15 +507,15 @@ Not built here:
 | `test_am_resume_of_an_escalated_story_run_finishes_only_that_story:10702` | left | — | card 03.5.6.4: `run_milestone` resume: an escalated story run finishes only that story |
 | `test_a_paused_story_run_parks_and_its_resume_finishes_only_that_story:10728` | left | — | card 03.5.6.4: `run_milestone` resume: a paused story run's resume finishes only that story |
 | `test_resuming_a_story_run_whose_escalated_subtask_was_finished_by_hand_is_a_no_op:10762` | left | — | card 03.5.6.4: `run_milestone` resume: a story run whose subtask was finished by hand is a no-op |
-| `test_story_census_is_the_preflight_storys_plan_on_a_done_blockers_tip:10798` | reshaped | `SN::test_a_done_blocker_whose_tip_is_local_is_kept_with_no_edges_and_the_story_stacks_on_it` | the equality with `preflight_story`'s plan is card 03.5.4.4's to assert when it lands |
-| `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git` | the equality with `preflight_story`'s plan is card 03.5.4.4's to assert when it lands |
+| `test_story_census_is_the_preflight_storys_plan_on_a_done_blockers_tip:10798` | reshaped | `SN::test_a_done_blocker_whose_tip_is_local_is_kept_with_no_edges_and_the_story_stacks_on_it`, `SY::test_the_plan_is_the_story_census_on_a_done_blockers_tip` | the equality with the story preflight's plan is `SY`'s |
+| `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git`, `SY::test_the_plan_of_an_out_of_play_story_is_its_story_census` | the equality with the story preflight's plan is `SY`'s |
 | `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | left | — | card 03.5.7.1: `detach_story`: the child drives only the story, no Integrate |
 | `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | left | — | card 03.5.7.1: `detach_story`: an open blocker refused before any fork or write |
 | `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | left | — | card 03.5.7.1: `cli` detach: `--story --detach` records and leases the plan, drives nothing |
 | `test_a_refused_detached_story_run_forks_nothing:10995` | left | — | card 03.5.7.1: `cli` detach: a refused `--story --detach` forks nothing |
 | `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | left | — | card 03.5.6.4: `run_board` and `detach_board`: the launcher reaches every milestone |
 | `test_preflight_milestone_records_the_harness_timeouts:11043` | left | — | card 03.5.8.4: harness timeouts: `preflight_milestone` records them |
-| `test_preflight_story_records_the_harness_timeouts:11064` | left | — | card 03.5.8.4: harness timeouts: `preflight_story` records them |
+| `test_preflight_story_records_the_harness_timeouts:11064` | moved | `SY::test_a_story_run_records_its_harness_timeouts` |  |
 | `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | left | — | card 03.5.8.4: harness timeouts: milestone and story entries forward them to their preflight |
 | `test_run_board_forwards_harness_timeouts_to_each_milestone:11126` | left | — | card 03.5.8.4: harness timeouts: `run_board` forwards them to each milestone |
 | `test_run_board_without_harness_timeouts_forwards_none:11139` | left | — | card 03.5.8.4: harness timeouts: `run_board` without them forwards None |
@@ -601,3 +609,9 @@ Not built here:
 | `PF::test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run` | a claim on a done subtask is not one of the run's keys |
 | `PF::test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch` | a milestone with no story still claims its card and integration branch |
 | `PF::test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_cards` | a resumed story run whose story was canceled plans nothing |
+| `SY::test_a_failed_refresh_propagates_with_no_clock_read_and_no_record` | a failed refresh of a story run leaves no clock read and no record |
+| `SY::test_a_board_that_is_down_is_refused_leaving_nothing_behind` | a board failure refuses a story run before anything |
+| `SY::test_a_relative_root_is_refused_before_the_board_is_asked` | a relative root is refused before the board is asked (Finding 22) |
+| `SY::test_a_needle_that_is_not_one_story_is_refused_leaving_nothing_behind` | row `no story at all` |
+| `SY::test_a_story_selected_by_its_title_is_the_same_story` | rows `a piece in another case with spaces around it`, `the whole title in another case` |
+| `SY::test_a_live_claim_on_a_sibling_storys_cards_does_not_refuse_the_story` | a sibling story's claims and the integration branch's are not the story run's keys |
