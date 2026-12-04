@@ -1,0 +1,108 @@
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, Literal
+
+from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.harness_override import HarnessOverride
+from unlit.modules.runs.application.logic.resume_refusals import refuse_canceled, refuse_unresumable_workflow
+from unlit.modules.runs.application.logic.resumed_run import resumed_run
+from unlit.modules.runs.application.logic.suite_warnings import replaced_suite_warning, with_trailing_warnings
+from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
+from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
+from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
+from unlit.modules.runs.domain.errors import RunIsLiveError, UnknownRunError
+from unlit.modules.runs.domain.models import Launcher, Run
+from unlit.modules.runs.domain.resume import CARD_WORKFLOW
+
+ISOLATED: tuple[Launcher, ...] = ("bwrap", "unshare")
+"""The recorded launchers a resume probes again before it uses them."""
+
+
+class ResumeService:
+    """Picks a stopped, escalated or killed run back up from its checkpoints under the same run id, with the run's
+    recorded settings and only the passed flags over them: a `task` run through `TaskResumeService`, a `milestone` run
+    through `MilestoneRunService`. Construction does nothing."""
+
+    def __init__(
+        self,
+        records: RunRecords,
+        clock: Clock,
+        isolation: IsolationProbe,
+        tasks: TaskResumeService,
+        milestones: MilestoneRunService,
+    ) -> None:
+        self._records = records
+        self._clock = clock
+        self._isolation = isolation
+        self._tasks = tasks
+        self._milestones = milestones
+
+    def resume(
+        self,
+        run_id: str,
+        repo_dir: Path,
+        *,
+        commands: Sequence[str] = (),
+        allow_no_verification: bool = False,
+        isolation: Literal["none"] | None = None,
+        harness_override: HarnessOverride | None = None,
+    ) -> dict[str, Any]:
+        """Resume the run `run_id` of the repository `repo_dir` (as typed) and answer its report.
+
+        Refused before anything is held or written, in this order: the records' refusal to locate `repo_dir`
+        (`RecordsRefusedError`, nothing else read); a run the records do not hold (`UnknownRunError`, naming the located
+        repository); a canceled run, either spelling (`NotResumableError`); a run whose lease is live
+        (`RunIsLiveError`); a workflow other than `task` and `milestone` (`NotResumableError`). Then the launcher is
+        decided: `isolation="none"` is `direct` with no warning and probes nothing; a recorded `bwrap` or `unshare` is
+        probed again, and one this host cannot start is `IsolationUnavailableError`, nothing written; any other
+        recorded launcher is kept with its recorded warning.
+
+        The run then goes on with its record (`resumed_run`): a non-empty `commands` replaces the recorded suite,
+        `allow_no_verification` can only add the opt-out, the launcher and warning are the decided ones, and
+        `harness_override` replaces both recorded timeouts. A `task` run is resumed by `TaskResumeService` (`commands`
+        as passed); a `milestone` run is run by `MilestoneRunService` as a resume of `run_id`, in one event loop of its
+        own. What either raises propagates unchanged. The report's `warnings` end with the decided isolation warning,
+        when there is one, then `verification: replaced in run record: [...]` when a passed suite differs from the
+        recorded one; the key is created when missing. No profile and no other setting is read.
+        """
+        root = self._records.locate(repo_dir)
+        run = self._records.load_run(run_id)
+        if run is None:
+            raise UnknownRunError(run_id, root)
+        refuse_canceled(run)
+        holder = self._records.live_lease(run_id)
+        if holder is not None:
+            raise RunIsLiveError(holder, self._clock.now())
+        refuse_unresumable_workflow(run)
+        mode, warning = self._launcher(run, isolation)
+        resumed = resumed_run(
+            run,
+            commands=commands,
+            allow_no_verification=allow_no_verification,
+            launcher=mode,
+            isolation_warning=warning,
+            harness_override=harness_override,
+        )
+        replaced = replaced_suite_warning(commands, run.config.verify)
+        if run.workflow == CARD_WORKFLOW:
+            payload = self._tasks.resume(resumed, root=root, commands=commands)
+        else:
+            payload = self._milestones.run(
+                None,
+                root=root,
+                commands=list(resumed.config.verify),
+                allow_no_verification=resumed.config.allow_no_verification,
+                launcher=mode,
+                isolation_warning=warning,
+                resume_run_id=run.id,
+                harness_override=harness_override,
+            )
+        return with_trailing_warnings(payload, warning, replaced)
+
+    def _launcher(self, run: Run, isolation: Literal["none"] | None) -> tuple[Launcher, str | None]:
+        if isolation == "none":
+            return "direct", None
+        if run.config.launcher in ISOLATED:
+            return self._isolation.resolve(run.config.launcher)
+        return run.config.launcher, run.config.isolation_warning

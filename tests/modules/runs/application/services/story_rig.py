@@ -8,6 +8,7 @@ from typing import Any
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
+from tests.fakes.fake_isolation_probe import FakeIsolationProbe
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
@@ -41,6 +42,7 @@ from unlit.modules.runs.application.services.milestone_resume_service import Mil
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
@@ -102,6 +104,7 @@ class Rig:
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
     integration_error: BaseException | None = None
     driven_from: list[Run] = field(default_factory=list)
+    isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         self.journal.append(("supervisors", run.id))
@@ -182,6 +185,12 @@ class Rig:
         return TaskResumeService(
             self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
             self.clock, TASK_DIGEST,
+        )
+
+    def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:
+        return ResumeService(
+            self.records, self.clock, self.isolation if isolation is None else isolation, self.task_resumes(),
+            self.milestone_runs(),
         )
 
     def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
@@ -371,6 +380,23 @@ def a_task_checkpoint(
     return RunCheckpoint(
         run_id=TASK_RUN_ID, card_id=A1, seq=3, workflow=CARD_WORKFLOW, digest=digest, reason=reason, agent=agent,
     )
+
+
+def a_task_resume_rig(**settings: Any) -> Rig:
+    rig = a_rig()
+    run = a_recorded_task_run(config=RunConfig(**settings))
+    rig.records.runs[run.id] = run
+    rig.records.checkpoints = (a_task_checkpoint(),)
+    rig.records.located = ROOT
+    return rig
+
+
+def a_milestone_resume_rig(**settings: Any) -> Rig:
+    rig = a_milestone_rig()
+    run = a_recorded_milestone_run()
+    rig.records.runs[run.id] = run.model_copy(update={"config": run.config.model_copy(update=settings)})
+    rig.records.located = ROOT
+    return rig
 
 
 def post(comment: Comment) -> tuple:
