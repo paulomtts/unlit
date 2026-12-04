@@ -5,9 +5,12 @@ import pytest
 
 from tests.modules.runs.builders import a_card_node, a_milestone_run
 from unlit.modules.runs.domain.census import Census
-from unlit.modules.runs.domain.preflight import MilestonePreflight
+from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
+from unlit.modules.runs.domain.preflight import CardPreflight, MilestonePreflight
+from unlit.modules.runs.domain.published import Card
 
 RUN_ID = "20260924T120000Z-10000000"
+CARD_BRANCH = "m3/task-subtask-20000000"
 
 
 def a_preflight() -> MilestonePreflight:
@@ -27,6 +30,22 @@ def a_preflight() -> MilestonePreflight:
     )
 
 
+def a_card_preflight() -> CardPreflight:
+    return CardPreflight(
+        root=Path("/repo"),
+        card=Card(id="c2", title="subtask", status="todo", parent_id="c1"),
+        parent=Card(id="c1", title="story", status="todo"),
+        branch=CARD_BRANCH,
+        worktree=Path("/repo/.claude/worktrees/m3/task-subtask-20000000"),
+        base_branch="main",
+        claims=["card:c2"],
+        run_id=RUN_ID,
+        run_record=a_milestone_run(RUN_ID, workflow="task"),
+        story=StoryRun(card_id="c1", title="story", level=0, status="started", tip_branch=CARD_BRANCH),
+        subtask=SubtaskRun(card_id="c2", branch=CARD_BRANCH, base_branch="main", status="started"),
+    )
+
+
 def test_a_preflight_is_frozen_and_equal_by_value():
     preflight = a_preflight()
 
@@ -34,3 +53,12 @@ def test_a_preflight_is_frozen_and_equal_by_value():
         preflight.run_id = "other"  # type: ignore[misc]
 
     assert (preflight == a_preflight(), preflight.run_id) == (True, RUN_ID)
+
+
+def test_a_card_preflight_is_frozen_and_equal_by_value():
+    preflight = a_card_preflight()
+
+    with pytest.raises(FrozenInstanceError):
+        preflight.branch = "other"  # type: ignore[misc]
+
+    assert (preflight == a_card_preflight(), preflight.branch) == (True, CARD_BRANCH)

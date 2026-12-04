@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from unlit.modules.runs.domain.census import Census
-from unlit.modules.runs.domain.models import Run
-from unlit.modules.runs.domain.published import CardNode
+from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.published import Card, CardNode
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 
@@ -29,3 +29,26 @@ class MilestonePreflight:
     max_concurrent: int
     run_id: str
     run_record: Run
+
+
+@dataclass(frozen=True)
+class CardPreflight:
+    """What stage 1 of a card run read and decided: everything the recorded stage and the engine read afterwards.
+
+    `card` is the card the run drives and `parent` the card it sits under, both as the board showed them. `branch` is
+    the card's task branch, `worktree` the folder it is checked out in, `base_branch` the branch it starts from and
+    `claims` the claim keys the run holds. `run_record`, `story` and `subtask` are the `started` rows the recorded stage
+    writes, and `run_id` the run's id. Equal by value.
+    """
+
+    root: Path
+    card: Card
+    parent: Card
+    branch: str
+    worktree: Path
+    base_branch: str
+    claims: list[str]
+    run_id: str
+    run_record: Run
+    story: StoryRun
+    subtask: SubtaskRun

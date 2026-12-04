@@ -158,3 +158,8 @@ class ClaimedError(RuntimeError):
             f"{kind} {name} is being driven by run {holder.run_id} (pid {holder.pid} on {holder.host},"
             f" heartbeat {age}s ago); wait for it, or `unlit pause {holder.run_id}`"
         )
+
+
+class ParentlessCardError(RuntimeError):
+    """A card run was asked for a card that has no parent card: every run record is keyed by the story the card sits
+    under, so nothing was read further or written."""

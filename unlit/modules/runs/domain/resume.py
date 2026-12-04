@@ -5,6 +5,9 @@ from typing import Any, Literal
 MILESTONE_WORKFLOW = "milestone"
 """The `workflow` of a milestone run's `Run` row."""
 
+CARD_WORKFLOW = "task"
+"""The `workflow` of a card run's `Run` row."""
+
 REOPENED_STATUSES = ("stopped", "escalated", "started")
 """The subtask statuses a resume records `started` again."""
 

@@ -15,6 +15,7 @@ from unlit.modules.runs.domain.errors import (
     InvalidProfileError,
     MilestoneNotFoundError,
     NotResumableError,
+    ParentlessCardError,
     RepositoryBusyError,
     StoryBlockedError,
     StoryNotFoundError,
@@ -184,4 +185,12 @@ def test_a_board_error_keeps_the_boards_message_and_kind():
 
     assert (str(error), error.message, error.error_type, bare.error_type, isinstance(error, RuntimeError)) == (
         "no card with id x", "no card with id x", "CardNotFoundError", None, True,
+    )
+
+
+def test_a_parentless_card_refusal_is_a_runtime_error_carrying_its_message():
+    error = ParentlessCardError("card c1 ('Loose') has no parent card")
+
+    assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
+        "card c1 ('Loose') has no parent card", True, False, "ParentlessCardError",
     )
