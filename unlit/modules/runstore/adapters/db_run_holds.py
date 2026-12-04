@@ -1,6 +1,7 @@
 import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,10 +38,16 @@ class _Held:
     lease: Lease
 
 
+_HELD: ContextVar[tuple[str, ...]] = ContextVar("unlit_runstore_held", default=())
+
+
 class DbRunHolds:
-    """`RunHolds` and `RunJournal` over the run database: each hold is a store of its own run and a `Lease` on it, and
-    every journal write goes into the newest hold still open, `NoRunOpenError` when none is. Safe to call from several
-    threads."""
+    """`RunHolds` and `RunJournal` over the run database: each hold is a store of its own run and a `Lease` on it.
+
+    A hold belongs to the context that took or adopted it, and to every task and thread started from that context
+    afterwards with the context copied. Every journal write, and `latest_checkpoint`, go into the newest open hold of
+    the calling context; when the calling context has none open, into the newest hold still open; with none open,
+    `NoRunOpenError`. Safe to call from several threads."""
 
     def __init__(
         self,
@@ -84,20 +91,22 @@ class DbRunHolds:
         self._lock = threading.Lock()
 
     def hold(self, root: Path, run_id: str, claims: Sequence[str]) -> str:
-        """Open `run_id`'s store in `root`'s project and enter a `Lease` with `claims`; answer its token. The lease's
-        refusals propagate with the store closed and nothing held."""
+        """Open `run_id`'s store in `root`'s project and enter a `Lease` with `claims`; answer its token. The hold
+        becomes the calling context's. The lease's refusals propagate with the store closed and nothing held."""
         store = self._store(root, run_id)
         lease = self._lease(store, clock=self._clock, ids=self._ids, processes=self._processes, claims=tuple(claims))
         self._enter(store, lease)
         return lease.token
 
     def adopt(self, root: Path, run_id: str, token: str) -> None:
-        """Open `run_id`'s store and adopt the lease `token`; `LeaseLostError` propagates with the store closed."""
+        """Open `run_id`'s store and adopt the lease `token`; the hold becomes the calling context's.
+        `LeaseLostError` propagates with the store closed."""
         store = self._store(root, run_id)
         self._enter(store, self._lease(store, clock=self._clock, ids=self._ids, processes=self._processes, adopt=token))
 
     def release(self, token: str, *, failed: bool) -> None:
-        """Exit the hold `token`'s lease, cleanly or as after a failure, then close its store whatever happens."""
+        """Exit the hold `token`'s lease, cleanly or as after a failure, then close its store whatever happens,
+        whichever context calls it."""
         with self._lock:
             held = self._open.pop(token)
         try:
@@ -163,32 +172,35 @@ class DbRunHolds:
         self._current().record_attempt(story_id, card_id, phase_name, Attempt.model_validate(attempt))
 
     def latest_checkpoint(self, card_id: str, *, turn_only: bool) -> Checkpoint | None:
-        """The held run's latest checkpoint of `card_id`, of reason `turn` only with `turn_only`."""
+        """The latest checkpoint of `card_id` in the run of the hold the calling context writes into, of reason `turn`
+        only with `turn_only`."""
         store = self._current()
         return store.latest_turn_checkpoint(card_id) if turn_only else store.latest_checkpoint(card_id)
 
     def enqueue_comment(self, *, run_id: str, card_id: str, key: str, body: str, now: datetime) -> None:
-        """Queue the comment through the newest open hold's store, once per key."""
+        """Queue the comment through the store of the hold the calling context writes into, once per
+        key."""
         self._current().enqueue_comment(run_id=run_id, card_id=card_id, key=key, body=body, now=now)
 
     def mark_comment_posted(self, key: str, comment_id: str, now: datetime) -> None:
-        """Mark `key` posted through the newest open hold's store."""
+        """Mark `key` posted through the store of the hold the calling context writes into."""
         self._current().mark_comment_posted(key, comment_id, now)
 
     def record_comment_failure(self, key: str) -> int:
-        """Count one failed post of `key` through the newest open hold's store."""
+        """Count one failed post of `key` through the store of the hold the calling context writes
+        into."""
         return self._current().record_comment_failure(key)
 
     def record_phase(self, story_id: str, card_id: str, phase: PhaseEntry) -> None:
-        """`RunJournal.record_phase` into the newest open hold."""
+        """`RunJournal.record_phase` into the hold the calling context writes into."""
         self._journal(self._current()).record_phase(story_id, card_id, phase)
 
     def record_subtask(self, story_id: str, subtask: SubtaskEntry) -> None:
-        """`RunJournal.record_subtask` into the newest open hold."""
+        """`RunJournal.record_subtask` into the hold the calling context writes into."""
         self._journal(self._current()).record_subtask(story_id, subtask)
 
     def save_checkpoint(self, card_id: str, checkpoint: CheckpointEntry) -> None:
-        """`RunJournal.save_checkpoint` into the newest open hold."""
+        """`RunJournal.save_checkpoint` into the hold the calling context writes into."""
         self._journal(self._current()).save_checkpoint(card_id, checkpoint)
 
     def _store(self, root: Path, run_id: str) -> DbRunStore:
@@ -205,13 +217,19 @@ class DbRunHolds:
             raise
         with self._lock:
             self._open[lease.token] = _Held(store, lease)
+        _HELD.set((*_HELD.get(), lease.token))
 
     def _held(self, token: str) -> _Held:
         with self._lock:
             return self._open[token]
 
     def _current(self) -> DbRunStore:
+        mine = _HELD.get()
         with self._lock:
+            for token in reversed(mine):
+                held = self._open.get(token)
+                if held is not None:
+                    return held.store
             if not self._open:
                 raise NoRunOpenError()
             return next(reversed(self._open.values())).store

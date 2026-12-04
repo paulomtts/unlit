@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
+from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
 from unlit.modules.runstore.domain.errors import ClaimHeldError, LeaseHeldError, LeaseLostError, NoRunOpenError
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
@@ -247,3 +249,154 @@ def test_failures_count_up_to_abandoned(world: World) -> None:
     unknown = world.holds.record_comment_failure("nope")
     world.holds.release(token, failed=False)
     assert (counts, unknown, DbOutbox(world.client).pending_comments()) == ([1, 2, 3], 0, [])
+
+
+THIRD = "20261204T000002Z-cccccccc"
+
+
+def tree_of(world: World, run_id: str, story_id: str, card_id: str) -> None:
+    world.holds.record_run(world.run(run_id))
+    world.holds.record_story(StoryRun(card_id=story_id, title="Story", level=0, status="started").model_dump(mode="json"))
+    world.holds.record_subtask_row(
+        story_id,
+        SubtaskRun(card_id=card_id, branch=f"m5/{card_id}", base_branch="main", status="started").model_dump(mode="json"),
+    )
+    world.holds.record_phase(story_id, card_id, PHASE)
+
+
+def stories_of(world: World, run_id: str) -> list[str]:
+    loaded = world.queries.load_run(run_id)
+    return [] if loaded is None else [story.card_id for story in loaded.stories]
+
+
+def event_stories_of(world: World, run_id: str) -> set[str]:
+    return {row.story_id for row in DbEvents(world.client).read_run(run_id) if row.story_id is not None}
+
+
+async def holding(
+    world: World,
+    run_id: str,
+    held: asyncio.Event,
+    theirs_held: asyncio.Event,
+    wrote: asyncio.Event,
+    theirs_wrote: asyncio.Event,
+    write: Callable[[], Awaitable[object]],
+) -> object:
+    token = world.holds.hold(world.repo, run_id, ())
+    try:
+        held.set()
+        await theirs_held.wait()
+        return await write()
+    finally:
+        wrote.set()
+        await theirs_wrote.wait()
+        world.holds.release(token, failed=False)
+
+
+async def side_by_side(
+    world: World, first: Callable[[], Awaitable[object]], second: Callable[[], Awaitable[object]],
+) -> list[object]:
+    a_held, b_held, a_wrote, b_wrote = asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+    return await asyncio.gather(
+        holding(world, RUN, a_held, b_held, a_wrote, b_wrote, first),
+        holding(world, OTHER, b_held, a_held, b_wrote, a_wrote, second),
+    )
+
+
+async def taken(world: World, run_id: str) -> str:
+    return world.holds.hold(world.repo, run_id, ())
+
+
+def test_two_tasks_each_write_into_their_own_hold(world: World) -> None:
+    async def first() -> None:
+        tree_of(world, RUN, "s1", "c1")
+
+    async def second() -> None:
+        tree_of(world, OTHER, "s2", "c2")
+
+    asyncio.run(side_by_side(world, first, second))
+    assert (
+        stories_of(world, RUN), stories_of(world, OTHER), event_stories_of(world, RUN), event_stories_of(world, OTHER),
+    ) == (["s1"], ["s2"], {"s1"}, {"s2"})
+
+
+def test_a_thread_started_from_a_holding_task_writes_into_its_hold(world: World) -> None:
+    async def first() -> None:
+        await asyncio.to_thread(tree_of, world, RUN, "s1", "c1")
+
+    async def second() -> None:
+        tree_of(world, OTHER, "s2", "c2")
+
+    asyncio.run(side_by_side(world, first, second))
+    assert (stories_of(world, RUN), stories_of(world, OTHER)) == (["s1"], ["s2"])
+
+
+def test_an_event_loop_run_on_a_holding_tasks_thread_writes_into_its_hold(world: World) -> None:
+    async def walk() -> None:
+        tree_of(world, RUN, "s1", "c1")
+
+    async def first() -> None:
+        await asyncio.to_thread(asyncio.run, walk())
+
+    async def second() -> None:
+        tree_of(world, OTHER, "s2", "c2")
+
+    asyncio.run(side_by_side(world, first, second))
+    assert (stories_of(world, RUN), stories_of(world, OTHER)) == (["s1"], ["s2"])
+
+
+def test_a_context_with_no_hold_writes_into_the_newest_open_hold(world: World) -> None:
+    first = asyncio.run(taken(world, RUN))
+    second = asyncio.run(taken(world, OTHER))
+    tree_of(world, OTHER, "s2", "c2")
+    world.holds.release(second, failed=False)
+    world.holds.release(first, failed=False)
+    assert (stories_of(world, RUN), stories_of(world, OTHER)) == ([], ["s2"])
+
+
+def test_a_context_whose_hold_was_released_falls_back_to_the_newest_open_hold(world: World) -> None:
+    async def main() -> None:
+        world.holds.release(world.holds.hold(world.repo, RUN, ()), failed=False)
+        other = await asyncio.create_task(taken(world, OTHER))
+        tree_of(world, OTHER, "s2", "c2")
+        world.holds.release(other, failed=False)
+        with pytest.raises(NoRunOpenError):
+            world.holds.record_run(world.run(RUN))
+
+    asyncio.run(main())
+    assert (stories_of(world, RUN), stories_of(world, OTHER)) == ([], ["s2"])
+
+
+def test_a_context_that_held_twice_writes_into_its_newest_open_hold(world: World) -> None:
+    async def main() -> None:
+        world.holds.release(world.holds.hold(world.repo, THIRD, ()), failed=False)
+        token = world.holds.hold(world.repo, RUN, ())
+        other = await asyncio.create_task(taken(world, OTHER))
+        tree_of(world, RUN, "s1", "c1")
+        world.holds.release(other, failed=False)
+        world.holds.release(token, failed=False)
+
+    asyncio.run(main())
+    assert (stories_of(world, RUN), stories_of(world, OTHER), stories_of(world, THIRD)) == (["s1"], [], [])
+
+
+def test_the_checkpoint_read_is_the_calling_contexts_run(world: World) -> None:
+    async def mine() -> object:
+        tree_of(world, RUN, "s1", "c1")
+        world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "turn", {"name": "a"}, NOW, None))
+        return world.holds.latest_checkpoint("c1", turn_only=False)
+
+    async def theirs() -> None:
+        tree_of(world, OTHER, "s1", "c1")
+        world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "turn", {"name": "b"}, NOW, None))
+        world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "parked", {"name": "b"}, NOW, None))
+
+    async def both() -> list[object]:
+        a_held, b_held, a_wrote, b_wrote = asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+        return await asyncio.gather(
+            holding(world, OTHER, b_held, a_held, b_wrote, a_wrote, theirs),
+            holding(world, RUN, a_held, b_held, a_wrote, b_wrote, mine),
+        )
+
+    _, latest = asyncio.run(both())
+    assert isinstance(latest, Checkpoint) and (latest.run_id, latest.seq, latest.reason) == (RUN, 0, "turn")

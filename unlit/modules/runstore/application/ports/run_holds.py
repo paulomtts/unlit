@@ -10,18 +10,27 @@ from unlit.modules.runstore.domain.lease_row import LeaseRow
 
 class RunHolds(Protocol):
     """The runs this process holds: their leases, their claims, the control requests addressed to them, and the writes
-    made into them. `root` is a located repository folder. A write made with no hold open raises `NoRunOpenError`;
-    every write goes into the newest hold still open and is fenced by its lease, `LeaseLostError` once that is lost."""
+    made into them. `root` is a located repository folder.
+
+    A hold belongs to the context that took or adopted it: the current task, or the current thread when no task runs,
+    and every task and thread started from it afterwards with the context copied (`asyncio.create_task`,
+    `asyncio.to_thread`, `asyncio.run`). A context started before the hold, or a sibling task, is not affected. A
+    write, and `latest_checkpoint`, go into the newest open hold of the calling context; when the calling context has
+    none open (it never held one, or its holds were released), into the newest hold still open; with none open,
+    `NoRunOpenError`. `release` ends a hold whichever context calls it. Every write is fenced by the lease of the hold
+    it goes into, `LeaseLostError` once that is lost."""
 
     def hold(self, root: Path, run_id: str, claims: Sequence[str]) -> str:
         """Take the lease of `run_id` in `root`'s project with every key of `claims`, start its heartbeat, open its
-        records for writing, and answer the lease's token. `LeaseHeldError` when another live process holds the lease,
-        `ClaimHeldError` for the first key, in the order given, another run's live lease holds: nothing taken."""
+        records for writing, and answer the lease's token. The hold becomes the calling context's. `LeaseHeldError`
+        when another live process holds the lease, `ClaimHeldError` for the first key, in the order given, another
+        run's live lease holds: nothing taken."""
         ...
 
     def adopt(self, root: Path, run_id: str, token: str) -> None:
-        """Take over the lease `token` of `run_id` already holds, with no new lease and no claim, and open its records.
-        `LeaseLostError` when the lease is no longer under `token`: nothing opened."""
+        """Take over the lease `token` of `run_id` already holds, with no new lease and no claim, and open its
+        records. The hold becomes the calling context's. `LeaseLostError` when the lease is no longer under `token`:
+        nothing opened."""
         ...
 
     def release(self, token: str, *, failed: bool) -> None:
@@ -73,8 +82,8 @@ class RunHolds(Protocol):
         ...
 
     def latest_checkpoint(self, card_id: str, *, turn_only: bool) -> Checkpoint | None:
-        """The highest-`seq` checkpoint of `card_id` in the held run, of reason `turn` only with `turn_only`, or
-        `None`."""
+        """The highest-`seq` checkpoint of `card_id` in the run of the hold the calling context writes into, of
+        reason `turn` only with `turn_only`, or `None`."""
         ...
 
     def enqueue_comment(self, *, run_id: str, card_id: str, key: str, body: str, now: datetime) -> None:
