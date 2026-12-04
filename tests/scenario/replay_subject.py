@@ -64,9 +64,16 @@ REPLAYED: tuple[str, ...] = (
     "milestone_card_killed_in_plan",
     "resume_killed_milestone",
     "parallel_two_lanes",
+    "board_two_independent",
+    "board_escalated_blocks_dependent",
+    "board_one_slot",
+    "board_claim_refused",
+    "board_two_blockers_refused",
+    "board_relaunch_stacks",
     "integrate_clean",
     "integrate_conflict_resolved",
     "integrate_red_suite",
+    "detached_board_pause_resume",
     "contract_am",
     "contract_run",
     "contract_status",
@@ -87,6 +94,10 @@ CHECKED_ONLY: tuple[str, ...] = (
     "milestone_parked_continues",
     "parallel_one_lane",
     "parallel_relaunch_after_escalation",
+    "board_blocked_pair",
+    "board_stacks_on_blocker",
+    "board_three_chain",
+    "detached_board",
 )
 """The scenarios the replay runs against `unlit` and checks with their own checks, whose form a decided difference that
 no rewrite expresses keeps from being compared with their recording."""

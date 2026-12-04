@@ -12,7 +12,7 @@ the card that will.
 
 ## Findings
 
-None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736` and `3c8f5d48` shows a difference that a mask hid.
+None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48` and `5ca8f66f` shows a difference that a mask hid.
 
 1. `contract_resume`'s form is left: its run L of s3 finds K's validated plan in the reused worktree and skips `spec`
    to `mark_validated` (the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to)
@@ -30,10 +30,21 @@ None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736` and `3c8f5d48` s
    `milestone_parked_continues.json:62`, `parallel_relaunch_after_escalation.json:102`), so the launches, sequence
    numbers and `git log` sha ranks differ in ways no rewrite expresses, as entry 1 for `contract_resume`; their own
    checks still run against `unlit`. Milestone 5, the maintainer's call.
-4. `parallel_one_lane`'s form is not reproducible: the order of the integrate branch's `git log`, and so the `<sha:N>`
+4. `parallel_one_lane`'s, `board_blocked_pair`'s, `board_stacks_on_blocker`'s, `board_three_chain`'s and
+   `detached_board`'s forms are not reproducible: the order of the integrate branch's `git log`, and so the `<sha:N>`
    ranks the mask hands out by first appearance, follows which second each concurrent lane's commits land in, so three
-   replays of the same `unlit` commit differed from the expected form by 156, 162 and 162 diff lines. Its own
-   checks still run against `unlit`. Milestone 5, the maintainer's call.
+   replays of the same `unlit` commit differed from the expected form by 156, 162 and 162 diff lines
+   (`parallel_one_lane`), 32, 52 and 32 (`board_blocked_pair`), 32, 34 and 34 (`board_stacks_on_blocker`), 129, 152 and
+   52 (`board_three_chain`) and 56, 52 and 52 (`detached_board`). Their own checks still run against `unlit`.
+   Milestone 5, the maintainer's call.
+5. `board_down_comments` cannot be driven: the scenario downs comments with a `brd` shim first on the sandbox's `PATH`
+   that fails every `brd comment`, and `unlit` reaches its board in process, so the shim is never called and no
+   comment fails (`run 1 warnings: 0 comment warnings, expected 5`); neither its form nor its checks run. What it
+   records, a comment the board refuses is a warning, stays pending and is posted on a later run, is proved against
+   `FakeBoardPort` by `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`,
+   `::test_board_down_leaves_rows_pending_then_posts_them_later` and
+   `::test_three_failures_abandon_a_row_with_one_warning_each_flush`. A fault switch in `unlit` for the board's comment
+   writes would let the replay drive it. Milestone 5, the maintainer's call.
 
 ## Scenarios
 
@@ -66,23 +77,23 @@ None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736` and `3c8f5d48` s
 | `parallel_two_lanes` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[parallel_two_lanes]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `parallel_one_lane` | left |  | card 03.5.9.4, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `test_a_scenario_whose_form_is_left_still_passes_its_checks[parallel_one_lane]` runs its own checks against `unlit` |
 | `parallel_relaunch_after_escalation` | left |  | card 03.5.9.4, the relaunched b2 reuses its validated plan and skips spec to validate_plan, as the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation decides; no rewrite of the recording expresses that run, so `test_a_scenario_whose_form_is_left_still_passes_its_checks[parallel_relaunch_after_escalation]` runs its own checks against `unlit` |
-| `board_two_independent` | left | | card 03.5.9.5, board |
-| `board_blocked_pair` | left | | card 03.5.9.5, board |
-| `board_escalated_blocks_dependent` | left | | card 03.5.9.5, board |
-| `board_one_slot` | left | | card 03.5.9.5, board |
-| `board_claim_refused` | left | | card 03.5.9.5, board |
-| `board_two_blockers_refused` | left | | card 03.5.9.5, board |
-| `board_stacks_on_blocker` | left | | card 03.5.9.5, board |
-| `board_three_chain` | left | | card 03.5.9.5, board |
-| `board_relaunch_stacks` | left | | card 03.5.9.5, board |
-| `board_down_comments` | left | | card 03.5.9.5, board |
+| `board_two_independent` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[board_two_independent]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); `unlit` fix: each run held in a process gets its own writes |
+| `board_blocked_pair` | left |  | card 03.5.9.5, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `test_a_scenario_whose_form_is_left_still_passes_its_checks[board_blocked_pair]` runs its own checks against `unlit` |
+| `board_escalated_blocks_dependent` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[board_escalated_blocks_dependent]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); `unlit` fix: each run held in a process gets its own writes |
+| `board_one_slot` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[board_one_slot]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); `unlit` fix: each run held in a process gets its own writes |
+| `board_claim_refused` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[board_claim_refused]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `board_two_blockers_refused` | replayed | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[board_two_blockers_refused]` |  |
+| `board_stacks_on_blocker` | left |  | card 03.5.9.5, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `test_a_scenario_whose_form_is_left_still_passes_its_checks[board_stacks_on_blocker]` runs its own checks against `unlit` |
+| `board_three_chain` | left |  | card 03.5.9.5, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `test_a_scenario_whose_form_is_left_still_passes_its_checks[board_three_chain]` runs its own checks against `unlit` |
+| `board_relaunch_stacks` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[board_relaunch_stacks]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `board_down_comments` | left |  | card 03.5.9.5, cannot be driven: `unlit` reaches its board in process, so the scenario's `brd` shim, which fails every `brd comment`, is never called and no comment fails; neither its form nor its checks run (Findings 5) |
 | `integrate_clean` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `integrate_conflict_resolved` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `integrate_red_suite` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `detached_milestone` | left | | card 03.5.9.6, live, detached and signals |
-| `detached_board` | left | | card 03.5.9.5, board |
+| `detached_board` | left |  | card 03.5.9.5, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `unlit` fix: a forked child never uses the sqlite connections it inherited; replay seam: `detached_run.boards_folder` reads `unlit`'s boards folder; `test_a_scenario_whose_form_is_left_still_passes_its_checks[detached_board]` runs its own checks against `unlit` |
 | `detached_milestone_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
-| `detached_board_pause_resume` | left | | card 03.5.9.5, board |
+| `detached_board_pause_resume` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[detached_board_pause_resume]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am); `unlit` fix: each run held in a process gets its own writes; `unlit` fix: a forked child never uses the sqlite connections it inherited; replay seam: `detached_board_pause_resume.runs_folder` reads `unlit`'s runs folder, and its check is given `am`'s names |
 | `live_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
 | `live_cancel_relaunch` | left | | card 03.5.9.6, live, detached and signals |
 | `live_reset_relaunch` | left | | card 03.5.9.6, live, detached and signals |
