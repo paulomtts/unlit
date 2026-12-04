@@ -15,8 +15,9 @@ Source: `am` at `74cc2a0`, `tests/test_detach.py`. Card `780ba591`.
    the port `Detacher`, unchecked. `HandOffService.hand_off` is called only after the hold handed the lease off and
    closed its records (`test_hand_off_service.py::test_the_child_is_detached_only_after_the_hold_is_closed_then_pointed_at_then_let_go`).
    Closed by card `bfe79a91`.
-3. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test: the acceptance tier runs a
-   command, and no command calls them yet. Closed by card `67fd98f3`.
+3. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test: the acceptance tier runs
+   a command, and no command calls them yet. Closed by card `67fd98f3`:
+   `tests/acceptance/test_composition.py::test_a_detached_runs_log_lands_in_runstores_run_folder`.
 
 ## Where each name went
 
