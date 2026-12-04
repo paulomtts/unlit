@@ -24,7 +24,7 @@ class FakeWorkflowSteps:
         *,
         refs: Mapping[str, bool | Exception] | None = None,
         resolved: Mapping[str, str | None | Exception] | None = None,
-        ensured: Exception | None = None,
+        ensured: BaseException | None = None,
         merges: Mapping[str, TipMerge | Exception] | None = None,
         verdict: SuiteVerdict | Exception = SuiteVerdict("verified"),
         journal: list[tuple] | None = None,
