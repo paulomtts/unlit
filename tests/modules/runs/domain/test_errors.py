@@ -9,12 +9,14 @@ from unlit.modules.runs.domain.errors import (
     BaseFailed,
     BoardError,
     BoardLockError,
+    BoardLogExistsError,
     CardStatusError,
     CensusOrderError,
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
     DependencyCycleError,
+    DetachRefusedError,
     InvalidProfileError,
     LeaseHeldError,
     MilestoneBlockersError,
@@ -286,3 +288,24 @@ def test_a_held_lease_or_claim_keeps_its_holder(error, holder, message):
     raised = error(holder)
 
     assert (raised.holder, str(raised), isinstance(raised, RuntimeError)) == (holder, message, True)
+
+
+def test_an_existing_board_log_is_a_value_error_naming_the_log():
+    log = Path("/data/boards/20260930T080030Z-abc.log")
+
+    error = BoardLogExistsError(log)
+
+    assert (str(error), error.log, isinstance(error, ValueError)) == (
+        "board log /data/boards/20260930T080030Z-abc.log already exists: another board run on this repository was"
+        " detached in the same second; run the command again",
+        log,
+        True,
+    )
+
+
+def test_a_refused_detach_keeps_its_kind_and_message():
+    error = DetachRefusedError("PermissionError", "[Errno 13] Permission denied")
+
+    assert (str(error), error.kind, error.message, isinstance(error, RuntimeError), isinstance(error, ValueError)) == (
+        "PermissionError: [Errno 13] Permission denied", "PermissionError", "[Errno 13] Permission denied", True, False,
+    )
