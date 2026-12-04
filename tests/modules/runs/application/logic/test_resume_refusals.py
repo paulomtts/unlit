@@ -1,0 +1,41 @@
+from collections.abc import Callable
+
+import pytest
+
+from tests.modules.runs.builders import a_milestone_run
+from unlit.modules.runs.application.logic.resume_refusals import refuse_canceled, refuse_unresumable_workflow
+from unlit.modules.runs.domain.errors import NotResumableError
+from unlit.modules.runs.domain.models import Run
+
+CANCELED = "run r1 was canceled; start new work with `unlit run --milestone`"
+
+
+def refusal(rule: Callable[[Run], None], run: Run) -> str | None:
+    try:
+        rule(run)
+    except NotResumableError as error:
+        return str(error)
+    return None
+
+
+@pytest.mark.parametrize("run, answer", [
+    pytest.param(a_milestone_run("r1", status="canceled"), CANCELED, id="canceled"),
+    pytest.param(a_milestone_run("r1", status="stopped").model_copy(update={"status": "cancelled"}), CANCELED,
+                 id="cancelled"),
+    pytest.param(a_milestone_run("r1", status="canceled", workflow="task"), CANCELED, id="task-run"),
+    pytest.param(a_milestone_run("r1", status="stopped"), None, id="stopped"),
+])
+def test_refuse_canceled(run, answer):
+    assert refusal(refuse_canceled, run) == answer
+
+
+@pytest.mark.parametrize("workflow, answer", [
+    pytest.param("task", None, id="task"),
+    pytest.param("milestone", None, id="milestone"),
+    pytest.param(
+        "integrate", "run 'r1' records workflow 'integrate', and `resume` continues only 'task' and 'milestone' runs",
+        id="integrate",
+    ),
+])
+def test_refuse_unresumable_workflow(workflow, answer):
+    assert refusal(refuse_unresumable_workflow, a_milestone_run("r1", status="stopped", workflow=workflow)) == answer
