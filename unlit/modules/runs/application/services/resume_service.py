@@ -6,6 +6,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.logic.resume_refusals import refuse_canceled, refuse_unresumable_workflow
 from unlit.modules.runs.application.logic.resumed_run import resumed_run
+from unlit.modules.runs.application.logic.run_agent_phases import refuse_undispatchable_harness_phases
 from unlit.modules.runs.application.logic.suite_warnings import replaced_suite_warning, with_trailing_warnings
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -14,6 +15,7 @@ from unlit.modules.runs.application.services.task_resume_service import TaskResu
 from unlit.modules.runs.domain.errors import RunIsLiveError, UnknownRunError
 from unlit.modules.runs.domain.models import Launcher, Run
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
+from unlit.modules.runs.domain.settings import AgentPhases
 
 ISOLATED: tuple[Launcher, ...] = ("bwrap", "unshare")
 """The recorded launchers a resume probes again before it uses them."""
@@ -31,12 +33,15 @@ class ResumeService:
         isolation: IsolationProbe,
         tasks: TaskResumeService,
         milestones: MilestoneRunService,
+        *,
+        phases: AgentPhases,
     ) -> None:
         self._records = records
         self._clock = clock
         self._isolation = isolation
         self._tasks = tasks
         self._milestones = milestones
+        self._phases = phases
 
     def resume(
         self,
@@ -75,6 +80,8 @@ class ResumeService:
         if holder is not None:
             raise RunIsLiveError(holder, self._clock.now())
         refuse_unresumable_workflow(run)
+        if harness_override is not None:
+            refuse_undispatchable_harness_phases(run, harness_override[1], self._phases)
         mode, warning = self._launcher(run, isolation)
         resumed = resumed_run(
             run,

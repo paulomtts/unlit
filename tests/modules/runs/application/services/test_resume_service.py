@@ -1,4 +1,5 @@
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,9 @@ from tests.modules.runs.application.services.story_rig import (
     B1,
     MILESTONE_RUN_ID,
     NOW,
+    TASK_PHASES,
     TASK_RUN_ID,
+    A,
     Rig,
     a_bare_rig,
     a_milestone_resume_rig,
@@ -25,6 +28,7 @@ from unlit.modules.runs.domain.errors import (
     IsolationUnavailableError,
     NotResumableError,
     RecordsRefusedError,
+    RunFlagError,
     RunIsLiveError,
     UnknownRunError,
 )
@@ -211,3 +215,55 @@ def test_a_harness_override_replaces_both_recorded_timeouts(build):
 
     first = rig.runs()[0]
     assert (first.config.harness_timeout, first.config.harness_timeouts) == (120.0, {"plan": 300.0})
+
+
+TASK_TEXT = ", ".join(TASK_PHASES)
+UNDISPATCHABLE = (None, {"resolve": 600.0})
+
+
+@pytest.mark.parametrize("build, run_id", [
+    pytest.param(a_task_resume_rig, TASK_RUN_ID, id="task"),
+    pytest.param(partial(a_milestone_resume_rig, story_id=A), MILESTONE_RUN_ID, id="story"),
+])
+def test_a_phase_the_run_cannot_dispatch_is_refused_before_anything_is_probed_or_written(build, run_id):
+    rig = build(launcher="bwrap")
+    probe = FakeIsolationProbe()
+
+    with pytest.raises(RunFlagError) as caught:
+        resumed(rig, probe, harness_override=UNDISPATCHABLE)
+
+    assert (caught.value.option, caught.value.message, probe.asked, rig.journal) == (
+        "'--harness-timeout'", f"run {run_id} cannot dispatch phase 'resolve'; its agent phases are: {TASK_TEXT}", [], [],
+    )
+
+
+def test_a_milestone_run_accepts_a_resolve_timeout():
+    rig = a_milestone_resume_rig()
+
+    resumed(rig, harness_override=UNDISPATCHABLE)
+
+    first = rig.runs()[0]
+    assert (first.config.harness_timeout, first.config.harness_timeouts) == (None, {"resolve": 600.0})
+
+
+@pytest.mark.parametrize("given, error, message", [
+    pytest.param({}, UnknownRunError, UNKNOWN_TEXT, id="unknown-run"),
+    pytest.param({"runs": {"r1": a_stored_run("canceled")}}, NotResumableError, CANCELED_TEXT, id="canceled"),
+    pytest.param({"runs": {"r1": a_stored_run("stopped")}, "leases": [LIVE]}, RunIsLiveError, LIVE_TEXT, id="live"),
+])
+def test_an_unknown_canceled_or_live_run_is_refused_before_the_override_is_judged(given, error, message):
+    rig = a_bare_rig()
+    rig.records = FakeRunRecords(rig.journal, **given)
+
+    with pytest.raises(error) as caught:
+        rig.resumes().resume("r1", FOLDER, harness_override=UNDISPATCHABLE)
+
+    assert str(caught.value) == message
+
+
+def test_a_bare_default_is_never_refused():
+    rig = a_task_resume_rig()
+
+    resumed(rig, harness_override=(900.0, {}))
+
+    assert (rig.runs()[0].config.harness_timeout, rig.runs()[0].config.harness_timeouts) == (900.0, {})

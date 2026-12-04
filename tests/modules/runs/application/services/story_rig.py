@@ -204,7 +204,7 @@ class Rig:
     def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:
         return ResumeService(
             self.records, self.clock, self.isolation if isolation is None else isolation, self.task_resumes(),
-            self.milestone_runs(),
+            self.milestone_runs(), phases=self.phases,
         )
 
     def flags(self) -> RunFlagsService:
