@@ -4,7 +4,7 @@ from pathlib import Path
 import typer
 
 from unlit.cli.dependencies import runstore_controller
-from unlit.cli.terminal import engine_fail, engine_show, silence_stdout, stream_fail, stream_line
+from unlit.cli.terminal import engine_fail, engine_show, silence_stdout, stream_fail, stream_line, whole_number
 from unlit.modules.runstore.contract import WatchBroken, WatchEvents, WatchFollowing, WatchRefused, WatchShown
 
 
@@ -33,6 +33,7 @@ def watch(
         None,
         "--since",
         metavar="SEQ",
+        parser=whole_number,
         help="Only events whose per-run seq is greater than SEQ (default 0);"
         " across runs, each run's own seq.",
     ),
@@ -45,6 +46,7 @@ def watch(
         None,
         "--since-seq",
         metavar="GSEQ",
+        parser=whole_number,
         help="Only events whose global gseq is greater than GSEQ: resume after"
         " the last gseq you read. Exclusive with --from-now.",
     ),

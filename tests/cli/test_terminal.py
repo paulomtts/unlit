@@ -23,6 +23,7 @@ from unlit.cli.terminal import (
     silence_stdout,
     stream_fail,
     stream_line,
+    whole_number,
     with_warnings,
 )
 
@@ -208,3 +209,20 @@ def test_one_of_refuses_another_value_naming_the_choices_in_order(value, message
         one_of("auto", "bwrap", "unshare", "none")(value)
 
     assert str(caught.value) == message
+
+
+@pytest.mark.parametrize("value, number", [
+    pytest.param("12", 12, id="positive"),
+    pytest.param("0", 0, id="zero"),
+    pytest.param("-1", -1, id="negative"),
+])
+def test_whole_number_reads_an_integer(value, number):
+    assert whole_number(value) == number
+
+
+@pytest.mark.parametrize("value", ["abc", "1.5", "", "two"])
+def test_whole_number_refuses_anything_else_in_ams_words(value):
+    with pytest.raises(typer.BadParameter) as caught:
+        whole_number(value)
+
+    assert str(caught.value) == f"{value!r} is not a valid int."

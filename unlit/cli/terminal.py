@@ -126,3 +126,12 @@ def one_of(*choices: str) -> Callable[[str], str]:
         raise typer.BadParameter(f"{value!r} is not one of {', '.join(repr(choice) for choice in choices)}.")
 
     return parse
+
+
+def whole_number(value: str) -> int:
+    """A Typer option parser: the integer `value` spells; anything else is a usage error whose message is
+    `'<value>' is not a valid int.`"""
+    try:
+        return int(value)
+    except ValueError:
+        raise typer.BadParameter(f"{value!r} is not a valid int.") from None

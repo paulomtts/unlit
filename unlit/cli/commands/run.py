@@ -5,7 +5,7 @@ from typing import get_args
 import typer
 
 from unlit.cli.dependencies import argv_warnings, runs_controller, verify_json
-from unlit.cli.terminal import EXIT_ESCALATED, engine_fail, engine_show, one_of, with_warnings
+from unlit.cli.terminal import EXIT_ESCALATED, engine_fail, engine_show, one_of, whole_number, with_warnings
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
@@ -115,6 +115,8 @@ def run(
     max_concurrent: int | None = typer.Option(
         None,
         "--max-concurrent",
+        metavar="<int>",
+        parser=whole_number,
         help=(
             "With --milestone: how many stories run at once (default: the profile's run.max_concurrent, else 4). A"
             " story starts as soon as its blockers finish. With --board: how many stories run at once across the whole"

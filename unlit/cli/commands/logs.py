@@ -4,7 +4,7 @@ from pathlib import Path
 import typer
 
 from unlit.cli.dependencies import runstore_controller
-from unlit.cli.terminal import engine_fail, engine_show, silence_stdout, stream_fail, stream_line
+from unlit.cli.terminal import engine_fail, engine_show, silence_stdout, stream_fail, stream_line, whole_number
 from unlit.modules.runstore.contract import LogsBroken, LogsFollowing, LogsRefused, LogsShown, ShowLogs
 
 
@@ -13,7 +13,9 @@ def logs(
     run_id: str = typer.Argument(..., metavar="RUN_ID", help="The run to read."),
     card: str = typer.Argument(..., metavar="CARD", help="The subtask card id."),
     phase: str | None = typer.Option(None, "--phase", help="Which phase. Defaults to the last one with attempts."),
-    attempt: int | None = typer.Option(None, "--attempt", help="Which attempt. Defaults to the highest recorded."),
+    attempt: int | None = typer.Option(
+        None, "--attempt", metavar="<int>", parser=whole_number, help="Which attempt. Defaults to the highest recorded."
+    ),
     follow: bool = typer.Option(
         False,
         "--follow",
@@ -27,6 +29,7 @@ def logs(
         None,
         "--since-offset",
         metavar="BYTES",
+        parser=whole_number,
         help="With --follow, start at this byte offset of the stdout file (default 0).",
     ),
     repo_dir: Path = typer.Option(Path("."), "--repo-dir", help="The repository whose projection is read."),

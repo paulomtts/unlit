@@ -404,3 +404,14 @@ def test_each_isolation_choice_reaches_settle_as_typed(client, value):
 
 def test_the_isolation_option_shows_its_choices_in_the_help(client):
     assert "--isolation <auto|bwrap|unshare|none> Run every agent" in _plain(client()(["run", "--help"]).output)
+
+
+def test_a_non_integer_max_concurrent_is_a_usage_error_in_ams_words(client):
+    runs = Mock()
+
+    result = client(runs=runs)([*MILESTONE_ARGS, "--max-concurrent", "two"])
+
+    assert (
+        result.exit_code, runs.settle.called, "Input should be" in _plain(result.output),
+        "Invalid value for '--max-concurrent': 'two' is not a valid int." in _plain(result.output),
+    ) == (2, False, False, True)
