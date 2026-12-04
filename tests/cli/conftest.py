@@ -7,11 +7,13 @@ from typer.testing import CliRunner
 from unlit.cli import root
 from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
+from unlit.cli.commands import cancel as cancel_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import logs as logs_commands
+from unlit.cli.commands import pause as pause_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
@@ -24,23 +26,26 @@ from unlit.cli.commands import watch as watch_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
+from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runstore.application.controller import RunstoreController
 
 
 class _Obj:
     def __init__(self, version: str, profile: ProfileController | None, projects: ProjectsController | None,
-                 board: BoardController | None, runstore: RunstoreController | None) -> None:
+                 board: BoardController | None, runstore: RunstoreController | None, runs: RunsController | None) -> None:
         self.version = version
         self.profile = profile
         self.projects = projects
         self.board = board
         self.runstore = runstore
+        self.runs = runs
 
 
 @pytest.fixture
 def client():
     def build(profile: ProfileController | None = None, version: str = "0.0.0", projects: ProjectsController | None = None,
-              board: BoardController | None = None, runstore: RunstoreController | None = None):
+              board: BoardController | None = None, runstore: RunstoreController | None = None,
+              runs: RunsController | None = None):
         cli = Typer()
         root.register(cli)
         cli.add_typer(profile_commands.app, name="profile")
@@ -59,5 +64,7 @@ def client():
         logs_commands.register(cli)
         watch_commands.register(cli)
         backup_commands.register(cli)
-        return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore))
+        pause_commands.register(cli)
+        cancel_commands.register(cli)
+        return partial(CliRunner().invoke, cli, obj=_Obj(version, profile, projects, board, runstore, runs))
     return build
