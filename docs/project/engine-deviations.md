@@ -877,7 +877,6 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `6d69374`.
 - **Milestone 5.** No recording holds either type; the replay expects nothing.
 
-
 ## The run tree lies in `unlit`'s data folder
 
 - **`am`.** Keeps a run's files (the journal, each attempt's `prompt.txt`, `result.json`, `stdout.log`, the stand-in's
