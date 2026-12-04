@@ -51,6 +51,8 @@ REPLAYED: tuple[str, ...] = (
     "wiring_ignored_documents",
     "wiring_usage_limit_far",
     "wiring_usage_limit_waited",
+    "story_blocked_refused",
+    "story_two_in_sequence",
     "feed_snapshot_race",
     "feed_cursor_above_head",
     "feed_cursor_at_head",
@@ -59,6 +61,9 @@ REPLAYED: tuple[str, ...] = (
     "feed_from_now",
     "feed_refusals",
     "feed_since_seq_resume",
+    "milestone_card_killed_in_plan",
+    "resume_killed_milestone",
+    "parallel_two_lanes",
     "integrate_clean",
     "integrate_conflict_resolved",
     "integrate_red_suite",
@@ -75,7 +80,14 @@ REPLAYED: tuple[str, ...] = (
 )
 """The scenarios the replay runs and compares with their recordings."""
 
-CHECKED_ONLY: tuple[str, ...] = ("contract_backup", "contract_resume")
+CHECKED_ONLY: tuple[str, ...] = (
+    "contract_backup",
+    "contract_resume",
+    "milestone_review_fail_relaunch",
+    "milestone_parked_continues",
+    "parallel_one_lane",
+    "parallel_relaunch_after_escalation",
+)
 """The scenarios the replay runs against `unlit` and checks with their own checks, whose form a decided difference that
 no rewrite expresses keeps from being compared with their recording."""
 

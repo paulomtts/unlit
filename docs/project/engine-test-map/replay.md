@@ -12,7 +12,7 @@ the card that will.
 
 ## Findings
 
-None of the replays of cards `77cfa7d5`, `39a191fc` and `7cdbb736` shows a difference that a mask hid.
+None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736` and `3c8f5d48` shows a difference that a mask hid.
 
 1. `contract_resume`'s form is left: its run L of s3 finds K's validated plan in the reused worktree and skips `spec`
    to `mark_validated` (the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to)
@@ -22,6 +22,18 @@ None of the replays of cards `77cfa7d5`, `39a191fc` and `7cdbb736` shows a diffe
    `258048`), and `unlit`'s `runs.db` records absolute paths, so its size follows the length of the replay's temporary
    folder (`253952`, `262144` and `270336` bytes in three folders); a value that differs by folder cannot be compared.
    Its own checks still run against `unlit`. Milestone 5, the maintainer's call.
+3. `milestone_review_fail_relaunch`'s, `milestone_parked_continues`' and `parallel_relaunch_after_escalation`'s forms
+   are left: a relaunched or resumed card (b1, b1 and b2) finds its own validated plan in its reused worktree and
+   skips `spec` to `validate_plan` (the
+   [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation),
+   where `am` re-planned and its done comment names a spec (`milestone_review_fail_relaunch.json:93`,
+   `milestone_parked_continues.json:62`, `parallel_relaunch_after_escalation.json:102`), so the launches, sequence
+   numbers and `git log` sha ranks differ in ways no rewrite expresses, as entry 1 for `contract_resume`; their own
+   checks still run against `unlit`. Milestone 5, the maintainer's call.
+4. `parallel_one_lane`'s form is not reproducible: the order of the integrate branch's `git log`, and so the `<sha:N>`
+   ranks the mask hands out by first appearance, follows which second each concurrent lane's commits land in, so three
+   replays of the same `unlit` commit differed from the expected form by 156, 162 and 162 diff lines. Its own
+   checks still run against `unlit`. Milestone 5, the maintainer's call.
 
 ## Scenarios
 
@@ -36,8 +48,8 @@ None of the replays of cards `77cfa7d5`, `39a191fc` and `7cdbb736` shows a diffe
 | `wiring_ignored_documents` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_ignored_documents]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
 | `wiring_usage_limit_far` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_usage_limit_far]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
 | `wiring_usage_limit_waited` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_usage_limit_waited]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
-| `story_blocked_refused` | left | | card 03.5.9.4, milestone, story and parallel |
-| `story_two_in_sequence` | left | | card 03.5.9.4, milestone, story and parallel |
+| `story_blocked_refused` | replayed | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_blocked_refused]` |  |
+| `story_two_in_sequence` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_two_in_sequence]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `story_detached_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
 | `feed_snapshot_race` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_snapshot_race]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
 | `feed_cursor_above_head` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_cursor_above_head]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
@@ -47,13 +59,13 @@ None of the replays of cards `77cfa7d5`, `39a191fc` and `7cdbb736` shows a diffe
 | `feed_from_now` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_from_now]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
 | `feed_refusals` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_refusals]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `feed_since_seq_resume` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_since_seq_resume]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
-| `milestone_review_fail_relaunch` | left | | card 03.5.9.4, milestone, story and parallel |
-| `milestone_card_killed_in_plan` | left | | card 03.5.9.4, milestone, story and parallel |
-| `milestone_parked_continues` | left | | card 03.5.9.4, milestone, story and parallel |
-| `resume_killed_milestone` | left | | card 03.5.9.4, milestone, story and parallel |
-| `parallel_two_lanes` | left | | card 03.5.9.4, milestone, story and parallel |
-| `parallel_one_lane` | left | | card 03.5.9.4, milestone, story and parallel |
-| `parallel_relaunch_after_escalation` | left | | card 03.5.9.4, milestone, story and parallel |
+| `milestone_review_fail_relaunch` | left |  | card 03.5.9.4, the relaunched b1 reuses its validated plan and skips spec to validate_plan, as the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation decides; no rewrite of the recording expresses that run, so `test_a_scenario_whose_form_is_left_still_passes_its_checks[milestone_review_fail_relaunch]` runs its own checks against `unlit` |
+| `milestone_card_killed_in_plan` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[milestone_card_killed_in_plan]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `milestone_parked_continues` | left |  | card 03.5.9.4, the resumed b1 reuses its validated plan and skips spec to validate_plan, as the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation decides; no rewrite of the recording expresses that run, so `test_a_scenario_whose_form_is_left_still_passes_its_checks[milestone_parked_continues]` runs its own checks against `unlit` |
+| `resume_killed_milestone` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); `unlit` fix: a milestone resume reads its checkpoints by run id, with nothing held |
+| `parallel_two_lanes` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[parallel_two_lanes]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `parallel_one_lane` | left |  | card 03.5.9.4, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `test_a_scenario_whose_form_is_left_still_passes_its_checks[parallel_one_lane]` runs its own checks against `unlit` |
+| `parallel_relaunch_after_escalation` | left |  | card 03.5.9.4, the relaunched b2 reuses its validated plan and skips spec to validate_plan, as the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation decides; no rewrite of the recording expresses that run, so `test_a_scenario_whose_form_is_left_still_passes_its_checks[parallel_relaunch_after_escalation]` runs its own checks against `unlit` |
 | `board_two_independent` | left | | card 03.5.9.5, board |
 | `board_blocked_pair` | left | | card 03.5.9.5, board |
 | `board_escalated_blocks_dependent` | left | | card 03.5.9.5, board |

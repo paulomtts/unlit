@@ -787,6 +787,13 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   The events, heads and comment differ over the whole of run L, which no rewrite of the recording expresses, so the
   replay runs `contract_resume` against `unlit` and its own checks
   (`test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_resume]`) and the replay map leaves its form.
+  Three more scenarios hold the same case, each a relaunched or resumed card that finds its own validated plan in its
+  reused worktree and skips `spec` to `validate_plan`, where `am` re-planned and its done comment names a spec:
+  `milestone_review_fail_relaunch` (b1, `milestone_review_fail_relaunch.json:93`), `milestone_parked_continues` (b1,
+  `milestone_parked_continues.json:62`) and `parallel_relaunch_after_escalation` (b2,
+  `parallel_relaunch_after_escalation.json:102`). Their launches, sequence numbers and the sha ranks of `git log` shift
+  with the skipped phases, so the replay runs each against `unlit` and its own checks
+  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[<name>]`) and the replay map leaves their form.
 
 ## `resume`'s refusals name `unlit status`
 
