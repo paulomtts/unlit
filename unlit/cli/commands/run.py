@@ -1,10 +1,11 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import get_args
 
 import typer
 
 from unlit.cli.dependencies import argv_warnings, runs_controller, verify_json
-from unlit.cli.terminal import EXIT_ESCALATED, engine_fail, engine_show, with_warnings
+from unlit.cli.terminal import EXIT_ESCALATED, engine_fail, engine_show, one_of, with_warnings
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
@@ -153,6 +154,8 @@ def run(
     isolation: IsolationRequest | None = typer.Option(
         None,
         "--isolation",
+        metavar="<auto|bwrap|unshare|none>",
+        parser=one_of(*get_args(IsolationRequest)),
         help=(
             "Run every agent in a PID namespace of its own, so it cannot signal the engine: `bwrap`, `unshare`, `auto`"
             " (bwrap, then unshare, else none with a warning) or `none`. Omitted: the profile's run.isolation, else"

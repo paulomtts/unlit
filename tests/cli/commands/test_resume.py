@@ -221,3 +221,19 @@ def test_a_lost_lease_in_resume_is_an_envelope_at_exit_3(client):
         3, '{"error":{"message":"this process lost the lease of run \'r1\': no process holds it now",'
            '"type":"LeaseLostError"},"ok":false}\n',
     )
+
+
+@pytest.mark.parametrize("value", ["bwrap", "unshare", "auto", "bogus"])
+def test_an_isolation_other_than_none_is_a_usage_error_in_ams_words(client, value):
+    runs = Mock()
+
+    result = client(runs=runs)(["resume", "r1", "--isolation", value])
+
+    assert (
+        result.exit_code, runs.resume.called, "Value error" in result.output,
+        f"Invalid value for '--isolation': {value!r} is not one of 'none'." in _plain(result.output),
+    ) == (2, False, False, True)
+
+
+def test_the_resume_isolation_option_shows_none_in_the_help(client):
+    assert "--isolation <none> Omitted, the run's recorded launcher" in _plain(client()(["resume", "--help"]).output)

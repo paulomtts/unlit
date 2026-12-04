@@ -379,3 +379,28 @@ def test_the_option_help_texts(client):
     )
 
     assert [text in shown for text in texts] == [True] * len(texts)
+
+
+@pytest.mark.parametrize("value", ["bogus", "AUTO", ""])
+def test_an_unknown_isolation_is_a_usage_error_in_ams_words(client, value):
+    runs = Mock()
+
+    result = client(runs=runs)([*MILESTONE_ARGS, "--isolation", value])
+
+    assert (
+        result.exit_code, result.stdout, runs.settle.called, "Value error" in result.output,
+        f"Invalid value for '--isolation': {value!r} is not one of 'auto', 'bwrap', 'unshare', 'none'." in _plain(result.output),
+    ) == (2, "", False, False, True)
+
+
+@pytest.mark.parametrize("value", ["auto", "bwrap", "unshare", "none"])
+def test_each_isolation_choice_reaches_settle_as_typed(client, value):
+    runs = a_controller()
+
+    client(runs=runs)([*MILESTONE_ARGS, "--isolation", value])
+
+    assert runs.settle.call_args.args[0].isolation == value
+
+
+def test_the_isolation_option_shows_its_choices_in_the_help(client):
+    assert "--isolation <auto|bwrap|unshare|none> Run every agent" in _plain(client()(["run", "--help"]).output)

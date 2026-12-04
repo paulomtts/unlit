@@ -1,7 +1,7 @@
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import NoReturn
 
@@ -114,3 +114,15 @@ def stream_fail(command: str, message: str) -> NoReturn:
     `EXIT_ERROR`."""
     typer.echo(f"unlit {command}: {message}", err=True)
     raise typer.Exit(EXIT_ERROR)
+
+
+def one_of(*choices: str) -> Callable[[str], str]:
+    """A Typer option parser: the value when it is one of `choices`; any other value is a usage error whose message is
+    `'<value>' is not one of '<a>', '<b>'.`, every choice quoted, in the order given. The match is exact."""
+
+    def parse(value: str) -> str:
+        if value in choices:
+            return value
+        raise typer.BadParameter(f"{value!r} is not one of {', '.join(repr(choice) for choice in choices)}.")
+
+    return parse

@@ -16,6 +16,7 @@ from unlit.cli.terminal import (
     engine_report,
     engine_show,
     fail,
+    one_of,
     refuse,
     render,
     show,
@@ -190,3 +191,20 @@ def test_with_warnings_makes_a_new_list():
     answer = with_warnings(data, ("b",))
 
     assert (answer["warnings"] is data["warnings"], data["warnings"]) == (False, ["a"])
+
+
+@pytest.mark.parametrize("value", ["auto", "none"])
+def test_one_of_hands_back_a_choice_unchanged(value):
+    assert one_of("auto", "bwrap", "unshare", "none")(value) == value
+
+
+@pytest.mark.parametrize("value, message", [
+    pytest.param("bogus", "'bogus' is not one of 'auto', 'bwrap', 'unshare', 'none'.", id="unknown"),
+    pytest.param("AUTO", "'AUTO' is not one of 'auto', 'bwrap', 'unshare', 'none'.", id="case-matters"),
+    pytest.param("", "'' is not one of 'auto', 'bwrap', 'unshare', 'none'.", id="empty"),
+])
+def test_one_of_refuses_another_value_naming_the_choices_in_order(value, message):
+    with pytest.raises(typer.BadParameter) as caught:
+        one_of("auto", "bwrap", "unshare", "none")(value)
+
+    assert str(caught.value) == message

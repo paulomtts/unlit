@@ -4,7 +4,7 @@ from typing import Literal
 import typer
 
 from unlit.cli.dependencies import argv_warnings, runs_controller, verify_json
-from unlit.cli.terminal import engine_fail, engine_report, with_warnings
+from unlit.cli.terminal import engine_fail, engine_report, one_of, with_warnings
 from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
 from unlit.modules.runstore.contract import LeaseLostError
 
@@ -34,6 +34,8 @@ def resume(
     isolation: Literal["none"] | None = typer.Option(
         None,
         "--isolation",
+        metavar="<none>",
+        parser=one_of("none"),
         help=(
             "Omitted, the run's recorded launcher is restored and re-probed, and a run recorded isolated is refused if"
             " this host can no longer start it. `none` runs the rest of it without isolation, on purpose, and records"
