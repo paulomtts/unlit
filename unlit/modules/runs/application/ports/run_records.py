@@ -21,10 +21,38 @@ class RunRecords(Protocol):
 
         Every write made through these records inside the block is that run's and is fenced by the token; the heartbeat
         moves while the block runs. On every exit, an exception or a `BaseException` included, the claims and then the
-        lease are released, then the records are closed. Refusals are raised on entry, before anything is written or
-        held: `LeaseHeldError` when another live process holds the run's lease, `ClaimHeldError` for the first claim, in
-        the order given, that another run's live lease holds.
+        lease are released, then the records are closed, unless the lease is handed off inside the block (`hand_off`),
+        when the exit releases nothing and only closes the records. Refusals are raised on entry, before anything is
+        written or held: `LeaseHeldError` when another live process holds the run's lease, `ClaimHeldError` for the
+        first claim, in the order given, that another run's live lease holds.
         """
+        ...
+
+    def hand_off(self, token: str) -> None:
+        """Hand the lease `token` off, called inside the `hold` that yielded it: from then on the hold's exit releases
+        nothing, the claims and the lease stay under `token`, the heartbeat stops at once, and on exit the records are
+        only closed. Writes nothing else."""
+        ...
+
+    def adopt(self, run_id: str, token: str) -> AbstractContextManager[None]:
+        """Open the records of the run `run_id` for writing and take over the lease `token` it already holds, with no
+        new lease and no claim taken.
+
+        Every write made through these records inside the block is that run's and is fenced by `token`; the heartbeat
+        moves while the block runs. On every exit, an exception or a `BaseException` included, the claims and then the
+        lease are released, then the records are closed. A lease that is no longer under `token` is refused on entry,
+        raised as the records raise it, with nothing written, held or released.
+        """
+        ...
+
+    def set_holder(self, run_id: str, token: str, pid: int) -> None:
+        """Record the process `pid` on this host as the holder of the lease `token` of the run `run_id`, over records
+        opened and closed for this one call. Any error raises as it is."""
+        ...
+
+    def release_handed_off(self, run_id: str, token: str) -> None:
+        """Release the claims and then the lease `token` of the run `run_id`, over records opened and closed for this
+        one call. The lease is released even when releasing the claims raises; then that error raises."""
         ...
 
     def took_over(self, token: str) -> LeaseHolder | None:
