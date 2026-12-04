@@ -37,7 +37,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_milestone_status.py`, `BF` is
 `tests/modules/runs/application/services/test_board_preflight_service.py`, `DP` is
 `tests/modules/runs/domain/test_preflight.py`, `SR` is
-`tests/modules/runs/application/services/test_story_recorder_service.py`.
+`tests/modules/runs/application/services/test_story_recorder_service.py`, `BA` is
+`tests/modules/runs/application/logic/test_builds_a_base_alone.py`, `BO` is
+`tests/modules/runs/application/services/test_base_only_lane_service.py`.
 
 ## Findings
 
@@ -141,6 +143,19 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     (`base_only_lane` on `StoryRecorderService.without_rows`) is the lanes' to prove. Closed by card `06229e10`.
 30. That `lane` writes a story's rows through the recorder (started on the first subtask, done, stopped, escalated with
     the started or the planned row) is the lane's to prove. Closed by card `008d8ced`.
+31. `build_merged_base` is not built: it only forwarded to `bases.build`. Its runner factory is the `SubtaskWalker`
+    `BasesService` is built with, and `resume_from` defaults to `None` there, so the lanes call `BasesService.build`
+    directly. Wiring production's walker into the `BasesService` the lanes get is the composition root's. Closed by
+    card `67fd98f3`.
+32. The base-only lane posts no base-failed comment on its story, and its escalation carries no flush warning: the
+    composer and the outbox flush (cards `96279f00`, `bf93cdf1`) are not in this card's base. The merged lane posts the
+    same comment, so the lane's card wires both. Closed by card `008d8ced`.
+33. The base-only lane is synchronous, as `BasesService.build` is, and takes no slot: the caller takes the slot before
+    calling it, so the stop is still checked after the slot is taken. That the graph holds a slot around each lane is
+    the graph's to prove. Closed by card `2fe248df`.
+34. What a whole run of merged-root stories shows (a base built only after both blockers returned, a dependent started
+    only after it, no lane started behind a failed blocker, the run's `bases` and statuses) is proved here only for the
+    lane; the order and the gate are the graph's. Closed by card `2fe248df`.
 
 ## Where each name went
 
@@ -169,6 +184,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `refresh_git` (571), `reroll_stale_stories` (805) | fetch and prune; the stale stories' rollup | `runs/application/services/repository_upkeep_service.py` |
 | `record_plan` (826) | the pending plan written before the walk | `runs/application/services/plan_record_service.py` |
 | `StoryRecorder` (907), `without_rows` (965) | every row one story's lane writes and every outcome it builds; a row-less one for a story with no subtasks | `runs/application/services/story_recorder_service.py`: `StoryRecorderService` |
+| `build_merged_base` (849) | one story's base handed to `bases.build` with its resolver checkpoint | not built: the lanes call `BasesService.build` with `story_id` and `plan.checkpoints.get(resolver_card_id(story))` (Finding 31) |
+| `builds_a_base_alone` (892) | whether a subtask-less story must still build its merged base | `runs/application/logic/builds_a_base_alone.py` |
+| `base_only_lane` (1051) | a subtask-less story's lane: build its base, answer its tip | `runs/application/services/base_only_lane_service.py`: `BaseOnlyLaneService.run` (Findings 32, 33) |
 | `control.card_claim`, `control.branch_claim` | the two claim key shapes | `runs/application/logic/claim_keys.py`: `card_claim`, `branch_claim` |
 | `milestone_claims` (1541), `story_claims` (1561) | the keys a milestone run and a story run claim | `runs/application/logic/claim_keys.py` |
 | `milestone_card_ids` (1585) | the cards a run's start flush covers | `runs/application/logic/milestone_card_ids.py` |
@@ -193,6 +211,7 @@ Not built here:
 - `integrated_payload` (281), `integrate_escalated_payload` (296): card `da5cbc72` (Finding 1).
 - `_utcnow` (340), `post_comment` (346), `post_comment_async` (364): card `bf93cdf1` (Finding 2).
 - `Driver` (371): card `008d8ced` (Finding 3).
+- `build_merged_base` (849): never built; the lanes call `BasesService.build` (Finding 31).
 - `MilestonePreflight.drive` and `preflight_milestone`'s `driver`: card `75120e02` (Finding 14).
 - `preflight_story`'s `driver` and its preflight's `drive`: card `75120e02` (Finding 21).
 
@@ -238,7 +257,7 @@ Not built here:
 | `test_the_supervisor_plan_roots_and_tips_every_census_story_done_ones_included:845` | moved | `SV::test_every_census_story_is_rooted_and_tipped_done_ones_included` |  |
 | `test_outcomes_follow_t6_in_wave_order:864` | reshaped | `CO::test_outcomes_follow_the_lanes_in_wave_order` | the ids of the nodes with an output in place of the `grafo` nodes (Finding 5) |
 | `test_an_error_that_is_no_lane_error_is_escalated_with_its_type_and_message:908` | reshaped | `CO::test_an_error_that_is_no_lane_error_is_escalated_with_its_type_and_message`, `EP::test_a_foreign_escalation_alone_is_the_primary` | the outcome half and the payload half; node ids (Finding 5) |
-| `test_only_an_open_subtask_less_story_on_a_merged_root_builds_a_base_alone:932` | left | — | card 03.5.5.2: `builds_a_base_alone` |
+| `test_only_an_open_subtask_less_story_on_a_merged_root_builds_a_base_alone:932` | reshaped | `BA::test_builds_a_base_alone` | rows `an open subtask-less story on a merged root`, `a done one`, `one with a subtask`, `one on a tip root` |
 | `test_a_base_only_lanes_outcome_follows_the_waves_in_census_order:942` | reshaped | `CO::test_a_base_only_lanes_outcome_follows_the_waves_in_census_order` | node ids in place of the `grafo` nodes (Finding 5) |
 | `test_subtasks_run_in_order_each_stacked_on_the_one_before:1517` | left | — | card 03.5.6.4: `run_milestone`: subtasks driven in order, stacked, then integrated |
 | `test_the_whole_plan_is_recorded_pending_before_the_first_subtask_is_driven:1599` | reshaped | `PR::test_the_plan_is_recorded_pending_story_then_its_remaining_subtasks` | the rows recorded; the first drive's snapshot is Finding 11 |
@@ -308,24 +327,24 @@ Not built here:
 | `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | left | — | card 03.5.8.2: `reset`: a relaunch after `reset_run` starts the card fresh at worktree |
 | `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | left | — | card 03.5.8.2: `reset`: a relaunch after reset ignores an older run's open row |
 | `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | left | — | card 03.5.8.2: `reset`: a relaunch after reset continues the run `open_in` names |
-| `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | left | — | card 03.5.5.2: `build_merged_base`: built after both blockers, the story runs on it |
-| `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | left | — | card 03.5.5.2: `build_merged_base`: one escalated blocker means no base, never driven |
+| `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | left | `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base` | card 03.5.5.3: `lane` builds the base before its first subtask and stacks it there; after both blockers is the graph's (Finding 34). The base-only half is the `BO` test |
+| `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | left | — | card 03.5.5.4: the graph starts no lane whose blocker failed (Finding 34) |
 | `test_a_merged_root_story_behind_an_edge_child_completes_instead_of_hanging:4047` | left | — | card 03.5.5.4: `supervise`: a merged root behind an edge child completes, no hang |
-| `test_a_given_runner_factory_reaches_the_base_builder:4085` | left | — | card 03.5.5.2: `build_merged_base`: a given runner factory reaches the base builder |
-| `test_a_done_blockers_existing_tip_goes_into_the_base:4096` | left | — | card 03.5.5.2: `build_merged_base`: a done blocker's existing tip goes into the base |
-| `test_a_run_with_no_merged_root_builds_no_base_and_reports_no_bases:4120` | left | — | card 03.5.5.2: `build_merged_base`: no merged root builds no base, no `bases` key |
+| `test_a_given_runner_factory_reaches_the_base_builder:4085` | reshaped | `BO::test_a_conflicting_tip_is_resolved_through_the_walker_the_bases_were_built_with` | the factory is the walker `BasesService` holds (Finding 31) |
+| `test_a_done_blockers_existing_tip_goes_into_the_base:4096` | left | — | card 03.5.5.3: `lane` reads the tips from `plan.tips` in blocker order; the lane builds from the tips it is given (`BO` test 1) |
+| `test_a_run_with_no_merged_root_builds_no_base_and_reports_no_bases:4120` | reshaped | `BA::test_builds_a_base_alone` | rows `one on a tip root`, `one on a base root`; the absent `bases` key is `bases_payload`'s (`BP`), the run's is card 03.5.6.3 |
 | `test_a_lane_that_escalates_after_building_its_base_still_lists_it:4133` | left | — | card 03.5.6.4: `run_milestone`: a lane escalated after its base still lists it |
 | `test_an_integrate_escalation_still_lists_the_bases_built:4150` | left | — | card 03.5.6.4: `run_milestone`: an Integrate escalation still lists the bases built |
-| `test_a_failed_base_escalates_the_story_at_base_and_parks_a_running_sibling:4168` | left | — | card 03.5.5.2: `build_merged_base`: a failed base escalates at `base`, parks a sibling |
-| `test_a_base_whose_resolver_was_stopped_ends_stopped_not_escalated:4226` | left | — | card 03.5.5.2: `build_merged_base`: a stopped resolver ends the story stopped |
-| `test_a_merged_lane_that_finds_the_stop_fired_never_builds_its_base:4281` | left | — | card 03.5.5.2: `build_merged_base`: a merged lane finding the stop fired never builds |
+| `test_a_failed_base_escalates_the_story_at_base_and_parks_a_running_sibling:4168` | left | `BO::test_a_failed_base_escalates_at_base_and_triggers_the_stop` | card 03.5.5.3: the merged lane with subtasks; parking the sibling is the stop's and the lane's. The base-only half is the `BO` test |
+| `test_a_base_whose_resolver_was_stopped_ends_stopped_not_escalated:4226` | left | `BO::test_a_parked_resolver_stops_the_lane_without_triggering_the_stop` | card 03.5.5.3: the merged lane with subtasks. The base-only half is the `BO` test |
+| `test_a_merged_lane_that_finds_the_stop_fired_never_builds_its_base:4281` | left | `BO::test_a_lane_that_finds_the_stop_fired_builds_nothing` | card 03.5.5.3: the merged lane, stopped before its first subtask. The base-only half is the `BO` test |
 | `test_any_other_error_from_the_base_is_a_lane_escalation_with_no_subtask:4309` | left | — | card 03.5.5.3: `lane`: any other base error is a lane escalation with no subtask |
-| `test_a_failed_blocker_leaves_the_merged_story_pending_and_builds_no_base:4334` | left | — | card 03.5.5.2: `build_merged_base`: a failed blocker leaves the merged story pending, no base |
-| `test_a_subtask_less_story_on_two_blockers_builds_its_base_and_its_dependent_stacks_on_it:4356` | left | — | card 03.5.5.2: `base_only_lane`: a subtask-less two-blocker story builds a base its dependent stacks on |
-| `test_a_subtask_less_storys_failed_base_escalates_the_run_and_its_dependent_stays_pending:4393` | left | — | card 03.5.5.2: `base_only_lane`: a failed base escalates the run, dependent stays pending |
-| `test_a_closed_subtask_less_story_builds_no_base:4437` | left | — | card 03.5.5.2: `builds_a_base_alone`: a closed subtask-less story builds no base |
+| `test_a_failed_blocker_leaves_the_merged_story_pending_and_builds_no_base:4334` | left | — | card 03.5.5.4: the graph's gate (Finding 34) |
+| `test_a_subtask_less_story_on_two_blockers_builds_its_base_and_its_dependent_stacks_on_it:4356` | reshaped | `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base`, `PL::test_a_story_behind_a_subtask_less_two_blocker_story_stacks_on_that_base` | the build and the tip answered; the dependent's geometry is `plan_levels`'; started only after the base is the graph's (Finding 34) |
+| `test_a_subtask_less_storys_failed_base_escalates_the_run_and_its_dependent_stays_pending:4393` | reshaped | `BO::test_a_failed_base_escalates_at_base_and_triggers_the_stop` | the escalation (`level` None, subtask None, `base`) and the stop; the run's payload and the dependent left `pending` are the graph's and the engine's (Finding 34) |
+| `test_a_closed_subtask_less_story_builds_no_base:4437` | reshaped | `BA::test_builds_a_base_alone` | rows `a done one`, `a Done one, any case`, `a merged one`; `lane` returning the tip without a lane is card 03.5.5.3 |
 | `test_a_merged_storys_dependent_stays_pending_when_a_blocker_failed:4455` | left | — | card 03.5.5.4: `supervise`: a merged story's dependent stays pending when a blocker failed |
-| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | left | — | card 03.5.5.2: `base_only_lane`: no base after a failed blocker, dependent stays pending |
+| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | left | — | card 03.5.5.4: the graph's gate (Finding 34) |
 | `test_a_done_merged_storys_dependent_waits_for_its_blockers:4506` | left | — | card 03.5.5.4: `supervise`: a done merged story's dependent waits for its blockers |
 | `test_a_resumable_milestone_run_is_the_recorded_run:4600` | reshaped | `MR::test_a_resumable_milestone_run_is_the_recorded_run`, `RU::test_a_resumable_milestone_run_is_the_run_given` |  |
 | `test_a_finished_milestone_run_is_refused_with_the_relaunch_remedy:4611` | reshaped | `RU::test_resumable_run` | row `a finished run is refused with the relaunch remedy`; `unlit run --milestone` |
@@ -342,7 +361,7 @@ Not built here:
 | `test_an_escalation_with_no_turn_row_left_starts_the_card_fresh:4833` | moved | `MR::test_an_escalation_with_no_turn_row_left_starts_the_card_fresh` |  |
 | `test_reopening_marks_orphans_harness_error_and_open_rows_started:4860` | reshaped | `MR::test_reopening_marks_orphans_harness_error_and_open_rows_started` | the journal of writes, not a reloaded run |
 | `test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on:4982` | left | — | card 03.5.6.4: `run_milestone` resume: reuses recorded settings, hands each checkpoint on |
-| `test_a_resume_hands_a_subtask_less_storys_resolver_checkpoint_to_its_base:5031` | left | — | card 03.5.5.2: `base_only_lane`: a resumed resolver checkpoint reaches its base build |
+| `test_a_resume_hands_a_subtask_less_storys_resolver_checkpoint_to_its_base:5031` | reshaped | `BO::test_the_plans_resolver_checkpoint_of_the_story_resumes_its_base` | the checkpoint comes from `plan.checkpoints`; the resume that fills them is card 03.5.8.3 |
 | `test_a_stale_resolver_checkpoint_refuses_the_whole_resume_and_writes_nothing:5061` | left | — | card 03.5.6.3: `recorded_milestone_run`: a stale resolver checkpoint refuses before any write |
 | `test_a_merged_base_from_the_interrupted_run_is_reused_and_not_merged_again:5101` | left | — | card 03.5.6.4: `run_milestone` resume: an interrupted run's merged base is reused |
 | `test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven:5134` | left | — | card 03.5.6.4: `run_milestone` resume: a card finished by hand is neither checked nor driven |
@@ -384,13 +403,13 @@ Not built here:
 | `test_a_resume_after_the_fix_keeps_the_escalation_and_adds_done_resumed_at_review:6431` | left | — | card 03.5.5.3: `lane`: a resume after the fix adds done, resumed at review |
 | `test_a_lane_whose_walk_declined_its_checkpoint_posts_done_without_resumed_at:6462` | left | — | card 03.5.5.3: `lane`: a walk that declined its checkpoint posts done without resumed-at |
 | `test_a_failed_merged_base_comments_on_its_story:6486` | left | — | card 03.5.5.3: `lane`: a failed merged base comments on its story |
-| `test_a_subtask_less_storys_failed_base_comments_on_that_story:6510` | left | — | card 03.5.5.2: `base_only_lane`: a subtask-less story's failed base comments on it |
+| `test_a_subtask_less_storys_failed_base_comments_on_that_story:6510` | left | — | card 03.5.5.3: the base-failed comment (Finding 32) |
 | `test_a_base_whose_resolver_was_stopped_gets_no_base_failed_comment:6535` | left | — | card 03.5.5.3: `lane`: a stopped resolver's base gets no base-failed comment |
 | `test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows:6581` | left | — | card 03.5.6.4: `run_milestone`: a board down changes only warnings, relaunch posts rows |
 | `test_a_start_flush_that_fails_reports_its_warnings_and_the_run_goes_on:6619` | left | — | card 03.5.6.4: `run_milestone`: a failing start flush reports warnings, run goes on |
 | `test_an_escalation_comment_the_board_refuses_is_a_warning_on_the_run:6643` | left | — | card 03.5.5.3: `lane`: a refused escalation comment is a warning on the run |
 | `test_a_failed_base_comment_the_board_refuses_is_a_warning_on_the_run:6662` | left | — | card 03.5.5.3: `lane`: a refused base-failed comment is a warning on the run |
-| `test_a_subtask_less_storys_refused_base_comment_is_a_warning_on_the_run:6682` | left | — | card 03.5.5.2: `base_only_lane`: a refused base-failed comment is a warning on the run |
+| `test_a_subtask_less_storys_refused_base_comment_is_a_warning_on_the_run:6682` | left | — | card 03.5.5.3: the base-failed comment (Finding 32) |
 | `test_a_cancel_comments_each_parked_subtask_and_the_milestone:6709` | left | — | card 03.5.6.4: `run_milestone`: a cancel comments each parked subtask and the milestone |
 | `test_a_cancel_with_an_escalated_lane_comments_only_the_parked_subtask_as_cancelled:6758` | left | — | card 03.5.6.4: `run_milestone`: a cancel comments only the parked subtask as cancelled |
 | `test_a_cancel_on_a_lane_waiting_for_a_slot_comments_its_subtask_without_a_phase:6796` | left | — | card 03.5.6.4: `run_milestone`: a cancel comments a slot-waiting subtask without a phase |
@@ -688,3 +707,6 @@ Not built here:
 | `SR::test_a_recorder_without_rows_writes_nothing_and_its_outcomes_have_no_level` | `without_rows` writes nothing; every outcome has `level=None` |
 | `SR::test_a_recorder_without_rows_refuses_every_subtask_write` | every subtask write of a row-less recorder is a `KeyError`, nothing written |
 | `SR::test_a_subtask_it_cannot_find_raises_and_writes_nothing` | a missing subtask is a `KeyError` with nothing written and nothing counted (Finding 28) |
+| `BO::test_a_lane_that_finds_the_stop_fired_builds_nothing` | a stop already triggered builds nothing, writes nothing and leaves `primary` the first escalation's |
+| `BO::test_any_other_error_escalates_with_its_type_and_message_and_no_phase` | rows `a workflow step failure`, `no tips`, `a walk the workflow refused`: an escalation with no phase, `<type>: <message>`, chained, the stop triggered |
+| `BO::test_a_keyboard_interrupt_is_not_swallowed` | a `KeyboardInterrupt` propagates as it is, the stop untouched, `finished` unchanged |
