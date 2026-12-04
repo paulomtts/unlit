@@ -105,6 +105,8 @@ def m1_prefix(branch_prefix: str | None = None) -> str:
 def m1_tip(rig: Rig, branch_prefix: str | None = None) -> str:
     card = rig.board.board.cards[S1]
     return subtask_branch(m1_prefix(branch_prefix), SubtaskPlan(card.id, card.title, card.status))
+
+
 CARD_DONE = {
     "run_id": CARD_RUN_ID,
     "card_id": A1,
@@ -525,6 +527,16 @@ def test_a_refusal_is_the_same_with_or_without_dry_run(row):
     answer = controller(rig).run(dataclasses.replace(when, dry_run=True))
 
     assert (answer, {"hold", "record_run", "refresh_repository"} & {entry[0] for entry in rig.journal}) == (then, set())
+
+
+@pytest.mark.parametrize("branch_prefix, prefix", [
+    pytest.param(None, "milestone-901-00000385", id="the-stem-alone"),
+    pytest.param("sprint9", "sprint9-milestone-901-00000385", id="the-prefix-then-the-stem"),
+])
+def test_a_board_milestone_runs_on_its_stem_or_the_given_prefix_then_its_stem(branch_prefix, prefix):
+    answer = controller(a_one_milestone_board(branch_prefix)).run(start(RunBoard(branch_prefix), dry_run=True))
+
+    assert answer.preview["levels"][0]["milestones"][0]["branch_prefix"] == prefix
 
 
 @pytest.mark.parametrize("given, target", [
