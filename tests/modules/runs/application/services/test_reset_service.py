@@ -135,6 +135,10 @@ def test_an_already_canceled_run_is_held_and_released_with_nothing_written(statu
     pytest.param({"runs": {RUN: a_run("done", "milestone")}}, NotResettableError, DONE_TEXT, id="done-milestone"),
     pytest.param({"runs": {RUN: a_run()}, "located": RecordsRefusedError("RepoDirError", REPO_DIR)}, RecordsRefusedError,
                  f"RepoDirError: {REPO_DIR}", id="repo-dir"),
+    pytest.param({"located": RecordsRefusedError("RepoDirError", REPO_DIR)}, RecordsRefusedError,
+                 f"RepoDirError: {REPO_DIR}", id="repo-dir-before-the-run-is-read"),
+    pytest.param({"runs": {RUN: a_run()}, "leases": [LIVE], "located": RecordsRefusedError("RepoDirError", REPO_DIR)},
+                 RecordsRefusedError, f"RepoDirError: {REPO_DIR}", id="repo-dir-before-the-lease-is-read"),
 ])
 def test_a_refused_reset_holds_and_writes_nothing(given, error, message):
     records = FakeRunRecords(**given)
