@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from pathlib import Path
+
+from unlit.modules.runs.domain.published import RecordedSettings
 
 
 @dataclass(frozen=True)
@@ -236,5 +239,37 @@ class ResumeRefused:
     message: str
 
 
-ResumeResult = RunResumed | ResumeRefused
-"""What picking a run back up from its checkpoints answers."""
+@dataclass(frozen=True)
+class RunFlagRefused:
+    """A flag was malformed or does not fit the run, and nothing was written: `option` is the hint the usage error
+    names, `message` its text."""
+
+    option: str
+    message: str
+
+
+ResumeResult = RunResumed | ResumeRefused | RunFlagRefused
+"""What picking a run back up from its checkpoints answers: `RunFlagRefused` for a flag that is malformed or does not
+fit the loaded run."""
+
+
+@dataclass(frozen=True)
+class RunSettled:
+    """`run`'s flags are fine: `root` is the located repository and `settings` the settings a new run there starts
+    with."""
+
+    root: Path
+    settings: RecordedSettings
+
+
+@dataclass(frozen=True)
+class SettleRefused:
+    """The repository or its profile refused, and nothing was written: `kind` is the envelope's error type, `message`
+    its text."""
+
+    kind: str
+    message: str
+
+
+SettleResult = RunSettled | RunFlagRefused | SettleRefused
+"""What checking `run`'s flags and settling a new run's settings answers."""

@@ -78,7 +78,7 @@ def test_resume_renders_the_controllers_answer(client, answer, args, code, print
                  id="opt-out"),
     pytest.param(["resume", "r1", "--isolation", "none"], ResumeRun("r1", Path("."), isolation="none"),
                  id="isolation-none"),
-    pytest.param(["resume", "r1"], ResumeRun("r1", Path("."), isolation=None, harness_override=None), id="no-isolation"),
+    pytest.param(["resume", "r1"], ResumeRun("r1", Path("."), isolation=None, harness_timeouts=()), id="no-isolation"),
 ])
 def test_the_options_reach_the_command(client, args, sent):
     runs = Mock(resume=Mock(side_effect=_done))

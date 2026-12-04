@@ -1,6 +1,7 @@
 """Contract: what comes back from starting a run."""
 
 import dataclasses
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -17,6 +18,7 @@ from unlit.modules.runs.contract import (
     MilestoneNotFound,
     ParentlessCard,
     PauseResult,
+    RecordedSettings,
     RecordsRefused,
     RepositoryBusy,
     ResetRefused,
@@ -24,6 +26,7 @@ from unlit.modules.runs.contract import (
     ResumeRefused,
     ResumeResult,
     RunDetached,
+    RunFlagRefused,
     RunIsLive,
     RunPreviewed,
     RunRefused,
@@ -31,6 +34,9 @@ from unlit.modules.runs.contract import (
     RunReset,
     RunResult,
     RunResumed,
+    RunSettled,
+    SettleRefused,
+    SettleResult,
     SiblingsUnordered,
     StoryBlocked,
     StoryNotFound,
@@ -157,4 +163,25 @@ def test_the_resume_results_are_frozen_and_compare_by_value():
 
 
 def test_a_resume_is_resumed_or_refused():
-    assert set(get_args(ResumeResult)) == {RunResumed, ResumeRefused}
+    assert set(get_args(ResumeResult)) == {RunResumed, ResumeRefused, RunFlagRefused}
+
+
+def test_the_settle_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        RunFlagRefused("'--board' / '--card'", "m").option = "x"
+
+    assert [
+        RunSettled(Path("/r"), RecordedSettings()) == RunSettled(Path("/r"), RecordedSettings()),
+        RunSettled(Path("/r"), RecordedSettings()) != RunSettled(Path("/s"), RecordedSettings()),
+        RunSettled(Path("/r"), RecordedSettings()) != RunSettled(Path("/r"), RecordedSettings(max_concurrent=2)),
+        RunFlagRefused("a", "m") == RunFlagRefused("a", "m"),
+        RunFlagRefused("a", "m") != RunFlagRefused("b", "m"),
+        RunFlagRefused("a", "m") != RunFlagRefused("a", "n"),
+        SettleRefused("RepoDirError", "m") == SettleRefused("RepoDirError", "m"),
+        SettleRefused("RepoDirError", "m") != SettleRefused("InvalidProfileError", "m"),
+        SettleRefused("RepoDirError", "m") != ResumeRefused("RepoDirError", "m"),
+    ] == [True] * 9
+
+
+def test_a_settle_is_settled_or_refused():
+    assert set(get_args(SettleResult)) == {RunSettled, RunFlagRefused, SettleRefused}

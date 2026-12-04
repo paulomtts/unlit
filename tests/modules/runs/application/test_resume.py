@@ -19,6 +19,7 @@ from tests.modules.runs.application.services.story_rig import (
     NOW,
     ROOT,
     TASK_DIGEST,
+    TASK_PHASES,
     TASK_RUN_ID,
     A,
     Rig,
@@ -27,7 +28,7 @@ from tests.modules.runs.application.services.story_rig import (
     a_task_checkpoint,
     a_task_resume_rig,
 )
-from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunResumed
+from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import IsolationUnavailableError, RecordsRefusedError
 from unlit.modules.runs.domain.steps import SubtaskDrive
@@ -38,6 +39,8 @@ BUSY = "the store stayed busy"
 REPO_DIR = "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo)"
 DETAIL = "bwrap --ro-bind / / true: exit 1"
 FRESH = "start a fresh run with `unlit run --card`"
+TIMEOUT = "'--harness-timeout'"
+TASK_TEXT = ", ".join(TASK_PHASES)
 TASK_DONE = {
     "run_id": TASK_RUN_ID,
     "card_id": A1,
@@ -130,6 +133,20 @@ def rigged(
                  id="board-error"),
     pytest.param({"hold_refusal": RecordsRefusedError("StoreBusyError", BUSY)}, ResumeRun(TASK_RUN_ID, FOLDER),
                  ResumeRefused("StoreBusyError", BUSY), id="store-busy"),
+    pytest.param({}, ResumeRun(TASK_RUN_ID, FOLDER, harness_timeouts=("59",)),
+                 RunFlagRefused(TIMEOUT, "'59': seconds must be from 60 to 86400 inclusive"), id="flag-refused-timeout"),
+    pytest.param({}, ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["SECRET", 1]'),
+                 RunFlagRefused("--verify-from-env", "UNLIT_VERIFY_JSON is not a JSON list of strings"),
+                 id="flag-refused-from-env"),
+    pytest.param({}, ResumeRun(TASK_RUN_ID, FOLDER, harness_timeouts=("resolve=600",)),
+                 RunFlagRefused(TIMEOUT, f"run {TASK_RUN_ID} cannot dispatch phase 'resolve'; its agent phases are: {TASK_TEXT}"),
+                 id="undispatchable-phase"),
+    pytest.param(
+        {"drive": SubtaskDrive("done", resumed_at="implement")},
+        ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["uv run pytest"]'),
+        RunResumed({**TASK_DONE, "warnings": ["verification: replaced in run record: []"]}),
+        id="from-env-suite",
+    ),
 ])
 def test_resume(given, when, then):
     assert controller(rigged(**given)).resume(when) == then
@@ -141,3 +158,19 @@ def test_a_resume_locates_the_folder_as_given():
     controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER))
 
     assert rig.records.located_from == [FOLDER]
+
+
+def test_a_flag_refusal_locates_nothing():
+    rig = a_task_resume_rig()
+
+    controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER, harness_timeouts=("59",)))
+
+    assert (rig.records.located_from, rig.journal) == ([], [])
+
+
+def test_a_suite_from_the_environment_reaches_the_resumed_run():
+    rig = rigged(drive=SubtaskDrive("done", resumed_at="implement"))
+
+    controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["uv run pytest"]'))
+
+    assert rig.runs()[0].config.verify == ["uv run pytest"]

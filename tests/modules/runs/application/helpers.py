@@ -7,9 +7,10 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 
 def controller(rig: Rig) -> RunsController:
     """A `RunsController` over `rig`'s fakes, its control requests, resets and resumes asked of `rig.records`, a
-    resume's isolation of `rig.isolation`."""
+    resume's isolation of `rig.isolation`, its flags checked against `rig.phases` and its settings read from
+    `rig.profiles`."""
     return RunsController(
         rig.card_runs(), StoryRunService(rig.preflights(), rig.engine()), rig.milestone_runs(), rig.board_runs(),
         rig.detach_runs(), rig.detach_boards(), rig.dry_runs(), control=ControlService(rig.records),
-        reset=ResetService(rig.records, rig.clock), resume=rig.resumes(),
+        reset=ResetService(rig.records, rig.clock), resume=rig.resumes(), flags=rig.flags(),
     )

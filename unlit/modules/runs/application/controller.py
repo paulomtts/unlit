@@ -12,6 +12,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.reset_service import ResetService
 from unlit.modules.runs.application.services.resume_service import ResumeService
+from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
     BlockerCycle,
@@ -37,6 +38,7 @@ from unlit.modules.runs.contract import (
     ResumeRun,
     RunCard,
     RunDetached,
+    RunFlagRefused,
     RunIsLive,
     RunMilestone,
     RunPreviewed,
@@ -45,7 +47,11 @@ from unlit.modules.runs.contract import (
     RunReset,
     RunResult,
     RunResumed,
+    RunSettled,
     RunStory,
+    SettleRefused,
+    SettleResult,
+    SettleRun,
     SiblingsUnordered,
     StartRun,
     StoryBlocked,
@@ -60,6 +66,7 @@ from unlit.modules.runs.domain.errors import (
     ClaimedError,
     ControlRefusedError,
     DependencyCycleError,
+    InvalidProfileError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
     NotResettableError,
@@ -68,11 +75,13 @@ from unlit.modules.runs.domain.errors import (
     RecordsRefusedError,
     RepositoryBusyError,
     ResetOfLiveRunError,
+    RunFlagError,
     RunIsLiveError,
     StoryBlockedError,
     StoryNotFoundError,
     SubtaskWalkError,
     UnknownRunError,
+    UnreadableProfileError,
     WorkflowStepError,
 )
 
@@ -93,6 +102,7 @@ class RunsController:
         control: ControlService,
         reset: ResetService,
         resume: ResumeService,
+        flags: RunFlagsService,
     ) -> None:
         self._card = card
         self._story = story
@@ -104,6 +114,7 @@ class RunsController:
         self._control = control
         self._reset = reset
         self._resume = resume
+        self._flags = flags
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -198,24 +209,32 @@ class RunsController:
     def resume(self, cmd: ResumeRun) -> ResumeResult:
         """Pick the run `cmd.run_id` of the repository `cmd.repo_dir` (as typed) back up from its checkpoints and drive
         it to an end, with the run's recorded settings and only `cmd`'s flags over them: `RunResumed` with its report,
-        or `ResumeRefused` with the refusal's kind and message.
+        `RunFlagRefused` with the option and text of a flag that is malformed or does not fit the loaded run, or
+        `ResumeRefused` with the refusal's kind and message.
 
-        The kinds are the store's own (`RepoDirError`, `StoreBusyError`, ...) with its message alone, and otherwise the
-        refusing error's class name with its text: `UnknownRunError`, `NotResumableError`, `RunIsLiveError`,
-        `ClaimedError`, `CheckpointMismatchError`, `BoardError`, `RepositoryBusyError`, `WorkflowStepError`,
-        `SubtaskWalkError`, and every `ValueError` (`IsolationUnavailableError` among them). Reads no profile. A
-        milestone run is driven in one event loop of its own, so resuming one inside a running loop raises
-        `RuntimeError`; any other exception propagates.
+        The flags are checked first (the suite, then the `--harness-timeout` values against every agent phase a run can
+        dispatch), before anything is located or read. The kinds are the store's own (`RepoDirError`,
+        `StoreBusyError`, ...) with its message alone, and otherwise the refusing error's class name with its text:
+        `UnknownRunError`, `NotResumableError`, `RunIsLiveError`, `ClaimedError`, `CheckpointMismatchError`,
+        `BoardError`, `RepositoryBusyError`, `WorkflowStepError`, `SubtaskWalkError`, and every other `ValueError`
+        (`IsolationUnavailableError` among them). Reads no profile. A milestone run is driven in one event loop of its
+        own, so resuming one inside a running loop raises `RuntimeError`; any other exception propagates.
         """
         try:
+            commands, override = self._flags.resume_flags(
+                cmd.verify, from_env=cmd.verify_from_env, verify_json=cmd.verify_json,
+                harness_timeouts=cmd.harness_timeouts,
+            )
             return RunResumed(self._resume.resume(
                 cmd.run_id,
                 cmd.repo_dir,
-                commands=cmd.verify,
+                commands=commands,
                 allow_no_verification=cmd.allow_no_verification,
                 isolation=cmd.isolation,
-                harness_override=cmd.harness_override,
+                harness_override=override,
             ))
+        except RunFlagError as error:
+            return RunFlagRefused(error.option, error.message)
         except RecordsRefusedError as error:
             return ResumeRefused(error.kind, error.message)
         except (
@@ -231,6 +250,23 @@ class RunsController:
             ValueError,
         ) as error:
             return ResumeRefused(type(error).__name__, str(error))
+
+    def settle(self, cmd: SettleRun) -> SettleResult:
+        """Check `run`'s flags and settle the settings a new run of `cmd`'s target starts with: `RunSettled` with the
+        located repository and the settings (each the flag's when given, else the profile's, else the default),
+        `RunFlagRefused` with the option and text of a flag that is malformed or does not fit, decided before anything
+        is located or read, or `SettleRefused` with the store's kind and message for a repository it cannot locate (no
+        profile read), or with the error's class name and text for an invalid or unreadable profile or a value that
+        breaks a settings rule. Writes nothing and starts no event loop; any other exception propagates."""
+        try:
+            root, settings = self._flags.settle(cmd)
+        except RunFlagError as error:
+            return RunFlagRefused(error.option, error.message)
+        except RecordsRefusedError as error:
+            return SettleRefused(error.kind, error.message)
+        except (InvalidProfileError, UnreadableProfileError, ValueError) as error:
+            return SettleRefused(type(error).__name__, str(error))
+        return RunSettled(root, settings)
 
     def _requested(self, command: Command, run_id: str, repo_dir: Path) -> ControlRequested | ControlRefused:
         try:

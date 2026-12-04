@@ -100,22 +100,38 @@ def test_the_reset_command_is_frozen_and_compares_by_value():
     ] == [True] * 4
 
 
+RESUME_FIELDS = [
+    "run_id", "repo_dir", "verify", "allow_no_verification", "isolation", "harness_timeouts", "verify_from_env",
+    "verify_json",
+]
+
+
 def test_the_resume_command_is_frozen_and_compares_by_value():
     resume = ResumeRun("r1", Path("."))
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         resume.run_id = "r2"
 
+    assert [each.name for each in dataclasses.fields(ResumeRun)] == RESUME_FIELDS
     assert [
-        (resume.verify, resume.allow_no_verification, resume.isolation, resume.harness_override) == ((), False, None, None),
+        (resume.verify, resume.allow_no_verification, resume.isolation, resume.harness_timeouts, resume.verify_from_env,
+         resume.verify_json) == ((), False, None, (), False, None),
         resume == ResumeRun("r1", Path(".")),
         resume != ResumeRun("r2", Path(".")),
         resume != ResumeRun("r1", Path("."), verify=("x",)),
         resume != ResumeRun("r1", Path("."), allow_no_verification=True),
         resume != ResumeRun("r1", Path("."), isolation="none"),
-        resume != ResumeRun("r1", Path("."), harness_override=(60.0, {})),
+        resume != ResumeRun("r1", Path("."), harness_timeouts=("600",)),
+        resume != ResumeRun("r1", Path("."), verify_from_env=True),
+        resume != ResumeRun("r1", Path("."), verify_json="[]"),
         resume != ResetRun("r1", Path(".")),
-    ] == [True] * 8
+    ] == [True] * 10
+
+
+def test_the_verify_json_never_shows_in_the_resume_command_s_repr():
+    resume = ResumeRun("r1", Path("."), verify_from_env=True, verify_json='["SECRET"]')
+
+    assert ("SECRET" in repr(resume), resume.verify_json) == (False, '["SECRET"]')
 
 
 SETTLE_FIELDS = [

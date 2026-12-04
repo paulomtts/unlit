@@ -127,12 +127,16 @@ class ResetRun:
 class ResumeRun:
     """Continue the run `run_id` of the repository `repo_dir` (as typed) from its checkpoints, with its recorded
     settings: a non-empty `verify` replaces the recorded suite; `allow_no_verification` adds the opt-out;
-    `isolation="none"` runs the rest direct; a `harness_override` (run default, per-phase map) replaces both recorded
-    timeouts."""
+    `isolation="none"` runs the rest direct. `harness_timeouts` are the `--harness-timeout` values as typed (each
+    `SECONDS` or `PHASE=SECONDS`); when any is given they replace both recorded timeouts. With `verify_from_env` the
+    suite is the JSON list `verify_json` holds and `verify` must be empty. `verify_json` is not in the command's
+    `repr`."""
 
     run_id: str
     repo_dir: Path
     verify: tuple[str, ...] = ()
     allow_no_verification: bool = False
     isolation: Literal["none"] | None = None
-    harness_override: tuple[float | None, Mapping[str, float]] | None = None
+    harness_timeouts: tuple[str, ...] = ()
+    verify_from_env: bool = False
+    verify_json: str | None = field(default=None, repr=False)
