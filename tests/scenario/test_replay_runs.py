@@ -2,6 +2,7 @@
 rests on (the shims, the sandbox, the renaming back, the expectations, the replay map) does what it says."""
 
 import copy
+import difflib
 import json
 import os
 import re
@@ -12,18 +13,24 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario import drive, recording, sandbox
+from tests.scenario import drive, recorder, recording, sandbox
 from tests.scenario.masking import as_unlit
-from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS
+from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
 from tests.scenario.replay_subject import (
+    CHECK_SEAMS,
     REPLAYED,
     REPOSITORY,
     SHIM_FOLDER,
     as_am,
     build_replay_sandbox,
+    in_am_form,
     install_shims,
+    replay,
     replay_pin,
 )
+
+DIFF_LINES = 200
+"""The most lines of the diff between the expected form and the replay a failure shows."""
 
 REPORTED = ("AM_VERIFY_JSON", "UNLIT_VERIFY_JSON", "REPLAY_PROBE")
 """The variables the shims' test target reports."""
@@ -52,6 +59,19 @@ def _strings(value: object) -> list[str]:
     if isinstance(value, dict):
         return [text for key, item in value.items() for text in [key, *_strings(item)]]
     return []
+
+
+@pytest.mark.parametrize("name", list(REPLAYED))
+def test_the_replay_matches_its_recording(name, tmp_path, monkeypatch):
+    for module, attribute in [CHECK_SEAMS[name]] if name in CHECK_SEAMS else []:
+        monkeypatch.setattr(module, attribute, in_am_form(getattr(module, attribute)))
+
+    value = replay(name, tmp_path)
+
+    assert recorder.CHECKS[name](as_am(value)) == []
+    expected, replayed = recording.dump(expected_form(name)), recording.dump(value)
+    diff = difflib.unified_diff(expected.splitlines(), replayed.splitlines(), "expected", "replay", lineterm="")
+    assert replayed == expected, "\n".join(list(diff)[:DIFF_LINES])
 
 
 @pytest.mark.parametrize(

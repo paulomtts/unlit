@@ -11,7 +11,9 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
+from tests.scenario import masking, recorder, recording
 from tests.scenario.drive import VERIFY_VARIABLE, Pin
 from tests.scenario.sandbox import Sandbox, build_sandbox, git
 
@@ -123,3 +125,20 @@ def as_am(value: object) -> object:
 def in_am_form(check: Callable[[dict], list[str]]) -> Callable[[dict], list[str]]:
     """`check` run over its body renamed back with `as_am`."""
     return lambda body: check(as_am(body))
+
+
+CHECK_SEAMS: dict[str, tuple[ModuleType, str]] = {"one_card_run": (recorder, "one_card_run_failures")}
+"""Each replayed scenario whose function calls its own check through a module attribute and whose check reads `am`'s
+names, to that `(module, attribute)`: the replay sets it to `in_am_form` of itself while the scenario runs."""
+
+
+def replay(name: str, folder: Path) -> dict:
+    """Run the scenario `name` in a replay sandbox under `folder` and return its masked body stamped with `format` and
+    `scenario`, as a recording is, without `am`.
+
+    `folder` is the temporary root the mask is given. A `RecordingError`, `SandboxError` or `MaskError` the scenario
+    raises propagates.
+    """
+    body = recorder.SCENARIOS[name](build_replay_sandbox(folder), replay_pin())
+    masked = masking.mask(body, folder)
+    return {**masked, "format": recording.format_of(masked), "scenario": name}
