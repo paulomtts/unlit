@@ -1050,3 +1050,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_released`
   and `tests/modules/workflow/adapters/test_pygents_engine.py::test_an_abort_kills_the_running_turns_process_and_writes_nothing_more`.
 
+## A subtask recorded done is never rewritten escalated
+
+- **`am`.** `lane` keeps the subtask in hand after it records it `done`, so a failure of the done comment's outbox (a
+  busy store) or of a later story write records that finished subtask `escalated`. Its card is already done on the board,
+  so no resume reopens it.
+- **`unlit`.** `LaneService.run` lets go of the subtask once it is recorded `done`: such a failure escalates the story
+  and the lane, naming no subtask, and the subtask stays `done`.
+- **Differs from.** No recording: no scenario fails a write after a subtask finished. The `unlit` pins are
+  `tests/modules/runs/application/services/test_lane_service.py::test_a_failure_after_a_subtask_is_recorded_done_leaves_it_done`
+  and `::test_a_story_row_failing_after_the_last_subtask_leaves_every_subtask_done`.
+

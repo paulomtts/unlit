@@ -21,6 +21,7 @@ from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
+from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import BaseFailed
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
@@ -106,7 +107,8 @@ class LaneService:
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
         story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
-        row of the subtask in hand `escalated` when there is one; no comment is posted for it. A `LaneEscalated` or
+        row of the subtask in hand `escalated` when there is one; no comment is posted for it. A subtask is in hand until
+        it is recorded `done`: after that its row is never rewritten. A `LaneEscalated` or
         `LaneStopped` is never wrapped; a `BaseException` that is not an `Exception` propagates untouched, nothing more
         written or posted and the stop left as it was. Every lane exception raised for an error is chained from it.
         Every outcome carries the subtasks completed and the warnings kept before it, in order, and the story's planned
@@ -136,10 +138,12 @@ class LaneService:
                 )
             for position, subtask in enumerate(remaining):
                 current = subtask
-                self._run_subtask(
+                done = self._run_subtask(
                     recorder, story.id, subtask, position == 0, plan=plan, repo_dir=repo_dir, commands=suite,
                     allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop,
                 )
+                current = None
+                recorder.add_warnings(self._comments.post(done, repo_dir))
             outcome = recorder.done()
         except (LaneEscalated, LaneStopped):
             raise
@@ -207,7 +211,7 @@ class LaneService:
         allow_no_verification: bool,
         task_digest: str,
         stop: StopSignal,
-    ) -> None:
+    ) -> Comment:
         if stop.triggered:
             raise LaneStopped(recorder.stopped(subtask.id, None))
         card = self._board.show(subtask.id, repo_dir=repo_dir)
@@ -231,11 +235,10 @@ class LaneService:
             )
             raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
         recorder.subtask_done(subtask.id, row.branch)
-        done = compose_done(
+        return compose_done(
             run_id=self._comments.run_id, card_id=subtask.id, results=result.results, branch=row.branch,
             resumed_at=result.resumed_at,
         )
-        recorder.add_warnings(self._comments.post(done, repo_dir))
 
     def _open_checkpoint(self, card_id: str, task_digest: str) -> RunCheckpoint | None:
         found = self._records.latest_open_checkpoint(card_id, CARD_WORKFLOW)

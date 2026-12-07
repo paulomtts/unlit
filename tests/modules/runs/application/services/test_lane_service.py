@@ -707,6 +707,53 @@ def test_a_comment_flush_failing_other_than_on_the_board_escalates_the_lane_with
 
     outcome = caught.value.outcome
     assert (outcome.subtask, outcome.failed_phase, outcome.detail, type(caught.value.__cause__)) == (
-        "s1", None, "RuntimeError: the outbox is gone", RuntimeError,
+        None, None, "RuntimeError: the outbox is gone", RuntimeError,
     )
     assert [row.state for row in rig.outbox.rows.values()] == ["pending"]
+
+
+def subtask_statuses(journal: list[tuple]) -> list[tuple[str, str]]:
+    return [(entry[2].card_id, entry[2].status) for entry in journal if entry[0] == "record_subtask"]
+
+
+def story_statuses(journal: list[tuple]) -> list[str]:
+    return [entry[1].status for entry in journal if entry[0] == "record_story"]
+
+
+@pytest.mark.parametrize("method, completed, written", [
+    pytest.param("pending_comments", ("s1",), [("s1", "started"), ("s1", "done")], id="the done comment"),
+    pytest.param(
+        "enqueue_comment", ("s1",), [("s1", "started"), ("s1", "done")], id="the done comment's queueing",
+    ),
+    pytest.param(
+        "mark_comment_posted", ("s1",), [("s1", "started"), ("s1", "done")], id="the done comment's mark",
+    ),
+])
+def test_a_failure_after_a_subtask_is_recorded_done_leaves_it_done(method, completed, written):
+    rig = a_lane_rig()
+    rig.outbox.errors[method] = [RuntimeError("the outbox is gone")]
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    assert (caught.value.outcome.completed, caught.value.outcome.subtask) == (completed, None)
+    assert (subtask_statuses(rig.journal), story_statuses(rig.journal)) == (written, ["started", "escalated"])
+
+
+def test_a_story_row_failing_after_the_last_subtask_leaves_every_subtask_done():
+    rig = a_lane_rig()
+    recorded = rig.records.record_story
+
+    def refusing_done(story: StoryRun) -> None:
+        if story.status == "done":
+            raise RuntimeError("the journal is gone")
+        recorded(story)
+
+    rig.records.record_story = refusing_done
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    assert (caught.value.outcome.subtask, [status for _, status in subtask_statuses(rig.journal)][-1]) == (None, "done")
+    assert "escalated" not in [status for _, status in subtask_statuses(rig.journal)]
+
