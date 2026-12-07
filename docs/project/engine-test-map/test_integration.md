@@ -30,9 +30,11 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
    and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]`. That a
    run holding them rebuilds from its events (`am` checked `rebuild_from_events`) is proved only in halves: the order
    of the calls here (`IS::test_integrate`), the rebuild by `runstore`'s own tests. Milestone 5, the maintainer's call.
-4. A story whose tip does not exist surfaces as the workflow's `WorkflowStepError` from the merge, after earlier tips
-   were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). Milestone 5, the
-   maintainer's call.
+4. A story whose tip did not exist surfaced as the workflow's `WorkflowStepError` from its merge, after earlier tips
+   were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). `integrate` now looks
+   every tip up first and escalates, naming each missing tip, with nothing merged
+   (`tests/modules/runs/application/services/test_integration_service.py::test_integrate`). Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#a-missing-story-tip-escalates-before-anything-is-merged).
 5. `integrate` takes no `store`, `run_id` or `runner_factory`: the walker and the records are bound to their run. None,
    by design.
 6. `integration_branch` and `merge_order` were brought over earlier ([test_runs.md](test_runs.md#findings) Finding 8);
@@ -60,7 +62,7 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 | `test_empty_commands_without_the_opt_out_escalate_after_merging:425` | reshaped | `IS::test_integrate`, `MI::test_final_verification_failure`, `VS::test_verify_suite` | row `empty commands without the opt-out escalate after merging`; the text is `VerifySuite`'s |
 | `test_empty_commands_with_the_opt_out_skip_the_final_check:443` | reshaped | `IS::test_integrate` | row `empty commands with the opt-out skip the final check` |
 | `test_an_already_integrated_milestone_is_a_no_op:459` | reshaped | `IS::test_integrate` | row `an already integrated milestone is a no-op` (Finding 2) |
-| `test_a_missing_story_tip_propagates_the_git_error:483` | reshaped | `IS::test_integrate` | row `a missing story tip propagates the workflow's error` (Finding 4) |
+| `test_a_missing_story_tip_propagates_the_git_error:483` | reshaped | `IS::test_integrate` | rows `a missing story tip escalates before anything is merged` and `a failing merge propagates the workflow's error` (Finding 4) |
 | `test_a_merge_already_in_progress_escalates_without_dispatching:511` | reshaped | `IS::test_integrate` | row `a merge already in progress escalates without walking` (Finding 2) |
 | `test_a_conflict_resolves_the_same_way_on_the_pygents_engine:551` | reshaped | `IS::test_integrate` | row `a conflict is resolved under the integrate story`; the engine angle is `workflow`'s (Finding 3) |
 | `test_resolve_conflict_walks_integrate_with_the_same_arguments:633` | reshaped | `IS::test_integrate`, `MI::test_the_integrate_subtask_is_the_conflicting_story_on_the_integration_branch`, `MI::test_the_integrate_story_is_level_0_on_the_integration_branch` | row `a conflict is resolved under the integrate story`'s journal |

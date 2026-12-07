@@ -1196,3 +1196,13 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** No recording. The pins are the rows of
   `tests/modules/runs/application/logic/test_merged_base.py::test_each_text_is_whole` and
   `tests/modules/runs/application/services/test_bases_service.py::test_build`.
+
+## A missing story tip escalates before anything is merged
+
+- **`am`.** Integrate finds a story tip that does not exist only when it merges it: git's error propagates after the
+  earlier tips were merged, and the run is left `started` behind an error envelope.
+- **`unlit`.** `IntegrationService.integrate` looks every tip up first, as a merged base does, and escalates naming the
+  first such story and every missing tip, with no branch cut and nothing merged; the run ends `escalated`.
+- **Differs from.** No recording: no scenario deletes a story's branch before Integrate. The pin is the row `a missing
+  story tip escalates before anything is merged` of
+  `tests/modules/runs/application/services/test_integration_service.py::test_integrate`.

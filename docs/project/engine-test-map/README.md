@@ -1496,8 +1496,11 @@ listed in its section above. Each entry gives the finding in short, then what cl
    end to end by no test. Milestone 5, the maintainer's call. [test_integration.md, Finding 2](test_integration.md#findings)
 5. That a run holding an Integrate story rebuilds from its events is proved only in halves. Milestone 5, the
    maintainer's call. [test_integration.md, Finding 3](test_integration.md#findings)
-6. A story whose tip does not exist is refused by the merge, after earlier tips were merged, where bases refuses up
-   front; carried from `am`. Milestone 5, the maintainer's call.
+6. A story whose tip did not exist surfaced as the workflow's `WorkflowStepError` from its merge, after earlier tips
+   were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). `integrate` now looks
+   every tip up first and escalates, naming each missing tip, with nothing merged
+   (`tests/modules/runs/application/services/test_integration_service.py::test_integrate`). Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#a-missing-story-tip-escalates-before-anything-is-merged).
    [test_integration.md, Finding 4](test_integration.md#findings)
 
 **test_orchestrate.md**
@@ -1776,7 +1779,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
 - [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
-- [test_integration.md, Finding 4](test_integration.md#findings): a missing story tip is refused only at its merge.
 - [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
   [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
 - [test_docs_commit.md, Finding 2](test_docs_commit.md#findings): a commit whose raw object is not UTF-8.

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, INTEGRATE_STORY_TITLE
@@ -15,6 +16,12 @@ def integrate_subtask(story_id: str, branch: str, base_branch: str, worktree: Pa
     """The `started` subtask a resolver walks for the conflicting story `story_id`: card `story_id`, on `branch`, cut from
     `base_branch`, in `worktree`."""
     return SubtaskRun(card_id=story_id, branch=branch, base_branch=base_branch, status="started", worktree_path=worktree)
+
+
+def missing_story_tips_detail(branch: str, missing: Sequence[str], repo_dir: Path) -> str:
+    """Why an integration whose story tips do not all exist escalates: the missing tips, in the order given, joined by
+    `, `."""
+    return f"cannot integrate into {branch}: story tip {', '.join(missing)} does not exist in {repo_dir}"
 
 
 def integrate_resolver_detail(tip: str, branch: str, worktree: Path, end: WalkEnd) -> str:
