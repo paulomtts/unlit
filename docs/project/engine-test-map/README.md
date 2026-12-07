@@ -773,11 +773,15 @@ nothing to close.
      [outside_proof.md, Finding 7](outside_proof.md#findings)
 166. No driven read holds `am`, `AM_X` or `am-key:`, so no rename beyond `as_unlit` was needed. None, by design.
      [outside_proof.md, Finding 8](outside_proof.md#findings)
-167. `read_only_uri` picks `immutable=1` after checking that no `-wal` or `-shm` exists, and a writer may start right
-     after the check, as in `am` (`store/db.py`, `_read_only_uri`), which is identical; `mode=ro` on a WAL file with no
-     sidecars would create them, so a reader would need write access to the data folder. Not changed. Writers now run
-     beside readers, and no test opens a reader between the sidecar check and a writer's first write. Milestone 5, the
-     maintainer's call. [test_db.md, Finding 12](test_db.md#findings)
+167. `read_only_uri` picked `immutable=1` after checking that no `-wal` or `-shm` existed, so a writer that started
+     right after the check checkpointed under a reader that took no lock, and the reader saw none of its commits.
+     `open_read_only` now opens such a file `mode=rw` with `PRAGMA query_only=ON` when the file and its folder can be
+     written, which locks as every connection does and removes the two files again on close; it reads `immutable` only
+     where they cannot be written, so a reader needs no write access it did not have
+     (`tests/modules/runstore/adapters/test_runs_database.py::test_a_reader_opened_before_a_writers_first_write_sees_it`,
+     `::test_reading_a_settled_file_in_a_folder_that_cannot_be_written_creates_nothing`). Closed by the deviation in
+     [engine-deviations.md](../engine-deviations.md#a-reader-of-a-settled-run-database-takes-sqlites-locks).
+     [test_db.md, Finding 12](test_db.md#findings)
 168. In `am`, a heartbeat error other than `StoreBusyError` ended the heartbeat thread silently and the lease went
     stale under a live run; `Lease` now logs it as an error naming the token and keeps beating, and only a
     `LeaseLostError` ends the thread. Changes a log line only, no recorded output. Closed by
@@ -1751,7 +1755,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
-- [test_db.md, Finding 12](test_db.md#findings): the reader's sidecar check races a writer's first write.
 - [test_cli.md, Finding 30](test_cli.md#findings): `RunstoreController._REFUSED` still catches every `ValueError`.
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
 - [test_cli.md, Finding 57](test_cli.md#findings): a canceled `task` run is told `unlit run --milestone`.

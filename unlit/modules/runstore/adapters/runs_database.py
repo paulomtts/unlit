@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from unlit.infra.ids import RandomIds
-from unlit.infra.sql.opening import enable_wal, live_reader_uri, read_only_uri
+from unlit.infra.sql.opening import enable_wal, live_reader_uri, open_read_only
 from unlit.infra.sql.tables.attempts import ATTEMPTS
 from unlit.infra.sql.tables.board_comments import BOARD_COMMENTS
 from unlit.infra.sql.tables.checkpoint_floors import CHECKPOINT_FLOORS
@@ -120,9 +120,7 @@ class RunsDatabase:
             for statement in SCHEMA:
                 memory.execute(statement)
             return memory
-        connection = sqlite3.connect(
-            read_only_uri(self._path), uri=True, timeout=BUSY_TIMEOUT_SECONDS, check_same_thread=False
-        )
+        connection = open_read_only(self._path, BUSY_TIMEOUT_SECONDS)
         connection.row_factory = sqlite3.Row
         try:
             found = connection.execute("PRAGMA user_version").fetchone()[0]

@@ -1145,3 +1145,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `::test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix`.
 - **Commit.** `68e960a`.
 - **Milestone 5.** The replay expects nothing different.
+
+## A reader of a settled run database takes SQLite's locks
+
+- **`am`.** A reader that finds no `-wal` or `-shm` beside the database opens it `immutable=1` (`store/db.py`,
+  `_read_only_uri`): no lock is taken, so a writer that starts right after the check is not seen, and its checkpoint can
+  rewrite pages under the reader.
+- **`unlit`.** `open_read_only` opens such a file `mode=rw` with `PRAGMA query_only=ON` when the file and its folder can
+  be written: every write is refused, each later commit is seen, and the two files are removed again on close. Where
+  they cannot be written it reads `immutable=1` as before, so a reader still needs no write access.
+- **Differs from.** No recording: no scenario starts a writer between the check and the open. The pin is
+  `tests/modules/runstore/adapters/test_runs_database.py::test_a_reader_opened_before_a_writers_first_write_sees_it`.
