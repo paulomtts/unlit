@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Literal
 
 
@@ -29,3 +30,22 @@ class WalkEnd:
     status: Literal["done", "escalated", "stopped"]
     failed_phase: str | None = None
     detail: str | None = None
+
+
+@dataclass(frozen=True)
+class SubtaskDrive:
+    """What one subtask's drive did. Equal by value.
+
+    `status` is how its walk ended. `failed_phase` and `detail` are the phase an escalation ended at and why;
+    `before_phase` the phase a stop parked before; `resumed_at` the phase the walk continued from a checkpoint at, `None`
+    for a fresh walk or a declined checkpoint. `results` holds each phase's result by phase name, as the walk left them,
+    a new empty mapping per drive when none is given. `warnings` are every warning the drive raised, in order.
+    """
+
+    status: Literal["done", "escalated", "stopped"]
+    failed_phase: str | None = None
+    detail: str | None = None
+    before_phase: str | None = None
+    resumed_at: str | None = None
+    results: Mapping[str, object] = field(default_factory=dict)
+    warnings: tuple[str, ...] = ()

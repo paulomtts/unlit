@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, an_attempt
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -80,3 +82,19 @@ def test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims()
         port.live_claim(["card:a"], excluding="r1"),
         bare.live_claim(["card:a"], excluding=None),
     ) == (other, None, None)
+
+
+def test_the_open_checkpoint_is_answered_per_card_and_workflow():
+    task = a_checkpoint("c1", 2, "parked", phase="review")
+    integrate = a_checkpoint("c1", 5, "turn", phase="resolve", workflow="integrate")
+    failure = RuntimeError("checkpoints table unreadable")
+    fake = FakeRunRecords(open_checkpoints={("c1", "task"): task, ("c1", "integrate"): integrate, ("c2", "task"): failure})
+    port: RunRecords = fake
+
+    assert (
+        port.latest_open_checkpoint("c1", "task"), port.latest_open_checkpoint("c1", "integrate"),
+        port.latest_open_checkpoint("c1", "milestone"), port.latest_open_checkpoint("c3", "task"), fake.journal,
+    ) == (task, integrate, None, None, [])
+    with pytest.raises(RuntimeError) as caught:
+        port.latest_open_checkpoint("c2", "task")
+    assert caught.value is failure

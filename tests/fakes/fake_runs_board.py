@@ -16,16 +16,20 @@ class FakeRunsBoard:
     `runs`' with the same message and `error_type`. `board`'s `writes`, `calls`, `call_dirs`, `lock_entries`,
     `lock_dirs`, `comments` and its seeding read and work as on `FakeBoardPort`.
 
+    Each `show` first appends `("show", card_id, repo_dir)` to `journal` (the list given, kept as that very object, else
+    a new list), a refused one too.
+
     Scripted failures: while `down` is true, every operation raises `BoardError("the board is down")`; an operation on a
     card in `failing` raises `BoardError(f"card {card_id} is failing")`; when `lock_error` is set, entering
-    `write_lock` raises it. Each is raised before `board` is reached, so nothing is recorded and nothing is held.
+    `write_lock` raises it. Each is raised before `board` is reached, so nothing is recorded on it and nothing is held.
     """
 
-    def __init__(self, board: FakeBoardPort | None = None) -> None:
+    def __init__(self, board: FakeBoardPort | None = None, *, journal: list[tuple] | None = None) -> None:
         self.board = board if board is not None else FakeBoardPort()
         self.down = False
         self.failing: set[str] = set()
         self.lock_error: BoardLockError | None = None
+        self.journal: list[tuple] = journal if journal is not None else []
 
     def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:
         if self.down:
@@ -45,6 +49,7 @@ class FakeRunsBoard:
         return as_runs_node(node)
 
     def show(self, card_id: str, *, repo_dir: Path | None = None) -> Card:
+        self.journal.append(("show", card_id, repo_dir))
         self.refuse(card_id)
         try:
             found = self.board.show(card_id, repo_dir=repo_dir)

@@ -35,6 +35,15 @@ class RunRecords(Protocol):
         """The highest-`seq` `turn` checkpoint of `card_id` in the run, or `None`. Reads only."""
         ...
 
+    def latest_open_checkpoint(self, card_id: str, workflow: str) -> RunCheckpoint | None:
+        """The newest open checkpoint of `card_id` saved under `workflow`, across every run of this repository's project.
+
+        The card's newest checkpoint in any run and any workflow decides first: when it is saved `done`, or belongs to a
+        canceled run (either spelling), the card is closed and the answer is `None`. Otherwise it is the newest `turn`,
+        `parked` or `escalated` checkpoint of `workflow` not belonging to a canceled run, or `None`. Reads only.
+        """
+        ...
+
     def live_claim(self, keys: Sequence[str], *, excluding: str | None) -> ClaimHolder | None:
         """The first key of `keys`, in the order given, that a live lease of another run of this repository's project
         holds, as that holder; `None` when no key is so held, and when the project has no records at all.
