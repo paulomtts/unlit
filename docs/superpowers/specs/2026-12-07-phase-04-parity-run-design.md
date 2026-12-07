@@ -1,9 +1,15 @@
 # Phase 04, item 4.1: the parity run
 
-Status: written by the design session (Fable) on 2026-12-07, for the maintainer's approval. It was written against commit
-`c86989d` (the head of milestone 5, pull request 37 into `dev`, open). Every claim about a command, a folder, a variable
-or a file format was checked against that code or against a trial in a temporary data folder; what could not be checked
-without an install or a run says so. Nothing was installed, run or written to a board to write it.
+Status: written by the design session (Fable) on 2026-12-07 and approved by the maintainer the same day, with every
+recommendation of section 10. It was written against commit `c86989d` (the head of milestone 5, then pull request 37
+into `dev`, open). Every claim about a command, a folder, a variable or a file format was checked against that code or
+against a trial in a temporary data folder; what could not be checked without an install or a run says so. Nothing was
+installed, run or written to a board to write it.
+
+Brought up to date on 2026-12-07, after the approval: pull request 37 landed on `dev` (`2ebb3d6`) and `dev` landed on
+`main` through pull request 39 (`f27eee5`); `dev` is at `1cd55e4` and holds the same tree as `main`. The milestone of
+section 5 has its spec, `2026-12-07-m051-card-shape-rules-design.md`, and its cards as a script,
+`docs/superpowers/plans/m051-cards.sh`. Sections 3, 5, 6, 9 and 10 say what that changed.
 
 The maintainer's decisions of 2026-12-07, which bind this item:
 
@@ -47,7 +53,7 @@ Not in this item: aliases (4.2), skills and hooks (4.3), any change to `CLAUDE.m
 - **Git.** Worktrees go to `<repo>/.claude/worktrees/<branch>`, the folder `am` uses. Branches are
   `<prefix>/task-<stem>`, `<prefix>/base-<id>` and `<prefix>-integrate`, the names `am` uses. A stale branch is kept
   under `refs/unlit/stale/`.
-- **Settings.** This repository's `unlit.toml` sets `run.base_branch = "main"` and the three gates as
+- **Settings.** This repository's `unlit.toml` sets `run.base_branch = "main"` (which now holds milestone 5) and the three gates as
   `verify.commands`; specs and plans default to `docs/superpowers/specs` and `docs/superpowers/plans`. A flag beats the
   profile. `resume` with no `--verify` uses the suite the run recorded.
 - **The package.** The script entries are `unlit` and `un`. A wheel built from `c86989d` holds the role files (39 files
@@ -57,7 +63,8 @@ Not in this item: aliases (4.2), skills and hooks (4.3), any change to `CLAUDE.m
 
 A private virtual environment outside every checkout, built from one commit, put on `PATH` in the one session only.
 
-1. Wait for pull request 37 to land on `dev` (section 9, B1). Take that commit's hash, `<sha>`.
+1. Take the hash of `dev`'s head, `<sha>`: `1cd55e4` when this was brought up to date. It holds milestone 5 (pull
+   request 37 landed; section 9, B1).
 2. Make the environment, for example in `~/.local/opt/unlit-parity/`:
    `uv venv ~/.local/opt/unlit-parity --python 3.13`, then
    `uv pip install --python ~/.local/opt/unlit-parity/bin/python "git+file:///home/mtts/Code/unlit@<sha>"`.
@@ -106,9 +113,11 @@ rollup, comments), in about three stories and five or six cards:
 - one story blocked by both: the refusal in the milestone, story and board preflight and in `--dry-run`, then the docs
   and the section in `docs/project/engine-deviations.md` (a board `am` would run is now refused).
 
-It needs a short spec of its own first (which rules exactly, and their messages), then cards. The cards are written with
-`unlit add` and `unlit block` by hand, following the `setup-milestone` rules, because that skill writes to `brd`
-(section 9, B4). Every subtask is chained, as the rule being built demands.
+Its spec is `2026-12-07-m051-card-shape-rules-design.md` (which rules exactly, their messages, the one recorded answer
+they change), and its cut is three stories and six cards, every subtask chained, as the rule being built demands. The
+cards are made by `docs/superpowers/plans/m051-cards.sh` with `unlit add` and `unlit block`, following the
+`setup-milestone` rules by hand, because that skill writes to `brd` (section 9, B4). The script is run once, after the
+import of section 4, from the repository's root; it prints the milestone's id.
 
 Alternatives:
 
@@ -122,10 +131,12 @@ Alternatives:
 
 ## 6. The run
 
-Branch prefix `m051` (check `git branch --list 'm051*'` is empty). Base branch `dev`, which must hold milestone 5.
+Branch prefix `m051` (check `git branch --list 'm051/*' 'm051-integrate'` is empty; the spec's own branch, `m051-spec`,
+is not one of the run's names). Base branch `dev`, which holds milestone 5.
 
-1. **Dry run.** `unlit run --milestone "<title>" --branch-prefix m051 --base-branch dev --dry-run --pretty`. Read the
-   plan: the levels, each subtask's branch and base, the merged base of the third story.
+1. **Dry run.** `unlit run --milestone "M05.1" --branch-prefix m051 --base-branch dev --dry-run --pretty`. Read the
+   plan: stories S1 and S2 at level 0, each with one subtask on `dev`; S3 at level 1 on `m051/base-<its short id>`,
+   merged from S1 and S2, its four subtasks each on the one before it.
 2. **One card first.** `unlit run --card <first subtask> --branch-prefix m051 --base-branch dev` with the three gates
    (from the profile, or passed as `--verify`). This is the cheapest proof that a real `claude` plans, implements, is
    reviewed and is verified under `unlit`. Then dry-run the milestone again: the card must show as done and the next
@@ -209,14 +220,13 @@ evidence, and the findings.
 
 **Blocking** (the run cannot start, or cannot be trusted, until each is closed):
 
-- **B1. Milestone 5 is not landed.** Pull request 37 is open; its `check` job passed and its `scenario` job had not
-  finished when this was written. `dev` and `main` hold no run commands, and `unlit.toml` names `main` as the base
-  branch. The install and the base branch both need a landed commit that holds milestone 5.
+- **B1. Closed.** Milestone 5 is landed: pull request 37 on `dev`, pull request 39 on `main`. The install is built from
+  `dev`'s head and the run starts from `dev`.
 - **B2. `unlit` has never started a real `claude`.** The launch, the result file, the usage-limit reader and isolation
   are proved against the stand-in only. Closed by step 2 of section 6; expect findings there.
 - **B3. No lock shared with `am`** in one repository (section 8). Closed by the precondition or by a clone.
-- **B4. The milestone does not exist.** Item 5.1 has no spec and no cards, and the skill that writes cards writes to
-  `brd`, which this item may not do. Closed by a short spec and cards made by hand with `unlit`.
+- **B4. Closed but for one step.** The milestone has its spec and its cards as a script (section 5). The cards exist
+  on `unlit`'s board once the script is run, after the import.
 - **B5. The boards part at the import.** Other sessions keep writing this repository's `brd` board, and `unlit import`
   replaces a whole project: it cannot merge a later snapshot into a board that holds the new milestone. Which board is
   the record, and how the two are joined at item 4.3, must be decided before the cards are written (question 3).
@@ -231,7 +241,9 @@ evidence, and the findings.
 - **N4. `CLAUDE.md` and the global instructions speak of `am` runs.** The shepherd applies them to the `unlit` run by
   hand; rewording them is item 4.3.
 
-## 10. Open questions for the maintainer
+## 10. Questions for the maintainer
+
+Answered on 2026-12-07: every recommendation below is approved.
 
 1. **Where does the install live?** A private environment on one session's `PATH`, or `uv tool install`, which puts
    `unlit` and `un` in `~/.local/bin` for every session. **Recommended: the private environment**; the other is the
@@ -246,6 +258,6 @@ evidence, and the findings.
 4. **All of item 5.1, or the cut of section 5?** **Recommended: the cut**; anything 5.1 still wants becomes a second
    milestone, run after the switch.
 5. **Base branch.** **Recommended: wait for pull request 37, then `dev`**, passed as `--base-branch dev`, and leave
-   `unlit.toml` as it is.
+   `unlit.toml` as it is. (Pull request 37 has landed; nothing is waited for.)
 6. **One card before the milestone** (section 6, step 2)? **Recommended: yes.** It costs one card's tokens and finds a
    launch defect before three lanes are open.
