@@ -17,6 +17,7 @@ from unlit.modules.runs.application.logic.integrate_escalated_payload import int
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
 from unlit.modules.runs.application.logic.open_cards import open_cards
+from unlit.modules.runs.application.logic.resumable_run import resumable_run
 from unlit.modules.runs.application.logic.resume_report import with_resume
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -94,7 +95,9 @@ class MilestoneEngineService:
         took since the preflight is `ClaimedError`, each raised on entry from the records' refusal and chained from
         it, before git and with nothing written.
 
-        Under the hold, on a resume: the lease the hold displaced is read, git is refreshed (a failed refresh
+        Under the hold, on a resume: the lease the hold displaced is read, the run is read again and one that no longer
+        resumes (`resumable_run`, a run canceled or finished meanwhile) is refused with nothing refreshed or written (a
+        run the records no longer answer is not), git is refreshed (a failed refresh
         propagates with nothing recorded), `pre.run_record` and the plan are recorded, then every orphan attempt of the
         resumed run is recorded `harness_error` and every open row of it `started` again. On a fresh run git is not
         refreshed: `pre.run_record` is recorded, then every planned story and its remaining subtasks `pending`. The
@@ -120,6 +123,9 @@ class MilestoneEngineService:
             took_over = None
             if resumed is not None:
                 took_over = self._records.took_over(token)
+                current = self._records.load_run(pre.run_id)
+                if current is not None:
+                    resumable_run(current, pre.run_id, pre.root)
                 self._upkeep.refresh_git(pre.root)
             self._records.record_run(pre.run_record)
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)

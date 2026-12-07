@@ -58,6 +58,7 @@ from unlit.modules.runs.domain.errors import (
     ClaimedError,
     ClaimHeldError,
     LeaseHeldError,
+    NotResumableError,
     RunIsLiveError,
     WorkflowStepError,
 )
@@ -643,6 +644,29 @@ def test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_releas
 
     assert seen == [True]
     assert rig.names(frozenset({"resolver returned", "release"})) == ["resolver returned", "release"]
+
+
+@pytest.mark.parametrize("status, message", [
+    pytest.param(
+        "canceled", f"run {MILESTONE_RUN_ID} was canceled; start new work with unlit run --milestone", id="reset",
+    ),
+    pytest.param(
+        "done", f"run {MILESTONE_RUN_ID} finished; start new work with unlit run --milestone", id="finished",
+    ),
+])
+def test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written(status, message):
+    rig = a_milestone_rig()
+    run = a_recorded_milestone_run()
+    pre = rig.resumed_preflight(run)
+    rig.records.held_runs = {run.id: run.model_copy(update={"status": status})}
+
+    with pytest.raises(NotResumableError) as caught, rig.engine().recorded(pre):
+        pass
+
+    assert str(caught.value) == message
+    assert rig.names(frozenset({"hold", "release", "record_run", "record_story", "record_subtask", "refresh_repository"})) == [
+        "hold", "release",
+    ]
 
 
 def test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token():

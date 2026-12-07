@@ -9,6 +9,7 @@ from unlit.modules.runs.application.logic.card_run_status import card_run_status
 from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.kept_suite import kept_suite
+from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
 from unlit.modules.runs.application.logic.suite_warnings import kept_suite_warnings
 from unlit.modules.runs.application.logic.task_resume_payload import task_resume_payload
@@ -52,8 +53,10 @@ class TaskResumeService:
         (`NotResumableError`); the board's refusal to show the card or its story (`BoardError`); another live run
         claiming the card (`ClaimedError`). Then the run's lease is held with the card's claim: a live holder met on
         entry is `RunIsLiveError`, a claim taken since is `ClaimedError`, each chained from the records' refusal, and
-        any other refusal on entry propagates. Under the hold, the card's newest checkpoint is judged
-        (`checkpoint_resume_phase`): its refusal propagates with nothing written. Otherwise the run's leftover comments
+        any other refusal on entry propagates. Under the hold the run is read again, and one that was canceled or finished
+        meanwhile is `NotResumableError` with nothing written (a run the records no longer answer is not). Then the
+        card's newest checkpoint is judged (`checkpoint_resume_phase`): its refusal propagates with nothing written.
+        Otherwise the run's leftover comments
         are posted (a board refusal is a warning), each attempt left `started` is recorded `harness_error`, the run,
         story and subtask rows are recorded `started`, the driver is built from the `started` run row, and the card is
         driven once from the checkpoint under live control. The run row then ends `canceled` on a cancel, else with
@@ -81,6 +84,9 @@ class TaskResumeService:
             except ClaimHeldError as error:
                 raise ClaimedError(error.holder, self._clock.now()) from error
             displaced = self._records.took_over(token)
+            current = self._records.load_run(run.id)
+            if current is not None:
+                refuse_ended_task_run(current)
             checkpoint = self._records.latest_checkpoint(subtask.card_id)
             checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=self._task_digest)
             kept = kept_suite_warnings(commands, kept_suite(checkpoint.agent))

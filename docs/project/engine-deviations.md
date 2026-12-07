@@ -1061,3 +1061,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_lane_service.py::test_a_failure_after_a_subtask_is_recorded_done_leaves_it_done`
   and `::test_a_story_row_failing_after_the_last_subtask_leaves_every_subtask_done`.
 
+## A resume reads the run again under its lease
+
+- **`am`.** A resume refuses a canceled run on a read made before it takes the lease, then writes that stale copy back
+  `started`: an `am reset` that lands between the two reports `canceled` and the resume drives the run anyway.
+- **`unlit`.** Under the hold `TaskResumeService.resume` and `MilestoneEngineService.recorded` read the run again and
+  refuse one that was canceled or finished meanwhile (`NotResumableError`), with nothing written.
+- **Differs from.** No recording: no scenario resets a run while it is being resumed. The `unlit` pins are
+  `tests/modules/runs/application/services/test_task_resume_service.py::test_a_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written`
+  and
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written`.
+

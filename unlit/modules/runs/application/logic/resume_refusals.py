@@ -11,6 +11,14 @@ def refuse_canceled(run: Run) -> None:
         raise NotResumableError(f"run {run.id} was canceled; start new work with `unlit run --milestone`")
 
 
+def refuse_ended_task_run(run: Run) -> None:
+    """Raise `NotResumableError` when `run` can no longer be continued: canceled, as `refuse_canceled` says it, or
+    `done` (`run <id> finished; start new work with `unlit run --card``). Return otherwise."""
+    refuse_canceled(run)
+    if run.status == "done":
+        raise NotResumableError(f"run {run.id} finished; start new work with `unlit run --card`")
+
+
 def refuse_unresumable_workflow(run: Run) -> None:
     """Raise `NotResumableError` naming the run and its workflow when `run` records a workflow other than `task` and
     `milestone`, the only two a resume continues. Return otherwise."""

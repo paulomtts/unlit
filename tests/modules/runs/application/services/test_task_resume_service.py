@@ -321,3 +321,24 @@ def test_no_outcome_comment_is_queued_after_the_walk():
     resume(rig, a_recorded_task_run())
 
     assert ([call[0] for call in rig.outbox.calls], rig.posts()) == (["pending_comments"], [])
+
+
+@pytest.mark.parametrize("status, message", [
+    pytest.param(
+        "canceled", f"run {TASK_RUN_ID} was canceled; start new work with `unlit run --milestone`", id="reset",
+    ),
+    pytest.param(
+        "done", f"run {TASK_RUN_ID} finished; start new work with `unlit run --card`", id="finished",
+    ),
+])
+def test_a_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written(status, message):
+    rig = a_resume_rig()
+    run = a_recorded_task_run()
+    rig.records.held_runs = {run.id: run.model_copy(update={"status": status})}
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, run)
+
+    assert str(caught.value) == message
+    assert (rig.journal, rig.driven()) == ([("hold", TASK_RUN_ID, (CLAIM,)), ("release", TOKEN)], [])
+

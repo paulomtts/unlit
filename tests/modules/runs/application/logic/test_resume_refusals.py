@@ -3,7 +3,11 @@ from collections.abc import Callable
 import pytest
 
 from tests.modules.runs.builders import a_milestone_run
-from unlit.modules.runs.application.logic.resume_refusals import refuse_canceled, refuse_unresumable_workflow
+from unlit.modules.runs.application.logic.resume_refusals import (
+    refuse_canceled,
+    refuse_ended_task_run,
+    refuse_unresumable_workflow,
+)
 from unlit.modules.runs.domain.errors import NotResumableError
 from unlit.modules.runs.domain.models import Run
 
@@ -39,3 +43,17 @@ def test_refuse_canceled(run, answer):
 ])
 def test_refuse_unresumable_workflow(workflow, answer):
     assert refusal(refuse_unresumable_workflow, a_milestone_run("r1", status="stopped", workflow=workflow)) == answer
+
+
+@pytest.mark.parametrize("run, answer", [
+    pytest.param(a_milestone_run("r1", status="canceled", workflow="task"), CANCELED, id="canceled"),
+    pytest.param(
+        a_milestone_run("r1", status="done", workflow="task"),
+        "run r1 finished; start new work with `unlit run --card`",
+        id="done",
+    ),
+    pytest.param(a_milestone_run("r1", status="stopped", workflow="task"), None, id="stopped"),
+])
+def test_refuse_ended_task_run(run, answer):
+    assert refusal(refuse_ended_task_run, run) == answer
+
