@@ -318,10 +318,13 @@ nothing to close.
 
 **test_paths.md**
 
-1. `project_digest` no longer resolves its argument; `harness`'s `ProcessLocks.lock` resolves the root first (card
-   `1d7a9b7a`), and no test proves it yet for the board-run logs. Milestone 5 proves the board log's root link by link
-   (`LocalRepoFolders.locate`, `Settle`, `DetachBoardService`), and no test runs a board log from a symlinked
-   `--repo-dir`. Milestone 5, the maintainer's call. [test_paths.md, Finding 1](test_paths.md#findings)
+1. `project_digest` no longer resolves its argument: its callers must pass a resolved path (for example from
+   `LocalFiles.real_path`). `harness`'s `ProcessLocks.lock` resolves the root through `LocalFiles.real_path` first,
+   pinned by `test_one_object_per_real_path` and `test_a_relative_spelling_names_the_same_file` of
+   `tests/modules/harness/adapters/test_process_lock.py` (card `1d7a9b7a`), and the board log is named for the
+   repository a symlinked `--repo-dir` links to, run as its own process by
+   `tests/acceptance/test_engine_commands.py::test_a_board_log_of_a_symlinked_repo_dir_is_named_for_the_repository_it_links_to`.
+   None, by design (both callers are proved). [test_paths.md, Finding 1](test_paths.md#findings)
 2. `_runstore` in `unlit/bootstrap/app.py` builds `StoreLayout(settings.data_dir)`, and
    `tests/acceptance/test_status.py`'s `newer-runs-db` row proves through the built app that `runs.db` is opened
    beside `unlit.db`. Closed by card `67137ec6`. [test_paths.md, Finding 2](test_paths.md#findings)
@@ -1767,7 +1770,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 
 **Open after milestone 5**
 
-- [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
 - [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
 - [test_bases.md, Finding 6](test_bases.md#findings): the resume refusal still says "a runner factory".
