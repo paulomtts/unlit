@@ -18,8 +18,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** The recording `store_busy_exit_3` (its envelope and cleanup messages say '1 attempt(s)') and `am`'s
   pin of the 30 s write wait; the `unlit` pin is `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`.
 - **Commit.** `78fa7bf`.
-- **Milestone 5.** The replay of `store_busy_exit_3` must expect 'through 5 attempt(s)' where the recording says
-  '1 attempt(s)'.
+- **Milestone 5.** The replay runs `store_busy_exit_3`'s own checks only (replay map Findings 6): its stderr's
+  heartbeat lines are not reproducible. Were its form compared, it would expect 'through 5 attempt(s)' where the
+  recording says '1 attempt(s)'.
 
 ## Every datetime prints as ISO 8601 with a `T`
 
@@ -884,7 +885,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`am`.** A `GitError` (and a `VerifyError` or `MergeInProgressError`) escaping a run was not in `HANDLED`: the
   command crashed with a traceback and no envelope (`test_cli` `t:4130`). A refused walk was an `EngineError` envelope.
 - **`unlit`.** `WorkflowStepFailed` is the envelope `{"type": "WorkflowStepError", ...}` and `WalkFailed` is
-  `SubtaskWalkError`, both exit 3, foreground and in a detached child's report alike.
+  `SubtaskWalkError`, both exit 3, foreground and in a detached child's report alike. A journal write that gives up
+  mid-walk is the store's `StoreBusyError`, as in `am` (`store_busy_exit_3.json:205-212`).
 - **Differs from.** The pins are `tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`
   rows `workflow-step-failed` and `walk-failed`, and
   `tests/modules/runs/application/logic/test_report_text.py::test_an_error_report_names_the_errors_own_class_and_its_text`
@@ -962,8 +964,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `300f085` (milestone 2, which made `StoreLayout`).
 - **Milestone 5.** The replay expects `<tmp>/sandbox/data/unlit/runs.db` (`replay_expected.py`, `store-file`). Three
   frozen attributes name `am.db` and are replaced while a replay runs (`replay_seams.SEAMS`):
-  `contract_reads.STORE_ENTRY` and `store_contention.STORE_NAME` for `contract_status` (the store's creation and the
-  write lock another process holds), and `feed_contract.Feed.replace_database` for `feed_replaced_larger` and
+  `contract_reads.STORE_ENTRY` for `contract_status` (the store's creation), `store_contention.STORE_NAME` for
+  `contract_status` and `store_busy_exit_3` (the write lock another process holds), and
+  `feed_contract.Feed.replace_database` for `feed_replaced_larger` and
   `feed_replaced_smaller` (which remove the store and its `-wal` and `-shm` files).
 
 ## The default backup is named for `unlit`

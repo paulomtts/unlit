@@ -82,6 +82,9 @@ REPLAYED: tuple[str, ...] = (
     "signals_bwrap_foreground",
     "signals_bwrap_detached",
     "timeout_killed_and_resumed",
+    "multi_repo_dir_refused",
+    "multi_two_prefixes",
+    "store_two_processes_in_order",
     "contract_am",
     "contract_run",
     "contract_status",
@@ -108,6 +111,10 @@ CHECKED_ONLY: tuple[str, ...] = (
     "detached_board",
     "detached_milestone",
     "detached_milestone_pause_resume",
+    "multi_claimed_card_refused",
+    "multi_prefix_in_use_refused",
+    "multi_resume_takes_over",
+    "store_busy_exit_3",
 )
 """The scenarios the replay runs against `unlit` and checks with their own checks, whose form a decided difference that
 no rewrite expresses keeps from being compared with their recording."""
