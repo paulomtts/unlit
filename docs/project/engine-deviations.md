@@ -1152,24 +1152,34 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   (`stack_bases`), so two subtasks with no edge between them run one on the other in creation order; an open story with
   no subtask is in no level and is reported as already done; an open card below a subtask is in no plan, while
   `milestone_is_open` counts it, so a board run calls that milestone open for ever.
-- **`unlit`.** A milestone, story or board run, fresh or resumed, and the story and board dry runs refuse such a board
-  with `CardShapeError` before any claim check, clock read, git refresh, write or launch, the text `card shape: milestone
-  "<title>" (<id>) has <n> problem(s) — <problem>; <problem> — a run drives the subtasks of a story, in the one order
-  their blocked_by edges give; fix the board and run again`. A milestone run, fresh or resumed, judges every story of
-  its milestone; a story run, fresh or resumed, and a story preview judge their own story only, a misshapen sibling
+- **`unlit`.** A milestone, story or board run, fresh or resumed, and the milestone, story and board dry runs refuse
+  such a board with `CardShapeError` before any claim check, clock read, git refresh, write or launch, the text `card
+  shape: milestone "<title>" (<id>) has <n> problem(s) — <problem>; <problem> — a run drives the subtasks of a story,
+  in the one order their blocked_by edges give; fix the board and run again`. A milestone run, fresh or resumed, and a
+  milestone preview judge every story of their milestone, a cycle among the stories or among one story's subtasks
+  refused first; a story run, fresh or resumed, and a story preview judge their own story only, a misshapen sibling
   being no refusal; a board run and a board preview judge every open milestone in level order, the first misshapen one
   the refusal, a finished milestone never judged. Through the controller the refusal is `RunRefused` or
-  `ResumeRefused` with the type `CardShapeError`, exit 3.
-- **Differs from.** No recording: no recorded milestone, story or board run has such a board; the one recorded dry run
-  of one (`contract_run`, `dry-run-creates-nothing`) is card 05.1.3.3's. The pins are
+  `ResumeRefused` with the type `CardShapeError`, exit 3, and the data folder is left as it was.
+- **Differs from.** The recording `contract_run` (`tests/scenario/recordings/contract_run.json`): its row
+  `dry-run-creates-nothing` previews the contract milestone, whose one story holds four subtasks with no edge between
+  them; it was recorded with the plan and exit 0, and `unlit` answers it with the refusal and exit 3, still creating
+  nothing. No recorded milestone, story or board run has such a board. The pins are
   `tests/modules/runs/application/services/test_milestone_preflight_service.py::test_a_misshapen_milestone_is_refused_leaving_nothing_behind`
   and `::test_a_resumed_story_run_is_refused_for_its_own_story_alone`,
   `tests/modules/runs/application/services/test_story_census_service.py::test_a_misshapen_story_is_refused_before_any_git`,
   `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_misshapen_story_is_refused_leaving_nothing_behind`,
   `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_misshapen_open_milestone_is_refused_before_the_claim_check`,
   `tests/modules/runs/application/services/test_dry_run_service.py::test_a_story_preview_refuses_a_misshapen_story_before_any_lookup`,
-  and the rows `a misshapen story`, `a misshapen milestone`, `a misshapen board milestone` of
+  `::test_a_milestone_preview_refuses_a_misshapen_milestone_reading_and_writing_nothing`,
+  `::test_a_milestone_preview_names_every_misshapen_story_in_one_refusal` and `::test_a_cycle_wins_over_a_misshapen_story`,
+  `tests/acceptance/test_engine_commands.py::test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing`
+  and `::test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next`,
+  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]`, and the rows
+  `a misshapen story`, `a misshapen milestone`, `a misshapen board milestone` of
   `tests/modules/runs/application/test_run.py::test_run` and `misshapen-story`, `misshapen-milestone` of
   `tests/modules/runs/application/test_resume.py::test_resume`.
-- **Commit.** `1b5a32a`, `aaefbdf`, `52f07f4`.
-- **Milestone 5.** The replay expects nothing different yet.
+- **Commit.** `1b5a32a`, `aaefbdf`, `52f07f4`, `cfefa62`, `3e4b9f6`.
+- **Milestone 5.** The replay expects `contract_run`'s `dry-run-creates-nothing` refused with `CardShapeError` at exit 3
+  (the expectation `card-shape-refusal`), and the scenario's own check expects that refusal through the seam on
+  `contract_run.RUN_EXPECTS`, still checking the command created nothing.
