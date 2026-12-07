@@ -134,6 +134,14 @@ def unchained(n: int, before: int) -> str:
     ),
     pytest.param(
         a_story(
+            a_subtask(1, status="done", blocked_by=[an_id(2)]),
+            a_subtask(2, status="merged", blocked_by=[an_id(1)]),
+        ),
+        [],
+        id="a cycle among all-finished live subtasks raises nothing",
+    ),
+    pytest.param(
+        a_story(
             a_subtask(1, blocked_by=[an_id(3)]),
             a_subtask(2, blocked_by=[an_id(1)]),
             a_subtask(3, status="canceled", blocked_by=[an_id(1)]),
