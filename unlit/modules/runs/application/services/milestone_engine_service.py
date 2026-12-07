@@ -17,6 +17,7 @@ from unlit.modules.runs.application.logic.integrate_escalated_payload import int
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
 from unlit.modules.runs.application.logic.open_cards import open_cards
+from unlit.modules.runs.application.logic.relaunch_command import relaunch_command
 from unlit.modules.runs.application.logic.resumable_run import resumable_run
 from unlit.modules.runs.application.logic.resume_report import with_resume
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
@@ -111,7 +112,9 @@ class MilestoneEngineService:
         reopened: set[str] = set()
         if resumed is not None:
             cards = open_cards(pre.plan.stories, branch_prefix=pre.branch_prefix, base_branch=pre.base_branch)
-            checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, self._digests)
+            checkpoints = self._resume.resume_checkpoints(
+                pre.run_id, cards, self._digests, relaunch_command(pre.run_record),
+            )
             reopened = {card.card_id for card in cards}
         with ExitStack() as stack:
             try:
@@ -149,15 +152,15 @@ class MilestoneEngineService:
         In order: the milestone's pending comments are posted (a board refusal is a warning and the run goes on); the
         stale stories are re-rolled; one comment poster is bound to the run and the lease token; the supervisor is
         built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
-        reaching every lane through one stop, with `commands` as a tuple, the `task` digest, and the slots `slots`
-        when given. The run row then ends with only its status changed, the first match winning: `canceled` on a
-        cancel (one cancel comment on each subtask a lane parked, naming its recorded branch and
-        `unlit run --milestone <milestone id>`), `escalated` when a lane escalated (`control: pause` added on a pause),
-        `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no Integrate. A milestone
-        run builds its integration once from `pre.run_record` and integrates every story of the plan, even when no
-        lane had anything to drive, on a worker thread: an Integrate escalation ends the run `escalated`, a success
-        `done`. One run-end comment is then posted on the milestone. Every comment goes through the poster; a comment
-        the board refuses is one more warning.
+        reaching every lane through one stop, with `commands` as a tuple, the `task` digest, and the slots `slots` when
+        given. The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one
+        cancel comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone
+        id>`, or `unlit run --story <story id>` for a story run), `escalated` when a lane escalated (`control: pause`
+        added on a pause), `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no
+        Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story of the
+        plan, even when no lane had anything to drive, on a worker thread: an Integrate escalation ends the run
+        `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment goes through
+        the poster; a comment the board refuses is one more warning.
 
         Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
         on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
@@ -255,7 +258,7 @@ def _comment_cancels(
             card_id=outcome.subtask,
             before_phase=outcome.before_phase,
             branch=recorded.rows[outcome.story][1][outcome.subtask].branch,
-            relaunch=f"unlit run --milestone {pre.milestone_card.id}",
+            relaunch=f"{relaunch_command(pre.run_record)} {pre.run_record.config.story_id or pre.milestone_card.id}",
         )
         payload["warnings"].extend(poster.post(comment, pre.root))
 
@@ -276,7 +279,7 @@ def _run_end(
 ) -> dict[str, Any]:
     comment = compose_run_end(
         run_id=pre.run_id, milestone_id=pre.milestone_card.id, token=recorded.token,
-        payload={**payload, "total": total},
+        payload={**payload, "total": total}, story_id=pre.run_record.config.story_id,
     )
     payload["warnings"].extend(poster.post(comment, pre.root))
     return payload

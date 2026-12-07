@@ -245,6 +245,24 @@ def _usage_width(value: object) -> object:
     return rebuilt
 
 
+def _task_run_ids(value: object) -> set[str]:
+    if isinstance(value, list):
+        return set().union(*(_task_run_ids(item) for item in value))
+    if not isinstance(value, dict):
+        return set()
+    own = {value["id"]} if value.get("workflow") == "task" and isinstance(value.get("id"), str) else set()
+    return own.union(*(_task_run_ids(item) for item in value.values()))
+
+
+def _task_relaunch(value: object) -> object:
+    refusals = {
+        f"run {run} was canceled; start new work with `unlit run --milestone`":
+            f"run {run} was canceled; start new work with `unlit run --card`"
+        for run in _task_run_ids(value)
+    }
+    return _in_strings(lambda text: refusals.get(text, text))(value)
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
@@ -258,6 +276,7 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("hello-version", "the-followers-hello-carries-unlits-version-under-the-key-am", _hello_version),
     Expectation("help-text", "help-and-usage-text-is-unlits-own", _help_text),
     Expectation("usage-width", "help-and-usage-text-is-unlits-own", _usage_width),
+    Expectation("task-relaunch", "a-run-that-cannot-be-resumed-is-told-its-own-relaunch", _task_relaunch),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

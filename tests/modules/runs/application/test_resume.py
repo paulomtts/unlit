@@ -97,7 +97,7 @@ def rigged(
     ),
     pytest.param(
         {"runs": {TASK_RUN_ID: a_recorded_task_run(status="canceled")}}, ResumeRun(TASK_RUN_ID, FOLDER),
-        ResumeRefused("NotResumableError", f"run {TASK_RUN_ID} was canceled; start new work with `unlit run --milestone`"),
+        ResumeRefused("NotResumableError", f"run {TASK_RUN_ID} was canceled; start new work with `unlit run --card`"),
         id="canceled",
     ),
     pytest.param(

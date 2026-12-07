@@ -1496,15 +1496,22 @@ listed in its section above. Each entry gives the finding in short, then what cl
 
 **test_orchestrate.md**
 
-7. A cancelled story run's comments name `unlit run --milestone` as the next command, though relaunching a story is
-   `run --story`. Milestone 5, the maintainer's call. [test_orchestrate.md, Finding 40](test_orchestrate.md#findings)
+7. A cancelled story run's subtask comment and the run-end comment's next command named `unlit run --milestone
+   <milestone id>`, as `am` names `am run --milestone`. Both now name `unlit run --story <story id>`
+   (`tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`). Closed by the
+   deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
+   [test_orchestrate.md, Finding 40](test_orchestrate.md#findings)
 
 **test_cli.md**
 
 8. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
    maintainer's call. [test_cli.md, Finding 56](test_cli.md#findings)
-9. A canceled run is refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
-   Milestone 5, the maintainer's call. [test_cli.md, Finding 57](test_cli.md#findings)
+9. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
+   The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
+   --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
+   form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
+   deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
+   [test_cli.md, Finding 57](test_cli.md#findings)
 10. A resumed `task` run posts no outcome comment on its card, as in `am`. Milestone 5, the maintainer's call.
     [test_cli.md, Finding 58](test_cli.md#findings)
 
@@ -1758,10 +1765,7 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 
 - [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- [test_cli.md, Finding 57](test_cli.md#findings): a canceled `task` run is told `unlit run --milestone`.
 - [test_cli.md, Finding 58](test_cli.md#findings): a resumed `task` run posts no outcome comment.
-- [test_orchestrate.md, Finding 40](test_orchestrate.md#findings): a canceled story run's comments name
-  `unlit run --milestone`.
 - [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
 - [test_bases.md, Finding 6](test_bases.md#findings): the resume refusal still says "a runner factory".
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.

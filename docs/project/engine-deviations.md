@@ -1165,3 +1165,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   raised anywhere else in the module propagates.
 - **Differs from.** No recording: no scenario raises one outside a read. The pin is
   `tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`.
+
+## A run that cannot be resumed is told its own relaunch
+
+- **`am`.** A canceled run is refused with `am run --milestone` whatever its workflow, and a story run (a `milestone` run
+  that names a story) is told the same when it is finished or its workflow changed, in its cancel comment and in its
+  run-end comment's next command.
+- **`unlit`.** Each names the command that starts this run's work again: `unlit run --card` for a `task` run,
+  `unlit run --story` for a story run (the comments with the story's id), `unlit run --milestone` for any other.
+- **Differs from.** `contract_cancel`, `contract_reset` and `contract_resume`, whose refused `task` runs the replay
+  expects with `unlit run --card` (the `task-relaunch` expectation). No recording cancels a story run. The pins are
+  `tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command` and
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`.

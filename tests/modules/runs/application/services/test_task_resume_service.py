@@ -325,7 +325,7 @@ def test_no_outcome_comment_is_queued_after_the_walk():
 
 @pytest.mark.parametrize("status, message", [
     pytest.param(
-        "canceled", f"run {TASK_RUN_ID} was canceled; start new work with `unlit run --milestone`", id="reset",
+        "canceled", f"run {TASK_RUN_ID} was canceled; start new work with `unlit run --card`", id="reset",
     ),
     pytest.param(
         "done", f"run {TASK_RUN_ID} finished; start new work with `unlit run --card`", id="finished",

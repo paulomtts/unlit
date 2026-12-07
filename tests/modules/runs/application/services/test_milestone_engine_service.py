@@ -73,7 +73,7 @@ CLAIM_AFTER = ClaimHolder(key=f"card:{MILESTONE}", run_id=OTHER_RUN, pid=4242, h
 LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
 LEFTOVER = f"{OTHER_RUN}/{MILESTONE}/done"
 RUN_END_KEY = f"{RUN_ID}/{MILESTONE}/run-end:{TOKEN}"
-RELAUNCH = f"unlit run --milestone {MILESTONE}"
+RELAUNCH = f"unlit run --story {A}"
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 STOPPED_AT_IMPLEMENT = SubtaskDrive("stopped", before_phase="implement")
 CANCEL_A1 = compose_canceled(run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=RELAUNCH)
@@ -344,7 +344,8 @@ def test_a_story_run_ends(drive, controls, status, report, lanes, cancels):
     answer = rig.run_engine()
 
     assert (list(answer.items()), rig.runs()[-1].status, rig.posts()) == (
-        list(report.items()), status, [post(comment) for comment in [*lanes, *cancels]] + [post(run_end(report))],
+        list(report.items()), status,
+        [post(comment) for comment in [*lanes, *cancels]] + [post(run_end(report, story_id=A))],
     )
 
 

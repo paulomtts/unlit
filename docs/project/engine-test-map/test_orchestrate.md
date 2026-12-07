@@ -256,9 +256,10 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     milestone run (`ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`)
     and never builds Integrate for a story run (`ME::test_a_story_run_never_builds_integrate`). Closed by card
     `75120e02`.
-40. A cancelled story run's subtask comment and the run-end comment's next command name
-    `unlit run --milestone <milestone id>`, as `am` names `am run --milestone`, though relaunching a story is
-    `run --story`. Milestone 5, the maintainer's call.
+40. A cancelled story run's subtask comment and the run-end comment's next command named `unlit run --milestone
+    <milestone id>`, as `am` names `am run --milestone`. Both now name `unlit run --story <story id>`
+    (`tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`). Closed by the
+    deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
 41. The `RunRecords.controlled_async` adapter (over `runstore`'s `LiveControl.controlled`, the poll interval `am`'s
     `control_interval`) is not built, for `test_runs.md` Finding 4's import cycle; its fake is proved by
     `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work`. Closed by card `67fd98f3`:

@@ -703,3 +703,11 @@ def test_every_comment_speaks_as_unlit(comment):
 ])
 def test_a_bodys_last_line_is_its_key(comment):
     assert comment.body.split("\n")[-1] == f"unlit-key: {comment.key}"
+
+
+def test_a_canceled_story_run_ends_naming_the_story_relaunch():
+    comment = compose_run_end(
+        run_id=RUN, milestone_id=MILESTONE, token=TOKEN, payload={"canceled": True}, story_id="story-1",
+    )
+
+    assert "next: `unlit run --story story-1`" in comment.body.split("\n")

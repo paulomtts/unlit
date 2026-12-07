@@ -238,9 +238,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     read; this holds by construction (`ResumeService` takes no `RunSettings`, and `controller(rig)` gives `Resume` none),
     not by a test of a call never made. Whether a run should record `RecordedSettings` is open. Milestone 5, the
     maintainer's call.
-57. A canceled run is refused with ``start new work with `unlit run --milestone` `` whatever its workflow, as `am` (and
-    five recordings) word it, though a canceled `task` run's new work is `unlit run --card`. Milestone 5, the
-    maintainer's call.
+57. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
+    The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
+    --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
+    form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
+    deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
 58. A resumed `task` run posts no outcome comment on its card after the walk (a fresh card run does); only the run's
     leftover comments are flushed before the walk, as in `am` (`VT::test_no_outcome_comment_is_queued_after_the_walk`).
     Milestone 5, the maintainer's call.
