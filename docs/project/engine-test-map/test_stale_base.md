@@ -17,10 +17,13 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 3. **A checked-out base is re-checked under the lock for cleanliness, not for its tip.** If another writer moves it
    between the ancestor check and the lock, `merge --ff-only` either refuses (`False`) or finds nothing to do, and the
    step then reports `True` without having moved it. No commit can be lost. Milestone 4, the maintainer's call.
-4. **A card whose local base cannot be fast-forwarded escalates at review.** The worktree is cut from `origin/<base>`
-   whenever it exists, while the reviewer's brief counts `<base>..HEAD`, so with a dirty or diverged local base behind
-   origin the upstream commits count as commits without the plan's `Plan-Hash` and `review_gate` blocks, as in `am`;
-   found by the real-git runs of Finding 1. Milestone 5, the maintainer's call.
+4. **A card whose local base could not be fast-forwarded escalated at review.** The worktree was cut from
+   `origin/<base>` while the coder's and the reviewer's briefs named `<base>`, so with a dirty or diverged local base
+   behind origin the upstream commits counted as the card's, as in `am`; the docs commit likewise recreated a stale
+   branch from a diverged local base and did nothing for a base only origin holds. Closed by one cut ref
+   (`WorktreeService.cut_ref`) for the cut, the briefs and the docs commit, proved end to end by
+   `tests/scenario/test_bootstrap_stale_base_review.py`; see
+   [engine-deviations.md](../engine-deviations.md#a-card-is-measured-against-the-ref-it-was-cut-from).
 
 ## Where each name went
 
@@ -76,3 +79,5 @@ Abbreviations: as in [test_worktree.md](test_worktree.md); `SB` is
 | | added | `SB::test_fast_forward_base[an error other than a git failure from a probe propagates]` | not read as `False` |
 | | added | `SB::test_the_stale_base_never_rewrites` | over every row's calls |
 | | added | `G::test_what_each_stale_base_command_does_to_a_repository[merge-base is-ancestor reversed fails]` | the strict-ancestor direction |
+| | added | `tests/modules/workflow/application/test_walk_task.py::test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from` | Finding 4 |
+| | added | `B::test_retire_stale_branch[a local base that left origin is not the new base]`, `B::test_retire_stale_branch[a stale branch on a base only origin holds is recreated on it]`, `B::test_backfill[a base only origin holds is stamped against it]` | Finding 4 |

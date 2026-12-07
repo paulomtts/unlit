@@ -1214,3 +1214,21 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** A change that is only staged reads `M b.js (staged)`; every other line is as `am` writes it.
 - **Differs from.** No recording: no recorded status holds a change that is only staged. The pin is
   `tests/modules/workflow/application/logic/test_merge_gate.py::test_dirty_paths_say_which_changes_are_only_staged`.
+
+## A card is measured against the ref it was cut from
+
+- **`am`.** A card's branch is cut from `origin/<base>` when that resolves, but the coder's and the reviewer's briefs
+  name `<base>`, so with a local base behind origin that cannot be fast-forwarded the upstream commits count as the
+  card's and the card escalates at review. A stale branch is recreated from a local base that is not an ancestor of
+  `origin/<base>`, which for a diverged base drops the upstream commits. With a base only origin holds, the docs commit
+  neither backfills nor recreates.
+- **`unlit`.** `WorktreeService.cut_ref` (`origin/<base>` when it resolves, else `<base>`) is the ref the branch is cut
+  from, the ref every prompt that takes `base_branch` names, and the ref a stale branch is recreated from, also when the
+  local base is only ahead of origin. `DocsBackfillService` runs when either `<base>` or `origin/<base>` resolves.
+- **Differs from.** No recording: no recorded run has a remote, and no seam case recreates a branch from a local base
+  that left origin. The pins are
+  `tests/modules/workflow/application/test_walk_task.py::test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from`,
+  the rows `a local base that left origin is not the new base`, `a stale branch on a base only origin holds is recreated
+  on it` and `a base only origin holds is stamped against it` of
+  `tests/modules/workflow/application/services/test_docs_backfill_service.py`, and
+  `tests/scenario/test_bootstrap_stale_base_review.py`.

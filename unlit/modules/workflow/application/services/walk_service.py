@@ -167,4 +167,5 @@ class WalkService:
             steps=self._steps(StepSettings(cmd.story_id, cmd.subtask, cmd.run)),
             render=render_prompt,
             turn_allowance=turn_allowance(settings),
+            cut_ref=partial(self._worktree.cut_ref, str(cmd.repo_dir)),
         )

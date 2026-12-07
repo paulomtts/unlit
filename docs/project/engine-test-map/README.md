@@ -1499,21 +1499,6 @@ then a link to the full text.
 1. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
    maintainer's call. [test_cli.md, Finding 56](test_cli.md#findings)
 
-**replay.md**
-
-2. `contract_resume` is not compared: a resumed card finds its own validated plan. Milestone 5, the maintainer's call.
-   [replay.md, Finding 1](replay.md#findings)
-3. `contract_backup` is not compared: the backup's size follows the length of the temporary folder. Milestone 5, the
-   maintainer's call. [replay.md, Finding 2](replay.md#findings)
-4. Three relaunch scenarios are not compared: a relaunched card skips to the plan check. Milestone 5, the maintainer's
-   call. [replay.md, Finding 3](replay.md#findings)
-5. Ten scenarios are not compared: commits landing in the same second change the masked form. Milestone 5, the
-   maintainer's call. [replay.md, Finding 4](replay.md#findings)
-6. `board_down_comments` runs neither its form nor its checks: `unlit` calls no `brd`. Milestone 5, the maintainer's
-   call. [replay.md, Finding 5](replay.md#findings)
-7. `store_busy_exit_3` is not compared: its heartbeat lines follow the timing. Milestone 5, the maintainer's call.
-   [replay.md, Finding 6](replay.md#findings)
-
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -1720,8 +1705,7 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
    reasons are listed under "Milestone 5: the files mapped" above: 16 run their own checks against `unlit` but not
    their form, and `board_down_comments` runs neither. The scenario tier was not run for this section; these counts
    are the rows [replay.md](replay.md) records for cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`,
-   `4b324ec4` and `4bde458b`, not a run made here. What meets it in full: a decision by the maintainer on each `left`
-   group (Open after milestone 5, below).
+   `4b324ec4` and `4bde458b`, not a run made here. The maintainer accepted the 17 `left` rows on 2026-12-07.
 2. **The three gates pass on `main`, and CI passes: not met at this commit.** On this branch `uv run pytest -q`
    printed `12776 passed`, `uv run ruff check` `All checks passed!`, and `uv run xarch check --strict` exited 0.
    `git merge-base --is-ancestor HEAD origin/main` exits 1: milestone 5 is not on `main`, whose latest CI run
@@ -1748,8 +1732,8 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- [test_stale_base.md, Finding 4](test_stale_base.md#findings): a card whose local base cannot be fast-forwarded
-  escalates at review.
-- The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
 - Item 2 above: milestone 5 on `main` with CI green.
 - Item 5 above: `xarch review` with the decision model's key, and each doubt read.
+
+The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6) are not open: the maintainer accepted them
+on 2026-12-07.
