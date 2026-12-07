@@ -373,3 +373,16 @@ def test_the_detached_milestone_seams_change_only_their_own_modules(monkeypatch)
 
     assert (detached_run.run_dir, detached_pause_resume.runs_folder) == (unlit_run_dir, unlit_runs_folder)
     assert (drive.run_dir, detached_pause_resume.run_dir, detached_run.runs_folder) == kept
+
+
+def test_each_check_seam_names_a_check_of_its_scenario():
+    assert set(CHECK_SEAMS) == {
+        "one_card_run",
+        "detached_board_pause_resume",
+        "story_detached_pause_resume",
+        "detached_milestone_pause_resume",
+        "live_pause_resume",
+        "live_reset_relaunch",
+    }
+    assert [name for name in CHECK_SEAMS if name not in REPLAYED and name not in CHECKED_ONLY] == []
+    assert [name for name, (module, attribute) in CHECK_SEAMS.items() if getattr(module, attribute) is not recorder.CHECKS[name]] == []

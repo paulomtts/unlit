@@ -12,7 +12,8 @@ the card that will.
 
 ## Findings
 
-None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48` and `5ca8f66f` shows a difference that a mask hid.
+None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f` and `4b324ec4` shows a
+difference that a mask hid.
 
 1. `contract_resume`'s form is left: its run L of s3 finds K's validated plan in the reused worktree and skips `spec`
    to `mark_validated` (the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to)
@@ -30,13 +31,14 @@ None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48` and 
    `milestone_parked_continues.json:62`, `parallel_relaunch_after_escalation.json:102`), so the launches, sequence
    numbers and `git log` sha ranks differ in ways no rewrite expresses, as entry 1 for `contract_resume`; their own
    checks still run against `unlit`. Milestone 5, the maintainer's call.
-4. `parallel_one_lane`'s, `board_blocked_pair`'s, `board_stacks_on_blocker`'s, `board_three_chain`'s and
-   `detached_board`'s forms are not reproducible: the order of the integrate branch's `git log`, and so the `<sha:N>`
-   ranks the mask hands out by first appearance, follows which second each concurrent lane's commits land in, so three
-   replays of the same `unlit` commit differed from the expected form by 156, 162 and 162 diff lines
-   (`parallel_one_lane`), 32, 52 and 32 (`board_blocked_pair`), 32, 34 and 34 (`board_stacks_on_blocker`), 129, 152 and
-   52 (`board_three_chain`) and 56, 52 and 52 (`detached_board`). Their own checks still run against `unlit`.
-   Milestone 5, the maintainer's call.
+4. `parallel_one_lane`'s, `board_blocked_pair`'s, `board_stacks_on_blocker`'s, `board_three_chain`'s,
+   `detached_board`'s, `detached_milestone`'s and `detached_milestone_pause_resume`'s forms are not reproducible: the
+   order of the integrate branch's `git log`, and so the `<sha:N>` ranks the mask hands out by first appearance, follows
+   which second each concurrent lane's commits land in, so three replays of the same `unlit` commit differed from the
+   expected form by 156, 162 and 162 diff lines (`parallel_one_lane`), 32, 52 and 32 (`board_blocked_pair`), 32, 34 and
+   34 (`board_stacks_on_blocker`), 129, 152 and 52 (`board_three_chain`), 56, 52 and 52 (`detached_board`) and 44, 52
+   and 32 (`detached_milestone`); five replays of `detached_milestone_pause_resume` differed by 44, 44, 44, 59 and 44,
+   the three 44s identical. Their own checks still run against `unlit`. Milestone 5, the maintainer's call.
 5. `board_down_comments` cannot be driven: the scenario downs comments with a `brd` shim first on the sandbox's `PATH`
    that fails every `brd comment`, and `unlit` reaches its board in process, so the shim is never called and no
    comment fails (`run 1 warnings: 0 comment warnings, expected 5`); neither its form nor its checks run. What it
@@ -61,7 +63,7 @@ None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48` and 
 | `wiring_usage_limit_waited` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_usage_limit_waited]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [repo docs root](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader), [result schemas](../engine-deviations.md#a-result-schemas-descriptions-state-the-contract) |
 | `story_blocked_refused` | replayed | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_blocked_refused]` |  |
 | `story_two_in_sequence` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_two_in_sequence]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
-| `story_detached_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
+| `story_detached_pause_resume` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_detached_pause_resume]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); replay seam: its check is given `am`'s names |
 | `feed_snapshot_race` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_snapshot_race]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
 | `feed_cursor_above_head` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_cursor_above_head]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
 | `feed_cursor_at_head` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[feed_cursor_at_head]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am) |
@@ -90,17 +92,17 @@ None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48` and 
 | `integrate_clean` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `integrate_conflict_resolved` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `integrate_red_suite` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
-| `detached_milestone` | left | | card 03.5.9.6, live, detached and signals |
+| `detached_milestone` | left | | card 03.5.9.6, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); replay seam: `detached_run.run_dir` reads `unlit`'s run folder; `test_a_scenario_whose_form_is_left_still_passes_its_checks[detached_milestone]` runs its own checks against `unlit` |
 | `detached_board` | left |  | card 03.5.9.5, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); `unlit` fix: a forked child never uses the sqlite connections it inherited; replay seam: `detached_run.boards_folder` reads `unlit`'s boards folder; `test_a_scenario_whose_form_is_left_still_passes_its_checks[detached_board]` runs its own checks against `unlit` |
-| `detached_milestone_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
+| `detached_milestone_pause_resume` | left | | card 03.5.9.6, the order of the integrate branch's `git log`, and so its `<sha:N>` ranks, follows which second each concurrent lane's commits land in, so the form is not reproducible (Findings 4); replay seam: `detached_pause_resume.runs_folder` reads `unlit`'s runs folder, and its check is given `am`'s names; `test_a_scenario_whose_form_is_left_still_passes_its_checks[detached_milestone_pause_resume]` runs its own checks against `unlit` |
 | `detached_board_pause_resume` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[detached_board_pause_resume]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [hello version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am); `unlit` fix: each run held in a process gets its own writes; `unlit` fix: a forked child never uses the sqlite connections it inherited; replay seam: `detached_board_pause_resume.runs_folder` reads `unlit`'s runs folder, and its check is given `am`'s names |
-| `live_pause_resume` | left | | card 03.5.9.6, live, detached and signals |
-| `live_cancel_relaunch` | left | | card 03.5.9.6, live, detached and signals |
-| `live_reset_relaunch` | left | | card 03.5.9.6, live, detached and signals |
-| `signals_unisolated_detached` | left | | card 03.5.9.6, live, detached and signals |
-| `signals_bwrap_foreground` | left | | card 03.5.9.6, live, detached and signals |
-| `signals_bwrap_detached` | left | | card 03.5.9.6, live, detached and signals |
-| `timeout_killed_and_resumed` | left | | card 03.5.9.6, live, detached and signals |
+| `live_pause_resume` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[live_pause_resume]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); replay seam: its check is given `am`'s names |
+| `live_cancel_relaunch` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[live_cancel_relaunch]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `live_reset_relaunch` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[live_reset_relaunch]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t); replay seam: its check is given `am`'s names |
+| `signals_unisolated_detached` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[signals_unisolated_detached]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `signals_bwrap_foreground` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[signals_bwrap_foreground]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `signals_bwrap_detached` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[signals_bwrap_detached]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
+| `timeout_killed_and_resumed` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[timeout_killed_and_resumed]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `multi_repo_dir_refused` | left | | card 03.5.9.7, multi-process and store |
 | `multi_claimed_card_refused` | left | | card 03.5.9.7, multi-process and store |
 | `multi_two_prefixes` | left | | card 03.5.9.7, multi-process and store |

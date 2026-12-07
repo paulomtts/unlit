@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
-from tests.scenario import detached_board_pause_resume, masking, recorder, recording
+from tests.scenario import detached_board_pause_resume, detached_pause_resume, live_control, masking, recorder, recording, story_run
 from tests.scenario.drive import VERIFY_VARIABLE, Pin
 from tests.scenario.sandbox import Sandbox, build_sandbox, git
 
@@ -53,6 +53,7 @@ REPLAYED: tuple[str, ...] = (
     "wiring_usage_limit_waited",
     "story_blocked_refused",
     "story_two_in_sequence",
+    "story_detached_pause_resume",
     "feed_snapshot_race",
     "feed_cursor_above_head",
     "feed_cursor_at_head",
@@ -74,6 +75,13 @@ REPLAYED: tuple[str, ...] = (
     "integrate_conflict_resolved",
     "integrate_red_suite",
     "detached_board_pause_resume",
+    "live_pause_resume",
+    "live_cancel_relaunch",
+    "live_reset_relaunch",
+    "signals_unisolated_detached",
+    "signals_bwrap_foreground",
+    "signals_bwrap_detached",
+    "timeout_killed_and_resumed",
     "contract_am",
     "contract_run",
     "contract_status",
@@ -98,6 +106,8 @@ CHECKED_ONLY: tuple[str, ...] = (
     "board_stacks_on_blocker",
     "board_three_chain",
     "detached_board",
+    "detached_milestone",
+    "detached_milestone_pause_resume",
 )
 """The scenarios the replay runs against `unlit` and checks with their own checks, whose form a decided difference that
 no rewrite expresses keeps from being compared with their recording."""
@@ -193,10 +203,14 @@ def in_am_form(check: Callable[[dict], list[str]]) -> Callable[[dict], list[str]
 
 CHECK_SEAMS: dict[str, tuple[ModuleType, str]] = {
     "one_card_run": (recorder, "one_card_run_failures"),
+    "story_detached_pause_resume": (story_run, "story_detached_pause_resume_failures"),
+    "detached_milestone_pause_resume": (detached_pause_resume, "detached_milestone_pause_resume_failures"),
     "detached_board_pause_resume": (detached_board_pause_resume, "detached_board_pause_resume_failures"),
+    "live_pause_resume": (live_control, "live_pause_resume_failures"),
+    "live_reset_relaunch": (live_control, "live_reset_relaunch_failures"),
 }
-"""Each replayed scenario whose function calls its own check through a module attribute and whose check reads `am`'s
-names, to that `(module, attribute)`: the replay sets it to `in_am_form` of itself while the scenario runs."""
+"""Each scenario the replay runs whose function calls its own check through a module attribute and whose check reads
+`am`'s names, to that `(module, attribute)`: the replay sets it to `in_am_form` of itself while the scenario runs."""
 
 
 def _masked_backup_text(text: str) -> str:
