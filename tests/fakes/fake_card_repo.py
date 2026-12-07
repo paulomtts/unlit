@@ -40,8 +40,16 @@ class FakeCardRepo:
         return None
 
     def children(self, card_id: str) -> tuple[str, ...]:
-        stored = sorted((card for _, card in self._cards.values()), key=lambda card: card.created_at)
+        stored = sorted((card for _, card in self._cards.values()), key=lambda card: (card.created_at, card.id))
         return tuple(card.id for card in stored if card.parent_id == card_id)
+
+    def children_in(self, project_id: str) -> Mapping[str, tuple[str, ...]]:
+        stored = sorted((card for owner_id, card in self._cards.values() if owner_id == project_id and card.parent_id is not None),
+                        key=lambda card: (card.created_at, card.id))
+        grouped: dict[str, list[str]] = {}
+        for card in stored:
+            grouped.setdefault(card.parent_id, []).append(card.id)
+        return {parent_id: tuple(child_ids) for parent_id, child_ids in grouped.items()}
 
     def in_project(self, project_id: str, status: str | None, parent_id: str | None) -> tuple[Card, ...]:
         mine = sorted((card for owner_id, card in self._cards.values() if owner_id == project_id), key=lambda card: card.created_at)

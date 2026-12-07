@@ -64,6 +64,8 @@ C2 = a_card(id=C2_ID, title="Second")
 BY_C1 = Reference(C1_ID, "card", "Card", "explicit")
 TRIPLE = ((C1_ID, C2_ID, "explicit"), (C1_ID, GHOST, "explicit"), (C1_ID, GHOST, "link"))
 FAMILY = ((HOME.id, C1), (HOME.id, K2), (HOME.id, K1))
+TIED = ((HOME.id, C1), (HOME.id, a_card(id=K2_ID, title="Newer child", parent_id=C1_ID, created_at="2026-02-01T00:00:00+00:00")),
+        (HOME.id, K1))
 ISSUES = ((AWAY.id, I1_ID, "issue", "Open one", "open"), (HOME.id, I2_ID, "issue", "Closed one", "closed"))
 I1_HOME = an_issue_value(id=I1_ID, title="Mine", body="b")
 IA = an_issue_value(id=IA_ID, title="Theirs")
@@ -93,6 +95,8 @@ READING = an_issue_value(id=I1_ID, title="Q", body="read [[notes]]")
                  id="a card of this project is shown with its owner (brd test_cli.py:416)"),
     pytest.param({"cards": FAMILY}, ShowCard(HERE, C1_ID), Shown(a_shown_detail(C1, (K1_ID, K2_ID), HOME)),
                  id="its children are listed oldest first (brd test_cli.py:430)"),
+    pytest.param({"cards": TIED}, ShowCard(HERE, C1_ID), Shown(a_shown_detail(C1, (K1_ID, K2_ID), HOME)),
+                 id="children sharing a created_at are listed by id"),
     pytest.param({"cards": FAMILY}, ShowCard(HERE, K1_ID), Shown(a_shown_detail(K1, (), HOME)),
                  id="a child names its parent and has no children"),
     pytest.param({"cards": ((AWAY.id, F1),)}, ShowCard(HERE, F1_ID), Shown(a_shown_detail(F1, (), AWAY)),
