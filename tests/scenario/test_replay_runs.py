@@ -60,6 +60,17 @@ LEFT_NOTE = re.compile(r"card 03\.5\.9\.[2-7], ")
 DEVIATION_LINK = re.compile(r"\(\.\./engine-deviations\.md#(?P<anchor>[^)\s]+)\)")
 """A link from the replay map into a section of `engine-deviations.md`."""
 
+CI = REPOSITORY / ".github" / "workflows" / "ci.yml"
+"""The repository's CI workflow."""
+
+BWRAP_STEPS = (
+    "      - run: sudo apt-get update && sudo apt-get install -y bubblewrap",
+    "      - run: if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then"
+    " sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi",
+    "      - run: bwrap --unshare-pid --dev-bind / / true",
+)
+"""The `scenario` job's steps that install `bwrap` and prove it can make a PID namespace, in order."""
+
 
 def _anchors(text: str) -> set[str]:
     return {re.sub(r"[^\w\- ]", "", line[3:].strip().lower()).replace(" ", "-") for line in text.splitlines() if line.startswith("## ")}
@@ -310,3 +321,11 @@ def test_the_paused_and_resumed_detached_board_check_is_given_am_s_names():
     assert (module, attribute, callable(getattr(module, attribute))) == (
         detached_board_pause_resume, "detached_board_pause_resume_failures", True,
     )
+
+
+def test_the_scenario_job_proves_bwrap_before_it_runs_the_scenarios():
+    lines = CI.read_text(encoding="utf-8").split("\n  scenario:\n", 1)[1].splitlines()
+    steps = [line for line in lines if line.startswith("      - ")]
+    scenarios = steps.index("      - run: uv run pytest tests/scenario -q")
+
+    assert [step for step in steps[:scenarios] if step in BWRAP_STEPS] == list(BWRAP_STEPS)
