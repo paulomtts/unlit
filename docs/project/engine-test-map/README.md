@@ -1057,10 +1057,12 @@ a fact that leaves nothing to close.
 
 **test_stale_base.md**
 
-6. The stale base is proved in two halves, never on real git end to end: the git tier proves each command
-   `fast_forward_base` issues, the services tier the order and the lock over fakes. No replay or composition test gives
-   its repository an `origin`, so on real git `fast_forward_base` only ever takes its early return for a missing origin
-   branch. Milestone 5, the maintainer's call. [test_stale_base.md, Finding 1](test_stale_base.md#findings)
+6. **The stale base was proved in two halves, never on real git end to end.** Card runs in a clone one commit behind
+   its origin now fast-forward a checked-out base and one checked out nowhere, and leave a base with local-only commits
+   (checked out or not) and a dirty checkout alone, through the built app
+   (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
+   and its four neighbours). None, by design (the git tier still proves each command and the services their order).
+   [test_stale_base.md, Finding 1](test_stale_base.md#findings)
 7. Both services hold `RepositoryLock`, which no adapter implements over `harness`'s `HoldProjectLock` (card
    `5c5fda84`), and nothing outside the tests builds the workflow controller. Closed by card `67fd98f3`: `_workflow` in
    `unlit/bootstrap/app.py` gives `WorktreeService` and `StaleBaseService` one `HarnessRepositoryLock`
@@ -1343,10 +1345,12 @@ a fact that leaves nothing to close.
 
 **steps_seam_stale_base.md**
 
-70. The real-git cases are not replayed: each records the final state of real repositories, not the git calls; the 5
-    `ensure` cases are proved in two halves. No replayed scenario has an `origin`, so `fast_forward_base` on real git
-    runs in no test. Milestone 5, the maintainer's call. [steps_seam_stale_base.md, Finding
-    1](steps_seam_stale_base.md#findings)
+70. **The real-git cases are not replayed.** Each case builds real repositories (a bare origin, a seed, a clone) and
+    records their final state, not the git calls, so the step cannot be replayed over `FakeGitPort`. The four `ensure`
+    cases that fast-forward are driven over real repositories by `tests/scenario/test_bootstrap_stale_base.py`
+    ([test_stale_base.md, Finding 1](test_stale_base.md#findings)); `without_the_flag_the_base_never_moves` and the
+    four document-commit cases stay proved as their rows say. None, by design (the recording stays as `am` made it).
+    [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings)
 
 **test_locks.md** (milestone 3's map, changed by milestone 4)
 
@@ -1792,8 +1796,8 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
 - [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
-- [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
-  [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
+- [test_stale_base.md, Finding 4](test_stale_base.md#findings): a card whose local base cannot be fast-forwarded
+  escalates at review.
 - The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
 - Item 2 above: milestone 5 on `main` with CI green.
 - Item 5 above: `xarch review` with the decision model's key, and each doubt read.

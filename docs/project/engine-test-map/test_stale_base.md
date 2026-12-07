@@ -5,11 +5,11 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 
 ## Findings
 
-1. **The stale base is proved in two halves, never on real git end to end.** The git tier may import only adapters and
-   domain, and `StaleBaseService` and `WorktreeService` are services, so no tier runs them over the real `GitCli`. `G`
-   proves what each command `fast_forward_base` issues does to a real repository; `SB` and `S` prove that the services
-   issue the right commands in the right order, under the lock where it must be, for every state, over `FakeGitPort`
-   and `FakeRepositoryLock`. Milestone 5.
+1. **The stale base was proved in two halves, never on real git end to end.** Card runs in a clone one commit behind
+   its origin now fast-forward a checked-out base and one checked out nowhere, and leave a base with local-only commits
+   (checked out or not) and a dirty checkout alone, through the built app
+   (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
+   and its four neighbours). None, by design (the git tier still proves each command and the services their order).
 2. **The repository lock is a port with a fake, and no adapter.** Both services hold `RepositoryLock`. The `harness`
    use case that holds a project lock across a block is `HoldProjectLock` (card `5c5fda84`), over one
    `ProcessLocks(settings.data_dir)` the bootstrap builds; no adapter implements `RepositoryLock` over it (name
@@ -17,6 +17,10 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 3. **A checked-out base is re-checked under the lock for cleanliness, not for its tip.** If another writer moves it
    between the ancestor check and the lock, `merge --ff-only` either refuses (`False`) or finds nothing to do, and the
    step then reports `True` without having moved it. No commit can be lost. Milestone 4, the maintainer's call.
+4. **A card whose local base cannot be fast-forwarded escalates at review.** The worktree is cut from `origin/<base>`
+   whenever it exists, while the reviewer's brief counts `<base>..HEAD`, so with a dirty or diverged local base behind
+   origin the upstream commits count as commits without the plan's `Plan-Hash` and `review_gate` blocks, as in `am`;
+   found by the real-git runs of Finding 1. Milestone 5, the maintainer's call.
 
 ## Where each name went
 
