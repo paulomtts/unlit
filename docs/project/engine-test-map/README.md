@@ -1512,8 +1512,12 @@ listed in its section above. Each entry gives the finding in short, then what cl
    form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
    deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
    [test_cli.md, Finding 57](test_cli.md#findings)
-10. A resumed `task` run posts no outcome comment on its card, as in `am`. Milestone 5, the maintainer's call.
-    [test_cli.md, Finding 58](test_cli.md#findings)
+10. A resumed `task` run posted no outcome comment on its card, as in `am`. `TaskResumeService.resume` now queues and
+    posts the same comment a fresh card run does (`card_outcome_comment`) while it holds the run
+    (`tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`).
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#a-resumed-card-run-leaves-its-outcome-comment). [test_cli.md,
+    Finding 58](test_cli.md#findings)
 
 **replay.md**
 
@@ -1765,7 +1769,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 
 - [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- [test_cli.md, Finding 58](test_cli.md#findings): a resumed `task` run posts no outcome comment.
 - [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
 - [test_bases.md, Finding 6](test_bases.md#findings): the resume refusal still says "a runner factory".
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.

@@ -6,6 +6,7 @@ import pytest
 
 from tests.modules.runs.application.services.story_rig import (
     A1,
+    A1_BRANCH,
     A2,
     A2_BRANCH,
     NOW,
@@ -19,9 +20,11 @@ from tests.modules.runs.application.services.story_rig import (
     a_rig,
     a_task_checkpoint,
     an_in_flight_subtask,
+    post,
 )
 from tests.modules.runs.builders import an_attempt
 from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.application.logic.comments import compose_canceled, compose_done, compose_escalated
 from unlit.modules.runs.application.logic.resumed_run import resumed_run
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
@@ -60,6 +63,10 @@ DONE = SubtaskDrive("done")
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
 FLUSH_WARNING = f"board comment k1 on card {A1} not posted (attempt 1 of 3), will retry: the board lock is busy"
+POSTING_WARNINGS = [
+    f"board comment k1 on card {A1} not posted (attempt 2 of 3), will retry: the board lock is busy",
+    f"board comment {TASK_RUN_ID}/{A1}/done on card {A1} not posted (attempt 1 of 3), will retry: the board lock is busy",
+]
 FRESH = "start a fresh run with `unlit run --card`"
 ORDER = frozenset({
     "hold", "pending_comments", "record_attempt", "record_run", "record_story", "record_subtask", "drivers",
@@ -96,7 +103,7 @@ def test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint():
     drive = rig.driven()[0]
     assert rig.timeline(ORDER) == [
         "hold", "pending_comments", "record_attempt", "record_run", "record_story", "record_subtask", "drivers",
-        "controlled", "drive", "closed", "record_run", "record_story", "record_subtask", "release",
+        "controlled", "drive", "closed", "record_run", "record_story", "record_subtask", "pending_comments", "release",
     ]
     assert (rig.journal[0], drive[3], drive[4], drive[5], drive[8], payload["resumed_from"]) == (
         ("hold", TASK_RUN_ID, (CLAIM,)), resumed, ROOT, ("uv run pytest",), CHECKPOINT, "implement",
@@ -120,8 +127,9 @@ def test_the_walk_gets_the_recorded_suite_and_the_run_s_opt_out(config, commands
 
 @pytest.mark.parametrize("lock_error, kept, commands, drive_warnings, warnings", [
     pytest.param(LOCK_BUSY, ["uv run pytest"], ("make test",), ("w1",),
-                 [FLUSH_WARNING, "verification: kept from checkpoint: ['uv run pytest']", "w1"], id="all-three"),
-    pytest.param(LOCK_BUSY, None, (), (), [FLUSH_WARNING], id="flush-fails"),
+                 [FLUSH_WARNING, "verification: kept from checkpoint: ['uv run pytest']", "w1", *POSTING_WARNINGS],
+                 id="all-three"),
+    pytest.param(LOCK_BUSY, None, (), (), [FLUSH_WARNING, *POSTING_WARNINGS], id="flush-fails"),
     pytest.param(None, ["uv run pytest"], ("uv run pytest",), (), [], id="same-verify"),
     pytest.param(None, ["uv run pytest"], (), (), [], id="no-verify"),
 ])
@@ -315,12 +323,30 @@ def test_a_drive_that_raises_releases_the_hold_and_leaves_the_started_rows():
     )
 
 
-def test_no_outcome_comment_is_queued_after_the_walk():
-    rig = a_resume_rig(drive=ESCALATED)
+def canceled_mid_walk(stop: StopSignal) -> SubtaskDrive:
+    stop.request("cancel")
+    return SubtaskDrive("stopped", before_phase="implement")
+
+
+@pytest.mark.parametrize("drive, comments", [
+    pytest.param(SubtaskDrive("done", resumed_at="plan"), [compose_done(
+        run_id=TASK_RUN_ID, card_id=A1, results={}, branch=A1_BRANCH, resumed_at="plan",
+    )], id="done"),
+    pytest.param(ESCALATED, [compose_escalated(
+        run_id=TASK_RUN_ID, card_id=A1, token=TOKEN, failed_phase="review", detail="gave up", reason=None,
+    )], id="escalated"),
+    pytest.param(canceled_mid_walk, [compose_canceled(
+        run_id=TASK_RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH,
+        relaunch=f"unlit run --card {A1}",
+    )], id="canceled"),
+    pytest.param(SubtaskDrive("stopped", before_phase="implement"), [], id="paused"),
+])
+def test_the_outcome_comment_is_posted_after_the_walk(drive, comments):
+    rig = a_resume_rig(drive=drive)
 
     resume(rig, a_recorded_task_run())
 
-    assert ([call[0] for call in rig.outbox.calls], rig.posts()) == (["pending_comments"], [])
+    assert rig.posts() == [post(comment) for comment in comments]
 
 
 @pytest.mark.parametrize("status, message", [

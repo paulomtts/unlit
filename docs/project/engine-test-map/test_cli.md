@@ -243,9 +243,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
     form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
     deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
-58. A resumed `task` run posts no outcome comment on its card after the walk (a fresh card run does); only the run's
-    leftover comments are flushed before the walk, as in `am` (`VT::test_no_outcome_comment_is_queued_after_the_walk`).
-    Milestone 5, the maintainer's call.
+58. A resumed `task` run posted no outcome comment on its card, as in `am`. `TaskResumeService.resume` now queues and
+    posts the same comment a fresh card run does (`card_outcome_comment`) while it holds the run
+    (`tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`).
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#a-resumed-card-run-leaves-its-outcome-comment).
 59. The resume texts name `unlit run --card`, `unlit run --milestone` and `unlit status` where `am` named `am` and
     `agent-manager` (design §5) (`VP`, `VF`). None, by design.
 60. Every resume refusal is one variant, `ResumeRefused(kind, message)`, as reset's (`VC::test_resume`). The trailing
@@ -1226,7 +1228,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `VR::test_the_loaded_run_is_not_changed` | `resumed_run` leaves the loaded run as it was |
 | `VY::test_the_payload_s_lists_are_new` | the payload's `warnings` and `skipped` are copies |
 | `VQ::test_the_fake_answers_records_and_raises` | `FakeIsolationProbe` answers, records each request and raises |
-| `VT::test_no_outcome_comment_is_queued_after_the_walk` | a resumed task run queues no outcome comment (Finding 58) |
+| `VT::test_the_outcome_comment_is_posted_after_the_walk` | a resumed task run posts its outcome comment (Finding 58) |
 | `VC::test_a_resume_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
 | `tests/modules/runs/contract/test_commands.py::test_the_resume_command_is_frozen_and_compares_by_value` | `ResumeRun` and its defaults |
 | `tests/modules/runs/contract/test_results.py::test_the_resume_results_are_frozen_and_compare_by_value` | `RunResumed`, `ResumeRefused` |

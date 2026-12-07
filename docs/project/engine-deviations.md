@@ -1177,3 +1177,13 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   expects with `unlit run --card` (the `task-relaunch` expectation). No recording cancels a story run. The pins are
   `tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command` and
   `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`.
+
+## A resumed card run leaves its outcome comment
+
+- **`am`.** A resumed `task` run posts the run's leftover comments before the walk and nothing after it, so a card that
+  finished, escalated or was canceled on a resume says nothing of it.
+- **`unlit`.** `TaskResumeService.resume` queues and posts the comment a fresh card run does, a done one naming the phase
+  it resumed at; the board's refusals are warnings after the drive's.
+- **Differs from.** `contract_cancel` and `milestone_card_killed_in_plan`, which resume a `task` run: the replay expects
+  the comment on their card (the `resumed-card-comment` expectation). The pin is
+  `tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`.
