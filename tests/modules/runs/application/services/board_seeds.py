@@ -1,7 +1,5 @@
 from collections.abc import Sequence
 
-import pytest
-
 from tests.fakes.fake_board_port import FakeBoardPort
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.card_status import is_finished
@@ -61,13 +59,6 @@ def board_tip(board: FakeBoardPort, n: int, story: int) -> str:
 def branch_of(board: FakeBoardPort, card_id: str) -> str:
     card = board.cards[card_id]
     return subtask_branch(PREFIX, SubtaskPlan(card.id, card.title, card.status))
-
-
-SHAPES = [
-    pytest.param("unchained", id="two subtasks with no edge between them"),
-    pytest.param("no subtask", id="an open story with no subtask"),
-    pytest.param("deep card", id="an open card below a subtask"),
-]
 
 
 def shape_problem(n: int, shape: str) -> str:

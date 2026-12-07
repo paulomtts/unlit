@@ -1177,8 +1177,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `::test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next`,
   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]`, and the rows
   `a misshapen story`, `a misshapen milestone`, `a misshapen board milestone` of
-  `tests/modules/runs/application/test_run.py::test_run` and `misshapen-story`, `misshapen-milestone` of
-  `tests/modules/runs/application/test_resume.py::test_resume`.
+  `tests/modules/runs/application/test_run.py::test_run` and
+  `tests/modules/runs/application/test_resume.py::test_a_misshapen_resume_records_nothing_and_launches_nothing`.
 - **Commit.** `1b5a32a`, `aaefbdf`, `52f07f4`, `cfefa62`, `3e4b9f6`.
 - **Milestone 5.** The replay expects `contract_run`'s `dry-run-creates-nothing` refused with `CardShapeError` at exit 3
   (the expectation `card-shape-refusal`), and the scenario's own check expects that refusal through the seam on

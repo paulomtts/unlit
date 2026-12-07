@@ -104,10 +104,6 @@ def a_resumed_misshapen_story() -> Rig:
                  RunResumed(TASK_DONE), id="task-done"),
     pytest.param({"build": a_milestone_resume_rig}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
                  RunResumed({**MILESTONE_CLEAN, "resumed": True}), id="milestone"),
-    pytest.param({"build": a_resumed_misshapen_milestone}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
-                 ResumeRefused("CardShapeError", MISSHAPEN_MILESTONE), id="misshapen-milestone"),
-    pytest.param({"build": a_resumed_misshapen_story}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
-                 ResumeRefused("CardShapeError", MISSHAPEN_STORY), id="misshapen-story"),
     pytest.param(
         {"drive": SubtaskDrive("escalated", "review", "gave up")}, ResumeRun(TASK_RUN_ID, FOLDER),
         RunResumed({**TASK_DONE, "status": "escalated", "failed_phase": "review", "detail": "gave up",

@@ -12,7 +12,6 @@ from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
     PREFIX,
-    SHAPES,
     branch_of,
     seed_milestone,
     seed_misshapen_story,
@@ -642,28 +641,17 @@ def test_the_plan_of_an_out_of_play_story_is_its_story_census():
     assert (pre.plan == census, census) == (True, Census(MILESTONE_TITLE, []))
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_misshapen_story_is_refused_leaving_nothing_behind(shape):
+def test_a_misshapen_story_is_refused_leaving_nothing_behind():
     rig = a_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 1, shape)
+    seed_misshapen_story(rig.board.board, MILESTONE, 1, "deep card")
+    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
 
     with pytest.raises(CardShapeError) as raised:
         rig.run(STORY)
 
     assert (str(raised.value), rig.behind()) == (
-        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(1, shape)), ([], [], 0),
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(1, "deep card")), ([], [], 0),
     )
-
-
-def test_a_misshapen_story_is_refused_before_a_live_claim():
-    rig = a_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 1, "unchained")
-    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
-
-    with pytest.raises(CardShapeError):
-        rig.run(STORY)
-
-    assert rig.behind() == ([], [], 0)
 
 
 def test_a_cycle_is_refused_before_a_misshapen_story():

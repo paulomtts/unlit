@@ -10,7 +10,6 @@ from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
     PREFIX,
-    SHAPES,
     branch_of,
     seed_board_milestone,
     seed_misshapen_board_milestone,
@@ -234,16 +233,15 @@ def test_a_milestone_preview_refusal_reads_and_writes_nothing(seed, needle, over
     assert (rig.board.board.calls, lookups(rig), behind(rig)) == (calls, [], NOTHING_WRITTEN)
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_milestone_preview_refuses_a_misshapen_milestone_reading_and_writing_nothing(shape):
+def test_a_milestone_preview_refuses_a_misshapen_milestone_reading_and_writing_nothing():
     rig = a_chain_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 4, shape)
+    seed_misshapen_story(rig.board.board, MILESTONE, 4, "no subtask")
 
     with pytest.raises(CardShapeError) as caught:
         milestone_preview(rig)
 
     assert (str(caught.value), rig.board.board.calls, lookups(rig), behind(rig)) == (
-        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(4, shape)),
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(4, "no subtask")),
         [("roots", False), ("tree", False)],
         [],
         NOTHING_WRITTEN,

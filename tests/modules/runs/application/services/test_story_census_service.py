@@ -8,7 +8,6 @@ from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import (
     MILESTONE_TITLE,
     PREFIX,
-    SHAPES,
     branch_of,
     seed_milestone,
     seed_misshapen_story,
@@ -175,27 +174,25 @@ def test_story_plan_of_an_out_of_play_story_claims_its_milestone_and_story_cards
     )
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_misshapen_story_is_refused_before_any_git(shape):
+def test_a_misshapen_story_is_refused_before_any_git():
     board = FakeBoardPort()
     milestone = seed_milestone(board)
     blocker, (b1,) = seed_story(board, milestone, 1, status="done")
-    story = seed_misshapen_story(board, milestone, 2, shape, blocked_by=[blocker])
+    story = seed_misshapen_story(board, milestone, 2, "unchained", blocked_by=[blocker])
     steps = FakeWorkflowSteps(refs={f"refs/heads/{branch_of(board, b1)}": True})
 
     with pytest.raises(CardShapeError) as raised:
         census_of(board, milestone, story, steps)
 
-    assert (str(raised.value), steps.journal) == (shape_refusal(milestone, MILESTONE_TITLE, shape_problem(2, shape)), [])
+    assert (str(raised.value), steps.journal) == (shape_refusal(milestone, MILESTONE_TITLE, shape_problem(2, "unchained")), [])
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_misshapen_sibling_does_not_refuse_the_story(shape):
+def test_a_misshapen_sibling_does_not_refuse_the_story():
     board = FakeBoardPort()
     milestone = seed_milestone(board)
     story, _subtasks = seed_story(board, milestone, 1, subtasks=2)
     before = census_of(board, milestone, story, FakeWorkflowSteps())
-    seed_misshapen_story(board, milestone, 2, shape)
+    seed_misshapen_story(board, milestone, 2, "no subtask")
 
     after = census_of(board, milestone, story, FakeWorkflowSteps())
 

@@ -215,7 +215,8 @@ refuse: a board of the right shape plans exactly as it would without them.
 
 The rules use these words: a card is **out of play** when it is `canceled` or `archived`, **finished** when it is
 `done` or `merged`, and **open** otherwise. A **live** subtask is one that is not out of play. An out-of-play story is
-never judged, and nothing under an out-of-play card is.
+never judged, and nothing under it is; from the subtasks down, an out-of-play card hides itself and everything under
+it.
 
 **The chain rule.** A story's live subtasks form one chain of `blocked_by` edges: taken in the order a run takes them,
 every subtask after the first is blocked by the one just before it.
@@ -241,7 +242,9 @@ The problem reads `subtask "<title>" (<id>) of story "<story title>" (<story id>
   status of the story and the subtask above it. A finished card down there is not reported, but the open cards under
   it are; a canceled or archived card hides everything under it.
 
-The milestone card's own status is not judged, and a milestone with no story is not a problem of these rules.
+The milestone card's own status is not judged: a milestone, story or resumed run still judges the stories of a
+`canceled` or `archived` milestone, while a board run skips such a milestone. A milestone with no story is not a
+problem of these rules.
 
 **Which runs check them.**
 

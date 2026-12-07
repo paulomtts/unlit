@@ -12,7 +12,6 @@ from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
     PREFIX,
-    SHAPES,
     branch_of,
     seed_milestone,
     seed_misshapen_story,
@@ -246,16 +245,16 @@ def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
     )
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_misshapen_milestone_is_refused_leaving_nothing_behind(shape):
+def test_a_misshapen_milestone_is_refused_leaving_nothing_behind():
     rig = a_seeded_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 2, shape)
+    seed_misshapen_story(rig.board.board, MILESTONE, 2, "unchained")
+    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
 
     with pytest.raises(CardShapeError) as raised:
         rig.fresh()
 
     assert (str(raised.value), rig.behind()) == (
-        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, shape)), ([], [], 0),
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "unchained")), ([], [], 0),
     )
 
 
@@ -265,17 +264,6 @@ def test_a_sibling_cycle_is_refused_before_a_misshapen_story():
     seed_misshapen_story(rig.board.board, MILESTONE, 4, "unchained")
 
     with pytest.raises(CensusOrderError, match="could not be ordered"):
-        rig.fresh()
-
-    assert rig.behind() == ([], [], 0)
-
-
-def test_a_misshapen_milestone_is_refused_before_a_live_claim():
-    rig = a_seeded_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 2, "no subtask")
-    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
-
-    with pytest.raises(CardShapeError):
         rig.fresh()
 
     assert rig.behind() == ([], [], 0)

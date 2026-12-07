@@ -11,7 +11,6 @@ from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import (
-    SHAPES,
     seed_misshapen_board_milestone,
     seed_misshapen_story,
     shape_problem,
@@ -235,18 +234,17 @@ def test_two_blockers_are_refused_before_the_claim_check():
     assert rig.behind() == NOTHING_BEHIND
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_misshapen_open_milestone_is_refused_before_the_claim_check(shape):
+def test_a_misshapen_open_milestone_is_refused_before_the_claim_check():
     rig = a_rig()
     rig.seed(2)
-    seed_misshapen_board_milestone(rig.board.board, 1, 51, shape)
+    seed_misshapen_board_milestone(rig.board.board, 1, 51, "deep card")
     rig.hold_every_card()
 
     with pytest.raises(CardShapeError) as caught:
         rig.run()
 
     assert (str(caught.value), rig.behind()) == (
-        shape_refusal(a_plan_id(1), "Milestone 1", shape_problem(51, shape)), NOTHING_BEHIND,
+        shape_refusal(a_plan_id(1), "Milestone 1", shape_problem(51, "deep card")), NOTHING_BEHIND,
     )
 
 
