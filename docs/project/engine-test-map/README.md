@@ -1273,17 +1273,43 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b`, `76c49443`, `67fd98f3` | 32 | 24 | 8 | 9 |
+| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b`, `76c49443`, `67fd98f3` | 32 | 26 | 6 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 16 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 361 | 338 | 23 | 99 |
+| [test_bases.md](test_bases.md) | `tests/test_bases.py` | `b97774ca` | 38 | 30 | 8 | 29 |
+| [test_integration.md](test_integration.md) | `tests/test_integration.py` | `da5cbc72` | 13 | 12 | 1 | 12 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 390 | 25 | 111 |
 | [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 371 | 5 | 222 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
+| [replay.md](replay.md) | — (the 70 scenario recordings of milestone 0) | `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`, `4b324ec4`, `4bde458b` | — | 53 | 17 | 0 |
 
-The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
-`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eighteen by `2dbf639c`, twenty-one by `625b4209`,
-ninety-six by `37e1719b`, forty-nine by `6770729a`, one hundred and eight by `76c49443`, twenty-three of them `left` after `67fd98f3` mapped two,
-with 99 `## Added` rows); later cards add theirs. Card `76c49443` maps the rows those cards had re-noted for it; they
-are counted once, under `76c49443`.
+The `test_runs.md` row was 24 mapped and 8 left before this count; the map file holds 26 mapped and 6 left, and the
+row now gives the file's numbers.
+
+The `test_cli.md` row counts the `test_cli` rows milestone 2 left to milestone 5: the 415 write-command rows of the
+417 `left` rows it ended with. It read 361 rows, 338 mapped, 23 `left` and 99 added before this count. Over milestones 2
+and 5 together the file's 648 `am` tests are 621 mapped (231 by milestone 2's cards before milestone 5, 390 by
+milestone 5's) and 27 `left` (the 25 above and 2 of milestone 2's own), with 111 `## Added` rows, all of milestone 5;
+each `left` row gives its reason in the map.
+
+The `replay.md` row counts scenarios, not tests, and is not summed: `Mapped` is its 3 `replayed` and 50 `deviation`
+rows, `Left` its 17 `left` rows. The `left` rows give their reasons in [replay.md](replay.md#findings):
+
+- `contract_resume`, `milestone_review_fail_relaunch`, `milestone_parked_continues` and
+  `parallel_relaunch_after_escalation` (Findings 1 and 3): a relaunched or resumed card finds its own validated plan
+  and skips to the plan check, the
+  [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation, in
+  ways no rewrite of the recording expresses; their own checks run against `unlit`.
+- `contract_backup` (Finding 2): the backup's size follows the length of the replay's temporary folder; its own checks
+  run against `unlit`.
+- `parallel_one_lane`, `board_blocked_pair`, `board_stacks_on_blocker`, `board_three_chain`, `detached_board`,
+  `detached_milestone`, `detached_milestone_pause_resume`, `multi_claimed_card_refused`,
+  `multi_prefix_in_use_refused` and `multi_resume_takes_over` (Finding 4): the order of commits landing in the same
+  second makes the masked form differ from replay to replay; their own checks run against `unlit`.
+- `store_busy_exit_3` (Finding 6): how many `missed a heartbeat` lines it prints follows the heartbeat's timing; its own
+  checks run against `unlit`.
+- `board_down_comments` (Finding 5) runs neither its form nor its checks: `unlit` reaches its board in process, so the
+  failing `brd` shim is never called. What it records is proved against `FakeBoardPort` by
+  `tests/modules/runs/application/services/test_comment_outbox_service.py`.
 
 ## Milestone 5: use cases added to workflow
 
@@ -1340,13 +1366,14 @@ function each carries:
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
 (design l. 100-101) or, for the meta tests only, "none". Source paths are relative to the `am` pin's
 `src/agent_manager/`. A file milestone 1 brought over in part is listed under its owner with the part that is left.
+After milestone 5 no part of `am` is owned by a later milestone: what is not listed below as "not brought over" or
+"none" is brought over, and the lists after the table say where it went.
 
 **Source files**
 
 | Owner | `am` source files |
 |---|---|
-| 5, `runs` | `bases.py`, `comments.py`, `integration.py` (its `integration_branch` and `merge_order` are in `runs`, [test_runs.md](test_runs.md#findings) Finding 8), `orchestrate.py`, `runs.py`'s `RunnerFactory` (l. 187; [test_runs.md](test_runs.md#findings) Finding 5), the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), the rest of `prompt.py`: reading the repository documents a phase declares through `RepoDocReader` ([test_prompt.md](test_prompt.md#findings) Finding 1) |
-| not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
+| not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`), `runs.py`'s `RunnerFactory` (l. 187; the phase runner is built inside `workflow`, [test_runs.md](test_runs.md#findings) Finding 5), `models.py`'s `max_limit_wait_default` and `_default_max_limit_wait` (the context variable and its getter: a new run's limit wait is `new_run_settings`'s, [test_models.md](test_models.md#findings) Finding 1) (design l. 100-101) |
 
 Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
 `__version__` from the installed package metadata. That belongs to the package, not the engine, and its owner is
@@ -1405,7 +1432,8 @@ Milestone 4 brought over, into `workflow` unless named:
   ([test_worktree.md](test_worktree.md), [test_stale_base.md](test_stale_base.md)): the pure rules in
   `application/logic/worktree.py`, `ensure` as `WorktreeService.ensure`, `fast_forward_base` as
   `StaleBaseService.fast_forward_base`, `run_git` as the port `GitPort` and the adapter `GitCli`, and `git_lock` as
-  the port `RepositoryLock`, which has no adapter yet ([test_worktree.md](test_worktree.md), Finding 3).
+  the port `RepositoryLock`, whose adapter `HarnessRepositoryLock` over `harness`'s `HoldProjectLock` came with the
+  composition root (card `67fd98f3`; [test_worktree.md](test_worktree.md), Finding 3).
 - `steps/plan_check.py` in full ([test_plan_check.md](test_plan_check.md)): the rules in
   `application/logic/plan_check.py`, `find_validated_plan` and `mark_validated` as `PlanCheckService`, the file
   callables as the port `Files` and the adapter `DiskFiles`.
@@ -1429,8 +1457,9 @@ Milestone 4 brought over, into `workflow` unless named:
   `application/logic/dispatch.py` and `application/logic/limit_wait.py`, `next_attempt`, `read_result`, `classify`
   and `RenderedPrompt.write` as `AttemptService`, `AgentRunner` as `AgentRunnerService`, over the ports
   `DispatchFiles`, `AgentLauncher`, `PhaseJournal`, `RecordedRuns`, `Sleeper` and `StopCheck` and the adapters
-  `LocalDispatchFiles`, `HarnessLauncher` and `SystemSleeper`; `PhaseJournal` and `RecordedRuns` have no adapter yet
-  ([test_dispatch.md](test_dispatch.md), Findings 6 and 7).
+  `LocalDispatchFiles`, `HarnessLauncher` and `SystemSleeper`; `PhaseJournal`'s adapter is `RunstoreJournal` and
+  `RecordedRuns`' is `RunstoreRecordedRuns`, both added with the composition root (card `67fd98f3`;
+  [test_dispatch.md](test_dispatch.md), Findings 6 and 7).
 - `workflow/task.py` and `workflow/integrate.py` in full ([test_declared.md](test_declared.md),
   [test_task.md](test_task.md), [test_integrate.md](test_integrate.md),
   [test_integrate_workflow.md](test_integrate_workflow.md)): `DeclaredWorkflowsService.task()` and `.integrate()`,
@@ -1454,13 +1483,64 @@ Milestone 4 brought over, into `workflow` unless named:
 - `harness`'s use cases `HoldProjectLock` ([test_locks.md](test_locks.md)), `ListHarnesses` and `BuildCommand`, which
   `workflow` reaches through `BoardModuleBoard` and `HarnessLauncher`.
 
+Milestone 5 brought over, into `runs` unless named:
+
+- `bases.py` in full, with its tests `tests/test_bases.py` and `tests/test_base_branch.py`
+  ([test_bases.md](test_bases.md), [test_base_branch.md](test_base_branch.md)): the rules in `application/logic/`
+  (`merged_base.py`, `milestone_bases.py`, `stack_geometry.py`, `story_tips.py`, `bases_payload.py`), the merged bases
+  as `BasesService`, the base branch as `BaseBranchService`, git through the port `WorkflowSteps` and the adapter
+  `WorkflowControllerSteps` in `unlit/bootstrap/`.
+- `integration.py` in full, with its tests `tests/test_integration.py` ([test_integration.md](test_integration.md)):
+  `integration_branch` and `merge_order` in `application/logic/integration_order.py`, the integration as
+  `IntegrationService`, the `integrate` walk through the port `SubtaskWalker` and the adapter `WorkflowSubtaskWalker`
+  in `unlit/bootstrap/`.
+- `comments.py` in full, with its tests `tests/test_comments.py` ([test_comments.md](test_comments.md)): the composers
+  in `application/logic/comments.py` and `application/logic/card_outcome_comment.py`, the outbox as
+  `CommentOutboxService` over the port `OutboxRecords` and the adapter `RunstoreOutboxRecords` in `unlit/bootstrap/`,
+  the run's comments as `RunCommentService`, the board through the port `RunsBoard` and the adapter
+  `BoardModuleRunsBoard` in `unlit/bootstrap/`.
+- `orchestrate.py` in full, with its tests `tests/test_orchestrate.py` ([test_orchestrate.md](test_orchestrate.md)):
+  one service per run kind (`CardRunService`, `StoryRunService`, `MilestoneRunService`, `BoardRunService`), their
+  preflights (`CardPreflightService`, `StoryPreflightService`, `MilestonePreflightService`, `BoardPreflightService`),
+  the milestone engine as `MilestoneEngineService`, `LaneService`, `BaseOnlyLaneService`, `SuperviseService`,
+  `SubtaskDriveService`, `StoryRecorderService`, `PlanRecordService`, `StoryCensusService`, `RepositoryUpkeepService`
+  and `MilestoneResumeService`, the pure rules in `application/logic/`, the run records through the port `RunRecords`
+  and the adapter `RunstoreRunRecords` in `unlit/bootstrap/`, and the lanes' graph through the port `GraphRunner` and
+  the `grafo` adapter `GrafoGraphRunner` (`grafo` is allowed only in `runs/adapters/`).
+- `runs.py`, the part milestone 2 left, in full but `RunnerFactory`, with its tests `tests/test_runs.py`
+  ([test_runs.md](test_runs.md)): the run id, the worktree path, the harness override, the gate context, the resume
+  selection, the continuable checkpoint and the dry-run plan in `application/logic/`, `BaseBranchError`,
+  `NotResumableError` and `CheckpointMismatchError` in `domain/errors.py`, `DryRunPlan` in `domain/dry_run.py`.
+- The write side of `cli.py` ([test_cli.md](test_cli.md)): `run`, `resume`, `pause`, `cancel` and `reset` as
+  `unlit/cli/commands/run.py`, `resume.py`, `pause.py`, `cancel.py` and `reset.py` over the use cases `Run`, `Resume`,
+  `Pause`, `Cancel` and `Reset` of `RunsController`; the card run and its preflight as `CardRunService` and
+  `CardPreflightService`; the dry runs as `DryRunService`; the detached runs as `DetachRunService`,
+  `DetachBoardService` and `HandOffService` over the port `RunDetacher` and the adapter `HarnessRunDetacher` in
+  `unlit/bootstrap/`; the flags and settings as `RunFlagsService` and `RunSettingsService` over the port `RunSettings`
+  and the adapter `ProfileRunSettings`, the isolation probe as the port `IsolationProbe` and the adapter
+  `HarnessIsolationProbe` in `unlit/bootstrap/`; `pause` and `cancel` as `ControlService`, `reset` as `ResetService`,
+  `resume` as `ResumeService` and `TaskResumeService`; `HANDLED` as the result variants of `RunsController`, which the
+  commands render as the frozen envelope.
+- The rest of `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS` in `domain/settings.py`, read by
+  `application/logic/new_run_settings.py` ([test_models.md](test_models.md)); the context variable and its getter are
+  not brought over.
+- The rest of `prompt.py`: reading the repository documents a phase declares, as `workflow`'s port `RepoDocReader` and
+  adapter `LocalRepoDocReader`, which the composition root hands to `WalkService` ([test_prompt.md](test_prompt.md)).
+- The use cases added to `workflow` and `runstore` for `runs`: see "Milestone 5: use cases added to workflow" and
+  "Milestone 5: use cases added to runstore" above.
+- The composition root: `_workflow` and `_runs` in `unlit/bootstrap/app.py` build the workflow and runs controllers
+  and register the five write commands (card `67fd98f3`), which paid the four debts of "Milestone 4: left for the
+  composition root, milestone 5" above.
+
+The per-map files keep the `Milestone 5` closings their cards wrote; this README carries the closing that replaced
+each, in the findings sections above.
+
 **Test files**
 
 | Owner | `am` test files |
 |---|---|
 | 2, helpers only | `tests/store/conftest.py` (helper; its `repo`, `conns`, `project_id` and `other_project_id` fixtures are reshaped into builders local to each adapter test, `_client`, `_pair` and `_projects`: see `## Where each name went` in [test_events.md](test_events.md), [test_leases.md](test_leases.md), [test_outbox.md](test_outbox.md), [test_queries.md](test_queries.md) and [test_writer.md](test_writer.md)), `tests/storehelpers.py` (helper; reshaped whole into `_HOLDER`, `_hold`, `_release` and `_reap` of `tests/soak/runstore/test_contention.py`, see [test_contention.md](test_contention.md); its other users are in `tests/e2e/`), `tests/eventlines.py` (helper; `run_lines` is read through `DbEvents.run_lines` and `journal_file` is `StoreLayout(data_dir).journal_path`, see [test_writer.md](test_writer.md); the test files of milestones 4 and 5 that use it bring their own reshaping) |
-| 5 | `tests/test_bases.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py` (its card 03.5.6.1, 03.5.7.2 and 03.5.8.3 rows) |
-| 2 and 5, split by command | `tests/test_cli.py`: its milestone-2 rows, the read commands and `backup`, are mapped in [test_cli.md](test_cli.md); the write commands are milestone 5 (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
+| 2 and 5 | `tests/test_cli.py`: the read commands and `backup`, mapped by milestone 2, and the write commands, mapped by milestone 5, both in [test_cli.md](test_cli.md) (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
 | not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper; its `journal_line` and `write_journal` are reshaped in [test_journal.md](test_journal.md)) |
 | none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |
 
