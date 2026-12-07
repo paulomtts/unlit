@@ -82,5 +82,5 @@ def watch_hello(version: str, start: WatchStart, cursor_reset: bool, runs_dir: P
 
 def watch_lines(rows: Sequence[EventRow], since: int) -> list[dict[str, object]]:
     """`event_line(row)` for each row whose per-run `run_seq` is above `since`, in the given order. A row the journal
-    line refuses raises its `ValidationError`."""
+    line refuses raises `RefusedValueError` of kind `ValidationError`."""
     return [event_line(row) for row in rows if row.run_seq > since]

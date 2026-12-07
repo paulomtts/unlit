@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -190,6 +192,29 @@ class RepoDirError(RuntimeError):
         super().__init__(f"--repo-dir {str(given)!r} is not a directory (resolved to {resolved})")
         self.given = given
         self.resolved = resolved
+
+
+class RefusedValueError(ValueError):
+    """A value the module refuses: a request's argument, or a stored record that does not read back.
+
+    `kind` is the class name a refusal reports, that of the error first raised; the text is that error's.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+    @classmethod
+    @contextmanager
+    def raising(cls) -> Iterator[None]:
+        """Every `ValueError` raised in the block leaves it as a `RefusedValueError` with that error as `__cause__`;
+        one that already is, unchanged."""
+        try:
+            yield
+        except RefusedValueError:
+            raise
+        except ValueError as error:
+            raise cls(type(error).__name__, str(error)) from error
 
 
 class CliError(RuntimeError):

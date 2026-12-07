@@ -1,3 +1,4 @@
+import json
 import re
 import sqlite3
 import threading
@@ -19,7 +20,13 @@ from unlit.modules.runstore.adapters.runs_database import (
     STORE_ID_KEY,
     RunsDatabase,
 )
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreColumnsError, StoreReadError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import (
+    RefusedValueError,
+    StoreBusyError,
+    StoreColumnsError,
+    StoreReadError,
+    StoreSchemaError,
+)
 
 RUN_ID = "run-2026-09-23-01"
 
@@ -1209,3 +1216,10 @@ def test_an_sqlite_error_inside_read_snapshot_leaves_the_connection_reading(tmp_
             _read_a_missing_table_in_a_snapshot(reader)
         after = (reader.in_transaction, _head(reader))
     assert after == (False, 1)
+
+
+def test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name(tmp_path: Path):
+    raised = json.JSONDecodeError("Expecting value", "x", 0)
+    with pytest.raises(RefusedValueError) as caught:
+        _raise_while_reading(_db(_path(tmp_path)), raised, [])
+    assert (caught.value.kind, str(caught.value), caught.value.__cause__) == ("JSONDecodeError", str(raised), raised)

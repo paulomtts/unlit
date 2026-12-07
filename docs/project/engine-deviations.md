@@ -1156,3 +1156,12 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   they cannot be written it reads `immutable=1` as before, so a reader still needs no write access.
 - **Differs from.** No recording: no scenario starts a writer between the check and the open. The pin is
   `tests/modules/runstore/adapters/test_runs_database.py::test_a_reader_opened_before_a_writers_first_write_sees_it`.
+
+## Only a refused value is a refusal
+
+- **`am`.** The command line turns every `ValueError`, whatever raised it, into an `ok: false` envelope.
+- **`unlit`.** `RunstoreController` catches `RefusedValueError`: a refused argument or a stored record that does not read
+  back, under the class name and text of the error first raised, so every such envelope is as before. A `ValueError`
+  raised anywhere else in the module propagates.
+- **Differs from.** No recording: no scenario raises one outside a read. The pin is
+  `tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`.

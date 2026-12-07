@@ -1,6 +1,8 @@
 import asyncio
+import sqlite3
 import threading
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
@@ -29,7 +31,13 @@ from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
-from unlit.modules.runstore.domain.errors import ClaimHeldError, LeaseHeldError, LeaseLostError, NoRunOpenError
+from unlit.modules.runstore.domain.errors import (
+    ClaimHeldError,
+    LeaseHeldError,
+    LeaseLostError,
+    NoRunOpenError,
+    RefusedValueError,
+)
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
 RUN = "20261204T000000Z-aaaaaaaa"
@@ -43,7 +51,7 @@ class World:
     """One run database under `tmp_path`, a repository folder `repo`, and the adapter under test over them."""
 
     def __init__(self, tmp_path: Path, lease: type[Lease] = Lease, control: type[LiveControl] = LiveControl) -> None:
-        path = tmp_path / "data" / "unlit" / "runs.db"
+        path = self.database_path = tmp_path / "data" / "unlit" / "runs.db"
         self.repo = tmp_path / "repo"
         self.repo.mkdir()
         self.client = SqliteClient(path, ())
@@ -504,3 +512,24 @@ def test_a_controlled_work_that_ends_by_itself_is_not_aborted(world: World) -> N
 
     assert stop.aborted is False
 
+
+def test_a_lease_that_does_not_read_back_refuses_a_hold_under_its_own_name(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    with closing(sqlite3.connect(world.database_path)) as connection, connection:
+        connection.execute("UPDATE run_leases SET heartbeat_at = 'junk'")
+    with pytest.raises(RefusedValueError) as refused:
+        world.holds.hold(world.repo, RUN, ())
+    world.holds.release(token, failed=False)
+    assert (refused.value.kind, str(refused.value)) == ("ValueError", "Invalid isoformat string: 'junk'")
+
+
+class _UnreadableLease(Lease):
+    def __enter__(self) -> NoReturn:
+        raise ValueError("Invalid isoformat string: 'junk'")
+
+
+def test_a_value_error_while_adopting_a_lease_is_refused_under_its_own_name(tmp_path: Path) -> None:
+    world = World(tmp_path, lease=_UnreadableLease)
+    with pytest.raises(RefusedValueError) as refused:
+        world.holds.adopt(world.repo, RUN, "a-token")
+    assert (refused.value.kind, str(refused.value)) == ("ValueError", "Invalid isoformat string: 'junk'")

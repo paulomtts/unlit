@@ -83,12 +83,12 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 29. `--project` is located by `RepoFolders.locate` in `WatchService` once, before the stream, where `am` expanded `~`
     once and let `lookup` resolve on every poll. The working folder does not change during a stream, so it is the same
     folder (`IW::test_watch` rows `project-located`, `project-not-a-folder-still-read`). None, by design.
-30. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
-    (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
-    module's own error types would turn those envelopes into tracebacks or rename their kind, which the frozen envelope
-    forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises `StoreBusyError`
-    when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types to carry those two
-    cases. Milestone 5, the maintainer's call.
+30. `RunstoreController._REFUSED` caught every `ValueError`, so a programming error read as a refusal. It now catches
+    the module's own `RefusedValueError`, which carries the class name and text of the error first raised and is raised
+    where a value is refused: reading the database, replaying or rendering its events, taking or adopting a lease,
+    recording a control and checking its command. Every refusal keeps its `type` and message; any other `ValueError`
+    propagates (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`).
+    Closed by the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal).
 31. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
     control fields printed `.isoformat()` (`T`); milestone 0's recordings hold the space form for `status` tree
     `started_at` and `ended_at` and `runs` `started_at` (3,593 values). Proved by

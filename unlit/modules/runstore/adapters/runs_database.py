@@ -22,7 +22,7 @@ from unlit.infra.sql.tables.runs import RUNS
 from unlit.infra.sql.tables.stories import STORIES
 from unlit.infra.sql.tables.subtasks import SUBTASKS
 from unlit.infra.sql.transactions import is_busy, read_snapshot
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreColumnsError, StoreReadError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import RefusedValueError, StoreBusyError, StoreColumnsError, StoreReadError, StoreSchemaError
 
 BUSY_TIMEOUT_SECONDS = 30.0
 """How long a statement on `runs.db` waits for another connection's lock before `database is locked`."""
@@ -141,12 +141,13 @@ class RunsDatabase:
 
         A `sqlite3.OperationalError` raised while opening or reading becomes `StoreBusyError` when `is_busy`, naming
         the `BUSY_TIMEOUT_SECONDS` wait it followed, and `StoreReadError` otherwise, with the database's text and
-        the error as `__cause__`. Every other error propagates unchanged.
+        the error as `__cause__`. A `ValueError` raised while reading leaves as `RefusedValueError`. Every other error
+        propagates unchanged.
         """
         try:
             connection = self.open_db_for_reading()
             try:
-                with read_snapshot(connection):
+                with RefusedValueError.raising(), read_snapshot(connection):
                     yield connection
             finally:
                 connection.close()

@@ -12,7 +12,7 @@ from tests.fakes.fake_polls import FakePolls
 from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.modules.runstore.application.helpers import controller
 from unlit.modules.runstore.contract import LogsBroken, LogsFollowing, LogsRefused, LogsResult, LogsShown, ShowLogs
-from unlit.modules.runstore.domain.errors import CliError, StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import CliError, RefusedValueError, StoreBusyError, StoreSchemaError
 
 RUN, STORY, CARD = "run-a", "story-1", "card-1"
 REPO = Path("/w/repo")
@@ -34,7 +34,7 @@ STEP_NONE = "phase 'verify' of card 'card-1' has no recorded attempt yet"
 STEP_UNKNOWN = "phase 'verify' of card 'card-1' has no attempt 7; recorded attempts: 1, 2"
 SCHEMA_ERROR = StoreSchemaError(Path("/d/runs.db"), 1000, 1)
 BUSY_ERROR = StoreBusyError("read", 5, 10.2)
-RECORD_ERROR = ValueError("1 validation error for Run")
+RECORD_ERROR = RefusedValueError("ValueError", "1 validation error for Run")
 
 
 def _attempt(phase: str, n: int, status: str, *, stdout: bool = True) -> dict[str, object]:

@@ -20,7 +20,13 @@ from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
-from unlit.modules.runstore.domain.errors import DeadRunError, NotAcceptingError, NotRunningError, UnknownRunError
+from unlit.modules.runstore.domain.errors import (
+    DeadRunError,
+    NotAcceptingError,
+    NotRunningError,
+    RefusedValueError,
+    UnknownRunError,
+)
 from unlit.modules.runstore.domain.journal import JournalLine
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow
 from unlit.modules.runstore.domain.published import ControlRecord
@@ -333,3 +339,14 @@ def test_is_live_is_asked_once_about_the_lease_and_never_without_one(tmp_path, l
         _adapter(tmp_path).request(RUN, "pause", _root(tmp_path), NOW, is_live)
 
     assert is_live.rows == asked
+
+
+def test_a_lease_that_does_not_read_back_is_refused_under_its_own_name_with_nothing_written(tmp_path):
+    _seed(tmp_path)
+    with closing(sqlite3.connect(_db(tmp_path))) as connection, connection:
+        connection.execute("UPDATE run_leases SET heartbeat_at = 'junk'")
+    with pytest.raises(RefusedValueError) as refused:
+        _adapter(tmp_path).request(RUN, "pause", _root(tmp_path), _at(0), _live)
+    assert (refused.value.kind, str(refused.value), _controls(tmp_path)) == (
+        "ValueError", "Invalid isoformat string: 'junk'", []
+    )

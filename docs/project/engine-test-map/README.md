@@ -795,12 +795,14 @@ nothing to close.
     `L::test_controls_touch_the_database_off_the_event_loop_thread`; see
     [engine-deviations.md](../engine-deviations.md). [test_control.md, Finding
     12](test_control.md#findings)
-170. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
-    (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
-    module's own error types would turn those envelopes into tracebacks or rename their kind, which the frozen
-    envelope forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises
-    `StoreBusyError` when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types
-    to carry those two cases. Milestone 5, the maintainer's call. [test_cli.md, Finding 30](test_cli.md#findings)
+170. `RunstoreController._REFUSED` caught every `ValueError`, so a programming error read as a refusal. It now catches
+     the module's own `RefusedValueError`, which carries the class name and text of the error first raised and is
+     raised where a value is refused: reading the database, replaying or rendering its events, taking or adopting a
+     lease, recording a control and checking its command. Every refusal keeps its `type` and message; any other
+     `ValueError` propagates
+     (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`). Closed by
+     the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal). [test_cli.md,
+     Finding 30](test_cli.md#findings)
 171. In `am`, `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt; its callers
     pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
     line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every
@@ -1755,7 +1757,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
-- [test_cli.md, Finding 30](test_cli.md#findings): `RunstoreController._REFUSED` still catches every `ValueError`.
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
 - [test_cli.md, Finding 57](test_cli.md#findings): a canceled `task` run is told `unlit run --milestone`.
 - [test_cli.md, Finding 58](test_cli.md#findings): a resumed `task` run posts no outcome comment.
