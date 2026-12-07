@@ -13,7 +13,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario import detached_board_pause_resume, detached_pause_resume, detached_run, drive, recorder, recording, sandbox
+from tests.scenario import (
+    detached_board_pause_resume,
+    detached_pause_resume,
+    detached_run,
+    drive,
+    recorder,
+    recording,
+    sandbox,
+    store_contention,
+)
 from tests.scenario.masking import as_unlit
 from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
 from tests.scenario.replay_seams import (
@@ -22,6 +31,7 @@ from tests.scenario.replay_seams import (
     UNLIT_PAUSE_RUNS,
     UNLIT_RUN_DIR,
     UNLIT_RUNS,
+    UNLIT_STORE_NAME,
     check_form,
     unlit_boards_folder,
     unlit_run_dir,
@@ -386,3 +396,18 @@ def test_each_check_seam_names_a_check_of_its_scenario():
     }
     assert [name for name in CHECK_SEAMS if name not in REPLAYED and name not in CHECKED_ONLY] == []
     assert [name for name, (module, attribute) in CHECK_SEAMS.items() if getattr(module, attribute) is not recorder.CHECKS[name]] == []
+
+
+def test_the_busy_store_scenario_locks_unlits_store(tmp_path, monkeypatch):
+    built = build_replay_sandbox(tmp_path)
+
+    _apply_seams("store_busy_exit_3", monkeypatch)
+
+    assert (
+        SEAMS["store_busy_exit_3"],
+        (UNLIT_STORE_NAME.owner, UNLIT_STORE_NAME.name),
+        UNLIT_STORE_NAME in SEAMS["contract_status"],
+        store_contention.store_path(built).resolve(),
+    ) == (
+        (UNLIT_STORE_NAME,), (store_contention, "STORE_NAME"), True, (built.data_home / "unlit" / "runs.db").resolve(),
+    )

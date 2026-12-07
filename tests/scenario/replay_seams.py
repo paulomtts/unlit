@@ -64,6 +64,9 @@ UNLIT_BACKUP_PREFIX = "/backups/unlit-"
 AM_BACKUP_PREFIX = "/backups/am-"
 """How `am`'s default backup's path starts its file name."""
 
+UNLIT_STORE_NAME = Seam(store_contention, "STORE_NAME", lambda _: UNLIT_STORE)
+"""`store_contention.STORE_NAME`, which names `am.db`, made to name `unlit`'s `runs.db`."""
+
 
 def _read_text(text: str) -> str:
     for pattern, am_text in READ_RENAMES:
@@ -159,7 +162,7 @@ SEAMS: dict[str, tuple[Seam, ...]] = {
     "contract_status": (
         Seam(contract_reads, "contract_status_failures", reads_as_am),
         Seam(contract_reads, "STORE_ENTRY", lambda _: f"{DATA_FOLDER}/{UNLIT_STORE}"),
-        Seam(store_contention, "STORE_NAME", lambda _: UNLIT_STORE),
+        UNLIT_STORE_NAME,
     ),
     "contract_runs": (Seam(contract_reads, "contract_runs_failures", reads_as_am),),
     "contract_events": (Seam(contract_reads, "contract_events_failures", reads_as_am),),
@@ -174,12 +177,14 @@ SEAMS: dict[str, tuple[Seam, ...]] = {
     "contract_pause": (Seam(contract_control, "contract_pause_failures", reads_as_am),),
     "contract_cancel": (Seam(contract_control, "contract_cancel_failures", reads_as_am),),
     "contract_reset": (Seam(contract_control, "contract_reset_failures", reads_as_am),),
+    "store_busy_exit_3": (UNLIT_STORE_NAME,),
 }
-"""Each scenario that needs one, to the seams the replay sets while it runs: every contract scenario's inline check reads
-`as_am_read`; `contract_status`'s store entry and locked file are `runs.db` (deviation "The run database is
-`runs.db`"); `contract_backup`'s stamp reads `unlit`'s default backup name and its backups folder is `unlit`'s (deviations
-"The default backup is named for `unlit`" and "The run tree lies in `unlit`'s data folder"); the two replaced-database
-feeds remove `runs.db`; `detached_board`'s check looks for the board's log and report in `unlit`'s boards folder,
-`detached_board_pause_resume`'s for the watch's runs folder in `unlit`'s runs folder, `detached_milestone`'s compares
-the detach's log with `unlit`'s run folder, and `detached_milestone_pause_resume`'s the watch's runs folder with
-`unlit`'s runs folder (deviation "The run tree lies in `unlit`'s data folder")."""
+"""Each scenario that needs one, to the seams the replay sets while it runs: every contract scenario's inline check
+reads `as_am_read`; `contract_status`'s store entry and locked file, and `store_busy_exit_3`'s locked file, are
+`runs.db` (deviation "The run database is `runs.db`"); `contract_backup`'s stamp reads `unlit`'s default backup name and
+its backups folder is `unlit`'s (deviations "The default backup is named for `unlit`" and "The run tree lies in
+`unlit`'s data folder"); the two replaced-database feeds remove `runs.db`; `detached_board`'s check looks for the
+board's log and report in `unlit`'s boards folder, `detached_board_pause_resume`'s for the watch's runs folder in
+`unlit`'s runs folder, `detached_milestone`'s compares the detach's log with `unlit`'s run folder, and
+`detached_milestone_pause_resume`'s the watch's runs folder with `unlit`'s runs folder (deviation "The run tree lies in
+`unlit`'s data folder")."""
