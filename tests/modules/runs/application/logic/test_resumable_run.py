@@ -5,11 +5,13 @@ import pytest
 from tests.modules.runs.builders import a_milestone_run
 from unlit.modules.runs.application.logic.resumable_run import resumable_run
 from unlit.modules.runs.domain.errors import NotResumableError, UnknownRunError
+from unlit.modules.runs.domain.models import RunConfig
 
 ROOT = Path("/repo")
 RUN_ID = "20260924T120000Z-00000009"
 RELAUNCH = "start new work with unlit run --milestone"
 A_TASK_RUN = f"run '{RUN_ID}' is a 'task' run, not a 'milestone' run"
+A_STORY_RUN = a_milestone_run(RUN_ID).model_copy(update={"config": RunConfig(story_id="s1")})
 
 
 def test_a_resumable_milestone_run_is_the_run_given():
@@ -34,6 +36,10 @@ def test_a_resumable_milestone_run_is_the_run_given():
                  id="a canceled task run is refused as a task run"),
     pytest.param(RUN_ID, a_milestone_run(RUN_ID, status="done", workflow="task"), NotResumableError, A_TASK_RUN,
                  id="a finished task run is refused as a task run"),
+    pytest.param(RUN_ID, A_STORY_RUN.model_copy(update={"status": "canceled"}), NotResumableError,
+                 f"run {RUN_ID} was canceled; start new work with unlit run --story", id="a canceled story run"),
+    pytest.param(RUN_ID, A_STORY_RUN.model_copy(update={"status": "done"}), NotResumableError,
+                 f"run {RUN_ID} finished; start new work with unlit run --story", id="a finished story run"),
 ])
 def test_resumable_run(run_id, run, error, message):
     with pytest.raises(error) as raised:

@@ -285,6 +285,56 @@ def _card_shape_refusal(value: object) -> object:
     return {**value, "commands": [*commands[:index], refused, *commands[index + 1:]]}
 
 
+RESUMED_CARD_COMMENTS: dict[str, tuple[str, str]] = {
+    "contract_cancel": (
+        "<uuid:6>",
+        "unlit · canceled · run <run:4>\nstopped before: review\nbranch: c1/task-fourth-subtask-<uuid8:6>\n"
+        "relaunch: `unlit run --card <uuid:6>`\nunlit-key: <run:4>/<uuid:6>/cancelled",
+    ),
+    "milestone_card_killed_in_plan": (
+        "<uuid:5>",
+        "unlit · done · run <run:1>\n(resumed at plan)\nbranch: m3/task-a1-first-subtask-of-<uuid8:5>\ncommits: 2\n"
+        "Plan-Hash: 8dd3cfd8\nspec: docs/superpowers/specs/a1-first-subtask-of-<uuid8:5>.md\n"
+        "plan: docs/superpowers/plans/a1-first-subtask-of-<uuid8:5>.md\nverified: `git rev-parse --verify HEAD`\n"
+        "review findings fixed: 0\nunlit-key: <run:1>/<uuid:5>/done",
+    ),
+}
+"""Per scenario that resumes a `task` run to an outcome, the card and the body of the comment `unlit` leaves on it."""
+
+
+def _resumed_card_comment(value: object) -> object:
+    if not isinstance(value, dict) or value.get("scenario") not in RESUMED_CARD_COMMENTS:
+        return value
+    card, body = RESUMED_CARD_COMMENTS[value["scenario"]]
+
+    def added(rows: list[dict], key: str) -> list[dict]:
+        comment = {"author": "unlit", "body": body}
+        return [{**row, key: [*row[key], comment]} if row["id"] == card else row for row in rows]
+
+    board = value["board"]
+    return {**value, "board": {
+        **board, "after": added(board["after"], "comments"), "changes": added(board["changes"], "comments_added"),
+    }}
+
+
+def _task_run_ids(value: object) -> set[str]:
+    if isinstance(value, list):
+        return set().union(*(_task_run_ids(item) for item in value))
+    if not isinstance(value, dict):
+        return set()
+    own = {value["id"]} if value.get("workflow") == "task" and isinstance(value.get("id"), str) else set()
+    return own.union(*(_task_run_ids(item) for item in value.values()))
+
+
+def _task_relaunch(value: object) -> object:
+    refusals = {
+        f"run {run} was canceled; start new work with `unlit run --milestone`":
+            f"run {run} was canceled; start new work with `unlit run --card`"
+        for run in _task_run_ids(value)
+    }
+    return _in_strings(lambda text: refusals.get(text, text))(value)
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
@@ -301,6 +351,8 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation(
         "card-shape-refusal", "a-misshapen-milestone-is-refused-before-anything-starts", _card_shape_refusal,
     ),
+    Expectation("task-relaunch", "a-run-that-cannot-be-resumed-is-told-its-own-relaunch", _task_relaunch),
+    Expectation("resumed-card-comment", "a-resumed-card-run-leaves-its-outcome-comment", _resumed_card_comment),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

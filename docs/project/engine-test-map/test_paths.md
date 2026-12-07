@@ -7,8 +7,10 @@ Source: `am` at `74cc2a0`, `tests/test_paths.py`. Card `182836c9`.
 1. `project_digest` no longer resolves its argument: its callers must pass a resolved path (for example from
    `LocalFiles.real_path`). `harness`'s `ProcessLocks.lock` resolves the root through `LocalFiles.real_path` first,
    pinned by `test_one_object_per_real_path` and `test_a_relative_spelling_names_the_same_file` of
-   `tests/modules/harness/adapters/test_process_lock.py` (card `1d7a9b7a`); no test proves it yet for the board-run
-   logs. Milestone 5.
+   `tests/modules/harness/adapters/test_process_lock.py` (card `1d7a9b7a`), and the board log is named for the
+   repository a symlinked `--repo-dir` links to, run as its own process by
+   `tests/acceptance/test_engine_commands.py::test_a_board_log_of_a_symlinked_repo_dir_is_named_for_the_repository_it_links_to`.
+   None, by design (both callers are proved).
 2. `_runstore` in `unlit/bootstrap/app.py:251-343` builds `StoreLayout(settings.data_dir)` and opens `runs.db`
    there, the folder where `unlit.db` is opened (`app.py:103`). `tests/acceptance/test_status.py::test_status` row
    `newer-runs-db` seeds `data/unlit/runs.db` and the built app refuses that very file, so `runs.db` beside

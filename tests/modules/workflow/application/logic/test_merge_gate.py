@@ -63,3 +63,12 @@ def test_dirty_paths():
 ])
 def test_merge_verdict(in_progress, marked, dirty, verdict):
     assert merge_verdict(in_progress=in_progress, marked=marked, dirty=dirty) == verdict
+
+
+def test_dirty_paths_say_which_changes_are_only_staged():
+    status = "M  b.js\n M b.js\nA  new.js\nR  old.js -> moved.js\nD  gone.js\nMM both.js\nAU theirs.js\n?? scratch.txt\n"
+
+    assert dirty_paths(status) == [
+        "M b.js (staged)", "M b.js", "A new.js (staged)", "R old.js -> moved.js (staged)", "D gone.js (staged)",
+        "MM both.js", "AU theirs.js", "?? scratch.txt",
+    ]

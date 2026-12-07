@@ -436,8 +436,10 @@ def post(comment: Comment) -> tuple:
     return ("comment_add", comment.card_id, comment.body, "unlit")
 
 
-def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID) -> Comment:
-    return compose_run_end(run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total})
+def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID, story_id: str | None = None) -> Comment:
+    return compose_run_end(
+        run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total}, story_id=story_id,
+    )
 
 
 def a_settle_rig(

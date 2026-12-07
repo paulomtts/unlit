@@ -4,7 +4,7 @@ import pytest
 from tests.fakes.fake_run_reads import FakeRunReads
 from tests.modules.runstore.application.helpers import controller
 from unlit.modules.runstore.contract import ReadRecordedRun, RecordedUnreadable, RunRecorded
-from unlit.modules.runstore.domain.errors import JournalError
+from unlit.modules.runstore.domain.errors import JournalError, RefusedValueError
 
 WHEN = ReadRecordedRun("r1")
 
@@ -18,7 +18,7 @@ WHEN = ReadRecordedRun("r1")
         id="unreadable",
     ),
     pytest.param(
-        FakeRunReads(raises={"recorded_run": ValueError("bad line")}),
+        FakeRunReads(raises={"recorded_run": RefusedValueError("ValueError", "bad line")}),
         WHEN,
         RecordedUnreadable("ValueError: bad line"),
         id="unreadable value",

@@ -39,7 +39,8 @@ LIVE = LeaseHolder(run_id="r1", pid=41, host="h", heartbeat_at=NOW - timedelta(s
 DEAD = LeaseHolder(run_id=TASK_RUN_ID, pid=7, host="old", heartbeat_at=NOW - timedelta(minutes=10))
 REPO_DIR = "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo)"
 UNKNOWN_TEXT = "run 'r1' is not in the projection for /repo (`unlit runs` lists the ones that are)"
-CANCELED_TEXT = "run r1 was canceled; start new work with `unlit run --milestone`"
+CANCELED_TEXT = "run r1 was canceled; start new work with `unlit run --card`"
+CANCELED_MILESTONE_TEXT = "run r1 was canceled; start new work with `unlit run --milestone`"
 LIVE_TEXT = "run r1 is still running in pid 41 on h (heartbeat 5s ago); wait for it to exit, or `unlit status r1`"
 WORKFLOW_TEXT = "run 'r1' records workflow 'integrate', and `resume` continues only 'task' and 'milestone' runs"
 FALLBACK = "isolation unavailable: bwrap not found; running direct"
@@ -66,7 +67,7 @@ def resumed(rig: Rig, probe: FakeIsolationProbe | None = None, **given: Any) -> 
     pytest.param({}, (), UnknownRunError, UNKNOWN_TEXT, id="unknown-run"),
     pytest.param({"runs": {"r1": a_stored_run("canceled")}}, (), NotResumableError, CANCELED_TEXT, id="canceled"),
     pytest.param({"runs": {"r1": a_stored_run("cancelled")}}, (), NotResumableError, CANCELED_TEXT, id="cancelled"),
-    pytest.param({"runs": {"r1": a_stored_run("canceled", "milestone")}}, (), NotResumableError, CANCELED_TEXT,
+    pytest.param({"runs": {"r1": a_stored_run("canceled", "milestone")}}, (), NotResumableError, CANCELED_MILESTONE_TEXT,
                  id="reset-run"),
     pytest.param({"runs": {"r1": a_stored_run("canceled")}, "leases": [LIVE]}, (), NotResumableError, CANCELED_TEXT,
                  id="canceled-and-live"),

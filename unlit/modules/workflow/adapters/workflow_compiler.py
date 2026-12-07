@@ -101,6 +101,14 @@ class WorkflowCompiler:
         return deps
 
     @staticmethod
+    async def _against_cut_ref(deps: RunDeps, phase: Any, table: dict[str, Any]) -> dict[str, Any]:
+        """`table` as the prompt of `phase` reads it: when the phase takes `base_branch` and the run has a `cut_ref`, a
+        copy whose `base` is the ref the subtask's branch is cut from."""
+        if deps.cut_ref is None or "base_branch" not in phase.inputs:
+            return table
+        return {**table, "base": await ThreadBridge.call_step(deps.cut_ref, {"base": table["base"]})}
+
+    @staticmethod
     def _rename(fn: Any, name: str) -> None:
         """Name `fn` `name`, as both `__name__` and `__qualname__`."""
         fn.__name__ = name
@@ -124,7 +132,7 @@ class WorkflowCompiler:
             if deps.render is None:
                 raise EngineError("is an agent phase, but no prompt renderer was injected", phase=phase)
             table = PoolCodec.binding_table(pool, memory, phase)
-            rendered = deps.render(p, table)
+            rendered = deps.render(p, await WorkflowCompiler._against_cut_ref(deps, p, table))
             adoption = deps.take_adoption(phase, loop)
             adopt = getattr(runner, "adopt", None)
             try:

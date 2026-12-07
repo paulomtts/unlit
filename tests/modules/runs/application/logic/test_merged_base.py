@@ -85,8 +85,8 @@ def test_the_refs_a_resume_reads():
     pytest.param(not_a_commit_message("m7/b", WT), "m7/b does not name a commit in /w/repo/.claude/worktrees/m7/base-s9",
                  id="a tip that names no commit"),
     pytest.param(no_resume_resolver_detail(BRANCH, WT),
-                 "cannot continue the resolver of the merged base m7/base-s9: continuing it needs a store, a story id and a"
-                 " runner factory; the worktree is left as it is in /w/repo/.claude/worktrees/m7/base-s9",
+                 "cannot continue the resolver of the merged base m7/base-s9: no resolver is available; the worktree is left"
+                 " as it is in /w/repo/.claude/worktrees/m7/base-s9",
                  id="a resume with no resolver"),
     pytest.param(unfinished_merge_detail(BRANCH, "a merge is already in progress in /w/wt"),
                  "cannot build the merged base m7/base-s9: a merge is already in progress in /w/wt",

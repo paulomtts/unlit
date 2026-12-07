@@ -10,8 +10,13 @@ Cards `3429c885` and `9f7e3355`.
    the step issues does to a real repository; `S` and `B` prove that the services issue the right commands, with the right
    arguments, in the right order, for every state, over `FakeGitPort` and `FakeFiles`. The symlinked worktree is proved
    by `DF` (the real path follows the link) and by `S` and `U` (containment is decided on the real paths). Milestone 5.
-2. **A commit whose raw object is not UTF-8 text** makes `cat-file`'s decoding raise `UnicodeDecodeError` out of the
-   step, as in `am`; no test pins it. Milestone 5, the maintainer's call.
+2. **A commit whose raw object is not UTF-8 text** made `cat-file`'s decoding raise `UnicodeDecodeError` out of the
+   step, as in `am`. It no longer does: git's output is decoded with surrogate escapes and the rebuilt commit is
+   written back byte for byte, pinned on real git by
+   `tests/git/modules/workflow/adapters/test_git_cli.py::test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`
+   and through the step by `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_backfill`.
+   Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#output-that-is-not-utf-8-is-carried-as-surrogate-escapes).
 
 ## Where each name went
 
@@ -115,6 +120,6 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit
 | | added | `SC::test_the_fake_holds_the_content_and_releases_it`, `SC::test_the_fake_releases_when_the_block_raises`, `SC::test_the_fake_journals_into_a_given_list` |  |
 | | added | `TS::test_the_file_holds_exactly_the_content`, `TS::test_the_file_is_alone_in_a_folder_named_for_unlit`, `TS::test_the_folder_is_removed_after_the_block`, `TS::test_the_folder_is_removed_when_the_block_raises`, `TS::test_two_holdings_never_share_a_folder`, `TS::test_without_a_parent_the_folder_is_in_the_system_temporary_folder` | real files in `tmp_path` |
 | | added | `B::test_backfill[an empty range writes nothing]`, `B::test_backfill[a failing hash-object propagates and its scratch file is released]`, `B::test_each_scratch_file_is_released_before_the_next_is_held` |  |
-| | added | `B::test_retire_stale_branch[a local base ahead of origin is the new base]`, `B::test_retire_stale_branch[an unstamped commit keeps the branch for the backfill]`, `B::test_retire_stale_branch[a malformed hash keeps the branch]`, `B::test_retire_stale_branch[this plan's hash inside a longer line does not keep the branch]`, `B::test_retire_stale_branch[an empty range retires nothing]`, `B::test_retire_stale_branch[a merge in range retires nothing]`, `B::test_retire_stale_branch[an unresolvable base retires nothing]`, `B::test_retire_stale_branch[a detached head retires nothing]`, `B::test_retire_stale_branch[a head outside refs/heads retires nothing]`, `B::test_retire_stale_branch[a failing reset propagates after the tip is preserved]`, `B::test_retire_stale_branch[a status of a lone newline is clean]`, `B::test_retire_stale_branch[a failing preserve propagates before any reset]` |  |
+| | added | `B::test_retire_stale_branch[a local base that left origin is not the new base]`, `B::test_retire_stale_branch[an unstamped commit keeps the branch for the backfill]`, `B::test_retire_stale_branch[a malformed hash keeps the branch]`, `B::test_retire_stale_branch[this plan's hash inside a longer line does not keep the branch]`, `B::test_retire_stale_branch[an empty range retires nothing]`, `B::test_retire_stale_branch[a merge in range retires nothing]`, `B::test_retire_stale_branch[an unresolvable base retires nothing]`, `B::test_retire_stale_branch[a detached head retires nothing]`, `B::test_retire_stale_branch[a head outside refs/heads retires nothing]`, `B::test_retire_stale_branch[a failing reset propagates after the tip is preserved]`, `B::test_retire_stale_branch[a status of a lone newline is clean]`, `B::test_retire_stale_branch[a failing preserve propagates before any reset]` |  |
 | | added | `S::test_commit_documents[a stale branch is retired before the documents are committed]` | the fourth key, `preserved_ref` |
 | | added | `G::test_what_each_docs_commit_command_does_to_a_repository[symbolic-ref of a branch prints its ref]`, `G::test_what_each_docs_commit_command_does_to_a_repository[rev-list parents lists the task commits newest first with their parent]` | the retirement's listing |

@@ -61,8 +61,8 @@ def not_a_commit_message(tip: str, worktree: Path) -> str:
 def no_resume_resolver_detail(branch: str, worktree: Path) -> str:
     """Why a resolver to continue cannot be continued without a walker, the run's records and a story id."""
     return (
-        f"cannot continue the resolver of the merged base {branch}: continuing it needs a store, a story id and a runner"
-        f" factory; the worktree is left as it is in {worktree}"
+        f"cannot continue the resolver of the merged base {branch}: no resolver is available; the worktree is left as it"
+        f" is in {worktree}"
     )
 
 

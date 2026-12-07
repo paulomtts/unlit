@@ -211,8 +211,8 @@ ROWS = [
                  [*CUT, HEAD, commit(B), STORY_RECORDED, SUBTASK_RECORDED, walk(B, (), CHECKPOINT), merge(B), verify()],
                  id="a resume mid-merge counts the tip merged and resolved"),
     pytest.param(Given(walker=False), when(resume_from=CHECKPOINT),
-                 failed("cannot continue the resolver of the merged base m7/base-s9: continuing it needs a store, a story id"
-                        f" and a runner factory; the worktree is left as it is in {WT}"),
+                 failed("cannot continue the resolver of the merged base m7/base-s9: no resolver is available; the worktree"
+                        f" is left as it is in {WT}"),
                  CUT, id="a resume without a resolver fails for a human"),
     pytest.param(Given(merges={B: HELD}, ends=[DONE], resolved={"MERGE_HEAD": SHA_X, "m7/b^{commit}": SHA_B}),
                  when(resume_from=CHECKPOINT), BaseResult(BRANCH, (), (B,), ()),

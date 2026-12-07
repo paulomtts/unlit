@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -266,3 +268,26 @@ def test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says(app: App, re
     holder(app, repo, "dead").communicate(timeout=HANG_GUARD)
     code, envelope = invoke(app, "pause", UNKNOWN, "--repo-dir", str(repo))
     assert (code, envelope["ok"], envelope["error"]["type"]) == (3, False, "DeadRunError")
+
+
+def test_a_board_log_of_a_symlinked_repo_dir_is_named_for_the_repository_it_links_to(repo: Path, tmp_path: Path) -> None:
+    """The command runs as its own process: a detached run forks the process that starts it."""
+    linked = tmp_path / "linked"
+    linked.symlink_to(repo, target_is_directory=True)
+    env = {**os.environ, "XDG_DATA_HOME": str(tmp_path / "data")}
+
+    def unlit(*args: str) -> dict:
+        completed = subprocess.run(
+            [str(Path(sys.executable).with_name("unlit")), *args], cwd=repo, env=env, capture_output=True, text=True,
+            stdin=subprocess.DEVNULL, timeout=HANG_GUARD,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        return json.loads(completed.stdout)["data"]
+
+    unlit("init")
+
+    started = unlit("run", "--board", "--detach", "--isolation", "none", "--allow-no-verification",
+                    "--repo-dir", str(linked))
+
+    log = Path(started["log"])
+    assert (log.stem.split("-")[-1], log.exists()) == (hashlib.sha256(str(repo.resolve()).encode()).hexdigest(), True)

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from unlit.modules.runstore.domain.errors import CliError
+from unlit.modules.runstore.domain.errors import CliError, RefusedValueError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.events_read import EventsRead
 
@@ -44,8 +44,11 @@ def check_events_request(
 
 def event_line(row: EventRow) -> dict[str, object]:
     """One `events` line: `row`'s journal line dumped in JSON mode (its `seq` the row's `run_seq`, its `event` the row's
-    `kind`) plus `gseq`, the row's global `seq`. A row the journal line refuses raises pydantic's `ValidationError`."""
-    return {**row.journal_line().model_dump(mode="json"), "gseq": row.seq}
+    `kind`) plus `gseq`, the row's global `seq`. A row the journal line refuses raises
+    `RefusedValueError` of kind `ValidationError`."""
+    with RefusedValueError.raising():
+        line = row.journal_line()
+    return {**line.model_dump(mode="json"), "gseq": row.seq}
 
 
 def events_payload(read: EventsRead) -> dict[str, object]:
