@@ -12,6 +12,7 @@ from tests.modules.runs.application.services.board_seeds import (
     PREFIX,
     branch_of,
     seed_board_milestone,
+    seed_misshapen_board_milestone,
     seed_misshapen_story,
     seed_story,
     shape_problem,
@@ -639,6 +640,10 @@ def one_milestone(rig: Rig) -> None:
     seed_board_milestone(rig.board.board, 901, 51)
 
 
+def a_misshapen_milestone(rig: Rig) -> None:
+    seed_misshapen_board_milestone(rig.board.board, 901, 51, "unchained")
+
+
 @pytest.mark.parametrize("seed, overrides, error, match", [
     pytest.param(a_milestone_cycle, {}, DependencyCycleError, "dependency cycle among milestones", id="milestone-cycle"),
     pytest.param(a_non_uuid_milestone, {}, ValueError, "not a card id: 'not-a-uuid'", id="non-uuid-milestone"),
@@ -648,6 +653,8 @@ def one_milestone(rig: Rig) -> None:
     pytest.param(one_milestone, {"max_concurrent": 0}, ValueError, "max_concurrent must be at least 1, got 0",
                  id="bound-zero"),
     pytest.param(one_milestone, {"base_branch": ""}, ValueError, "a board run needs a base branch", id="blank-base"),
+    pytest.param(a_misshapen_milestone, {}, CardShapeError,
+                 shape_refusal(M1, "Milestone 901", shape_problem(51, "unchained")), id="misshapen-milestone"),
 ])
 def test_a_board_preview_refusal_writes_nothing(seed, overrides, error, match):
     rig = a_bare_rig()

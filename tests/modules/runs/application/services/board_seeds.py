@@ -103,3 +103,11 @@ def shape_refusal(milestone: str, title: str, *problems: str) -> str:
         + "; ".join(problems)
         + " — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
     )
+
+
+def seed_misshapen_board_milestone(
+    board: FakeBoardPort, n: int, story: int, shape: str, *, blocked_by: Sequence[int] = (),
+) -> str:
+    milestone = board.add_card(f"Milestone {n}", card_id=a_plan_id(n), blocked_by=[a_plan_id(each) for each in blocked_by])
+    seed_misshapen_story(board, milestone, story, shape)
+    return milestone
