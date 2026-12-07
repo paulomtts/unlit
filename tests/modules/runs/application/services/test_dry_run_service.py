@@ -10,6 +10,7 @@ from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
     PREFIX,
+    SHAPES,
     branch_of,
     seed_board_milestone,
     seed_misshapen_board_milestone,
@@ -231,6 +232,65 @@ def test_a_milestone_preview_refusal_reads_and_writes_nothing(seed, needle, over
         milestone_preview(rig, needle, **overrides)
 
     assert (rig.board.board.calls, lookups(rig), behind(rig)) == (calls, [], NOTHING_WRITTEN)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_milestone_preview_refuses_a_misshapen_milestone_reading_and_writing_nothing(shape):
+    rig = a_chain_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 4, shape)
+
+    with pytest.raises(CardShapeError) as caught:
+        milestone_preview(rig)
+
+    assert (str(caught.value), rig.board.board.calls, lookups(rig), behind(rig)) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(4, shape)),
+        [("roots", False), ("tree", False)],
+        [],
+        NOTHING_WRITTEN,
+    )
+
+
+def test_a_milestone_preview_names_every_misshapen_story_in_one_refusal():
+    rig = a_chain_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 4, "deep card")
+    seed_misshapen_story(rig.board.board, MILESTONE, 5, "unchained")
+
+    with pytest.raises(CardShapeError) as caught:
+        milestone_preview(rig)
+
+    assert str(caught.value) == shape_refusal(
+        MILESTONE, MILESTONE_TITLE, shape_problem(4, "deep card"), shape_problem(5, "unchained"),
+    )
+
+
+def a_story_cycle_beside_a_misshapen_story(board: FakeBoardPort) -> None:
+    seed_misshapen_story(board, MILESTONE, 4, "unchained")
+    seed_story(board, MILESTONE, 5, blocked_by=[a_plan_id(6)])
+    seed_story(board, MILESTONE, 6, blocked_by=[a_plan_id(5)])
+
+
+def a_misshapen_story_whose_subtasks_cycle(board: FakeBoardPort) -> None:
+    story = seed_misshapen_story(board, MILESTONE, 4, "deep card")
+    board.add_card("Story 4 subtask 2", parent_id=story, card_id=a_plan_id(42), blocked_by=[a_plan_id(43)])
+    board.add_card("Story 4 subtask 3", parent_id=story, card_id=a_plan_id(43), blocked_by=[a_plan_id(42)])
+
+
+@pytest.mark.parametrize("seed, stuck", [
+    pytest.param(a_story_cycle_beside_a_misshapen_story, f"{a_plan_id(5)}, {a_plan_id(6)}",
+                 id="a story cycle beside a misshapen story"),
+    pytest.param(a_misshapen_story_whose_subtasks_cycle, f"{a_plan_id(42)}, {a_plan_id(43)}",
+                 id="a misshapen story whose own subtasks cycle"),
+])
+def test_a_cycle_wins_over_a_misshapen_story(seed, stuck):
+    rig = a_chain_rig()
+    seed(rig.board.board)
+
+    with pytest.raises(CensusOrderError, match=re.escape(f"cyclic blocked_by among siblings: {stuck}")):
+        milestone_preview(rig)
+
+    assert (rig.board.board.calls, lookups(rig), behind(rig)) == (
+        [("roots", False), ("tree", False)], [], NOTHING_WRITTEN,
+    )
 
 
 def seed_story_board(board: FakeBoardPort) -> None:

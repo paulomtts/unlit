@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from unlit.modules.runs.application.logic.already_done_entries import already_done_entries
+from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.dry_run_payload import dry_run_payload
 from unlit.modules.runs.application.logic.dry_run_plan import compute_dry_run_plan
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
@@ -33,18 +34,22 @@ class DryRunService:
         In this order, an earlier refusal winning: `ValueError` for a `max_concurrent` below 1, then for a relative
         `root`, both before the board is read; `BoardError` from the roots, read once; `MilestoneNotFoundError`;
         `BoardError` from the milestone's tree, read once; `CensusOrderError` for a sibling cycle;
-        `DependencyCycleError` for a blocker cycle. Git is never asked.
+        `DependencyCycleError` for a blocker cycle; `CardShapeError` when any story of the milestone is misshapen, every
+        problem of the milestone in the one message. Git is never asked.
         """
         if max_concurrent < 1:
             raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
         found = find_milestone(self._board.roots(repo_dir=root), milestone)
-        census = flatten_milestone(self._board.tree(found.id, repo_dir=root))
-        return dry_run_payload(
+        tree = self._board.tree(found.id, repo_dir=root)
+        census = flatten_milestone(tree)
+        payload = dry_run_payload(
             census.stories, repo_dir=root, branch_prefix=branch_prefix, base_branch=base_branch,
             max_concurrent=max_concurrent,
         )
+        assert_card_shape(tree)
+        return payload
 
     def story(self, story: str, *, root: Path, base_branch: str, branch_prefix: str) -> dict[str, Any]:
         """The preview of a fresh run of the one story `story` names: `{"max_concurrent": 1, "levels", "already_done",
