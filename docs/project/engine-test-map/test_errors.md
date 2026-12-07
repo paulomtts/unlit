@@ -28,7 +28,7 @@ behaviour reaches.
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_isolation_unavailable_names_the_mode_the_probe_and_the_way_out:13` | moved | `tests/modules/harness/domain/test_errors.py::test_isolation_unavailable_names_the_mode_the_probe_and_the_way_out` | also asserts the full message, to pin it byte for byte |
-| `test_isolation_unavailable_is_an_envelope_and_exit_3_not_a_traceback:25` | left | — | it asserts membership in `am`'s `cli.HANDLED`, and no command is added in this milestone; the CLI's error handling comes with milestone 5 (`runs`). The `ValueError` base it relies on is proved by the moved test |
+| `test_isolation_unavailable_is_an_envelope_and_exit_3_not_a_traceback:25` | reshaped | `tests/modules/runs/application/test_settle.py::test_settle`, `tests/cli/commands/test_run.py::test_a_settle_refusal_is_an_envelope_at_exit_3_and_run_is_not_called` | row `isolation-unavailable`: the refusal is a `SettleRefused`; row `isolation`: its envelope at exit 3. `am` asserted membership in `cli.HANDLED` |
 | `test_errors_imports_nothing_from_the_package:30` | left | — | its rule, that the errors sit below every layer, is now `xarch check --strict`'s: a `domain/` may import only its own `domain/` and `kernel/`, and the guard test `tests/architecture/test_rules.py` runs that check |
 | — | added | `tests/modules/workflow/domain/test_errors.py::test_an_agent_phase_failure_carries_its_coordinates` | |
 | — | added | `tests/modules/workflow/domain/test_errors.py::test_an_interrupted_limit_wait_names_its_phase` | |

@@ -35,3 +35,187 @@ class WalkBusy:
 
 WalkSubtaskResult = SubtaskWalked | WalkRefused | CheckpointMismatched | WalkBusy
 """What walking one subtask answers."""
+
+
+@dataclass(frozen=True)
+class StepRefused:
+    """An input was refused before git ran; `message` names the input and why."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class GitFailed:
+    """A git command exited non-zero or could not start, and nothing after it ran. `message` holds git's message, the
+    arguments and the exit code; `exit_code` is git's exit code, `None` when git could not start."""
+
+    message: str
+    exit_code: int | None
+
+
+@dataclass(frozen=True)
+class RepositoryBusy:
+    """The repository's git lock was not obtained within its wait, and nothing that needed it ran. `repo` is the
+    repository as the lock was asked for it; `message` says why."""
+
+    repo: str
+    message: str
+
+
+@dataclass(frozen=True)
+class MergeInProgress:
+    """A merge is already in progress in `worktree`, so no new merge started; `message` tells a human to finish it,
+    commit, and relaunch."""
+
+    worktree: str
+    message: str
+
+
+@dataclass(frozen=True)
+class GitRan:
+    """Git exited 0; `stdout` is its whole output, untouched, its trailing newline kept."""
+
+    stdout: str
+
+
+RunGitResult = GitRan | GitFailed | StepRefused
+"""What running one git command answers."""
+
+
+@dataclass(frozen=True)
+class RefChecked:
+    """Whether the ref resolves: `exists` true on git's exit 0, false on its exit 1."""
+
+    exists: bool
+
+
+CheckRefResult = RefChecked | GitFailed | StepRefused
+"""What checking a ref answers."""
+
+
+@dataclass(frozen=True)
+class RepositoryRefreshed:
+    """Every refresh command ran; `fetched` says whether `origin` was fetched."""
+
+    fetched: bool
+
+
+RefreshRepositoryResult = RepositoryRefreshed | GitFailed | RepositoryBusy | StepRefused
+"""What refreshing a repository answers."""
+
+
+@dataclass(frozen=True)
+class WorktreeEnsured:
+    """The worktree exists: `branch` and `worktree` as used (the path's text stripped), whether the branch and the
+    worktree existed before, whether it was `created` now, `commit_count` the commits on its `HEAD` not on the base, and
+    whether the base was fast-forwarded."""
+
+    branch: str
+    worktree: str
+    branch_existed: bool
+    worktree_existed: bool
+    created: bool
+    commit_count: int
+    base_fast_forwarded: bool
+
+
+EnsureWorktreeResult = WorktreeEnsured | StepRefused | GitFailed | RepositoryBusy
+"""What ensuring a worktree answers."""
+
+
+@dataclass(frozen=True)
+class TipMerged:
+    """The merge ran or was a no-op: `created` whether the integration worktree was made now; `conflict` whether git
+    stopped on a conflict, left in progress, with the unmerged `files` in git's order and `detail` the first line of git's
+    message; `merged` the tip as given, `None` on a conflict; `already_merged` whether the tip was already merged."""
+
+    created: bool
+    conflict: bool
+    files: tuple[str, ...]
+    merged: str | None
+    already_merged: bool
+    detail: str
+
+
+MergeTipResult = TipMerged | MergeInProgress | StepRefused | GitFailed | RepositoryBusy
+"""What merging a tip answers."""
+
+
+@dataclass(frozen=True)
+class MergeMeasured:
+    """What git says about the merge: whether one is in progress, the porcelain `status` untouched, and the touched files
+    that still hold both conflict-marker lines, in git's order."""
+
+    merge_in_progress: bool
+    status: str
+    marked_files: tuple[str, ...]
+
+
+MeasureMergeResult = MergeMeasured | GitFailed
+"""What measuring a merge answers."""
+
+
+@dataclass(frozen=True)
+class SuiteVerified:
+    """Every command of the suite passed, or the suite was empty and allowed to be skipped."""
+
+
+@dataclass(frozen=True)
+class SuiteMissing:
+    """The suite was empty and not allowed to be skipped, so nothing ran; `detail` says what to do about it."""
+
+    detail: str
+
+
+@dataclass(frozen=True)
+class SuiteFailed:
+    """A command of the suite failed and no later one ran; `detail` names it and why."""
+
+    detail: str
+
+
+@dataclass(frozen=True)
+class SuiteUnrunnable:
+    """A command of the suite could not be started; `message` names it and its arguments."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class CardStatusSet:
+    """The card's status was written and rolled up: `card_id` and `status` are the card and the status the board
+    answered with."""
+
+    card_id: str
+    status: str
+
+
+@dataclass(frozen=True)
+class BoardFailed:
+    """A board call failed; `message` is the board's. Writes made before it stay."""
+
+    message: str
+
+
+VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable | StepRefused
+"""What judging a verification suite answers."""
+
+
+SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
+"""What setting a card's status answers."""
+
+
+@dataclass(frozen=True)
+class WorkflowDescription:
+    """One declared workflow: its name, its current digest, and its agent phase names in declared order."""
+
+    name: str
+    digest: str
+    agent_phases: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class WorkflowsDescribed:
+    """Every declared workflow, `task` then `integrate`."""
+
+    workflows: tuple[WorkflowDescription, ...]

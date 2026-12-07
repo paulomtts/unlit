@@ -118,3 +118,51 @@ def test_stop_requested_after_a_stop(fire):
     fire(signal)
 
     assert signal.stop_requested() is True
+
+
+def test_an_abort_fires_the_signal_pauses_its_agents_and_calls_each_kill_once():
+    stop, agent, killed = StopSignal(), FakeAgent(), []
+    stop.register(agent)
+    stop.on_abort(lambda: killed.append("a"))
+    stop.on_abort(lambda: killed.append("b"))
+
+    stop.abort()
+    stop.abort()
+
+    assert (killed, agent.paused, stop.aborted, stop.triggered, stop.requested, stop.primary) == (
+        ["a", "b"], 1, True, True, None, None,
+    )
+
+
+def test_a_kill_given_after_the_abort_is_called_at_once():
+    stop, killed = StopSignal(), []
+    stop.abort()
+
+    stop.on_abort(lambda: killed.append("late"))
+
+    assert killed == ["late"]
+
+
+def test_a_withdrawn_kill_is_not_called():
+    stop, killed = StopSignal(), []
+    withdraw = stop.on_abort(lambda: killed.append("gone"))
+    stop.on_abort(lambda: killed.append("kept"))
+
+    withdraw()
+    withdraw()
+    stop.abort()
+
+    assert killed == ["kept"]
+
+
+@pytest.mark.parametrize("fire", [
+    pytest.param(lambda signal: signal.request("cancel"), id="a cancel"),
+    pytest.param(lambda signal: signal.trigger("2143808b"), id="an escalation"),
+])
+def test_a_stop_that_is_no_interrupt_kills_nothing(fire):
+    stop, killed = StopSignal(), []
+    stop.on_abort(lambda: killed.append("x"))
+
+    fire(stop)
+
+    assert (killed, stop.aborted) == ([], False)

@@ -54,3 +54,9 @@ def test_status_prints_a_tree_datetime_in_iso_8601_with_a_t(client):
     result = client(runstore=Mock(status=lambda cmd: StatusShown(tree)))(["status"])
     phase = json.loads(result.stdout)["data"]["stories"][0]["subtasks"][0]["phases"][0]
     assert (result.exit_code, phase) == (0, {"started_at": "2026-10-07T12:00:00+00:00", "ended_at": "2026-10-07T12:00:00+00:00"})
+
+
+def test_the_optional_run_id_is_bracketed_once_in_the_usage(client):
+    shown = " ".join(client()(["status", "--help"]).stdout.split())
+
+    assert ("status [OPTIONS] [RUN_ID]" in shown, "[[RUN_ID]]" in shown) == (True, False)

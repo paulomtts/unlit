@@ -125,3 +125,22 @@ def _lines(*items: object, then: BaseException | None = None):
 def test_watch_streams(client, answer, extra, code, out, err):
     result = client(runstore=Mock(watch=answer))(["watch", "--all", "--follow", *extra])
     assert (result.exit_code, result.stdout, result.stderr) == (code, out, err)
+
+
+@pytest.mark.parametrize("option", ["--since", "--since-seq"])
+def test_a_non_integer_is_a_usage_error_in_ams_words(client, option):
+    runstore = Mock()
+
+    result = client(runstore=runstore)(["watch", "--all", option, "abc"])
+
+    shown = " ".join(result.output.replace("│", " ").split())
+    assert (
+        result.exit_code, runstore.watch.called, "Input should be" in shown,
+        f"Invalid value for '{option}': 'abc' is not a valid int." in shown,
+    ) == (2, False, False, True)
+
+
+def test_the_optional_run_id_is_bracketed_once_in_the_usage(client):
+    shown = " ".join(client()(["watch", "--help"]).stdout.split())
+
+    assert ("watch [OPTIONS] [RUN_ID]" in shown, "[[RUN_ID]]" in shown) == (True, False)

@@ -1,6 +1,8 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from unlit.modules.runstore.domain.published import ClaimEntry, ControlRecord, HolderEntry, QueuedEntry, SavedEntry
 
 
 @dataclass(frozen=True)
@@ -191,3 +193,197 @@ RecordPhaseResult = Recorded | RecordRefused
 RecordSubtaskResult = Recorded | RecordRefused
 
 SaveCheckpointResult = Recorded | RecordRefused
+
+
+@dataclass(frozen=True)
+class ControlRecorded:
+    """The request is recorded, or an earlier one of the lease's life already covers it: `record` says which, with the
+    request reported and the command now in effect."""
+
+    record: ControlRecord
+
+
+@dataclass(frozen=True)
+class ControlRequestRefused:
+    """The request was refused and nothing was written: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+RequestControlResult = ControlRecorded | ControlRequestRefused
+
+
+@dataclass(frozen=True)
+class RunHeld:
+    """The lease is taken under `token` and the run's records are open for writing."""
+
+    token: str
+
+
+@dataclass(frozen=True)
+class LeaseHeld:
+    """Another live process holds the run's lease, `holder`; nothing was taken or written."""
+
+    holder: HolderEntry
+
+
+@dataclass(frozen=True)
+class ClaimHeld:
+    """Another run's live lease holds a claim of the hold, `claim`; nothing was taken or written."""
+
+    claim: ClaimEntry
+
+
+@dataclass(frozen=True)
+class HoldRefused:
+    """The store refused the hold and nothing was taken: `kind` is the refusing error's class name, `message` its
+    text."""
+
+    kind: str
+    message: str
+
+
+HoldRunResult = RunHeld | LeaseHeld | ClaimHeld | HoldRefused
+
+
+@dataclass(frozen=True)
+class RunAdopted:
+    """The lease is taken over and the run's records are open for writing."""
+
+
+@dataclass(frozen=True)
+class LeaseNotHeld:
+    """The lease is no longer under the token given; nothing was opened: `kind` is the error's class name, `message`
+    its text."""
+
+    kind: str
+    message: str
+
+
+AdoptRunResult = RunAdopted | LeaseNotHeld | HoldRefused
+
+
+@dataclass(frozen=True)
+class Applied:
+    """The change happened."""
+
+
+@dataclass(frozen=True)
+class TakeoverShown:
+    """The lease the hold displaced, `None` when the lease was free."""
+
+    holder: HolderEntry | None
+
+
+@dataclass(frozen=True)
+class ControlsApplied:
+    """The work's value."""
+
+    value: object
+
+
+@dataclass(frozen=True)
+class CheckpointShown:
+    """The checkpoint asked for, `None` when there is none."""
+
+    saved: SavedEntry | None
+
+
+ShowCheckpointResult = CheckpointShown | RecordRefused
+
+RecordRowResult = Recorded | RecordRefused
+
+
+@dataclass(frozen=True)
+class ReadRefused:
+    """The read was refused: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class RepoLocated:
+    """The repository folder, absolute and real."""
+
+    root: Path
+
+
+@dataclass(frozen=True)
+class RunLoaded:
+    """The run as `Run.model_dump(mode="json")` gives it, `None` when the project holds no such run."""
+
+    run: Mapping[str, object] | None
+
+
+@dataclass(frozen=True)
+class RunRecorded:
+    """The run as its events last recorded it, as `Run.model_dump(mode="json")` gives it."""
+
+    run: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class RecordedUnreadable:
+    """The run's records cannot be read, a run with no events included: `reason` is `"<class>: <text>"`."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class CheckpointCardsShown:
+    """Each `(card_id, workflow)` pair, once, ordered by card then workflow."""
+
+    pairs: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class ClaimFound:
+    """The first key held by another run's live lease, with its holder, or `None`."""
+
+    claim: ClaimEntry | None
+
+
+@dataclass(frozen=True)
+class LeaseShown:
+    """The run's live lease, or `None`."""
+
+    holder: HolderEntry | None
+
+
+LocateRepoResult = RepoLocated | ReadRefused
+
+LoadRunResult = RunLoaded | ReadRefused
+
+ReadRecordedRunResult = RunRecorded | RecordedUnreadable
+
+ShowOpenCheckpointResult = CheckpointShown | ReadRefused
+
+ListCheckpointCardsResult = CheckpointCardsShown | ReadRefused
+
+ShowRunCheckpointResult = CheckpointShown | ReadRefused
+
+FindLiveClaimResult = ClaimFound | ReadRefused
+
+ShowLiveLeaseResult = LeaseShown | ReadRefused
+
+
+@dataclass(frozen=True)
+class FailureCounted:
+    """The comment's failed posts, `attempts`, and the store's `limit`; at the limit it is never posted again."""
+
+    attempts: int
+    limit: int
+
+
+@dataclass(frozen=True)
+class CommentsPending:
+    """The pending comments, oldest first."""
+
+    comments: tuple[QueuedEntry, ...]
+
+
+RecordCommentFailureResult = FailureCounted | RecordRefused
+
+PendingCommentsResult = CommentsPending | ReadRefused

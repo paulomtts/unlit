@@ -53,7 +53,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_queries.py`. Cards `4f9f6e54`, `301
 | `test_queries_is_a_leaf_module_of_the_store_package:55` | reshaped | `S::test_a_summary_reads_its_lease_and_project_as_their_models` | the lease is the `RunLease` model; the `__module__` half is placement, which `xarch check --strict` holds |
 | `test_the_store_package_does_not_re_export_query_names:64` | left | | `unlit` has no `store` package; `xarch check --strict` holds what each part may import (Finding 6) |
 | `test_queries_imports_only_the_stdlib_pydantic_and_models:71` | left | | a source scan; `xarch check --strict` holds the imports (no `pydantic` in the adapter, `runs` only through its `contract/`) (Finding 6) |
-| `test_no_caller_reaches_a_query_name_through_the_store_package:108` | left | | a source scan of `am`'s callers; no `unlit` caller exists yet (Findings 3, 6) |
+| `test_no_caller_reaches_a_query_name_through_the_store_package:108` | left | | a source scan of `am`'s callers; held by `xarch check --strict` (Findings 3, 6) |
 | `test_store_load_run_reads_through_the_queries_module:139` | left | | `Store.load_run` is now `DbRunStore.load_run`, proved by behaviour in `test_db_run_store.py::test_load_run_returns_the_tree_the_records_wrote` and `test_db_run_store.py::test_rebuild_runs_on_the_writer_thread_and_load_run_on_the_caller`; a patch seam, `unlit` tests do not patch module names (Finding 6) |
 | `test_callers_call_load_run_through_the_queries_module:159` | left | | guards `am`'s `cli.py`/`orchestrate.py` patch seam: milestones 2 (read side) and 5; `unlit` tests do not patch module names (Finding 6) |
 | `test_list_runs_lists_only_the_given_projects_runs:200` | moved | `Q::test_list_runs_lists_only_the_given_projects_runs` | |

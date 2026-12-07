@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+from collections.abc import Callable
+from functools import partial
 
 from pygents import Agent, AgentRegistry, ContextPool, ContextQueue
 from pygents.errors import UnregisteredAgentError
@@ -35,6 +37,8 @@ class PygentsEngine(SubtaskEngine):
         `escalated` at the running phase (`"?"` before any) with `"<class>: <text>"`, after an `escalated`
         checkpoint; a clean run saves a `done` checkpoint, then records the status `done`. A `JournalBusy` from any
         write of the walk, inside the run or after it, triggers the run's stop when it has one and propagates with
+        nothing more written. An abort of the run's stop cancels the walk where it waits, killing what its turn started
+        as a cancelled bridge call does: `asyncio.CancelledError` is raised once the turn's thread has returned, with
         nothing more written.
         """
         return asyncio.run(self._walk(plan))
@@ -76,10 +80,14 @@ class PygentsEngine(SubtaskEngine):
     async def _run(agent: Agent, deps: RunDeps) -> SubtaskSummary:
         summary = SubtaskSummary()
         token = current_run.set(deps)
+        withdraw: Callable[[], None] | None = None
         try:
             try:
                 if deps.stop is not None:
                     deps.stop.register(agent)
+                    walking = asyncio.current_task()
+                    if walking is not None:
+                        withdraw = deps.stop.on_abort(partial(walking.get_loop().call_soon_threadsafe, walking.cancel))
                 async for _ in agent.run():
                     pass
             except Parked as parked:
@@ -103,6 +111,8 @@ class PygentsEngine(SubtaskEngine):
                 deps.steps.record_status(summary.status)
                 return summary
             finally:
+                if withdraw is not None:
+                    withdraw()
                 if deps.stop is not None:
                     deps.stop.unregister(agent)
                 current_run.reset(token)

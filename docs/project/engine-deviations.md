@@ -18,8 +18,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** The recording `store_busy_exit_3` (its envelope and cleanup messages say '1 attempt(s)') and `am`'s
   pin of the 30 s write wait; the `unlit` pin is `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`.
 - **Commit.** `78fa7bf`.
-- **Milestone 5.** The replay of `store_busy_exit_3` must expect 'through 5 attempt(s)' where the recording says
-  '1 attempt(s)'.
+- **Milestone 5.** The replay runs `store_busy_exit_3`'s own checks only (replay map Findings 6): its stderr's
+  heartbeat lines are not reproducible. Were its form compared, it would expect 'through 5 attempt(s)' where the
+  recording says '1 attempt(s)'.
 
 ## Every datetime prints as ISO 8601 with a `T`
 
@@ -28,10 +29,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `control_view` and events print `2026-10-07T05:48:08+00:00` (`T`).
 - **`unlit`.** `unlit/cli/terminal.py` prints every `datetime` with `.isoformat()`; offsets stay `+00:00`, no `Z`.
 - **Differs from.** The recordings that mask those values as `<time:N:space-offset>`: `contract_runs`, `contract_status`
-  and the other `contract_*` and `board_*` recordings holding a `runs` or `status` read (3,593 values in all).
+  and the other `contract_*` and `board_*` recordings holding a `runs` or `status` read (3,593 values in all), and
+  `one_card_run` (`one_card_run.json:2595`) and `wiring_card_run` (`wiring_card_run.json:291`), 30 values each. The
+  lane-form recordings, whose times the mask writes unranked as `<lane-time:space-offset>`: `integrate_clean`
+  (`integrate_clean.json:507`, 58 values), `integrate_conflict_resolved` (`integrate_conflict_resolved.json:549`,
+  62 values) and `integrate_red_suite` (`integrate_red_suite.json:519`, 58 values).
 - **Commit.** `265c5ed`.
 - **Milestone 5.** The replay must expect the `T` form where a recording holds the space form for `started_at` and
-  `ended_at`.
+  `ended_at`, in both the ranked `<time:N:...>` and the unranked `<lane-time:...>` placeholders (`replay_expected.py`,
+  `iso-datetime`).
 
 ## `highest_attempt` reads like `recorded_attempts`
 
@@ -631,7 +637,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   The pins are `test_the_binding_carries_the_repository_documents_the_reader_found` and
   `test_repo_documents_round_trip_through_json`.
 - **Milestone 5.** The replay expects the documents as they were when the walk started; a recording whose worktree
-  holds documents that differ from the repository's would show the repository's.
+  holds documents that differ from the repository's would show the repository's. When a fresh walk finds no documents,
+  the brief's `## repo_docs` line names the repository (`--repo-dir`) where the recording names the worktree
+  (`one_card_run.json:2076`, `wiring_card_run.json:2199`; `replay_expected.py`, `repo-docs-root`).
 
 ## A cancelled step turn kills its command and the abandoned worker writes nothing
 
@@ -774,5 +782,366 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   planner's launches now write the spec and the plan, so a walk no longer starts with a validated plan in its
   worktree; `test_a_carried_adoption_does_not_outlive_a_step_head` removes the plan the first walk wrote, as a fresh
   worktree would be.
-- **Milestone 5.** The replay of a whole `task` run expects `plan_check` to find a plan already in the worktree and skip
-  to `docs_commit`; no recording holds one.
+- **Milestone 5.** `contract_resume` holds such a case: its run L of s3 reuses K's worktree, finds K's validated plan
+  there and skips `spec`, `validate_spec`, `plan`, `validate_plan` and `mark_validated`; its done comment names the
+  found plan's path, absolute, and no spec, as `am`'s own comment does for a plan `plan_check` found. `am` re-planned.
+  The events, heads and comment differ over the whole of run L, which no rewrite of the recording expresses, so the
+  replay runs `contract_resume` against `unlit` and its own checks
+  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_resume]`) and the replay map leaves its form.
+  Three more scenarios hold the same case, each a relaunched or resumed card that finds its own validated plan in its
+  reused worktree and skips `spec` to `validate_plan`, where `am` re-planned and its done comment names a spec:
+  `milestone_review_fail_relaunch` (b1, `milestone_review_fail_relaunch.json:93`), `milestone_parked_continues` (b1,
+  `milestone_parked_continues.json:62`) and `parallel_relaunch_after_escalation` (b2,
+  `parallel_relaunch_after_escalation.json:102`). Their launches, sequence numbers and the sha ranks of `git log` shift
+  with the skipped phases, so the replay runs each against `unlit` and its own checks
+  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[<name>]`) and the replay map leaves their form.
+
+## `resume`'s refusals name `unlit status`
+
+- **`am`.** `select_resumable`'s two refusals end ``; `agent-manager status <run>` shows the run as it stands`` and
+  ``; `agent-manager status <run>` shows all of them``.
+- **`unlit`.** They name `` `unlit status <run>` ``: the engine speaks as `unlit` (P3 §5); `as_unlit` renames only the
+  word `am`.
+- **Differs from.** `contract_resume` (`commands[7]`, the refusal of a run with nothing in flight). The `unlit` pin is
+  `tests/modules/runs/application/logic/test_resume_selection.py::test_select_resumable_refuses_a_run_with_nothing_in_flight`.
+- **Commit.** `ed109fb`.
+- **Milestone 5.** The replay must expect `` `unlit status <run:1>` `` where the recording says `` `agent-manager status
+  <run:1>` ``.
+
+## `escalated_payload`'s unnamed primary is a lane's
+
+- **`am`.** `escalated_payload` picks the first escalated outcome whose `story` equals `primary_story`; with
+  `primary_story=None` that is an escalation tied to no story (a foreign error) when one is listed, even after a lane's
+  escalation.
+- **`unlit`.** `None` names no story: the primary is the first escalated outcome in census order.
+- **Differs from.** No recording (a foreign error is not recorded). The pin is
+  `tests/modules/runs/application/logic/test_escalated_payload.py::test_an_unnamed_primary_is_never_the_escalation_tied_to_no_story`.
+- **Commit.** `2f62ae6`.
+- **Milestone 5.** The replay expects nothing different: no scenario reaches this case.
+
+
+## The resumed run's unknown-run refusal names `unlit runs`
+
+- **`am`.** `resumable_milestone_run`'s refusal ends ``(`agent-manager runs` lists the ones that are)``.
+- **`unlit`.** It names `` `unlit runs` ``: the engine speaks as `unlit` (P3 §5); `as_unlit` renames only the word `am`.
+- **Differs from.** `contract_resume` (the refusal of `no-such-run`). The `unlit` pin is
+  `tests/modules/runs/domain/test_errors.py::test_an_unknown_run_names_the_run_the_repository_and_unlit_runs`.
+- **Commit.** `adace35`.
+- **Milestone 5.** The replay must expect `` `unlit runs` `` where the recording says `` `agent-manager runs` ``.
+
+## A fresh milestone preflight refuses a missing milestone, base or prefix before anything runs
+
+- **`am`.** `preflight_milestone(None, ...)` on a fresh run looks for a milestone named `"None"`; a fresh run with
+  `base_branch` or `branch_prefix` `None` plans, refreshes git (fetch and prune), then fails building the `Run` record
+  (a pydantic `ValidationError`), so a fetch runs for a run that could never start.
+- **`unlit`.** A fresh preflight with any of the three `None` raises `ValueError` naming each missing one before
+  anything is read or run.
+- **Differs from.** No recording: the command line always passes all three on a fresh run. The pin is
+  `tests/modules/runs/application/services/test_milestone_preflight_service.py::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything`.
+- **Commit.** `3a82cb2`.
+- **Milestone 5.** The replay expects nothing different.
+
+## A refused board lock is a counted outbox failure
+
+- **`am`.** `comments.flush` counts a `board.BoardError` or a `locks.LockTimeoutError` as a failed post of the row and
+  goes on; any other failure to take the board's write lock propagates out of the flush and can end the run.
+- **`unlit`.** `CommentOutboxService.flush` counts every `BoardLockError`, a timeout (`kind` `LockTimeoutError`) or a
+  refusal (`kind` the refusing error's class name), as one failed post with one warning, then tries the next row: the
+  board contract (`docs/project/board-contract.md` §5) gives both as the one lock failure, and a board failure never
+  escalates or changes a run.
+- **Differs from.** No recording is known to reach a refused board lock. The pin is
+  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`, row `a refused board lock is a
+  counted board failure`.
+- **Commit.** `52de42d`.
+- **Milestone 5.** The replay expects nothing new, unless a recording shows a refused board lock ending a run.
+
+## An escalated drive with no phase still posts its escalation comment
+
+- **`am`.** `lane` passes a drive's `failed_phase` to `compose_escalated` as it is: a walk that escalated with no
+  phase renders `phase: None` in the comment and `--phase None` in its logs command, though the parameter is a `str`.
+- **`unlit`.** `LaneService` passes `failed_phase or ""`, as `card_outcome_comment` does: the comment's line reads
+  `phase:` with no value and the logs command `--phase` with none; the lane's outcome keeps `failed_phase` `None`.
+- **Differs from.** No recording is known to reach an escalated drive with no phase. The pin is
+  `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_with_no_phase_still_posts_its_comment`.
+- **Commit.** `8d6391d`.
+- **Milestone 5.** The replay must expect `phase:` with no value in that comment.
+
+## A refused detach raises `DetachRefusedError`
+
+- **`am`.** A run log that cannot be created, or a fork that fails, propagates its `OSError` (`PermissionError`,
+  `BlockingIOError`, ...) out of `detach_card`, `_detach_recorded` and `detach_board`, after releasing the claims and
+  the lease where one is held.
+- **`unlit`.** `harness` answers `DetachRefused`, and `runs` raises `DetachRefusedError(kind, message)`, its text
+  `<kind>: <message>`, after the same releases; the `Run` use case lets it propagate.
+- **Differs from.** `test_cli` `t:15741` and `t:15761` assert `isinstance(result.exception, OSError)`. The pins are
+  `tests/modules/runs/application/services/test_detach_run_service.py::test_a_run_log_that_cannot_be_opened_releases_through_the_recorded_stage`
+  and
+  `tests/modules/runs/application/services/test_hand_off_service.py::test_a_refused_detach_releases_the_handed_off_lease_and_raises`.
+- **Commit.** `9829045`.
+- **Milestone 5.** No recording holds a failed fork; the replay expects nothing.
+
+## A run's git or walk failure is an envelope
+
+- **`am`.** A `GitError` (and a `VerifyError` or `MergeInProgressError`) escaping a run was not in `HANDLED`: the
+  command crashed with a traceback and no envelope (`test_cli` `t:4130`). A refused walk was an `EngineError` envelope.
+- **`unlit`.** `WorkflowStepFailed` is the envelope `{"type": "WorkflowStepError", ...}` and `WalkFailed` is
+  `SubtaskWalkError`, both exit 3, foreground and in a detached child's report alike. A journal write that gives up
+  mid-walk is the store's `StoreBusyError`, as in `am` (`store_busy_exit_3.json:205-212`).
+- **Differs from.** The pins are `tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`
+  rows `workflow-step-failed` and `walk-failed`, and
+  `tests/modules/runs/application/logic/test_report_text.py::test_an_error_report_names_the_errors_own_class_and_its_text`
+  rows `a-step-failure-keeps-its-class` and `a-walk-failure-keeps-its-class`.
+- **Commit.** `6d69374`.
+- **Milestone 5.** No recording holds either type; the replay expects nothing.
+
+## The run tree lies in `unlit`'s data folder
+
+- **`am`.** Keeps a run's files (the journal, each attempt's `prompt.txt`, `result.json`, `stdout.log`, the stand-in's
+  `fake-claude.log`) under `$XDG_DATA_HOME/agent-manager/runs/<run>`.
+- **`unlit`.** Under `$XDG_DATA_HOME/unlit/runs/<run>` (`StoreLayout.runs_path`, data folder from
+  `unlit/bootstrap/settings.py`), decided by the phase design (P3 §5, §6 `runstore`: the store is `unlit`'s own).
+- **Differs from.** Every recording that names a run file: `one_card_run` (`one_card_run.json:1020`, 139 lines),
+  `wiring_card_run` (`wiring_card_run.json:317`, 146 lines), and the other recordings that read logs or the stand-in's
+  log.
+- **Commit.** `300f085` (milestone 2, which made `StoreLayout`).
+- **Milestone 5.** The replay expects `<tmp>/sandbox/data/unlit/` where a recording says
+  `<tmp>/sandbox/data/agent-manager/` (`replay_expected.py`, `run-tree`); the replay's sandbox links
+  `data/agent-manager` to `data/unlit` so the scenarios' own `run_dir` finds the tree.
+
+## A result schema's descriptions state the contract
+
+- **`am`.** A result model's docstring is the `description` of the JSON schema embedded in every agent brief, and those
+  docstrings carry `am`'s implementation notes: `reducers.review_gate ... (lines 187-188)`, `walk._document_paths`,
+  `addendum R1`, `D6`. An agent is shown notes about the engine's code that mean nothing to it.
+- **`unlit`.** The models of `unlit/modules/workflow/domain/results.py` state the contract only (this repository's
+  docstring rule), so the embedded schemas carry those texts.
+- **Differs from.** Every brief of every recording with a phase result: `one_card_run.json:2005` (8 lines),
+  `wiring_card_run.json:2128` (8 lines). P3 §5 l. 118-119 ("No other word changes") speaks of the role files; the
+  embedded schema is text shown to agents too, so this is flagged for the maintainer (card `77cfa7d5`'s spec, section
+  10, call 3).
+- **Commit.** `48ae9e1` (milestone 1, which made the result models).
+- **Milestone 5.** The replay expects each `unlit` description where the recording holds `am`'s
+  (`replay_expected.py`, `SCHEMA_DESCRIPTIONS`).
+
+## Every refusal names the `unlit` command
+
+- **`am`.** The read and control commands' refusals name the distribution, where every other refusal names `am`:
+  ``(`agent-manager runs` lists the ones that are)``, ``(`agent-manager runs --all-projects` lists the ones that
+  are)``, ``(`agent-manager status <run>` lists the cards that are)`` and ``; `agent-manager status <run>` shows the run
+  as it stands``.
+- **`unlit`.** Each names `` `unlit `` (`` `unlit runs` ``, `` `unlit status <run>` ``): the engine speaks as `unlit`
+  (P3 §5), and `as_unlit` renames only the word `am`. This generalises
+  [`resume`'s refusals name `unlit status`](#resumes-refusals-name-unlit-status) and
+  [The resumed run's unknown-run refusal names `unlit runs`](#the-resumed-runs-unknown-run-refusal-names-unlit-runs).
+- **Differs from.** `contract_status.json:283` (11 refusals), `contract_logs.json:228,307`, `contract_watch.json:240`
+  (10), `contract_events` (4), `contract_runs` (2), `contract_resume.json:515`, `contract_run.json:1819`,
+  `contract_pause`, `contract_cancel` and `contract_reset` (1 each). The `unlit` pin is
+  `tests/modules/runs/domain/test_errors.py::test_an_unknown_run_names_the_run_the_repository_and_unlit_runs`.
+- **Commit.** `300f085` (milestone 2, the read commands), `adace35` and `ed109fb` (milestone 5, `resume`).
+- **Milestone 5.** The replay expects `` `unlit `` where a recording says `` `agent-manager `` (`replay_expected.py`,
+  `refusals-name-unlit`); a check written for `am` reads the `unlit` text back through `replay_seams.READ_RENAMES`.
+
+## The board's no-project refusal names `unlit init`
+
+- **`am`.** A board command run outside a registered project fails with `brd`'s text, ``no registered project at or
+  above <dir>; run `brd init` there``, carried in a `BoardError`.
+- **`unlit`.** The board is `unlit`'s own: the refusal ends ``run `unlit init` there``
+  (`unlit/modules/workflow/adapters/board_module_board.py`, as `unlit/cli/commands/board.py` and `projects.py` say it).
+- **Differs from.** `contract_run.json:1595` (the `git-only` row). The `unlit` pin is
+  `tests/modules/workflow/adapters/test_board_module_board.py::test_a_board_failure_becomes_a_board_error`, row `tree
+  outside a project`.
+- **Commit.** `480520c`.
+- **Milestone 5.** The replay expects ``run `unlit init` there`` where the recording says ``run `brd init` there``
+  (`replay_expected.py`, `board-init-names-unlit`); the recordings' commit subjects `brd init` are left.
+
+## The run database is `runs.db`
+
+- **`am`.** Keeps its store at `$XDG_DATA_HOME/agent-manager/am.db`.
+- **`unlit`.** Keeps it at `$XDG_DATA_HOME/unlit/runs.db` (`StoreLayout.database_path`,
+  `unlit/modules/runstore/domain/store_layout.py`), beside the board's `unlit.db` (P3 §6 l. 144).
+- **Differs from.** `contract_backup.json:190` (the `no_database` refusal names the store; after `as_unlit`, which
+  renames the word `am` in `am.db`, and `run-tree`, the expected form reads `<tmp>/sandbox/data/unlit/unlit.db`).
+- **Commit.** `300f085` (milestone 2, which made `StoreLayout`).
+- **Milestone 5.** The replay expects `<tmp>/sandbox/data/unlit/runs.db` (`replay_expected.py`, `store-file`). Three
+  frozen attributes name `am.db` and are replaced while a replay runs (`replay_seams.SEAMS`):
+  `contract_reads.STORE_ENTRY` for `contract_status` (the store's creation), `store_contention.STORE_NAME` for
+  `contract_status` and `store_busy_exit_3` (the write lock another process holds), and
+  `feed_contract.Feed.replace_database` for `feed_replaced_larger` and
+  `feed_replaced_smaller` (which remove the store and its `-wal` and `-shm` files).
+
+## The default backup is named for `unlit`
+
+- **`am`.** `am backup` with no `--out` writes `$XDG_DATA_HOME/agent-manager/backups/am-<UTC stamp>.db`.
+- **`unlit`.** `unlit backup` writes `$XDG_DATA_HOME/unlit/backups/unlit-<UTC stamp>.db` (`StoreLayout.backup_path`).
+- **Differs from.** `contract_backup.json:292`.
+- **Commit.** `300f085`.
+- **Milestone 5.** The replay masks `unlit-<UTC stamp>.db` to `unlit-<stamp>.db` (`replay_subject.mask_unlit_backups`,
+  the `as_unlit` image of `masking.BACKUP_STAMP`) and expects `<tmp>/sandbox/data/unlit/backups/unlit-<stamp>.db`
+  (`replay_expected.py`, `backup-name`). `contract_reads.stamp_near` reads the path with `/backups/unlit-` as
+  `/backups/am-`, and `contract_reads.DATA_FOLDER` is `unlit` while `contract_backup` runs, so the recorded backups
+  folder is `unlit`'s (`replay_seams.SEAMS`).
+  The backup's `size_bytes` is not expected: the store records absolute paths, so the size of `runs.db` follows the
+  length of the replay's temporary folder (`253952`, `262144` and `270336` bytes in three folders), where the recording
+  holds `am.db`'s `258048` unmasked. `contract_backup` is therefore not compared with its recording; its own checks
+  run against `unlit` (`replay_subject.CHECKED_ONLY`).
+
+## The follower's hello carries `unlit`'s version under the key `am`
+
+- **`am`.** `watch --follow`'s first line is `{"event": "watch", "schema": 2, "am": "<am's version>", ...}`.
+- **`unlit`.** The key stays `am`, part of the frozen stream shape (`tests/scenario/feed_contract.py:41`); its value is
+  `unlit`'s installed version, which `bootstrap/` hands to `WatchService`.
+- **Differs from.** `feed_cursor_above_head.json:3578`, `feed_replaced_larger.json:3230`, `feed_snapshot_race.json:2379`,
+  and the hellos of `feed_cursor_at_head`, `feed_from_now`, `feed_replaced_smaller`, `feed_since_seq_resume` (two),
+  `detached_board_pause_resume` and `detached_milestone_pause_resume`, which hold `am`'s `0.2.0` unmasked. The `unlit`
+  pin is `tests/modules/runstore/application/logic/test_watch.py::test_watch_hello_is_schema_2`.
+- **Commit.** `24d38c1` (milestone 2, `watch`).
+- **Milestone 5.** `as_unlit` renames every key, so the expected hello holds `unlit`; the replay expects the key `am`
+  again with `importlib.metadata.version("unlit")` (`replay_expected.py`, `hello-version`).
+
+## Help and usage text is `unlit`'s own
+
+- **`am`.** Its help is `am`'s program, rendered by Typer 0.27.2.
+- **`unlit`.** Its help is `unlit`'s, rendered by Typer 0.29: the root help is the whole program, board and engine
+  (`A dark software factory.`; `contract_am.json:141`); a type column shows `<bool>` on a flag
+  (`contract_pause.json:246`); options backed by the profile say "Omitted: the profile's ..." and show no
+  `[default: ...]` (`contract_run.json:199`, `run --help`); `brd board` reads `unlit board`; an optional argument's row in the Arguments panel shows its
+  bare name, `RUN_ID`, as `am`'s `events` already showed `RUN` (`contract_status.json:272`); a repeatable option shows
+  `<list[str]>` where `am` showed `<str>` (`resume --help`'s `--verify`); `backup`'s help names `runs.db` and
+  `unlit-<UTC stamp>.db`; and Rich re-wraps and re-pads lines the longer
+  name lengthens (`contract_logs.json:216`, `logs --help`). In a usage error, Rich pads the box to the terminal's 100
+  characters, where the rename (`AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`) lengthened the recorded line past it
+  (`contract_run`'s `--verify-from-env` refusals).
+- **Differs from.** Every `--help` command of `contract_am`, `contract_run`, `contract_status`, `contract_runs`,
+  `contract_events`, `contract_logs`, `contract_watch`, `contract_pause`, `contract_cancel`,
+  `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
+  `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
+  `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
+- **Commit.** `8c48462` (phase 01, the root help); each command's help since.
+- **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
+  (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
+  box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
+  help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check requires.
+
+## A released run's context writes into no other run
+
+- **`am`.** A run's writes go through the `Store` object the code was handed, so work that outlives its run writes into
+  that run's closed store and fails.
+- **`unlit`.** `DbRunHolds` picks the store by the calling context. A context that took or adopted holds of which none is
+  still open is refused with `NoRunOpenError`, whatever other runs this process still holds, so a thread left over from
+  one milestone of a board run writes nothing into a sibling's run. Only a context that never held a run writes into the
+  newest hold open.
+- **Differs from.** No recording: no scenario releases a run while its threads still work. The `unlit` pins are
+  `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_abandoned_worker_of_a_released_run_writes_nothing_into_a_sibling_run`
+  and `::test_a_context_whose_hold_was_released_writes_into_no_other_hold`.
+
+## An interrupted run kills its agents and keeps its lease until its threads return
+
+- **`am`.** A milestone's lanes are tasks of one event loop: a Ctrl-C, a crashed control watcher or a lane's
+  `BaseException` cancels them where they stand, and the lease is released after that.
+- **`unlit`.** A lane is a worker thread, which cannot be cancelled. A run torn down that way calls `StopSignal.abort()`:
+  each walk's task is cancelled on its own loop, so the running turn's `LaunchHandle` kills the harness process group
+  and the verification command's tree, as a cancelled step turn does. `SuperviseService`, `DbRunHolds.controlled` (a
+  card run and a task resume) and the Integrate wait then wait for their threads, and the lease and claims are released
+  only after the last one returned; a further Ctrl-C does not shorten that wait. A `kill -9` leaves a lease whose pid is
+  dead, which a resume takes over.
+- **Not killed.** A git command and a verification command that runs outside a walk (a merged base's, Integrate's final
+  suite) run to their end, the latter for at most its timeout, and the run holds its lease until then.
+- **Differs from.** No recording: no scenario interrupts a run. The `unlit` pins are
+  `tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`,
+  `tests/modules/runs/application/services/test_supervise_service.py::test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads`,
+  `::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread`,
+  `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_controlled_work_that_is_abandoned_is_aborted_and_waited_for`,
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_released`
+  and `tests/modules/workflow/adapters/test_pygents_engine.py::test_an_abort_kills_the_running_turns_process_and_writes_nothing_more`.
+
+## A subtask recorded done is never rewritten escalated
+
+- **`am`.** `lane` keeps the subtask in hand after it records it `done`, so a failure of the done comment's outbox (a
+  busy store) or of a later story write records that finished subtask `escalated`. Its card is already done on the board,
+  so no resume reopens it.
+- **`unlit`.** `LaneService.run` lets go of the subtask once it is recorded `done`: such a failure escalates the story
+  and the lane, naming no subtask, and the subtask stays `done`.
+- **Differs from.** No recording: no scenario fails a write after a subtask finished. The `unlit` pins are
+  `tests/modules/runs/application/services/test_lane_service.py::test_a_failure_after_a_subtask_is_recorded_done_leaves_it_done`
+  and `::test_a_story_row_failing_after_the_last_subtask_leaves_every_subtask_done`.
+
+## A resume reads the run again under its lease
+
+- **`am`.** A resume refuses a canceled run on a read made before it takes the lease, then writes that stale copy back
+  `started`: an `am reset` that lands between the two reports `canceled` and the resume drives the run anyway.
+- **`unlit`.** Under the hold `TaskResumeService.resume` and `MilestoneEngineService.recorded` read the run again and
+  refuse one that was canceled or finished meanwhile (`NotResumableError`), with nothing written.
+- **Differs from.** No recording: no scenario resets a run while it is being resumed. The `unlit` pins are
+  `tests/modules/runs/application/services/test_task_resume_service.py::test_a_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written`
+  and
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written`.
+
+## A stopped lane of a board run does not wait for a shared slot
+
+- **`am`.** A lane queued on the board's shared semaphore looks at its stop only once it holds a slot, which another
+  milestone's lanes may keep for hours: until then a paused or canceled milestone records nothing and keeps its lease.
+- **`unlit`.** On slots handed to `SuperviseService.supervise`, a stop that fires (a pause, a cancel or an escalation)
+  ends the wait: the lane records `stopped` without a slot. A run with slots of its own waits as before.
+- **Differs from.** No recording: no board scenario stops a milestone while its lane is queued. The `unlit` pin is
+  `tests/modules/runs/application/services/test_supervise_service.py::test_a_lane_queued_on_a_slot_another_run_holds_ends_stopped_without_it`.
+
+## A milestone's board and git calls run off the event loop
+
+- **`am`.** A milestone's preflight, its start flush, its stale-story re-roll and its closing comments run synchronously
+  on the loop a board run's milestones share, so no sibling's control watcher runs while one of them waits on the board
+  or on a fetch.
+- **`unlit`.** `MilestoneRunService.run_async` runs the preflight, and `MilestoneEngineService.run` the flush, the
+  re-roll and the comments, on worker threads. Start-ups still take turns, in dispatch order; a cancellation waits for a
+  call made under the hold before the hold is released.
+- **Differs from.** No recording: the replays see the same calls in the same order. The `unlit` pins are
+  `tests/modules/runs/application/services/test_milestone_run_service.py::test_the_loop_keeps_turning_while_a_milestones_board_or_git_call_blocks`,
+  `::test_a_cancel_during_a_call_under_the_hold_waits_for_it_before_the_hold_is_released` and
+  `tests/modules/runs/application/services/test_board_run_service.py::test_milestones_start_up_one_at_a_time_in_the_order_they_are_dispatched`.
+
+## `git fetch origin` has a timeout
+
+- **`am`.** The refresh waits for `git fetch origin` with no limit, so a hung remote stalls the run for good, holding
+  the repository's git lock.
+- **`unlit`.** The fetch gets `FETCH_TIMEOUT` (600 s); a git that does not finish is killed and the refresh fails with
+  `git did not finish within 600s`, as any other fetch failure does. What git itself started (an `ssh`) is not killed
+  with it, so that the fetch can still prompt on the terminal.
+- **Differs from.** No recording: no scenario has a remote that hangs. The `unlit` pins are
+  `tests/modules/workflow/application/test_refresh_repository.py::test_only_the_fetch_is_given_a_time_limit` and
+  `tests/modules/workflow/adapters/test_git_cli.py::test_the_timeout_reaches_the_run_and_a_git_that_does_not_finish_is_a_git_error`.
+
+
+## Every ready lane starts, however many roots the graph has
+
+- **`am`.** `grafo.TreeExecutor` begins with one worker per root and adds some only when its queue outgrows them: with two
+  roots, two stories a finished one unblocks can leave one of them idle while the others run.
+- **`unlit`.** `GrafoGraphRunner` gives the executor every node as a root, each holding itself back until its blockers
+  returned, so a ready story or milestone starts at once.
+- **Differs from.** No recording: no scenario has that shape. The `unlit` pin is
+  `tests/modules/runs/adapters/test_grafo_graph_runner.py::test_every_ready_node_starts_at_once_however_many_roots_the_graph_has`.
+
+## `--repo-dir` is located before the isolation is probed
+
+- **`am`.** `run` probes the isolation mode first and locates `--repo-dir` second, inside `resolve_base_branch`
+  (`cli.py:2223-2227`), so a bad `--repo-dir` with a named mode this host cannot start is refused as
+  `IsolationUnavailableError`.
+- **`unlit`.** `RunFlagsService.settle` locates the repository and reads its profile first, since the profile decides the
+  mode to probe, so the same two faults are refused as `RepoDirError` and nothing is probed. A dry run probes nothing in
+  either.
+- **Differs from.** No recording: no scenario holds both faults at once. The pin is
+  `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git`.
+- **Commit.** `a9dc3a5`.
+- **Milestone 5.** The replay expects nothing different.
+
+## A board preflight derives every prefix and looks up every branch before it judges any
+
+- **`am`.** `board_prefixes` checks each card's prefix as it derives it, and `milestone_bases` looks a blocker's branch up
+  while it judges one milestone, so the first milestone's refusal (a blank or shared prefix, `MilestoneBlockersError`)
+  ends the preflight before a later card is derived or a later branch looked up.
+- **`unlit`.** `BoardPreflightService` derives every prefix before it checks any, and looks up every needed branch before
+  it judges any milestone's blockers, so a later derivation that raises wins over an earlier card's blank or shared
+  prefix, and a later lookup's `WorkflowStepError` wins over an earlier milestone's `MilestoneBlockersError`.
+- **Differs from.** No recording: no scenario fails a derivation or a lookup. The pins are
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_later_milestones_failing_lookup_wins_over_an_earlier_milestones_two_blockers`
+  and `::test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix`.
+- **Commit.** `68e960a`.
+- **Milestone 5.** The replay expects nothing different.

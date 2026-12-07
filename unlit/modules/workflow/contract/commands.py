@@ -43,3 +43,85 @@ class WalkSubtask:
     extra_context: Mapping[str, object] = field(default_factory=dict)
     stop: StopSignal | None = None
     resume_from: SavedCheckpoint | None = None
+
+
+@dataclass(frozen=True)
+class RunGit:
+    """Run git once in the repository at `repo`, an absolute path, with `argv`: the arguments after `-C <repo>`, each one
+    argument, with no shell and no lock."""
+
+    repo: Path
+    argv: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CheckRef:
+    """Ask whether `ref` resolves in the repository at `repo`, an absolute path, with no lock."""
+
+    repo: Path
+    ref: str
+
+
+@dataclass(frozen=True)
+class RefreshRepository:
+    """Under the git lock of the repository at `repo`, an absolute path: fetch `origin` when it is one of its remotes,
+    then prune its worktree records."""
+
+    repo: Path
+
+
+@dataclass(frozen=True)
+class EnsureWorktree:
+    """Make sure `branch` is checked out in a worktree at `worktree` of the repository at `repo_dir`, a missing branch cut
+    from `base`; with `fast_forward`, local `base` is first fast-forwarded to `origin/<base>` when that loses nothing."""
+
+    branch: str
+    base: str
+    worktree: Path
+    repo_dir: Path
+    fast_forward: bool = False
+
+
+@dataclass(frozen=True)
+class MergeTip:
+    """Merge `tip` into `integration_branch`, checked out at `worktree` of the repository at `repo_dir` (made from
+    `base_branch` when missing); a conflict is left in progress for a resolver."""
+
+    repo_dir: Path
+    worktree: Path
+    integration_branch: str
+    base_branch: str
+    tip: str
+
+
+@dataclass(frozen=True)
+class MeasureMerge:
+    """Read what git says about the merge in `worktree`, changing nothing."""
+
+    worktree: Path
+
+
+@dataclass(frozen=True)
+class VerifySuite:
+    """Judge the verification suite `commands` in `worktree`, an existing absolute folder: an empty suite is judged
+    before anything runs and is skipped only when `allow_no_verification`; otherwise each command runs in order, stopping
+    at the first that fails."""
+
+    worktree: Path
+    commands: tuple[str, ...]
+    allow_no_verification: bool
+
+
+@dataclass(frozen=True)
+class SetCardStatus:
+    """Write `status` on the card `card_id` of the board of the repository at `repo`, an absolute path, then roll it up
+    the card's ancestors, under the board's write lock."""
+
+    repo: Path
+    card_id: str
+    status: str
+
+
+@dataclass(frozen=True)
+class DescribeWorkflows:
+    """Describe each declared workflow: its name, its current digest and the agent phases it dispatches."""

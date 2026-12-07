@@ -1,0 +1,95 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from unlit.modules.runs.domain.census import Census
+from unlit.modules.runs.domain.claims import LeaseHolder
+from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.published import Card, CardNode
+from unlit.modules.runs.domain.resume import RunCheckpoint
+from unlit.modules.runs.domain.supervisor_plan import PlannedStory
+
+
+@dataclass(frozen=True)
+class MilestonePreflight:
+    """What stage 1 of a milestone run read and decided: everything the recorded stage and the engine read afterwards.
+
+    `resumed` is the recorded run as it was loaded, unchanged, and `None` on a fresh run; on a resume `base_branch`,
+    `branch_prefix` and `max_concurrent` are the recorded run's. `plan` is the run's census, `levels` its pending waves,
+    `tips` its stories' tip branches and `keys` the claim keys the run holds. `run_record` is the run row the recorded
+    stage writes, and `run_id` its id. Equal by value.
+    """
+
+    root: Path
+    resumed: Run | None
+    milestone_card: CardNode
+    plan: Census
+    levels: list[list[PlannedStory]]
+    tips: list[dict[str, str]]
+    keys: list[str]
+    base_branch: str
+    branch_prefix: str
+    max_concurrent: int
+    run_id: str
+    run_record: Run
+
+
+@dataclass(frozen=True)
+class RecordedMilestoneRun:
+    """A milestone run past its recorded stage: its lease held, its run row and its plan rows written.
+
+    `run_id` is the run, `token` the lease token its hold yielded, `rows` the plan rows recorded, keyed by story id and,
+    within a story, by subtask id. `checkpoints` are what a resume continues, keyed by card id, and `None` on a fresh
+    run. `took_over` is the lease of this run that the hold displaced on a resume, `None` when it displaced none and
+    always on a fresh run. Equal by value.
+    """
+
+    run_id: str
+    token: str
+    rows: dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
+    checkpoints: dict[str, RunCheckpoint] | None
+    took_over: LeaseHolder | None = None
+
+
+@dataclass(frozen=True)
+class CardPreflight:
+    """What stage 1 of a card run read and decided: everything the recorded stage and the engine read afterwards.
+
+    `card` is the card the run drives and `parent` the card it sits under, both as the board showed them. `branch` is
+    the card's task branch, `worktree` the folder it is checked out in, `base_branch` the branch it starts from and
+    `claims` the claim keys the run holds. `run_record`, `story` and `subtask` are the `started` rows the recorded stage
+    writes, and `run_id` the run's id. Equal by value.
+    """
+
+    root: Path
+    card: Card
+    parent: Card
+    branch: str
+    worktree: Path
+    base_branch: str
+    claims: list[str]
+    run_id: str
+    run_record: Run
+    story: StoryRun
+    subtask: SubtaskRun
+
+
+@dataclass(frozen=True)
+class BoardPreflight:
+    """What stage 1 of a board run read and decided: everything the engine reads afterwards, so it never reads the board
+    again.
+
+    `levels` are the open milestones' dependency levels and `milestones` is `levels` flattened in level order. `prefixes`
+    holds each open milestone's branch prefix, then each of its direct blocker roots'; `bases` the branch each open
+    milestone stacks on. `levels_payload` is the run's `levels` value, one `{"level": i, "milestones": [ids]}` per level.
+    A board run has no run id. Equal by value.
+    """
+
+    root: Path
+    base_branch: str
+    max_concurrent: int
+    levels: list[list[CardNode]]
+    milestones: list[CardNode]
+    prefixes: dict[str, str]
+    bases: dict[str, str]
+    levels_payload: list[dict[str, Any]]

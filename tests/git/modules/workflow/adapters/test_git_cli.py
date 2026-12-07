@@ -70,6 +70,62 @@ def test_a_failing_command_raises_a_git_error(tmp_path, arrange, argv, exit_code
     assert str(raised.value) == f"{raised.value.message} (argv={whole!r}, exit_code={exit_code})"
 
 
+def a_repository_with_a_branch_a_tag_and_a_remote_tracking_ref(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "branch", "a-branch")
+    git(repo, "tag", "a-tag")
+    git(repo, "update-ref", "refs/remotes/origin/a-remote-branch", "HEAD")
+    return repo
+
+
+@pytest.mark.parametrize("arrange, name, exit_code", [
+    pytest.param(a_repository_with_a_branch_a_tag_and_a_remote_tracking_ref, "a-branch", 0, id="a local branch exists"),
+    pytest.param(a_repository_with_a_branch_a_tag_and_a_remote_tracking_ref, "a-tag", 1, id="a tag is no branch"),
+    pytest.param(a_repository_with_a_branch_a_tag_and_a_remote_tracking_ref, "a-remote-branch", 1,
+                 id="a remote-tracking ref is no branch"),
+    pytest.param(a_repository_with_a_branch_a_tag_and_a_remote_tracking_ref, "origin/a-remote-branch", 1,
+                 id="a remote-tracking ref is no branch under its remote name either"),
+    pytest.param(outside, "a-branch", 128, id="outside a repository is a failure and no answer"),
+])
+def test_the_local_branch_lookup_answers_for_local_branches_only(tmp_path, arrange, name, exit_code):
+    folder = arrange(tmp_path)
+
+    try:
+        GIT.run(["-C", str(folder), "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"])
+        answered = 0
+    except GitError as error:
+        answered = error.exit_code
+
+    assert answered == exit_code
+
+
+def a_clone(tmp_path: Path) -> Path:
+    return behind_origin(tmp_path)[0]
+
+
+def a_detached_repository(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "checkout", "-q", "--detach")
+    return repo
+
+
+@pytest.mark.parametrize("arrange, ref, printed_name", [
+    pytest.param(a_clone, "refs/remotes/origin/HEAD", "origin/main\n", id="origin HEAD of a clone prints its branch"),
+    pytest.param(a_repository, "refs/remotes/origin/HEAD", None, id="origin HEAD with no origin fails"),
+    pytest.param(a_repository, "HEAD", "main\n", id="HEAD on a branch prints its short name"),
+    pytest.param(a_detached_repository, "HEAD", None, id="a detached HEAD fails"),
+])
+def test_the_short_symbolic_ref_lookups_of_a_base_branch(tmp_path, arrange, ref, printed_name):
+    folder = arrange(tmp_path)
+
+    try:
+        answered = (0, GIT.run(["-C", str(folder), "symbolic-ref", "--quiet", "--short", ref]))
+    except GitError as error:
+        answered = (error.exit_code, None)
+
+    assert answered == (1 if printed_name is None else 0, printed_name)
+
+
 def test_a_missing_git_executable_becomes_a_git_error(tmp_path):
     argv = ["-C", str(tmp_path), "rev-parse", "HEAD"]
 

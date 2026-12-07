@@ -1,0 +1,102 @@
+from collections.abc import Callable
+from pathlib import Path
+
+from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.board_claims import board_claims
+from unlit.modules.runs.application.logic.board_levels import board_levels
+from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
+from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
+from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.domain.errors import ClaimedError
+from unlit.modules.runs.domain.preflight import BoardPreflight
+from unlit.modules.runs.domain.published import CardNode
+
+
+class BoardPreflightService:
+    """Stage 1 of a board run: every read and refusal it makes before anything is started or written. Reads the board
+    through `RunsBoard`, each needed blocker's integrate branch through `WorkflowSteps.ref_exists` and the claims through
+    `RunRecords`, with time from `Clock`; it writes nothing through any of them and refreshes nothing. `read` is the same
+    stage without the claim check, for a preview."""
+
+    def __init__(self, records: RunRecords, board: RunsBoard, steps: WorkflowSteps, clock: Clock) -> None:
+        self._records = records
+        self._board = board
+        self._steps = steps
+        self._clock = clock
+
+    def preflight(
+        self,
+        *,
+        root: Path,
+        base_branch: str | None,
+        branch_prefix_of: Callable[[CardNode], str],
+        max_concurrent: int = 1,
+    ) -> BoardPreflight:
+        """What stage 1 of a board run of the repository at `root`, an absolute path, read and decided: `read`, then the
+        claim check.
+
+        In this order, an earlier refusal winning and each leaving nothing written, no git refresh and the clock unread:
+        `ValueError` for a `max_concurrent` below 1, for a `base_branch` that is `None` or empty, and for a relative
+        `root`, all before the board is read; `BoardError` from the board, read once; `DependencyCycleError` for a cycle
+        among the open milestones; whatever `branch_prefix_of` raises, it being asked once for each open milestone in
+        level order and then for each of their direct blocker roots, every one asked before any is checked; then
+        `ValueError` for a missing, blank or shared prefix among them; a `WorkflowStepError` of a lookup, each
+        unlanded, not open direct blocker's integrate branch being looked up once, as `ref_exists(root,
+        "refs/heads/<branch>")`, before any milestone's blockers are judged; `MilestoneBlockersError` for the first
+        open milestone left with two or more blockers to stack on; then, only when a milestone is open, `ClaimedError`,
+        the clock read once, when another run's live lease holds one of the open milestones' claim keys, asked in level
+        order.
+
+        `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
+        direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
+        [ids]}` per level. With nothing open every collection is empty and the claims are not asked.
+        """
+        pre = self.read(root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent)
+        if pre.milestones:
+            holder = self._records.live_claim(board_claims(pre.milestones, pre.prefixes), excluding=None)
+            if holder is not None:
+                raise ClaimedError(holder, self._clock.now())
+        return pre
+
+    def read(
+        self,
+        *,
+        root: Path,
+        base_branch: str | None,
+        branch_prefix_of: Callable[[CardNode], str],
+        max_concurrent: int = 1,
+    ) -> BoardPreflight:
+        """Everything `preflight` reads, refuses and answers, in the same order, except the claim check.
+
+        `RunRecords` and the clock are never read, and nothing is written through any port: the board is read once,
+        and each unlanded, not open direct blocker's integrate branch is looked up once, as `ref_exists(root,
+        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `MilestoneBlockersError`, with the same texts, and
+        the answer is the `BoardPreflight` `preflight` answers for the same board when no claim is held.
+        """
+        if max_concurrent < 1:
+            raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
+        if not base_branch:
+            raise ValueError("a board run needs a base branch")
+        if not root.is_absolute():
+            raise ValueError(f"preflight needs an absolute root, got {root!r}")
+        all_roots = self._board.roots(repo_dir=root)
+        levels = board_levels(all_roots)
+        milestones = [card for level in levels for card in level]
+        prefixes = board_prefixes([(card.id, branch_prefix_of(card)) for card in prefix_cards(milestones, all_roots)])
+        lookups = bases_lookups(all_roots, prefixes)
+        local = {branch for branch in lookups if self._steps.ref_exists(root, f"refs/heads/{branch}")}
+        bases = milestone_bases(all_roots, prefixes, local, base_branch)
+        return BoardPreflight(
+            root=root,
+            base_branch=base_branch,
+            max_concurrent=max_concurrent,
+            levels=levels,
+            milestones=milestones,
+            prefixes=prefixes,
+            bases=bases,
+            levels_payload=[
+                {"level": index, "milestones": [card.id for card in level]} for index, level in enumerate(levels)
+            ],
+        )

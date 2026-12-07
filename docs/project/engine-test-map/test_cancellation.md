@@ -7,10 +7,11 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_cancellation.py`, which tests the
 
 ## Findings
 
-1. An `asyncio` cancel of the walk and the kill of the process its turn launched are not driven end to end: there is
-   no async entry (deviation "The walk is the workflow controller's `WalkSubtask`"); the kill is proved at the bridge
-   by `H::test_cancelling_a_bridge_call_kills_the_process_its_launch_started`, and a killed walk's resumable turn by
-   `WR`; `unlit cancel`, a `StopSignal.request("cancel")` that parks, is the run commands'. Milestone 5.
+1. There is no async entry to the walk (deviation "The walk is the workflow controller's `WalkSubtask`"), so the cancel
+   and the resumable turn are proved apart: through the real composition, Ctrl-C on a card run and on a story run kills
+   the agent's process before the run's lease is released (`tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`); a killed walk's resumable turn is proved by `WR`.
+   `unlit cancel`, a `StopSignal.request("cancel")` that parks, is the run commands'. Closed by the deviation
+   [An interrupted run kills its agents](../engine-deviations.md#an-interrupted-run-kills-its-agents-and-keeps-its-lease-until-its-threads-return).
 
 ## Where each class went
 
@@ -27,7 +28,7 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_cancellation.py`, which tests the
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_cancelling_mid_agent_phase_kills_the_process_and_leaves_a_resumable_turn:215` | reshaped | `WR::test_a_killed_walk_resumes_at_the_phase_it_died_in`, `H::test_cancelling_a_bridge_call_kills_the_process_its_launch_started` | a walk killed mid-dispatch stands in for the cancel (Finding 1) |
+| `test_cancelling_mid_agent_phase_kills_the_process_and_leaves_a_resumable_turn:215` | reshaped | `WR::test_a_killed_walk_resumes_at_the_phase_it_died_in`, `H::test_cancelling_a_bridge_call_kills_the_process_its_launch_started`, `tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run` | a walk killed mid-dispatch stands in for the cancel (Finding 1) |
 | `test_cancelling_mid_step_phase_leaves_a_resumable_turn:303` | reshaped | `WR::test_a_walk_killed_in_a_step_resumes_at_that_step` | |
 | `test_a_resumed_run_cancelled_again_resumes_from_its_own_turn:330` | reshaped | `WR::test_a_walk_killed_twice_resumes_each_time_from_its_own_turn` | |
 | `test_a_cancel_unregisters_the_agent_from_the_stop_signal:377` | reshaped | `T::test_every_exit_unregisters_the_agent_from_the_stop` | row `a base exception unregisters the agent` |

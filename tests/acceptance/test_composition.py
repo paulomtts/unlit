@@ -1,0 +1,425 @@
+import json
+import os
+import subprocess
+import sys
+import textwrap
+import threading
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from unlit.bootstrap.app import App, build_app
+from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
+from unlit.bootstrap.settings import Settings
+from unlit.bootstrap.workflow_controller_steps import WorkflowControllerSteps
+
+HANG_GUARD = 30.0
+"""How long a test waits on a thread, a pipe or a child before it calls the test broken; never compared with a
+duration."""
+
+_APP = textwrap.dedent(
+    """
+    import json
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.app import build_app
+    from unlit.bootstrap.settings import Settings
+    app = build_app(Settings.from_env({"XDG_DATA_HOME": sys.argv[1]}))
+    """
+)
+
+_LOCK_PROBE = _APP + textwrap.dedent(
+    """
+    from unlit.modules.harness.contract import HoldProjectLock, LockHeld
+    result = app.harness.hold_project_lock(HoldProjectLock(Path(sys.argv[2]), "git", 0))
+    if isinstance(result, LockHeld):
+        with result.lock:
+            pass
+    print(type(result).__name__, flush=True)
+    """
+)
+
+_BOARD_LOCK_PROBE = _APP + textwrap.dedent(
+    """
+    from unlit.modules.harness.contract import HoldProjectLock, LockHeld
+    result = app.harness.hold_project_lock(HoldProjectLock(Path(sys.argv[2]), "board", 0))
+    if isinstance(result, LockHeld):
+        with result.lock:
+            pass
+    print(type(result).__name__, flush=True)
+    """
+)
+
+_WORKTREE = _APP + textwrap.dedent(
+    """
+    from unlit.modules.workflow.contract import EnsureWorktree
+    answer = app.workflow.ensure_worktree(EnsureWorktree("m5/c1", "main", Path(sys.argv[3]), Path(sys.argv[2])))
+    print(type(answer).__name__, flush=True)
+    """
+)
+
+_WALK = _APP + textwrap.dedent(
+    """
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    from unlit.modules.workflow.contract import AgentSettings, Card, RunPlace, WalkSubtask
+
+
+    class Subtask:
+        def __init__(self, card_id, branch, base_branch, worktree_path):
+            self.card_id = card_id
+            self.branch = branch
+            self.base_branch = base_branch
+            self.worktree_path = worktree_path
+
+
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    folder = StoreLayout(app.settings.data_dir).run_path(run_id)
+    try:
+        app.runstore.record_run(RecordRun({
+            "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m5",
+            "status": "started", "started_at": "2026-12-04T09:00:00Z",
+        }))
+        app.runstore.record_story(
+            RecordStory({"card_id": STORY, "title": "Story", "level": 0, "status": "started"})
+        )
+        app.runstore.record_subtask_row(RecordSubtaskRow(STORY, {
+            "card_id": CARD, "branch": "m5/" + CARD[:8], "base_branch": "main", "status": "started",
+        }))
+        walked = app.workflow.walk_subtask(WalkSubtask(
+            workflow="task", story_id=STORY,
+            subtask=Subtask(CARD, "m5/" + CARD[:8], "main", repo.parent / "wt"),
+            repo_dir=repo, run=RunPlace(run_id, folder),
+            agents=AgentSettings("direct"), commands=("git rev-parse --verify HEAD",),
+            card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+            parent_story=Card(id=STORY, title="Story", status="in_progress"),
+            extra_context={"suite_cmds": ["git rev-parse --verify HEAD"], "allow_no_verification": False,
+                           "caller_provided": True, "provided_verification": None},
+        ))
+    finally:
+        app.runstore.release_run(ReleaseRun(held.token))
+    prompts = [each.read_text(encoding="utf-8") for each in sorted(folder.rglob("prompt.txt"))]
+    print(json.dumps({"walked": type(walked).__name__, "detail": repr(walked), "prompts": prompts}), flush=True)
+    """
+)
+
+_RUN_LOG = _APP + textwrap.dedent(
+    """
+    from unlit.modules.harness.contract import LogOpened, OpenRunLog
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    opened = app.harness.open_run_log(OpenRunLog(sys.argv[2]))
+    assert isinstance(opened, LogOpened)
+    print(json.dumps({"log": str(opened.log), "folder": str(StoreLayout(app.settings.data_dir).run_path(sys.argv[2]))}))
+    """
+)
+
+_LOST_LEASE = _APP + textwrap.dedent(
+    """
+    import sqlite3
+    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
+    from unlit.modules.runs.contract import Run
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    records = RunstoreRunRecords(app.runstore)
+    records.locate(repo)
+    raised = []
+    try:
+        with records.hold(run_id, ()):
+            with sqlite3.connect(app.settings.data_dir / "runs.db") as thief:
+                thief.execute("DELETE FROM run_leases WHERE run_id = ?", (run_id,))
+            try:
+                records.record_run(Run(
+                    id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+                    status="started", started_at="2026-12-04T09:00:00Z",
+                ))
+            except BaseException as error:
+                raised.append(type(error).__name__)
+                raise
+    except BaseException as error:
+        raised.append(type(error).__name__)
+    print(json.dumps(raised), flush=True)
+    """
+)
+
+_QUEUED = _APP + textwrap.dedent(
+    """
+    from datetime import UTC, datetime
+    from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
+    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
+    from unlit.modules.runs.contract import Run
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    records, outbox = RunstoreRunRecords(app.runstore), RunstoreOutboxRecords(app.runstore)
+    records.locate(repo)
+    with records.hold(run_id, ()):
+        records.record_run(Run(
+            id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+            status="started", started_at="2026-12-04T09:00:00Z",
+        ))
+        outbox.enqueue_comment(
+            run_id=run_id, card_id="card-1", key="key-1", body="the run ended", now=datetime(2026, 12, 4, 9, tzinfo=UTC),
+        )
+    pending = outbox.pending_comments(run_id, None)
+    print(json.dumps([[each.run_id, each.card_id, each.key, each.body] for each in pending]), flush=True)
+    """
+)
+
+_RUN_CHECKPOINT = _APP + textwrap.dedent(
+    """
+    from datetime import UTC, datetime
+    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
+    from unlit.modules.runs.contract import Run, StoryRun, SubtaskRun
+    from unlit.modules.runs.domain.errors import RecordsRefusedError
+    from unlit.modules.runstore.contract import CheckpointEntry, Recorded, SaveCheckpoint
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    records = RunstoreRunRecords(app.runstore)
+    records.locate(repo)
+    at = datetime(2026, 12, 4, 9, tzinfo=UTC)
+    with records.hold(run_id, ()):
+        records.record_run(Run(
+            id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+            status="started", started_at="2026-12-04T09:00:00Z",
+        ))
+        records.record_story(StoryRun(card_id="s1", title="Story", level=0))
+        records.record_subtask("s1", SubtaskRun(card_id="c1", branch="m5/c1", base_branch="main"))
+        for reason, name in (("turn", "first"), ("escalated", "second")):
+            saved = app.runstore.save_checkpoint(SaveCheckpoint("c1", CheckpointEntry("task", "d1", reason, {"name": name}, at, None)))
+            assert isinstance(saved, Recorded), saved
+    newest = records.run_checkpoint(run_id, "c1")
+    turn = records.run_checkpoint(run_id, "c1", turn_only=True)
+    unknown = records.run_checkpoint("20261204T090000Z-0000aaaa", "c1")
+    try:
+        records.latest_checkpoint("c1")
+        refused = None
+    except RecordsRefusedError as error:
+        refused = error.kind
+    print(json.dumps({
+        "newest": [newest.run_id, newest.reason, newest.agent],
+        "turn": [turn.run_id, turn.reason, turn.agent],
+        "unknown": unknown,
+        "held_read_outside_a_hold": refused,
+    }), flush=True)
+    """
+)
+
+_BUSY_WALK = _APP + textwrap.dedent(
+    """
+    import sqlite3
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
+    from unlit.modules.runs.contract import Card, Run, SubtaskRun
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    folder = StoreLayout(app.settings.data_dir).run_path(run_id)
+    run = Run(
+        id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+        status="started", started_at="2026-12-04T09:00:00Z",
+    )
+    try:
+        app.runstore.record_run(RecordRun({
+            "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m5",
+            "status": "started", "started_at": "2026-12-04T09:00:00Z",
+        }))
+        app.runstore.record_story(
+            RecordStory({"card_id": STORY, "title": "Story", "level": 0, "status": "started"})
+        )
+        app.runstore.record_subtask_row(RecordSubtaskRow(STORY, {
+            "card_id": CARD, "branch": "m5/" + CARD[:8], "base_branch": "main", "status": "started",
+        }))
+        foreign = sqlite3.connect(app.settings.data_dir / "runs.db", isolation_level=None)
+        foreign.execute("BEGIN IMMEDIATE")
+        try:
+            WorkflowSubtaskWalker(app.workflow, run, folder).walk_task(
+                story_id=STORY,
+                subtask=SubtaskRun(card_id=CARD, branch="m5/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt"),
+                repo_dir=repo,
+                commands=("git rev-parse --verify HEAD",),
+                card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+                parent_story=Card(id=STORY, title="Story", status="in_progress"),
+                extra_context={"suite_cmds": ["git rev-parse --verify HEAD"], "allow_no_verification": False,
+                               "caller_provided": True, "provided_verification": None},
+                stop=StopSignal(),
+                resume_from=None,
+            )
+            raised = None
+        except Exception as error:
+            kind, message = getattr(error, "kind", None), getattr(error, "message", str(error))
+            raised = [
+                type(error).__name__,
+                kind,
+                isinstance(kind, str)
+                and message.split(":")[0] == "save_checkpoint"
+                and "stayed busy or locked" in message,
+            ]
+        finally:
+            foreign.execute("ROLLBACK")
+            foreign.close()
+    finally:
+        app.runstore.release_run(ReleaseRun(held.token))
+    print(json.dumps(raised), flush=True)
+    """
+)
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+
+
+def a_repository(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "Test")
+    for name, body in {"README.md": "base\n", **(files or {})}.items():
+        (repo / name).write_text(body, encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "base")
+    return repo
+
+
+def an_app(tmp_path: Path) -> tuple[App, Path]:
+    data = tmp_path / "data"
+    return build_app(Settings.from_env({"XDG_DATA_HOME": str(data)})), data
+
+
+def a_stand_in_path(tmp_path: Path) -> str:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stand_in = bin_dir / "claude"
+    stand_in.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stand_in.chmod(0o755)
+    return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
+def child(script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [sys.executable, "-c", script, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, **(env or {})},
+    )
+
+
+def finished(process: subprocess.Popen[str]) -> str:
+    out, err = process.communicate(timeout=HANG_GUARD)
+    assert process.returncode == 0, err
+    return out.strip()
+
+
+def probe(data: Path, repo: Path) -> str:
+    return finished(child(_LOCK_PROBE, str(data), str(repo)))
+
+
+def test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    shown = CliRunner().invoke(app.cli, ["--help"], obj=app)
+    listed = {name for name in ("run", "resume", "pause", "cancel", "reset") if f" {name} " in shown.stdout}
+    assert (shown.exit_code, listed, app.workflow is not None, app.runs is not None) == (
+        0, {"run", "resume", "pause", "cancel", "reset"}, True, True,
+    )
+
+
+def test_building_the_app_creates_no_run_database(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    assert not (app.settings.data_dir / "runs.db").exists()
+
+
+def test_a_worktree_step_holds_the_repositorys_git_lock_across_processes(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    entered, release = tmp_path / "entered", tmp_path / "release"
+    os.mkfifo(entered)
+    os.mkfifo(release)
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\necho in > '{entered}'\ncat '{release}' > /dev/null\n", encoding="utf-8")
+    hook.chmod(0o755)
+    data = tmp_path / "data"
+    walking = child(_WORKTREE, str(data), str(repo), str(tmp_path / "wt"))
+    reached = threading.Thread(target=lambda: entered.read_text(), daemon=True)
+    reached.start()
+    reached.join(HANG_GUARD)
+    assert not reached.is_alive(), "the worktree step never reached its checkout hook"
+    held_elsewhere = probe(data, repo)
+    with release.open("w"):
+        pass
+    assert (held_elsewhere, finished(walking), probe(data, repo)) == ("LockTimedOut", "WorktreeEnsured", "LockHeld")
+
+
+def test_a_walk_reads_the_repositorys_documents_through_the_reader(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path, {"CLAUDE.md": "the repository rule: every card leaves the gates green\n"})
+    walked = json.loads(finished(child(
+        _WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-c1c1c1c1", env={"PATH": a_stand_in_path(tmp_path)},
+    )))
+    assert walked["walked"] == "SubtaskWalked", walked["detail"]
+    assert walked["prompts"] and "the repository rule: every card leaves the gates green" in walked["prompts"][0]
+
+
+def test_a_detached_runs_log_lands_in_runstores_run_folder(tmp_path: Path) -> None:
+    opened = json.loads(finished(child(_RUN_LOG, str(tmp_path / "data"), "20261204T090000Z-d1d1d1d1")))
+    assert Path(opened["log"]).parent == Path(opened["folder"])
+
+
+def test_a_lost_lease_crosses_the_records_adapter_untouched(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    raised = json.loads(finished(child(_LOST_LEASE, str(tmp_path / "data"), str(repo), "20261204T090000Z-e1e1e1e1")))
+    assert raised == ["LeaseLostError", "LeaseLostError"]
+
+
+def test_a_queued_comment_is_pending_with_the_fields_it_was_queued_with(tmp_path: Path) -> None:
+    repo, run_id = a_repository(tmp_path), "20261204T090000Z-f1f1f1f1"
+    pending = json.loads(finished(child(_QUEUED, str(tmp_path / "data"), str(repo), run_id)))
+    assert pending == [[run_id, "card-1", "key-1", "the run ended"]]
+
+
+def test_a_run_checkpoint_saved_under_a_hold_is_read_back_with_nothing_held(tmp_path: Path) -> None:
+    repo, run_id = a_repository(tmp_path), "20261204T090000Z-a2a2a2a2"
+    read = json.loads(finished(child(_RUN_CHECKPOINT, str(tmp_path / "data"), str(repo), run_id)))
+    assert read == {
+        "newest": [run_id, "escalated", {"name": "second"}],
+        "turn": [run_id, "turn", {"name": "first"}],
+        "unknown": None,
+        "held_read_outside_a_hold": "NoRunOpenError",
+    }
+
+
+def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    raised = json.loads(finished(child(
+        _BUSY_WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-b1b1b1b1", env={"PATH": a_stand_in_path(tmp_path)},
+    )))
+    assert raised == ["RecordsRefusedError", "StoreBusyError", True]
+
+
+def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, data = an_app(tmp_path)
+
+    def elsewhere() -> str:
+        return finished(child(_BOARD_LOCK_PROBE, str(data), str(repo)))
+
+    with BoardModuleRunsBoard(app.workflow_board).write_lock(repo):
+        held = elsewhere()
+
+    assert (held, elsewhere()) == ("LockTimedOut", "LockHeld")
+
+
+@pytest.mark.parametrize("argv, answered", [
+    pytest.param(("symbolic-ref", "--quiet", "--short", "HEAD"), "main\n", id="git's stdout untouched"),
+    pytest.param(("rev-parse", "--verify", "--quiet", "refs/heads/nope"), None, id="a failing git is None"),
+])
+def test_the_runs_steps_adapter_runs_git_through_workflow(tmp_path: Path, argv: tuple[str, ...], answered: str | None) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+
+    assert WorkflowControllerSteps(app.workflow).run_git(repo, argv) == answered
+
+
+def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
+        WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
