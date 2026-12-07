@@ -6,10 +6,13 @@ import textwrap
 import threading
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from unlit.bootstrap.app import App, build_app
+from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
 from unlit.bootstrap.settings import Settings
+from unlit.bootstrap.workflow_controller_steps import WorkflowControllerSteps
 
 HANG_GUARD = 30.0
 """How long a test waits on a thread, a pipe or a child before it calls the test broken; never compared with a
@@ -30,6 +33,17 @@ _LOCK_PROBE = _APP + textwrap.dedent(
     """
     from unlit.modules.harness.contract import HoldProjectLock, LockHeld
     result = app.harness.hold_project_lock(HoldProjectLock(Path(sys.argv[2]), "git", 0))
+    if isinstance(result, LockHeld):
+        with result.lock:
+            pass
+    print(type(result).__name__, flush=True)
+    """
+)
+
+_BOARD_LOCK_PROBE = _APP + textwrap.dedent(
+    """
+    from unlit.modules.harness.contract import HoldProjectLock, LockHeld
+    result = app.harness.hold_project_lock(HoldProjectLock(Path(sys.argv[2]), "board", 0))
     if isinstance(result, LockHeld):
         with result.lock:
             pass
@@ -378,3 +392,34 @@ def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path)
         _BUSY_WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-b1b1b1b1", env={"PATH": a_stand_in_path(tmp_path)},
     )))
     assert raised == ["RecordsRefusedError", "StoreBusyError", True]
+
+
+def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, data = an_app(tmp_path)
+
+    def elsewhere() -> str:
+        return finished(child(_BOARD_LOCK_PROBE, str(data), str(repo)))
+
+    with BoardModuleRunsBoard(app.workflow_board).write_lock(repo):
+        held = elsewhere()
+
+    assert (held, elsewhere()) == ("LockTimedOut", "LockHeld")
+
+
+@pytest.mark.parametrize("argv, answered", [
+    pytest.param(("symbolic-ref", "--quiet", "--short", "HEAD"), "main\n", id="git's stdout untouched"),
+    pytest.param(("rev-parse", "--verify", "--quiet", "refs/heads/nope"), None, id="a failing git is None"),
+])
+def test_the_runs_steps_adapter_runs_git_through_workflow(tmp_path: Path, argv: tuple[str, ...], answered: str | None) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+
+    assert WorkflowControllerSteps(app.workflow).run_git(repo, argv) == answered
+
+
+def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
+        WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))

@@ -1,5 +1,9 @@
+import sqlite3
+from collections.abc import Mapping
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -103,6 +107,30 @@ def test_a_run_with_no_events_is_a_journal_error(world: World) -> None:
     world.holds.release(world.recorded(world.repo), failed=False)
     with pytest.raises(JournalError):
         world.reads.recorded_run(OTHER)
+
+
+def subtask_cards(run: Mapping[str, Any]) -> list[str]:
+    return [subtask["card_id"] for story in run["stories"] for subtask in story["subtasks"]]
+
+
+def test_the_recorded_run_is_read_from_the_events_and_never_from_the_rows(world: World) -> None:
+    world.holds.release(world.recorded(world.repo), failed=False)
+    with closing(sqlite3.connect(world.path)) as connection, connection:
+        connection.execute("DELETE FROM subtasks")
+    recorded, loaded = world.reads.recorded_run(RUN), world.reads.load_run(world.repo, RUN)
+    assert loaded is not None and (subtask_cards(recorded), subtask_cards(loaded)) == (["c1"], [])
+
+
+def test_a_recorded_event_that_is_no_run_is_a_value_error(world: World) -> None:
+    world.holds.release(world.recorded(world.repo), failed=False)
+    with closing(sqlite3.connect(world.path)) as connection, connection:
+        connection.execute(
+            "INSERT INTO events (project_id, run_id, run_seq, ts, kind, payload, source) "
+            "SELECT project_id, run_id, run_seq + 100, ts, kind, ?, source FROM events WHERE kind = 'run_upsert'",
+            ('{"not": "a run"}',),
+        )
+    with pytest.raises(ValueError, match="validation error"):
+        world.reads.recorded_run(RUN)
 
 
 def test_a_live_claim_is_the_first_held_key_of_another_run(world: World) -> None:

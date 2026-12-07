@@ -30,7 +30,7 @@ from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.stack import RootPlan
-from unlit.modules.runs.domain.steps import SubtaskDrive, TipMerge
+from unlit.modules.runs.domain.steps import SubtaskDrive, TipMerge, WalkEnd
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory, SupervisorPlan
 
 REPO = Path("/w/repo")
@@ -643,6 +643,44 @@ def test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it():
     assert marks.index(("done", "b1")) < base
     assert marks.index(("done", "d1")) < base < marks.index(("drive", "c1"))
     assert outcomes == [done(A, 0, "a1"), done(B, 0, "b1"), done(D, 1, "d1"), done(C, 2, "c1", base=plan.roots[C])]
+
+
+@pytest.mark.parametrize("merge, expected", [
+    pytest.param(CLEAN, ["ensure_worktree", "merge_tip", "ref_exists", "verify_suite"], id="clean merges"),
+    pytest.param(
+        TipMerge(conflict=True, files=("shared.txt",), already_merged=False),
+        ["ensure_worktree", "merge_tip", "ref_exists", "verify_suite", "walk_integrate"],
+        id="a conflict resolved by the integrate walk",
+    ),
+])
+def test_a_merged_bases_git_and_verify_calls_run_off_the_event_loop_thread(monkeypatch, merge, expected):
+    plan = a_plan(a_story(A, "a1"), a_story(B, "b1"), a_story(C, "c1", blockers=(A, B)))
+    threads: dict[str, set[int]] = {}
+
+    def spied(name: str, real: Callable) -> Callable:
+        def call(*args: object, **kwargs: object) -> object:
+            threads.setdefault(name, set()).add(threading.get_ident())
+            return real(*args, **kwargs)
+
+        return call
+
+    def merged(*args: object) -> TipMerge:
+        return merge
+
+    def resolved(*args: object, **kwargs: object) -> WalkEnd:
+        return WalkEnd("done")
+
+    monkeypatch.setattr(FakeWorkflowSteps, "ref_exists", spied("ref_exists", FakeWorkflowSteps.ref_exists))
+    monkeypatch.setattr(FakeWorkflowSteps, "ensure_worktree", spied("ensure_worktree", FakeWorkflowSteps.ensure_worktree))
+    monkeypatch.setattr(FakeWorkflowSteps, "merge_tip", spied("merge_tip", merged))
+    monkeypatch.setattr(FakeWorkflowSteps, "verify_suite", spied("verify_suite", FakeWorkflowSteps.verify_suite))
+    monkeypatch.setattr(FakeSubtaskWalker, "walk_integrate", spied("walk_integrate", resolved))
+    service, _, _ = a_service(plan)
+
+    asyncio.run(supervising(service, plan, StopSignal()))
+
+    on_the_loop = {name for name, seen in threads.items() if threading.get_ident() in seen}
+    assert (sorted(threads), on_the_loop) == (expected, set())
 
 
 @pytest.mark.parametrize("b1, marks, outcomes", [

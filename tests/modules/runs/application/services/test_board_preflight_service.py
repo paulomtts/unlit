@@ -324,6 +324,36 @@ def test_a_lookup_failure_propagates_unchanged():
     )
 
 
+def test_a_later_milestones_failing_lookup_wins_over_an_earlier_milestones_two_blockers():
+    rig = a_rig()
+    two_open_blockers(rig)
+    rig.seed(4, status="done", done_children=True)
+    rig.seed(5, blocked_by=(4,))
+    failure = WorkflowStepError("fatal: not a git repository (or any of the parent directories): .git")
+    rig.branch(4, failure)
+
+    with pytest.raises(WorkflowStepError) as caught:
+        rig.run()
+
+    assert (caught.value is failure, rig.behind()) == (True, NOTHING_BEHIND)
+
+
+def test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix():
+    rig = a_rig()
+    two_independent(rig)
+    failure = LookupError("no prefix can be derived from this title")
+
+    def prefix_of(card: CardNode) -> str:
+        if card.id == a_plan_id(2):
+            raise failure
+        return ""
+
+    with pytest.raises(LookupError) as caught:
+        rig.run(branch_prefix_of=prefix_of)
+
+    assert (caught.value is failure, rig.behind()) == (True, NOTHING_BEHIND)
+
+
 def test_a_board_with_nothing_open_skips_the_claim_check():
     rig = a_rig()
     rig.seed(1, status="done", done_children=True)

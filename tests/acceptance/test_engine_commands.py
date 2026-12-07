@@ -117,6 +117,90 @@ def test_a_dry_run_of_a_story_previews_it_and_writes_no_run(app: App, repo: Path
     assert (code, envelope["ok"], runs["data"]["runs"]) == (0, True, [])
 
 
+def tree(folder: Path) -> dict[str, bytes | None]:
+    """Every path under `folder` with a file's bytes, a SQLite shared-memory file's left out."""
+    return {
+        str(path.relative_to(folder)): path.read_bytes() if path.is_file() and not path.name.endswith("-shm") else None
+        for path in sorted(folder.rglob("*"))
+    }
+
+
+@pytest.mark.parametrize("recorded", [
+    pytest.param(False, id="no run database"),
+    pytest.param(True, id="a run database holding another repository's run"),
+])
+def test_a_milestone_dry_run_of_a_repository_never_recorded_creates_nothing(
+    app: App, repo: Path, tmp_path: Path, recorded: bool,
+) -> None:
+    seeded(app)
+    if recorded:
+        other = tmp_path / "other"
+        other.mkdir()
+        holder(app, other, "released").communicate(timeout=HANG_GUARD)
+    before = tree(app.settings.data_dir)
+
+    code, envelope = invoke(app, "run", "--milestone", "Milestone 5", "--branch-prefix", "m5", "--base-branch", "main",
+                            "--dry-run", "--repo-dir", str(repo))
+
+    assert ((app.settings.data_dir / "runs.db").exists(), code, envelope["ok"], tree(app.settings.data_dir)) == (
+        recorded, 0, True, before,
+    )
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(("pause", UNKNOWN), id="pause"),
+    pytest.param(("cancel", UNKNOWN), id="cancel"),
+    pytest.param(("reset", UNKNOWN), id="reset"),
+    pytest.param(("resume", UNKNOWN, "--verify", "git rev-parse --verify HEAD"), id="resume"),
+])
+def test_another_repositorys_run_is_unknown_and_nothing_is_written(
+    app: App, repo: Path, tmp_path: Path, args: tuple[str, ...],
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    holder(app, other, "released").communicate(timeout=HANG_GUARD)
+    before = tree(app.settings.data_dir)
+
+    code, envelope = invoke(app, *args, "--repo-dir", str(repo))
+
+    assert (code, envelope["error"]["type"], tree(app.settings.data_dir)) == (3, "UnknownRunError", before)
+    assert f"run {UNKNOWN!r} is not in the projection" in envelope["error"]["message"]
+
+
+def test_a_milestone_dry_run_orders_the_real_board_by_its_blockers(app: App, repo: Path) -> None:
+    ids: dict[str, str] = {}
+    assert CliRunner().invoke(app.cli, ["init"], obj=app).exit_code == 0
+    for name, parent in (
+        ("census", None), ("docs", "census"), ("writer", "census"), ("quoting", "writer"), ("rows", "writer"),
+        ("examples", "docs"), ("usage", "docs"),
+    ):
+        args = ["add", "--title", name] + ([] if parent is None else ["--parent", ids[parent]])
+        ids[name] = invoke(app, *args)[1]["data"]["id"]
+    for dependent, blocker in (("docs", "writer"), ("quoting", "rows"), ("examples", "usage")):
+        invoke(app, "block", ids[dependent], "--by", ids[blocker])
+
+    def planned() -> tuple:
+        code, envelope = invoke(app, "run", "--milestone", "census", "--branch-prefix", "m7", "--base-branch", "main",
+                                "--dry-run", "--repo-dir", str(repo))
+        stories = [story for level in envelope["data"]["levels"] for story in level["stories"]]
+        return (
+            code,
+            [(story["story"], [(each["id"], each["status"]) for each in story["subtasks"]]) for story in stories],
+            [each["id"] for each in envelope["data"]["already_done"]],
+        )
+
+    untouched = planned()
+    invoke(app, "update", ids["writer"], "--status", "in_progress")
+    invoke(app, "update", ids["rows"], "--status", "done")
+    started = planned()
+
+    docs = (ids["docs"], [(ids["usage"], "todo"), (ids["examples"], "todo")])
+    assert (untouched, started) == (
+        (0, [(ids["writer"], [(ids["rows"], "todo"), (ids["quoting"], "todo")]), docs], []),
+        (0, [(ids["writer"], [(ids["quoting"], "todo")]), docs], [ids["rows"]]),
+    )
+
+
 def test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says(app: App, repo: Path) -> None:
     holder(app, repo, "dead").communicate(timeout=HANG_GUARD)
     code, envelope = invoke(app, "pause", UNKNOWN, "--repo-dir", str(repo))
