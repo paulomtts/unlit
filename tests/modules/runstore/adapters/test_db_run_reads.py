@@ -27,7 +27,7 @@ from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
-from unlit.modules.runstore.domain.errors import JournalError
+from unlit.modules.runstore.domain.errors import JournalError, RefusedValueError
 from unlit.modules.runstore.domain.published import CheckpointEntry
 
 RUN = "20261204T000000Z-aaaaaaaa"
@@ -208,3 +208,22 @@ def test_a_run_checkpoint_of_a_missing_database_is_none_and_creates_nothing(worl
         world.reads.latest_run_checkpoint(RUN, "c1", turn_only=True),
     )
     assert (answers, world.path.exists()) == ((None, None), False)
+
+
+def test_stored_values_that_do_not_read_back_are_refused_under_their_own_names(world: World) -> None:
+    token = world.recorded(world.repo, claims=("card:c1",))
+    with closing(sqlite3.connect(world.path)) as connection, connection:
+        connection.execute("UPDATE run_leases SET heartbeat_at = 'junk'")
+        connection.execute(
+            "INSERT INTO events (project_id, run_id, run_seq, ts, kind, payload, source) "
+            "SELECT project_id, run_id, run_seq + 100, ts, kind, ?, source FROM events WHERE kind = 'run_upsert'",
+            ('{"not": "a run"}',),
+        )
+    with pytest.raises(RefusedValueError) as claim:
+        world.reads.live_claim(world.repo, ["card:c1"], None, lambda row: True)
+    with pytest.raises(RefusedValueError) as replayed:
+        world.reads.recorded_run(RUN)
+    world.holds.release(token, failed=False)
+    assert (claim.value.kind, str(claim.value), replayed.value.kind) == (
+        "ValueError", "Invalid isoformat string: 'junk'", "ValidationError"
+    )

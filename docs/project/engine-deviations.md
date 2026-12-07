@@ -1145,3 +1145,90 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `::test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix`.
 - **Commit.** `68e960a`.
 - **Milestone 5.** The replay expects nothing different.
+
+## A reader of a settled run database takes SQLite's locks
+
+- **`am`.** A reader that finds no `-wal` or `-shm` beside the database opens it `immutable=1` (`store/db.py`,
+  `_read_only_uri`): no lock is taken, so a writer that starts right after the check is not seen, and its checkpoint can
+  rewrite pages under the reader.
+- **`unlit`.** `open_read_only` opens such a file `mode=rw` with `PRAGMA query_only=ON` when the file and its folder can
+  be written: every write is refused, each later commit is seen, and the two files are removed again on close. Where
+  they cannot be written it reads `immutable=1` as before, so a reader still needs no write access.
+- **Differs from.** No recording: no scenario starts a writer between the check and the open. The pin is
+  `tests/modules/runstore/adapters/test_runs_database.py::test_a_reader_opened_before_a_writers_first_write_sees_it`.
+
+## Only a refused value is a refusal
+
+- **`am`.** The command line turns every `ValueError`, whatever raised it, into an `ok: false` envelope.
+- **`unlit`.** `RunstoreController` catches `RefusedValueError`: a refused argument or a stored record that does not read
+  back, under the class name and text of the error first raised, so every such envelope is as before. A `ValueError`
+  raised anywhere else in the module propagates.
+- **Differs from.** No recording: no scenario raises one outside a read. The pin is
+  `tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`.
+
+## A run that cannot be resumed is told its own relaunch
+
+- **`am`.** A canceled run is refused with `am run --milestone` whatever its workflow, and a story run (a `milestone` run
+  that names a story) is told the same when it is finished or its workflow changed, in its cancel comment and in its
+  run-end comment's next command.
+- **`unlit`.** Each names the command that starts this run's work again: `unlit run --card` for a `task` run,
+  `unlit run --story` for a story run (the comments with the story's id), `unlit run --milestone` for any other.
+- **Differs from.** `contract_cancel`, `contract_reset` and `contract_resume`, whose refused `task` runs the replay
+  expects with `unlit run --card` (the `task-relaunch` expectation). No recording cancels a story run. The pins are
+  `tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command` and
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`.
+
+## A resumed card run leaves its outcome comment
+
+- **`am`.** A resumed `task` run posts the run's leftover comments before the walk and nothing after it, so a card that
+  finished, escalated or was canceled on a resume says nothing of it.
+- **`unlit`.** `TaskResumeService.resume` queues and posts the comment a fresh card run does, a done one naming the phase
+  it resumed at; the board's refusals are warnings after the drive's.
+- **Differs from.** `contract_cancel` and `milestone_card_killed_in_plan`, which resume a `task` run: the replay expects
+  the comment on their card (the `resumed-card-comment` expectation). The pin is
+  `tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`.
+
+## A resolver that cannot be continued is refused in unlit's words
+
+- **`am`.** A resume of a merged base's resolver with none to continue it says that continuing it "needs a store, a story
+  id and a runner factory".
+- **`unlit`.** It says "no resolver is available"; `unlit` has no runner factory.
+- **Differs from.** No recording. The pins are the rows of
+  `tests/modules/runs/application/logic/test_merged_base.py::test_each_text_is_whole` and
+  `tests/modules/runs/application/services/test_bases_service.py::test_build`.
+
+## A missing story tip escalates before anything is merged
+
+- **`am`.** Integrate finds a story tip that does not exist only when it merges it: git's error propagates after the
+  earlier tips were merged, and the run is left `started` behind an error envelope.
+- **`unlit`.** `IntegrationService.integrate` looks every tip up first, as a merged base does, and escalates naming the
+  first such story and every missing tip, with no branch cut and nothing merged; the run ends `escalated`.
+- **Differs from.** No recording: no scenario deletes a story's branch before Integrate. The pin is the row `a missing
+  story tip escalates before anything is merged` of
+  `tests/modules/runs/application/services/test_integration_service.py::test_integrate`.
+
+## A staged change says so in the merge verdict
+
+- **`am`.** The merge gate strips each `git status --porcelain` line, so a staged modification and an unstaged one differ
+  in the verdict only by a second space.
+- **`unlit`.** A change that is only staged reads `M b.js (staged)`; every other line is as `am` writes it.
+- **Differs from.** No recording: no recorded status holds a change that is only staged. The pin is
+  `tests/modules/workflow/application/logic/test_merge_gate.py::test_dirty_paths_say_which_changes_are_only_staged`.
+
+## A card is measured against the ref it was cut from
+
+- **`am`.** A card's branch is cut from `origin/<base>` when that resolves, but the coder's and the reviewer's briefs
+  name `<base>`, so with a local base behind origin that cannot be fast-forwarded the upstream commits count as the
+  card's and the card escalates at review. A stale branch is recreated from a local base that is not an ancestor of
+  `origin/<base>`, which for a diverged base drops the upstream commits. With a base only origin holds, the docs commit
+  neither backfills nor recreates.
+- **`unlit`.** `WorktreeService.cut_ref` (`origin/<base>` when it resolves, else `<base>`) is the ref the branch is cut
+  from, the ref every prompt that takes `base_branch` names, and the ref a stale branch is recreated from, also when the
+  local base is only ahead of origin. `DocsBackfillService` runs when either `<base>` or `origin/<base>` resolves.
+- **Differs from.** No recording: no recorded run has a remote, and no seam case recreates a branch from a local base
+  that left origin. The pins are
+  `tests/modules/workflow/application/test_walk_task.py::test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from`,
+  the rows `a local base that left origin is not the new base`, `a stale branch on a base only origin holds is recreated
+  on it` and `a base only origin holds is stamped against it` of
+  `tests/modules/workflow/application/services/test_docs_backfill_service.py`, and
+  `tests/scenario/test_bootstrap_stale_base_review.py`.

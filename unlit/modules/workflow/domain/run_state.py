@@ -13,7 +13,7 @@ from unlit.modules.workflow.domain.prompt import RenderedPrompt
 @dataclass
 class RunDeps:
     """What the compiled tools of a running subtask read: its workflow, store, story, subtask, agent runner, step runner,
-    prompt renderer, turn allowance, clock and checkpoint writer.
+    prompt renderer, turn allowance, clock, checkpoint writer and cut ref.
 
     `warnings` and `skipped` start as new empty lists of this instance's own.
     """
@@ -47,6 +47,9 @@ class RunDeps:
     has none."""
     turn_allowance: float = 0.0
     """The seconds every agent turn's timeout grows by, so the agent runner's usage-limit waits fit inside the turn."""
+    cut_ref: Callable[..., str] | None = None
+    """`cut_ref(base=<base branch>)` is the ref the subtask's branch is cut from, which a prompt that takes `base_branch`
+    names; `None` names the base branch itself."""
 
     def take_adoption(self, phase: str, loop: int) -> Adoption | None:
         """The carried adoption when it is for `(phase, loop)`, else `None`; `adopt` is `None` afterwards in every case."""

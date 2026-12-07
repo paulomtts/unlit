@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
 from tests.modules.workflow.application.services.integrate_answers import (
     IN_PROGRESS_DETAIL,
@@ -21,8 +22,10 @@ from tests.modules.workflow.application.services.integrate_answers import (
     nul,
     status,
 )
+from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.domain.errors import GitError
+from unlit.modules.workflow.domain.phases import Step
 
 BINARY = b"<<<<<<< \xff\xfe\n\x00\x80\n>>>>>>> \xfe\n"
 UNDERLINED = "Title\n=======\n\nBody.\n"
@@ -156,3 +159,16 @@ def test_measure_merge_reads_a_worktree_given_as_a_path_as_text():
 
     assert outcome == measured(False, "", ["a.js"])
     assert git.calls == [list(argv) for argv in finished_calls()]
+
+
+def test_a_touched_file_that_cannot_be_read_breaks_the_gate_naming_it() -> None:
+    unreadable = Path(WT) / "a.js"
+    files = FakeFiles({unreadable: PLAIN}, refused={unreadable: PermissionError(13, "Permission denied", str(unreadable))})
+    gate = MergeGateService(FakeGitPort(finished()), files).merge_completed_gate
+    phase = Step(name="resolve", run=lambda: None, gates=(gate,))
+
+    verdict = GateEvaluationService().evaluate(phase, {"result": RESOLVED, "worktree": WT}, [])
+
+    assert (verdict.kind, type(verdict.detail["error"]), str(unreadable) in str(verdict.detail["error"])) == (
+        "broken", PermissionError, True,
+    )

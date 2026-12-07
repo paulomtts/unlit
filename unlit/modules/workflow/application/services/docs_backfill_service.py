@@ -25,20 +25,21 @@ class DocsBackfillService:
         self._clock = clock
 
     def retire_stale_branch(self, worktree: str, base_branch: str, digest: str, documents: tuple[str, str]) -> str | None:
-        """Preserve and recreate the branch at `HEAD` when every commit of `<base>..HEAD` (excluding `origin/<base>`)
+        """Preserve and recreate the branch at `HEAD` when every commit of `HEAD` on neither `<base>` nor `origin/<base>`
         carries some plan hash, none carries `digest`, and the worktree is clean apart from `documents`; returns the ref
         that keeps the old tip (`refs/unlit/stale/<branch>/<sha8>-<UTC stamp>`), or `None` when nothing was done. The
-        branch is then reset to `origin/<base>` when that resolves and `<base>` is its ancestor, else to `<base>`. No
+        branch is then reset to `origin/<base>` when that resolves, else to `<base>`; with neither, nothing is done. No
         commit is rewritten; the clock is read once, only when a branch is retired. A document present in the worktree
         keeps its bytes through the reset, written back and left staged, even when the base lacks it. A `GitError` of
         the listing, a `cat-file`, the status, the tip, the preserving `update-ref`, the reset or the saving and
         restoring of a document propagates as that object."""
-        if not self._resolves(worktree, base_branch):
+        local = self._resolves(worktree, base_branch)
+        if not local and not self._resolves(worktree, f"origin/{base_branch}"):
             return None
         ref = self._head_ref(worktree)
         if ref is None or not ref.startswith("refs/heads/"):
             return None
-        excluded = excluded_range(base_branch, self._resolves(worktree, f"origin/{base_branch}"))
+        excluded = excluded_range(base_branch, self._resolves(worktree, f"origin/{base_branch}"), local)
         rows = linear_range(self._git.run(["-C", worktree, "rev-list", "--parents", "HEAD", *excluded, "--"]))
         if not rows:
             return None
@@ -55,9 +56,9 @@ class DocsBackfillService:
         preserved = stale_ref(ref, tip, self._clock.now())
         self._git.run(["-C", worktree, "update-ref", preserved, tip])
         origin = f"origin/{base_branch}"
-        ahead = self._resolves(worktree, origin) and self._descends(worktree, base_branch, origin)
+        target = origin if self._resolves(worktree, origin) else base_branch
         saved = self._saved(worktree, documents)
-        self._git.run(["-C", worktree, "reset", "--hard", "-q", origin if ahead else base_branch])
+        self._git.run(["-C", worktree, "reset", "--hard", "-q", target])
         self._restore(worktree, saved)
         return preserved
 
@@ -79,22 +80,23 @@ class DocsBackfillService:
             self._git.run(["-C", worktree, "checkout-index", "-f", "--", path])
 
     def backfill(self, worktree: str, base_branch: str, digest: str) -> list[str]:
-        """Stamp every commit of `<base>..HEAD` (excluding `origin/<base>`) that carries no well-formed plan hash with
+        """Stamp every commit of `HEAD` on neither `<base>` nor `origin/<base>` that carries no well-formed plan hash with
         `Plan-Hash: <digest>`; returns the pre-rewrite shas of the commits that gained it, oldest first. Commits before
         the first unstamped one keep their shas; from there on each is recreated on its recreated parent with its tree,
         author and committer as they were, a signature dropped; the branch moves once, from the tip read at the start,
         under the reflog message `docs_commit: backfill Plan-Hash <digest>`. A commit text that is not UTF-8 is written back as
         the bytes it was. Nothing is reset or checked out. An
-        unresolvable base, a detached `HEAD`, a merge or a root in range, or nothing unstamped is `[]` with nothing
+        base that resolves neither way, a detached `HEAD`, a merge or a root in range, or nothing unstamped is `[]` with nothing
         written. A `GitError` of the tip, the listing, a `cat-file`, a `hash-object` or the final `update-ref` (a branch
         moved meanwhile) propagates as that object."""
-        if not self._resolves(worktree, base_branch):
+        local = self._resolves(worktree, base_branch)
+        if not local and not self._resolves(worktree, f"origin/{base_branch}"):
             return []
         ref = self._head_ref(worktree)
         if ref is None:
             return []
         old_tip = self._git.run(["-C", worktree, "rev-parse", "--verify", "HEAD^{commit}"]).strip()
-        excluded = excluded_range(base_branch, self._resolves(worktree, f"origin/{base_branch}"))
+        excluded = excluded_range(base_branch, self._resolves(worktree, f"origin/{base_branch}"), local)
         rows = linear_range(
             self._git.run(["-C", worktree, "rev-list", "--reverse", "--topo-order", "--parents", old_tip, *excluded, "--"])
         )
@@ -119,13 +121,6 @@ class DocsBackfillService:
     def _resolves(self, worktree: str, revision: str) -> bool:
         try:
             self._git.run(["-C", worktree, "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"])
-        except GitError:
-            return False
-        return True
-
-    def _descends(self, worktree: str, base: str, origin: str) -> bool:
-        try:
-            self._git.run(["-C", worktree, "merge-base", "--is-ancestor", base, origin])
         except GitError:
             return False
         return True

@@ -9,6 +9,7 @@ from unlit.modules.runs.application.logic.milestone_integration import (
     integrate_resolver_detail,
     integrate_story,
     integrate_subtask,
+    missing_story_tips_detail,
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -43,17 +44,18 @@ class IntegrationService:
         then verify the branch once, and answer the outcome; a stop on the way is an `IntegrateEscalation`, never an
         exception.
 
-        `repo_dir` relative raises `ValueError` before any step; `stories` is read once, and a story with no subtasks is
-        left out. A merge already in progress in the worktree escalates naming its story, with the workflow's message,
-        nothing walked. A conflicting tip is walked through the `integrate` resolver under the story `integrate`
-        (recorded `started` once per call, before the first walk) and a subtask named for the conflicting story
-        (recorded before each walk); a walk that does not end `done` escalates naming the story and the unmerged files.
-        The suite is verified once after the last tip, even when nothing was merged; a `missing` or `failed` verdict
-        escalates naming no story. Every escalation after the story `integrate` was recorded re-records it `escalated`
-        first; a success re-records it `done`. Any other error a step raises propagates untouched, nothing walked after
-        it. The base branch and the story branches are never written and nothing is pushed: every git write is
-        `merge_tip`'s or the resolver's. Every resolver walk is given `stop`, so aborting it kills the resolver's
-        agent and the walk's `asyncio.CancelledError` propagates.
+        `repo_dir` relative raises `ValueError` before any step; `stories` is read once, and a story with no subtasks
+        is left out. A story tip that does not exist escalates before anything is merged, naming the first such story
+        in merge order and every missing tip. A merge already in progress in the worktree escalates naming its story,
+        with the workflow's message, nothing walked. A conflicting tip is walked through the `integrate` resolver under
+        the story `integrate` (recorded `started` once per call, before the first walk) and a subtask named for the
+        conflicting story (recorded before each walk); a walk that does not end `done` escalates naming the story and
+        the unmerged files. The suite is verified once after the last tip, even when nothing was merged; a `missing` or
+        `failed` verdict escalates naming no story. Every escalation after the story `integrate` was recorded
+        re-records it `escalated` first; a success re-records it `done`. Any other error a step raises propagates
+        untouched, nothing walked after it. The base branch and the story branches are never written and nothing is
+        pushed: every git write is `merge_tip`'s or the resolver's. Every resolver walk is given `stop`, so aborting it
+        kills the resolver's agent and the walk's `asyncio.CancelledError` propagates.
         """
         branch = integration_branch(branch_prefix)
         worktree = worktree_for(repo_dir, branch)
@@ -61,7 +63,12 @@ class IntegrationService:
         recorded = False
         merged: list[str] = []
         resolved: list[str] = []
-        for story, tip in merge_order(stories, branch_prefix, base_branch):
+        order = merge_order(stories, branch_prefix, base_branch)
+        missing = [(story, tip) for story, tip in order if not self._steps.ref_exists(repo_dir, tip)]
+        if missing:
+            detail = missing_story_tips_detail(branch, [tip for _, tip in missing], repo_dir)
+            return IntegrateEscalation(missing[0][0].id, (), detail)
+        for story, tip in order:
             try:
                 merge = self._steps.merge_tip(repo_dir, worktree, branch, base_branch, tip)
             except UnfinishedMergeError as error:

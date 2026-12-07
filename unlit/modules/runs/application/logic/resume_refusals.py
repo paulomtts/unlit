@@ -1,4 +1,5 @@
 from unlit.kernel.logic.canceled import is_canceled
+from unlit.modules.runs.application.logic.relaunch_command import relaunch_command
 from unlit.modules.runs.domain.errors import NotResumableError
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW
@@ -6,9 +7,9 @@ from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW
 
 def refuse_canceled(run: Run) -> None:
     """Raise `NotResumableError` when `run` is canceled, in either spelling, whatever its workflow: `run <id> was
-    canceled; start new work with `unlit run --milestone``. Return otherwise."""
+    canceled; start new work with `<relaunch_command>``. Return otherwise."""
     if is_canceled(run.status):
-        raise NotResumableError(f"run {run.id} was canceled; start new work with `unlit run --milestone`")
+        raise NotResumableError(f"run {run.id} was canceled; start new work with `{relaunch_command(run)}`")
 
 
 def refuse_ended_task_run(run: Run) -> None:

@@ -11,7 +11,7 @@ from tests.fakes.fake_runs_reader import FakeRunsReader, ListedRun
 from tests.fakes.fake_status_reader import FakeStatusReader, StoredRun
 from tests.modules.runstore.application.helpers import HERE, NOW, controller
 from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsShown, ShowStatus
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import RefusedValueError, StoreBusyError, StoreSchemaError
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.run_summary import ProgressCount, RunProgress, RunProject, RunSummary
 
@@ -172,7 +172,7 @@ ALIVE_41 = FakeProcesses(HERE, {41: True})
         RunsRefused("StoreBusyError", str(BUSY_ERROR)), id="store-busy",
     ),
     pytest.param(
-        {"runs_reader": _raising(ValueError("1 validation error for RunSummary"))}, ListRuns(REPO, True, None, None),
+        {"runs_reader": _raising(RefusedValueError("ValueError", "1 validation error for RunSummary"))}, ListRuns(REPO, True, None, None),
         RunsRefused("ValueError", "1 validation error for RunSummary"), id="validation",
     ),
 ])
@@ -209,3 +209,8 @@ def test_the_first_run_listed_is_the_one_status_defaults_to():
 def test_an_error_the_controller_does_not_handle_propagates():
     with pytest.raises(RuntimeError, match="boom"):
         controller(runs_reader=_raising(RuntimeError("boom"))).runs(ListRuns(REPO, True, None, None))
+
+
+def test_a_value_error_that_is_no_refusal_propagates():
+    with pytest.raises(ValueError, match="a bug"):
+        controller(runs_reader=_raising(ValueError("a bug"))).runs(ListRuns(REPO, True, None, None))

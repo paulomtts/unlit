@@ -9,9 +9,11 @@ from unlit.modules.runs.application.logic.resume_refusals import (
     refuse_unresumable_workflow,
 )
 from unlit.modules.runs.domain.errors import NotResumableError
-from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.models import Run, RunConfig
 
 CANCELED = "run r1 was canceled; start new work with `unlit run --milestone`"
+CANCELED_CARD = "run r1 was canceled; start new work with `unlit run --card`"
+CANCELED_STORY = "run r1 was canceled; start new work with `unlit run --story`"
 
 
 def refusal(rule: Callable[[Run], None], run: Run) -> str | None:
@@ -26,7 +28,9 @@ def refusal(rule: Callable[[Run], None], run: Run) -> str | None:
     pytest.param(a_milestone_run("r1", status="canceled"), CANCELED, id="canceled"),
     pytest.param(a_milestone_run("r1", status="stopped").model_copy(update={"status": "cancelled"}), CANCELED,
                  id="cancelled"),
-    pytest.param(a_milestone_run("r1", status="canceled", workflow="task"), CANCELED, id="task-run"),
+    pytest.param(a_milestone_run("r1", status="canceled", workflow="task"), CANCELED_CARD, id="task-run"),
+    pytest.param(a_milestone_run("r1", status="canceled").model_copy(update={"config": RunConfig(story_id="s1")}),
+                 CANCELED_STORY, id="story-run"),
     pytest.param(a_milestone_run("r1", status="stopped"), None, id="stopped"),
 ])
 def test_refuse_canceled(run, answer):
@@ -46,7 +50,7 @@ def test_refuse_unresumable_workflow(workflow, answer):
 
 
 @pytest.mark.parametrize("run, answer", [
-    pytest.param(a_milestone_run("r1", status="canceled", workflow="task"), CANCELED, id="canceled"),
+    pytest.param(a_milestone_run("r1", status="canceled", workflow="task"), CANCELED_CARD, id="canceled"),
     pytest.param(
         a_milestone_run("r1", status="done", workflow="task"),
         "run r1 finished; start new work with `unlit run --card`",

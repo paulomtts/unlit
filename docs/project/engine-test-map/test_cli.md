@@ -83,12 +83,12 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 29. `--project` is located by `RepoFolders.locate` in `WatchService` once, before the stream, where `am` expanded `~`
     once and let `lookup` resolve on every poll. The working folder does not change during a stream, so it is the same
     folder (`IW::test_watch` rows `project-located`, `project-not-a-folder-still-read`). None, by design.
-30. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
-    (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
-    module's own error types would turn those envelopes into tracebacks or rename their kind, which the frozen envelope
-    forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises `StoreBusyError`
-    when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types to carry those two
-    cases. Milestone 5, the maintainer's call.
+30. `RunstoreController._REFUSED` caught every `ValueError`, so a programming error read as a refusal. It now catches
+    the module's own `RefusedValueError`, which carries the class name and text of the error first raised and is raised
+    where a value is refused: reading the database, replaying or rendering its events, taking or adopting a lease,
+    recording a control and checking its command. Every refusal keeps its `type` and message; any other `ValueError`
+    propagates (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`).
+    Closed by the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal).
 31. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
     control fields printed `.isoformat()` (`T`); milestone 0's recordings hold the space form for `status` tree
     `started_at` and `ended_at` and `runs` `started_at` (3,593 values). Proved by
@@ -235,15 +235,22 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     Finding 69's. Closed by card `76c49443`, checked by the replay.
 56. The resume reads the record as `Run`/`RunConfig`, the settings a run records today; `resumed_run_settings` (over
     `RecordedSettings`, which no run stores) has no caller. `Resume` reaches no `RunSettings`, so the profile is never
-    read; this holds by construction (`ResumeService` takes no `RunSettings`, and `controller(rig)` gives `Resume` none),
-    not by a test of a call never made. Whether a run should record `RecordedSettings` is open. Milestone 5, the
+    read; this holds by construction (`ResumeService` takes no `RunSettings`, and `controller(rig)` gives `Resume`
+    none), not by a test of a call never made. The milestone design's §4 says the settings a run resolved are recorded
+    with it, but the profile's `docs.specs` and `docs.plans` (`specs_dir`, `plans_dir`) are neither recorded in
+    `RunConfig` nor applied to a walk: the declared workflows write under `docs/superpowers/`. So the function is not
+    dead by the design's measure and stays. Whether a run should record `RecordedSettings` is open. Milestone 5, the
     maintainer's call.
-57. A canceled run is refused with ``start new work with `unlit run --milestone` `` whatever its workflow, as `am` (and
-    five recordings) word it, though a canceled `task` run's new work is `unlit run --card`. Milestone 5, the
-    maintainer's call.
-58. A resumed `task` run posts no outcome comment on its card after the walk (a fresh card run does); only the run's
-    leftover comments are flushed before the walk, as in `am` (`VT::test_no_outcome_comment_is_queued_after_the_walk`).
-    Milestone 5, the maintainer's call.
+57. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
+    The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
+    --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
+    form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
+    deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
+58. A resumed `task` run posted no outcome comment on its card, as in `am`. `TaskResumeService.resume` now queues and
+    posts the same comment a fresh card run does (`card_outcome_comment`) while it holds the run
+    (`tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`).
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#a-resumed-card-run-leaves-its-outcome-comment).
 59. The resume texts name `unlit run --card`, `unlit run --milestone` and `unlit status` where `am` named `am` and
     `agent-manager` (design §5) (`VP`, `VF`). None, by design.
 60. Every resume refusal is one variant, `ResumeRefused(kind, message)`, as reset's (`VC::test_resume`). The trailing
@@ -1224,7 +1231,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `VR::test_the_loaded_run_is_not_changed` | `resumed_run` leaves the loaded run as it was |
 | `VY::test_the_payload_s_lists_are_new` | the payload's `warnings` and `skipped` are copies |
 | `VQ::test_the_fake_answers_records_and_raises` | `FakeIsolationProbe` answers, records each request and raises |
-| `VT::test_no_outcome_comment_is_queued_after_the_walk` | a resumed task run queues no outcome comment (Finding 58) |
+| `VT::test_the_outcome_comment_is_posted_after_the_walk` | a resumed task run posts its outcome comment (Finding 58) |
 | `VC::test_a_resume_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
 | `tests/modules/runs/contract/test_commands.py::test_the_resume_command_is_frozen_and_compares_by_value` | `ResumeRun` and its defaults |
 | `tests/modules/runs/contract/test_results.py::test_the_resume_results_are_frozen_and_compare_by_value` | `RunResumed`, `ResumeRefused` |
