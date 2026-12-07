@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
 from unlit.modules.runs.application.logic.find_run_milestone import find_run_milestone
@@ -72,10 +73,12 @@ class MilestonePreflightService:
         clock unread: `ValueError` for a relative `root` or a fresh run missing an input, naming the missing ones; on a
         resume, `UnknownRunError` or `NotResumableError` for a run it may not continue; `BoardError` from the board;
         `MilestoneNotFoundError` for a fresh needle naming no milestone or several, `NotResumableError` for a resumed
-        run whose milestone is not on the board; `CensusOrderError` or `DependencyCycleError` for a cycle; for a
-        resumed story run, `NotResumableError` when its story is no longer a child of the milestone and
-        `StoryBlockedError` for a blocker reopened since; then `ClaimedError`, the clock read once, when another run's
-        live lease claims one of the run's keys (a resume's own claims are never a conflict).
+        run whose milestone is not on the board; for a resumed story run, `NotResumableError` when its story is no
+        longer a child of the milestone; `CensusOrderError` or `DependencyCycleError` for a cycle; `CardShapeError`,
+        with `assert_card_shape`'s text, for a misshapen story: a fresh run and a resumed milestone run judge every
+        story of the milestone, a resumed story run its own story alone, a misshapen sibling being no refusal; for a
+        resumed story run, `StoryBlockedError` for a blocker reopened since; then `ClaimedError`, the clock read once,
+        when another run's live lease claims one of the run's keys (a resume's own claims are never a conflict).
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
@@ -164,6 +167,7 @@ class MilestonePreflightService:
         if resumed is None or story_id is None:
             plan = flatten_milestone(tree)
             levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
+            assert_card_shape(tree)
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix)
         story_card = next((card for card in tree.children if card.id == story_id), None)

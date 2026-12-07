@@ -66,6 +66,7 @@ TASK_DONE = {
 }
 C = a_plan_id(3)
 MISSHAPEN_STORY = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "no subtask"))
+MISSHAPEN_MILESTONE = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "unchained"))
 
 
 def rigged(
@@ -86,6 +87,12 @@ def rigged(
     return rig
 
 
+def a_resumed_misshapen_milestone() -> Rig:
+    rig = a_milestone_resume_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 3, "unchained")
+    return rig
+
+
 def a_resumed_misshapen_story() -> Rig:
     rig = a_milestone_resume_rig(story_id=C)
     seed_misshapen_story(rig.board.board, MILESTONE, 3, "no subtask")
@@ -97,6 +104,8 @@ def a_resumed_misshapen_story() -> Rig:
                  RunResumed(TASK_DONE), id="task-done"),
     pytest.param({"build": a_milestone_resume_rig}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
                  RunResumed({**MILESTONE_CLEAN, "resumed": True}), id="milestone"),
+    pytest.param({"build": a_resumed_misshapen_milestone}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
+                 ResumeRefused("CardShapeError", MISSHAPEN_MILESTONE), id="misshapen-milestone"),
     pytest.param({"build": a_resumed_misshapen_story}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
                  ResumeRefused("CardShapeError", MISSHAPEN_STORY), id="misshapen-story"),
     pytest.param(
@@ -195,6 +204,8 @@ def test_a_suite_from_the_environment_reaches_the_resumed_run():
 
 
 @pytest.mark.parametrize("build, then", [
+    pytest.param(a_resumed_misshapen_milestone, ResumeRefused("CardShapeError", MISSHAPEN_MILESTONE),
+                 id="a resumed run of a misshapen milestone records nothing and launches nothing"),
     pytest.param(a_resumed_misshapen_story, ResumeRefused("CardShapeError", MISSHAPEN_STORY),
                  id="a resumed run of a misshapen story records nothing and launches nothing"),
 ])

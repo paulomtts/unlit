@@ -253,6 +253,12 @@ def a_misshapen_story() -> Rig:
     return rig
 
 
+def a_misshapen_milestone() -> Rig:
+    rig = a_milestone_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 3, "unchained")
+    return rig
+
+
 def a_sibling_cycle() -> Rig:
     rig = a_milestone_rig()
     seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[D])
@@ -347,6 +353,7 @@ PARENTLESS = (
     " is what every run record is keyed by"
 )
 MISSHAPEN_STORY = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "no subtask"))
+MISSHAPEN_MILESTONE = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "unchained"))
 
 RUN = [
     pytest.param(a_rig, start(RunCard(A1, PREFIX)), RunReported(CARD_DONE), id="a clean card run is reported"),
@@ -394,6 +401,8 @@ RUN = [
                  id="a milestone behind two open milestones"),
     pytest.param(a_misshapen_story, start(RunStory(C, PREFIX)), RunRefused(MISSHAPEN_STORY, "CardShapeError"),
                  id="a misshapen story"),
+    pytest.param(a_misshapen_milestone, start(MILESTONE_RUN), RunRefused(MISSHAPEN_MILESTONE, "CardShapeError"),
+                 id="a misshapen milestone"),
     pytest.param(a_milestone_rig, start(RunMilestone(MILESTONE, PREFIX, max_concurrent=0)),
                  RunRefused("max_concurrent must be at least 1, got 0"), id="milestone-bound-zero"),
     pytest.param(a_bare_rig, start(RunBoard(), base_branch=""),
@@ -482,6 +491,7 @@ REFUSED_BEFORE_THE_HAND_OFF = [
     "a busy repository",
     "a failed fetch",
     "a misshapen story",
+    "a misshapen milestone",
 ]
 """The ids of the `RUN` rows whose refusal comes before anything is opened or detached."""
 
@@ -544,6 +554,8 @@ def test_a_refusal_is_the_same_with_or_without_dry_run(row):
 
 
 @pytest.mark.parametrize("given, target, then", [
+    pytest.param(a_misshapen_milestone, MILESTONE_RUN, RunRefused(MISSHAPEN_MILESTONE, "CardShapeError"),
+                 id="a misshapen milestone run records nothing and launches nothing"),
     pytest.param(a_misshapen_story, RunStory(C, PREFIX), RunRefused(MISSHAPEN_STORY, "CardShapeError"),
                  id="a misshapen story run records nothing and launches nothing"),
 ])
