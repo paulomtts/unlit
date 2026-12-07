@@ -1017,3 +1017,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
   box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
   help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check requires.
+
+## A released run's context writes into no other run
+
+- **`am`.** A run's writes go through the `Store` object the code was handed, so work that outlives its run writes into
+  that run's closed store and fails.
+- **`unlit`.** `DbRunHolds` picks the store by the calling context. A context that took or adopted holds of which none is
+  still open is refused with `NoRunOpenError`, whatever other runs this process still holds, so a thread left over from
+  one milestone of a board run writes nothing into a sibling's run. Only a context that never held a run writes into the
+  newest hold open.
+- **Differs from.** No recording: no scenario releases a run while its threads still work. The `unlit` pins are
+  `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_abandoned_worker_of_a_released_run_writes_nothing_into_a_sibling_run`
+  and `::test_a_context_whose_hold_was_released_writes_into_no_other_hold`.

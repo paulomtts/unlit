@@ -38,16 +38,14 @@ class _Held:
     lease: Lease
 
 
-_HELD: ContextVar[tuple[str, ...]] = ContextVar("unlit_runstore_held", default=())
-
-
 class DbRunHolds:
     """`RunHolds` and `RunJournal` over the run database: each hold is a store of its own run and a `Lease` on it.
 
     A hold belongs to the context that took or adopted it, and to every task and thread started from that context
     afterwards with the context copied. Every journal write, and `latest_checkpoint`, go into the newest open hold of
-    the calling context; when the calling context has none open, into the newest hold still open; with none open,
-    `NoRunOpenError`. Safe to call from several threads."""
+    the calling context. A calling context that took or adopted holds of which none is still open is refused with
+    `NoRunOpenError`, whatever else is open. A context that never held one writes into the newest hold still open; with
+    none open, `NoRunOpenError`. Safe to call from several threads."""
 
     def __init__(
         self,
@@ -89,6 +87,7 @@ class DbRunHolds:
         self._journal = journal
         self._open: dict[str, _Held] = {}
         self._lock = threading.Lock()
+        self._mine: ContextVar[tuple[str, ...]] = ContextVar("unlit_runstore_held", default=())
 
     def hold(self, root: Path, run_id: str, claims: Sequence[str]) -> str:
         """Open `run_id`'s store in `root`'s project and enter a `Lease` with `claims`; answer its token. The hold
@@ -217,19 +216,19 @@ class DbRunHolds:
             raise
         with self._lock:
             self._open[lease.token] = _Held(store, lease)
-        _HELD.set((*_HELD.get(), lease.token))
+        self._mine.set((*self._mine.get(), lease.token))
 
     def _held(self, token: str) -> _Held:
         with self._lock:
             return self._open[token]
 
     def _current(self) -> DbRunStore:
-        mine = _HELD.get()
+        mine = self._mine.get()
         with self._lock:
             for token in reversed(mine):
                 held = self._open.get(token)
                 if held is not None:
                     return held.store
-            if not self._open:
+            if mine or not self._open:
                 raise NoRunOpenError()
             return next(reversed(self._open.values())).store

@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +35,7 @@ RUN = "20261204T000000Z-aaaaaaaa"
 OTHER = "20261204T000001Z-bbbbbbbb"
 NOW = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
 PHASE = PhaseEntry("explore", "agent", "done", NOW, NOW, None)
+HANG_GUARD = 30.0
 
 
 class World:
@@ -354,17 +356,60 @@ def test_a_context_with_no_hold_writes_into_the_newest_open_hold(world: World) -
     assert (stories_of(world, RUN), stories_of(world, OTHER)) == ([], ["s2"])
 
 
-def test_a_context_whose_hold_was_released_falls_back_to_the_newest_open_hold(world: World) -> None:
+def test_a_context_whose_hold_was_released_writes_into_no_other_hold(world: World) -> None:
     async def main() -> None:
-        world.holds.release(world.holds.hold(world.repo, RUN, ()), failed=False)
+        token = world.holds.hold(world.repo, RUN, ())
         other = await asyncio.create_task(taken(world, OTHER))
-        tree_of(world, OTHER, "s2", "c2")
-        world.holds.release(other, failed=False)
+        world.holds.release(token, failed=False)
         with pytest.raises(NoRunOpenError):
             world.holds.record_run(world.run(RUN))
+        world.holds.release(other, failed=False)
 
     asyncio.run(main())
-    assert (stories_of(world, RUN), stories_of(world, OTHER)) == ([], ["s2"])
+    assert (stories_of(world, RUN), stories_of(world, OTHER)) == ([], [])
+
+
+def test_an_abandoned_worker_of_a_released_run_writes_nothing_into_a_sibling_run(world: World) -> None:
+    released, sibling_held, worker_ended = threading.Event(), asyncio.Event(), asyncio.Event()
+    refused: list[type] = []
+
+    def attempted(write: Callable[[], object]) -> None:
+        try:
+            write()
+        except NoRunOpenError as error:
+            refused.append(type(error))
+
+    def lane() -> None:
+        assert released.wait(HANG_GUARD)
+        story = StoryRun(card_id="a-story", title="Story", level=0, status="started").model_dump(mode="json")
+        attempted(lambda: world.holds.record_story(story))
+        attempted(lambda: world.holds.save_checkpoint("a-card", CheckpointEntry("task", "d1", "turn", {}, NOW, None)))
+        attempted(lambda: world.holds.latest_checkpoint("a-card", turn_only=False))
+        attempted(lambda: world.holds.enqueue_comment(run_id=RUN, card_id="a-card", key="k1", body="late", now=NOW))
+
+    async def abandoned() -> None:
+        token = world.holds.hold(world.repo, RUN, ())
+        worker = asyncio.ensure_future(asyncio.to_thread(lane))
+        await sibling_held.wait()
+        world.holds.release(token, failed=True)
+        released.set()
+        await worker
+        worker_ended.set()
+
+    async def sibling() -> None:
+        token = world.holds.hold(world.repo, OTHER, ())
+        world.holds.record_run(world.run(OTHER))
+        sibling_held.set()
+        await worker_ended.wait()
+        world.holds.release(token, failed=False)
+
+    async def board() -> None:
+        await asyncio.gather(abandoned(), sibling())
+
+    asyncio.run(board())
+    assert (refused, stories_of(world, OTHER), DbOutbox(world.client).pending_comments()) == (
+        [NoRunOpenError] * 4, [], [],
+    )
 
 
 def test_a_context_that_held_twice_writes_into_its_newest_open_hold(world: World) -> None:

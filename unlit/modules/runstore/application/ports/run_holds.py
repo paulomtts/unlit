@@ -15,10 +15,11 @@ class RunHolds(Protocol):
     A hold belongs to the context that took or adopted it: the current task, or the current thread when no task runs,
     and every task and thread started from it afterwards with the context copied (`asyncio.create_task`,
     `asyncio.to_thread`, `asyncio.run`). A context started before the hold, or a sibling task, is not affected. A
-    write, and `latest_checkpoint`, go into the newest open hold of the calling context; when the calling context has
-    none open (it never held one, or its holds were released), into the newest hold still open; with none open,
-    `NoRunOpenError`. `release` ends a hold whichever context calls it. Every write is fenced by the lease of the hold
-    it goes into, `LeaseLostError` once that is lost."""
+    write, and `latest_checkpoint`, go into the newest open hold of the calling context. A calling context that holds
+    or held runs of which none is still open is refused with `NoRunOpenError`, whatever else is open, so what outlives
+    its run never writes into another. A context that never held one writes into the newest hold still open; with none
+    open, `NoRunOpenError`. `release` ends a hold whichever context calls it. Every write is fenced by the lease of the
+    hold it goes into, `LeaseLostError` once that is lost."""
 
     def hold(self, root: Path, run_id: str, claims: Sequence[str]) -> str:
         """Take the lease of `run_id` in `root`'s project with every key of `claims`, start its heartbeat, open its
