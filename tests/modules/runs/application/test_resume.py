@@ -10,6 +10,13 @@ import pytest
 
 from tests.fakes.fake_isolation_probe import FakeIsolationProbe
 from tests.modules.runs.application.helpers import controller
+from tests.modules.runs.application.services.board_seeds import (
+    MILESTONE,
+    MILESTONE_TITLE,
+    seed_misshapen_story,
+    shape_problem,
+    shape_refusal,
+)
 from tests.modules.runs.application.services.story_rig import (
     A1,
     A1_BRANCH,
@@ -28,6 +35,7 @@ from tests.modules.runs.application.services.story_rig import (
     a_task_checkpoint,
     a_task_resume_rig,
 )
+from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import IsolationUnavailableError, RecordsRefusedError
@@ -56,6 +64,8 @@ TASK_DONE = {
     "resumed_from": "implement",
     "discarded_attempts": [],
 }
+C = a_plan_id(3)
+MISSHAPEN_STORY = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "no subtask"))
 
 
 def rigged(
@@ -76,11 +86,19 @@ def rigged(
     return rig
 
 
+def a_resumed_misshapen_story() -> Rig:
+    rig = a_milestone_resume_rig(story_id=C)
+    seed_misshapen_story(rig.board.board, MILESTONE, 3, "no subtask")
+    return rig
+
+
 @pytest.mark.parametrize("given, when, then", [
     pytest.param({"drive": SubtaskDrive("done", resumed_at="implement")}, ResumeRun(TASK_RUN_ID, FOLDER),
                  RunResumed(TASK_DONE), id="task-done"),
     pytest.param({"build": a_milestone_resume_rig}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
                  RunResumed({**MILESTONE_CLEAN, "resumed": True}), id="milestone"),
+    pytest.param({"build": a_resumed_misshapen_story}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
+                 ResumeRefused("CardShapeError", MISSHAPEN_STORY), id="misshapen-story"),
     pytest.param(
         {"drive": SubtaskDrive("escalated", "review", "gave up")}, ResumeRun(TASK_RUN_ID, FOLDER),
         RunResumed({**TASK_DONE, "status": "escalated", "failed_phase": "review", "detail": "gave up",
@@ -174,3 +192,15 @@ def test_a_suite_from_the_environment_reaches_the_resumed_run():
     controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["uv run pytest"]'))
 
     assert rig.runs()[0].config.verify == ["uv run pytest"]
+
+
+@pytest.mark.parametrize("build, then", [
+    pytest.param(a_resumed_misshapen_story, ResumeRefused("CardShapeError", MISSHAPEN_STORY),
+                 id="a resumed run of a misshapen story records nothing and launches nothing"),
+])
+def test_a_misshapen_resume_records_nothing_and_launches_nothing(build, then):
+    rig = build()
+
+    answer = controller(rig).resume(ResumeRun(MILESTONE_RUN_ID, FOLDER))
+
+    assert (answer, rig.journal, rig.outbox.calls, rig.records.runs[MILESTONE_RUN_ID].status) == (then, [], [], "escalated")

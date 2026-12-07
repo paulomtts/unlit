@@ -14,7 +14,10 @@ from tests.modules.runs.application.services.board_seeds import (
     MILESTONE_TITLE,
     PREFIX,
     seed_board_milestone,
+    seed_misshapen_story,
     seed_story,
+    shape_problem,
+    shape_refusal,
 )
 from tests.modules.runs.application.services.story_rig import (
     A1,
@@ -244,6 +247,12 @@ def a_blocked_story() -> Rig:
     return rig
 
 
+def a_misshapen_story() -> Rig:
+    rig = a_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 3, "no subtask")
+    return rig
+
+
 def a_sibling_cycle() -> Rig:
     rig = a_milestone_rig()
     seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[D])
@@ -337,6 +346,7 @@ PARENTLESS = (
     f"card {MILESTONE} ({MILESTONE_TITLE!r}) has no parent card; `run --card` drives a subtask of a story, and the story"
     " is what every run record is keyed by"
 )
+MISSHAPEN_STORY = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "no subtask"))
 
 RUN = [
     pytest.param(a_rig, start(RunCard(A1, PREFIX)), RunReported(CARD_DONE), id="a clean card run is reported"),
@@ -382,6 +392,8 @@ RUN = [
                  id="milestones that block each other"),
     pytest.param(two_open_blockers, start(RunBoard()), MilestoneBlockers(TWO_BLOCKERS),
                  id="a milestone behind two open milestones"),
+    pytest.param(a_misshapen_story, start(RunStory(C, PREFIX)), RunRefused(MISSHAPEN_STORY, "CardShapeError"),
+                 id="a misshapen story"),
     pytest.param(a_milestone_rig, start(RunMilestone(MILESTONE, PREFIX, max_concurrent=0)),
                  RunRefused("max_concurrent must be at least 1, got 0"), id="milestone-bound-zero"),
     pytest.param(a_bare_rig, start(RunBoard(), base_branch=""),
@@ -469,6 +481,7 @@ REFUSED_BEFORE_THE_HAND_OFF = [
     "a board that is down",
     "a busy repository",
     "a failed fetch",
+    "a misshapen story",
 ]
 """The ids of the `RUN` rows whose refusal comes before anything is opened or detached."""
 
@@ -515,6 +528,7 @@ REFUSED_ALIKE_BY_A_DRY_RUN = [
     "milestone-bound-zero",
     "board-blank-base",
     "a board that is down",
+    "a misshapen story",
 ]
 """The ids of the `RUN` rows whose refusal a preview of the same target gives too."""
 
@@ -527,6 +541,18 @@ def test_a_refusal_is_the_same_with_or_without_dry_run(row):
     answer = controller(rig).run(dataclasses.replace(when, dry_run=True))
 
     assert (answer, {"hold", "record_run", "refresh_repository"} & {entry[0] for entry in rig.journal}) == (then, set())
+
+
+@pytest.mark.parametrize("given, target, then", [
+    pytest.param(a_misshapen_story, RunStory(C, PREFIX), RunRefused(MISSHAPEN_STORY, "CardShapeError"),
+                 id="a misshapen story run records nothing and launches nothing"),
+])
+def test_a_misshapen_run_records_nothing_and_launches_nothing(given, target, then):
+    rig = given()
+
+    answer = controller(rig).run(start(target))
+
+    assert (answer, rig.journal, rig.outbox.calls, rig.board.board.writes, rig.clock.reads) == (then, [], [], [], 0)
 
 
 @pytest.mark.parametrize("branch_prefix, prefix", [

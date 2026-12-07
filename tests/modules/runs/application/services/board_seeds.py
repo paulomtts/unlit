@@ -1,5 +1,7 @@
 from collections.abc import Sequence
 
+import pytest
+
 from tests.fakes.fake_board_port import FakeBoardPort
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.card_status import is_finished
@@ -59,3 +61,45 @@ def board_tip(board: FakeBoardPort, n: int, story: int) -> str:
 def branch_of(board: FakeBoardPort, card_id: str) -> str:
     card = board.cards[card_id]
     return subtask_branch(PREFIX, SubtaskPlan(card.id, card.title, card.status))
+
+
+SHAPES = [
+    pytest.param("unchained", id="two subtasks with no edge between them"),
+    pytest.param("no subtask", id="an open story with no subtask"),
+    pytest.param("deep card", id="an open card below a subtask"),
+]
+
+
+def shape_problem(n: int, shape: str) -> str:
+    story = a_plan_id(n)
+    first = a_plan_id(10 * n + 1)
+    if shape == "no subtask":
+        return f'story "Story {n}" ({story}) has no subtask'
+    if shape == "unchained":
+        return (
+            f'subtask "Story {n} subtask 2" ({a_plan_id(10 * n + 2)}) of story "Story {n}" ({story}) '
+            f'is not blocked by "Story {n} subtask 1" ({first}), the subtask before it'
+        )
+    return f'card "Story {n} deep card" ({a_plan_id(1000 * n + 999)}) sits under subtask "Story {n} subtask 1" ({first})'
+
+
+def seed_misshapen_story(
+    board: FakeBoardPort, milestone: str, n: int, shape: str, *, blocked_by: Sequence[str] = (),
+) -> str:
+    if shape == "no subtask":
+        story, _chain = seed_story(board, milestone, n, subtasks=0, blocked_by=blocked_by)
+        return story
+    story, (first,) = seed_story(board, milestone, n, blocked_by=blocked_by)
+    if shape == "unchained":
+        board.add_card(f"Story {n} subtask 2", parent_id=story, card_id=a_plan_id(10 * n + 2))
+    else:
+        board.add_card(f"Story {n} deep card", parent_id=first, card_id=a_plan_id(1000 * n + 999))
+    return story
+
+
+def shape_refusal(milestone: str, title: str, *problems: str) -> str:
+    return (
+        f'card shape: milestone "{title}" ({milestone}) has {len(problems)} problem(s) — '
+        + "; ".join(problems)
+        + " — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+    )

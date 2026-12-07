@@ -8,10 +8,14 @@ import pytest
 from tests.fakes.fake_board_port import FakeBoardPort
 from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
+    MILESTONE_TITLE,
     PREFIX,
     branch_of,
     seed_board_milestone,
+    seed_misshapen_story,
     seed_story,
+    shape_problem,
+    shape_refusal,
 )
 from tests.modules.runs.application.services.story_rig import NOW, ROOT, Rig, a_bare_rig
 from tests.modules.runs.builders import a_plan_id
@@ -22,6 +26,7 @@ from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
+    CardShapeError,
     CensusOrderError,
     DependencyCycleError,
     MilestoneBlockersError,
@@ -397,6 +402,29 @@ def test_a_story_preview_refuses_a_cycle_anywhere_in_the_milestone():
         story_preview(rig)
 
     assert (rig.journal, behind(rig)) == ([], NOTHING_WRITTEN)
+
+
+def test_a_story_preview_refuses_a_misshapen_story_before_any_lookup():
+    rig = a_bare_rig()
+    board = rig.board.board
+    blocker, (b1,) = seed_story(board, MILESTONE, 1, status="done")
+    story = seed_misshapen_story(board, MILESTONE, 2, "deep card", blocked_by=[blocker])
+    rig.steps.refs[f"refs/heads/{branch_of(board, b1)}"] = True
+
+    with pytest.raises(CardShapeError) as caught:
+        story_preview(rig, story)
+
+    assert (str(caught.value), rig.journal, behind(rig)) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "deep card")), [], NOTHING_WRITTEN,
+    )
+
+
+def test_a_story_preview_ignores_a_misshapen_sibling():
+    expected = story_preview(a_story_rig())
+    rig = a_story_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 5, "no subtask")
+
+    assert story_preview(rig) == expected
 
 
 def test_a_story_preview_lets_a_failed_lookup_propagate():
