@@ -57,11 +57,14 @@ class RunHolds(Protocol):
 
     def controlled[T](self, token: str, work: Callable[[], T], stop: StopSignal) -> T:
         """Run `work` and answer its result, applying each control request addressed to `token` as
-        `stop.request(command)` while it runs, then closing the window and applying the ones still pending."""
+        `stop.request(command)` while it runs, then closing the window and applying the ones still pending. Work
+        abandoned (the watcher crashed or the caller was cancelled) has `stop.abort()` called first, and the call ends
+        only once `work` has returned."""
         ...
 
     async def controlled_async[T](self, token: str, work: Awaitable[T], stop: StopSignal) -> T:
-        """Await `work` as `controlled` runs `work`; a control never cancels it."""
+        """Await `work` as `controlled` runs `work`; a control never cancels it. Work abandoned has `stop.abort()`
+        called first and is awaited through its cancellation."""
         ...
 
     def record_run(self, run: Mapping[str, Any]) -> None:
