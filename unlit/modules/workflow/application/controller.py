@@ -1,10 +1,16 @@
+from pathlib import Path
+
+from unlit.modules.workflow.application.logic.repository_git import required_repo
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
+from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
+    BoardFailed,
+    CardStatusSet,
     CheckpointMismatched,
     CheckRef,
     CheckRefResult,
@@ -25,6 +31,8 @@ from unlit.modules.workflow.contract import (
     RepositoryRefreshed,
     RunGit,
     RunGitResult,
+    SetCardStatus,
+    SetCardStatusResult,
     StepRefused,
     SubtaskWalked,
     SuiteUnrunnable,
@@ -38,6 +46,7 @@ from unlit.modules.workflow.contract import (
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.errors import (
+    BoardError,
     CheckpointMismatch,
     EngineError,
     GitError,
@@ -60,6 +69,7 @@ class WorkflowController:
         merge_gate: MergeGateService,
         repository: RepositoryGitService,
         suite: SuiteVerdictService,
+        rollup: RollupService,
     ) -> None:
         self._walk = walk
         self._worktree = worktree
@@ -67,6 +77,7 @@ class WorkflowController:
         self._merge_gate = merge_gate
         self._repository = repository
         self._suite = suite
+        self._rollup = rollup
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.
@@ -213,3 +224,20 @@ class WorkflowController:
             return StepRefused(str(error))
         except VerifyError as error:
             return SuiteUnrunnable(str(error))
+
+    def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult:
+        """Write `status` on the card `card_id`, then roll it up the card's ancestors, as `RollupService.set_status`
+        does, under the board's write lock for the repository at `repo`.
+
+        `CardStatusSet` with the card and the status the board answered with. `BoardFailed` with the board's message
+        when a board call failed: writes made before it stay. `StepRefused` when `repo` is not an absolute path: no
+        board call made. Any other exception, the write lock's `BoardLockError` among them, propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "set_card_status"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            answer = self._rollup.set_status(cmd.card_id, cmd.status, repo_dir=repo)
+        except BoardError as error:
+            return BoardFailed(str(error))
+        return CardStatusSet(str(answer["card"]), str(answer["status"]))

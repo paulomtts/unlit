@@ -1,23 +1,31 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
     BaseFailed,
     BoardError,
     BoardLockError,
+    CardStatusError,
     CensusOrderError,
     CheckpointMismatchError,
+    ClaimedError,
     DependencyCycleError,
     InvalidProfileError,
+    MilestoneBlockersError,
     MilestoneNotFoundError,
     NotResumableError,
+    ParentlessCardError,
     RecordsRefusedError,
+    RepositoryBusyError,
     StoryBlockedError,
     StoryNotFoundError,
     SubtaskWalkError,
     UnfinishedMergeError,
+    UnknownRunError,
     UnreadableProfileError,
     WorkflowStepError,
 )
@@ -54,6 +62,14 @@ def test_a_census_refusal_is_a_value_error(error):
 
 def test_a_dependency_cycle_error_is_a_value_error():
     assert issubclass(DependencyCycleError, ValueError)
+
+
+def test_a_milestone_blockers_refusal_is_a_value_error_carrying_its_message():
+    error = MilestoneBlockersError("milestone m3 is blocked by 2 milestones that are not landed (m1, m2)")
+
+    assert (str(error), isinstance(error, ValueError)) == (
+        "milestone m3 is blocked by 2 milestones that are not landed (m1, m2)", True,
+    )
 
 
 NO_DEFAULT = (
@@ -171,3 +187,72 @@ def test_an_unfinished_merge_keeps_its_worktree_and_message():
 def test_a_workflow_failure_carries_the_workflow_s_message(refusal):
     error = refusal("git exited 128")
     assert (str(error), error.args, isinstance(error, RuntimeError)) == ("git exited 128", ("git exited 128",), True)
+
+
+def test_an_unknown_run_names_the_run_the_repository_and_unlit_runs():
+    error = UnknownRunError("no-such-run", Path("/w/repo"))
+
+    assert (str(error), error.run_id, error.root, isinstance(error, RuntimeError), isinstance(error, ValueError)) == (
+        "run 'no-such-run' is not in the projection for /w/repo (`unlit runs` lists the ones that are)",
+        "no-such-run", Path("/w/repo"), True, False,
+    )
+
+
+def test_a_busy_repository_is_a_workflow_step_error_keeping_its_repo():
+    error = RepositoryBusyError("/w/repo", "the git lock of /w/repo is held by another holder")
+
+    assert (str(error), error.repo, isinstance(error, WorkflowStepError), isinstance(error, RuntimeError)) == (
+        "the git lock of /w/repo is held by another holder", "/w/repo", True, True,
+    )
+
+
+@pytest.mark.parametrize("failure, name", [
+    pytest.param(WorkflowStepError, "WorkflowStepError", id="a failed workflow step keeps the workflow's message"),
+    pytest.param(CardStatusError, "CardStatusError", id="a failed status write keeps the board's message"),
+])
+def test_a_step_failure_carries_its_message_and_is_a_runtime_error(failure, name):
+    error = failure("why")
+
+    assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
+        "why", True, False, name,
+    )
+
+
+CLAIM_READ_AT = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("key, message", [
+    pytest.param("card:c1",
+                 "card c1 is being driven by run r2 (pid 4242 on box, heartbeat 12s ago); wait for it, or `unlit pause r2`",
+                 id="a card key reads as a card"),
+    pytest.param("branch:m3-integrate",
+                 "branch m3-integrate is being driven by run r2 (pid 4242 on box, heartbeat 12s ago); wait for it, or"
+                 " `unlit pause r2`",
+                 id="a branch key reads as a branch"),
+    pytest.param("lease",
+                 "lease  is being driven by run r2 (pid 4242 on box, heartbeat 12s ago); wait for it, or `unlit pause r2`",
+                 id="a key with no colon reads with an empty name"),
+])
+def test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause(key, message):
+    holder = ClaimHolder(key=key, run_id="r2", pid=4242, host="box", heartbeat_at=CLAIM_READ_AT - timedelta(seconds=12.9))
+
+    error = ClaimedError(holder, CLAIM_READ_AT)
+
+    assert (str(error), error.key, error.run_id, isinstance(error, RuntimeError)) == (message, key, "r2", True)
+
+
+def test_a_board_error_keeps_the_boards_message_and_kind():
+    error = BoardError("no card with id x", error_type="CardNotFoundError")
+    bare = BoardError("the board is down")
+
+    assert (str(error), error.message, error.error_type, bare.error_type, isinstance(error, RuntimeError)) == (
+        "no card with id x", "no card with id x", "CardNotFoundError", None, True,
+    )
+
+
+def test_a_parentless_card_refusal_is_a_runtime_error_carrying_its_message():
+    error = ParentlessCardError("card c1 ('Loose') has no parent card")
+
+    assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
+        "card c1 ('Loose') has no parent card", True, False, "ParentlessCardError",
+    )

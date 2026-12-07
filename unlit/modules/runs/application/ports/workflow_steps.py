@@ -60,3 +60,19 @@ class WorkflowSteps(Protocol):
         `WorkflowStepError` when a command cannot start.
         """
         ...
+
+    def refresh_repository(self, repo: Path) -> bool:
+        """Under the git lock of the repository at `repo`: list its remotes, fetch `origin` when it is exactly one of
+        them, then prune its worktree records; whether `origin` was fetched.
+
+        `ValueError`, its message the workflow's refusal, when `repo` is not absolute: nothing ran. `RepositoryBusyError`
+        when the lock's wait ran out: no git command ran. `WorkflowStepError`, its message git's, when a command failed: no
+        later command ran."""
+        ...
+
+    def set_card_status(self, repo: Path, card_id: str, status: str) -> None:
+        """Write `status` on the card `card_id` of the board of the repository at `repo`, then roll it up its ancestors.
+
+        `ValueError` when `repo` is not absolute: nothing written. `CardStatusError`, its message the board's, when a board
+        call failed: writes made before it stay. Any other failure propagates."""
+        ...

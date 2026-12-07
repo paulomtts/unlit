@@ -95,6 +95,17 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `test_status_prints_a_tree_datetime_in_iso_8601_with_a_t`, a deliberate deviation from `am`. Closed by `265c5ed`:
     every datetime prints `.isoformat()`; see
     [engine-deviations.md](../engine-deviations.md).
+32. `refuse_claimed` is not a function: its read is `RunRecords.live_claim`, whose fake counts every holder live; the
+    liveness judgement, the exclusion of the run's own rows over real rows, and creating no project row are the
+    adapter's. Closed by card `67fd98f3`.
+33. `run_lease` and `RunIsLiveError` are not built: no lease operation exists on `RunRecords`, and the dead-code guard
+    refuses a port method no application file uses. The card run, the first code to take a lease, adds both, with
+    `RunIsLiveError`'s text naming `unlit status`. Closed by card `0a562e16`.
+34. `card_outcome_comment` is not built: the comment composers (card `96279f00`) are not in this card's base, and its
+    only caller is the card run. Its relaunch text becomes `unlit run --card <id>`. Closed by card `0a562e16`.
+35. `RunsBoard.show` has a fake and no adapter; card `bf93cdf1`'s `runs_board.py`, `fake_runs_board.py` and
+    `test_runs_board.py` merge with this card's `show` as a union (`test_orchestrate.md` Finding 17). Closed by card
+    `67fd98f3`.
 
 ## Where each name went
 
@@ -142,6 +153,14 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 | `HANDLED` (for `watch`) | `RunstoreController.watch`'s refused errors, before the stream and as its `WatchBroken` |
 | `watch` (the command) | `unlit/cli/commands/watch.py` |
 | `_stream_watch`'s stderr line | `stream_fail("watch", …)` |
+| `preflight_card` | `CardPreflightService.preflight` in `unlit/modules/runs/application/services/card_preflight_service.py` |
+| `CardPreflight` | `unlit/modules/runs/domain/preflight.py` |
+| `ParentlessCardError` | `unlit/modules/runs/domain/errors.py`, a `RuntimeError`; the envelope's `type` is still its class name |
+| `WORKFLOW_NAME` (for a card run) | `CARD_WORKFLOW` in `unlit/modules/runs/domain/resume.py` |
+| `refuse_claimed`, `_claimed_error` | `RunRecords.live_claim` (the read) and `ClaimedError` in `unlit/modules/runs/domain/errors.py` (the refusal and its text) (Finding 32) |
+| `board.show` (as `preflight_card` calls it) | `RunsBoard.show` (Finding 35) |
+| `run_lease`, `_run_is_live_error`, `RunIsLiveError` | not built (Finding 33) |
+| `card_outcome_comment` | not built (Finding 34) |
 
 ## Tests
 
@@ -166,6 +185,9 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 `tests/modules/runstore/adapters/test_db_watch_reader.py`; `IW` is `tests/modules/runstore/application/test_watch.py`;
 `CW` is `tests/cli/commands/test_watch.py`; `XW` is `tests/acceptance/test_watch.py`.
 For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selection.py`.
+For the card preflight: `CF` is `tests/modules/runs/application/services/test_card_preflight_service.py`; `RB` is
+`tests/modules/runs/application/ports/test_runs_board.py`; `DE` is `tests/modules/runs/domain/test_errors.py`; `DP` is
+`tests/modules/runs/domain/test_preflight.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -565,12 +587,12 @@ For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selectio
 | `test_a_resumed_card_run_paused_mid_phase_parks_and_releases_its_lease:11368` | left | | `pause`: milestone 5; `run`: milestone 5 |
 | `test_a_resumed_card_run_cancelled_mid_phase_is_closed_for_good:11402` | left | | `resume`: milestone 5; `pause`: milestone 5; `run`: milestone 5 |
 | `test_a_resumed_card_walk_that_raises_releases_its_lease:11428` | left | | `run`: milestone 5 |
-| `test_refuse_claimed_names_the_kind_and_the_live_holder:11460` | left | | `run`: milestone 5 |
-| `test_refuse_claimed_passes_the_runs_own_claims_unclaimed_keys_and_dead_ones:11481` | left | | `run`: milestone 5 |
-| `test_refuse_claimed_for_an_unseen_project_creates_no_project_row:11495` | left | | `run`: milestone 5 |
-| `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | left | | milestone 5 |
-| `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | left | | milestone 5 |
-| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | left | | milestone 5 |
+| `test_refuse_claimed_names_the_kind_and_the_live_holder:11460` | reshaped | `DE::test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause`, `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | the liveness of the holder is the adapter's (Finding 32) |
+| `test_refuse_claimed_passes_the_runs_own_claims_unclaimed_keys_and_dead_ones:11481` | left | | card `67fd98f3`: liveness, own-run exclusion over real rows and "no project row created" are the `RunRecords` adapter's (Finding 32) |
+| `test_refuse_claimed_for_an_unseen_project_creates_no_project_row:11495` | left | | card `67fd98f3`: liveness, own-run exclusion over real rows and "no project row created" are the `RunRecords` adapter's (Finding 32) |
+| `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | left | | card `0a562e16`: `run_lease` and `RunIsLiveError` (Finding 33) |
+| `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | left | | card `0a562e16`: `run_lease` and `RunIsLiveError` (Finding 33) |
+| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | left | | card `0a562e16`: `run_lease` and `RunIsLiveError` (Finding 33) |
 | `test_a_card_run_is_refused_while_another_live_run_claims_the_card:11620` | left | | `run`: milestone 5 |
 | `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir:11662` | left | | `run`: milestone 5 |
 | `test_a_dead_claim_does_not_refuse:11692` | left | | `run`: milestone 5 |
@@ -584,12 +606,12 @@ For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selectio
 | `test_a_resume_that_loses_the_lease_race_is_run_is_live_and_writes_nothing:12007` | left | | `run`: milestone 5 |
 | `test_status_lists_the_claims_of_the_live_lease:12044` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
 | `test_readers_never_take_a_lease_or_a_lock:12064` | left | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run: milestone 5 |
-| `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | left | | `run`: milestone 5 |
-| `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | left | | `run`: milestone 5 |
-| `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | left | | `run`: milestone 5; `pause`: milestone 5 |
-| `test_a_paused_card_run_leaves_no_comment:12199` | left | | `run`: milestone 5; `pause`: milestone 5 |
-| `test_a_card_cancel_that_meets_an_escalation_comments_the_escalation:12214` | left | | `run`: milestone 5; `pause`: milestone 5 |
-| `test_a_card_comment_the_board_refuses_is_a_warning_and_changes_nothing_else:12233` | left | | `run`: milestone 5 |
+| `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34) |
+| `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34) |
+| `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34); `pause`: milestone 5 |
+| `test_a_paused_card_run_leaves_no_comment:12199` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34); `pause`: milestone 5 |
+| `test_a_card_cancel_that_meets_an_escalation_comments_the_escalation:12214` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34); `pause`: milestone 5 |
+| `test_a_card_comment_the_board_refuses_is_a_warning_and_changes_nothing_else:12233` | left | | card `0a562e16`: `card_outcome_comment` and the card run (Finding 34) |
 | `test_watch_single_run_lines_are_journal_lines_plus_gseq:12327` | reshaped | `RW::test_read`, `LW::test_watch_lines`, `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer` | row `one-run`; row `since-zero-keeps-every-row`, `LW::test_a_lines_keys_are_the_journal_lines_then_gseq`; row `run`; row `shown-pretty` |
 | `test_watch_since_filters_each_runs_own_seq:12358` | reshaped | `LW::test_watch_lines`, `IW::test_watch` | row `since-filters-each-runs-own-seq`; row `since` |
 | `test_watch_refuses_a_negative_since:12386` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | row `since-negative`; rows `since-negative`, `since-negative-follow` |
@@ -639,13 +661,13 @@ For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selectio
 | `test_watch_follow_hello_store_id_tells_a_replaced_database:13696` | reshaped | `IW::test_watch_follows` | row `store-id-tells-replaced-database` |
 | `test_watch_since_seq_and_since_both_filter:13729` | reshaped | `IW::test_watch_follows`, `IW::test_watch` | row `since-and-since-seq-both-filter`; row `since-and-since-seq` |
 | `test_watch_follow_since_seq_project_created_later:13769` | reshaped | `IW::test_watch_follows` | row `since-seq-project-created-later` |
-| `test_preflight_card_refuses_a_parentless_card_and_creates_no_run_directory:13845` | left | | `run`: milestone 5 |
-| `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | left | | `run`: milestone 5 |
-| `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | left | | `run`: milestone 5 |
-| `test_preflight_card_records_the_suite_and_the_opt_out:13916` | left | | `run`: milestone 5 |
-| `test_preflight_card_records_the_launcher_and_its_warning:13937` | left | | `run`: milestone 5 |
-| `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | left | | `run`: milestone 5 |
-| `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | left | | `run`: milestone 5 |
+| `test_preflight_card_refuses_a_parentless_card_and_creates_no_run_directory:13845` | reshaped | `CF::test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read` | row `a root card`; "no run directory" is `records.journal == []` |
+| `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `another run`; `_plant_lease` is `FakeRunRecords(claims=...)`; `_claim_rows` unchanged is the fake keeping its holders |
+| `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | reshaped | `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | `fake_board.writes == []` is `board.board.writes == []`; no run directory, recorded run or claim row is `records.journal == []` |
+| `test_preflight_card_records_the_suite_and_the_opt_out:13916` | moved | `CF::test_a_card_run_records_the_suite_and_the_opt_out` |  |
+| `test_preflight_card_records_the_launcher_and_its_warning:13937` | moved | `CF::test_a_card_run_records_the_launcher_and_its_warning` |  |
+| `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | left | | card `0a562e16` (`run`) and card 03.5.7.1 (detach): the entry points hand their flags to the preflight |
+| `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | left | | card `0a562e16` (`run`) and card 03.5.7.1 (detach): the entry points hand their flags to the preflight |
 | `test_inside_recorded_card_run_the_run_is_recorded_and_leased_but_not_driven:14051` | left | | `run`: milestone 5 |
 | `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | left | | `run`: milestone 5 |
 | `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | left | | `run`: milestone 5 |
@@ -781,8 +803,8 @@ For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selectio
 | `test_harness_timeout_parse_accepts_resolve_only_with_the_milestone_phases:17577` | left | | milestone 5 |
 | `test_harness_timeout_parse_refuses_each_bad_value:17624` | left | | milestone 5 |
 | `test_harness_timeout_parse_lists_the_milestone_phases_in_declared_order:17632` | left | | milestone 5 |
-| `test_preflight_card_records_the_harness_timeouts:17646` | left | | `run`: milestone 5 |
-| `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | left | | milestone 5 |
+| `test_preflight_card_records_the_harness_timeouts:17646` | moved | `CF::test_a_card_run_records_its_harness_timeouts` |  |
+| `test_card_entry_points_forward_harness_timeouts_to_preflight_card:17678` | left | | card `0a562e16` (`run`) and card 03.5.7.1 (detach): the entry points hand their flags to the preflight |
 | `test_run_passes_harness_timeouts_through:17769` | left | | `run`: milestone 5 |
 | `test_run_without_harness_timeout_passes_no_new_keys:17783` | left | | `run`: milestone 5 |
 | `test_run_refuses_a_bad_harness_timeout_with_exit_2_and_calls_nothing:17820` | left | | `run`: milestone 5 |
@@ -817,3 +839,20 @@ For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selectio
 | `test_journal_check_with_any_arguments_is_no_such_command:18442` | left | | milestone 5: `journal-check` is no command of `unlit`; the command surface closes with the write commands |
 | `test_journal_check_is_no_longer_a_command:18454` | left | | milestone 5: `journal-check` is no command of `unlit`; the command surface closes with the write commands |
 | `test_help_lists_no_journal_check:18459` | left | | milestone 5: `journal-check` is no command of `unlit`; the command surface closes with the write commands |
+
+## Added
+
+| `unlit` test | what it adds |
+|---|---|
+| `DE::test_a_parentless_card_refusal_is_a_runtime_error_carrying_its_message` | `ParentlessCardError` is a `RuntimeError` carrying the caller's message |
+| `DP::test_a_card_preflight_is_frozen_and_equal_by_value` | `CardPreflight` is frozen and equal by value |
+| `RB::test_show_answers_one_runs_card_with_its_parent_status_and_blockers` | the fake's `show` answers `runs`' `Card` with its parent, derived status and blockers |
+| `RB::test_a_missing_card_shown_is_runs_board_error` | an unknown card's `show` is `runs`' `BoardError` with the board's message and kind |
+| `RB::test_a_down_or_failing_board_reaches_nothing` | rows `a down board refuses a show`, `a failing card refuses its show` |
+| `CF::test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read` | row `a card whose parent id is empty` |
+| `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `a run with the id this run would mint`: a card run excludes no run's claims |
+| `CF::test_a_board_refusal_leaves_nothing_behind` | an unknown card, a parent the board does not know and a board that is down |
+| `CF::test_a_relative_root_is_refused_before_the_board_is_asked` | a relative root is refused before the board is asked |
+| `CF::test_an_omitted_base_branch_is_master_on_the_record_the_subtask_and_the_preflight` | the default base branch |
+| `CF::test_a_card_under_a_root_card_is_run_with_that_root_as_its_story` | a story-level card run keys its story row by the root card |
+| `CF::test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch` | a title with no slug gives `<prefix>/task-<short id>` |

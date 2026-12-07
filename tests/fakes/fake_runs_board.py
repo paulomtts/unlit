@@ -5,13 +5,16 @@ from pathlib import Path
 from tests.fakes.fake_board_port import FakeBoardPort
 from unlit.modules.runs.domain.board import BoardComment
 from unlit.modules.runs.domain.errors import BoardError, BoardLockError
+from unlit.modules.runs.domain.published import Card, CardNode
+from unlit.modules.workflow.domain.board import CardNode as WorkflowCardNode
 from unlit.modules.workflow.domain.errors import BoardError as WorkflowBoardError
 
 
 class FakeRunsBoard:
-    """`RunsBoard` over a `FakeBoardPort`, kept as `board`: each operation is the fake board's, its comments as `runs`'
-    `BoardComment`, its `BoardError` re-raised as `runs`' with the same message and `error_type`. `board`'s `writes`,
-    `calls`, `call_dirs`, `lock_entries`, `lock_dirs`, `comments` and its seeding read and work as on `FakeBoardPort`.
+    """`RunsBoard` over a `FakeBoardPort`, kept as `board`: each operation is the fake board's, each card turned into
+    `runs`' `CardNode` (same fields, nested), its comments as `runs`' `BoardComment`, its `BoardError` re-raised as
+    `runs`' with the same message and `error_type`. `board`'s `writes`, `calls`, `call_dirs`, `lock_entries`,
+    `lock_dirs`, `comments` and its seeding read and work as on `FakeBoardPort`.
 
     Scripted failures: while `down` is true, every operation raises `BoardError("the board is down")`; an operation on a
     card in `failing` raises `BoardError(f"card {card_id} is failing")`; when `lock_error` is set, entering
@@ -23,6 +26,31 @@ class FakeRunsBoard:
         self.down = False
         self.failing: set[str] = set()
         self.lock_error: BoardLockError | None = None
+
+    def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:
+        if self.down:
+            raise BoardError("the board is down")
+        try:
+            listed = self.board.roots(repo_dir=repo_dir)
+        except WorkflowBoardError as error:
+            raise BoardError(error.message, error_type=error.error_type) from error
+        return [as_runs_node(node) for node in listed]
+
+    def tree(self, card_id: str, *, repo_dir: Path | None = None) -> CardNode:
+        self.refuse(card_id)
+        try:
+            node = self.board.tree(card_id, repo_dir=repo_dir)
+        except WorkflowBoardError as error:
+            raise BoardError(error.message, error_type=error.error_type) from error
+        return as_runs_node(node)
+
+    def show(self, card_id: str, *, repo_dir: Path | None = None) -> Card:
+        self.refuse(card_id)
+        try:
+            found = self.board.show(card_id, repo_dir=repo_dir)
+        except WorkflowBoardError as error:
+            raise BoardError(error.message, error_type=error.error_type) from error
+        return Card.model_validate(found.model_dump())
 
     def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
         self.refuse(card_id)
@@ -54,3 +82,7 @@ class FakeRunsBoard:
             raise BoardError("the board is down")
         if card_id in self.failing:
             raise BoardError(f"card {card_id} is failing")
+
+
+def as_runs_node(node: WorkflowCardNode) -> CardNode:
+    return CardNode.model_validate(node.model_dump())

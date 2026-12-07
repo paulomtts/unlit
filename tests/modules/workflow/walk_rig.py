@@ -485,6 +485,7 @@ class Rig:
             merge_gate=MergeGateService(self.git, self.files),
             repository=RepositoryGitService(self.git, lock),
             suite=SuiteVerdictService(VerifyService(self.runner, self.logs)),
+            rollup=RollupService(self.board),
         )
 
     def record(self, walked: Walked) -> None:

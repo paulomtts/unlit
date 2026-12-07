@@ -181,5 +181,25 @@ class SuiteUnrunnable:
     message: str
 
 
+@dataclass(frozen=True)
+class CardStatusSet:
+    """The card's status was written and rolled up: `card_id` and `status` are the card and the status the board
+    answered with."""
+
+    card_id: str
+    status: str
+
+
+@dataclass(frozen=True)
+class BoardFailed:
+    """A board call failed; `message` is the board's. Writes made before it stay."""
+
+    message: str
+
+
 VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable | StepRefused
 """What judging a verification suite answers."""
+
+
+SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
+"""What setting a card's status answers."""
