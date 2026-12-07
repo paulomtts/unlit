@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 
 
 class StoryNotFoundError(ValueError):
@@ -208,6 +208,45 @@ class ClaimedError(RuntimeError):
         super().__init__(
             f"{kind} {name} is being driven by run {holder.run_id} (pid {holder.pid} on {holder.host},"
             f" heartbeat {age}s ago); wait for it, or `unlit pause {holder.run_id}`"
+        )
+
+
+class LeaseHeldError(RuntimeError):
+    """Another live process holds the lease of the run `holder.run_id`; nothing was taken or written.
+
+    `holder` is that lease. The message names the run, the pid and the host.
+    """
+
+    def __init__(self, holder: LeaseHolder) -> None:
+        self.holder = holder
+        super().__init__(f"the lease of run {holder.run_id} is held by pid {holder.pid} on {holder.host}")
+
+
+class ClaimHeldError(RuntimeError):
+    """Another run's live lease holds the claim `holder.key`; nothing was taken or written.
+
+    `holder` is that claim and its lease. The message names the key and the run.
+    """
+
+    def __init__(self, holder: ClaimHolder) -> None:
+        self.holder = holder
+        super().__init__(f"{holder.key} is held by the live lease of run {holder.run_id}")
+
+
+class RunIsLiveError(RuntimeError):
+    """The run is still driven by another live process; nothing was run or written.
+
+    `run_id` is the run, kept so a script acts on the refusal without parsing the message. With `age` the whole seconds
+    from the holder's heartbeat to `now`, truncated, the message is `run <run_id> is still running in pid <pid> on
+    <host> (heartbeat <age>s ago); wait for it to exit, or `unlit status <run_id>``.
+    """
+
+    def __init__(self, holder: LeaseHolder, now: datetime) -> None:
+        self.run_id = holder.run_id
+        age = int((now - holder.heartbeat_at).total_seconds())
+        super().__init__(
+            f"run {holder.run_id} is still running in pid {holder.pid} on {holder.host} (heartbeat {age}s ago);"
+            f" wait for it to exit, or `unlit status {holder.run_id}`"
         )
 
 

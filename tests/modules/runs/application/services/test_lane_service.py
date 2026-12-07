@@ -1,8 +1,12 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
@@ -10,11 +14,15 @@ from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.builders import a_checkpoint, a_story_plan, a_subtask_plan
 from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.application.logic.comments import compose_base_failed, compose_done, compose_escalated
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
-from unlit.modules.runs.domain.errors import BaseFailed, BoardError, WorkflowStepError
+from unlit.modules.runs.domain.comment import Comment
+from unlit.modules.runs.domain.errors import BaseFailed, BoardError, BoardLockError, WorkflowStepError
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
@@ -47,7 +55,7 @@ J_ROW = StoryRun(card_id=J, title="story J", level=1, status="pending")
 J1_ROW = SubtaskRun(card_id="j1", branch="m7/j1", base_branch=BRANCH, status="pending")
 PLANNED_S = PlannedStory(story=STORY_S, level=0, bases={"s1": A, "s2": "m7/s1"}, tip=S_TIP)
 PLANNED_J = PlannedStory(story=STORY_J, level=1, bases={"j1": BRANCH}, tip=J_TIP)
-CARDS = {S: ("s1", "s2"), J: ("j1",)}
+CARDS = {S: ("s1", "s2"), J: ("j1",), J0: ()}
 OTHERS_OUTCOME = LaneOutcome(kind="done", story=OTHER_STORY, level=0)
 TURN = a_checkpoint("s1", 4, "turn", phase="review", digest=TASK_DIGEST)
 PLAN_CHECKPOINT = "checkpoint 9 of s1"
@@ -68,6 +76,12 @@ HEAD = ("resolve_ref", WT, "MERGE_HEAD")
 CUT0 = [("ref_exists", REPO, A), ("ref_exists", REPO, B), ("ensure_worktree", BRANCH0, A, WT0, REPO)]
 MERGE0 = ("merge_tip", REPO, WT0, BRANCH0, A, B)
 VERIFY0 = ("verify_suite", WT0, SUITE, False)
+NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
+RUN_ID = "20260930T080030Z-0000000a"
+TOKEN = "lease-token"
+SECOND_TOKEN = "lease-token-2"
+LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
+POSTED = ["enqueue_comment", "pending_comments", "mark_comment_posted"]
 
 
 def a_plan(*pending: PlannedStory, checkpoints: Mapping[str, object] | None = None, resuming: bool = False) -> SupervisorPlan:
@@ -82,7 +96,38 @@ def a_plan(*pending: PlannedStory, checkpoints: Mapping[str, object] | None = No
     )
 
 
-def a_lane(
+@dataclass
+class LaneRig:
+    journal: list[tuple]
+    records: FakeRunRecords
+    board: FakeRunsBoard
+    bases: BasesService
+    driver: FakeSubtaskDriver
+    outbox: FakeOutboxRecords
+    comments: CommentOutboxService
+    lane: LaneService = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.lane = self.relaunched(TOKEN)
+
+    def relaunched(self, token: str) -> LaneService:
+        poster = RunCommentService(self.comments, FakeClock(NOW), RUN_ID, token)
+        return LaneService(
+            self.records, self.board, self.bases, BaseOnlyLaneService(self.bases, self.records, poster), self.driver,
+            StoryRecorderService, poster,
+        )
+
+    def posts(self) -> list[tuple]:
+        return [write for write in self.board.board.writes if write[0] == "comment_add"]
+
+    def timeline(self) -> list[str]:
+        names = [entry[0] for entry in self.journal]
+        for offset, (name, _key, witnessed) in enumerate(self.outbox.calls):
+            names.insert(int(witnessed) + offset, name)
+        return names
+
+
+def a_lane_rig(
     *,
     drives: Mapping[str, SubtaskDrive | BaseException] | None = None,
     triggers: Mapping[str, str] | None = None,
@@ -94,7 +139,7 @@ def a_lane(
     merges: Mapping[str, TipMerge] | None = None,
     verdict: SuiteVerdict = SuiteVerdict("verified"),
     ends: Sequence[WalkEnd | Exception] = (),
-) -> tuple[LaneService, list[tuple]]:
+) -> LaneRig:
     journal: list[tuple] = []
     records = FakeRunRecords(journal, open_checkpoints=open_checkpoints)
     board = FakeRunsBoard(journal=journal)
@@ -109,7 +154,14 @@ def a_lane(
     )
     bases = BasesService(steps, FakeSubtaskWalker(ends, journal), records)
     driver = FakeSubtaskDriver(drives, journal, triggers)
-    return LaneService(records, board, bases, BaseOnlyLaneService(bases, records), driver, StoryRecorderService), journal
+    outbox = FakeOutboxRecords(witness=lambda: len(journal))
+    comments = CommentOutboxService(outbox, board, FakeClock(NOW))
+    return LaneRig(journal, records, board, bases, driver, outbox, comments)
+
+
+def a_lane(**given) -> tuple[LaneService, list[tuple]]:
+    rig = a_lane_rig(**given)
+    return rig.lane, rig.journal
 
 
 def run(lane: LaneService, story, plan: SupervisorPlan, stop: StopSignal, finished: dict[str, LaneOutcome]) -> str:
@@ -144,6 +196,33 @@ def walk(tip: str, files: Sequence[str], stop: StopSignal, resume_from: object |
         "caller_provided": False, "provided_verification": None,
     }
     return ("walk_integrate", "bases", RESOLVER, REPO, SUITE, context, stop, resume_from)
+
+
+def post(comment: Comment) -> tuple:
+    return ("comment_add", comment.card_id, comment.body, "unlit")
+
+
+def done_on(card_id: str, branch: str, resumed_at: str | None = None) -> Comment:
+    return compose_done(run_id=RUN_ID, card_id=card_id, results={}, branch=branch, resumed_at=resumed_at)
+
+
+def escalated_on(
+    card_id: str, token: str = TOKEN, *, phase: str = "review", detail: str = "gave up", reason: str | None = None,
+) -> Comment:
+    return compose_escalated(run_id=RUN_ID, card_id=card_id, token=token, failed_phase=phase, detail=detail, reason=reason)
+
+
+def refused(key: str, card_id: str) -> str:
+    return f"board comment {key} on card {card_id} not posted (attempt 1 of 3), will retry: the board lock is busy"
+
+
+def ended(lane: LaneService, story, plan: SupervisorPlan) -> LaneOutcome:
+    finished: dict[str, LaneOutcome] = {}
+    try:
+        run(lane, story, plan, StopSignal(), finished)
+    except (LaneEscalated, LaneStopped) as raised:
+        return raised.outcome
+    return finished[story.id]
 
 
 def test_a_clean_lane_drives_each_subtask_in_order_and_answers_its_tip():
@@ -505,3 +584,129 @@ def test_an_open_subtask_less_merged_story_runs_the_base_only_lane():
         detail=f"the merged base {BRANCH0} failed its verification in {WT0}: {RED}",
     )
     assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_clean_lane_posts_one_done_comment_per_subtask_and_none_on_its_story():
+    rig = a_lane_rig()
+
+    run(rig.lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    assert rig.posts() == [post(done_on("s1", "m7/s1")), post(done_on("s2", "m7/s2"))]
+
+
+def test_an_escalated_drive_posts_one_escalation_comment_on_that_subtask_only():
+    results = {"review": {"unresolved_blockers": ["the suite is red", ""]}}
+    rig = a_lane_rig(drives={"s1": SubtaskDrive("escalated", "review", "gave up after 3 attempts", results=results)})
+
+    with pytest.raises(LaneEscalated):
+        run(rig.lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    body = rig.posts()[0][2].splitlines()
+    assert rig.posts() == [post(escalated_on("s1", detail="gave up after 3 attempts", reason="the suite is red"))]
+    assert all(line in body for line in [
+        "phase: review", "detail: gave up after 3 attempts", 'reason: "the suite is red"',
+        f"next: `unlit resume {RUN_ID}`",
+    ])
+
+
+def test_a_second_lease_escalating_at_the_same_phase_posts_a_second_comment():
+    rig = a_lane_rig(drives={"s1": SubtaskDrive("escalated", "review", "gave up")})
+
+    for lane in (rig.lane, rig.relaunched(SECOND_TOKEN), rig.relaunched(TOKEN)):
+        with pytest.raises(LaneEscalated):
+            run(lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    assert rig.posts() == [post(escalated_on("s1", TOKEN)), post(escalated_on("s1", SECOND_TOKEN))]
+
+
+@pytest.mark.parametrize("drive, resumed_at", [
+    pytest.param(SubtaskDrive("done", resumed_at="review"), "review", id="resumed-at-review"),
+    pytest.param(SubtaskDrive("done"), None, id="declined"),
+])
+def test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not(drive, resumed_at):
+    rig = a_lane_rig(drives={"s1": drive})
+
+    run(rig.lane, STORY_S, a_plan(PLANNED_S, checkpoints={"s1": PLAN_CHECKPOINT}, resuming=True), StopSignal(), {})
+
+    first = rig.posts()[0]
+    assert (first, "(resumed at review)" in first[2].splitlines()) == (
+        post(done_on("s1", "m7/s1", resumed_at)), resumed_at is not None,
+    )
+
+
+def test_a_failed_merged_base_posts_a_base_failed_comment_on_its_story():
+    rig = a_lane_rig(verdict=SuiteVerdict("failed", RED))
+
+    with pytest.raises(LaneEscalated):
+        run(rig.lane, STORY_J, a_plan(PLANNED_J), StopSignal(), {})
+
+    detail = f"the merged base m7/base-j failed its verification in {WT}: {RED}"
+    assert rig.posts() == [post(compose_base_failed(run_id=RUN_ID, story_id=J, base_branch=BRANCH, detail=detail))]
+
+
+def test_a_base_whose_resolver_a_stop_parked_posts_no_comment():
+    rig = a_lane_rig(merges={A: CONFLICT}, ends=[PARKED])
+
+    with pytest.raises(LaneStopped):
+        run(rig.lane, STORY_J, a_plan(PLANNED_J), StopSignal(), {})
+
+    assert (rig.posts(), rig.outbox.rows) == ([], {})
+
+
+def test_an_escalated_drive_with_no_phase_still_posts_its_comment():
+    rig = a_lane_rig(drives={"s1": SubtaskDrive("escalated", None, "the walk ended")})
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    assert (caught.value.outcome.failed_phase, rig.posts(), "phase: " in rig.posts()[0][2].splitlines()) == (
+        None, [post(escalated_on("s1", phase="", detail="the walk ended"))], True,
+    )
+
+
+@pytest.mark.parametrize("given, story, warnings", [
+    pytest.param({"drives": {"s1": SubtaskDrive("escalated", "review", "gave up", warnings=("w1",))}}, STORY_S,
+                 ("w1", refused(f"{RUN_ID}/s1/escalated:{TOKEN}", "s1")), id="escalation"),
+    pytest.param({"verdict": SuiteVerdict("failed", RED)}, STORY_J,
+                 (refused(f"{RUN_ID}/{J}/base-failed", J),), id="base-failed"),
+    pytest.param({"drives": {"s1": SubtaskDrive("done", warnings=("w1",))}}, STORY_S,
+                 ("w1", refused(f"{RUN_ID}/s1/done", "s1"), refused(f"{RUN_ID}/s2/done", "s2")), id="done"),
+])
+def test_a_comment_the_board_refuses_is_a_warning_on_the_outcome(given, story, warnings):
+    rig = a_lane_rig(**given)
+    rig.board.lock_error = LOCK_BUSY
+
+    outcome = ended(rig.lane, story, a_plan(PLANNED_S, PLANNED_J))
+
+    assert (outcome.warnings, rig.posts()) == (warnings, [])
+
+
+@pytest.mark.parametrize("drives, expected", [
+    pytest.param({}, [
+        "show", "show", "record_subtask", "record_story", "drive", "record_subtask", *POSTED,
+        "show", "show", "record_subtask", "drive", "record_subtask", *POSTED, "record_story",
+    ], id="done"),
+    pytest.param({"s1": SubtaskDrive("escalated", "review", "gave up")}, [
+        "show", "show", "record_subtask", "record_story", "drive", "record_subtask", "record_story", *POSTED,
+    ], id="escalated"),
+])
+def test_the_outcome_is_recorded_before_its_comment_is_posted(drives, expected):
+    rig = a_lane_rig(drives=drives)
+
+    ended(rig.lane, STORY_S, a_plan(PLANNED_S))
+
+    assert rig.timeline() == expected
+
+
+def test_a_comment_flush_failing_other_than_on_the_board_escalates_the_lane_with_no_phase():
+    rig = a_lane_rig()
+    rig.outbox.errors["pending_comments"] = [RuntimeError("the outbox is gone")]
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
+
+    outcome = caught.value.outcome
+    assert (outcome.subtask, outcome.failed_phase, outcome.detail, type(caught.value.__cause__)) == (
+        "s1", None, "RuntimeError: the outbox is gone", RuntimeError,
+    )
+    assert [row.state for row in rig.outbox.rows.values()] == ["pending"]

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
     BaseFailed,
@@ -13,14 +13,17 @@ from unlit.modules.runs.domain.errors import (
     CensusOrderError,
     CheckpointMismatchError,
     ClaimedError,
+    ClaimHeldError,
     DependencyCycleError,
     InvalidProfileError,
+    LeaseHeldError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
     NotResumableError,
     ParentlessCardError,
     RecordsRefusedError,
     RepositoryBusyError,
+    RunIsLiveError,
     StoryBlockedError,
     StoryNotFoundError,
     SubtaskWalkError,
@@ -256,3 +259,30 @@ def test_a_parentless_card_refusal_is_a_runtime_error_carrying_its_message():
     assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
         "card c1 ('Loose') has no parent card", True, False, "ParentlessCardError",
     )
+
+
+LIVE_BEAT = CLAIM_READ_AT - timedelta(seconds=12.9)
+
+
+def test_a_run_still_live_names_its_holder_its_heartbeat_age_and_unlit_status():
+    holder = LeaseHolder(run_id="r2", pid=4242, host="box", heartbeat_at=LIVE_BEAT)
+
+    error = RunIsLiveError(holder, CLAIM_READ_AT)
+
+    assert (str(error), error.run_id, isinstance(error, RuntimeError)) == (
+        "run r2 is still running in pid 4242 on box (heartbeat 12s ago); wait for it to exit, or `unlit status r2`",
+        "r2",
+        True,
+    )
+
+
+@pytest.mark.parametrize("error, holder, message", [
+    pytest.param(LeaseHeldError, LeaseHolder(run_id="r2", pid=4242, host="box", heartbeat_at=LIVE_BEAT),
+                 "the lease of run r2 is held by pid 4242 on box", id="a held lease"),
+    pytest.param(ClaimHeldError, ClaimHolder(key="card:c1", run_id="r2", pid=4242, host="box", heartbeat_at=LIVE_BEAT),
+                 "card:c1 is held by the live lease of run r2", id="a held claim"),
+])
+def test_a_held_lease_or_claim_keeps_its_holder(error, holder, message):
+    raised = error(holder)
+
+    assert (raised.holder, str(raised), isinstance(raised, RuntimeError)) == (holder, message, True)

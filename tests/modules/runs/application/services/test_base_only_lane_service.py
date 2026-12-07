@@ -1,17 +1,25 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_records import FakeRunRecords
+from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.builders import a_story_plan
 from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.application.logic.comments import compose_base_failed
 from unlit.modules.runs.application.logic.merged_base import no_tips_message
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
-from unlit.modules.runs.domain.errors import BaseFailed, SubtaskWalkError, WorkflowStepError
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.domain.errors import BaseFailed, BoardLockError, SubtaskWalkError, WorkflowStepError
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.stack import RootPlan
@@ -49,6 +57,10 @@ MERGE_B = ("merge_tip", REPO, WT, BRANCH, A, B)
 VERIFY = ("verify_suite", WT, SUITE, False)
 STOPPED = LaneOutcome(kind="stopped", story=J, level=None)
 OTHERS_OUTCOME = LaneOutcome(kind="done", story=OTHER_STORY, level=0)
+NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
+RUN_ID = "20260930T080030Z-0000000a"
+LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
+BASE_FAILED_KEY = f"{RUN_ID}/{J}/base-failed"
 
 
 def a_plan(checkpoints: Mapping[str, object] | None = None) -> SupervisorPlan:
@@ -58,7 +70,18 @@ def a_plan(checkpoints: Mapping[str, object] | None = None) -> SupervisorPlan:
     )
 
 
-def a_lane(
+@dataclass
+class BaseOnlyRig:
+    lane: BaseOnlyLaneService
+    journal: list[tuple]
+    board: FakeRunsBoard
+    outbox: FakeOutboxRecords
+
+    def posts(self) -> list[tuple]:
+        return [write for write in self.board.board.writes if write[0] == "comment_add"]
+
+
+def a_base_only_rig(
     *,
     refs: Mapping[str, bool] | None = None,
     resolved: Mapping[str, str | None] | None = None,
@@ -67,7 +90,7 @@ def a_lane(
     verdict: SuiteVerdict = SuiteVerdict("verified"),
     ends: Sequence[WalkEnd | Exception] = (),
     walker: bool = True,
-) -> tuple[BaseOnlyLaneService, list[tuple]]:
+) -> BaseOnlyRig:
     journal: list[tuple] = []
     steps = FakeWorkflowSteps(
         refs={A: True, B: True} if refs is None else refs, resolved=resolved, ensured=ensured,
@@ -75,7 +98,17 @@ def a_lane(
     )
     records = FakeRunRecords(journal)
     walking = FakeSubtaskWalker(ends, journal) if walker else None
-    return BaseOnlyLaneService(BasesService(steps, walking, records), records), journal
+    board = FakeRunsBoard()
+    board.board.add_card("story j", card_id=J)
+    outbox = FakeOutboxRecords()
+    poster = RunCommentService(CommentOutboxService(outbox, board, FakeClock(NOW)), FakeClock(NOW), RUN_ID, "lease-token")
+    lane = BaseOnlyLaneService(BasesService(steps, walking, records), records, poster)
+    return BaseOnlyRig(lane, journal, board, outbox)
+
+
+def a_lane(**given) -> tuple[BaseOnlyLaneService, list[tuple]]:
+    rig = a_base_only_rig(**given)
+    return rig.lane, rig.journal
 
 
 def run(
@@ -241,3 +274,52 @@ def test_a_conflicting_tip_is_resolved_through_the_walker_the_bases_were_built_w
     assert journal == [*CUT, MERGE_B, STORY_RECORDED, SUBTASK_RECORDED, walk(B, CONFLICT.files, stop), VERIFY]
     assert (tip, finished) == (J_TIP, {J: LaneOutcome(kind="done", story=J, level=None, base=ROOT)})
     assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_failed_base_posts_a_base_failed_comment_on_the_story():
+    rig = a_base_only_rig(verdict=SuiteVerdict("failed", RED))
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, StopSignal(), {})
+
+    detail = f"the merged base m7/base-j failed its verification in {WT}: {RED}"
+    comment = compose_base_failed(run_id=RUN_ID, story_id=J, base_branch=BRANCH, detail=detail)
+    assert (rig.posts(), caught.value.outcome.warnings) == ([("comment_add", J, comment.body, "unlit")], ())
+
+
+def test_a_refused_base_failed_comment_is_a_warning_on_the_outcome():
+    rig = a_base_only_rig(verdict=SuiteVerdict("failed", RED))
+    rig.board.lock_error = LOCK_BUSY
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, StopSignal(), {})
+
+    assert (caught.value.outcome.warnings, rig.posts()) == (
+        (f"board comment {BASE_FAILED_KEY} on card {J} not posted (attempt 1 of 3), will retry: the board lock is busy",),
+        [],
+    )
+
+
+def test_a_stopped_resolver_posts_no_comment():
+    rig = a_base_only_rig(merges={B: CONFLICT}, ends=[PARKED])
+
+    with pytest.raises(LaneStopped):
+        run(rig.lane, StopSignal(), {})
+
+    assert (rig.posts(), rig.outbox.rows) == ([], {})
+
+
+def test_a_base_failed_comment_whose_flush_fails_escalates_with_no_phase():
+    rig = a_base_only_rig(verdict=SuiteVerdict("failed", RED))
+    rig.outbox.errors["pending_comments"] = [RuntimeError("the outbox is gone")]
+    stop = StopSignal()
+
+    with pytest.raises(LaneEscalated) as caught:
+        run(rig.lane, stop, {})
+
+    assert caught.value.outcome == LaneOutcome(
+        kind="escalated", story=J, level=None, detail="RuntimeError: the outbox is gone",
+    )
+    assert (type(caught.value.__cause__), stop.primary, [row.state for row in rig.outbox.rows.values()]) == (
+        RuntimeError, J, ["pending"],
+    )

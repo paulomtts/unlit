@@ -1,0 +1,76 @@
+"""Contract: what comes back from starting a run."""
+
+import pytest
+
+from unlit.modules.runs.contract import (
+    BlockerCycle,
+    BoardFailed,
+    CheckpointMismatched,
+    Claimed,
+    MilestoneBlockers,
+    MilestoneNotFound,
+    ParentlessCard,
+    RecordsRefused,
+    RepositoryBusy,
+    RunIsLive,
+    RunRefused,
+    RunReported,
+    SiblingsUnordered,
+    StoryBlocked,
+    StoryNotFound,
+    WalkFailed,
+    WorkflowStepFailed,
+)
+
+
+@pytest.mark.parametrize("make", [
+    pytest.param(lambda: RunReported({"ok": False, "board": True, "levels": [], "milestones": []}), id="a report"),
+    pytest.param(lambda: StoryNotFound("m"), id="an unknown story"),
+    pytest.param(lambda: StoryBlocked("s1", ("s0",), "m"), id="a blocked story"),
+    pytest.param(lambda: MilestoneNotFound("m"), id="an unknown milestone"),
+    pytest.param(lambda: SiblingsUnordered("m"), id="unordered siblings"),
+    pytest.param(lambda: BlockerCycle("m"), id="a blocker cycle"),
+    pytest.param(lambda: MilestoneBlockers("m"), id="too many blockers"),
+    pytest.param(lambda: RunRefused("m"), id="a refused input"),
+    pytest.param(lambda: ParentlessCard("m"), id="a parentless card"),
+    pytest.param(lambda: Claimed("card:c1", "r1", "m"), id="a claim"),
+    pytest.param(lambda: RunIsLive("r1", "m"), id="a live run"),
+    pytest.param(lambda: BoardFailed("m", "LockTimeoutError"), id="a board failure"),
+    pytest.param(lambda: RecordsRefused("StoreBusyError", "m"), id="a refused store"),
+    pytest.param(lambda: RepositoryBusy("/abs/repo", "m"), id="a busy repository"),
+    pytest.param(lambda: WorkflowStepFailed("m"), id="a failed step"),
+    pytest.param(lambda: WalkFailed("m"), id="a failed walk"),
+    pytest.param(lambda: CheckpointMismatched("m"), id="a mismatched checkpoint"),
+])
+def test_run_result_variants_compare_by_value(make):
+    assert make() == make()
+
+
+def test_run_results_differ_by_any_field():
+    assert [
+        RunReported({"ok": True}) != RunReported({"ok": False}),
+        StoryNotFound("a") != StoryNotFound("b"),
+        StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s2", ("s0",), "m"),
+        StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s1", ("s9",), "m"),
+        StoryBlocked("s1", ("s0",), "m") != StoryBlocked("s1", ("s0",), "n"),
+        MilestoneNotFound("a") != MilestoneNotFound("b"),
+        SiblingsUnordered("a") != SiblingsUnordered("b"),
+        BlockerCycle("a") != BlockerCycle("b"),
+        MilestoneBlockers("a") != MilestoneBlockers("b"),
+        RunRefused("a") != RunRefused("b"),
+        ParentlessCard("a") != ParentlessCard("b"),
+        Claimed("card:c1", "r1", "m") != Claimed("card:c2", "r1", "m"),
+        Claimed("card:c1", "r1", "m") != Claimed("card:c1", "r2", "m"),
+        Claimed("card:c1", "r1", "m") != Claimed("card:c1", "r1", "n"),
+        RunIsLive("r1", "m") != RunIsLive("r2", "m"),
+        RunIsLive("r1", "m") != RunIsLive("r1", "n"),
+        BoardFailed("m", None) != BoardFailed("n", None),
+        BoardFailed("m", None) != BoardFailed("m", "LockTimeoutError"),
+        RecordsRefused("StoreBusyError", "m") != RecordsRefused("NoRunOpenError", "m"),
+        RecordsRefused("StoreBusyError", "m") != RecordsRefused("StoreBusyError", "n"),
+        RepositoryBusy("/a", "m") != RepositoryBusy("/b", "m"),
+        RepositoryBusy("/a", "m") != RepositoryBusy("/a", "n"),
+        WorkflowStepFailed("a") != WorkflowStepFailed("b"),
+        WalkFailed("a") != WalkFailed("b"),
+        CheckpointMismatched("a") != CheckpointMismatched("b"),
+    ] == [True] * 25

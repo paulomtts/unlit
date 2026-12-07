@@ -789,20 +789,6 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Milestone 5.** The replay must expect `` `unlit status <run:1>` `` where the recording says `` `agent-manager status
   <run:1>` ``.
 
-## A refused board lock is a counted outbox failure
-
-- **`am`.** `comments.flush` counts a `board.BoardError` or a `locks.LockTimeoutError` as a failed post of the row and
-  goes on; any other failure to take the board's write lock propagates out of the flush and can end the run.
-- **`unlit`.** `CommentOutboxService.flush` counts every `BoardLockError`, a timeout (`kind` `LockTimeoutError`) or a
-  refusal (`kind` the refusing error's class name), as one failed post with one warning, then tries the next row: the
-  board contract (`docs/project/board-contract.md` §5) gives both as the one lock failure, and a board failure never
-  escalates or changes a run.
-- **Differs from.** No recording is known to reach a refused board lock. The pin is
-  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`, row `a refused board lock is a
-  counted board failure`.
-- **Commit.** `52de42d`.
-- **Milestone 5.** The replay expects nothing new, unless a recording shows a refused board lock ending a run.
-
 ## `escalated_payload`'s unnamed primary is a lane's
 
 - **`am`.** `escalated_payload` picks the first escalated outcome whose `story` equals `primary_story`; with
@@ -835,3 +821,28 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_milestone_preflight_service.py::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything`.
 - **Commit.** `3a82cb2`.
 - **Milestone 5.** The replay expects nothing different.
+
+## A refused board lock is a counted outbox failure
+
+- **`am`.** `comments.flush` counts a `board.BoardError` or a `locks.LockTimeoutError` as a failed post of the row and
+  goes on; any other failure to take the board's write lock propagates out of the flush and can end the run.
+- **`unlit`.** `CommentOutboxService.flush` counts every `BoardLockError`, a timeout (`kind` `LockTimeoutError`) or a
+  refusal (`kind` the refusing error's class name), as one failed post with one warning, then tries the next row: the
+  board contract (`docs/project/board-contract.md` §5) gives both as the one lock failure, and a board failure never
+  escalates or changes a run.
+- **Differs from.** No recording is known to reach a refused board lock. The pin is
+  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`, row `a refused board lock is a
+  counted board failure`.
+- **Commit.** `52de42d`.
+- **Milestone 5.** The replay expects nothing new, unless a recording shows a refused board lock ending a run.
+
+## An escalated drive with no phase still posts its escalation comment
+
+- **`am`.** `lane` passes a drive's `failed_phase` to `compose_escalated` as it is: a walk that escalated with no
+  phase renders `phase: None` in the comment and `--phase None` in its logs command, though the parameter is a `str`.
+- **`unlit`.** `LaneService` passes `failed_phase or ""`, as `card_outcome_comment` does: the comment's line reads
+  `phase:` with no value and the logs command `--phase` with none; the lane's outcome keeps `failed_phase` `None`.
+- **Differs from.** No recording is known to reach an escalated drive with no phase. The pin is
+  `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_with_no_phase_still_posts_its_comment`.
+- **Commit.** `8d6391d`.
+- **Milestone 5.** The replay must expect `phase:` with no value in that comment.

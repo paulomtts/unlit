@@ -30,9 +30,10 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
    runs` (`runstore`'s adapters name the run records of `runs`' contract), which `xarch check --strict` refuses. Until
    one edge is cut, `BaseBranchService` is reached only with `FakeWorkflowSteps`, and every later card that puts a
    `runs` adapter over `workflow`'s controller meets the same cycle. Milestone 5, the maintainer's call.
-5. `RunnerFactory` is not brought over: `unlit` builds the phase runner inside `workflow` (`walk_subtask`), which `runs`
-   reaches through `SubtaskWalker`, and the seam that launches no harness is `harness`'s launcher; a port here would
-   have no application user and no type to return. Closed by card `0a562e16`.
+5. `RunnerFactory` is not brought over: the card run builds its driver from the recorded run row through
+   `DriverFactory` (`test_card_run_service.py::test_the_driver_is_built_once_from_the_recorded_started_run` proves the
+   launcher, the warning and the timeouts reach it); turning that row's config into `workflow`'s `AgentSettings` is the
+   walker adapter's. Closed by card `67fd98f3`.
 6. `continuable_checkpoint` is split: the judgment (`pending_phase`, `is_continuable`) is here; the read of the latest
    open checkpoint of a card across runs, for the task workflow, and the return of that row (`runstore`'s contract has
    no such use case yet) belong to the resume helpers, which add the read to a `runs` port and the use case to

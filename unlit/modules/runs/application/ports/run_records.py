@@ -1,13 +1,49 @@
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractContextManager
 from typing import Protocol
 
-from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.models import Attempt, Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 
 
 class RunRecords(Protocol):
-    """The writes `runs` makes to the records of the run it is driving, and the reads a resume makes of them."""
+    """The writes `runs` makes to the records of the run it is driving (its rows, its lease and the control requests it
+    applies), and the reads a resume makes of them."""
+
+    def record_run(self, run: Run) -> None:
+        """Insert or update the row of `run`."""
+        ...
+
+    def hold(self, run_id: str, claims: Sequence[str]) -> AbstractContextManager[str]:
+        """Open the records of the run `run_id` for writing and take its lease with `claims`, yielding the lease's token.
+
+        Every write made through these records inside the block is that run's and is fenced by the token; the heartbeat
+        moves while the block runs. On every exit, an exception or a `BaseException` included, the claims and then the
+        lease are released, then the records are closed. Refusals are raised on entry, before anything is written or
+        held: `LeaseHeldError` when another live process holds the run's lease, `ClaimHeldError` for the first claim, in
+        the order given, that another run's live lease holds.
+        """
+        ...
+
+    def took_over(self, token: str) -> LeaseHolder | None:
+        """The holder whose lease the hold `token` displaced when it was entered: a lease of this run no longer live, as
+        it was (its pid, host and last heartbeat); `None` when the lease was free. Asked inside the hold. Reads only."""
+        ...
+
+    def controlled[T](self, work: Callable[[], T], *, token: str, stop: StopSignal) -> T:
+        """Run `work` and answer its result, applying every control request (`unlit pause`, `unlit cancel`) addressed
+        to the lease `token` as `stop.request(command)` while it runs. When `work` returns, the lease stops accepting
+        requests and the ones still unhandled are applied once more. An exception of `work` propagates unchanged."""
+        ...
+
+    async def controlled_async[T](self, work: Awaitable[T], *, token: str, stop: StopSignal) -> T:
+        """Await `work` and answer its result, applying every control request (`unlit pause`, `unlit cancel`)
+        addressed to the lease `token` as `stop.request(command)` while it runs; a control never cancels `work`. When
+        `work` returns, the lease stops accepting requests and the ones still unhandled are applied once more. An
+        exception of `work`, a cancellation included, propagates unchanged."""
+        ...
 
     def record_story(self, story: StoryRun) -> None:
         """Insert or update the row of `story` in the run."""
