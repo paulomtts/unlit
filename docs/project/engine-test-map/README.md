@@ -1491,74 +1491,28 @@ function each carries:
 ## Milestone 5: findings
 
 This section gathers only the findings of the milestone-5 maps that are still open. Every other finding of those maps
-is closed, or marked "None, by design", in the map itself. The open `test_cli.md` Finding 30 is milestone 2's and is
-listed in its section above. Each entry gives the finding in short, then what closes it, then a link to the full text.
-
-**test_bases.md**
-
-1. A relaunch re-merging nothing, a removed worktree re-added, a sha tip, a conflict left in progress for a person and
-   a resumed resolver are driven end to end by no test. Milestone 5, the maintainer's call.
-   [test_bases.md, Finding 2](test_bases.md#findings)
-2. A `parked` or `escalated` resolver checkpoint, and two bases in one run leaving one `bases` story, are proved only
-   in halves. Milestone 5, the maintainer's call. [test_bases.md, Finding 3](test_bases.md#findings)
-3. The resume refusal kept `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no runner
-   factory. It now says no resolver is available
-   (`tests/modules/runs/application/logic/test_merged_base.py::test_each_text_is_whole`). Closed by the deviation in
-   [engine-deviations.md](../engine-deviations.md#a-resolver-that-cannot-be-continued-is-refused-in-unlits-words).
-   [test_bases.md, Finding 6](test_bases.md#findings)
-
-**test_integration.md**
-
-4. `MERGE_HEAD` left in place by a resolver that does not finish, and a person's commit kept on relaunch, are driven
-   end to end by no test. Milestone 5, the maintainer's call. [test_integration.md, Finding 2](test_integration.md#findings)
-5. That a run holding an Integrate story rebuilds from its events is proved only in halves. Milestone 5, the
-   maintainer's call. [test_integration.md, Finding 3](test_integration.md#findings)
-6. A story whose tip did not exist surfaced as the workflow's `WorkflowStepError` from its merge, after earlier tips
-   were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). `integrate` now looks
-   every tip up first and escalates, naming each missing tip, with nothing merged
-   (`tests/modules/runs/application/services/test_integration_service.py::test_integrate`). Closed by the deviation in
-   [engine-deviations.md](../engine-deviations.md#a-missing-story-tip-escalates-before-anything-is-merged).
-   [test_integration.md, Finding 4](test_integration.md#findings)
-
-**test_orchestrate.md**
-
-7. A cancelled story run's subtask comment and the run-end comment's next command named `unlit run --milestone
-   <milestone id>`, as `am` names `am run --milestone`. Both now name `unlit run --story <story id>`
-   (`tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`). Closed by the
-   deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
-   [test_orchestrate.md, Finding 40](test_orchestrate.md#findings)
+is closed, or marked "None, by design", in the map itself. Each entry gives the finding in short, then what closes it,
+then a link to the full text.
 
 **test_cli.md**
 
-8. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
+1. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
    maintainer's call. [test_cli.md, Finding 56](test_cli.md#findings)
-9. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
-   The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
-   --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
-   form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
-   deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
-   [test_cli.md, Finding 57](test_cli.md#findings)
-10. A resumed `task` run posted no outcome comment on its card, as in `am`. `TaskResumeService.resume` now queues and
-    posts the same comment a fresh card run does (`card_outcome_comment`) while it holds the run
-    (`tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`).
-    Closed by the deviation in
-    [engine-deviations.md](../engine-deviations.md#a-resumed-card-run-leaves-its-outcome-comment). [test_cli.md,
-    Finding 58](test_cli.md#findings)
 
 **replay.md**
 
-11. `contract_resume` is not compared: a resumed card finds its own validated plan. Milestone 5, the maintainer's call.
-    [replay.md, Finding 1](replay.md#findings)
-12. `contract_backup` is not compared: the backup's size follows the length of the temporary folder. Milestone 5, the
-    maintainer's call. [replay.md, Finding 2](replay.md#findings)
-13. Three relaunch scenarios are not compared: a relaunched card skips to the plan check. Milestone 5, the maintainer's
-    call. [replay.md, Finding 3](replay.md#findings)
-14. Ten scenarios are not compared: commits landing in the same second change the masked form. Milestone 5, the
-    maintainer's call. [replay.md, Finding 4](replay.md#findings)
-15. `board_down_comments` runs neither its form nor its checks: `unlit` calls no `brd`. Milestone 5, the maintainer's
-    call. [replay.md, Finding 5](replay.md#findings)
-16. `store_busy_exit_3` is not compared: its heartbeat lines follow the timing. Milestone 5, the maintainer's call.
-    [replay.md, Finding 6](replay.md#findings)
+2. `contract_resume` is not compared: a resumed card finds its own validated plan. Milestone 5, the maintainer's call.
+   [replay.md, Finding 1](replay.md#findings)
+3. `contract_backup` is not compared: the backup's size follows the length of the temporary folder. Milestone 5, the
+   maintainer's call. [replay.md, Finding 2](replay.md#findings)
+4. Three relaunch scenarios are not compared: a relaunched card skips to the plan check. Milestone 5, the maintainer's
+   call. [replay.md, Finding 3](replay.md#findings)
+5. Ten scenarios are not compared: commits landing in the same second change the masked form. Milestone 5, the
+   maintainer's call. [replay.md, Finding 4](replay.md#findings)
+6. `board_down_comments` runs neither its form nor its checks: `unlit` calls no `brd`. Milestone 5, the maintainer's
+   call. [replay.md, Finding 5](replay.md#findings)
+7. `store_busy_exit_3` is not compared: its heartbeat lines follow the timing. Milestone 5, the maintainer's call.
+   [replay.md, Finding 6](replay.md#findings)
 
 ## Not yet brought over
 
@@ -1794,8 +1748,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
-- [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
 - [test_stale_base.md, Finding 4](test_stale_base.md#findings): a card whose local base cannot be fast-forwarded
   escalates at review.
 - The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.

@@ -20,16 +20,22 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
    integrate makes and the answers it reads. That git answers as scripted is proved by `workflow`'s `test_merge_tip`
    table and the `git`-tier `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to
    end, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` compares the
-   integration branch's merges and the untouched base, and
+   integration branch's merges and the untouched base,
    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` the suite run in
-   the integration worktree. `MERGE_HEAD` left in place by a resolver that does not finish, and a person's commit kept
-   on relaunch, are driven end to end by no test. Milestone 5, the maintainer's call.
+   the integration worktree, and
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_an_unfinished_integration_merge_is_left_for_a_person_whose_commit_a_relaunch_keeps`
+   the `MERGE_HEAD` a resolver that does not finish leaves and the person's commit a relaunch keeps. None, by design
+   (the paths are driven end to end).
 3. That the Integrate story, its subtasks and the resolver's phases land in a real store, with a `done` checkpoint, is
    proved by
    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
    and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]`. That a
-   run holding them rebuilds from its events (`am` checked `rebuild_from_events`) is proved only in halves: the order
-   of the calls here (`IS::test_integrate`), the rebuild by `runstore`'s own tests. Milestone 5, the maintainer's call.
+   run holding them rebuilds from its events (`am` checked `rebuild_from_events`) is proved by `unlit status`'s
+   comparison of the events with the stored run, clean for a finished and for an escalated resolver:
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_two_merged_bases_of_one_run_share_one_bases_story_and_the_run_replays_from_its_events`
+   and
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_an_unfinished_integration_merge_is_left_for_a_person_whose_commit_a_relaunch_keeps`.
+   None, by design (the comparison replays the run from its events).
 4. A story whose tip did not exist surfaced as the workflow's `WorkflowStepError` from its merge, after earlier tips
    were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). `integrate` now looks
    every tip up first and escalates, naming each missing tip, with nothing merged

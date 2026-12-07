@@ -27,16 +27,23 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]` builds a clean
    merged base and
    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
-   a conflicting one that the resolver finishes. A relaunch re-merging nothing, a removed worktree re-added, a sha tip,
-   a conflict left in progress for a person and a resumed resolver are driven end to end by no test. Milestone 5, the
-   maintainer's call.
+   a conflicting one that the resolver finishes. A conflict left in progress and then continued by a resumed resolver
+   is
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_base_whose_resolver_does_not_finish_is_left_mid_merge_and_a_resume_continues_it`;
+   a relaunch that re-merges nothing after a person finished the merge, and adds back the removed worktree, is
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_relaunch_keeps_the_base_a_person_merged_and_adds_back_its_removed_worktree`.
+   A tip given as a sha stays proved here alone. None, by design (a run hands `bases` the branches it names itself,
+   never a sha).
 3. That the resolver's story, subtask and phases land in a real store in the order story, subtask, phase, with a `done`
    checkpoint, is proved by
    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
-   A `parked` or `escalated` resolver checkpoint, and two bases in one run leaving one `bases` story, are proved only
-   in halves: the order of the calls here (`BS::test_build`,
-   `BS::test_two_bases_in_one_run_record_the_same_bases_story`), the store's upsert by `runstore` and the walk's
-   journal by `workflow`. Milestone 5, the maintainer's call.
+   An `escalated` resolver checkpoint is proved by
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_base_whose_resolver_does_not_finish_is_left_mid_merge_and_a_resume_continues_it`,
+   a `parked` one, resumed at `verify`, by
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_resolver_paused_after_its_merge_is_parked_and_a_resume_continues_at_verify`,
+   and two bases in one run leaving one `bases` story by
+   `tests/scenario/test_bootstrap_resolver_paths.py::test_two_merged_bases_of_one_run_share_one_bases_story_and_the_run_replays_from_its_events`.
+   None, by design (the paths are driven end to end).
 4. `build` is synchronous; running it off the event loop, and the two `am` tests that check every git and verify call
    runs off the loop thread, are the merged-base lane's. Closed by card `06229e10`.
 5. `build` takes no `run_id` and has no fallback to the store's id: the walker is bound to its run. None, by design.
