@@ -149,6 +149,45 @@ def test_an_entity_without_references_and_an_unknown_id_have_none(repo: DbRefRep
     assert (repo.outgoing(C1.id), repo.incoming(C1.id), repo.outgoing(GHOST), repo.incoming(GHOST)) == ((), (), (), ())
 
 
+def test_outgoing_in_groups_by_source_the_references_the_projects_entities_make(repo: DbRefRepo, path: Path):
+    repo.add(C1.id, C2.id)
+    _link(path, C1.id, C2.id)
+    repo.add(C1.id, IA.id)
+    repo.add(C1.id, GHOST)
+    repo.add(C2.id, DA.id)
+    repo.add(IA.id, C1.id)
+    home = repo.outgoing_in(HOME.id)
+    assert (home, repo.outgoing_in(AWAY.id)) == (
+        {C1.id: (Reference(GHOST, None, None, "explicit"), Reference(IA.id, "issue", "Far issue", "explicit"), TO_C2,
+                 Reference(C2.id, "card", "Second", "link")),
+         C2.id: (Reference(DA.id, "document", "Far notes", "explicit"),)},
+        {IA.id: (Reference(C1.id, "card", "First", "explicit"),)},
+    )
+    assert home == {entity_id: repo.outgoing(entity_id) for entity_id in (C1.id, C2.id)}
+
+
+def test_incoming_in_groups_by_target_the_references_made_to_the_projects_entities_from_any_project(repo: DbRefRepo, path: Path):
+    repo.add(C2.id, C1.id)
+    _link(path, C2.id, C1.id)
+    repo.add(IA.id, C1.id)
+    repo.add(DA.id, C2.id)
+    repo.add(C1.id, IA.id)
+    repo.add(C1.id, GHOST)
+    home = repo.incoming_in(HOME.id)
+    assert (home, repo.incoming_in(AWAY.id)) == (
+        {C1.id: (Reference(IA.id, "issue", "Far issue", "explicit"), Reference(C2.id, "card", "Second", "explicit"),
+                 Reference(C2.id, "card", "Second", "link")),
+         C2.id: (Reference(DA.id, "document", "Far notes", "explicit"),)},
+        {IA.id: (Reference(C1.id, "card", "First", "explicit"),)},
+    )
+    assert home == {entity_id: repo.incoming(entity_id) for entity_id in (C1.id, C2.id)}
+
+
+def test_a_project_whose_entities_make_and_receive_no_reference_has_empty_groups(repo: DbRefRepo):
+    repo.add(C1.id, GHOST)
+    assert (repo.outgoing_in(AWAY.id), repo.incoming_in(AWAY.id), repo.incoming_in(HOME.id)) == ({}, {}, {})
+
+
 def test_a_deleted_source_takes_its_rows_with_it(repo: DbRefRepo, client: SqliteClient, path: Path):
     repo.add(C2.id, C1.id)
     repo.add(C2.id, GHOST)
