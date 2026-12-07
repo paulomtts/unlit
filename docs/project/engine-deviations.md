@@ -1187,3 +1187,12 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `contract_cancel` and `milestone_card_killed_in_plan`, which resume a `task` run: the replay expects
   the comment on their card (the `resumed-card-comment` expectation). The pin is
   `tests/modules/runs/application/services/test_task_resume_service.py::test_the_outcome_comment_is_posted_after_the_walk`.
+
+## A resolver that cannot be continued is refused in unlit's words
+
+- **`am`.** A resume of a merged base's resolver with none to continue it says that continuing it "needs a store, a story
+  id and a runner factory".
+- **`unlit`.** It says "no resolver is available"; `unlit` has no runner factory.
+- **Differs from.** No recording. The pins are the rows of
+  `tests/modules/runs/application/logic/test_merged_base.py::test_each_text_is_whole` and
+  `tests/modules/runs/application/services/test_bases_service.py::test_build`.

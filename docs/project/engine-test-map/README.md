@@ -1484,8 +1484,11 @@ listed in its section above. Each entry gives the finding in short, then what cl
    [test_bases.md, Finding 2](test_bases.md#findings)
 2. A `parked` or `escalated` resolver checkpoint, and two bases in one run leaving one `bases` story, are proved only
    in halves. Milestone 5, the maintainer's call. [test_bases.md, Finding 3](test_bases.md#findings)
-3. The resume refusal keeps `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no runner
-   factory. Milestone 5, the maintainer's call. [test_bases.md, Finding 6](test_bases.md#findings)
+3. The resume refusal kept `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no runner
+   factory. It now says no resolver is available
+   (`tests/modules/runs/application/logic/test_merged_base.py::test_each_text_is_whole`). Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#a-resolver-that-cannot-be-continued-is-refused-in-unlits-words).
+   [test_bases.md, Finding 6](test_bases.md#findings)
 
 **test_integration.md**
 
@@ -1772,7 +1775,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
 - [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
-- [test_bases.md, Finding 6](test_bases.md#findings): the resume refusal still says "a runner factory".
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
 - [test_integration.md, Finding 4](test_integration.md#findings): a missing story tip is refused only at its merge.
 - [test_stale_base.md, Finding 1](test_stale_base.md#findings) and

@@ -40,9 +40,10 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 4. `build` is synchronous; running it off the event loop, and the two `am` tests that check every git and verify call
    runs off the loop thread, are the merged-base lane's. Closed by card `06229e10`.
 5. `build` takes no `run_id` and has no fallback to the store's id: the walker is bound to its run. None, by design.
-6. The resume refusal keeps `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no
-   runner factory: changing a text a person sees is a deviation the maintainer has not asked for. Milestone 5, the
-   maintainer's call.
+6. The resume refusal kept `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no runner
+   factory. It now says no resolver is available
+   (`tests/modules/runs/application/logic/test_merged_base.py::test_each_text_is_whole`). Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#a-resolver-that-cannot-be-continued-is-refused-in-unlits-words).
 
 ## Where each name went
 
