@@ -12,9 +12,13 @@ from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
     PREFIX,
+    SHAPES,
     branch_of,
     seed_milestone,
+    seed_misshapen_story,
     seed_story,
+    shape_problem,
+    shape_refusal,
 )
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.run_id import mint_run_id
@@ -26,6 +30,7 @@ from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
+    CardShapeError,
     CensusOrderError,
     ClaimedError,
     MilestoneNotFoundError,
@@ -239,6 +244,64 @@ def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
     assert (pre.keys, rig.steps.journal) == (
         [f"card:{MILESTONE}", f"card:{a_plan_id(12)}", f"branch:{PREFIX}-integrate"], REFRESHED,
     )
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_misshapen_milestone_is_refused_leaving_nothing_behind(shape):
+    rig = a_seeded_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 2, shape)
+
+    with pytest.raises(CardShapeError) as raised:
+        rig.fresh()
+
+    assert (str(raised.value), rig.behind()) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, shape)), ([], [], 0),
+    )
+
+
+def test_a_sibling_cycle_is_refused_before_a_misshapen_story():
+    rig = a_seeded_rig()
+    a_sibling_cycle(rig)
+    seed_misshapen_story(rig.board.board, MILESTONE, 4, "unchained")
+
+    with pytest.raises(CensusOrderError, match="could not be ordered"):
+        rig.fresh()
+
+    assert rig.behind() == ([], [], 0)
+
+
+def test_a_misshapen_milestone_is_refused_before_a_live_claim():
+    rig = a_seeded_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 2, "no subtask")
+    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
+
+    with pytest.raises(CardShapeError):
+        rig.fresh()
+
+    assert rig.behind() == ([], [], 0)
+
+
+def test_a_resumed_milestone_run_is_refused_when_its_milestone_became_misshapen():
+    rig = a_seeded_rig()
+    loaded = recorded(rig, a_recorded_run())
+    seed_misshapen_story(rig.board.board, MILESTONE, 2, "deep card")
+
+    with pytest.raises(CardShapeError) as raised:
+        rig.resume()
+
+    assert (str(raised.value), rig.behind(), loaded.status) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "deep card")), ([], [], 0), "escalated",
+    )
+
+
+def test_an_out_of_play_misshapen_story_is_not_judged():
+    rig = a_seeded_rig()
+    story, _chain = seed_story(rig.board.board, MILESTONE, 2, status="canceled")
+    rig.board.board.add_card("Story 2 subtask 2", parent_id=story, card_id=a_plan_id(22))
+
+    pre = rig.fresh()
+
+    assert (pre.run_id, rig.behind()) == (mint_run_id(MILESTONE, NOW), (REFRESHED, [], 1))
 
 
 @pytest.mark.parametrize("arrange, act, error, match", [
@@ -505,6 +568,55 @@ def test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_o
 
     assert (pre.plan, pre.levels, pre.tips, pre.keys, rig.behind()) == (
         Census(MILESTONE_TITLE, []), [], [], [f"card:{MILESTONE}", f"card:{story}"], ([], [], 0),
+    )
+
+
+def test_a_resumed_story_run_judges_only_its_story():
+    rig = a_rig()
+    board = rig.board.board
+    seed_milestone(board)
+    story, (s1,) = seed_story(board, MILESTONE, 1)
+    seed_misshapen_story(board, MILESTONE, 2, "unchained")
+    recorded(rig, a_recorded_run(story_id=story))
+
+    pre = rig.resume()
+
+    assert (edges(pre.plan), pre.keys, rig.behind()) == (
+        [(story, [])],
+        [f"card:{MILESTONE}", f"card:{story}", f"card:{s1}", f"branch:{branch_of(board, s1)}"],
+        ([], [], 0),
+    )
+
+
+def test_a_resumed_story_run_is_refused_for_its_own_story_alone():
+    rig = a_rig()
+    board = rig.board.board
+    seed_milestone(board)
+    seed_misshapen_story(board, MILESTONE, 1, "no subtask")
+    story = seed_misshapen_story(board, MILESTONE, 2, "unchained")
+    loaded = recorded(rig, a_recorded_run(story_id=story))
+
+    with pytest.raises(CardShapeError) as raised:
+        rig.resume()
+
+    assert (str(raised.value), rig.behind(), loaded.status) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "unchained")), ([], [], 0), "escalated",
+    )
+
+
+def test_a_resumed_story_run_is_refused_for_its_shape_before_an_open_blocker():
+    rig = a_rig()
+    board = rig.board.board
+    seed_milestone(board)
+    blocker, _chain = seed_story(board, MILESTONE, 1, status="started")
+    story = seed_misshapen_story(board, MILESTONE, 2, "deep card", blocked_by=[blocker])
+    recorded(rig, a_recorded_run(story_id=story))
+
+    with pytest.raises(CardShapeError) as raised:
+        rig.resume()
+
+    assert (str(raised.value), rig.behind()) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "deep card")), ([], [], 0),
     )
 
 

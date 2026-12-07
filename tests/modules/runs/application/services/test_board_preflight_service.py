@@ -10,11 +10,20 @@ from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
+from tests.modules.runs.application.services.board_seeds import (
+    SHAPES,
+    seed_misshapen_board_milestone,
+    seed_misshapen_story,
+    shape_problem,
+    shape_refusal,
+)
 from tests.modules.runs.builders import a_board_prefix, a_plan_id
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
+    CardShapeError,
+    CensusOrderError,
     ClaimedError,
     DependencyCycleError,
     MilestoneBlockersError,
@@ -222,6 +231,83 @@ def test_two_blockers_are_refused_before_the_claim_check():
 
     with pytest.raises(MilestoneBlockersError):
         rig.run()
+
+    assert rig.behind() == NOTHING_BEHIND
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_misshapen_open_milestone_is_refused_before_the_claim_check(shape):
+    rig = a_rig()
+    rig.seed(2)
+    seed_misshapen_board_milestone(rig.board.board, 1, 51, shape)
+    rig.hold_every_card()
+
+    with pytest.raises(CardShapeError) as caught:
+        rig.run()
+
+    assert (str(caught.value), rig.behind()) == (
+        shape_refusal(a_plan_id(1), "Milestone 1", shape_problem(51, shape)), NOTHING_BEHIND,
+    )
+
+
+def test_the_first_misshapen_milestone_in_level_order_is_the_refusal():
+    rig = a_rig()
+    seed_misshapen_board_milestone(rig.board.board, 2, 52, "no subtask", blocked_by=(1,))
+    seed_misshapen_board_milestone(rig.board.board, 1, 51, "unchained")
+
+    with pytest.raises(CardShapeError) as caught:
+        rig.run()
+
+    assert str(caught.value) == shape_refusal(a_plan_id(1), "Milestone 1", shape_problem(51, "unchained"))
+
+
+def test_a_finished_misshapen_milestone_is_not_judged():
+    rig = a_rig()
+    open_one = rig.seed(1)
+    finished = rig.board.board.add_card("Milestone 7", card_id=a_plan_id(7), status="done")
+    seed_misshapen_story(rig.board.board, finished, 57, "unchained")
+
+    pre = rig.run()
+
+    assert (ids(pre.milestones), rig.behind()) == ([open_one], NOTHING_BEHIND)
+
+
+def test_a_milestone_cycle_wins_over_a_misshapen_milestone():
+    rig = a_rig()
+    seed_misshapen_board_milestone(rig.board.board, 1, 51, "unchained", blocked_by=(2,))
+    rig.seed(2, blocked_by=(1,))
+    rig.hold_every_card()
+
+    with pytest.raises(DependencyCycleError):
+        rig.run()
+
+    assert rig.behind() == NOTHING_BEHIND
+
+
+def test_two_open_blockers_win_over_a_misshapen_milestone():
+    rig = a_rig()
+    seed_misshapen_board_milestone(rig.board.board, 1, 51, "deep card")
+    rig.seed(2)
+    rig.seed(3, blocked_by=(1, 2))
+    rig.hold_every_card()
+
+    with pytest.raises(MilestoneBlockersError):
+        rig.run()
+
+    assert rig.behind() == NOTHING_BEHIND
+
+
+def test_a_subtask_cycle_in_an_open_milestone_is_refused_before_the_claim_check():
+    rig = a_rig()
+    board = rig.board.board
+    milestone = board.add_card("Milestone 1", card_id=a_plan_id(1))
+    story = board.add_card("Story 51", parent_id=milestone, card_id=a_plan_id(51))
+    board.add_card("Story 51 subtask 1", parent_id=story, card_id=a_plan_id(511), blocked_by=[a_plan_id(512)])
+    board.add_card("Story 51 subtask 2", parent_id=story, card_id=a_plan_id(512), blocked_by=[a_plan_id(511)])
+    rig.hold_every_card()
+
+    with pytest.raises(CensusOrderError, match=re.escape(f"{a_plan_id(511)}, {a_plan_id(512)}")):
+        rig.service().read(root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix, max_concurrent=2)
 
     assert rig.behind() == NOTHING_BEHIND
 
@@ -483,6 +569,10 @@ def a_failing_lookup(rig: Rig) -> None:
     rig.branch(1, WorkflowStepError("fatal: not a git repository (or any of the parent directories): .git"))
 
 
+def a_misshapen_milestone(rig: Rig) -> None:
+    seed_misshapen_board_milestone(rig.board.board, 1, 51, "unchained")
+
+
 @pytest.mark.parametrize("seed, overrides, error", [
     pytest.param(two_independent, {"max_concurrent": 0}, ValueError, id="bound-zero"),
     pytest.param(two_independent, {"base_branch": ""}, ValueError, id="blank-base"),
@@ -492,6 +582,7 @@ def a_failing_lookup(rig: Rig) -> None:
     pytest.param(two_independent, {"branch_prefix_of": lambda card: "same"}, ValueError, id="a-shared-prefix"),
     pytest.param(two_open_blockers, {}, MilestoneBlockersError, id="two-open-blockers"),
     pytest.param(a_failing_lookup, {}, WorkflowStepError, id="a-failing-lookup"),
+    pytest.param(a_misshapen_milestone, {}, CardShapeError, id="a-misshapen-milestone"),
 ])
 def test_read_refuses_what_preflight_refuses_before_the_claim_check(seed, overrides, error):
     given: dict[str, object] = {

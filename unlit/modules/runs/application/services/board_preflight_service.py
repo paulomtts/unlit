@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.board_claims import board_claims
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
@@ -45,9 +46,11 @@ class BoardPreflightService:
         `ValueError` for a missing, blank or shared prefix among them; a `WorkflowStepError` of a lookup, each
         unlanded, not open direct blocker's integrate branch being looked up once, as `ref_exists(root,
         "refs/heads/<branch>")`, before any milestone's blockers are judged; `MilestoneBlockersError` for the first
-        open milestone left with two or more blockers to stack on; then, only when a milestone is open, `ClaimedError`,
-        the clock read once, when another run's live lease holds one of the open milestones' claim keys, asked in level
-        order.
+        open milestone left with two or more blockers to stack on; `CardShapeError`, with `assert_card_shape`'s text,
+        for the first open milestone in level order whose stories are misshapen, or `CensusOrderError` for a cycle
+        among a judged story's subtasks, a milestone that is not open never being judged; then, only when a milestone
+        is open, `ClaimedError`, the clock read once, when another run's live lease holds one of the open milestones'
+        claim keys, asked in level order.
 
         `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
@@ -72,8 +75,8 @@ class BoardPreflightService:
 
         `RunRecords` and the clock are never read, and nothing is written through any port: the board is read once,
         and each unlanded, not open direct blocker's integrate branch is looked up once, as `ref_exists(root,
-        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `MilestoneBlockersError`, with the same texts, and
-        the answer is the `BoardPreflight` `preflight` answers for the same board when no claim is held.
+        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `CardShapeError`, with the same texts, and the
+        answer is the `BoardPreflight` `preflight` answers for the same board when no claim is held.
         """
         if max_concurrent < 1:
             raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
@@ -88,6 +91,8 @@ class BoardPreflightService:
         lookups = bases_lookups(all_roots, prefixes)
         local = {branch for branch in lookups if self._steps.ref_exists(root, f"refs/heads/{branch}")}
         bases = milestone_bases(all_roots, prefixes, local, base_branch)
+        for card in milestones:
+            assert_card_shape(card)
         return BoardPreflight(
             root=root,
             base_branch=base_branch,

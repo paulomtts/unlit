@@ -10,6 +10,7 @@ from unlit.modules.runs.domain.errors import (
     BoardError,
     BoardLockError,
     BoardLogExistsError,
+    CardShapeError,
     CardStatusError,
     CensusOrderError,
     CheckpointMismatchError,
@@ -79,6 +80,19 @@ def test_a_milestone_blockers_refusal_is_a_value_error_carrying_its_message():
 
     assert (str(error), isinstance(error, ValueError)) == (
         "milestone m3 is blocked by 2 milestones that are not landed (m1, m2)", True,
+    )
+
+
+def test_a_card_shape_refusal_is_a_value_error_carrying_its_message():
+    error = CardShapeError(
+        'card shape: milestone "M" (m1) has 1 problem(s) — story "S" (s1) has no subtask — a run drives the subtasks of a story, '
+        "in the one order their blocked_by edges give; fix the board and run again"
+    )
+
+    assert (str(error), isinstance(error, ValueError)) == (
+        'card shape: milestone "M" (m1) has 1 problem(s) — story "S" (s1) has no subtask — a run drives the subtasks of a story, '
+        "in the one order their blocked_by edges give; fix the board and run again",
+        True,
     )
 
 

@@ -203,3 +203,99 @@ unlit import board.json           # add --yes to replace projects that are not e
 
 `unlit prompt >> CLAUDE.md` adds the usage snippet to a repository's agent instructions, and `unlit --help` ends with
 the usage guide: cards and containers, issues, blocking, documents, links, comments and output.
+
+## Runs
+
+### The shape a run accepts
+
+A **milestone** is a root card (a card with no parent), its **stories** are its children, and a story's **subtasks**
+are the story's children. A milestone, story or board run drives subtasks only, story by story, one stack of branches
+per story. Before it starts, a run checks that the board has that shape, and refuses it otherwise. The checks only
+refuse: a board of the right shape plans exactly as it would without them.
+
+The rules use these words: a card is **out of play** when it is `canceled` or `archived`, **finished** when it is
+`done` or `merged`, and **open** otherwise. A **live** subtask is one that is not out of play. An out-of-play story is
+never judged, and nothing under an out-of-play card is.
+
+**The chain rule.** A story's live subtasks form one chain of `blocked_by` edges: taken in the order a run takes them,
+every subtask after the first is blocked by the one just before it.
+
+- An extra edge is fine: the third subtask may be blocked by the first and the second.
+- Finished subtasks are part of the chain: a `done` first subtask must still block the second.
+- Only a live sibling is a link. A blocker in another story or milestone, or a canceled or archived sibling, does not
+  count as a link, so canceling the middle subtask of a chain leaves the next one unchained until it is blocked by the
+  one before the canceled card.
+- The rule is checked only for a story that is open and has at least one open live subtask: a finished story, or one
+  whose live subtasks are all finished, is not checked.
+- A cycle among a story's subtasks is refused for itself, as before (`CensusOrderError`).
+
+The problem reads `subtask "<title>" (<id>) of story "<story title>" (<story id>) is not blocked by "<title before>"
+(<id before>), the subtask before it`.
+
+**The depth rule.** Work sits exactly at milestone → story → subtask. It has two problems:
+
+- An open story with no live subtask: `story "<title>" (<id>) has no subtask`. A finished story with no subtask is
+  not a problem.
+- An open card anywhere below a live subtask: `card "<title>" (<id>) sits under subtask "<parent title>" (<parent
+  id>)`, naming the card's own parent, even when that parent is itself below a subtask. It is a problem whatever the
+  status of the story and the subtask above it. A finished card down there is not reported, but the open cards under
+  it are; a canceled or archived card hides everything under it.
+
+The milestone card's own status is not judged, and a milestone with no story is not a problem of these rules.
+
+**Which runs check them.**
+
+| Run | What is judged |
+|---|---|
+| `unlit run --milestone`, a dry run and a `--detach` run included | every story of the milestone |
+| `unlit run --story`, a dry run and a `--detach` run included | that story only; its sibling stories are not judged |
+| `unlit run --board`, a dry run and a `--detach` run included | every open milestone, in the order the board would run them; the first misshapen one is the refusal, and the run is refused whole |
+| `unlit resume` of a milestone or story run | as a fresh run of the same kind: a board reshaped while the run was stopped is refused until it is put right |
+| `unlit run --card`, and `unlit resume` of a card run | not judged |
+
+A `--card` dry run is refused for its own reason (`a dry run previews a milestone, a story or the board and does not
+apply to a card`). A refusal comes before anything is claimed, written or started: no run is recorded, no branch or
+worktree is made, no harness starts. An earlier refusal (a cycle, a missing milestone or story) still wins.
+
+**The refusal.** One message holds every problem of the milestone: story by story in the board's order, each story's
+depth problems before its chain problems:
+
+```
+card shape: milestone "<title>" (<id>) has <n> problem(s) — <problem>; <problem> — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again
+```
+
+A milestone "Contract milestone" whose one story, "Contract story", holds four subtasks with no edge between them:
+
+```bash
+unlit run --milestone "Contract milestone" --branch-prefix m1 --dry-run
+```
+
+prints one line on stdout and exits 3:
+
+```
+{"error":{"message":"card shape: milestone \"Contract milestone\" (<milestone-id>) has 3 problem(s) \u2014 subtask \"Second subtask\" (<second-id>) of story \"Contract story\" (<story-id>) is not blocked by \"First subtask\" (<first-id>), the subtask before it; subtask \"Third subtask\" (<third-id>) of story \"Contract story\" (<story-id>) is not blocked by \"Second subtask\" (<second-id>), the subtask before it; subtask \"Fourth subtask\" (<fourth-id>) of story \"Contract story\" (<story-id>) is not blocked by \"Third subtask\" (<third-id>), the subtask before it \u2014 a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again","type":"CardShapeError"},"ok":false}
+```
+
+A run command prints compact JSON with sorted keys, written ASCII-only, so each `—` of the message reads `\u2014`.
+`--pretty` indents the same JSON; a run's refusal has no `Error (type): message` text form. A run command exits 3 when
+it refuses, where a board command exits 1.
+
+**Putting the board right.**
+
+```bash
+unlit block <subtask-id> --by <before-id>                           # chain a subtask to the one before it
+unlit update <card-id> --parent <story-id>                          # move a card to the right story
+unlit add --title T --parent <story-id>                             # give a story a subtask
+unlit run --milestone "<M>" --branch-prefix <p> --dry-run           # see the plan once the board is right
+```
+
+- *is not blocked by ..., the subtask before it*: `unlit block` the subtask by the one before it; the order a run takes
+  is the order the edges give. After canceling a subtask in the middle of a chain, block the next one by the one before
+  the canceled card.
+- *has no subtask*: add a subtask under the story; or, when the "story" is really a subtask put under the milestone,
+  move it under its story with `unlit update <card-id> --parent <story-id>` and chain it there; or cancel it.
+- *sits under subtask*: move the card up to its story with `unlit update <card-id> --parent <story-id>`, then chain it
+  where it belongs; or cancel it.
+
+Then `--dry-run` shows the plan (exit 0) or the next refusal. The board itself never refuses these shapes: `add`,
+`block` and `update` accept them, and only a run checks.

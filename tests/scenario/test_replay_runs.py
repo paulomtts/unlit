@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.scenario import (
+    contract_run,
     detached_board_pause_resume,
     detached_pause_resume,
     detached_run,
@@ -24,8 +25,9 @@ from tests.scenario import (
     store_contention,
 )
 from tests.scenario.masking import as_unlit
-from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
+from tests.scenario.replay_expected import CARD_SHAPE_LABEL, CARD_SHAPE_MESSAGE, EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
 from tests.scenario.replay_seams import (
+    CARD_SHAPE_REFUSED,
     SEAMS,
     UNLIT_BOARDS,
     UNLIT_PAUSE_RUNS,
@@ -249,6 +251,43 @@ def test_as_am_rebuilds_lists_and_dicts_and_leaves_its_input():
 
 CRITIC_AM, CRITIC_UNLIT = SCHEMA_DESCRIPTIONS[3]
 
+CLAIMED_RUN = {
+    "argv": ["run", "--card", "<uuid:4>"],
+    "envelope": {"error": {"message": "card <uuid:4> is being driven by run <run:1>", "type": "ClaimedError"}, "ok": False},
+    "exit_code": 3,
+    "stderr": "",
+    "stdout": None,
+}
+"""A command before the milestone dry run, which the card-shape rewrite leaves as it is."""
+
+PREVIEWED = {
+    "argv": ["run", "--milestone", "<uuid:1>", "--dry-run"],
+    "envelope": {"data": {"levels": [], "max_concurrent": 4}, "ok": True},
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": None,
+}
+"""The milestone dry run as recorded: a preview at exit 0."""
+
+REFUSED = {
+    "argv": ["run", "--milestone", "<uuid:1>", "--dry-run"],
+    "envelope": {"error": {"message": CARD_SHAPE_MESSAGE, "type": "CardShapeError"}, "ok": False},
+    "exit_code": 3,
+    "stderr": "",
+    "stdout": None,
+}
+"""The same dry run as `unlit` answers it: the card-shape refusal at exit 3, its argv, stderr and stdout kept."""
+
+
+def dry_run_body(scenario: str, dry_run: dict, label: str = CARD_SHAPE_LABEL) -> dict:
+    """A small replayed body of `scenario`: a claimed card run, then `dry_run` under `label`."""
+    return {
+        "cards": {"M": "<uuid:1>"},
+        "commands": [CLAIMED_RUN, dry_run],
+        "observed": {"created": {label: []}, "labels": ["claimed", label]},
+        "scenario": scenario,
+    }
+
 
 @pytest.mark.parametrize(
     "name, before, after",
@@ -287,6 +326,17 @@ CRITIC_AM, CRITIC_UNLIT = SCHEMA_DESCRIPTIONS[3]
                      id="result-schemas-rewrites-an-am-description"),
         pytest.param("result-schemas", ["The `critic` phase's result file."], ["The `critic` phase's result file."],
                      id="result-schemas-leaves-an-unrelated-string"),
+        pytest.param("card-shape-refusal", dry_run_body("contract_run", PREVIEWED), dry_run_body("contract_run", REFUSED),
+                     id="card-shape-refusal-rewrites-the-dry-run"),
+        pytest.param("card-shape-refusal", dry_run_body("contract_runs", PREVIEWED), dry_run_body("contract_runs", PREVIEWED),
+                     id="card-shape-refusal-leaves-another-scenarios-dry-run"),
+        pytest.param("card-shape-refusal", dry_run_body("contract_run", PREVIEWED, "dry-run-no-board"),
+                     dry_run_body("contract_run", PREVIEWED, "dry-run-no-board"),
+                     id="card-shape-refusal-leaves-a-body-without-the-label"),
+        pytest.param("card-shape-refusal", [dry_run_body("contract_run", PREVIEWED)], [dry_run_body("contract_run", PREVIEWED)],
+                     id="card-shape-refusal-leaves-a-body-inside-a-list"),
+        pytest.param("card-shape-refusal", "dry-run-creates-nothing", "dry-run-creates-nothing",
+                     id="card-shape-refusal-leaves-a-string"),
     ],
 )
 def test_each_expectation_rewrites_only_its_form(name, before, after):
@@ -411,3 +461,15 @@ def test_the_busy_store_scenario_locks_unlits_store(tmp_path, monkeypatch):
     ) == (
         (UNLIT_STORE_NAME,), (store_contention, "STORE_NAME"), True, (built.data_home / "unlit" / "runs.db").resolve(),
     )
+
+
+def test_the_contract_run_seam_expects_the_card_shape_refusal_for_its_dry_run_alone(monkeypatch):
+    kept = {label: expect for label, expect in contract_run.RUN_EXPECTS.items() if label != CARD_SHAPE_LABEL}
+
+    _apply_seams("contract_run", monkeypatch)
+
+    assert (
+        contract_run.RUN_EXPECTS[CARD_SHAPE_LABEL],
+        {label: expect for label, expect in contract_run.RUN_EXPECTS.items() if label != CARD_SHAPE_LABEL},
+        CARD_SHAPE_LABEL in contract_run.RUN_CREATED,
+    ) == (CARD_SHAPE_REFUSED, kept, True)
