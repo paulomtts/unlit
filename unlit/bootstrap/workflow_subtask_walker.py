@@ -4,7 +4,7 @@ from typing import Protocol
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.contract import Run, SubtaskRun
-from unlit.modules.runs.domain.errors import CheckpointMismatchError, SubtaskWalkError
+from unlit.modules.runs.domain.errors import CheckpointMismatchError, RecordsRefusedError, SubtaskWalkError
 from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive, WalkEnd
@@ -100,7 +100,7 @@ class WorkflowSubtaskWalker:
             case WalkRefused(_phase, message):
                 raise SubtaskWalkError(message)
             case WalkBusy(message):
-                raise SubtaskWalkError(message)
+                raise RecordsRefusedError("StoreBusyError", message)
             case CheckpointMismatched(message):
                 raise CheckpointMismatchError(message)
 

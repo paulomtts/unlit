@@ -33,8 +33,8 @@ class SubtaskDriveService:
 
         The walk gets `commands` as a tuple, `card` and `parent`, the four gate keys `gate_context` gives for
         `commands` and `allow_no_verification`, `stop` itself and `resume_from` as given. Nothing is caught: an
-        escalation is `status == "escalated"`, a stop `"stopped"`, and `CheckpointMismatchError`, `SubtaskWalkError` or
-        any other exception of the walk propagates unchanged.
+        escalation is `status == "escalated"`, a stop `"stopped"`, and `CheckpointMismatchError`, `SubtaskWalkError`,
+        `RecordsRefusedError` or any other exception of the walk propagates unchanged.
         """
         return self._walker.walk_task(
             story_id=parent.id,

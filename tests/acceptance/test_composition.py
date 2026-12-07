@@ -190,6 +190,68 @@ _RUN_CHECKPOINT = _APP + textwrap.dedent(
     """
 )
 
+_BUSY_WALK = _APP + textwrap.dedent(
+    """
+    import sqlite3
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
+    from unlit.modules.runs.contract import Card, Run, SubtaskRun
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo, run_id = Path(sys.argv[2]), sys.argv[3]
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    folder = StoreLayout(app.settings.data_dir).run_path(run_id)
+    run = Run(
+        id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
+        status="started", started_at="2026-12-04T09:00:00Z",
+    )
+    try:
+        app.runstore.record_run(RecordRun({
+            "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m5",
+            "status": "started", "started_at": "2026-12-04T09:00:00Z",
+        }))
+        app.runstore.record_story(
+            RecordStory({"card_id": STORY, "title": "Story", "level": 0, "status": "started"})
+        )
+        app.runstore.record_subtask_row(RecordSubtaskRow(STORY, {
+            "card_id": CARD, "branch": "m5/" + CARD[:8], "base_branch": "main", "status": "started",
+        }))
+        foreign = sqlite3.connect(app.settings.data_dir / "runs.db", isolation_level=None)
+        foreign.execute("BEGIN IMMEDIATE")
+        try:
+            WorkflowSubtaskWalker(app.workflow, run, folder).walk_task(
+                story_id=STORY,
+                subtask=SubtaskRun(card_id=CARD, branch="m5/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt"),
+                repo_dir=repo,
+                commands=("git rev-parse --verify HEAD",),
+                card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+                parent_story=Card(id=STORY, title="Story", status="in_progress"),
+                extra_context={"suite_cmds": ["git rev-parse --verify HEAD"], "allow_no_verification": False,
+                               "caller_provided": True, "provided_verification": None},
+                stop=StopSignal(),
+                resume_from=None,
+            )
+            raised = None
+        except Exception as error:
+            kind, message = getattr(error, "kind", None), getattr(error, "message", str(error))
+            raised = [
+                type(error).__name__,
+                kind,
+                isinstance(kind, str)
+                and message.split(":")[0] == "save_checkpoint"
+                and "stayed busy or locked" in message,
+            ]
+        finally:
+            foreign.execute("ROLLBACK")
+            foreign.close()
+    finally:
+        app.runstore.release_run(ReleaseRun(held.token))
+    print(json.dumps(raised), flush=True)
+    """
+)
+
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
@@ -211,6 +273,15 @@ def a_repository(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
 def an_app(tmp_path: Path) -> tuple[App, Path]:
     data = tmp_path / "data"
     return build_app(Settings.from_env({"XDG_DATA_HOME": str(data)})), data
+
+
+def a_stand_in_path(tmp_path: Path) -> str:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stand_in = bin_dir / "claude"
+    stand_in.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stand_in.chmod(0o755)
+    return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
 
 
 def child(script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
@@ -266,14 +337,8 @@ def test_a_worktree_step_holds_the_repositorys_git_lock_across_processes(tmp_pat
 
 def test_a_walk_reads_the_repositorys_documents_through_the_reader(tmp_path: Path) -> None:
     repo = a_repository(tmp_path, {"CLAUDE.md": "the repository rule: every card leaves the gates green\n"})
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    stand_in = bin_dir / "claude"
-    stand_in.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    stand_in.chmod(0o755)
-    path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
     walked = json.loads(finished(child(
-        _WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-c1c1c1c1", env={"PATH": path},
+        _WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-c1c1c1c1", env={"PATH": a_stand_in_path(tmp_path)},
     )))
     assert walked["walked"] == "SubtaskWalked", walked["detail"]
     assert walked["prompts"] and "the repository rule: every card leaves the gates green" in walked["prompts"][0]
@@ -305,3 +370,11 @@ def test_a_run_checkpoint_saved_under_a_hold_is_read_back_with_nothing_held(tmp_
         "unknown": None,
         "held_read_outside_a_hold": "NoRunOpenError",
     }
+
+
+def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    raised = json.loads(finished(child(
+        _BUSY_WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-b1b1b1b1", env={"PATH": a_stand_in_path(tmp_path)},
+    )))
+    assert raised == ["RecordsRefusedError", "StoreBusyError", True]

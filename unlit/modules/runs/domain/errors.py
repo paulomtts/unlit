@@ -184,7 +184,7 @@ class UnfinishedMergeError(RuntimeError):
 
 
 class SubtaskWalkError(RuntimeError):
-    """The workflow refused a walk, or a journal write of the walk gave up. The message is the workflow's."""
+    """The workflow refused a walk. The message is the workflow's."""
 
 
 class RepositoryBusyError(WorkflowStepError):
