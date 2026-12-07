@@ -358,6 +358,17 @@ def test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending():
     assert (stop.triggered, stop.primary) == (True, A)
 
 
+def holding_until_stopped(event: threading.Event) -> Gate:
+    def gate(stop: StopSignal) -> SubtaskDrive:
+        agent = Parking()
+        stop.register(agent)
+        event.set()
+        assert agent.paused.wait(HANG_GUARD)
+        return DONE
+
+    return gate
+
+
 def first_escalates(stop: StopSignal) -> SubtaskDrive:
     return ESCALATED
 
@@ -384,7 +395,7 @@ def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, firs
         assert second_running.wait(HANG_GUARD)
         return answer(stop)
 
-    service, _, journal = a_service(plan, drives={"f1": first, "n1": setting(second_running)})
+    service, _, journal = a_service(plan, drives={"f1": first, "n1": holding_until_stopped(second_running)})
     stop = StopSignal()
 
     outcomes = asyncio.run(supervising(service, plan, stop, max_concurrent=3, slots=slots))
