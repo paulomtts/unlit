@@ -1109,8 +1109,11 @@ a fact that leaves nothing to close.
     Closed by the deviation in
     [engine-deviations.md](../engine-deviations.md#a-staged-change-says-so-in-the-merge-verdict).
     [test_integrate_step.md, Finding 2](test_integrate_step.md#findings)
-15. A touched file that cannot be read raises its `OSError` out of `measure_merge` and the gate, as in `am`; no test
-    pins it. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 3](test_integrate_step.md#findings)
+15. **A touched file that cannot be read** (permissions) raises its `OSError` out of `measure_merge` and the gate, as
+    in `am`, and so the gate never passes over it: the walk judges a gate that raises `broken`, naming the file, and
+    fails the phase
+    (`tests/modules/workflow/application/services/test_merge_gate_service.py::test_a_touched_file_that_cannot_be_read_breaks_the_gate_naming_it`).
+    None, by design (it fails closed). [test_integrate_step.md, Finding 3](test_integrate_step.md#findings)
 
 **test_verify.md**
 
@@ -1791,7 +1794,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
 - [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
   [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
-- [test_integrate_step.md, Finding 3](test_integrate_step.md#findings): an unreadable touched file in the merge gate.
 - The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
 - Item 2 above: milestone 5 on `main` with CI green.
 - Item 5 above: `xarch review` with the decision model's key, and each doubt read.
