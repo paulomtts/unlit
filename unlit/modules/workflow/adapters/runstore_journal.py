@@ -4,9 +4,11 @@ from unlit.modules.runstore.contract import (
     CheckpointEntry,
     FloorEntry,
     PhaseEntry,
+    RecordAttempt,
     RecordPhase,
     RecordPhaseResult,
     RecordRefused,
+    RecordRowResult,
     RecordSubtask,
     RecordSubtaskResult,
     SaveCheckpoint,
@@ -15,7 +17,7 @@ from unlit.modules.runstore.contract import (
 )
 from unlit.modules.workflow.domain.checkpoint import CheckpointRecord
 from unlit.modules.workflow.domain.errors import EngineError, JournalBusy
-from unlit.modules.workflow.domain.journal import PhaseRecord
+from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord
 from unlit.modules.workflow.domain.subtask import SubtaskFacts
 from unlit.modules.workflow.domain.subtask_summary import SubtaskStatus
 
@@ -27,10 +29,12 @@ class _Runstore(Protocol):
 
     def save_checkpoint(self, cmd: SaveCheckpoint) -> SaveCheckpointResult: ...
 
+    def record_attempt(self, cmd: RecordAttempt) -> RecordRowResult: ...
+
 
 class RunstoreJournal:
-    """`StepJournal` and `CheckpointJournal` over the run store: each write is a `runstore` command, and a refusal is
-    raised."""
+    """`StepJournal`, `CheckpointJournal` and `PhaseJournal` over the run store: each write is a `runstore` command, and a
+    refusal is raised."""
 
     def __init__(self, runstore: _Runstore) -> None:
         self._runstore = runstore
@@ -61,8 +65,23 @@ class RunstoreJournal:
         )
         _settle(self._runstore.save_checkpoint(SaveCheckpoint(card_id, entry)))
 
+    def record_attempt(self, story_id: str, card_id: str, phase_name: str, attempt: AttemptRecord) -> None:
+        """Record `attempt` of `phase_name` of `card_id` in `story_id`. `JournalBusy` with the store's text when the
+        store gave up after its retries; `EngineError` naming the refusal for any other."""
+        entry = {
+            "n": attempt.n,
+            "dispatch": attempt.dispatch.model_dump(mode="json"),
+            "status": attempt.status,
+            "exit_code": attempt.exit_code,
+            "duration": attempt.duration,
+            "prompt_path": str(attempt.prompt_path),
+            "result_path": str(attempt.result_path),
+            "stdout_path": str(attempt.stdout_path),
+        }
+        _settle(self._runstore.record_attempt(RecordAttempt(story_id, card_id, phase_name, entry)))
 
-def _settle(result: RecordPhaseResult | RecordSubtaskResult | SaveCheckpointResult) -> None:
+
+def _settle(result: RecordPhaseResult | RecordSubtaskResult | SaveCheckpointResult | RecordRowResult) -> None:
     if not isinstance(result, RecordRefused):
         return
     if result.kind == "StoreBusyError":

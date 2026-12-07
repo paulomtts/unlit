@@ -5,21 +5,29 @@ from unittest.mock import Mock
 from tests.fakes.fake_attempt_files import FakeAttemptFiles
 from tests.fakes.fake_backups import FakeBackups
 from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_control_requests import FakeControlRequests
 from tests.fakes.fake_events_reader import FakeEventsReader
 from tests.fakes.fake_logs_reader import FakeLogsReader
 from tests.fakes.fake_polls import FakePolls
 from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.fake_repo_folders import FakeRepoFolders
+from tests.fakes.fake_run_holds import FakeRunHolds
+from tests.fakes.fake_run_reads import FakeRunReads
 from tests.fakes.fake_runs_reader import FakeRunsReader
 from tests.fakes.fake_status_reader import FakeStatusReader
 from tests.fakes.fake_watch_reader import FakeWatchReader
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.application.ports.run_holds import RunHolds
 from unlit.modules.runstore.application.ports.run_journal import RunJournal
+from unlit.modules.runstore.application.ports.run_reads import RunReads
 from unlit.modules.runstore.application.ports.store_folders import StoreFolders
 from unlit.modules.runstore.application.services.backup_service import BackupService
+from unlit.modules.runstore.application.services.control_service import ControlService
 from unlit.modules.runstore.application.services.events_service import EventsService
+from unlit.modules.runstore.application.services.hold_service import HoldService
 from unlit.modules.runstore.application.services.journal_service import JournalService
 from unlit.modules.runstore.application.services.logs_service import LogsService
+from unlit.modules.runstore.application.services.record_read_service import RecordReadService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
@@ -50,6 +58,9 @@ def controller(
     backups: FakeBackups | None = None,
     store_folders: StoreFolders | None = None,
     journal: RunJournal | None = None,
+    control_requests: FakeControlRequests | None = None,
+    holds: RunHolds | None = None,
+    reads: RunReads | None = None,
 ) -> RunstoreController:
     folders = FakeRepoFolders({}, set()) if folders is None else folders
     processes = FakeProcesses(HERE, {}) if processes is None else processes
@@ -78,4 +89,14 @@ def controller(
         backup=BackupService(backups=FakeBackups() if backups is None else backups, clock=clock),
         folders=StoreFoldersService(StoreLayout(Path("/d/unlit")), Mock(spec=StoreFolders) if store_folders is None else store_folders),
         journal=JournalService(Mock(spec=RunJournal) if journal is None else journal),
+        control=ControlService(
+            reader=FakeControlRequests() if control_requests is None else control_requests,
+            folders=folders,
+            clock=clock,
+            processes=processes,
+        ),
+        holds=HoldService(FakeRunHolds() if holds is None else holds, folders),
+        reads=RecordReadService(
+            reader=FakeRunReads() if reads is None else reads, folders=folders, clock=clock, processes=processes
+        ),
     )

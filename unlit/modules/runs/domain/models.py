@@ -32,6 +32,10 @@ AttemptStatus = Literal["started", "ok", "schema_invalid", "gate_failed", "harne
 Launcher = Literal["direct", "bwrap", "unshare", "container"]
 """How a harness process is contained when it runs."""
 
+BoardStatus = Literal["done", "escalated", "stopped", "canceled", "blocked"]
+"""How one milestone of a board run ended: its own run's outcome, or `blocked` when a blocker did not finish `done` and it
+was never dispatched."""
+
 HarnessSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 """A recorded harness timeout in seconds: finite and positive, nothing more."""
 

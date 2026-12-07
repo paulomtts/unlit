@@ -62,3 +62,15 @@ def test_runs_prints_a_started_at_in_iso_8601_with_a_t(client):
     shown = RunsShown({"runs": [{"id": "run-a", "status": "started", "started_at": WHEN}]})
     result = client(runstore=Mock(runs=lambda cmd: shown))(["runs"])
     assert (result.exit_code, json.loads(result.stdout)["data"]["runs"][0]["started_at"]) == (0, "2026-10-07T12:00:00+00:00")
+
+
+def test_a_non_integer_limit_is_a_usage_error_in_ams_words(client):
+    runstore = Mock()
+
+    result = client(runstore=runstore)(["runs", "--limit", "abc"])
+
+    shown = " ".join(result.output.replace("│", " ").split())
+    assert (
+        result.exit_code, runstore.runs.called, "Input should be" in shown,
+        "Invalid value for '--limit': 'abc' is not a valid int." in shown,
+    ) == (2, False, False, True)

@@ -4,8 +4,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Cards `2e6e336b`, `8842
 
 ## Findings
 
-1. No production code uses `DbOutbox` yet: in `am` its callers are `store/writer.py` and `comments.py` (milestones 2
-   and 5). It has no port; the card that first uses it adds one. None, by design.
+1. `DbOutbox` has no port: `runstore`'s own adapters use it, and `runs` names its need as `OutboxRecords` (card
+   `bf93cdf1`). Closed by card `67fd98f3`: `OutboxRecords` is `RunstoreOutboxRecords` in `unlit/bootstrap/`, over
+   `runstore`'s outbox use cases and `DbOutbox`, and
+   `tests/acceptance/test_composition.py::test_a_queued_comment_is_pending_with_the_fields_it_was_queued_with` queues
+   one through the real wiring.
 2. `DbOutbox` takes the `SqliteClient` and joins the caller's transaction, as `DbLeases` does; alone, a write is rolled
    back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Milestone 2, the
    maintainer's call.
@@ -18,8 +21,10 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Cards `2e6e336b`, `8842
    database" (`T::test_pending_comments_with_no_card_ids_never_opens_the_database`). None, by design.
 6. `mark_comment_posted` posts an `abandoned` row, and `record_comment_failure` keeps counting an `abandoned` or
    `posted` row, as in `am` (`T::test_record_comment_failure_on_an_abandoned_row_counts_on_and_it_stays_abandoned`,
-   `T::test_mark_comment_posted_posts_an_abandoned_row`); whether a late post of an abandoned comment should win is
-   `comments.py`'s question (milestone 5). Milestone 5.
+   `T::test_mark_comment_posted_posts_an_abandoned_row`). The flush reads only `pending` rows, so it never posts an
+   abandoned comment (`tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`, row `an
+   abandoned comment is never posted`); a row abandoned by one flush while another, which read it still pending, posts
+   it ends `posted`, which is right: the comment is on the board. None, by design.
 7. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
 
 ## Where each name went

@@ -1,4 +1,6 @@
+import os
 import sqlite3
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -448,3 +450,45 @@ def test_unblock_of_an_edge_not_stored_changes_nothing(repo: DbCardRepo, path: P
     _blocked(path, (ONE.id, TWO.id))
     repo.unblock(ONE.id, UNKNOWN)
     assert _edges(path)[0] == [(ONE.id, TWO.id)]
+
+
+def test_a_forked_child_reads_the_graph_after_its_parent_exited(tmp_path: Path) -> None:
+    client = SqliteClient(tmp_path / "own.db", (Migration(1, (*PROJECTS, *ENTITIES, *CARDS, *ISSUES, *DOCUMENTS, *BLOCKED_BY)),))
+    repo = DbCardRepo(client)
+    verdict_read, verdict_write = os.pipe()
+    parent_gone_read, parent_gone_write = os.pipe()
+
+    def child() -> int:
+        try:
+            os.close(parent_gone_write)
+            os.read(parent_gone_read, 1)
+            writer = threading.Thread(target=lambda: repo.add(HOME.id, CARD))
+            writer.start()
+            writer.join()
+            repo.graph()
+        except BaseException:
+            return 1
+        return 0
+
+    def parent() -> int:
+        with client.connect() as connection:
+            connection.execute(
+                "INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, '2026-01-02T03:04:05+00:00')",
+                (HOME.id, HOME.name, "/r/home"),
+            )
+            connection.commit()
+        repo.graph()
+        if os.fork() == 0:
+            code = child()
+            os.write(verdict_write, str(code).encode())
+            os._exit(0)
+        client.close()
+        return 0
+
+    pid = os.fork()
+    if pid == 0:
+        os._exit(parent())
+    os.waitpid(pid, 0)
+    os.close(parent_gone_write)
+    os.close(verdict_write)
+    assert os.read(verdict_read, 1) == b"0"

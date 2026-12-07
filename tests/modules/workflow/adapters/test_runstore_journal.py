@@ -9,6 +9,7 @@ from unlit.modules.runstore.contract import (
     CheckpointEntry,
     FloorEntry,
     PhaseEntry,
+    RecordAttempt,
     Recorded,
     RecordPhase,
     RecordRefused,
@@ -19,8 +20,9 @@ from unlit.modules.runstore.contract import (
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
 from unlit.modules.workflow.domain.adoption import Adoption
 from unlit.modules.workflow.domain.checkpoint import CheckpointRecord
+from unlit.modules.workflow.domain.dispatch import Dispatch
 from unlit.modules.workflow.domain.errors import EngineError, JournalBusy
-from unlit.modules.workflow.domain.journal import PhaseRecord
+from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord
 
 AT = datetime(2026, 9, 30, tzinfo=UTC)
 BRANCH = "m13/task-add-gateverdict-and-the-4957ac74"
@@ -51,6 +53,10 @@ class StubRunstore:
         return self.answer
 
     def save_checkpoint(self, cmd):
+        self.sent.append(cmd)
+        return self.answer
+
+    def record_attempt(self, cmd):
         self.sent.append(cmd)
         return self.answer
 
@@ -116,3 +122,29 @@ def test_a_checkpoint_is_sent_as_a_save_checkpoint_command(floor, entry):
 
 def test_an_adoption_has_the_floor_entrys_fields():
     assert [(f.name, f.type) for f in fields(Adoption)] == [(f.name, f.type) for f in fields(FloorEntry)]
+
+
+ATTEMPT = AttemptRecord(
+    2,
+    Dispatch(harness="claude", model="opus", role="coder", cwd=Path("/w/wt"), prompt_path=Path("/d/p"),
+             result_path=Path("/d/r")),
+    "started", None, None, Path("/d/p"), Path("/d/r"), Path("/d/o"),
+)
+
+
+def test_record_attempt_sends_the_attempt_as_json() -> None:
+    runstore = StubRunstore(Recorded())
+    RunstoreJournal(runstore).record_attempt("223f9973", "4957ac74", "implement", ATTEMPT)
+    assert runstore.sent == [RecordAttempt("223f9973", "4957ac74", "implement", {
+        "n": 2, "dispatch": ATTEMPT.dispatch.model_dump(mode="json"), "status": "started", "exit_code": None,
+        "duration": None, "prompt_path": "/d/p", "result_path": "/d/r", "stdout_path": "/d/o",
+    })]
+
+
+@pytest.mark.parametrize("answer, raised", [
+    pytest.param(RecordRefused("StoreBusyError", "busy"), JournalBusy, id="busy"),
+    pytest.param(RecordRefused("NoRunOpenError", "no run"), EngineError, id="no run"),
+])
+def test_a_refused_attempt_raises_as_the_other_writes_do(answer, raised) -> None:
+    with pytest.raises(raised):
+        RunstoreJournal(StubRunstore(answer)).record_attempt("223f9973", "4957ac74", "implement", ATTEMPT)

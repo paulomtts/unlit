@@ -187,7 +187,7 @@ class LiveControl:
     `store` reads the requests and marks them handled, `stop` is the run's signal, `clock` stamps each `handled_at`, and
     `watch` polls every `interval` seconds. Only requests addressed to the given token are read, so one sent to an
     earlier life of the run never reaches this one. A control never cancels the work it watches: it parks the run
-    through `stop`.
+    through `stop`. Work abandoned for any other reason has `stop` aborted first.
     """
 
     def __init__(self, store: DbRunStore, stop: StopSignal, *, clock: Clock, interval: float = CONTROL_POLL_SECONDS) -> None:
@@ -239,7 +239,8 @@ class LiveControl:
         """Run `work` with `watch(lease.token)` beside it and return `work`'s result.
 
         `work` is cancelled only when the watcher crashes (its error re-raised) or on any other exception, this task's
-        cancellation included. On every exit the watcher is cancelled and awaited, then `lease.close_window()`, then
+        cancellation included; when it has not ended by then, `stop.abort()` is called first, and `work` is awaited
+        through its cancellation. On every exit the watcher is cancelled and awaited, then `lease.close_window()`, then
         one final `apply_pending_off_loop` sweep, in that order, the close and the sweep in worker threads, so no
         request is accepted after the sweep. When `work` returned, an error of the close or the sweep propagates.
         Otherwise a `StoreBusyError` of either is logged as a warning naming the token and not raised, the sweep still
@@ -257,6 +258,8 @@ class LiveControl:
             watcher.result()
             raise RuntimeError("the control watcher stopped without an error")
         except BaseException:
+            if not work_task.done():
+                self._stop.abort()
             work_task.cancel()
             await asyncio.gather(work_task, return_exceptions=True)
             raise

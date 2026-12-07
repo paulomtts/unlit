@@ -60,7 +60,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_replay.py`. Card `9273e8a7`.
 | `test_replay_is_a_leaf_module_of_the_store_package:46` | reshaped | `M::test_a_mismatch_has_its_five_fields_in_order`, `M::test_a_mismatch_is_stale_or_foreign`, `E::test_the_projection_diverged_error_keeps_its_run_and_mismatches_and_is_no_journal_error` | `RuntimeError` not `JournalError`, the two kinds, the field order; the `__module__` half is placement, which `xarch check --strict` holds |
 | `test_the_store_package_does_not_re_export_replay_names:67` | left | | `unlit` has no `store` package; nothing re-exports these names, and `xarch check --strict` holds what each part may import (Finding 7) |
 | `test_replay_imports_only_the_stdlib_pydantic_models_and_the_journal:75` | left | | a source scan of imports; `xarch check --strict` holds the adapter's imports (no `pydantic`, `runs` only through its `contract/`) (Finding 7) |
-| `test_no_caller_reaches_a_replay_name_through_the_store_package:116` | left | | a source scan of `am`'s callers; no `unlit` caller exists yet (Findings 3, 7) |
+| `test_no_caller_reaches_a_replay_name_through_the_store_package:116` | left | | a source scan of `am`'s callers; held by `xarch check --strict` (Findings 3, 7) |
 | `test_status_integrity_calls_diverging_through_the_replay_module:143` | left | | guards `am`'s `cli.py` patch seam; `unlit` tests do not patch module names (Finding 7) |
 
 ## Added

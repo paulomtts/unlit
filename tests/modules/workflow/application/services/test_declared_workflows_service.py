@@ -10,6 +10,7 @@ from tests.modules.workflow.application.services.declared_workflows import (
     declared,
     role_files,
 )
+from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowError
@@ -161,3 +162,15 @@ def test_two_builds_are_equal_and_the_digest_does_not_depend_on_the_instances():
     assert first.task().digest() == second.task().digest()
     assert first.integrate().digest() == second.integrate().digest()
     assert first.task().digest() != first.integrate().digest()
+
+
+def test_the_agent_phase_names_are_the_declared_workflows_agent_phases():
+    service = declared().service
+    task = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
+
+    assert (
+        agent_phase_names(service.task()),
+        agent_phase_names(service.task(), service.integrate()),
+        agent_phase_names(service.task(), service.task()),
+        "worktree" in service.task().phase_names,
+    ) == (task, (*task, "resolve"), task, True)

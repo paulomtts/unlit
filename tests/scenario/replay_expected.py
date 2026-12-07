@@ -1,0 +1,272 @@
+"""The form a replayed scenario must take: its recording renamed for `unlit`, with each decided difference applied.
+
+`expected_form` reads a recording and never writes it. Each `Expectation` names the section of
+`docs/project/engine-deviations.md` that decides it; its rewrite returns a new value and leaves its input unchanged, and
+a rewrite that matches nothing changes nothing.
+"""
+
+import importlib.metadata
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from tests.scenario import recording
+from tests.scenario.drive import TERMINAL_PINS
+from tests.scenario.masking import as_unlit
+from tests.scenario.replay_help import HELP_TEXTS
+
+
+@dataclass(frozen=True)
+class Expectation:
+    """One decided difference: its name, the heading anchor of the deviation that decides it, and its rewrite."""
+
+    name: str
+    deviation: str
+    rewrite: Callable[[object], object]
+
+
+AM_RUN_TREE = "<tmp>/sandbox/data/agent-manager/"
+"""Where a recording names `am`'s run tree."""
+
+UNLIT_RUN_TREE = "<tmp>/sandbox/data/unlit/"
+"""Where `unlit` keeps the run tree, as the replay masks it."""
+
+TIMED_KEYS = frozenset({"started_at", "ended_at"})
+"""The keys whose time a recording holds in the space form and `unlit` prints in the `T` form."""
+
+SPACE_OFFSET = re.compile(r"<time:(?P<rank>\d+):space-offset>")
+"""A masked time in the space form with an offset, as a whole string."""
+
+LANE_SPACE_OFFSET = "<lane-time:space-offset>"
+"""A time the mask writes unranked in a lane-form body, in the space form with an offset, as a whole string."""
+
+LANE_ISO_OFFSET = "<lane-time:iso-offset>"
+"""What `iso-datetime` turns `LANE_SPACE_OFFSET` into under a key of `TIMED_KEYS`."""
+
+WORKTREE_DOCS_ROOT = re.compile(r"(?P<root>no CLAUDE\.md or AGENTS\.md at <tmp>/sandbox/project)/\.claude/worktrees/[^\n]*")
+"""The `repo_docs` line of a brief that names the worktree, up to the end of its line."""
+
+SCHEMA_DESCRIPTIONS: tuple[tuple[str, str], ...] = (
+    (
+        "What Explore reports about how this repo is verified (addendum R1).",
+        "What the explore phase reports about how the repository is verified.",
+    ),
+    ("The `explore` phase's result file.", "The explore phase's result file."),
+    (
+        "The `spec` phase's result file.\\n\\n`PlanResult`'s shape minus `self_reviewed`: nothing asks the spec author to"
+        "\\nself-review, so a result claiming it is an unknown key. `path` is what the\\nagent says it wrote; "
+        "`walk._document_paths` still derives `spec_path` from\\nthe phase's `writes:` template, so this field is the "
+        "agent's claim on record\\nrather than the engine's input. No `serialization_alias` on either field: no\\nreducer "
+        "in `steps/reducers.py` reads a spec result, so there is no camelCase\\nport to honour.",
+        "The spec phase's result file: the path the agent says it wrote, and an optional note.",
+    ),
+    (
+        "The `validate_spec` and `validate_plan` phases' result file.",
+        "The validate_spec and validate_plan phases' result file.",
+    ),
+    (
+        "The `plan` phase's result file.\\n\\nNo `skill_invoked`: D6 inlines the planning methodology into the prompt, so"
+        "\\nthere is no skill invocation left to report.",
+        "The plan phase's result file.",
+    ),
+    (
+        "The `implement` phase's result file.\\n\\n`plan_hash` carries no format constraint: `reducers.is_plan_hash` owns "
+        "the\\n\\\"8 lowercase hex characters\\\" judgement, and a malformed hash has to reach\\nthat gate as data rather than "
+        "dying here.",
+        "The implement phase's result file.\\n\\nplan_hash is any string; whether it is a well-formed plan hash is a gate's "
+        "judgement, not this model's.",
+    ),
+    (
+        "The `review` phase's result file.\\n\\n`commit_count` and `tagged_count` carry camelCase serialisation aliases"
+        "\\nbecause `reducers.review_gate` reads `commitCount`/`taggedCount` off the\\ndumped mapping (lines 187-188) -- "
+        "that port is a behavioural specification\\nand does not move. Serialisation only: validation stays snake_case, "
+        "so the\\nJSON Schema embedded in the agent's prompt names exactly one spelling.",
+        "The review phase's result file.\\n\\nValidation reads snake_case only; a dump with by_alias=True writes "
+        "commit_count and tagged_count as commitCount and\\ntaggedCount.",
+    ),
+)
+"""Each `(am text, unlit text)` of a result model's description as it stands inside a brief's embedded JSON schema."""
+
+AM_REFUSAL_NAME = "`agent-manager "
+"""How `am`'s read and control refusals name the program: a backtick, the distribution's name, a space."""
+
+UNLIT_REFUSAL_NAME = "`unlit "
+"""How `unlit`'s refusals name it."""
+
+BOARD_ERROR_ARGV = re.compile(r" \(argv=\[[^\]]*\], exit_code=[^)]*\)")
+"""The ` (argv=[...], exit_code=N)` that ends `am`'s `BoardError` message."""
+
+AM_BOARD_INIT = "run `brd init` there"
+"""The end of `brd`'s refusal outside a registered project."""
+
+UNLIT_BOARD_INIT = "run `unlit init` there"
+"""The end of `unlit`'s."""
+
+AM_STORE = "<tmp>/sandbox/data/unlit/unlit.db"
+"""`am`'s store as a recording names it after `as_unlit` (which renames `am.db`) and `run-tree`."""
+
+UNLIT_STORE = "<tmp>/sandbox/data/unlit/runs.db"
+"""`unlit`'s run store, as the replay masks it."""
+
+AM_DEFAULT_BACKUP = "<tmp>/sandbox/data/unlit/backups/am-<stamp>.db"
+"""`am backup`'s default target after `run-tree`."""
+
+UNLIT_DEFAULT_BACKUP = "<tmp>/sandbox/data/unlit/backups/unlit-<stamp>.db"
+"""`unlit backup`'s default target, as the replay masks it."""
+
+HELLO_EVENT = "watch"
+"""The `event` of a follower's hello."""
+
+HELLO_KEY = "am"
+"""The hello's version key, part of the frozen stream shape (`feed_contract.HELLO_KEYS`)."""
+
+HELLO_RENAMED_KEY = "unlit"
+"""The hello's version key after `as_unlit`, which renames every key."""
+
+UNLIT_VERSION = importlib.metadata.version("unlit")
+"""The version of the `unlit` the replay runs: this interpreter's."""
+
+TERMINAL_WIDTH = int(dict(TERMINAL_PINS)["COLUMNS"])
+"""The width the drive renders help and usage text to."""
+
+BOX_EDGE = "│"
+"""The right edge of a Rich box line."""
+
+USAGE_EXIT = 2
+"""The exit code of a usage error."""
+
+
+def _in_strings(change: Callable[[str], str]) -> Callable[[object], object]:
+    def rewrite(value: object) -> object:
+        if isinstance(value, str):
+            return change(value)
+        if isinstance(value, list):
+            return [rewrite(item) for item in value]
+        if isinstance(value, dict):
+            return {change(key): rewrite(item) for key, item in value.items()}
+        return value
+
+    return rewrite
+
+
+def _run_tree(text: str) -> str:
+    return text.replace(AM_RUN_TREE, UNLIT_RUN_TREE)
+
+
+def _iso_time(text: str) -> str | None:
+    if text == LANE_SPACE_OFFSET:
+        return LANE_ISO_OFFSET
+    found = SPACE_OFFSET.fullmatch(text)
+    return None if found is None else f"<time:{found['rank']}:iso-offset>"
+
+
+def _iso_datetimes(value: object) -> object:
+    if isinstance(value, list):
+        return [_iso_datetimes(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rebuilt: dict[str, object] = {}
+    for key, item in value.items():
+        changed = _iso_time(item) if key in TIMED_KEYS and isinstance(item, str) else None
+        rebuilt[key] = changed if changed is not None else _iso_datetimes(item)
+    return rebuilt
+
+
+def _repo_docs_root(text: str) -> str:
+    return WORKTREE_DOCS_ROOT.sub(r"\g<root>", text)
+
+
+def _result_schemas(text: str) -> str:
+    for am_text, unlit_text in SCHEMA_DESCRIPTIONS:
+        text = text.replace(am_text, unlit_text)
+    return text
+
+
+def _refusal_name(text: str) -> str:
+    return text.replace(AM_REFUSAL_NAME, UNLIT_REFUSAL_NAME)
+
+
+def _board_error_argv(text: str) -> str:
+    return BOARD_ERROR_ARGV.sub("", text)
+
+
+def _board_init(text: str) -> str:
+    return text.replace(AM_BOARD_INIT, UNLIT_BOARD_INIT)
+
+
+def _store_file(text: str) -> str:
+    return text.replace(AM_STORE, UNLIT_STORE)
+
+
+def _backup_name(text: str) -> str:
+    return text.replace(AM_DEFAULT_BACKUP, UNLIT_DEFAULT_BACKUP)
+
+
+def _hello_version(value: object) -> object:
+    if isinstance(value, list):
+        return [_hello_version(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("event") != HELLO_EVENT or HELLO_RENAMED_KEY not in value:
+        return {key: _hello_version(item) for key, item in value.items()}
+    return {
+        (HELLO_KEY if key == HELLO_RENAMED_KEY else key): (UNLIT_VERSION if key == HELLO_RENAMED_KEY else item)
+        for key, item in value.items()
+    }
+
+
+def _help_text(value: object) -> object:
+    if isinstance(value, list):
+        return [_help_text(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rebuilt = {key: _help_text(item) for key, item in value.items()}
+    argv = value.get("argv")
+    if isinstance(argv, list) and "stdout" in value and tuple(argv) in HELP_TEXTS:
+        rebuilt["stdout"] = HELP_TEXTS[tuple(argv)]
+    return rebuilt
+
+
+def _narrowed(line: str) -> str:
+    excess = len(line) - TERMINAL_WIDTH
+    if excess <= 0 or not line.endswith(BOX_EDGE) or line[-1 - excess:-1] != " " * excess:
+        return line
+    return line[:-1 - excess] + BOX_EDGE
+
+
+def _usage_width(value: object) -> object:
+    if isinstance(value, list):
+        return [_usage_width(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rebuilt = {key: _usage_width(item) for key, item in value.items()}
+    if "argv" in value and value.get("exit_code") == USAGE_EXIT and isinstance(value.get("stderr"), str):
+        rebuilt["stderr"] = "\n".join(_narrowed(line) for line in value["stderr"].split("\n"))
+    return rebuilt
+
+
+EXPECTATIONS: tuple[Expectation, ...] = (
+    Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
+    Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
+    Expectation("repo-docs-root", "the-walk-seeds-repo_documents-through-the-reader", _in_strings(_repo_docs_root)),
+    Expectation("result-schemas", "a-result-schemas-descriptions-state-the-contract", _in_strings(_result_schemas)),
+    Expectation("refusals-name-unlit", "every-refusal-names-the-unlit-command", _in_strings(_refusal_name)),
+    Expectation("board-error-argv", "boarderror-carries-no-argv-and-no-exit_code", _in_strings(_board_error_argv)),
+    Expectation("board-init-names-unlit", "the-boards-no-project-refusal-names-unlit-init", _in_strings(_board_init)),
+    Expectation("store-file", "the-run-database-is-runsdb", _in_strings(_store_file)),
+    Expectation("backup-name", "the-default-backup-is-named-for-unlit", _in_strings(_backup_name)),
+    Expectation("hello-version", "the-followers-hello-carries-unlits-version-under-the-key-am", _hello_version),
+    Expectation("help-text", "help-and-usage-text-is-unlits-own", _help_text),
+    Expectation("usage-width", "help-and-usage-text-is-unlits-own", _usage_width),
+)
+"""Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
+
+
+def expected_form(name: str) -> dict:
+    """The recording of the scenario `name`, renamed with `as_unlit`, without its `am` key, with each of `EXPECTATIONS`
+    applied in order."""
+    renamed = as_unlit(recording.load(recording.RECORDINGS_DIR / f"{name}.json"))
+    value: object = {key: item for key, item in renamed.items() if key != "am"}
+    for expectation in EXPECTATIONS:
+        value = expectation.rewrite(value)
+    return value

@@ -30,6 +30,15 @@ wheels = [
 ]
 
 [[package]]
+name = "grafo"
+version = "0.3.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/31/a466f6f875d1896024848fa1c6f4b74d992e132486d87d066dbce0cae012/grafo-0.3.6.tar.gz", hash = "sha256:9d139eec771a62c2b6690c3b0aed0b02e8c63a58cbe506dac5942aae045437e4", size = 20055, upload-time = "2026-10-04T00:43:13.541Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/78/da8264e9f84c144752520bcb513eda39e97d793b44b04d91ba0360d40ab9/grafo-0.3.6-py3-none-any.whl", hash = "sha256:e4c36f88088d10177c41e3a251a79b66efc8092978df4ebbdeb965a44898d024", size = 12790, upload-time = "2026-10-04T00:43:12.5Z" },
+]
+
+[[package]]
 name = "iniconfig"
 version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -359,6 +368,7 @@ name = "unlit"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "grafo" },
     { name = "pydantic" },
     { name = "pygents" },
     { name = "typer" },
@@ -373,6 +383,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "grafo", specifier = ">=0.3.6" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pygents", specifier = ">=0.7.0" },
     { name = "typer" },

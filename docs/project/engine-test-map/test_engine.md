@@ -8,7 +8,10 @@ busy-store matrix are card `6215a331`'s.
 
 1. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built: the
    use case is tested over fakes and the adapter over stubs. Milestone 5.
-2. `SavedCheckpoint.kept_commands` has no caller outside tests: its caller is the resume report. Milestone 5.
+2. `SavedCheckpoint.kept_commands` has no caller outside tests: the resume report reads the kept suite with `runs`'
+   `kept_suite` (same rule over `RunCheckpoint.agent`,
+   `tests/modules/runs/application/logic/test_kept_suite.py::test_kept_suite`), because `runs` may not import
+   `workflow`'s domain; `SavedCheckpoint.kept_commands` stays `workflow`'s. None, by design.
 3. `am`'s default clock is not brought over: the walk is always given its `Clock`, and the system clock is composed in
    milestone 5's root. Milestone 5.
 
@@ -94,7 +97,7 @@ busy-store matrix are card `6215a331`'s.
 | `test_a_phase_that_succeeds_journals_no_failure_detail:1335` | reshaped | `R::test_a_clean_step_is_recorded_started_then_done` | |
 | `test_a_gate_on_a_phase_named_like_a_context_key_still_sees_the_real_value:1352` | reshaped | `B::test_gate_values` | row `a reserved phase name keeps the context's value` |
 | `test_a_phase_is_timed_with_the_injected_clock:1408` | reshaped | `W::test_every_step_is_stamped_by_the_walks_clock` | |
-| `test_the_default_clock_stamps_an_aware_utc_time:1451` | left | — | no default clock: the walk is always given its `Clock`; the system clock is composed in milestone 5's root (Finding 3) |
+| `test_the_default_clock_stamps_an_aware_utc_time:1451` | reshaped | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | no default clock: the walk is always given its `Clock`, and `build_app` gives it the `SystemClock`, whose aware UTC stamps the replay compares (Finding 3) |
 | `test_document_paths_are_bound_from_the_writes_templates:1481` | reshaped | `DP::test_document_paths_are_expanded_from_the_writes_templates`, `U::test_the_plan_carries_the_binding_extra_context_and_document_paths` | |
 | `test_a_document_path_input_with_no_writing_phase_is_a_named_error:1503` | reshaped | `DP::test_document_paths_refuses` | |
 | `test_a_document_path_input_with_no_card_is_a_named_error:1527` | reshaped | `DP::test_document_paths_refuses`, `U::test_walk_subtask` | row `a document path input without a card is refused` |

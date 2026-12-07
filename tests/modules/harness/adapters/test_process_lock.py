@@ -424,6 +424,32 @@ def test_lock_makes_the_folder_but_not_the_file(tmp_path: Path):
     assert not lock.path.exists()
 
 
+def test_concurrent_first_lookups_all_get_the_same_object(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data, repo = _dirs(tmp_path)
+    lanes = 8
+    arrived = threading.Barrier(lanes)
+    building = ProcessLock.__init__
+
+    def met(root: Path) -> Path:
+        arrived.wait(HANG_GUARD)
+        return LocalFiles().real_path(root)
+
+    def slow(self: ProcessLock, *args: object, **kwargs: object) -> None:
+        threading.Event().wait(0.05)
+        building(self, *args, **kwargs)
+
+    monkeypatch.setattr(ProcessLock, "__init__", slow)
+    locks = ProcessLocks(data, real_path=met)
+    found: list[ProcessLock] = []
+    workers = [threading.Thread(target=lambda: found.append(locks.lock(repo, "git"))) for _ in range(lanes)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(HANG_GUARD)
+
+    assert (len(found), len({id(each) for each in found})) == (lanes, 1)
+
+
 def test_the_file_differs_per_name_and_per_root(tmp_path: Path):
     data = tmp_path / "data"
     one, two = tmp_path / "repo1", tmp_path / "repo2"

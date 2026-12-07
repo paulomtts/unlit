@@ -4,11 +4,15 @@ Source: `am` at `74cc2a0`, `tests/test_models.py`, which tests `src/agent_manage
 
 ## Findings
 
-- A new `RunConfig` no longer picks up the CLI's `--max-limit-wait` by itself. `am` read it from the
-  `max_limit_wait_default` context variable (`am:models.py:185`), which is not brought over. Until milestone 5, a
-  `RunConfig` built without a value records `0.0`. Milestone 5 must pass the flag's value when it builds the config
-  (or restore the variable outside `domain/`). No `unlit` test proves the CLI default reaching a new run until then.
-  Milestone 5.
+- A new `RunConfig` no longer picks up the CLI's `--max-limit-wait` by itself: the `max_limit_wait_default` context
+  variable (`am:models.py:185`) is not brought over, and a `RunConfig` built without a value records `0.0`. The default
+  and the precedence are now proved (card `579575a7`): a new run's limit wait is `new_run_settings`'s, the flag when
+  given, else `DEFAULT_MAX_LIMIT_WAIT_HOURS`, by `tests/modules/runs/application/logic/test_new_run_settings.py`. The
+  flag reaches `Settle` (`tests/cli/commands/test_run.py::test_the_flags_reach_settle_as_typed` row `max-limit-wait`),
+  the settled value reaches `StartRun` (`tests/cli/commands/test_run.py::test_the_settled_values_reach_run` row
+  `every-settled-value`), and every new run records it
+  (`tests/modules/runs/application/test_run.py::test_the_limit_wait_reaches_the_recorded_run`). Closed by card
+  `76c49443`.
 
 ## Where each class went
 
@@ -18,7 +22,7 @@ Source: `am` at `74cc2a0`, `tests/test_models.py`, which tests `src/agent_manage
 | `models.py`: `Status`, `PhaseKind`, `AttemptStatus`, `Launcher`, `HarnessSeconds`, `_Model`, `Dispatch`, `Attempt`, `PhaseRun`, `SubtaskRun`, `StoryRun`, `HarnessAssignment`, `RunConfig`, `Run` | `unlit/modules/runs/domain/models.py`: validation invariants of the run's records; a run record is not a `kernel/` primitive with no business meaning |
 | `models.py`: `Card`, `CardNode` | `unlit/modules/runs/domain/published.py`: the board's card, handed to other modules as it is |
 | `Attempt`, `Dispatch`, `HarnessAssignment`, `Launcher`, `PhaseRun`, `Run`, `RunConfig`, `Status`, `StoryRun`, `SubtaskRun` | re-exported, not redefined, by `unlit/modules/runs/domain/published.py`, and with `Card` and `CardNode` by `unlit/modules/runs/contract/__init__.py` |
-| `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait` | left for milestone 5 (`runs`: the `run` command): a context variable the CLI sets from `--max-limit-wait`, not a record rule |
+| `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait` | `DEFAULT_MAX_LIMIT_WAIT_HOURS` → `unlit/modules/runs/domain/settings.py` (card `579575a7`); the context variable and its getter are not brought over: a new run's limit wait is `new_run_settings`'s (the flag, else the default) |
 
 ## Tests
 
@@ -110,7 +114,9 @@ Source: `am` at `74cc2a0`, `tests/test_models.py`, which tests `src/agent_manage
 | `test_run_config_rejects_an_empty_phase_key:1222` | moved | `tests/modules/runs/domain/test_models.py::test_run_config_rejects_an_empty_phase_key` |  |
 | `test_run_config_loads_a_payload_written_before_harness_timeouts:1228` | moved | `tests/modules/runs/domain/test_models.py::test_run_config_loads_a_payload_written_before_harness_timeouts` |  |
 | `test_run_config_max_limit_wait_defaults_to_never_waiting_and_is_bounded_below:1253` | moved | `tests/modules/runs/domain/test_models.py::test_run_config_max_limit_wait_defaults_to_never_waiting_and_is_bounded_below` | a table: the `-1` row, plus added rows `nan` and `inf` |
-| `test_a_new_run_config_records_the_cli_default_but_a_recorded_one_keeps_its_own:1260` | left | `tests/modules/runs/domain/test_models.py::test_a_recorded_run_config_keeps_its_own_max_limit_wait` | left in part: the context-variable half is left for milestone 5 (`runs`: the `run` command), with the variable; the recorded-value half is moved (see Findings) |
+| `test_a_new_run_config_records_the_cli_default_but_a_recorded_one_keeps_its_own:1260` | reshaped | `tests/modules/runs/application/test_run.py::test_the_limit_wait_reaches_the_recorded_run`, `tests/modules/runs/domain/test_models.py::test_a_recorded_run_config_keeps_its_own_max_limit_wait` | the flag reaches a new run's `RunConfig` through `StartRun`; the "flag, else default" half is `tests/modules/runs/application/logic/test_new_run_settings.py::test_a_given_flag_wins_even_when_it_equals_the_default` |
 | — | added | `tests/modules/runs/domain/test_models.py::test_a_recorded_run_config_keeps_its_own_max_limit_wait` | the recorded-value half of `am`'s l. 1260 test |
 | — | added | `tests/modules/runs/domain/test_models.py::test_a_run_config_payload_without_a_key_loads_its_default` | one row per `RunConfig` field; `am` proves this only for `isolation_warning` and the two timeout keys |
 | — | added | `tests/modules/runs/domain/test_published.py::test_published_hands_out_the_run_records_themselves` | `published.__all__` is the twelve names, and each run record it re-exports is the object `models` defines |
+| — | added | `tests/modules/runs/application/logic/test_new_run_settings.py::test_a_given_flag_wins_even_when_it_equals_the_default` | the "flag, else default" half of `am`'s l. 1260 test: a given limit wait, `0.0` included, is recorded (card `579575a7`) |
+| — | added | `tests/modules/runs/application/logic/test_new_run_settings.py::test_each_value_falls_to_the_built_in_default_when_neither_sets_it` | no flag and a silent profile record `DEFAULT_MAX_LIMIT_WAIT_HOURS` and every other built-in default (card `579575a7`) |

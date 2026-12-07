@@ -98,7 +98,7 @@ Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
 | `test_roots_of_an_empty_board_is_an_empty_list:725` | reshaped | `A::test_the_real_board[roots of an empty board is empty]` | |
 | `test_roots_returns_every_milestone_with_children_nested:731` | reshaped | `A::test_the_real_board[roots lists every top-level card with its children]` | |
 | `test_roots_carries_a_cross_milestone_blocked_by_edge:762` | reshaped | `A::test_roots_carries_a_blocked_by_edge_across_top_level_cards` | |
-| `test_census_from_a_real_board:783` | left | | `census` is `runs`', milestone 5; its `roots` part is the rows `:731` and `:762` |
+| `test_census_from_a_real_board:783` | reshaped | `tests/acceptance/test_engine_commands.py::test_a_milestone_dry_run_orders_the_real_board_by_its_blockers`, `tests/modules/runs/application/logic/test_flatten_milestone.py::test_other_statuses_pass_through_unchanged` | over the real board, story and subtask order by `blocked_by`, derived `blocked` read as `todo`, a done subtask left out; a story's stored status, which a dry run prints nowhere, is the second test's; the `roots` part is the rows `:731` and `:762` |
 | `test_roots_outside_a_brd_project_raises_board_error:842` | reshaped | `A::test_the_real_board_refuses_outside_a_project[roots outside a project]` | no `argv` |
 | `test_roots_requires_a_list_of_roots:856` | left | | an in-process board has no payload to decode |
 | `test_comment_add_returns_the_new_comments_id:890` | reshaped | `A::test_comment_add_returns_a_new_id_and_lists_after_seeded_comments` | the default author is `unlit` |

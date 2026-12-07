@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from unlit.kernel.time import Clock
@@ -30,8 +31,9 @@ class RepoReadService[Reader](RepoFolderService[Reader]):
         self._clock = clock
         self._processes = processes
 
-    def _liveness(self) -> Callable[[LeaseRow], bool]:
-        now, here = self._clock.now(), self._processes.host()
+    def _liveness(self, now: datetime | None = None) -> Callable[[LeaseRow], bool]:
+        now = self._clock.now() if now is None else now
+        here = self._processes.host()
 
         def is_live(lease: LeaseRow) -> bool:
             return lease.is_live(now=now, here=here, pid_alive=lease.host == here and self._processes.alive(lease.pid))

@@ -106,3 +106,16 @@ def _lines(*items: object, then: BaseException | None = None):
 def test_logs_streams(client, answer, extra, code, out, err):
     result = client(runstore=Mock(logs=answer))(["logs", "run-a", "card-1", "--follow", *extra])
     assert (result.exit_code, result.stdout, result.stderr) == (code, out, err)
+
+
+@pytest.mark.parametrize("option", ["--attempt", "--since-offset"])
+def test_a_non_integer_is_a_usage_error_in_ams_words(client, option):
+    runstore = Mock()
+
+    result = client(runstore=runstore)(["logs", "r1", "c1", option, "abc"])
+
+    shown = " ".join(result.output.replace("│", " ").split())
+    assert (
+        result.exit_code, runstore.logs.called, "Input should be" in shown,
+        f"Invalid value for '{option}': 'abc' is not a valid int." in shown,
+    ) == (2, False, False, True)

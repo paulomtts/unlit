@@ -1,5 +1,6 @@
 """Unit: one subtask walked on a real `pygents` agent, over stub step, agent and checkpoint runners."""
 
+import asyncio
 import contextlib
 import itertools
 import threading
@@ -14,6 +15,7 @@ from pygents.errors import UnregisteredAgentError
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
+from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.adapters.workflow_compiler import Compiled, WorkflowCompiler
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy
@@ -25,6 +27,7 @@ from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
 from unlit.modules.workflow.domain.walk_plan import WalkPlan
 
 NAMES = itertools.count()
+HANG_GUARD = 30.0
 STORY = "e12a99f9"
 DECLARED = timedelta(seconds=2100)
 BINDING = {"card": "card-1", "worktree": "/w", "commands": ["uv run pytest -q"]}
@@ -757,3 +760,63 @@ def test_a_parked_state_saved_without_a_pause_still_resumes():
     summary = walk(second)
 
     assert (summary.status, second.steps.ran) == ("done", ["c"])
+
+
+class Process:
+    def __init__(self) -> None:
+        self.killed = threading.Event()
+
+    def kill(self) -> None:
+        self.killed.set()
+
+
+@dataclass
+class BlockingRunner:
+    """An agent runner that attaches `process` to the bridge call's handle, signals `started` and waits until the
+    process is killed."""
+
+    process: Process = field(default_factory=Process)
+    started: threading.Event = field(default_factory=threading.Event)
+    returned: threading.Event = field(default_factory=threading.Event)
+
+    def run(self, phase, context, rendered):
+        ThreadBridge.current_handle().attach(self.process)
+        self.started.set()
+        assert self.process.killed.wait(HANG_GUARD)
+        self.returned.set()
+        return {"ok": phase.name}
+
+
+def test_an_abort_kills_the_running_turns_process_and_writes_nothing_more():
+    stop, runner = StopSignal(), BlockingRunner()
+    scene = a_scene(agent_first(), stop=stop, runner=runner)
+    aborting = threading.Thread(target=lambda: (runner.started.wait(HANG_GUARD), stop.abort()))
+    aborting.start()
+
+    with pytest.raises(asyncio.CancelledError):
+        walk(scene)
+    aborting.join(HANG_GUARD)
+
+    assert (runner.process.killed.is_set(), runner.returned.is_set()) == (True, True)
+    assert (scene.steps.ran, scene.steps.calls, scene.checkpoints.reasons) == ([], [], ["turn"])
+
+
+def test_a_walk_begun_after_an_abort_launches_nothing():
+    stop = StopSignal()
+    stop.abort()
+    scene = a_scene(agent_first(), stop=stop)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        walk(scene)
+
+    assert (scene.runner.contexts, scene.steps.ran) == ([], [])
+
+
+def test_a_finished_walk_leaves_nothing_for_a_later_abort():
+    stop = StopSignal()
+    summary = walk(a_scene(three_steps(), stop=stop))
+
+    stop.abort()
+
+    assert summary.status == "done"
+

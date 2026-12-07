@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from unlit.modules.runs.domain import models, published
+from unlit.modules.runs.domain import models, published, settings
 from unlit.modules.runs.domain.published import Card, CardNode
 
 
@@ -215,8 +215,10 @@ PUBLISHED_NAMES = {
     "CardNode",
     "Dispatch",
     "HarnessAssignment",
+    "IsolationRequest",
     "Launcher",
     "PhaseRun",
+    "RecordedSettings",
     "Run",
     "RunConfig",
     "Status",
@@ -239,4 +241,12 @@ PUBLISHED_NAMES = {
 ])
 def test_published_hands_out_the_run_records_themselves(handed_out, defined):
     assert set(published.__all__) == PUBLISHED_NAMES
+    assert handed_out is defined
+
+
+@pytest.mark.parametrize("handed_out, defined", [
+    pytest.param(published.RecordedSettings, settings.RecordedSettings, id="RecordedSettings is the settings record itself"),
+    pytest.param(published.IsolationRequest, settings.IsolationRequest, id="IsolationRequest is the settings literal itself"),
+])
+def test_published_hands_out_the_recorded_settings_and_the_isolation_request(handed_out, defined):
     assert handed_out is defined

@@ -3,7 +3,7 @@ from pathlib import Path
 import typer
 
 from unlit.cli.dependencies import runstore_controller
-from unlit.cli.terminal import engine_fail, engine_show
+from unlit.cli.terminal import engine_fail, engine_show, whole_number
 from unlit.modules.runstore.contract import EventsRefused, EventsShown, ShowEvents
 
 
@@ -25,19 +25,27 @@ def events(
     after_seq: int | None = typer.Option(
         None,
         "--after-seq",
+        metavar="<int>",
+        parser=whole_number,
         help="List events with a gseq above this (0 or more). To page forward,"
         " pass the last gseq of the previous page.",
     ),
-    limit: int | None = typer.Option(None, "--limit", help="List at most this many events (at least 1)."),
+    limit: int | None = typer.Option(
+        None, "--limit", metavar="<int>", parser=whole_number, help="List at most this many events (at least 1)."
+    ),
     tail: int | None = typer.Option(
         None,
         "--tail",
+        metavar="<int>",
+        parser=whole_number,
         help="List the run's last N events (at least 1). Not with --after-seq,"
         " --before-seq or --limit.",
     ),
     before_seq: int | None = typer.Option(
         None,
         "--before-seq",
+        metavar="<int>",
+        parser=whole_number,
         help="List events with a gseq below this (at least 1), the nearest --limit of"
         " them. To page backwards, pass the first gseq of the previous page. Not"
         " with --after-seq or --tail.",

@@ -59,11 +59,14 @@ from unlit.modules.workflow.application.services.declared_workflows_service impo
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
+from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
+from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
@@ -463,10 +466,12 @@ class Rig:
             return StepRunnerService(journal=journals.step, attempts=attempts, gates=gates, clock=self.clock,
                                      settings=settings, cancelled=ThreadBridge.cancelled)
 
+        worktree = WorktreeService(self.git, self.files, lock, StaleBaseService(self.git, lock))
+        workflows = declared_over(self.git, self.files, self.board, self.runner, self.logs)
         service = WalkService(
             engine=PygentsEngine(),
-            workflows=declared_over(self.git, self.files, self.board, self.runner, self.logs),
-            worktree=WorktreeService(self.git, self.files, lock, StaleBaseService(self.git, lock)),
+            workflows=workflows,
+            worktree=worktree,
             files=self.files,
             repo_docs=FakeRepoDocReader({Path(REPO): {}}),
             agent_runner=agent_runner,
@@ -474,7 +479,16 @@ class Rig:
             steps=steps,
             clock=self.clock,
         )
-        return WorkflowController(service)
+        return WorkflowController(
+            service,
+            worktree=worktree,
+            integrate=IntegrateService(self.git, worktree),
+            merge_gate=MergeGateService(self.git, self.files),
+            repository=RepositoryGitService(self.git, lock),
+            suite=SuiteVerdictService(VerifyService(self.runner, self.logs)),
+            rollup=RollupService(self.board),
+            workflows=workflows,
+        )
 
     def record(self, walked: Walked) -> None:
         """Fold `walked`'s agent phase rows and attempts into the recorded run of `walked.run`: a phase replaced by name,

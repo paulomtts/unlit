@@ -1,3 +1,5 @@
+import threading
+from collections.abc import Callable
 from typing import Any, Literal, get_args
 
 Command = Literal["pause", "cancel"]
@@ -9,13 +11,17 @@ class StopSignal:
     `trigger(story_id)` is an escalation, and the first story to escalate becomes `primary`.
     `request(command)` is a live control, `unlit pause` or `unlit cancel`: it records `requested`
     and never touches `primary`. An agent is any object with a `pause()` method.
+    `abort()` is the one stop that does not wait for work to finish: the run is being torn down.
     """
 
     def __init__(self) -> None:
         self.triggered = False
         self.primary: str | None = None
         self.requested: Command | None = None
+        self.aborted = False
         self._agents: set[Any] = set()
+        self._kills: list[Callable[[], None]] = []
+        self._lock = threading.RLock()
 
     def trigger(self, story_id: str) -> bool:
         """Pause every registered agent; True only for the first escalation, which becomes `primary`."""
@@ -40,6 +46,34 @@ class StopSignal:
             return False
         self.requested = command
         return True
+
+    def abort(self) -> None:
+        """Mark the signal `aborted` and fired, call every kill given to `on_abort`, then pause every registered
+        agent. `requested` and `primary` are left as they were. A second call does nothing."""
+        with self._lock:
+            if self.aborted:
+                return
+            self.aborted = True
+            self.triggered = True
+            for kill in self._kills:
+                kill()
+        self._pause_all()
+
+    def on_abort(self, kill: Callable[[], None]) -> Callable[[], None]:
+        """Have `abort` call `kill`, at once when the signal is already aborted. Answers the withdrawal: once it has
+        returned, `kill` is not running and will not be called. Safe from any thread."""
+        with self._lock:
+            if self.aborted:
+                kill()
+            else:
+                self._kills.append(kill)
+
+        def withdraw() -> None:
+            with self._lock:
+                if kill in self._kills:
+                    self._kills.remove(kill)
+
+        return withdraw
 
     def stop_requested(self) -> bool:
         """Whether the signal was triggered or a control was requested on it."""
