@@ -139,6 +139,35 @@ def test_a_card_with_no_children_has_none(repo: DbCardRepo):
     assert repo.children(CARD.id) == ()
 
 
+def test_children_sharing_a_created_at_come_back_by_id(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    for child_id in ("f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2", "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1"):
+        repo.add(HOME.id, _card(child_id, CARD.id, "2026-11-28T20:10:17+00:00"))
+    assert repo.children(CARD.id) == ("f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1", "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2")
+
+
+def test_children_in_maps_each_parent_of_the_project_to_its_children_oldest_first_then_by_id(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    tied_high = _card("f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2", CARD.id, "2026-11-28T20:10:17+00:00")
+    tied_low = _card("f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1", CARD.id, "2026-11-28T20:10:17+00:00")
+    oldest = _card("f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3", CARD.id, "2026-11-28T20:10:16+00:00")
+    grandchild = _card("f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4", oldest.id, "2026-11-28T20:10:19+00:00")
+    for card in (tied_high, tied_low, oldest, grandchild):
+        repo.add(HOME.id, card)
+    far = _card("e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1")
+    repo.add(AWAY.id, far)
+    repo.add(AWAY.id, _card("e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2e2", far.id))
+    assert (repo.children_in(HOME.id), repo.children_in(AWAY.id)) == (
+        {CARD.id: (oldest.id, tied_low.id, tied_high.id), oldest.id: (grandchild.id,)},
+        {far.id: ("e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2e2",)},
+    )
+
+
+def test_children_in_of_a_project_without_children_is_empty(repo: DbCardRepo):
+    repo.add(HOME.id, CARD)
+    assert (repo.children_in(HOME.id), repo.children_in(AWAY.id)) == ({}, {})
+
+
 PARENT = _card("a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1", None, "2026-11-28T20:10:10+00:00")
 LATE_CHILD = _card("a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3", PARENT.id, "2026-11-28T20:10:13+00:00")
 EARLY_CHILD = replace(_card("a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2", PARENT.id, "2026-11-28T20:10:12+00:00"), status="done")

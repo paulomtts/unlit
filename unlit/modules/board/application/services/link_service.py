@@ -30,12 +30,14 @@ class LinkService:
         untouched."""
         self._relink(entity_id, self._cards.graph())
 
-    def reindex_all(self, entity_ids: Iterable[str]) -> None:
+    def reindex_all(self, entity_ids: Iterable[str]) -> Mapping[str, Node]:
         """Reindex, in the order given, each entity whose id is in `entity_ids` exactly as `reindex` does, against one
-        load of the store's graph taken when the call starts."""
+        load of the store's graph taken when the call starts, and answer that load. Reindexing stores only references,
+        so the load holds every entity id the store holds when the call ends."""
         graph = self._cards.graph()
         for entity_id in entity_ids:
             self._relink(entity_id, graph)
+        return graph
 
     def _relink(self, entity_id: str, graph: Mapping[str, Node]) -> None:
         owner = self._cards.owner(entity_id)

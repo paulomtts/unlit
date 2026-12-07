@@ -53,8 +53,20 @@ class DbCardRepo:
 
     def children(self, card_id: str) -> tuple[str, ...]:
         with self._client.connect() as connection:
-            rows = connection.execute("SELECT id FROM cards WHERE parent_id = ? ORDER BY created_at", (card_id,)).fetchall()
+            rows = connection.execute("SELECT id FROM cards WHERE parent_id = ? ORDER BY created_at, id", (card_id,)).fetchall()
         return tuple(row["id"] for row in rows)
+
+    def children_in(self, project_id: str) -> Mapping[str, tuple[str, ...]]:
+        with self._client.connect() as connection:
+            rows = connection.execute(
+                "SELECT cards.id, cards.parent_id FROM cards JOIN entities ON entities.id = cards.id "
+                "WHERE entities.project_id = ? AND cards.parent_id IS NOT NULL ORDER BY cards.created_at, cards.id",
+                (project_id,),
+            ).fetchall()
+        grouped: dict[str, list[str]] = {}
+        for row in rows:
+            grouped.setdefault(row["parent_id"], []).append(row["id"])
+        return {parent_id: tuple(child_ids) for parent_id, child_ids in grouped.items()}
 
     def in_project(self, project_id: str, status: str | None, parent_id: str | None) -> tuple[Card, ...]:
         sql = f"SELECT {_QUALIFIED} FROM cards JOIN entities ON entities.id = cards.id WHERE entities.project_id = ?"

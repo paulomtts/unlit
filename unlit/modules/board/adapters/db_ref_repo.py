@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from unlit.infra.sql.client import SqliteClient
 from unlit.modules.board.domain.published import Reference, StoredRef
@@ -23,6 +23,16 @@ _ENDS = (
 )
 _OUTGOING = _ENDS.format(start="src_id", end="dst_id")
 _INCOMING = _ENDS.format(start="dst_id", end="src_id")
+_PROJECT_ENDS = (
+    "SELECT refs.{start} AS listed, refs.{end} AS id, other.kind AS kind, "
+    "COALESCE(cards.title, issues.title, documents.title) AS title, refs.origin AS origin FROM refs "
+    "JOIN entities AS mine ON mine.id = refs.{start} AND mine.project_id = ? "
+    "LEFT JOIN entities AS other ON other.id = refs.{end} LEFT JOIN cards ON cards.id = refs.{end} "
+    "LEFT JOIN issues ON issues.id = refs.{end} LEFT JOIN documents ON documents.id = refs.{end} "
+    "ORDER BY refs.{start}, refs.origin, refs.{end}"
+)
+_OUTGOING_IN = _PROJECT_ENDS.format(start="src_id", end="dst_id")
+_INCOMING_IN = _PROJECT_ENDS.format(start="dst_id", end="src_id")
 _EXPLICIT_FROM = (
     "SELECT refs.src_id AS src_id, refs.dst_id AS dst_id, refs.origin AS origin FROM refs "
     "JOIN entities ON entities.id = refs.src_id AND entities.project_id = ? "
@@ -55,6 +65,12 @@ class DbRefRepo:
     def incoming(self, entity_id: str) -> tuple[Reference, ...]:
         return self._ends(_INCOMING, entity_id)
 
+    def outgoing_in(self, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        return self._grouped(_OUTGOING_IN, project_id)
+
+    def incoming_in(self, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        return self._grouped(_INCOMING_IN, project_id)
+
     def explicit_from(self, project_id: str) -> tuple[StoredRef, ...]:
         with self._client.connect() as connection:
             rows = connection.execute(_EXPLICIT_FROM, (project_id,)).fetchall()
@@ -64,6 +80,15 @@ class DbRefRepo:
         with self._client.connect() as connection:
             rows = connection.execute(sql, (entity_id,)).fetchall()
         return tuple(Reference(id=row["id"], kind=row["kind"], title=row["title"], origin=row["origin"]) for row in rows)
+
+    def _grouped(self, sql: str, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        with self._client.connect() as connection:
+            rows = connection.execute(sql, (project_id,)).fetchall()
+        grouped: dict[str, list[Reference]] = {}
+        for row in rows:
+            grouped.setdefault(row["listed"], []).append(Reference(id=row["id"], kind=row["kind"], title=row["title"],
+                                                                   origin=row["origin"]))
+        return {entity_id: tuple(references) for entity_id, references in grouped.items()}
 
     def _write(self, *steps: tuple[str, Sequence[tuple[str, ...]]]) -> None:
         with self._client.connect() as connection:
