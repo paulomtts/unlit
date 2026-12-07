@@ -105,6 +105,8 @@ from unlit.modules.runstore.contract import (
     ShowLogs,
     ShowOpenCheckpoint,
     ShowOpenCheckpointResult,
+    ShowRunCheckpoint,
+    ShowRunCheckpointResult,
     ShowStatus,
     ShowTakeover,
     StatusRefused,
@@ -417,6 +419,14 @@ class RunstoreController:
         """`CheckpointShown` with the newest open checkpoint or `None`; `ReadRefused` for a store refusal."""
         try:
             return CheckpointShown(self._reads.open_checkpoint(cmd))
+        except _REFUSED as error:
+            return ReadRefused(type(error).__name__, str(error))
+
+    def show_run_checkpoint(self, cmd: ShowRunCheckpoint) -> ShowRunCheckpointResult:
+        """`CheckpointShown` with the run's checkpoint or `None` (an unknown run included); `ReadRefused` for a store
+        refusal. Needs no hold: the answer is the same whether or not this process holds a run."""
+        try:
+            return CheckpointShown(self._reads.run_checkpoint(cmd))
         except _REFUSED as error:
             return ReadRefused(type(error).__name__, str(error))
 

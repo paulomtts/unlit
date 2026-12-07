@@ -670,6 +670,28 @@ def test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_r
     assert (recorded.checkpoints, recorded.took_over, rig.journal[-1]) == ({A1: TURN_A1}, None, ("release", TOKEN))
 
 
+def test_a_resume_reads_the_checkpoints_of_its_own_run_with_nothing_held():
+    rig = a_milestone_rig()
+    closed_by_another_run = a_checkpoint(A1, 9, "done", digest=TASK_DIGEST, run_id="20260101T000000Z-0000beef")
+    rig.records.checkpoints = (TURN_A1, closed_by_another_run)
+    pre = rig.resumed_preflight(a_recorded_milestone_run([INTERRUPTED_A]))
+    reads: list[tuple[str, str, bool, bool]] = []
+    answer = rig.records.run_checkpoint
+
+    def watched(run_id: str, card_id: str, *, turn_only: bool = False):
+        reads.append((run_id, card_id, turn_only, rig.records.holding))
+        return answer(run_id, card_id, turn_only=turn_only)
+
+    rig.records.run_checkpoint = watched
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+
+    assert recorded.checkpoints == {A1: TURN_A1}
+    assert (MILESTONE_RUN_ID, A1, False, False) in reads
+    assert [entry for entry in reads if entry[0] != MILESTONE_RUN_ID or entry[3]] == []
+
+
 @pytest.mark.parametrize("checkpoint", [
     pytest.param(a_checkpoint(A1, 4, "turn", phase="review", digest="task-digest-0", run_id=MILESTONE_RUN_ID),
                  id="task"),

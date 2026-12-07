@@ -142,7 +142,7 @@ class WorkflowStepFailed:
 
 @dataclass(frozen=True)
 class WalkFailed:
-    """The workflow refused a walk, or a journal write of the walk gave up."""
+    """The workflow refused a walk."""
 
     message: str
 

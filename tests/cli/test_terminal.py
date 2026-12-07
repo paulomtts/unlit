@@ -16,12 +16,14 @@ from unlit.cli.terminal import (
     engine_report,
     engine_show,
     fail,
+    one_of,
     refuse,
     render,
     show,
     silence_stdout,
     stream_fail,
     stream_line,
+    whole_number,
     with_warnings,
 )
 
@@ -190,3 +192,37 @@ def test_with_warnings_makes_a_new_list():
     answer = with_warnings(data, ("b",))
 
     assert (answer["warnings"] is data["warnings"], data["warnings"]) == (False, ["a"])
+
+
+@pytest.mark.parametrize("value", ["auto", "none"])
+def test_one_of_hands_back_a_choice_unchanged(value):
+    assert one_of("auto", "bwrap", "unshare", "none")(value) == value
+
+
+@pytest.mark.parametrize("value, message", [
+    pytest.param("bogus", "'bogus' is not one of 'auto', 'bwrap', 'unshare', 'none'.", id="unknown"),
+    pytest.param("AUTO", "'AUTO' is not one of 'auto', 'bwrap', 'unshare', 'none'.", id="case-matters"),
+    pytest.param("", "'' is not one of 'auto', 'bwrap', 'unshare', 'none'.", id="empty"),
+])
+def test_one_of_refuses_another_value_naming_the_choices_in_order(value, message):
+    with pytest.raises(typer.BadParameter) as caught:
+        one_of("auto", "bwrap", "unshare", "none")(value)
+
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize("value, number", [
+    pytest.param("12", 12, id="positive"),
+    pytest.param("0", 0, id="zero"),
+    pytest.param("-1", -1, id="negative"),
+])
+def test_whole_number_reads_an_integer(value, number):
+    assert whole_number(value) == number
+
+
+@pytest.mark.parametrize("value", ["abc", "1.5", "", "two"])
+def test_whole_number_refuses_anything_else_in_ams_words(value):
+    with pytest.raises(typer.BadParameter) as caught:
+        whole_number(value)
+
+    assert str(caught.value) == f"{value!r} is not a valid int."

@@ -13,6 +13,7 @@ from unlit.modules.runstore.contract import (
     ReadRecordedRun,
     ShowLiveLease,
     ShowOpenCheckpoint,
+    ShowRunCheckpoint,
 )
 from unlit.modules.runstore.domain.published import ClaimEntry, HolderEntry, QueuedEntry, SavedEntry
 
@@ -36,6 +37,11 @@ class RecordReadService(RepoReadService[RunReads]):
     def open_checkpoint(self, cmd: ShowOpenCheckpoint) -> SavedEntry | None:
         """The command's newest open checkpoint, or `None`."""
         row = self._reader.latest_open_checkpoint(cmd.card_id, cmd.workflow)
+        return None if row is None else saved_entry(row)
+
+    def run_checkpoint(self, cmd: ShowRunCheckpoint) -> SavedEntry | None:
+        """The command's run's newest checkpoint of its card, of reason `turn` only with `turn_only`, or `None`."""
+        row = self._reader.latest_run_checkpoint(cmd.run_id, cmd.card_id, turn_only=cmd.turn_only)
         return None if row is None else saved_entry(row)
 
     def checkpoint_cards(self, cmd: ListCheckpointCards) -> tuple[tuple[str, str], ...]:

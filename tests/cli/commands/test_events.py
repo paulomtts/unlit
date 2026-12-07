@@ -67,3 +67,16 @@ def test_a_usage_error_never_reaches_the_controller(client, args):
     runstore = Mock()
     result = client(runstore=runstore)(args)
     assert (result.exit_code, runstore.events.called) == (2, False)
+
+
+@pytest.mark.parametrize("option", ["--after-seq", "--limit", "--tail", "--before-seq"])
+def test_a_non_integer_is_a_usage_error_in_ams_words(client, option):
+    runstore = Mock()
+
+    result = client(runstore=runstore)(["events", "r1", option, "abc"])
+
+    shown = " ".join(result.output.replace("│", " ").split())
+    assert (
+        result.exit_code, runstore.events.called, "Input should be" in shown,
+        f"Invalid value for '{option}': 'abc' is not a valid int." in shown,
+    ) == (2, False, False, True)

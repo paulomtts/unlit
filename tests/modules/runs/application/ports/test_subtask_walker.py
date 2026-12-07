@@ -6,7 +6,7 @@ from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.modules.runs.builders import a_checkpoint
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
-from unlit.modules.runs.domain.errors import CheckpointMismatchError, SubtaskWalkError
+from unlit.modules.runs.domain.errors import CheckpointMismatchError, RecordsRefusedError, SubtaskWalkError
 from unlit.modules.runs.domain.models import SubtaskRun
 from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.steps import SubtaskDrive, WalkEnd
@@ -37,7 +37,9 @@ def test_ends_are_answered_in_order_and_each_walk_is_journalled():
 
 
 @pytest.mark.parametrize("raised", [
-    pytest.param(SubtaskWalkError("a journal write gave up"), id="a refused walk"),
+    pytest.param(SubtaskWalkError("the workflow refused the walk"), id="a refused walk"),
+    pytest.param(RecordsRefusedError("StoreBusyError", "record_attempt: the database stayed busy or locked"),
+                 id="a busy journal"),
     pytest.param(CheckpointMismatchError("saved under another digest"), id="a checkpoint of another digest"),
 ])
 def test_a_scripted_exception_is_raised(raised):
@@ -85,7 +87,9 @@ def test_task_walks_answer_their_drives_in_order_and_are_journalled():
 
 
 @pytest.mark.parametrize("raised", [
-    pytest.param(SubtaskWalkError("a journal write gave up"), id="a refused walk"),
+    pytest.param(SubtaskWalkError("the workflow refused the walk"), id="a refused walk"),
+    pytest.param(RecordsRefusedError("StoreBusyError", "record_attempt: the database stayed busy or locked"),
+                 id="a busy journal"),
     pytest.param(CheckpointMismatchError("saved under another digest"), id="a checkpoint of another digest"),
 ])
 def test_a_scripted_task_walk_exception_is_raised(raised):

@@ -141,3 +141,41 @@ def test_pending_comments_filter_by_run_and_cards(world: World) -> None:
         world.reads.pending_comments(None, []),
         world.reads.pending_comments(OTHER, None),
     ) == (["k1", "k2"], ["k2"], [], [])
+
+
+def test_a_run_checkpoint_is_the_named_runs_newest(world: World) -> None:
+    token = world.recorded(world.repo)
+    world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "turn", {"name": "a"}, NOW, None))
+    world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "escalated", {"name": "b"}, NOW, None))
+    world.holds.release(token, failed=False)
+    other = world.recorded(world.repo, run_id=OTHER)
+    world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "done", {"name": "c"}, NOW, None))
+    world.holds.release(other, failed=False)
+
+    newest = world.reads.latest_run_checkpoint(RUN, "c1", turn_only=False)
+    turn = world.reads.latest_run_checkpoint(RUN, "c1", turn_only=True)
+
+    assert (
+        newest is not None and (newest.run_id, newest.reason, newest.agent),
+        turn is not None and (turn.run_id, turn.reason, turn.agent),
+    ) == ((RUN, "escalated", {"name": "b"}), (RUN, "turn", {"name": "a"}))
+
+
+def test_a_run_checkpoint_of_an_unknown_run_or_card_is_none(world: World) -> None:
+    token = world.recorded(world.repo)
+    world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "turn", {}, NOW, None))
+    world.holds.release(token, failed=False)
+
+    assert (
+        world.reads.latest_run_checkpoint("20261204T000009Z-cccccccc", "c1", turn_only=False),
+        world.reads.latest_run_checkpoint(RUN, "c9", turn_only=False),
+        world.reads.latest_run_checkpoint(RUN, "c9", turn_only=True),
+    ) == (None, None, None)
+
+
+def test_a_run_checkpoint_of_a_missing_database_is_none_and_creates_nothing(world: World) -> None:
+    answers = (
+        world.reads.latest_run_checkpoint(RUN, "c1", turn_only=False),
+        world.reads.latest_run_checkpoint(RUN, "c1", turn_only=True),
+    )
+    assert (answers, world.path.exists()) == ((None, None), False)

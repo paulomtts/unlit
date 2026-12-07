@@ -362,6 +362,8 @@ ShowOpenCheckpointResult = CheckpointShown | ReadRefused
 
 ListCheckpointCardsResult = CheckpointCardsShown | ReadRefused
 
+ShowRunCheckpointResult = CheckpointShown | ReadRefused
+
 FindLiveClaimResult = ClaimFound | ReadRefused
 
 ShowLiveLeaseResult = LeaseShown | ReadRefused

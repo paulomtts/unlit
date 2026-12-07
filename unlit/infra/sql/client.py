@@ -1,6 +1,8 @@
+import os
 import sqlite3
 import threading
 import time
+import weakref
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,11 +24,23 @@ class SqliteClient:
     """One connection per thread to one SQLite file, brought up to the newest migration when the thread first asks.
 
     A thread's connection is reused by every later `connect()` on that thread until `close()` or the end of the process.
+    A process forked from one that used the client never uses or closes the connections it inherited: its first
+    `connect()` on each thread opens a fresh one.
     """
 
     def __init__(self, path: Path, migrations: Sequence[Migration]) -> None:
         self._path = path
         self._migrations = tuple(migrations)
+        self._local = threading.local()
+        self._inherited: list[sqlite3.Connection] = []
+        _CLIENTS.add(self)
+
+    def leave_inherited_connections(self) -> None:
+        """In a forked child, set aside the connection the forking thread inherited, unused and never closed, so the
+        next `connect()` on any thread opens a fresh one."""
+        connection = getattr(self._local, "connection", None)
+        if connection is not None:
+            self._inherited.append(connection)
         self._local = threading.local()
 
     @contextmanager
@@ -134,3 +148,14 @@ def _use_wal(connection: sqlite3.Connection) -> None:
             if "locked" not in str(error) or time.monotonic() >= deadline:
                 raise
             time.sleep(_WAL_RETRY)
+
+
+_CLIENTS: "weakref.WeakSet[SqliteClient]" = weakref.WeakSet()
+
+
+def _after_fork_in_child() -> None:
+    for client in list(_CLIENTS):
+        client.leave_inherited_connections()
+
+
+os.register_at_fork(after_in_child=_after_fork_in_child)

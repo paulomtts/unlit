@@ -29,7 +29,8 @@ class SubtaskWalker(Protocol):
         `extra_context` holds more binding keys; `stop` is the walk's only stop, or `None`; `resume_from` is a saved
         checkpoint, as the run's records hand it back, passed through untouched, or `None` to start at the first phase.
         Raises `CheckpointMismatchError` when the checkpoint was saved under another digest of the workflow, nothing run;
-        `SubtaskWalkError`, its message the workflow's, when the workflow refused the walk or a journal write gave up.
+        `SubtaskWalkError`, its message the workflow's, when the workflow refused the walk; `RecordsRefusedError` with
+        kind `StoreBusyError`, its message the store's, when a journal write gave up.
         """
         ...
 
@@ -53,7 +54,7 @@ class SubtaskWalker(Protocol):
         the first phase. The answer carries the walk's status, failed phase, detail, the phase it parked before, the
         phase it resumed at, the results by phase, the phases it skipped and every warning, the walk's own then its
         runner's, in order. Raises `CheckpointMismatchError` when the checkpoint was saved under another digest of the
-        workflow, nothing run; `SubtaskWalkError`, its message the workflow's, when the workflow refused the walk or a
-        journal write gave up.
+        workflow, nothing run; `SubtaskWalkError`, its message the workflow's, when the workflow refused the walk;
+        `RecordsRefusedError` with kind `StoreBusyError`, its message the store's, when a journal write gave up.
         """
         ...

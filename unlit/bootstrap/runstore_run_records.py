@@ -61,6 +61,8 @@ from unlit.modules.runstore.contract import (
     ShowLiveLeaseResult,
     ShowOpenCheckpoint,
     ShowOpenCheckpointResult,
+    ShowRunCheckpoint,
+    ShowRunCheckpointResult,
     ShowTakeover,
     TakeoverShown,
 )
@@ -102,6 +104,7 @@ class _Runstore(Protocol):
     def load_run(self, cmd: LoadRun) -> LoadRunResult: ...
 
     def show_open_checkpoint(self, cmd: ShowOpenCheckpoint) -> ShowOpenCheckpointResult: ...
+    def show_run_checkpoint(self, cmd: ShowRunCheckpoint) -> ShowRunCheckpointResult: ...
 
     def list_checkpoint_cards(self, cmd: ListCheckpointCards) -> ListCheckpointCardsResult: ...
 
@@ -211,8 +214,8 @@ class RunstoreRunRecords:
     def latest_checkpoint(self, card_id: str) -> RunCheckpoint | None:
         return _shown(self._runstore.show_checkpoint(ShowCheckpoint(card_id, False)))
 
-    def latest_turn_checkpoint(self, card_id: str) -> RunCheckpoint | None:
-        return _shown(self._runstore.show_checkpoint(ShowCheckpoint(card_id, True)))
+    def run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool = False) -> RunCheckpoint | None:
+        return _shown(self._runstore.show_run_checkpoint(ShowRunCheckpoint(run_id, card_id, turn_only)))
 
     def latest_open_checkpoint(self, card_id: str, workflow: str) -> RunCheckpoint | None:
         return _shown(self._runstore.show_open_checkpoint(ShowOpenCheckpoint(card_id, workflow)))
@@ -261,7 +264,7 @@ def _written(result: RecordRowResult) -> None:
         raise RecordsRefusedError(result.kind, result.message)
 
 
-def _shown(result: ShowCheckpointResult | ShowOpenCheckpointResult) -> RunCheckpoint | None:
+def _shown(result: ShowCheckpointResult | ShowOpenCheckpointResult | ShowRunCheckpointResult) -> RunCheckpoint | None:
     match result:
         case CheckpointShown(saved):
             return None if saved is None else _checkpoint(saved)

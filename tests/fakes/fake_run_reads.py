@@ -29,6 +29,10 @@ class FakeRunReads:
         answer = self._answer("latest_open_checkpoint", card_id, workflow)
         return answer if isinstance(answer, Checkpoint) else None
 
+    def latest_run_checkpoint(self, run_id: str, card_id: str, *, turn_only: bool) -> Checkpoint | None:
+        answer = self._answer("latest_run_checkpoint", run_id, card_id, turn_only)
+        return answer if isinstance(answer, Checkpoint) else None
+
     def checkpoint_cards(self, run_id: str) -> list[tuple[str, str]]:
         answer = self._answer("checkpoint_cards", run_id)
         return list(answer) if isinstance(answer, list) else []

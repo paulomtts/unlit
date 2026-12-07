@@ -3,7 +3,7 @@ from pathlib import Path
 import typer
 
 from unlit.cli.dependencies import runstore_controller
-from unlit.cli.terminal import engine_fail, engine_show
+from unlit.cli.terminal import engine_fail, engine_show, whole_number
 from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsShown
 
 
@@ -11,7 +11,9 @@ def runs(
     ctx: typer.Context,
     repo_dir: Path = typer.Option(Path("."), "--repo-dir", help="The repository whose projection is read."),
     all_projects: bool = typer.Option(False, "--all-projects", help="List every project's runs; --repo-dir is ignored."),
-    limit: int | None = typer.Option(None, "--limit", help="List at most this many runs (at least 1)."),
+    limit: int | None = typer.Option(
+        None, "--limit", metavar="<int>", parser=whole_number, help="List at most this many runs (at least 1)."
+    ),
     before: str | None = typer.Option(
         None,
         "--before",

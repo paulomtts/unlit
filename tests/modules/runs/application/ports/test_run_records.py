@@ -53,10 +53,31 @@ def test_the_latest_checkpoint_is_the_highest_seq_and_the_latest_turn_the_highes
     fake = FakeRunRecords(checkpoints=[escalated, first_turn, other_card, second_turn])
     port: RunRecords = fake
 
+    with port.hold("r1", ()):
+        held = (port.latest_checkpoint("c1"), port.latest_checkpoint("c3"))
+
     assert (
-        port.latest_checkpoint("c1"), port.latest_turn_checkpoint("c1"),
-        port.latest_checkpoint("c3"), port.latest_turn_checkpoint("c3"), fake.journal,
-    ) == (escalated, second_turn, None, None, [])
+        held,
+        port.run_checkpoint("r1", "c1"), port.run_checkpoint("r1", "c1", turn_only=True),
+        port.run_checkpoint("r1", "c3"), port.run_checkpoint("r1", "c3", turn_only=True), fake.journal,
+    ) == ((escalated, None), escalated, second_turn, None, None, [("hold", "r1", ()), ("release", "lease-token")])
+
+
+def test_a_run_checkpoint_is_the_named_runs_highest_seq_holding_or_not():
+    own_turn = a_checkpoint("c1", 1, "turn", phase="implement", run_id="r1")
+    own_escalated = a_checkpoint("c1", 3, "escalated", run_id="r1")
+    other_run = a_checkpoint("c1", 5, "done", run_id="r2")
+    fake = FakeRunRecords(checkpoints=[other_run, own_escalated, own_turn])
+    port: RunRecords = fake
+
+    outside = (
+        port.run_checkpoint("r1", "c1"), port.run_checkpoint("r1", "c1", turn_only=True),
+        port.run_checkpoint("r2", "c1"), port.run_checkpoint("r2", "c1", turn_only=True), port.run_checkpoint("r9", "c1"),
+    )
+    with port.hold("r1", ()):
+        inside = port.run_checkpoint("r1", "c1")
+
+    assert (outside, inside) == ((own_escalated, own_turn, other_run, None, None), own_escalated)
 
 
 BEAT = datetime(2026, 9, 30, 8, 0, 0, tzinfo=UTC)
