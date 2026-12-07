@@ -13,10 +13,20 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario import detached_board_pause_resume, detached_run, drive, recorder, recording, sandbox
+from tests.scenario import detached_board_pause_resume, detached_pause_resume, detached_run, drive, recorder, recording, sandbox
 from tests.scenario.masking import as_unlit
 from tests.scenario.replay_expected import EXPECTATIONS, SCHEMA_DESCRIPTIONS, expected_form
-from tests.scenario.replay_seams import SEAMS, UNLIT_BOARDS, UNLIT_RUNS, check_form, unlit_boards_folder, unlit_runs_folder
+from tests.scenario.replay_seams import (
+    SEAMS,
+    UNLIT_BOARDS,
+    UNLIT_PAUSE_RUNS,
+    UNLIT_RUN_DIR,
+    UNLIT_RUNS,
+    check_form,
+    unlit_boards_folder,
+    unlit_run_dir,
+    unlit_runs_folder,
+)
 from tests.scenario.replay_subject import (
     CHECK_SEAMS,
     CHECKED_ONLY,
@@ -329,3 +339,37 @@ def test_the_scenario_job_proves_bwrap_before_it_runs_the_scenarios():
     scenarios = steps.index("      - run: uv run pytest tests/scenario -q")
 
     assert [step for step in steps[:scenarios] if step in BWRAP_STEPS] == list(BWRAP_STEPS)
+
+
+def test_the_detached_milestone_reads_unlits_run_folder(tmp_path):
+    built = build_replay_sandbox(tmp_path)
+
+    assert (
+        unlit_run_dir(built, "r"),
+        SEAMS["detached_milestone"],
+        (UNLIT_RUN_DIR.owner, UNLIT_RUN_DIR.name),
+        UNLIT_RUN_DIR.wrap(detached_run.run_dir),
+    ) == (built.data_home / "unlit" / "runs" / "r", (UNLIT_RUN_DIR,), (detached_run, "run_dir"), unlit_run_dir)
+
+
+def test_the_detached_milestone_pause_resume_reads_unlits_runs_folder(tmp_path):
+    built = build_replay_sandbox(tmp_path)
+
+    assert (
+        SEAMS["detached_milestone_pause_resume"],
+        (UNLIT_PAUSE_RUNS.owner, UNLIT_PAUSE_RUNS.name),
+        UNLIT_PAUSE_RUNS.wrap(detached_pause_resume.runs_folder),
+        unlit_runs_folder(built),
+    ) == (
+        (UNLIT_PAUSE_RUNS,), (detached_pause_resume, "runs_folder"), unlit_runs_folder, built.data_home / "unlit" / "runs",
+    )
+
+
+def test_the_detached_milestone_seams_change_only_their_own_modules(monkeypatch):
+    kept = (drive.run_dir, detached_pause_resume.run_dir, detached_run.runs_folder)
+
+    _apply_seams("detached_milestone", monkeypatch)
+    _apply_seams("detached_milestone_pause_resume", monkeypatch)
+
+    assert (detached_run.run_dir, detached_pause_resume.runs_folder) == (unlit_run_dir, unlit_runs_folder)
+    assert (drive.run_dir, detached_pause_resume.run_dir, detached_run.runs_folder) == kept
