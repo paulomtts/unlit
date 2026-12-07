@@ -10,6 +10,23 @@ class RunReported:
 
 
 @dataclass(frozen=True)
+class RunDetached:
+    """The run was handed to a detached child, and `payload` says where: a card, story or milestone run's `run_id`,
+    `pid`, `log` and `detached`; a board run's `board`, `detached`, `pid`, `log`, `report` and `levels`."""
+
+    payload: dict[str, object]
+
+
+@dataclass(frozen=True)
+class RunPreviewed:
+    """Nothing ran and nothing was written; `preview` is what a fresh run of the target would do: a milestone's or a
+    story's `max_concurrent`, `levels`, `already_done` and `integrate` (`None` for a story), or the board's `board`,
+    `max_concurrent` and `levels`, each level's milestones with their own plan."""
+
+    preview: dict[str, object]
+
+
+@dataclass(frozen=True)
 class StoryNotFound:
     """No story card, or more than one, matches what was asked, or the card it names is not a story; nothing ran."""
 
@@ -133,6 +150,8 @@ class CheckpointMismatched:
 
 RunResult = (
     RunReported
+    | RunDetached
+    | RunPreviewed
     | StoryNotFound
     | StoryBlocked
     | MilestoneNotFound
@@ -150,4 +169,5 @@ RunResult = (
     | WalkFailed
     | CheckpointMismatched
 )
-"""What starting a run answers: `RunReported` with the run's report, or the one variant naming why it stopped short."""
+"""What starting a run answers: `RunReported` with the run's report, `RunDetached` with a detached run's hand-off,
+`RunPreviewed` with a dry run's preview, or the one variant naming why it stopped short."""

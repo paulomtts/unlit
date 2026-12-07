@@ -34,7 +34,7 @@ Abbreviations: as in [test_cli.md](test_cli.md#tests).
 | `test_logs_on_an_unknown_repo_refuses_and_creates_nothing:174` | reshaped | `XL::test_logs`, `RL::test_with_no_database_nothing_is_created` | rows `unknown-run`, `unknown-run-phase`, `unknown-run-follow` (an existing folder; the scoped text); nothing created |
 | `test_watch_of_an_unknown_run_refuses_and_creates_nothing:186` | reshaped | `XW::test_watch`, `RW::test_with_no_database_nothing_is_created` | rows `unknown-run`, `unknown-run-follow`; rows `check-run`, `read-run` |
 | `test_watch_all_creates_nothing:193` | reshaped | `XW::test_watch`, `RW::test_with_no_database_nothing_is_created` | rows `all-empty`, `all-projects-empty`; rows `read-all`, `poll-all`, `start` |
-| `test_a_milestone_dry_run_on_an_unknown_repo_creates_nothing:200` | left | | `run`: milestone 5 |
+| `test_a_milestone_dry_run_on_an_unknown_repo_creates_nothing:200` | left | | card 03.5.8.5: that the command opens no store for a dry run; the use case's half is `RN::test_a_refusal_is_the_same_with_or_without_dry_run` |
 | `test_readers_see_a_run_while_a_writer_holds_a_write_transaction:227` | reshaped | `R::test_a_writer_holding_a_write_transaction_does_not_hide_the_run`, `RR::test_a_writer_holding_a_write_transaction_does_not_hide_the_runs` | the status half; the `runs` half |
 | `test_a_writer_still_creates_the_projection:251` | reshaped | `D::test_open_db_creates_runs_db_in_wal_mode_and_no_projects_folder` | the writer's `open_db` creates the file |
 | `test_project_run_hides_a_run_another_project_recorded_in_the_same_file:262` | reshaped | `R::test_a_project_sees_only_its_own_runs` | row `other-projects-run` |

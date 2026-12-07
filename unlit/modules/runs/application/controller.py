@@ -3,6 +3,9 @@ from typing import Any
 
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_run_service import CardRunService
+from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
+from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
@@ -16,8 +19,10 @@ from unlit.modules.runs.contract import (
     RecordsRefused,
     RepositoryBusy,
     RunCard,
+    RunDetached,
     RunIsLive,
     RunMilestone,
+    RunPreviewed,
     RunRefused,
     RunReported,
     RunResult,
@@ -57,11 +62,17 @@ class RunsController:
         story: StoryRunService,
         milestone: MilestoneRunService,
         board: BoardRunService,
+        detached: DetachRunService,
+        detached_board: DetachBoardService,
+        dry: DryRunService,
     ) -> None:
         self._card = card
         self._story = story
         self._milestone = milestone
         self._board = board
+        self._detached = detached
+        self._detached_board = detached_board
+        self._dry = dry
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -69,11 +80,23 @@ class RunsController:
 
         A card, a milestone and a board run start no event loop of their own before their arguments are checked; a
         story run is driven in one event loop of its own, so calling `run` with a story target inside a running loop
-        raises `RuntimeError`. Every refusal and what is written are the run's: each `runs` error a fresh run can raise
-        becomes its variant, its message `str(error)`; any other exception, and every `BaseException` that is not an
-        `Exception`, propagates unchanged.
+        raises `RuntimeError`. With `cmd.detach` the run's engine runs in a detached child instead and the answer is
+        `RunDetached` with the hand-off's payload; a detached run, a story run included, starts no event loop here.
+        Every refusal and what is written are the run's, with or without `detach`: each `runs` error a fresh run can
+        raise becomes its variant, its message `str(error)`; any other exception, `DetachRefusedError` included, and
+        every `BaseException` that is not an `Exception`, propagates unchanged.
+
+        With `cmd.dry_run` nothing runs and nothing is written: `detach` is refused first, as `RunRefused("a dry run
+        writes nothing and cannot be detached")`, then a card target, as `RunRefused("a dry run previews a milestone, a
+        story or the board and does not apply to a card")`, both before anything is read; otherwise the answer is
+        `RunPreviewed` with the preview of the target's fresh run. A preview reads no run-only value, checks no claim
+        and starts no event loop; its refusals are the run's, each mapped to the variant the run's gets.
         """
         try:
+            if cmd.dry_run:
+                return self._previewed(cmd)
+            if cmd.detach:
+                return RunDetached(self._detach(cmd))
             return RunReported(self._started(cmd))
         except StoryNotFoundError as error:
             return StoryNotFound(str(error))
@@ -108,17 +131,28 @@ class RunsController:
         except CheckpointMismatchError as error:
             return CheckpointMismatched(str(error))
 
+    def _previewed(self, cmd: StartRun) -> RunResult:
+        target = cmd.target
+        if cmd.detach:
+            return RunRefused("a dry run writes nothing and cannot be detached")
+        if isinstance(target, RunCard):
+            return RunRefused("a dry run previews a milestone, a story or the board and does not apply to a card")
+        if isinstance(target, RunStory):
+            return RunPreviewed(self._dry.story(
+                target.story, root=cmd.root, base_branch=cmd.base_branch, branch_prefix=target.branch_prefix,
+            ))
+        if isinstance(target, RunMilestone):
+            return RunPreviewed(self._dry.milestone(
+                target.milestone, root=cmd.root, base_branch=cmd.base_branch, branch_prefix=target.branch_prefix,
+                max_concurrent=target.max_concurrent,
+            ))
+        return RunPreviewed(self._dry.board(
+            root=cmd.root, base_branch=cmd.base_branch, branch_prefix_of=target.branch_prefix_of,
+            max_concurrent=target.max_concurrent,
+        ))
+
     def _started(self, cmd: StartRun) -> dict[str, Any]:
-        given: dict[str, Any] = {
-            "root": cmd.root,
-            "base_branch": cmd.base_branch,
-            "commands": cmd.commands,
-            "allow_no_verification": cmd.allow_no_verification,
-            "launcher": cmd.launcher,
-            "isolation_warning": cmd.isolation_warning,
-            "harness_timeout": cmd.harness_timeout,
-            "harness_timeouts": cmd.harness_timeouts,
-        }
+        given = _arguments(cmd)
         target = cmd.target
         if isinstance(target, RunCard):
             return self._card.run(target.card_id, branch_prefix=target.branch_prefix, **given)
@@ -129,3 +163,31 @@ class RunsController:
                 target.milestone, branch_prefix=target.branch_prefix, max_concurrent=target.max_concurrent, **given,
             )
         return self._board.run(branch_prefix_of=target.branch_prefix_of, max_concurrent=target.max_concurrent, **given)
+
+    def _detach(self, cmd: StartRun) -> dict[str, Any]:
+        given = _arguments(cmd)
+        target = cmd.target
+        if isinstance(target, RunCard):
+            return self._detached.card(target.card_id, branch_prefix=target.branch_prefix, **given)
+        if isinstance(target, RunStory):
+            return self._detached.story(target.story, branch_prefix=target.branch_prefix, **given)
+        if isinstance(target, RunMilestone):
+            return self._detached.milestone(
+                target.milestone, branch_prefix=target.branch_prefix, max_concurrent=target.max_concurrent, **given,
+            )
+        return self._detached_board.run(
+            branch_prefix_of=target.branch_prefix_of, max_concurrent=target.max_concurrent, **given,
+        )
+
+
+def _arguments(cmd: StartRun) -> dict[str, Any]:
+    return {
+        "root": cmd.root,
+        "base_branch": cmd.base_branch,
+        "commands": cmd.commands,
+        "allow_no_verification": cmd.allow_no_verification,
+        "launcher": cmd.launcher,
+        "isolation_warning": cmd.isolation_warning,
+        "harness_timeout": cmd.harness_timeout,
+        "harness_timeouts": cmd.harness_timeouts,
+    }

@@ -1,5 +1,5 @@
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +80,19 @@ class CardRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
         )
+        with self.recorded(pre) as token:
+            return self.engine(pre, token, commands=commands, allow_no_verification=allow_no_verification)
+
+    @contextmanager
+    def recorded(self, pre: CardPreflight) -> Iterator[str]:
+        """Hold the run's lease with `pre.claims`, record the run, story and subtask rows `started`, and yield the
+        lease's token.
+
+        A lease another live process holds is `RunIsLiveError`, a claim another run took since the preflight is
+        `ClaimedError`, each raised on entry from the records' refusal and chained from it, with nothing written. On
+        every exit the hold exits as `RunRecords.hold` says, and an exception raised in the block propagates unchanged;
+        the `started` rows stay.
+        """
         with ExitStack() as stack:
             try:
                 token = stack.enter_context(self._records.hold(pre.run_id, pre.claims))
@@ -87,14 +100,28 @@ class CardRunService:
                 raise RunIsLiveError(error.holder, self._clock.now()) from error
             except ClaimHeldError as error:
                 raise ClaimedError(error.holder, self._clock.now()) from error
-            return self._engine(pre, token, tuple(commands), allow_no_verification)
+            self._records.record_run(pre.run_record)
+            self._records.record_story(pre.story)
+            self._records.record_subtask(pre.story.card_id, pre.subtask)
+            yield token
 
-    def _engine(
-        self, pre: CardPreflight, token: str, commands: tuple[str, ...], allow_no_verification: bool
+    def engine(
+        self,
+        pre: CardPreflight,
+        token: str,
+        *,
+        commands: Sequence[str] = (),
+        allow_no_verification: bool = False,
     ) -> dict[str, Any]:
-        self._records.record_run(pre.run_record)
-        self._records.record_story(pre.story)
-        self._records.record_subtask(pre.story.card_id, pre.subtask)
+        """Drive the card of `pre` once under live control and answer the run's payload, called inside `recorded`'s
+        block with its token `token`.
+
+        The driver is built from `pre.run_record`, and the card is driven once with `commands` as a tuple, a pause or
+        cancel reaching the drive through its one stop. The run row then ends `canceled` on a cancel, else with the
+        walk's status; the story and subtask rows end with the walk's status. The card's outcome comment, when there is
+        one, is queued and posted; a board refusal is one more warning and changes nothing else. An exception of the
+        drive propagates unchanged with no outcome row and no comment. The payload is the one `run` describes.
+        """
         driver = self._drivers(pre.run_record)
         stop = StopSignal()
         drive = self._records.controlled(
@@ -103,7 +130,7 @@ class CardRunService:
                 parent=pre.parent,
                 subtask=pre.subtask,
                 repo_dir=pre.root,
-                commands=commands,
+                commands=tuple(commands),
                 allow_no_verification=allow_no_verification,
                 stop=stop,
                 resume_from=None,

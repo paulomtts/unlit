@@ -13,7 +13,7 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_base_branch
    any run folder, journal line, branch or worktree exists, for the eight run kinds of `am`'s `REFUSED_RUNS`. Closed
    by card `76c49443`.
 2. A milestone dry run without `--base-branch` plans against the derived default (`"base": "main"`). Closed by card
-   `f809f3cb`.
+   `76c49443`.
 3. Every base-branch row scripts git's answers through `FakeWorkflowSteps`; that real git answers those four commands
    as scripted (exit 1 for a missing ref, `origin/<name>` from `symbolic-ref --short`) is proved by `workflow`'s
    `GitCli` and `RunGit` tests and by the replay. Milestone 5 (the replay, story S9).
@@ -34,7 +34,7 @@ As in [test_runs.md](test_runs.md#where-each-name-went): `resolve_base_branch` a
 | `test_an_explicit_existing_branch_is_kept:69` | reshaped | `BS::test_resolve` | row `explicit-local-branch-kept` |
 | `test_an_explicit_missing_branch_is_refused_listing_the_candidates:76` | reshaped | `BS::test_resolve`, `RE::test_a_base_branch_refusal_names_the_repository_and_the_branches` | row `explicit-missing-refused-listing-branches`; the message by itself |
 | `test_a_missing_base_branch_is_refused_in_preflight_and_leaves_nothing:100` | left | — | card 03.5.8.5: the envelope (type `BaseBranchError`, exit 1) and the empty data folder need the `run` command; the read-only half is `test_resolve`'s `calls` column (Finding 1) |
-| `test_a_milestone_dry_run_without_base_branch_plans_against_the_default:120` | left | — | card 03.5.7.2: needs the dry run (Finding 2) |
+| `test_a_milestone_dry_run_without_base_branch_plans_against_the_default:120` | left | — | card 03.5.8.5: the command resolves the base (`BS::test_resolve`) and hands it to the dry run; planning against a given base is DY's |
 
 ## Added
 

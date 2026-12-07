@@ -28,6 +28,12 @@ class FakeRunRecords:
     its result; an exception of `work` propagates with `("closed", token)` not appended. `controlled_async` does the
     same, awaiting `work` in place of calling it, and writes the same journal entries. `took_over(token)` answers
     `displaced`, the `took_over` given (`None` by default), whatever the token, and appends nothing.
+
+    `hand_off(token)` appends `("hand_off", token)`; the `hold` block it was called in then appends `("close", token)`
+    on exit in place of `("release", token)`. Entering `adopt(run_id, token)` appends `("adopt", run_id, token)`; when
+    `adopt_refusal` is set it raises it, appending nothing more; otherwise it yields `None` and on every exit appends
+    `("release", token)`. `set_holder(run_id, token, pid)` appends `("set_holder", run_id, token, pid)`, then raises
+    `holder_refusal` when set. `release_handed_off(run_id, token)` appends `("release_handed_off", run_id, token)`.
     """
 
     def __init__(
@@ -42,6 +48,8 @@ class FakeRunRecords:
         refusal: LeaseHolder | ClaimHolder | None = None,
         controls: Sequence[Command] = (),
         took_over: LeaseHolder | None = None,
+        adopt_refusal: Exception | None = None,
+        holder_refusal: Exception | None = None,
     ) -> None:
         self.journal: list[tuple] = journal if journal is not None else []
         self.runs: dict[str, Run] = dict(runs or {})
@@ -52,6 +60,9 @@ class FakeRunRecords:
         self.refusal = refusal
         self.controls: tuple[Command, ...] = tuple(controls)
         self.displaced = took_over
+        self.adopt_refusal = adopt_refusal
+        self.holder_refusal = holder_refusal
+        self.handed: set[str] = set()
 
     def record_run(self, run: Run) -> None:
         self.journal.append(("record_run", run))
@@ -78,7 +89,36 @@ class FakeRunRecords:
         try:
             yield self.token
         finally:
-            self.journal.append(("release", self.token))
+            if self.token in self.handed:
+                self.handed.discard(self.token)
+                self.journal.append(("close", self.token))
+            else:
+                self.journal.append(("release", self.token))
+
+    def hand_off(self, token: str) -> None:
+        self.journal.append(("hand_off", token))
+        self.handed.add(token)
+
+    def adopt(self, run_id: str, token: str) -> AbstractContextManager[None]:
+        return self.adopted(run_id, token)
+
+    @contextmanager
+    def adopted(self, run_id: str, token: str) -> Iterator[None]:
+        self.journal.append(("adopt", run_id, token))
+        if self.adopt_refusal is not None:
+            raise self.adopt_refusal
+        try:
+            yield None
+        finally:
+            self.journal.append(("release", token))
+
+    def set_holder(self, run_id: str, token: str, pid: int) -> None:
+        self.journal.append(("set_holder", run_id, token, pid))
+        if self.holder_refusal is not None:
+            raise self.holder_refusal
+
+    def release_handed_off(self, run_id: str, token: str) -> None:
+        self.journal.append(("release_handed_off", run_id, token))
 
     def took_over(self, token: str) -> LeaseHolder | None:
         return self.displaced

@@ -857,12 +857,13 @@ that leaves nothing to close.
 **test_detach.md**
 
 3. Nothing calls the detach use cases yet: the `--detach` hand-off, the lease hand-off, the board stem and the
-   `BoardLogExistsError` message live in `am`'s `cli.py` and `orchestrate.py`. Milestone 5.
-   [test_detach.md, Finding 1](test_detach.md#findings)
+   `BoardLogExistsError` message live in `am`'s `cli.py` and `orchestrate.py`. `runs` carries them now. Closed by card
+   `bfe79a91`. [test_detach.md, Finding 1](test_detach.md#findings)
 4. `am`'s caller rule that no sqlite connection and no heartbeat thread is alive at the fork is a docstring obligation
-   on the port `Detacher`, unchecked. Milestone 5. [test_detach.md, Finding 2](test_detach.md#findings)
+   on the port `Detacher`; `HandOffService` detaches only after the hold closed its records. Closed by card
+   `bfe79a91`. [test_detach.md, Finding 2](test_detach.md#findings)
 5. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test, since no command calls
-   them yet. Milestone 5. [test_detach.md, Finding 3](test_detach.md#findings)
+   them yet. Closed by card `67fd98f3`. [test_detach.md, Finding 3](test_detach.md#findings)
 
 **test_locks.md**
 
@@ -1271,12 +1272,13 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 |---|---|---|---|---|---|---|
 | [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16` | 58 | 45 | 13 | 22 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91` | 69 | 58 | 11 | 22 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
-| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7` | 376 | 337 | 39 | 191 |
+| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91` | 376 | 354 | 22 | 222 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
-`ad21bc77`, forty-five by `0a562e16`, thirteen of them `left`, with 22 `## Added` rows); later cards add theirs.
+`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eleven of them `left`, with 22 `## Added` rows); later
+cards add theirs. The `left` rows `bfe79a91` only re-noted for card 03.5.8.5 are not counted.
 
 ## Milestone 5: use cases added to workflow
 

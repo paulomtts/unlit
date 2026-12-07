@@ -248,3 +248,72 @@ def test_took_over_answers_the_displaced_holder_and_journals_nothing(given):
     assert (found, fake.journal) == (
         given.get("took_over"), [("hold", "r1", ("card:c1",)), ("release", "lease-token")],
     )
+
+
+def test_a_handed_off_hold_closes_on_exit_and_releases_nothing():
+    fake = FakeRunRecords(token="t-7")
+    port: RunRecords = fake
+
+    with port.hold("r1", ["card:a"]) as token:
+        port.hand_off(token)
+
+    assert fake.journal == [("hold", "r1", ("card:a",)), ("hand_off", "t-7"), ("close", "t-7")]
+
+
+@pytest.mark.parametrize("raised", [
+    pytest.param(None, id="clean"),
+    pytest.param(RuntimeError("the engine crashed"), id="exception"),
+])
+def test_an_adopted_lease_is_released_on_every_exit(raised):
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+    seen: list[object] = []
+
+    def body() -> None:
+        with port.adopt("r1", "t-7") as adopted:
+            seen.append(adopted)
+            if raised is not None:
+                raise raised
+
+    if raised is None:
+        body()
+    else:
+        with pytest.raises(RuntimeError) as caught:
+            body()
+        assert caught.value is raised
+    assert (seen, fake.journal) == ([None], [("adopt", "r1", "t-7"), ("release", "t-7")])
+
+
+def test_a_refused_adopt_raises_and_releases_nothing():
+    refusal = RuntimeError("the lease is no longer under t-7")
+    fake = FakeRunRecords(adopt_refusal=refusal)
+    port: RunRecords = fake
+    entered: list[object] = []
+
+    with pytest.raises(RuntimeError) as caught, port.adopt("r1", "t-7") as adopted:
+        entered.append(adopted)
+
+    assert (caught.value, entered, fake.journal) == (refusal, [], [("adopt", "r1", "t-7")])
+
+
+def test_set_holder_is_journalled_and_raises_its_refusal():
+    refusal = RuntimeError("database is locked")
+    quiet = FakeRunRecords()
+    refusing = FakeRunRecords(holder_refusal=refusal)
+
+    quiet.set_holder("r1", "t-7", 4242)
+    with pytest.raises(RuntimeError) as caught:
+        refusing.set_holder("r1", "t-7", 4242)
+
+    assert (quiet.journal, refusing.journal, caught.value) == (
+        [("set_holder", "r1", "t-7", 4242)], [("set_holder", "r1", "t-7", 4242)], refusal,
+    )
+
+
+def test_release_handed_off_is_journalled():
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+
+    port.release_handed_off("r1", "t-7")
+
+    assert fake.journal == [("release_handed_off", "r1", "t-7")]

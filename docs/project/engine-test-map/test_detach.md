@@ -7,11 +7,16 @@ Source: `am` at `74cc2a0`, `tests/test_detach.py`. Card `780ba591`.
 1. Nothing calls the detach use cases yet: the `--detach` hand-off, the lease hand-off, the board stem
    (`<stamp>-<project digest>`) and the `BoardLogExistsError` message built from `BoardLogTaken` live in `am`'s
    `cli.py` (`hand_off_to_child`, `run_detached_child`) and `orchestrate.py` (`detach_board`, `_detach_recorded`).
-   Milestone 5.
+   `runs` carries them now: `HandOffService` (`test_hand_off_service.py`), `DetachRunService`
+   (`test_detach_run_service.py`), `DetachBoardService` (`test_detach_board_service.py`) and `board_stem`
+   (`test_board_stem.py`); `BoardLogTaken` answered as `BoardLogExistsError` is the adapter `HarnessRunDetacher`'s,
+   [test_orchestrate.md, Finding 49](test_orchestrate.md#findings). Closed by card `bfe79a91`.
 2. `am`'s caller rule "no sqlite connection and no heartbeat thread is alive at the fork" is a docstring obligation on
-   the port `Detacher`, unchecked. Milestone 5.
+   the port `Detacher`, unchecked. `HandOffService.hand_off` is called only after the hold handed the lease off and
+   closed its records (`test_hand_off_service.py::test_the_child_is_detached_only_after_the_hold_is_closed_then_pointed_at_then_let_go`).
+   Closed by card `bfe79a91`.
 3. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test: the acceptance tier runs a
-   command, and no command calls them yet. Milestone 5.
+   command, and no command calls them yet. Closed by card `67fd98f3`.
 
 ## Where each name went
 

@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from unlit.modules.runs.application.logic.assert_fresh_milestone_run import assert_fresh_milestone_run
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
@@ -44,10 +45,9 @@ class MilestoneRunService:
         raises; called inside a running event loop, a run that passes both checks raises `RuntimeError`.
         """
         if resume_run_id is None:
-            if max_concurrent < 1:
-                raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
-            if milestone is None or base_branch is None or branch_prefix is None:
-                raise ValueError("a fresh milestone run needs a milestone, a base branch and a branch prefix")
+            assert_fresh_milestone_run(
+                milestone, base_branch=base_branch, branch_prefix=branch_prefix, max_concurrent=max_concurrent,
+            )
         return asyncio.run(self.run_async(
             milestone,
             root=root,

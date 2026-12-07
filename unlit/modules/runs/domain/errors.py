@@ -253,3 +253,25 @@ class RunIsLiveError(RuntimeError):
 class ParentlessCardError(RuntimeError):
     """A card run was asked for a card that has no parent card: every run record is keyed by the story the card sits
     under, so nothing was read further or written."""
+
+
+class BoardLogExistsError(ValueError):
+    """The log of a detached board run already exists at `log`, left as it was: another board run of this repository
+    was detached in the same second. The message names `log` and says to run the command again."""
+
+    def __init__(self, log: Path) -> None:
+        self.log = log
+        super().__init__(
+            f"board log {log} already exists: another board run on this repository was detached in the same second;"
+            " run the command again"
+        )
+
+
+class DetachRefusedError(RuntimeError):
+    """A detached run's files or child could not be had, and nothing was spawned: `kind` is the refusal's name as
+    `harness` reports it, `message` says why; `str(error)` is `f"{kind}: {message}"`."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(f"{kind}: {message}")

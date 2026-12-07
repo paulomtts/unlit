@@ -1,7 +1,8 @@
 # Test map: `am` `tests/test_orchestrate.py`
 
 Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Cards
-`74a873fc`, `736d7362`, `75120e02`, `87bdacd7`.
+`74a873fc`, `736d7362`, `75120e02`, `87bdacd7`,
+`bfe79a91`.
 
 Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/modules/runs/domain/test_supervisor_plan.py`,
 `LR` is `tests/modules/runs/application/logic/test_lane_rows.py`, `CP` is
@@ -57,7 +58,17 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_resume_report.py`, `MN` is
 `tests/modules/runs/application/services/test_milestone_run_service.py`, `BR` is
 `tests/modules/runs/application/services/test_board_run_service.py`, `RN` is
-`tests/modules/runs/application/test_run.py`.
+`tests/modules/runs/application/test_run.py`, `KR` is
+`tests/modules/runs/application/services/test_card_run_service.py`, `HO` is
+`tests/modules/runs/application/services/test_hand_off_service.py`, `DX` is
+`tests/modules/runs/application/services/test_detach_run_service.py`, `DB` is
+`tests/modules/runs/application/services/test_detach_board_service.py`, `RD` is
+`tests/modules/runs/application/ports/test_run_detacher.py`, `BS` is
+`tests/modules/runs/application/logic/test_board_stem.py`, `TX` is
+`tests/modules/runs/application/logic/test_report_text.py`, `RE` is
+`tests/modules/runs/application/logic/test_reported_errors.py`, `AF` is
+`tests/modules/runs/application/logic/test_assert_fresh_milestone_run.py`, `DT` is
+`tests/modules/runs/domain/test_detach.py`.
 
 ## Findings
 
@@ -227,10 +238,27 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 43. The adapter of `RunRecords.took_over` (over `runstore`'s `Lease.displaced`) and the production wiring of
     `PosterFactory` (`RunCommentService` over the run's outbox and clock) and `IntegrationFactory` (the run's walker over `workflow`, with the run's launcher and timeouts) are not built; the
     engine is proved over `FakeRunRecords` and `IntegrationService` on `FakeSubtaskWalker`. Closed by card `67fd98f3`.
-44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): `--dry-run`,
-    `--detach`, the profile's values and the `Resume` use case are S7's and S8's. Closed by card `76c49443`.
+44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): its `detach` is card
+    `bfe79a91`'s (`RN::test_a_refusal_is_the_same_with_or_without_detach`) and its `dry_run` is card `f809f3cb`'s
+    (`RN::test_run` rows `a milestone is previewed`, `a story is previewed`, `a board is previewed`, `a detached dry
+    run is refused`, `a card dry run is refused`); the `run` command's `--detach` and `--dry-run` flags and their usage
+    errors, the profile's values and the `Resume` use case are S8's. Closed by card `76c49443`.
 45. The `RunResult` variants (`RN::test_run`, one row per variant) are not yet rendered as the envelope's `type` and
     exit code; the `run` command does that. Closed by card `76c49443`.
+46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have a fake and no adapter (`RP`); `runstore`'s
+    contract has no use case for them, and its `Lease` already adopts and sets a holder. Closed by card `67fd98f3`.
+47. The child's report renders the envelope as `am`'s `render` did, with `type` the raised error's class name (`TX`);
+    the `run` command's foreground envelope for the same refusal must render and name it the same, or a detached and a
+    foreground refusal differ. Closed by card `76c49443`.
+48. The real fork, the real `run.log` and `report.json` at mode 0600, a lease row naming the child's pid and this host,
+    and a child that adopts the lease over its own store are proved together only end to end (`detached_*`,
+    `story_detached_*`, `detached_board*`). Milestone 5: the replay.
+49. The adapter `HarnessRunDetacher`, which would carry `RunDetacher` to `harness`'s `OpenRunLog`, `OpenBoardLog`,
+    `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused` as
+    `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract` closes the
+    import cycle `runs → harness → runstore → runs` of [test_runs.md, Finding 4](test_runs.md#findings), which
+    `xarch check --strict` refuses. `RunDetacher` is proved over `FakeRunDetacher` (`RD`), and every service over it.
+    Closed by card `67fd98f3`.
 
 ## Where each name went
 
@@ -298,6 +326,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 | `run_board_engine` (2984), `run_board` (3039) | a board run of an approved preflight; the preflight then that run | `runs/application/services/board_run_service.py`: `BoardRunService.engine`, `.run` |
 | `_run_board_async` (3217) | every open milestone as one graph node on one shared semaphore | inside `BoardRunService.engine`, over `GraphRunner`; each milestone through the `MilestoneRun` it is given |
 | (none: `am`'s entries were functions) | the `Run` use case: one fresh run of a card, a story, a milestone or the board, answered as a result | `runs/application/controller.py`: `RunsController.run`; command `StartRun`, result `RunResult` (`runs/contract/`) |
+| `_detach_recorded` (2566), `detach_milestone` (2608), `detach_story` (2658) | a fresh story or milestone run recorded here, its engine in a detached child | `runs/application/services/detach_run_service.py`: `DetachRunService.story`, `.milestone` and its private recorded hand-off; the fresh run's checks in `runs/application/logic/assert_fresh_milestone_run.py`; the child in `HandOffService` |
+| `BoardLogExistsError` (3120) | a board log that already exists | `runs/domain/errors.py` |
+| `detach_board` (3130) | a board run whose engine runs in a detached child | `runs/application/services/detach_board_service.py`: `DetachBoardService.run`; the stem in `runs/application/logic/board_stem.py` |
 
 Not built here:
 
@@ -633,19 +664,19 @@ Not built here:
 | `test_the_milestone_engine_drives_a_recorded_run_under_its_lease:9717` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the window and the lease in the journal |
 | `test_a_crashing_milestone_engine_still_releases_its_lease_before_closing:9765` | reshaped | `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment`, `ME::test_the_hold_is_released_on_every_exit` | row `lanes-raise`; proved for a story preflight too |
 | `test_run_milestone_hands_the_engine_the_lease_of_the_recorded_stage:9784` | reshaped | `MN::test_the_engine_runs_under_the_recorded_stages_token` | the store is the records' binding |
-| `test_an_ambiguous_milestone_is_refused_the_same_with_or_without_detach:9875` | left | — | card 03.5.7.1: `cli` detach: an ambiguous milestone refused the same with `--detach` |
-| `test_a_blocker_cycle_is_refused_the_same_with_or_without_detach:9897` | left | — | card 03.5.7.1: `cli` detach: a blocker cycle refused the same with `--detach` |
-| `test_a_detached_milestone_run_records_and_leases_the_plan_and_drives_nothing_here:9923` | left | — | card 03.5.7.1: `detach_milestone`: records and leases the plan, drives nothing here |
-| `test_the_detached_milestone_child_drives_the_recorded_plan_and_reports_it:9963` | left | — | card 03.5.7.1: `detach_milestone`: the child drives the recorded plan and reports it |
-| `test_detach_board_refuses_in_the_foreground_and_forks_nothing:10090` | left | — | card 03.5.7.1: `detach_board`: refuses in the foreground and forks nothing |
-| `test_detach_board_hands_the_board_to_a_child_and_reports_where_its_files_go:10112` | left | — | card 03.5.7.1: `detach_board`: hands the board to a child, reports file locations |
-| `test_the_detached_board_child_writes_the_envelope_a_foreground_board_run_prints:10144` | left | — | card 03.5.7.1: `detach_board`: the child writes the envelope a foreground run prints |
-| `test_the_detached_board_child_forwards_the_run_arguments:10169` | left | — | card 03.5.7.1: `detach_board`: the child forwards the run arguments |
-| `test_the_detached_board_child_reports_an_escalated_milestone_inside_an_ok_envelope:10210` | left | — | card 03.5.7.1: `detach_board`: an escalated milestone reported inside an ok envelope |
-| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | left | — | card 03.5.7.1: `detach_board`: a handled engine error is an error envelope |
-| `test_the_detached_board_child_writes_no_report_for_an_unhandled_engine_error:10254` | left | — | card 03.5.7.1: `detach_board`: an unhandled engine error writes no report |
-| `test_detach_board_on_a_board_with_nothing_open_still_hands_off:10273` | left | — | card 03.5.7.1: `detach_board`: nothing open still hands off |
-| `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | left | — | card 03.5.7.1: `detach_board`: refuses an existing log and forks nothing |
+| `test_an_ambiguous_milestone_is_refused_the_same_with_or_without_detach:9875` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_refused_detached_milestone_run_forks_nothing` | `RN` row `an unknown milestone`, `DX` row `unknown`: the same variant and text with `detach`, nothing opened or detached |
+| `test_a_blocker_cycle_is_refused_the_same_with_or_without_detach:9897` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_refused_detached_milestone_run_forks_nothing` | `RN` row `stories that block each other`, `DX` row `sibling-cycle` |
+| `test_a_detached_milestone_run_records_and_leases_the_plan_and_drives_nothing_here:9923` | reshaped | `DX::test_a_detached_milestone_run_records_and_leases_the_plan_and_drives_nothing_here` | the lease's pid is `set_holder`'s journal entry; the log's mode is `harness`'s (`test_detach.md`), the real lease row the replay's (Finding 48) |
+| `test_the_detached_milestone_child_drives_the_recorded_plan_and_reports_it:9963` | reshaped | `DX::test_the_detached_milestone_child_drives_the_recorded_plan_and_reports_it` | the child's body is run in the test; a real fork is the replay's (Finding 48) |
+| `test_detach_board_refuses_in_the_foreground_and_forks_nothing:10090` | reshaped | `DB::test_a_board_preflight_refusal_detaches_nothing` | rows `cycle`, `two-open-blockers`, `claim-conflict`, `max-concurrent-0` |
+| `test_detach_board_hands_the_board_to_a_child_and_reports_where_its_files_go:10112` | reshaped | `DB::test_the_board_is_handed_to_a_child_that_has_not_run` | the stem is `BS`'s; the files' folder and mode are `harness`'s (`test_detach.md`) |
+| `test_the_detached_board_child_writes_the_envelope_a_foreground_board_run_prints:10144` | reshaped | `DB::test_the_board_child_writes_the_envelope_a_foreground_board_run_answers` | the report's text is `TX`'s; the file on disk is `harness`'s |
+| `test_the_detached_board_child_forwards_the_run_arguments:10169` | reshaped | `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the bound too |
+| `test_the_detached_board_child_reports_an_escalated_milestone_inside_an_ok_envelope:10210` | reshaped | `DB::test_the_board_child_reports_an_escalated_milestone_inside_an_ok_envelope` | rows `milestone-raises`, `late-claim` |
+| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | reshaped | `DB::test_a_reported_board_engine_error_is_an_error_report` | `am`'s `HANDLED` is `REPORTED_ERRORS` (`RE`) |
+| `test_the_detached_board_child_writes_no_report_for_an_unhandled_engine_error:10254` | reshaped | `DB::test_an_unreported_board_engine_error_writes_no_report` | the traceback in the log is the replay's (Finding 48) |
+| `test_detach_board_on_a_board_with_nothing_open_still_hands_off:10273` | reshaped | `DB::test_a_board_with_nothing_open_still_hands_off` | |
+| `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | reshaped | `DB::test_an_existing_board_log_is_refused_and_nothing_is_detached` | the exclusive create is `harness`'s |
 | `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | reshaped | `YR::test_a_preflight_refusal_propagates_with_nothing_held_or_driven` | no run folder or row is nothing held, recorded, built or driven, through the fakes |
 | `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | reshaped | `YR::test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before` | the sibling story's rows never written, in place of its board status |
 | `test_a_story_run_never_calls_integrate:10367` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate`, `ME::test_a_story_run_never_builds_integrate` | no `integrated` key; the integrations factory never called; no integration branch is row `10379`'s |
@@ -666,11 +697,11 @@ Not built here:
 | `test_resuming_a_story_run_whose_escalated_subtask_was_finished_by_hand_is_a_no_op:10762` | reshaped | `MN::test_resuming_a_story_run_finishes_only_that_story` | row `finished-by-hand` |
 | `test_story_census_is_the_preflight_storys_plan_on_a_done_blockers_tip:10798` | reshaped | `SN::test_a_done_blocker_whose_tip_is_local_is_kept_with_no_edges_and_the_story_stacks_on_it`, `SY::test_the_plan_is_the_story_census_on_a_done_blockers_tip` | the equality with the story preflight's plan is `SY`'s |
 | `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git`, `SY::test_the_plan_of_an_out_of_play_story_is_its_story_census` | the equality with the story preflight's plan is `SY`'s |
-| `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | left | — | card 03.5.7.1: `detach_story`: the child drives only the story, no Integrate |
-| `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | left | — | card 03.5.7.1: `detach_story`: an open blocker refused before any fork or write |
-| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | left | — | card 03.5.7.1: `cli` detach: `--story --detach` records and leases the plan, drives nothing |
-| `test_a_refused_detached_story_run_forks_nothing:10995` | left | — | card 03.5.7.1: `cli` detach: a refused `--story --detach` forks nothing |
-| `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | reshaped | `BR::test_every_run_argument_reaches_each_milestone` | the board half; the `detach_board` half is card 03.5.7.1's |
+| `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | reshaped | `DX::test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate` | the child's body is run in the test; a real fork is the replay's (Finding 48) |
+| `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing` | row `blocked` |
+| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` the command resolved is card `6770729a`'s |
+| `test_a_refused_detached_story_run_forks_nothing:10995` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_detach` | `DX` rows `blocked`, `unknown`; `RN` rows `a story behind an open blocker`, `an unknown story` |
+| `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | reshaped | `BR::test_every_run_argument_reaches_each_milestone`, `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the board half is `BR`'s, the `detach_board` half `DB`'s |
 | `test_preflight_milestone_records_the_harness_timeouts:11043` | left | — | card 03.5.8.4: harness timeouts: `preflight_milestone` records them |
 | `test_preflight_story_records_the_harness_timeouts:11064` | moved | `SY::test_a_story_run_records_its_harness_timeouts` |  |
 | `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | left | — | card 03.5.8.4: harness timeouts: milestone and story entries forward them to their preflight |
@@ -880,3 +911,34 @@ Not built here:
 | `RN::test_a_base_exception_propagates_from_run` | a `BaseException` leaves the controller unchanged |
 | `RN::test_a_board_run_with_a_failed_milestone_is_still_reported` | a board run with `ok` false is `RunReported` |
 | `BR::test_a_preflight_refusal_starts_no_milestone` | a board preflight refusal starts no milestone (Finding 26) |
+| `BS::test_the_stem_is_the_run_id_time_a_dash_and_the_roots_project_digest` | the board's stem |
+| `BS::test_two_roots_or_two_seconds_give_two_stems` | the stem tells repositories and seconds apart |
+| `TX::test_an_ok_report_is_one_line_of_sorted_json_with_a_path_as_its_text` | the ok report's rendering |
+| `TX::test_an_error_report_names_the_errors_own_class_and_its_text` | rows `a-builtin-error`, `a-runs-error` |
+| `RE::test_reported_errors` | the errors a child reports, one row per error the controller maps, and three it does not |
+| `AF::test_a_bad_fresh_milestone_run_is_refused` | the fresh milestone run's checks, moved out of `MilestoneRunService.run` |
+| `AF::test_good_arguments_pass` | good arguments pass the checks |
+| `DT::test_a_detach_value_is_equal_by_value_and_frozen` | `RunFiles` and `Child` |
+| `DT::test_detach_values_differ_by_any_field` | `RunFiles` and `Child` differ by any field |
+| `DE::test_an_existing_board_log_is_a_value_error_naming_the_log` | `BoardLogExistsError` |
+| `DE::test_a_refused_detach_keeps_its_kind_and_message` | `DetachRefusedError` |
+| `RP::test_a_handed_off_hold_closes_on_exit_and_releases_nothing` | the fake's `hand_off` |
+| `RP::test_an_adopted_lease_is_released_on_every_exit` | the fake's `adopt`, rows `clean`, `exception` |
+| `RP::test_a_refused_adopt_raises_and_releases_nothing` | the fake's refused `adopt` |
+| `RP::test_set_holder_is_journalled_and_raises_its_refusal` | the fake's `set_holder` |
+| `RP::test_release_handed_off_is_journalled` | the fake's `release_handed_off` |
+| `RD::test_a_run_log_is_named_in_the_runs_folder` | the fake's `open_run_log` |
+| `RD::test_a_board_log_is_named_in_the_boards_folder` | the fake's `open_board_log` |
+| `RD::test_a_taken_stem_raises_board_log_exists_naming_the_existing_log` | the fake's taken stem |
+| `RD::test_a_report_is_kept_by_its_path` | the fake's `write_report` |
+| `RD::test_a_detached_child_keeps_its_body_and_journals_go_and_abort_with_its_pid` | the fake's `detach`, `go` and `abort` |
+| `RD::test_a_refusal_is_raised_after_its_entry_is_appended` | the fake's refusals, one row per method |
+| `KR::test_recorded_holds_then_records_started_and_yields_the_token` | `CardRunService.recorded` |
+| `KR::test_engine_inside_recorded_answers_what_run_answers` | `recorded` then `engine` is `run` |
+| `HO::test_the_detached_body_is_the_child_of_this_run` | the body handed to `detach` runs `child` for this run |
+| `HO::test_a_refused_adopt_runs_no_engine_and_writes_no_report` | a refused adopt |
+| `HO::test_a_refused_report_write_propagates_and_still_releases` | a refused report write |
+| `DB::test_a_refused_board_detach_raises_and_lets_nothing_go` | a refused board detach |
+| `RN::test_an_existing_board_log_is_a_refused_run` | `BoardLogExistsError` is `RunRefused` through `Run` |
+| `RN::test_a_refused_detach_propagates_from_run` | `DetachRefusedError` leaves the controller, the lease released |
+| `tests/modules/runs/contract/test_results.py::test_a_detached_run_is_a_run_result` | `RunDetached` is a `RunResult` |
