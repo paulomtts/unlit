@@ -255,7 +255,7 @@ def test_the_graph_is_loaded_once_to_rebuild_every_link_however_many_records_the
     graph = board.cards.graph
     monkeypatch.setattr(board.cards, "graph", lambda: loads.append(1) or graph())
     board.board.load(ImportBoard(ROOT, FILE))
-    assert len(loads) == 2
+    assert len(loads) == 1
     assert {row for row in board.refs.stored if row[2] == "link"} == {(C1_ID, D1_ID, "link"), (C1_ID, I1_ID, "link")}
 
 

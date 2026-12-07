@@ -12,6 +12,7 @@ from unlit.bootstrap.settings import Settings
 OLD = "2026-01-02T03:04:05.000006+00:00"
 PROJECT_ID = "5e5e5e5e-5e5e-45e5-85e5-5e5e5e5e5e5e"
 SHAPES = {10: (3, 2), 1000: (27, 36)}
+GRAPH_EDGES = "SELECT card_id, blocks_on_id FROM blocked_by"
 
 
 def _id(number: int) -> str:
@@ -100,3 +101,12 @@ def test_a_command_runs_as_many_statements_on_a_thousand_cards_as_on_ten(args, s
         seen[size] = saw_the_board(run(args), size)
         counts[size] = len(statements)
     assert (seen, counts[10] > 0, counts[1000] == counts[10]) == ({10: True, 1000: True}, True, True), counts
+
+
+@pytest.mark.parametrize("size", [pytest.param(10, id="10 cards"), pytest.param(1000, id="1000 cards")])
+def test_an_import_loads_the_graph_once_whatever_its_size(size, statements, tmp_path, monkeypatch):
+    run = _imported(tmp_path, monkeypatch, size)
+    statements.clear()
+    report = run(["import", "s.json"])
+    loads = [statement for statement in statements if statement.startswith(GRAPH_EDGES)]
+    assert (len(loads), report["imported"]) == (1, size)
