@@ -2,7 +2,8 @@
 
 `expected_form` reads a recording and never writes it. Each `Expectation` names the section of
 `docs/project/engine-deviations.md` that decides it; its rewrite returns a new value and leaves its input unchanged, and
-a rewrite that matches nothing changes nothing.
+a rewrite that matches nothing changes nothing. `card-shape-refusal` reads only a top-level body of `contract_run` and
+changes only the `envelope` and `exit_code` of its command labelled `dry-run-creates-nothing`.
 """
 
 import importlib.metadata
@@ -135,6 +136,27 @@ BOX_EDGE = "│"
 USAGE_EXIT = 2
 """The exit code of a usage error."""
 
+CARD_SHAPE_SCENARIO = "contract_run"
+"""The scenario whose milestone dry run previews a misshapen milestone."""
+
+CARD_SHAPE_LABEL = "dry-run-creates-nothing"
+"""The label of that dry run: the contract board's story holds four subtasks with no edge between them."""
+
+CARD_SHAPE_MESSAGE = (
+    'card shape: milestone "Contract milestone" (<uuid:1>) has 3 problem(s) — '
+    'subtask "Second subtask" (<uuid:4>) of story "Contract story" (<uuid:2>) is not blocked by "First subtask" (<uuid:3>), '
+    "the subtask before it; "
+    'subtask "Third subtask" (<uuid:5>) of story "Contract story" (<uuid:2>) is not blocked by "Second subtask" (<uuid:4>), '
+    "the subtask before it; "
+    'subtask "Fourth subtask" (<uuid:6>) of story "Contract story" (<uuid:2>) is not blocked by "Third subtask" (<uuid:5>), '
+    "the subtask before it — "
+    "a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+)
+"""The masked refusal `unlit` prints for that dry run."""
+
+CARD_SHAPE_EXIT = 3
+"""The exit code of that refusal."""
+
 
 def _in_strings(change: Callable[[str], str]) -> Callable[[object], object]:
     def rewrite(value: object) -> object:
@@ -245,6 +267,24 @@ def _usage_width(value: object) -> object:
     return rebuilt
 
 
+def _card_shape_refusal(value: object) -> object:
+    if not isinstance(value, dict) or value.get("scenario") != CARD_SHAPE_SCENARIO:
+        return value
+    observed, commands = value.get("observed"), value.get("commands")
+    labels = observed.get("labels") if isinstance(observed, dict) else None
+    if not isinstance(labels, list) or not isinstance(commands, list) or CARD_SHAPE_LABEL not in labels:
+        return value
+    index = labels.index(CARD_SHAPE_LABEL)
+    if index >= len(commands) or not isinstance(commands[index], dict):
+        return value
+    refused = {
+        **commands[index],
+        "envelope": {"error": {"message": CARD_SHAPE_MESSAGE, "type": "CardShapeError"}, "ok": False},
+        "exit_code": CARD_SHAPE_EXIT,
+    }
+    return {**value, "commands": [*commands[:index], refused, *commands[index + 1:]]}
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
@@ -258,6 +298,9 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("hello-version", "the-followers-hello-carries-unlits-version-under-the-key-am", _hello_version),
     Expectation("help-text", "help-and-usage-text-is-unlits-own", _help_text),
     Expectation("usage-width", "help-and-usage-text-is-unlits-own", _usage_width),
+    Expectation(
+        "card-shape-refusal", "a-misshapen-milestone-is-refused-before-anything-starts", _card_shape_refusal,
+    ),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 
