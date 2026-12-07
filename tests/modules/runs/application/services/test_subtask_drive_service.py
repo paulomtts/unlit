@@ -7,7 +7,7 @@ from tests.modules.runs.builders import a_checkpoint
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
-from unlit.modules.runs.domain.errors import CheckpointMismatchError, SubtaskWalkError
+from unlit.modules.runs.domain.errors import CheckpointMismatchError, RecordsRefusedError, SubtaskWalkError
 from unlit.modules.runs.domain.models import SubtaskRun
 from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.steps import SubtaskDrive
@@ -130,7 +130,9 @@ def test_two_subtasks_each_walk_their_own_row_and_card():
 
 @pytest.mark.parametrize("raised", [
     pytest.param(CheckpointMismatchError("saved under another digest"), id="checkpoint-mismatch"),
-    pytest.param(SubtaskWalkError("a journal write gave up"), id="walk-refused"),
+    pytest.param(SubtaskWalkError("the workflow refused the walk"), id="walk-refused"),
+    pytest.param(RecordsRefusedError("StoreBusyError", "record_attempt: the database stayed busy or locked"),
+                 id="journal-busy"),
     pytest.param(RuntimeError("the walk crashed"), id="runtime-error"),
 ])
 def test_a_walk_failure_propagates_as_the_same_object(raised):
