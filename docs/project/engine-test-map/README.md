@@ -453,7 +453,8 @@ close.
 **test_outbox.md**
 
 51. `DbOutbox` has no port: its only user is `DbRunStore`, which no application code uses before the write side and
-    `comments.py`. Milestone 5. [test_outbox.md, Finding 1](test_outbox.md#findings)
+    `comments.py`; `runs` names its need as `OutboxRecords`, whose adapter waits on the import cycle of test_runs.md
+    Finding 4. Milestone 5, the maintainer's call. [test_outbox.md, Finding 1](test_outbox.md#findings)
 52. `DbOutbox` takes the `SqliteClient` and joins the caller's transaction; alone, its write is rolled back. Milestone
     2, the maintainer's call. [test_outbox.md, Finding 2](test_outbox.md#findings)
 53. `SqliteClient` enforces `board_comments.project_id`'s foreign key, which `am` never did: a comment naming no
@@ -463,8 +464,8 @@ close.
 55. "Never queries" with an empty `card_ids` is proved as written, on a closed given connection, and without one as
     "never opens the database". None, by design. [test_outbox.md, Finding 5](test_outbox.md#findings)
 56. An `abandoned` row can still be posted, and failures keep counting on `posted` and `abandoned` rows, as in `am`;
-    whether a late post should win is the question of `comments.py`. Milestone 5.
-    [test_outbox.md, Finding 6](test_outbox.md#findings)
+    the flush reads only `pending` rows, so it never posts an abandoned comment, and a late post of one ends `posted`.
+    None, by design. [test_outbox.md, Finding 6](test_outbox.md#findings)
 57. Five source-scan tests are left; `xarch check --strict` holds what they held. None, by design.
     [test_outbox.md, Finding 7](test_outbox.md#findings)
 
@@ -1271,6 +1272,7 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 | [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
 | [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77` | 13 | 13 | 0 | 0 |
+| [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
 `ad21bc77`); later cards add theirs.
