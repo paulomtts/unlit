@@ -235,8 +235,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     Finding 69's. Closed by card `76c49443`, checked by the replay.
 56. The resume reads the record as `Run`/`RunConfig`, the settings a run records today; `resumed_run_settings` (over
     `RecordedSettings`, which no run stores) has no caller. `Resume` reaches no `RunSettings`, so the profile is never
-    read; this holds by construction (`ResumeService` takes no `RunSettings`, and `controller(rig)` gives `Resume` none),
-    not by a test of a call never made. Whether a run should record `RecordedSettings` is open. Milestone 5, the
+    read; this holds by construction (`ResumeService` takes no `RunSettings`, and `controller(rig)` gives `Resume`
+    none), not by a test of a call never made. The milestone design's §4 says the settings a run resolved are recorded
+    with it, but the profile's `docs.specs` and `docs.plans` (`specs_dir`, `plans_dir`) are neither recorded in
+    `RunConfig` nor applied to a walk: the declared workflows write under `docs/superpowers/`. So the function is not
+    dead by the design's measure and stays. Whether a run should record `RecordedSettings` is open. Milestone 5, the
     maintainer's call.
 57. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
     The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
