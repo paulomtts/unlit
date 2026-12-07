@@ -124,3 +124,33 @@ class UnreadableProfileError(RuntimeError):
         self.path = path
         self.reason = reason
         super().__init__(f"{path} cannot be read: {reason}")
+
+
+class BaseFailed(Exception):
+    """The merged base could not be built; a person reads `detail`, which is also the message.
+
+    `stopped` is true only when a stop parked the base's resolver; every other failure is a real failure.
+    """
+
+    def __init__(self, detail: str, *, stopped: bool = False) -> None:
+        self.detail = detail
+        self.stopped = stopped
+        super().__init__(detail)
+
+
+class WorkflowStepError(RuntimeError):
+    """A workflow step failed: git failed, the repository's lock wait ran out, or a verification command could not
+    start. The message is the workflow's."""
+
+
+class UnfinishedMergeError(RuntimeError):
+    """A merge was already in progress in `worktree`, so no new merge started; the message, the workflow's, tells a
+    person to finish it."""
+
+    def __init__(self, worktree: str, message: str) -> None:
+        self.worktree = worktree
+        super().__init__(message)
+
+
+class SubtaskWalkError(RuntimeError):
+    """The workflow refused a walk, or a journal write of the walk gave up. The message is the workflow's."""

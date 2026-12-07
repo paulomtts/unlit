@@ -4,6 +4,7 @@ import pytest
 
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
+    BaseFailed,
     BoardError,
     BoardLockError,
     CensusOrderError,
@@ -15,7 +16,10 @@ from unlit.modules.runs.domain.errors import (
     RecordsRefusedError,
     StoryBlockedError,
     StoryNotFoundError,
+    SubtaskWalkError,
+    UnfinishedMergeError,
     UnreadableProfileError,
+    WorkflowStepError,
 )
 
 
@@ -141,3 +145,29 @@ def test_an_unreadable_profile_names_its_reason():
         "/w/repo/unlit.toml cannot be read: Expected '=' after a key (line 1, column 5)",
         PROFILE_FILE, "Expected '=' after a key (line 1, column 5)", "UnreadableProfileError", True, False,
     )
+
+
+@pytest.mark.parametrize("error, detail, stopped", [
+    pytest.param(BaseFailed("why"), "why", False, id="a real failure by default"),
+    pytest.param(BaseFailed("parked", stopped=True), "parked", True, id="a stopped base"),
+])
+def test_a_failed_base_keeps_its_detail_and_whether_it_was_stopped(error, detail, stopped):
+    assert (str(error), error.detail, error.stopped, isinstance(error, Exception), isinstance(error, RuntimeError)) == (
+        detail, detail, stopped, True, False,
+    )
+
+
+def test_an_unfinished_merge_keeps_its_worktree_and_message():
+    error = UnfinishedMergeError("/w/wt", "a merge is already in progress in /w/wt")
+    assert (error.worktree, str(error), isinstance(error, RuntimeError)) == (
+        "/w/wt", "a merge is already in progress in /w/wt", True,
+    )
+
+
+@pytest.mark.parametrize("refusal", [
+    pytest.param(WorkflowStepError, id="a workflow step failed"),
+    pytest.param(SubtaskWalkError, id="a walk was refused"),
+])
+def test_a_workflow_failure_carries_the_workflow_s_message(refusal):
+    error = refusal("git exited 128")
+    assert (str(error), error.args, isinstance(error, RuntimeError)) == ("git exited 128", ("git exited 128",), True)

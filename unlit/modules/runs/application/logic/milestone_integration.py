@@ -1,0 +1,37 @@
+from pathlib import Path
+
+from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, INTEGRATE_STORY_TITLE
+from unlit.modules.runs.domain.models import Status, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.steps import SuiteVerdict, WalkEnd
+
+
+def integrate_story(branch: str, status: Status = "started") -> StoryRun:
+    """The story every integrate resolver's subtask hangs from: card `integrate`, titled `Integrate`, level 0, its tip
+    `branch`, in `status`."""
+    return StoryRun(card_id=INTEGRATE_STORY_ID, title=INTEGRATE_STORY_TITLE, level=0, status=status, tip_branch=branch)
+
+
+def integrate_subtask(story_id: str, branch: str, base_branch: str, worktree: Path) -> SubtaskRun:
+    """The `started` subtask a resolver walks for the conflicting story `story_id`: card `story_id`, on `branch`, cut from
+    `base_branch`, in `worktree`."""
+    return SubtaskRun(card_id=story_id, branch=branch, base_branch=base_branch, status="started", worktree_path=worktree)
+
+
+def integrate_resolver_detail(tip: str, branch: str, worktree: Path, end: WalkEnd) -> str:
+    """Why a resolver that did not finish merging `tip` into `branch` escalated: the phase (as `repr`), the status and
+    the detail, and that a person finishes the merge in `worktree`, then relaunches."""
+    return (
+        f"the resolver did not finish merging {tip} into {branch}: phase {end.failed_phase!r} ended {end.status}"
+        f" ({end.detail}). The branch and worktree are left as they are in {worktree}; a human must finish the merge"
+        " there, then relaunch."
+    )
+
+
+def final_verification_failure(worktree: Path, verdict: SuiteVerdict) -> str | None:
+    """`None` for a `verified` suite; a `missing` one is the verdict's detail alone; a `failed` one says the integrated
+    branch failed its final verification in `worktree`, with the verdict's detail."""
+    if verdict.kind == "missing":
+        return verdict.detail
+    if verdict.kind == "failed":
+        return f"the integrated branch failed its final verification in {worktree}: {verdict.detail}"
+    return None

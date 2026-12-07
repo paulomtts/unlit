@@ -1297,6 +1297,8 @@ mapped by milestone 4's `worktree`, `integrate` and merge-gate rows, so this lis
   <tip>^{commit}` → `RunGit` (both commands; a failure's exit code is in the result).
 - `bases.py:~325` `worktree.ensure(branch, base, worktree, repo_dir)` → `EnsureWorktree` over `WorktreeService.ensure`.
 - `bases.py:336`, `integration.py:224` `integrate.merge_tip(...)` → `MergeTip` over `IntegrateService.merge_tip`.
+- `bases.py:132` `_verify`, `integration.py:100` `_final_verification`: `verification_gate` with the caller-provided
+  wording, then `run_suite` judged by `verification_passed_gate` → `VerifySuite` over `SuiteVerdictService.judge`.
 - None of the four files → `MeasureMerge` over `MergeGateService.measure_merge`: kept because the milestone-5 design lists
   "measure a merge" among the `WorkflowSteps` operations.
 

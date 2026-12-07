@@ -66,6 +66,7 @@ from unlit.modules.workflow.application.services.repository_git_service import R
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
+from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
@@ -483,6 +484,7 @@ class Rig:
             integrate=IntegrateService(self.git, worktree),
             merge_gate=MergeGateService(self.git, self.files),
             repository=RepositoryGitService(self.git, lock),
+            suite=SuiteVerdictService(VerifyService(self.runner, self.logs)),
         )
 
     def record(self, walked: Walked) -> None:

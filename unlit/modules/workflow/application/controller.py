@@ -1,6 +1,7 @@
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
+from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
@@ -26,7 +27,10 @@ from unlit.modules.workflow.contract import (
     RunGitResult,
     StepRefused,
     SubtaskWalked,
+    SuiteUnrunnable,
     TipMerged,
+    VerifySuite,
+    VerifySuiteResult,
     WalkBusy,
     WalkRefused,
     WalkSubtask,
@@ -40,6 +44,7 @@ from unlit.modules.workflow.domain.errors import (
     JournalBusy,
     MergeInProgressError,
     RepositoryLockTimeoutError,
+    VerifyError,
 )
 
 
@@ -54,12 +59,14 @@ class WorkflowController:
         integrate: IntegrateService,
         merge_gate: MergeGateService,
         repository: RepositoryGitService,
+        suite: SuiteVerdictService,
     ) -> None:
         self._walk = walk
         self._worktree = worktree
         self._integrate = integrate
         self._merge_gate = merge_gate
         self._repository = repository
+        self._suite = suite
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.
@@ -190,3 +197,19 @@ class WorkflowController:
             status=report["status"],
             marked_files=tuple(report["marked_files"]),
         )
+
+    def verify_suite(self, cmd: VerifySuite) -> VerifySuiteResult:
+        """Judge the verification suite `commands` in `worktree`, as `SuiteVerdictService.judge` does.
+
+        `SuiteVerified` when every command passed, or the suite was empty and `allow_no_verification` is true: nothing
+        ran for an empty suite. `SuiteMissing` with the verification gate's detail when the suite was empty and not
+        allowed to be skipped: nothing ran. `SuiteFailed` with the suite's detail when a command failed: no later
+        command ran. `SuiteUnrunnable` naming the command when one could not start. `StepRefused` with the message when
+        `worktree` is not an existing absolute folder or the commands are malformed: nothing ran. Any other exception
+        propagates."""
+        try:
+            return self._suite.judge(cmd.worktree, cmd.commands, cmd.allow_no_verification)
+        except ValueError as error:
+            return StepRefused(str(error))
+        except VerifyError as error:
+            return SuiteUnrunnable(str(error))
