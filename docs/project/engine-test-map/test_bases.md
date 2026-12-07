@@ -12,22 +12,31 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 
 ## Findings
 
-1. No adapter carries `WorkflowSteps`, `SubtaskWalker` or `RunRecords` to `workflow`'s and `runstore`'s controllers,
-   and `runstore`'s contract has no `RecordStory`: each would close the import cycle of
-   [test_runs.md](test_runs.md#findings) Finding 4, which `xarch check --strict` refuses. `BasesService` is reached only
-   with fakes. Milestone 5, the maintainer's call.
+1. `WorkflowSteps`, `SubtaskWalker` and `RunRecords` reach `workflow`'s and `runstore`'s controllers through
+   `WorkflowControllerSteps`, `WorkflowSubtaskWalker` and `RunstoreRunRecords`, in `unlit/bootstrap/` (where importing
+   both sides closes no import cycle, [test_runs.md](test_runs.md#findings) Finding 4; its tests lie in no tier), and
+   `runstore`'s contract has `RecordStory`. Closed by card `67fd98f3`:
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
+   builds a merged base, resolver included, through them.
 2. `bases` over real git (two tips merged, a relaunch re-merging nothing, a removed or `rm -rf`'d worktree re-added, a
-   sha tip, a conflict left in progress then resolved, a resumed resolver) is proved here as the calls `bases` makes and
-   the answers it reads. That git answers as scripted is proved by `workflow`'s `test_ensure_worktree`,
+   sha tip, a conflict left in progress then resolved, a resumed resolver) is proved here as the calls `bases` makes
+   and the answers it reads. That git answers as scripted is proved by `workflow`'s `test_ensure_worktree`,
    `test_merge_tip`, `test_check_ref` and `test_run_git` tables and by the `git`-tier
    `test_git_cli.py::test_what_each_ensure_command_does_to_a_repository` and
-   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`; end to end, by the replay.
-   Milestone 5 (the replay, story S9).
-3. That the resolver's story, subtask and phases land in a real store in the order story, subtask, phase, with a
-   `done`, `parked` or `escalated` checkpoint, and that two bases in one run leave one `bases` story: the order of the
-   calls is proved here (`BS::test_build`, `BS::test_two_bases_in_one_run_record_the_same_bases_story`), the store's
-   upsert and the walk's journal by `runstore` and `workflow`; together they need the `RunRecords` and `SubtaskWalker`
-   adapters of Finding 1. Milestone 5, the maintainer's call.
+   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to end,
+   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]` builds a clean
+   merged base and
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
+   a conflicting one that the resolver finishes. A relaunch re-merging nothing, a removed worktree re-added, a sha tip,
+   a conflict left in progress for a person and a resumed resolver are driven end to end by no test. Milestone 5, the
+   maintainer's call.
+3. That the resolver's story, subtask and phases land in a real store in the order story, subtask, phase, with a `done`
+   checkpoint, is proved by
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
+   A `parked` or `escalated` resolver checkpoint, and two bases in one run leaving one `bases` story, are proved only
+   in halves: the order of the calls here (`BS::test_build`,
+   `BS::test_two_bases_in_one_run_record_the_same_bases_story`), the store's upsert by `runstore` and the walk's
+   journal by `workflow`. Milestone 5, the maintainer's call.
 4. `build` is synchronous; running it off the event loop, and the two `am` tests that check every git and verify call
    runs off the loop thread, are the merged-base lane's. Closed by card `06229e10`.
 5. `build` takes no `run_id` and has no fallback to the store's id: the walker is bound to its run. None, by design.
@@ -53,7 +62,7 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_the_result_and_failure_shapes_are_the_plans:177` | reshaped | `DB::test_a_base_result_keeps_its_fields_in_order_and_is_frozen`, `DE::test_a_failed_base_keeps_its_detail_and_whether_it_was_stopped` | the lists are tuples |
-| `test_build_is_a_plain_coroutine_that_does_not_import_grafo:193` | left | — | `build` is synchronous; `grafo` is held out of `application/` by `xarch check --strict`; card 03.5.5.2 (Finding 4) |
+| `test_build_is_a_plain_coroutine_that_does_not_import_grafo:193` | left | — | `build` is synchronous; `grafo` is held out of `application/` by `xarch check --strict` (Finding 4) |
 | `test_two_clean_tips_merge_into_the_base:220` | reshaped | `BS::test_build` | row `two clean tips merge into the base` (Finding 2) |
 | `test_building_twice_merges_nothing_the_second_time:239` | reshaped | `BS::test_build` | row `a tip the base already holds is already merged` |
 | `test_a_tip_already_inside_the_other_is_already_merged:256` | reshaped | `BS::test_build` | row `a later tip inside the first is already merged` |
@@ -84,8 +93,8 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 | `test_a_failing_verify_fails_the_base:1014` | reshaped | `BS::test_build` | row `a failing suite fails the base naming the worktree` |
 | `test_an_empty_suite_is_judged_before_running:1029` | reshaped | `BS::test_build`, `VS::test_verify_suite` | rows `a missing suite fails the base`, `an empty suite allowed to skip builds the base`; `VS` rows `an empty suite not allowed is missing and runs nothing`, `an empty suite allowed is verified and runs nothing` |
 | `test_verification_runs_in_the_base_worktree:1047` | reshaped | `BS::test_build`, `VS::test_verify_suite` | row `two clean tips merge into the base`'s journal names the worktree; `VS` runs each command in the given folder |
-| `test_every_git_and_verify_call_runs_off_the_event_loop_thread:1064` | left | — | `build` is synchronous; card 03.5.5.2 (Finding 4) |
-| `test_git_and_verify_around_a_resolved_conflict_run_off_the_loop_thread:1098` | left | — | same (Finding 4) |
+| `test_every_git_and_verify_call_runs_off_the_event_loop_thread:1064` | reshaped | `tests/modules/runs/application/services/test_supervise_service.py::test_a_merged_bases_git_and_verify_calls_run_off_the_event_loop_thread` | `build` is synchronous; the merged-base lane runs it on a worker thread (Finding 4) |
+| `test_git_and_verify_around_a_resolved_conflict_run_off_the_loop_thread:1098` | reshaped | `tests/modules/runs/application/services/test_supervise_service.py::test_a_merged_bases_git_and_verify_calls_run_off_the_event_loop_thread[a conflict resolved by the integrate walk]` | the resolver's walk runs off the loop thread too (Finding 4) |
 | `test_cli_imports_catches_every_spelling_of_importing_cli:1180` | left | — | a test of the test's helper; layering is held by `xarch check --strict` |
 | `test_cli_imports_ignores_imports_that_are_not_cli:1194` | left | — | same |
 | `test_bases_source_never_imports_cli:1198` | left | — | `runs/application/` may not import `cli/`, held by `xarch check --strict` |

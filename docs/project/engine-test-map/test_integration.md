@@ -10,18 +10,26 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 
 ## Findings
 
-1. No adapter carries `WorkflowSteps`, `SubtaskWalker` or `RunRecords` to `workflow`'s and `runstore`'s controllers
-   ([test_bases.md](test_bases.md#findings) Finding 1, the import cycle of [test_runs.md](test_runs.md#findings)
-   Finding 4); `IntegrationService` is reached only with fakes. Milestone 5, the maintainer's call.
-2. Integrate over real git (the merge commits' order, the base and story branches untouched, `MERGE_HEAD` left in place,
-   a person's commit kept on relaunch, the suite run in the integration worktree) is proved here as the calls integrate
-   makes and the answers it reads. That git answers as scripted is proved by `workflow`'s `test_merge_tip` table and the
-   `git`-tier `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`; end to end, by the
-   replay. Milestone 5 (the replay, story S9).
-3. That the Integrate story, its subtasks and the resolver's phases land in a real store and rebuild from events (`am`
-   checked `rebuild_from_events` and a checkpoint) needs the adapters of Finding 1; the order of the calls is proved
-   here (`IS::test_integrate`), the store's upsert by `runstore`, the walk by `workflow`. Milestone 5, the maintainer's
-   call.
+1. `WorkflowSteps`, `SubtaskWalker` and `RunRecords` reach `workflow`'s and `runstore`'s controllers through
+   `WorkflowControllerSteps`, `WorkflowSubtaskWalker` and `RunstoreRunRecords`, in `unlit/bootstrap/`
+   ([test_bases.md](test_bases.md#findings) Finding 1). Closed by card `67fd98f3`:
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
+   integrates a milestone, resolver included, through them.
+2. Integrate over real git (the merge commits' order, the base and story branches untouched, `MERGE_HEAD` left in
+   place, a person's commit kept on relaunch, the suite run in the integration worktree) is proved here as the calls
+   integrate makes and the answers it reads. That git answers as scripted is proved by `workflow`'s `test_merge_tip`
+   table and the `git`-tier `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to
+   end, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` compares the
+   integration branch's merges and the untouched base, and
+   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` the suite run in
+   the integration worktree. `MERGE_HEAD` left in place by a resolver that does not finish, and a person's commit kept
+   on relaunch, are driven end to end by no test. Milestone 5, the maintainer's call.
+3. That the Integrate story, its subtasks and the resolver's phases land in a real store, with a `done` checkpoint, is
+   proved by
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
+   and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]`. That a
+   run holding them rebuilds from its events (`am` checked `rebuild_from_events`) is proved only in halves: the order
+   of the calls here (`IS::test_integrate`), the rebuild by `runstore`'s own tests. Milestone 5, the maintainer's call.
 4. A story whose tip does not exist surfaces as the workflow's `WorkflowStepError` from the merge, after earlier tips
    were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). Milestone 5, the
    maintainer's call.

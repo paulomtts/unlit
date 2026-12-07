@@ -26,10 +26,11 @@ so there is no `steps_seam_*.md` for it.
    design.
 5. **`next_attempt` counts attempt folders only**, a deviation recorded in `docs/project/engine-deviations.md`. None,
    by design.
-6. **`adopt` reads another run through the `RecordedRuns` port, which has no adapter**: reading the run's events
-   (never a projection), turning an empty or undecodable run into `RecordedRunUnreadable` with a `"<class>: <text>"`
-   reason, and shedding retired usage keys are the adapter's. Only `FakeRecordedRuns` implements the port; the walk
-   tests fold it from the earlier walks' journal writes. Milestone 5.
+6. **`adopt` reads another run through the `RecordedRuns` port.** Its adapter is `RunstoreRecordedRuns`, over
+   `runstore`'s `ReadRecordedRun`: the run's events replayed (never the run tables), a run with no events or events that
+   cannot be read answered as `RecordedRunUnreadable` with a `"<class>: <text>"` reason, and retired usage keys shed by
+   the replay. The walk tests still fold the port from the earlier walks' journal writes, so the rows above prove the
+   links one by one. Closed by card `67fd98f3`.
 7. **The journal port has no adapter** (`PhaseJournal`): `RunstoreJournal` implements `StepJournal` and
    `CheckpointJournal` (`record_phase`, `record_subtask`, `save_checkpoint`) but not `record_attempt`, and the walk
    tests hand the runner a mock with the port's spec. Milestone 5.
@@ -139,7 +140,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_a_non_zero_exit_is_redispatched:1049` | reshaped | `R::test_the_redispatch[a non-zero exit is redispatched]` | |
 | `test_a_timeout_is_never_redispatched:1061` | reshaped | `R::test_the_redispatch[a timeout is never redispatched]` | |
 | `test_timeout_for_prefers_the_phase_override_then_the_run_default_then_1800:1119` | reshaped | `L::test_timeout_for[the phase override wins, the run default is next, neither is 1800, only another phase's override is 1800, an override for another phase is not read, a sub-floor override passes through, a sub-floor run default passes through]` | a pure rule |
-| `test_the_production_runner_factory_resolves_1800_for_every_phase:1173` | left | — | the runner is built by the run commands, milestone 5; the 1800 default is `L::test_timeout_for[neither is 1800]` |
+| `test_the_production_runner_factory_resolves_1800_for_every_phase:1173` | reshaped | `L::test_timeout_for[neither is 1800]`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the default; the recording holds each dispatch's timeout, 1800, through the real wiring |
 | `test_runners_do_not_share_one_overrides_table:1185` | left | — | `RunnerSettings` is frozen and built per runner, so no table is shared (`D::test_the_runner_settings_cannot_be_changed`) |
 | `test_each_attempt_journals_the_timeout_resolved_for_its_phase:1202` | reshaped | `R::test_timeouts[each attempt records the timeout resolved for its phase]` | |
 | `test_the_launcher_receives_the_resolved_timeout:1226` | reshaped | `R::test_timeouts[each attempt records the timeout resolved for its phase]`, `A::test_launch` | the dispatch carries the timeout; the adapter hands it to `Launch` |
@@ -173,7 +174,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_an_unexpected_error_mid_attempt_still_closes_the_phase:1879` | reshaped | `R::test_run_raises[a launcher raising OSError]` | the whole detail |
 | `test_a_busy_record_propagates_without_a_failed_phase_record[2]:1903` | reshaped | `R::test_a_busy_journal_propagates_without_a_failed_record[from record_phase done, from record_attempt]` | `JournalBusy` is the port's busy error |
 | `test_a_default_runner_carries_the_shipped_result_model_table:1943` | left | — | a phase's `result` is its class; there is no result-model table by name |
-| `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | the runner is built by the run commands, milestone 5, and there is no table |
+| `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | a phase's `result` is its class; there is no result-model table by name |
 | `test_the_prompt_the_launcher_is_pointed_at_is_the_full_brief:1992` | reshaped | `R::test_the_brief_holds_its_parts_in_order`, `R::test_the_brief[the prompt is the whole brief with its result contract]` | |
 | `test_the_result_contract_embeds_the_phases_result_schema:2013` | reshaped | `R::test_the_result_contract_embeds_the_result_schema[an explore phase's CriticResult]` | |
 | `test_a_phase_with_no_declared_result_gets_no_result_contract:2028` | reshaped | `R::test_the_brief[a result-less phase gets no result contract]` | |
@@ -200,16 +201,16 @@ so there is no `steps_seam_*.md` for it.
 | `test_a_result_that_no_longer_validates_is_declined[3]:2560` | reshaped | `R::test_adopt_declines[a deleted result declines, a result that is not JSON declines, a result the model refuses declines]` |  |
 | `test_a_gate_that_fails_now_declines:2583` | reshaped | `R::test_adopt_declines[a gate that fails now declines]` |  |
 | `test_a_gate_that_raises_now_declines_rather_than_raising:2596` | reshaped | `R::test_adopt_declines[a gate that raises now declines]` |  |
-| `test_adopt_reads_the_journal_not_the_projection:2613` | left | — | reading a run's events, never a projection, is the `RecordedRuns` adapter's (Finding 6) |
+| `test_adopt_reads_the_journal_not_the_projection:2613` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_the_recorded_run_is_read_from_the_events_and_never_from_the_rows` | `RunstoreRecordedRuns` reads through `ReadRecordedRun`, which replays the events (Finding 6) |
 | `test_adopt_reads_another_runs_journal:2624` | reshaped | `R::test_adopt[the recorded result is returned without dispatching]` | the source is a port argument, nothing is copied (no attempt record) |
 | `test_adopt_finds_the_card_under_any_story_of_the_source_run:2650` | reshaped | `R::test_adopt[the card under another story is adopted]`, `P::test_recorded_phase` |  |
 | `test_a_phase_or_card_the_source_run_never_recorded_adopts_nothing_silently:2668` | reshaped | `R::test_adopt[a phase the source run never recorded adopts nothing, a card the source run never recorded adopts nothing]` |  |
 | `test_the_highest_ok_attempt_above_the_floor_is_adopted:2688` | reshaped | `R::test_adopt[the highest ok attempt above floor 0, the highest ok attempt above floor 1, nothing above floor 2]` |  |
-| `test_a_source_run_with_no_events_declines:2707` | left | — | `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` proves the decline; turning those events into `RecordedRunUnreadable` is the adapter's (Finding 6) |
+| `test_a_source_run_with_no_events_declines:2707` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_a_run_with_no_events_is_a_journal_error`, `tests/modules/runstore/application/test_read_recorded_run.py::test_read_recorded_run_result[unreadable]`, `tests/modules/workflow/adapters/test_runstore_recorded_runs.py::test_an_unreadable_run_raises_its_reason`, `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` | proved in links: the read, the use case's reason, the adapter's error, the decline (Finding 6) |
 | `test_a_phase_without_a_result_model_adopts_none:2727` | reshaped | `R::test_adopt[a phase without a result model adopts None]` |  |
-| `test_a_source_event_that_fails_validation_declines:2741` | left | — | `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` proves the decline; turning those events into `RecordedRunUnreadable` is the adapter's (Finding 6) |
-| `test_a_source_event_whose_payload_is_not_json_declines:2760` | left | — | `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` proves the decline; turning those events into `RecordedRunUnreadable` is the adapter's (Finding 6) |
-| `test_a_source_run_whose_ok_attempt_carries_retired_usage_keys_is_still_adopted:2776` | left | — | shedding retired usage keys while reading events is the adapter's (Finding 6); `runstore` already sheds them (`test_store.md`, `:705`) |
+| `test_a_source_event_that_fails_validation_declines:2741` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_a_recorded_event_that_is_no_run_is_a_value_error`, `tests/modules/runstore/application/test_read_recorded_run.py::test_read_recorded_run_result[unreadable value]`, `tests/modules/workflow/adapters/test_runstore_recorded_runs.py::test_an_unreadable_run_raises_its_reason`, `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` | proved in links, as the row above |
+| `test_a_source_event_whose_payload_is_not_json_declines:2760` | reshaped | `tests/modules/runstore/adapters/test_db_events.py::test_run_lines_name_the_run_and_run_seq_of_a_payload_that_is_not_json`, `tests/modules/runstore/application/test_read_recorded_run.py::test_read_recorded_run_result[unreadable]`, `tests/modules/workflow/adapters/test_runstore_recorded_runs.py::test_an_unreadable_run_raises_its_reason`, `R::test_adopt_declines[an unreadable source run declines, a source run with no events declines]` | proved in links, as the row above |
+| `test_a_source_run_whose_ok_attempt_carries_retired_usage_keys_is_still_adopted:2776` | reshaped | `tests/modules/runstore/adapters/test_run_replay.py::test_an_attempt_sheds_the_retired_usage_keys_whatever_their_values` | the replay `ReadRecordedRun` reads through sheds them, so the run is read and adopted as any other (Finding 6) |
 | `test_an_adopted_phase_keeps_the_recorded_start:2811` | reshaped | `R::test_adopt[the recorded result is returned without dispatching]` | the record carries `RECORDED_START` and `NOW` |
 | `test_a_limit_hit_waits_for_the_reset_then_dispatches_again:2921` | reshaped | `R::test_a_limit_hit_waits_for_the_reset_then_dispatches_again`, `R::test_the_limit_wait_is_recorded_on_the_phase` | fake time: the sleeper moves the fake clock |
 | `test_a_limit_hit_uses_up_neither_the_retry_budget_nor_the_free_redispatch:2942` | reshaped | `R::test_limit_waits[a limit hit spends neither the retry budget nor the free redispatch]` |  |
@@ -224,8 +225,8 @@ so there is no `steps_seam_*.md` for it.
 | `test_only_a_failing_exit_can_be_a_limit_hit:3070` | reshaped | `L::test_exit_verdict[a non-zero exit carries its limit hit, a non-zero exit without a limit has none, a clean exit drops a limit]`, `S::test_classify[a non-zero exit keeps its limit hit]` | the harness reads the log (Finding 3); a harness that reports no limit hands in `None` |
 | `test_by_default_a_limit_hit_escalates_at_once_without_spending_any_budget:3088` | reshaped | `R::test_a_limit_hit_escalates[by default a limit hit escalates at once]`, `D::test_the_runner_settings_limit_defaults` | the default cap is 0 |
 | `test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path:3109` | reshaped | `R::test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path` |  |
-| `test_the_default_runner_factory_restores_the_runs_recorded_limit_wait:3120` | left | — | the runner is built by the run commands, milestone 5 |
-| `test_the_default_runner_factory_without_a_recorded_run_is_refused_not_given_a_default_wait:3139` | left | — | the runner is built by the run commands, milestone 5 |
+| `test_the_default_runner_factory_restores_the_runs_recorded_limit_wait:3120` | reshaped | `tests/modules/runs/application/services/test_card_run_service.py::test_the_driver_is_built_once_from_the_recorded_started_run`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[wiring_usage_limit_waited]` | the run row reaches the driver; `WorkflowSubtaskWalker` hands its recorded limit wait to the walk, which waits out a limit the recording's run allowed |
+| `test_the_default_runner_factory_without_a_recorded_run_is_refused_not_given_a_default_wait:3139` | left | — | by construction: the walker is built from a `Run` row, never from a run id it looks up, so no run without a row reaches it; none, by design |
 
 ## Added
 

@@ -30,10 +30,10 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_errors.md](test_errors.md) | `tests/test_errors.py` | `2ce44800` | 3 | 1 | 2 | 6 |
+| [test_errors.md](test_errors.md) | `tests/test_errors.py` | `2ce44800` | 3 | 2 | 1 | 6 |
 | [test_stop.md](test_stop.md) | `tests/runtime/test_stop.py` | `2ce44800` | 9 | 9 | 0 | 2 |
 | [test_limits.md](test_limits.md) | `tests/harness/test_limits.py` | `2ce44800`, `54029bf4` | 3 | 2 | 1 | 1 |
-| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092`, `579575a7` | 87 | 85 | 2 | 5 |
+| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092`, `579575a7` | 87 | 86 | 1 | 5 |
 | [test_census.md](test_census.md) | `tests/test_census.py` | `18f9fc75` | 77 | 74 | 3 | 4 |
 | [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
@@ -47,8 +47,8 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_document_briefs.md](test_document_briefs.md) | `tests/roles/test_document_briefs.py` | `999747c8` | 4 | 4 | 0 | 0 |
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
-| [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 83 | 4 | 0 |
-| **Total** | | | 652 | 631 | 21 | 47 |
+| [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 86 | 1 | 0 |
+| **Total** | | | 652 | 636 | 16 | 47 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
 workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
@@ -284,18 +284,19 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 | [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c`, `957604eb` | 27 | 22 | 5 | 19 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d` | 648 | 234 | 414 | 0 |
-| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 26 | 6 | 0 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 648 | 231 | 417 | 0 |
+| [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 28 | 4 | 0 |
 | [test_backup.md](test_backup.md) | `tests/store/test_backup.py` | `c9e05028` | 17 | 17 | 0 | 4 |
 | [test_cli_backup.md](test_cli_backup.md) | `tests/test_cli_backup.py` | `c9e05028` | 5 | 5 | 0 | 0 |
-| **Total** | | | 1403 | 875 | 528 | 168 |
+| **Total** | | | 1403 | 876 | 527 | 168 |
 | [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
 
 The `outside_proof.md` row counts reads, not tests, and is not summed in the total: it maps no `am` test file, so
 `Tests` is `—`; `Mapped` is its 309 driven reads and `Left` its 81 reads not proved (69 `NOT_PROVED` entries).
 
-Of `test_cli.md`'s 417 `left` rows, 415 are the write commands (`run`, `resume`, `pause`, `cancel`, `reset`) and their
-error envelope, left for milestone 5; the other two give their own reasons.
+The `test_cli.md` row is the file as milestone 2 left it. Of its 417 `left` rows, 415 are the write commands (`run`,
+`resume`, `pause`, `cancel`, `reset`) and their error envelope, left for milestone 5, whose table counts what became of
+them; the other two give their own reasons.
 
 The `left` rows of `test_store.md`, `test_db.md`, `test_journal.md` and `test_cli_read_only.md` that test migration,
 the migration marker, the verbatim reader or `export` are left because that code is not brought over (design
@@ -952,34 +953,35 @@ nothing to close.
 
 Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` counts the rows with the verdict
 `added` in `## Tests` plus the new tests listed under `## Added`, one bullet or one `added` table row each
-(`test_rollup.md`, `test_board.md` and `test_fake_board.md` list theirs as a table).
+(eight maps list theirs as a table: `test_worktree.md`, `test_stale_base.md`, `test_docs_commit.md`,
+`test_integrate_step.md`, `test_rollup.md`, `test_board.md`, `test_fake_board.md` and `test_walk.md`).
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 35 | 9 | 0 |
-| [test_stale_base.md](test_stale_base.md) | `tests/steps/test_stale_base.py` | `217474fe`, `9f7e3355` | 9 | 9 | 0 | 0 |
+| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 41 | 3 | 26 |
+| [test_stale_base.md](test_stale_base.md) | `tests/steps/test_stale_base.py` | `217474fe`, `9f7e3355` | 9 | 9 | 0 | 15 |
 | [test_plan_check.md](test_plan_check.md) | `tests/steps/test_plan_check.py` | `b0619ec5` | 41 | 41 | 0 | 10 |
-| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 0 |
-| [test_integrate_step.md](test_integrate_step.md) | `tests/steps/test_integrate.py` | `6f22906b` | 39 | 39 | 0 | 0 |
+| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 24 |
+| [test_integrate_step.md](test_integrate_step.md) | `tests/steps/test_integrate.py` | `6f22906b` | 39 | 39 | 0 | 11 |
 | [test_verify.md](test_verify.md) | `tests/steps/test_verify.py` | `b17113d5`, `4ecbfcef`, `b71967cd` | 87 | 87 | 0 | 17 |
 | [test_rollup.md](test_rollup.md) | `tests/steps/test_rollup.py` | `6cd37fc7` | 35 | 35 | 0 | 7 |
-| [test_board.md](test_board.md) | `tests/test_board.py` | `3f7d3404` | 70 | 41 | 29 | 17 |
+| [test_board.md](test_board.md) | `tests/test_board.py` | `3f7d3404` | 70 | 42 | 28 | 17 |
 | [test_fake_board.md](test_fake_board.md) | `tests/test_fake_board.py` | `6cd37fc7` | 33 | 27 | 6 | 18 |
-| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 122 | 16 | 20 |
+| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 129 | 9 | 20 |
 | [test_integrate_workflow.md](test_integrate_workflow.md) | `tests/test_integrate_workflow.py` | `6eaf7a21`, `6215a331` | 6 | 6 | 0 | 0 |
 | [test_state.md](test_state.md) | `tests/runtime/test_state.py` | `efdcbfa8` | 5 | 5 | 0 | 1 |
 | [test_context.md](test_context.md) | `tests/runtime/test_context.py` | `efdcbfa8` | 6 | 5 | 1 | 8 |
 | [test_bridge.md](test_bridge.md) | `tests/runtime/test_bridge.py` | `da7f6748` | 6 | 6 | 0 | 3 |
 | [test_checkpoint.md](test_checkpoint.md) | `tests/runtime/test_checkpoint.py` | `3a6bd80f` | 22 | 22 | 0 | 12 |
 | [test_compile.md](test_compile.md) | `tests/runtime/test_compile.py` | `5334e07d` | 34 | 34 | 0 | 10 |
-| [test_walk.md](test_walk.md) | `tests/runtime/test_walk.py` | `c4d3cf88`, `ce03275f` | 30 | 29 | 1 | 0 |
-| [test_engine.md](test_engine.md) | `tests/test_engine.py` | `e12a99f9`, `6215a331` | 91 | 90 | 1 | 10 |
+| [test_walk.md](test_walk.md) | `tests/runtime/test_walk.py` | `c4d3cf88`, `ce03275f` | 30 | 29 | 1 | 45 |
+| [test_engine.md](test_engine.md) | `tests/test_engine.py` | `e12a99f9`, `6215a331` | 91 | 91 | 0 | 10 |
 | [test_engine_registry.md](test_engine_registry.md) | `tests/runtime/test_engine_registry.py` | `5334e07d` | 6 | 6 | 0 | 1 |
 | [test_stop_bridge.md](test_stop_bridge.md) | `tests/runtime/test_stop_bridge.py` | `da7f6748`, `6215a331` | 10 | 10 | 0 | 0 |
 | [test_cancellation.md](test_cancellation.md) | `tests/runtime/test_cancellation.py` | `da7f6748`, `6215a331` | 7 | 7 | 0 | 0 |
 | [test_resume.md](test_resume.md) | `tests/runtime/test_resume.py` | `6215a331` | 36 | 36 | 0 | 0 |
-| [test_exactly_once.md](test_exactly_once.md) | `tests/runtime/test_exactly_once.py` | `6215a331` | 15 | 15 | 0 | 1 |
-| **Total** | | | 807 | 743 | 64 | 135 |
+| [test_exactly_once.md](test_exactly_once.md) | `tests/runtime/test_exactly_once.py` | `6215a331` | 15 | 15 | 0 | 2 |
+| **Total** | | | 807 | 758 | 49 | 257 |
 | [steps_seam_verify.md](steps_seam_verify.md) | — (the steps' seam recording, step `verify`) | `b17113d5`, `4ecbfcef` | — | 119 | 0 | 0 |
 | [steps_seam_docs_commit.md](steps_seam_docs_commit.md) | — (the steps' seam recording, step `docs_commit`) | `3429c885`, `9f7e3355` | — | 30 | 30 | 0 |
 | [steps_seam_integrate.md](steps_seam_integrate.md) | — (the steps' seam recording, step `integrate`) | `6f22906b` | — | 23 | 34 | 0 |
@@ -999,17 +1001,15 @@ Milestone 4's cards also changed earlier maps, which stay counted in their own m
 [test_task.md](test_task.md) in milestone 1's, [test_checkpoints.md](test_checkpoints.md) in milestone 2's and
 [test_locks.md](test_locks.md) in milestone 3's.
 
-Each of the 64 `left` rows and each of the 100 left cases gives its reason in its map, and none names a card of
-milestone 4 as what is still to come. `test_board.md`'s 29 rows and `test_fake_board.md`'s 6 test the `brd` binary's
-argv, envelope, payload and process, which an in-process board does not have. `test_dispatch.md`'s 16 are the runner's
-construction by the run commands (milestone 5), the `on_spawn` hook a launch no longer has, the `RecordedRuns`
-adapter's reading of a run, and a result-model table by name that does not exist. Six of `test_worktree.md`'s 9 are
-the lock's keying, layers and waiting, proved by the tests of `harness`'s `ProcessLocks` they name, and the other
-three threads on real git (its Finding 5). The source scans `left` in `test_context.md` and `test_walk.md` are held
-by `xarch check --strict`; `test_docs_commit.md`'s one is the real symlinked worktree, proved in halves, and
-`test_engine.md`'s one `am`'s default clock, which is not brought over. The 100 left cases build real repositories or
-run real threads and record their final state, not the calls the step made, so each is proved in two halves, as its
-row says.
+Each of the 49 `left` rows and each of the 100 left cases gives its reason in its map, and none waits for a later
+milestone. `test_board.md`'s 28 rows and `test_fake_board.md`'s 6 test the `brd` binary's argv, envelope, payload and
+process, which an in-process board does not have. `test_dispatch.md`'s 9 are a frozen settings value and an unknown
+keyword, the `on_spawn` hook a launch no longer has, a result-model table by name that does not exist, and a runner
+built without a recorded run, which cannot be built. `test_worktree.md`'s 3 are threads on real git (its Finding 5).
+The source scans `left` in `test_context.md` and `test_walk.md` are held by `xarch check --strict`, and
+`test_docs_commit.md`'s one is the real symlinked worktree, proved in halves. The 100 left cases build real
+repositories or run real threads and record their final state, not the calls the step made, so each is proved in two
+halves, as its row says.
 
 ## Milestone 4: findings
 
@@ -1250,10 +1250,11 @@ a fact that leaves nothing to close.
 
 **test_cancellation.md**
 
-57. An `asyncio` cancel of the walk and the kill of its turn's process are not driven end to end; the kill is proved at
-    the bridge and a killed walk's resumable turn by the resume tests. `unlit cancel` stops a run at a phase boundary
-    (`tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel`), and no test
-    kills a running turn through a cancelled bridge call in the real composition. Milestone 5, the maintainer's call.
+57. An `asyncio` cancel of the walk and the kill of its turn's process were not driven end to end. Ctrl-C through the
+    real composition now kills the agent before the run's lease is released
+    (`tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`), and a killed
+    walk's resumable turn is proved by the resume tests. Closed by the deviation
+    [An interrupted run kills its agents](../engine-deviations.md#an-interrupted-run-kills-its-agents-and-keeps-its-lease-until-its-threads-return).
     [test_cancellation.md, Finding 1](test_cancellation.md#findings)
 
 **test_resume.md**
@@ -1376,9 +1377,9 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 |---|---|---|---|---|---|---|
 | [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b`, `76c49443`, `67fd98f3` | 32 | 26 | 6 | 9 |
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 16 |
-| [test_bases.md](test_bases.md) | `tests/test_bases.py` | `b97774ca` | 38 | 30 | 8 | 29 |
+| [test_bases.md](test_bases.md) | `tests/test_bases.py` | `b97774ca` | 38 | 32 | 6 | 29 |
 | [test_integration.md](test_integration.md) | `tests/test_integration.py` | `da5cbc72` | 13 | 12 | 1 | 12 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 390 | 25 | 111 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 395 | 20 | 111 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
 | [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 371 | 5 | 222 |
 | [replay.md](replay.md) | — (the 70 scenario recordings of milestone 0) | `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`, `4b324ec4`, `4bde458b` | — | 53 | 17 | 0 |
@@ -1387,10 +1388,9 @@ The `test_runs.md` row was 24 mapped and 8 left before this count; the map file 
 row now gives the file's numbers.
 
 The `test_cli.md` row counts the `test_cli` rows milestone 2 left to milestone 5: the 415 write-command rows of the
-417 `left` rows it ended with. It read 361 rows, 338 mapped, 23 `left` and 99 added before this count. Over milestones 2
-and 5 together the file's 648 `am` tests are 621 mapped (231 by milestone 2's cards before milestone 5, 390 by
-milestone 5's) and 27 `left` (the 25 above and 2 of milestone 2's own), with 111 `## Added` rows, all of milestone 5;
-each `left` row gives its reason in the map.
+417 `left` rows it ended with. Over milestones 2 and 5 together the file's 648 `am` tests are 626 mapped (231 by
+milestone 2's cards, 395 by milestone 5's) and 22 `left` (the 20 above and 2 of milestone 2's own), with 111 `## Added`
+rows, all of milestone 5; each `left` row gives its reason in the map.
 
 The `replay.md` row counts scenarios, not tests, and is not summed: `Mapped` is its 3 `replayed` and 50 `deviation`
 rows, `Left` its 17 `left` rows. The `left` rows give their reasons in [replay.md](replay.md#findings):
@@ -1461,6 +1461,61 @@ function each carries:
   `test_list_checkpoint_cards.py`, `test_locate_repo.py`, `test_load_run.py`, `test_read_recorded_run.py`,
   `test_find_live_claim.py`, `test_show_live_lease.py`, `test_pending_comments.py`,
   `test_record_comment_failure.py`) and by `tests/modules/runstore/adapters/test_db_run_holds.py` and `test_db_run_reads.py`.
+
+## Milestone 5: findings
+
+This section gathers only the findings of the milestone-5 maps that are still open. Every other finding of those maps
+is closed, or marked "None, by design", in the map itself. The open `test_cli.md` Finding 30 is milestone 2's and is
+listed in its section above. Each entry gives the finding in short, then what closes it, then a link to the full text.
+
+**test_bases.md**
+
+1. A relaunch re-merging nothing, a removed worktree re-added, a sha tip, a conflict left in progress for a person and
+   a resumed resolver are driven end to end by no test. Milestone 5, the maintainer's call.
+   [test_bases.md, Finding 2](test_bases.md#findings)
+2. A `parked` or `escalated` resolver checkpoint, and two bases in one run leaving one `bases` story, are proved only
+   in halves. Milestone 5, the maintainer's call. [test_bases.md, Finding 3](test_bases.md#findings)
+3. The resume refusal keeps `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no runner
+   factory. Milestone 5, the maintainer's call. [test_bases.md, Finding 6](test_bases.md#findings)
+
+**test_integration.md**
+
+4. `MERGE_HEAD` left in place by a resolver that does not finish, and a person's commit kept on relaunch, are driven
+   end to end by no test. Milestone 5, the maintainer's call. [test_integration.md, Finding 2](test_integration.md#findings)
+5. That a run holding an Integrate story rebuilds from its events is proved only in halves. Milestone 5, the
+   maintainer's call. [test_integration.md, Finding 3](test_integration.md#findings)
+6. A story whose tip does not exist is refused by the merge, after earlier tips were merged, where bases refuses up
+   front; carried from `am`. Milestone 5, the maintainer's call.
+   [test_integration.md, Finding 4](test_integration.md#findings)
+
+**test_orchestrate.md**
+
+7. A cancelled story run's comments name `unlit run --milestone` as the next command, though relaunching a story is
+   `run --story`. Milestone 5, the maintainer's call. [test_orchestrate.md, Finding 40](test_orchestrate.md#findings)
+
+**test_cli.md**
+
+8. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
+   maintainer's call. [test_cli.md, Finding 56](test_cli.md#findings)
+9. A canceled run is refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
+   Milestone 5, the maintainer's call. [test_cli.md, Finding 57](test_cli.md#findings)
+10. A resumed `task` run posts no outcome comment on its card, as in `am`. Milestone 5, the maintainer's call.
+    [test_cli.md, Finding 58](test_cli.md#findings)
+
+**replay.md**
+
+11. `contract_resume` is not compared: a resumed card finds its own validated plan. Milestone 5, the maintainer's call.
+    [replay.md, Finding 1](replay.md#findings)
+12. `contract_backup` is not compared: the backup's size follows the length of the temporary folder. Milestone 5, the
+    maintainer's call. [replay.md, Finding 2](replay.md#findings)
+13. Three relaunch scenarios are not compared: a relaunched card skips to the plan check. Milestone 5, the maintainer's
+    call. [replay.md, Finding 3](replay.md#findings)
+14. Ten scenarios are not compared: commits landing in the same second change the masked form. Milestone 5, the
+    maintainer's call. [replay.md, Finding 4](replay.md#findings)
+15. `board_down_comments` runs neither its form nor its checks: `unlit` calls no `brd`. Milestone 5, the maintainer's
+    call. [replay.md, Finding 5](replay.md#findings)
+16. `store_busy_exit_3` is not compared: its heartbeat lines follow the timing. Milestone 5, the maintainer's call.
+    [replay.md, Finding 6](replay.md#findings)
 
 ## Not yet brought over
 
@@ -1633,8 +1688,9 @@ Milestone 5 brought over, into `runs` unless named:
   and register the five write commands (card `67fd98f3`), which paid the four debts of "Milestone 4: left for the
   composition root, milestone 5" above.
 
-The per-map files keep the `Milestone 5` closings their cards wrote; this README carries the closing that replaced
-each, in the findings sections above.
+The per-map files of milestones 1 to 4 keep the `Milestone 5` closings their cards wrote; this README carries the
+closing that replaced each, in the findings sections above. The milestone-5 maps carry their closings in place, and
+"Milestone 5: findings" above lists those still open.
 
 **Test files**
 
@@ -1697,13 +1753,20 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 - [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
 - [test_db.md, Finding 12](test_db.md#findings): the reader's sidecar check races a writer's first write.
 - [test_cli.md, Finding 30](test_cli.md#findings): `RunstoreController._REFUSED` still catches every `ValueError`.
+- [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
+- [test_cli.md, Finding 57](test_cli.md#findings): a canceled `task` run is told `unlit run --milestone`.
+- [test_cli.md, Finding 58](test_cli.md#findings): a resumed `task` run posts no outcome comment.
+- [test_orchestrate.md, Finding 40](test_orchestrate.md#findings): a canceled story run's comments name
+  `unlit run --milestone`.
+- [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
+- [test_bases.md, Finding 6](test_bases.md#findings): the resume refusal still says "a runner factory".
+- [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
+- [test_integration.md, Finding 4](test_integration.md#findings): a missing story tip is refused only at its merge.
 - [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
   [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
 - [test_docs_commit.md, Finding 2](test_docs_commit.md#findings): a commit whose raw object is not UTF-8.
 - [test_integrate_step.md, Finding 2](test_integrate_step.md#findings): staged and unstaged modifications read alike.
 - [test_integrate_step.md, Finding 3](test_integrate_step.md#findings): an unreadable touched file in the merge gate.
-- [test_cancellation.md, Finding 1](test_cancellation.md#findings): no test kills a running turn through a cancelled
-  bridge call in the real composition.
 - The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
 - Item 2 above: milestone 5 on `main` with CI green.
 - Item 5 above: `xarch review` with the decision model's key, and each doubt read.

@@ -7,8 +7,9 @@ A row is proved by `replay` (`tests/scenario/replay_subject.py`): the scenario's
 equals `expected_form` (`tests/scenario/replay_expected.py`): the recording after `as_unlit`, with each decided
 difference of `docs/project/engine-deviations.md` applied. Run one row with
 `uv run pytest tests/scenario -k <scenario> -q`. A row is `replayed` when the replay equals the recording renamed,
-`deviation` when it equals it only with the linked deviations applied, and `left` when no card has replayed it yet, with
-the card that will.
+`deviation` when it equals it only with the linked deviations applied, and `left` when its form is not compared with the
+recording, with the card that decided so and the reason: the scenario's own checks still run against `unlit`, except for
+`board_down_comments`, which cannot be driven, so neither its form nor its checks run (Findings 5).
 
 ## Findings
 

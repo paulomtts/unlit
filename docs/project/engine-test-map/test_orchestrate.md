@@ -94,9 +94,13 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
    are not yet wired to `runs`. That a run of another repository's project is absent from `load_run` (`t:4633`) is the
    adapter's to prove. Closed by card `67fd98f3`:
    `tests/modules/runstore/adapters/test_db_run_reads.py::test_load_run_answers_the_projects_run_as_json` and
-   `::test_load_run_of_another_projects_run_is_none` prove the read; `RunstoreRunRecords` and
-   `WorkflowControllerSteps` are in `unlit/bootstrap/` (its tests lie in no tier), run through the real wiring by
-   `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+   `::test_load_run_of_another_projects_run_is_none` prove the read; `RunstoreRunRecords` and `WorkflowControllerSteps`
+   are in `unlit/bootstrap/` (its tests lie in no tier), and through the real wiring a resume reads the run in
+   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]`, a milestone
+   run refreshes git in
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`,
+   and a relaunch sets a stale story's card status in
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_relaunch_rolls_a_stale_story_up_through_the_real_wiring`.
 8. The milestone engine takes the workflows' digests by name (`digests`, which must name `task` and `integrate`;
    `ME::test_construction_refuses_digests_missing_a_workflow`), as `resume_checkpoints` does. Reading them from
    `workflow` needs a use case of its contract that answers a declared workflow's digest; its only caller is the
@@ -129,8 +133,9 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
 12. `RunCheckpoint` holds what a resume reads; what the walker needs besides to continue it (its saved time and turn
     floor) is added with the walker's adapter. Closed by card `67fd98f3`: `RunCheckpoint` carries `saved_at` and
     `floor`
-    (`tests/modules/runs/domain/test_resume.py::test_a_checkpoint_names_no_saved_time_and_no_floor_unless_given`);
-    Milestone 5, the replay of story S9 resumes a recorded checkpoint through the walker.
+    (`tests/modules/runs/domain/test_resume.py::test_a_checkpoint_names_no_saved_time_and_no_floor_unless_given`), and
+    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[milestone_card_killed_in_plan]`
+    resumes a recorded checkpoint through the walker.
 13. The unknown-run refusal names `` `unlit runs` `` (`MR::test_a_run_the_records_do_not_hold_is_an_unknown_run`).
     Closed by `adace35`: see [engine-deviations.md](../engine-deviations.md).
 14. `MilestonePreflight` carries no drive and the preflight takes no `driver`: the engine builds the lanes' supervisor,
@@ -145,8 +150,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
 16. `RunsBoard`'s `roots` and `tree` have a fake and no adapter (the shape is `workflow`'s `BoardModuleBoard`). Closed
     by card `67fd98f3`: `BoardModuleRunsBoard` wraps the workflow module's board adapter
     (`tests/modules/workflow/adapters/test_board_module_board.py`) and is in `unlit/bootstrap/` (its tests lie in no
-    tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    tier); a milestone run reads both through it in
+    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
 17. Card `bf93cdf1` (not in this card's base) also creates `runs_board.py`, `fake_runs_board.py`,
     `test_runs_board.py` and `BoardError`, and card `b97774ca` adds `WorkflowSteps.ref_exists` and the fake's
     `refs`; both sides are written to merge as a union (same names, signatures, docstrings, constructor and
@@ -169,9 +174,10 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `--repo-dir` is `Settle`'s (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`). Closed by card `76c49443`.
 23. `_local_branch_exists` is not built: the board preflight's lookup is `WorkflowSteps.ref_exists(root,
     "refs/heads/<branch>")`, whose adapter is proved over a scripted git
-    (`tests/modules/workflow/application/test_check_ref.py`); that a real git answers `False` for a same-named tag or
-    remote-tracking ref and fails with exit 128 outside a repository is proved by real git only in the board scenarios,
-    whose replay is card `5ca8f66f`'s. Closed by card `5ca8f66f`.
+    (`tests/modules/workflow/application/test_check_ref.py`); that a real git answers exit 1 (`False`) for a same-named
+    tag or remote-tracking ref and fails with exit 128 outside a repository is proved on that lookup by
+    `tests/git/modules/workflow/adapters/test_git_cli.py::test_the_local_branch_lookup_answers_for_local_branches_only`.
+    Closed by card `5ca8f66f`.
 24. The board preflight takes an absolute root and refuses a relative one
     (`BF::test_bad_arguments_are_refused_before_the_board_is_read`), as the milestone and story preflights do;
     `Settle` locates `--repo-dir` (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`). Closed by card `76c49443`.
@@ -191,7 +197,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     prefix; and every needed branch is looked up before any milestone's blockers are judged, so a lookup's
     `WorkflowStepError` wins over an earlier milestone's `MilestoneBlockersError`, and a branch two milestones need is
     looked up once, not once per milestone (`MB::test_a_branch_two_milestones_need_is_looked_up_once`,
-    `BF::test_a_branch_two_milestones_need_is_looked_up_once`). None, by design.
+    `BF::test_a_branch_two_milestones_need_is_looked_up_once`). Closed by the deviation
+    [A board preflight derives every prefix and looks up every branch before it judges any](../engine-deviations.md#a-board-preflight-derives-every-prefix-and-looks-up-every-branch-before-it-judges-any).
 28. No `am` test names `StoryRecorder`; its writes, outcomes and `KeyError` refusals are proved by the `SR` tests, and
     that each lane makes the right calls in the right order (the rows a lane's run leaves behind) by the lane rows of
     `test_orchestrate.md`. A `subtask_row` given with no subtask id raises `KeyError` instead of failing an `assert`;
@@ -204,8 +211,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `BasesService` is built with, and `resume_from` defaults to `None` there, so the lanes call `BasesService.build`
     directly. Wiring production's walker into the `BasesService` the lanes get is the composition root's. Closed by
     card `67fd98f3`: `_runs` builds `BasesService` with the run's walker, in `unlit/bootstrap/` (its tests lie in no
-    tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    tier), and that walker resolves a merged base's conflict through the real wiring in
+    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
 32. Both lanes post their comments through the run's `RunCommentService`, after the outcome each reports is recorded:
     a done comment on each finished subtask, an escalation comment on the escalated one (keyed by the lease token), a
     base-failed comment on a story whose merged base failed; a board refusal is one more warning on the outcome
@@ -235,8 +242,9 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `67fd98f3`: `tests/modules/runstore/application/test_show_open_checkpoint.py` and
     `tests/modules/runstore/adapters/test_db_run_reads.py::test_checkpoint_reads_answer_the_saved_rows` prove the
     closed-card rule over real rows.
-37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and is proved
-    end to end only by the replay. Milestone 5: the replay.
+37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and is proved end
+    to end only by the replay. Closed by card `4bde458b`:
+    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[live_pause_resume]`.
 38. A lane runs on a worker thread, which cannot be cancelled. When the graph's run is killed (a lane's
     `KeyboardInterrupt` or other `BaseException`) or cancelled, `supervise` aborts the run's stop, which kills what each
     lane's agent started, and ends only once every lane's thread has returned, so the hold is released after them
@@ -268,8 +276,9 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     and `IntegrationService` on `FakeSubtaskWalker`. Closed by card `67fd98f3`:
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_free_lease_was_taken_over_from_nobody` proves the
     takeover; `_runs` builds the poster and the integration factories, in `unlit/bootstrap/` (its tests lie in no
-    tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    tier), and a milestone run posts its comments and resolves an Integrate conflict through them in
+    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
+    (also `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]`).
 44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): its `detach` is card
     `bfe79a91`'s (`RN::test_a_refusal_is_the_same_with_or_without_detach`) and its `dry_run` is card `f809f3cb`'s
     (`RN::test_run` rows `a milestone is previewed`, `a story is previewed`, `a board is previewed`, `a detached dry
@@ -295,7 +304,10 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `76c49443`.
 48. The real fork, the real `run.log` and `report.json` at mode 0600, a lease row naming the child's pid and this host,
     and a child that adopts the lease over its own store are proved together only end to end (`detached_*`,
-    `story_detached_*`, `detached_board*`). Milestone 5: the replay.
+    `story_detached_*`, `detached_board*`). Closed by card `4b324ec4`:
+    `tests/scenario/test_replay_runs.py::test_a_scenario_whose_form_is_left_still_passes_its_checks[detached_milestone]`
+    (the files' modes, the lease's pid and the report) and
+    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_detached_pause_resume]`.
 49. The adapter `HarnessRunDetacher`, which would carry `RunDetacher` to `harness`'s `OpenRunLog`, `OpenBoardLog`,
     `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused`
     as `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract`
@@ -303,8 +315,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     which `xarch check --strict` refuses. `RunDetacher` is proved over `FakeRunDetacher` (`RD`), and every service
     over it. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_detached_runs_log_lands_in_runstores_run_folder` proves the log
-    lands in runstore's run folder; `HarnessRunDetacher` is built in `unlit/bootstrap/`, and its detached runs are
-    driven by Milestone 5, the replay of story S9.
+    lands in runstore's run folder; `HarnessRunDetacher` is built in `unlit/bootstrap/`, and the replay of story S9
+    drives its detached runs (Finding 48).
 
 ## Where each name went
 
@@ -430,9 +442,9 @@ Not built here:
 | `test_a_done_subtask_is_skipped_but_still_anchors_the_next_base:1626` | reshaped | `MN::test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent` | with `t:1644` in one test |
 | `test_a_story_blocked_by_a_done_story_roots_on_that_storys_tip:1644` | reshaped | `MN::test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent` | with `t:1626` in one test |
 | `test_every_drivers_warnings_reach_the_result_in_order:1665` | reshaped | `MN::test_every_drives_warnings_reach_the_report_in_census_order` | the second story finishes first, gated on a `threading.Event` |
-| `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | reshaped | `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring` | the drivers are `_runs`' `SuperviseFactory`, built from the run's walker, never read at call time (Finding 43) |
+| `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | reshaped | `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring` | the drivers are `_runs`' `SuperviseFactory`, built from the run's walker, never read at call time; its lanes drive every subtask (Finding 43) |
 | `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | reshaped | `SD::test_a_drive_is_journalled_and_answers_the_scripted_drive`, `KD::test_the_drive_walks_task_with_the_gate_parameters` | the port is `runs`' own; `SubtaskDriveService` is the drive that fits it (Finding 35) |
-| `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | reshaped | `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring` | Integrate's walker is `_runs`' `IntegrationFactory`, built from the run's walker (Finding 43) |
+| `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | reshaped | `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]` | Integrate's walker is `_runs`' `IntegrationFactory`, built from the run's walker (Finding 43) |
 | `test_the_engine_selecting_modules_never_import_pygents:1735` | left | — | held by `xarch check --strict`: `pygents-only-in-workflow` (`architecture/unlit/unlit.yaml:393`), run by `tests/architecture/test_rules.py`; no `runs` file imports pygents |
 | `test_an_integrate_escalation_is_recorded_and_reported_with_its_story_and_files:1747` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented`, `ME::test_an_integrate_escalation_records_escalated_and_reports_its_payload` | row `conflict` |
 | `test_an_integrate_that_raises_propagates_and_the_run_is_never_recorded_done:1782` | moved | `MN::test_an_integrate_that_raises_propagates_and_the_run_is_never_done` |  |
@@ -660,8 +672,8 @@ Not built here:
 | `test_run_board_engine_gives_the_same_payload_run_board_gives:8377` | moved | `BR::test_engine_gives_the_payload_run_gives` |  |
 | `test_run_board_engine_uses_the_preflights_lane_bound_and_forwards_run_arguments:8398` | reshaped | `BR::test_every_run_argument_reaches_each_milestone`, `BR::test_every_milestone_runs_on_one_shared_semaphore` | the bound is the preflight's |
 | `test_run_board_engine_on_an_empty_preflight_starts_no_event_loop:8437` | moved | `BR::test_an_empty_preflight_answers_inside_a_running_loop_without_starting_one` |  |
-| `test_local_branch_exists_answers_only_for_local_branches:8478` | reshaped | `BF::test_an_unlanded_done_blockers_branch_is_used_only_when_present`, `tests/modules/workflow/application/test_check_ref.py::test_check_ref` | the lookup asked is `refs/heads/<branch>`; row `a ref git answers exit 1 for does not exist`; a real git's tag and remote-tracking refs are Finding 23 |
-| `test_local_branch_exists_propagates_a_git_error_that_is_not_an_answer:8489` | reshaped | `BF::test_a_lookup_failure_propagates_unchanged`, `tests/modules/workflow/application/test_check_ref.py::test_check_ref` | row `a broken repository is a git failure never read as absent`; a real git's exit 128 is Finding 23 |
+| `test_local_branch_exists_answers_only_for_local_branches:8478` | reshaped | `BF::test_an_unlanded_done_blockers_branch_is_used_only_when_present`, `tests/modules/workflow/application/test_check_ref.py::test_check_ref` | the lookup asked is `refs/heads/<branch>`; row `a ref git answers exit 1 for does not exist`; a real git's tag and remote-tracking refs are `tests/git/modules/workflow/adapters/test_git_cli.py::test_the_local_branch_lookup_answers_for_local_branches_only` (Finding 23) |
+| `test_local_branch_exists_propagates_a_git_error_that_is_not_an_answer:8489` | reshaped | `BF::test_a_lookup_failure_propagates_unchanged`, `tests/modules/workflow/application/test_check_ref.py::test_check_ref` | row `a broken repository is a git failure never read as absent`; a real git's exit 128 is the same test's row `outside a repository is a failure and no answer` (Finding 23) |
 | `test_preflight_milestone_refuses_a_blocker_cycle_before_refreshing_git:8528` | reshaped | `PF::test_a_refusal_leaves_nothing_behind` | row `a sibling cycle`: through the board a sibling cycle is `CensusOrderError` from the census, as `am`'s docstring says; `DependencyCycleError` of `plan_levels` is `PL`'s |
 | `test_preflight_milestone_refuses_an_ambiguous_needle_before_refreshing_git:8551` | moved | `PF::test_a_refusal_leaves_nothing_behind` | row `an ambiguous needle` |
 | `test_preflight_milestone_refuses_a_claimed_key_before_refreshing_git:8565` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | row `a live claim on the milestone card` |

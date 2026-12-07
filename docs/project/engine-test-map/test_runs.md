@@ -32,12 +32,14 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
    `repo-dir-before-base`,
    `tests/modules/runs/application/services/test_run_flags_service.py::test_the_base_asked_is_the_settled_one_at_the_located_root`),
    so `RepoDirError` comes before `BaseBranchError`, as in `am`. Closed by card `76c49443`.
-4. The adapter `WorkflowModuleSteps`, which carries out `WorkflowSteps.run_git` by sending `workflow`'s `RunGit` once
-   (`GitRan(stdout)` → `stdout` untouched, any `GitFailed` → `None`, `StepRefused(message)` → `ValueError(message)`),
-   is not built: its import of `unlit.modules.workflow.contract` closes the import cycle `runs → workflow → runstore →
-   runs` (`runstore`'s adapters name the run records of `runs`' contract), which `xarch check --strict` refuses. Until
-   one edge is cut, `BaseBranchService` is reached only with `FakeWorkflowSteps`, and every later card that puts a
-   `runs` adapter over `workflow`'s controller meets the same cycle. Milestone 5, the maintainer's call.
+4. `WorkflowSteps.run_git` sends `workflow`'s `RunGit` once (`GitRan(stdout)` → `stdout` untouched, any `GitFailed` →
+   `None`, `StepRefused(message)` → `ValueError(message)`). Its adapter cannot live in `runs`, since an import of
+   `unlit.modules.workflow.contract` there closes the import cycle `runs → workflow → runstore → runs` (`runstore`'s
+   adapters name the run records of `runs`' contract), which `xarch check --strict` refuses; it is
+   `WorkflowControllerSteps` in `unlit/bootstrap/`, as every `runs` adapter over another engine module is. Closed by
+   card `67fd98f3`: `tests/acceptance/test_composition.py::test_the_runs_steps_adapter_runs_git_through_workflow` and
+   `::test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error` prove the three answers through the
+   real wiring.
 5. `RunnerFactory` is not brought over: the card run builds its driver from the recorded run row through
    `DriverFactory` (`test_card_run_service.py::test_the_driver_is_built_once_from_the_recorded_started_run` proves the
    launcher, the warning and the timeouts reach it); turning that row's config into `workflow`'s `AgentSettings` is
@@ -70,7 +72,7 @@ Abbreviations: `RI` is `tests/modules/runs/application/logic/test_run_id.py`, `W
 | `RUN_ID_TIME_FORMAT` (29), `mint_run_id` (167) | `unlit/modules/runs/application/logic/run_id.py` | a pure rule over a card id and a given time |
 | `WORKTREE_PARTS` (32), `worktree_for` (177) | `unlit/modules/runs/application/logic/worktree_path.py` | a pure path join; the repository is given absolute (Finding 3) |
 | `BaseBranchError` (45) | `unlit/modules/runs/domain/errors.py` | the refusal of the base-branch rule, a `RuntimeError` (Finding 1) |
-| `_git_out` (109) | `WorkflowSteps.run_git` (`unlit/modules/runs/application/ports/workflow_steps.py`); the stripping in `unlit/modules/runs/application/logic/base_branch.py` | git runs only through `workflow`; the adapter over its `RunGit` is not built yet (Finding 4) |
+| `_git_out` (109) | `WorkflowSteps.run_git` (`unlit/modules/runs/application/ports/workflow_steps.py`); the stripping in `unlit/modules/runs/application/logic/base_branch.py` | git runs only through `workflow`; the adapter over its `RunGit` is `WorkflowControllerSteps` in `unlit/bootstrap/` (Finding 4) |
 | `_branch_exists` (117), `_branch_candidates` (125), `resolve_base_branch` (130) | `BaseBranchService.resolve` (`unlit/modules/runs/application/services/base_branch_service.py`) with `branch_probes`, `derived_names`, `listed_branches` (`logic/base_branch.py`) | the sequence of git calls is a service over the port; the parsing is pure |
 | `CliError`, `RepoDirError`, `resolve_repo_dir`, `UnknownRunError`, `unknown_run` | `runstore` (milestone 2) | already brought over |
 | `NotResumableError` (73), `CheckpointMismatchError` (83) | `unlit/modules/runs/domain/errors.py` | the two refusals of `resume`, `RuntimeError`s (Finding 7) |

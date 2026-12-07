@@ -4,10 +4,11 @@ Source: `am` at `74cc2a0`, `tests/store/test_outbox.py`. Cards `2e6e336b`, `8842
 
 ## Findings
 
-1. No production code uses `DbOutbox` yet: in `am` its callers are `store/writer.py` and `comments.py` (milestones 2
-   and 5). It has no port; the card that first uses it adds one. `runs` names its need as `OutboxRecords` (card
-   `bf93cdf1`), whose adapter waits on [test_runs.md, Finding 4](test_runs.md#findings). Milestone 5, the
-   maintainer's call.
+1. `DbOutbox` has no port: `runstore`'s own adapters use it, and `runs` names its need as `OutboxRecords` (card
+   `bf93cdf1`). Closed by card `67fd98f3`: `OutboxRecords` is `RunstoreOutboxRecords` in `unlit/bootstrap/`, over
+   `runstore`'s outbox use cases and `DbOutbox`, and
+   `tests/acceptance/test_composition.py::test_a_queued_comment_is_pending_with_the_fields_it_was_queued_with` queues
+   one through the real wiring.
 2. `DbOutbox` takes the `SqliteClient` and joins the caller's transaction, as `DbLeases` does; alone, a write is rolled
    back when the block it opens ends (`T::test_a_write_outside_a_callers_block_leaves_no_row`). Milestone 2, the
    maintainer's call.

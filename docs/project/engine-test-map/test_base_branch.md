@@ -18,9 +18,12 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_base_branch
    (`tests/modules/runs/application/test_settle.py::test_settle` row `base-derived`) and the command hands it to the
    dry run (`tests/cli/commands/test_run.py::test_the_settled_values_reach_run` row
    `dry-run-keeps-the-settled-values`). Closed by card `76c49443`.
-3. Every base-branch row scripts git's answers through `FakeWorkflowSteps`; that real git answers those four commands
-   as scripted (exit 1 for a missing ref, `origin/<name>` from `symbolic-ref --short`) is proved by `workflow`'s
-   `GitCli` and `RunGit` tests and by the replay. Milestone 5 (the replay, story S9).
+3. Every base-branch row scripts git's answers through `FakeWorkflowSteps`; that real git answers those commands as
+   scripted (exit 1 for a missing ref, `origin/<name>` from `symbolic-ref --short`) is proved by
+   `tests/git/modules/workflow/adapters/test_git_cli.py::test_the_local_branch_lookup_answers_for_local_branches_only`,
+   `::test_the_short_symbolic_ref_lookups_of_a_base_branch` and its `for-each-ref` rows, and a card run with no
+   `--base-branch` derives one through the real wiring. Closed by card `67fd98f3`:
+   `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
 
 ## Where each name went
 
@@ -37,7 +40,7 @@ As in [test_runs.md](test_runs.md#where-each-name-went): `resolve_base_branch` a
 | `test_master_is_used_only_when_it_exists:60` | reshaped | `BS::test_resolve` | rows `master-checked-out`, `master-when-detached`, `no-default-on-an-unborn-branch` |
 | `test_an_explicit_existing_branch_is_kept:69` | reshaped | `BS::test_resolve` | row `explicit-local-branch-kept` |
 | `test_an_explicit_missing_branch_is_refused_listing_the_candidates:76` | reshaped | `BS::test_resolve`, `RE::test_a_base_branch_refusal_names_the_repository_and_the_branches` | row `explicit-missing-refused-listing-branches`; the message by itself |
-| `test_a_missing_base_branch_is_refused_in_preflight_and_leaves_nothing:100` | reshaped | `tests/modules/runs/application/test_settle.py::test_settle`, `tests/cli/commands/test_run.py::test_a_settle_refusal_is_an_envelope_at_exit_3_and_run_is_not_called`, `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git` | rows `base-missing`, `base-branch`; the exit is 3, not the 1 `am` gave; no git runs before the locate |
+| `test_a_missing_base_branch_is_refused_in_preflight_and_leaves_nothing:100` | reshaped | `tests/modules/runs/application/test_settle.py::test_settle`, `tests/cli/commands/test_run.py::test_a_settle_refusal_is_an_envelope_at_exit_3_and_run_is_not_called`, `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git` | rows `base-missing`, `base-branch`; the exit is 3, as in `am`; no git runs before the locate |
 | `test_a_milestone_dry_run_without_base_branch_plans_against_the_default:120` | reshaped | `tests/modules/runs/application/test_settle.py::test_settle`, `tests/cli/commands/test_run.py::test_the_settled_values_reach_run`, `tests/modules/runs/application/services/test_dry_run_service.py::test_a_milestone_preview_stacks_each_story_on_the_previous_ones_tip` | rows `base-derived`, `dry-run-keeps-the-settled-values` |
 
 ## Added

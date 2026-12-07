@@ -1005,13 +1005,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   (`A dark software factory.`; `contract_am.json:141`); a type column shows `<bool>` on a flag
   (`contract_pause.json:246`); options backed by the profile say "Omitted: the profile's ..." and show no
   `[default: ...]` (`contract_run.json:199`, `run --help`); `brd board` reads `unlit board`; an optional argument's row in the Arguments panel shows its
-  bare name, `RUN_ID`, as `am`'s `events` already showed `RUN` (`contract_status.json:272`); and Rich re-wraps and re-pads lines the longer
+  bare name, `RUN_ID`, as `am`'s `events` already showed `RUN` (`contract_status.json:272`); a repeatable option shows
+  `<list[str]>` where `am` showed `<str>` (`resume --help`'s `--verify`); `backup`'s help names `runs.db` and
+  `unlit-<UTC stamp>.db`; and Rich re-wraps and re-pads lines the longer
   name lengthens (`contract_logs.json:216`, `logs --help`). In a usage error, Rich pads the box to the terminal's 100
   characters, where the rename (`AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`) lengthened the recorded line past it
   (`contract_run`'s `--verify-from-env` refusals).
 - **Differs from.** Every `--help` command of `contract_am`, `contract_run`, `contract_status`, `contract_runs`,
-  `contract_events`, `contract_logs`, `contract_watch`, `contract_pause`, `contract_cancel` and
-  `contract_reset`, and the usage errors above.
+  `contract_events`, `contract_logs`, `contract_watch`, `contract_pause`, `contract_cancel`,
+  `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
+  `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
+  `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
 - **Commit.** `8c48462` (phase 01, the root help); each command's help since.
 - **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
   (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
@@ -1114,3 +1118,30 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   returned, so a ready story or milestone starts at once.
 - **Differs from.** No recording: no scenario has that shape. The `unlit` pin is
   `tests/modules/runs/adapters/test_grafo_graph_runner.py::test_every_ready_node_starts_at_once_however_many_roots_the_graph_has`.
+
+## `--repo-dir` is located before the isolation is probed
+
+- **`am`.** `run` probes the isolation mode first and locates `--repo-dir` second, inside `resolve_base_branch`
+  (`cli.py:2223-2227`), so a bad `--repo-dir` with a named mode this host cannot start is refused as
+  `IsolationUnavailableError`.
+- **`unlit`.** `RunFlagsService.settle` locates the repository and reads its profile first, since the profile decides the
+  mode to probe, so the same two faults are refused as `RepoDirError` and nothing is probed. A dry run probes nothing in
+  either.
+- **Differs from.** No recording: no scenario holds both faults at once. The pin is
+  `tests/modules/runs/application/services/test_run_flags_service.py::test_a_refused_locate_reads_no_profile_probes_nothing_and_runs_no_git`.
+- **Commit.** `a9dc3a5`.
+- **Milestone 5.** The replay expects nothing different.
+
+## A board preflight derives every prefix and looks up every branch before it judges any
+
+- **`am`.** `board_prefixes` checks each card's prefix as it derives it, and `milestone_bases` looks a blocker's branch up
+  while it judges one milestone, so the first milestone's refusal (a blank or shared prefix, `MilestoneBlockersError`)
+  ends the preflight before a later card is derived or a later branch looked up.
+- **`unlit`.** `BoardPreflightService` derives every prefix before it checks any, and looks up every needed branch before
+  it judges any milestone's blockers, so a later derivation that raises wins over an earlier card's blank or shared
+  prefix, and a later lookup's `WorkflowStepError` wins over an earlier milestone's `MilestoneBlockersError`.
+- **Differs from.** No recording: no scenario fails a derivation or a lookup. The pins are
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_later_milestones_failing_lookup_wins_over_an_earlier_milestones_two_blockers`
+  and `::test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix`.
+- **Commit.** `68e960a`.
+- **Milestone 5.** The replay expects nothing different.

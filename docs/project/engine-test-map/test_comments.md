@@ -13,20 +13,24 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 ## Findings
 
 1. `compose_done` takes the walk's `results` mapping and not `SubtaskSummary`: `runs`' logic may import nothing of
-   `workflow`. The caller passes `summary.results`; that it does is proved where `compose_done` is first called (the
-   card run, story S6). Milestone 5 (story S6).
+   `workflow`. The caller passes `summary.results`; that it does is proved where `compose_done` is first called, the
+   card run. Closed by card `0a562e16`:
+   `tests/modules/runs/application/services/test_card_run_service.py::test_a_card_run_ends` row `done` passes the
+   drive's results, and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]`
+   compares the done comment's spec, plan and `Plan-Hash` lines, which come from them.
 2. Queuing and posting (`enqueue`, `flush`), the post's author `unlit`, and recognising an already-posted comment by its
    last `unlit-key:` line are proved over `FakeOutboxRecords` and `FakeRunsBoard` (`F`). Closed by card `bf93cdf1`.
 3. The rename to `unlit` (`unlit · …`, `unlit-key:`, `unlit resume|logs|status|run`) is the design's (P3 §5), and
    `as_unlit` (`tests/scenario/masking.py`) rewrites `am-key:` and the word `am` in the recordings, so the replay needs
    no deviation for it. None, by design.
-4. The outbox reaches neither the run store nor the board: no adapter carries `OutboxRecords` to `runstore`'s
-   controller, which has no outbox use case, nor `RunsBoard` to the `board` module and `harness`'s project lock. An
-   import from `runs` to `runstore`, `harness` or `workflow` closes the cycle of
-   [test_runs.md, Finding 4](test_runs.md#findings), which `xarch check --strict` refuses. Until one edge is cut,
-   `CommentOutboxService` is reached only with fakes, two flushes on one project are not proved to share the one board
-   lock, and `runstore`'s `DbOutbox` keeps no port ([test_outbox.md, Finding 1](test_outbox.md#findings)). Milestone 5,
-   the maintainer's call.
+4. The outbox reaches the run store and the board through `RunstoreOutboxRecords` and `BoardModuleRunsBoard`, in
+   `unlit/bootstrap/` (an import from `runs` to `runstore`, `harness` or `workflow` closes the cycle of [test_runs.md,
+   Finding 4](test_runs.md#findings); its tests lie in no tier). Closed by card `67fd98f3`:
+   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
+   posts a run's comments through both; a flush writes each comment under `RunsBoard.write_lock`
+   (`F::test_flush_calls_the_board_only_under_its_write_lock_once_per_row`), which is the repository's one board lock
+   across processes
+   (`tests/acceptance/test_composition.py::test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes`).
 5. Every failure to take the board's write lock is a counted board failure, a refusal as well as a timeout
    (`F::test_flush`, row `a refused board lock is a counted board failure`). None, by design.
    [engine-deviations.md](../engine-deviations.md#a-refused-board-lock-is-a-counted-outbox-failure)
