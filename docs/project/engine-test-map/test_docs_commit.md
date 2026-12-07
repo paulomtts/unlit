@@ -10,8 +10,13 @@ Cards `3429c885` and `9f7e3355`.
    the step issues does to a real repository; `S` and `B` prove that the services issue the right commands, with the right
    arguments, in the right order, for every state, over `FakeGitPort` and `FakeFiles`. The symlinked worktree is proved
    by `DF` (the real path follows the link) and by `S` and `U` (containment is decided on the real paths). Milestone 5.
-2. **A commit whose raw object is not UTF-8 text** makes `cat-file`'s decoding raise `UnicodeDecodeError` out of the
-   step, as in `am`; no test pins it. Milestone 5, the maintainer's call.
+2. **A commit whose raw object is not UTF-8 text** made `cat-file`'s decoding raise `UnicodeDecodeError` out of the
+   step, as in `am`. It no longer does: git's output is decoded with surrogate escapes and the rebuilt commit is
+   written back byte for byte, pinned on real git by
+   `tests/git/modules/workflow/adapters/test_git_cli.py::test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`
+   and through the step by `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_backfill`.
+   Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#output-that-is-not-utf-8-is-carried-as-surrogate-escapes).
 
 ## Where each name went
 

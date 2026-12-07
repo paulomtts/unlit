@@ -1087,8 +1087,13 @@ a fact that leaves nothing to close.
     a stale branch or a later commit to backfill, so `retire_stale_branch` and a non-empty backfill stay proved in two
     halves. Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation) runs `docs_commit` on real git.
     [test_docs_commit.md, Finding 1](test_docs_commit.md#findings)
-12. A commit whose raw object is not UTF-8 text makes `cat-file`'s decoding raise `UnicodeDecodeError` out of the
-    step, as in `am`; no test pins it. Milestone 5, the maintainer's call.
+12. **A commit whose raw object is not UTF-8 text** made `cat-file`'s decoding raise `UnicodeDecodeError` out of the
+    step, as in `am`. It no longer does: git's output is decoded with surrogate escapes and the rebuilt commit is
+    written back byte for byte, pinned on real git by
+    `tests/git/modules/workflow/adapters/test_git_cli.py::test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`
+    and through the step by `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_backfill`.
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#output-that-is-not-utf-8-is-carried-as-surrogate-escapes).
     [test_docs_commit.md, Finding 2](test_docs_commit.md#findings)
 
 **test_integrate_step.md**
@@ -1781,7 +1786,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
 - [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
   [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
-- [test_docs_commit.md, Finding 2](test_docs_commit.md#findings): a commit whose raw object is not UTF-8.
 - [test_integrate_step.md, Finding 2](test_integrate_step.md#findings): staged and unstaged modifications read alike.
 - [test_integrate_step.md, Finding 3](test_integrate_step.md#findings): an unreadable touched file in the merge gate.
 - The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
