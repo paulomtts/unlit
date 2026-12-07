@@ -1145,3 +1145,31 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `::test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix`.
 - **Commit.** `68e960a`.
 - **Milestone 5.** The replay expects nothing different.
+
+## A misshapen milestone is refused before anything starts
+
+- **`am`.** A run drives a story's live subtasks in `order_siblings` order and stacks them in that order
+  (`stack_bases`), so two subtasks with no edge between them run one on the other in creation order; an open story with
+  no subtask is in no level and is reported as already done; an open card below a subtask is in no plan, while
+  `milestone_is_open` counts it, so a board run calls that milestone open for ever.
+- **`unlit`.** A milestone, story or board run, fresh or resumed, and the story and board dry runs refuse such a board
+  with `CardShapeError` before any claim check, clock read, git refresh, write or launch, the text `card shape: milestone
+  "<title>" (<id>) has <n> problem(s) — <problem>; <problem> — a run drives the subtasks of a story, in the one order
+  their blocked_by edges give; fix the board and run again`. A milestone run, fresh or resumed, judges every story of
+  its milestone; a story run, fresh or resumed, and a story preview judge their own story only, a misshapen sibling
+  being no refusal; a board run and a board preview judge every open milestone in level order, the first misshapen one
+  the refusal, a finished milestone never judged. Through the controller the refusal is `RunRefused` or
+  `ResumeRefused` with the type `CardShapeError`, exit 3.
+- **Differs from.** No recording: no recorded milestone, story or board run has such a board; the one recorded dry run
+  of one (`contract_run`, `dry-run-creates-nothing`) is card 05.1.3.3's. The pins are
+  `tests/modules/runs/application/services/test_milestone_preflight_service.py::test_a_misshapen_milestone_is_refused_leaving_nothing_behind`
+  and `::test_a_resumed_story_run_is_refused_for_its_own_story_alone`,
+  `tests/modules/runs/application/services/test_story_census_service.py::test_a_misshapen_story_is_refused_before_any_git`,
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_misshapen_story_is_refused_leaving_nothing_behind`,
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_misshapen_open_milestone_is_refused_before_the_claim_check`,
+  `tests/modules/runs/application/services/test_dry_run_service.py::test_a_story_preview_refuses_a_misshapen_story_before_any_lookup`,
+  and the rows `a misshapen story`, `a misshapen milestone`, `a misshapen board milestone` of
+  `tests/modules/runs/application/test_run.py::test_run` and `misshapen-story`, `misshapen-milestone` of
+  `tests/modules/runs/application/test_resume.py::test_resume`.
+- **Commit.** `1b5a32a`, `aaefbdf`, `52f07f4`.
+- **Milestone 5.** The replay expects nothing different yet.
