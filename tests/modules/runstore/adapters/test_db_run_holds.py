@@ -136,9 +136,10 @@ def test_a_handed_off_hold_releases_nothing_until_release_handed_off(world: Worl
     token = world.holds.hold(world.repo, RUN, ("card:c1",))
     world.holds.hand_off(token)
     world.holds.release(token, failed=False)
-    kept = world.leases.read_lease(RUN)
+    kept, kept_claims = world.leases.read_lease(RUN), [row.key for row in world.leases.held_claims(RUN, token)]
     world.holds.release_handed_off(world.repo, RUN, token)
-    assert (kept is not None and kept.token == token, world.leases.read_lease(RUN)) == (True, None)
+    assert (kept is not None and kept.token == token, kept_claims) == (True, ["card:c1"])
+    assert (world.leases.read_lease(RUN), world.leases.held_claims(RUN, token)) == (None, [])
 
 
 def test_an_adopted_lease_writes_under_its_token(world: World) -> None:

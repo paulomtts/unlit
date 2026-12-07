@@ -79,6 +79,7 @@ def test_load_run_answers_the_projects_run_as_json(world: World) -> None:
 
 def test_load_run_of_another_projects_run_is_none(world: World) -> None:
     world.holds.release(world.recorded(world.repo), failed=False)
+    world.holds.release(world.recorded(world.elsewhere, OTHER), failed=False)
     assert (world.reads.load_run(world.elsewhere, RUN), world.reads.load_run(world.repo, OTHER)) == (None, None)
 
 
