@@ -5,9 +5,12 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_exactly_once.py`, which tests the
 
 ## Findings
 
-1. Orphaned `started` attempts are not marked `harness_error` on resume (`am`'s `_mark_orphans`, from
-   `cli.orphan_attempts`): that is the resume command's. Here a `started` attempt is proved never adopted
-   (`WX::test_a_crash_mid_dispatch_dispatches_again`). Milestone 5.
+1. Orphaned `started` attempts are marked `harness_error` on resume: a `task` resume marks each before the run row
+   (`tests/modules/runs/application/services/test_task_resume_service.py::test_an_orphan_attempt_is_discarded_and_reported`);
+   a milestone resume does so in `reopen_rows`
+   (`tests/modules/runs/application/services/test_milestone_resume_service.py::test_reopening_marks_orphans_harness_error_and_open_rows_started`).
+   Here a `started` attempt is proved never adopted (`WX::test_a_crash_mid_dispatch_dispatches_again`). Closed by card
+   `37e1719b`.
 2. The source run is read through the `RecordedRuns` port, here a fake folded from the earlier walks' journal writes
    (`Rig.record`); whether the journal file or the events are read is the adapter's
    ([test_dispatch.md](test_dispatch.md), Finding 6). None, by design.

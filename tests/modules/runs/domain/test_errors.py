@@ -15,16 +15,21 @@ from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
+    ControlRefusedError,
     DependencyCycleError,
     DetachRefusedError,
     InvalidProfileError,
+    IsolationUnavailableError,
     LeaseHeldError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
+    NotResettableError,
     NotResumableError,
     ParentlessCardError,
     RecordsRefusedError,
     RepositoryBusyError,
+    ResetOfLiveRunError,
+    RunFlagError,
     RunIsLiveError,
     StoryBlockedError,
     StoryNotFoundError,
@@ -308,4 +313,68 @@ def test_a_refused_detach_keeps_its_kind_and_message():
 
     assert (str(error), error.kind, error.message, isinstance(error, RuntimeError), isinstance(error, ValueError)) == (
         "PermissionError: [Errno 13] Permission denied", "PermissionError", "[Errno 13] Permission denied", True, False,
+    )
+
+
+def test_a_control_refusal_keeps_its_kind_and_reads_as_its_message():
+    error = ControlRefusedError("NotRunningError", "run r1 is stopped")
+    assert (error.kind, error.message, str(error), isinstance(error, RuntimeError)) == (
+        "NotRunningError", "run r1 is stopped", "run r1 is stopped", True
+    )
+
+
+def test_a_finished_run_is_not_resettable_and_points_at_unlit_run():
+    error = NotResettableError("r1")
+
+    assert (str(error), error.run_id, isinstance(error, RuntimeError)) == (
+        "run r1 finished (done), so there is nothing to close; start new work with `unlit run`", "r1", True,
+    )
+
+
+@pytest.mark.parametrize("holder, message", [
+    pytest.param(
+        LeaseHolder(run_id="r1", pid=41, host="h", heartbeat_at=CLAIM_READ_AT - timedelta(seconds=5)),
+        "run r1 is still running in pid 41 on h (heartbeat 5s ago); `unlit cancel r1` stops it, and `unlit reset` is for"
+        " a run nobody is driving",
+        id="this-host",
+    ),
+    pytest.param(
+        LeaseHolder(run_id="r1", pid=0, host="other.invalid", heartbeat_at=CLAIM_READ_AT - timedelta(seconds=5)),
+        "run r1 is still running in pid 0 on other.invalid (heartbeat 5s ago); `unlit cancel r1` stops it, and"
+        " `unlit reset` is for a run nobody is driving",
+        id="another-host",
+    ),
+    pytest.param(
+        LeaseHolder(run_id="r1", pid=41, host="h", heartbeat_at=CLAIM_READ_AT - timedelta(seconds=5.9)),
+        "run r1 is still running in pid 41 on h (heartbeat 5s ago); `unlit cancel r1` stops it, and `unlit reset` is for"
+        " a run nobody is driving",
+        id="age-truncates",
+    ),
+])
+def test_a_reset_of_a_live_run_names_its_holder_its_heartbeat_age_and_unlit_cancel(holder, message):
+    error = ResetOfLiveRunError(holder, CLAIM_READ_AT)
+    shown = str(error)
+
+    assert (shown, error.run_id, isinstance(error, RuntimeError), "unlit resume" in shown, "unlit status" in shown) == (
+        message, "r1", True, False, False,
+    )
+
+
+def test_an_unavailable_isolation_names_the_probe_and_the_way_out():
+    error = IsolationUnavailableError("bwrap", "bwrap --ro-bind / / true: exit 1")
+
+    assert (str(error), error.mode, error.detail, isinstance(error, ValueError)) == (
+        "isolation bwrap is unavailable: bwrap --ro-bind / / true: exit 1 — pass --isolation none to run without it",
+        "bwrap",
+        "bwrap --ro-bind / / true: exit 1",
+        True,
+    )
+
+
+def test_a_run_flag_error_keeps_its_option_and_message():
+    error = RunFlagError("'--harness-timeout'", "'59': seconds must be from 60 to 86400 inclusive")
+
+    assert (error.option, error.message, str(error), isinstance(error, ValueError)) == (
+        "'--harness-timeout'", "'59': seconds must be from 60 to 86400 inclusive",
+        "'59': seconds must be from 60 to 86400 inclusive", True,
     )

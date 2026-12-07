@@ -120,3 +120,8 @@ class SetCardStatus:
     repo: Path
     card_id: str
     status: str
+
+
+@dataclass(frozen=True)
+class DescribeWorkflows:
+    """Describe each declared workflow: its name, its current digest and the agent phases it dispatches."""

@@ -1,5 +1,7 @@
 """Contract: what comes back from starting a run."""
 
+import dataclasses
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -7,19 +9,34 @@ import pytest
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
+    CancelResult,
     CheckpointMismatched,
     Claimed,
+    ControlRefused,
+    ControlRequested,
     MilestoneBlockers,
     MilestoneNotFound,
     ParentlessCard,
+    PauseResult,
+    RecordedSettings,
     RecordsRefused,
     RepositoryBusy,
+    ResetRefused,
+    ResetResult,
+    ResumeRefused,
+    ResumeResult,
     RunDetached,
+    RunFlagRefused,
     RunIsLive,
     RunPreviewed,
     RunRefused,
     RunReported,
+    RunReset,
     RunResult,
+    RunResumed,
+    RunSettled,
+    SettleRefused,
+    SettleResult,
     SiblingsUnordered,
     StoryBlocked,
     StoryNotFound,
@@ -70,6 +87,7 @@ def test_run_results_differ_by_any_field():
         BlockerCycle("a") != BlockerCycle("b"),
         MilestoneBlockers("a") != MilestoneBlockers("b"),
         RunRefused("a") != RunRefused("b"),
+        RunRefused("a") != RunRefused("a", "BoardLogExistsError"),
         ParentlessCard("a") != ParentlessCard("b"),
         Claimed("card:c1", "r1", "m") != Claimed("card:c2", "r1", "m"),
         Claimed("card:c1", "r1", "m") != Claimed("card:c1", "r2", "m"),
@@ -85,7 +103,7 @@ def test_run_results_differ_by_any_field():
         WorkflowStepFailed("a") != WorkflowStepFailed("b"),
         WalkFailed("a") != WalkFailed("b"),
         CheckpointMismatched("a") != CheckpointMismatched("b"),
-    ] == [True] * 29
+    ] == [True] * 30
 
 
 def test_a_detached_run_is_a_run_result():
@@ -94,3 +112,91 @@ def test_a_detached_run_is_a_run_result():
 
 def test_a_previewed_run_is_a_run_result():
     assert RunPreviewed in get_args(RunResult)
+
+
+def test_the_control_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ControlRefused("NotRunningError", "m").kind = "DeadRunError"
+
+    assert [
+        ControlRequested({"run_id": "r1"}) == ControlRequested({"run_id": "r1"}),
+        ControlRequested({"run_id": "r1"}) != ControlRequested({"run_id": "r2"}),
+        ControlRefused("NotRunningError", "m") == ControlRefused("NotRunningError", "m"),
+        ControlRefused("NotRunningError", "m") != ControlRefused("DeadRunError", "m"),
+        ControlRefused("NotRunningError", "m") != ControlRefused("NotRunningError", "n"),
+    ] == [True] * 5
+
+
+def test_a_pause_or_a_cancel_is_requested_or_refused():
+    assert (set(get_args(PauseResult)), set(get_args(CancelResult))) == ({ControlRequested, ControlRefused},) * 2
+
+
+def test_the_reset_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ResetRefused("NotResettableError", "m").kind = "UnknownRunError"
+
+    assert [
+        RunReset({"run_id": "r1"}) == RunReset({"run_id": "r1"}),
+        RunReset({"run_id": "r1"}) != RunReset({"run_id": "r2"}),
+        ResetRefused("NotResettableError", "m") == ResetRefused("NotResettableError", "m"),
+        ResetRefused("NotResettableError", "m") != ResetRefused("UnknownRunError", "m"),
+        ResetRefused("NotResettableError", "m") != ResetRefused("NotResettableError", "n"),
+        ResetRefused("NotResettableError", "m") != ControlRefused("NotResettableError", "m"),
+    ] == [True] * 6
+
+
+def test_a_reset_is_done_or_refused():
+    assert set(get_args(ResetResult)) == {RunReset, ResetRefused}
+
+
+def test_the_resume_results_are_frozen_and_compare_by_value():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ResumeRefused("NotResumableError", "m").kind = "UnknownRunError"
+
+    assert [
+        RunResumed({"run_id": "r1"}) == RunResumed({"run_id": "r1"}),
+        RunResumed({"run_id": "r1"}) != RunResumed({"run_id": "r2"}),
+        ResumeRefused("NotResumableError", "m") == ResumeRefused("NotResumableError", "m"),
+        ResumeRefused("NotResumableError", "m") != ResumeRefused("UnknownRunError", "m"),
+        ResumeRefused("NotResumableError", "m") != ResumeRefused("NotResumableError", "n"),
+        ResumeRefused("NotResumableError", "m") != ResetRefused("NotResumableError", "m"),
+    ] == [True] * 6
+
+
+def test_a_resume_is_resumed_or_refused():
+    assert set(get_args(ResumeResult)) == {RunResumed, ResumeRefused, RunFlagRefused}
+
+
+def test_the_settle_results_are_frozen_and_compare_by_value():
+    settled = RunSettled(Path("/r"), RecordedSettings(), "main")
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        RunFlagRefused("'--board' / '--card'", "m").option = "x"
+
+    assert ([field.name for field in dataclasses.fields(RunSettled)], settled.launcher, settled.isolation_warning) == (
+        ["root", "settings", "base_branch", "launcher", "isolation_warning"], None, None,
+    )
+    assert [
+        settled == RunSettled(Path("/r"), RecordedSettings(), "main"),
+        settled != RunSettled(Path("/s"), RecordedSettings(), "main"),
+        settled != RunSettled(Path("/r"), RecordedSettings(max_concurrent=2), "main"),
+        settled != RunSettled(Path("/r"), RecordedSettings(), "trunk"),
+        settled != RunSettled(Path("/r"), RecordedSettings(), "main", "bwrap"),
+        settled != RunSettled(Path("/r"), RecordedSettings(), "main", None, "weak"),
+        RunFlagRefused("a", "m") == RunFlagRefused("a", "m"),
+        RunFlagRefused("a", "m") != RunFlagRefused("b", "m"),
+        RunFlagRefused("a", "m") != RunFlagRefused("a", "n"),
+        SettleRefused("RepoDirError", "m") == SettleRefused("RepoDirError", "m"),
+        SettleRefused("RepoDirError", "m") != SettleRefused("InvalidProfileError", "m"),
+        SettleRefused("RepoDirError", "m") != ResumeRefused("RepoDirError", "m"),
+    ] == [True] * 12
+
+
+def test_a_settle_is_settled_or_refused():
+    assert set(get_args(SettleResult)) == {RunSettled, RunFlagRefused, SettleRefused}
+
+
+def test_a_refused_run_names_value_error_unless_told_otherwise():
+    assert ([field.name for field in dataclasses.fields(RunRefused)], RunRefused("m").kind) == (
+        ["message", "kind"], "ValueError",
+    )

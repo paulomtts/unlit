@@ -863,7 +863,7 @@ that leaves nothing to close.
    on the port `Detacher`; `HandOffService` detaches only after the hold closed its records. Closed by card
    `bfe79a91`. [test_detach.md, Finding 2](test_detach.md#findings)
 5. The bootstrap wiring of `HarnessController`'s detach use cases to `runstore` has no test, since no command calls
-   them yet. Closed by card `67fd98f3`. [test_detach.md, Finding 3](test_detach.md#findings)
+   them yet. Closed by card `67fd98f3`: `tests/acceptance/test_composition.py::test_a_detached_runs_log_lands_in_runstores_run_folder`. [test_detach.md, Finding 3](test_detach.md#findings)
 
 **test_locks.md**
 
@@ -1158,7 +1158,8 @@ close.
 
 54. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built.
     Milestone 5. [test_engine.md, Finding 1](test_engine.md#findings)
-55. `SavedCheckpoint.kept_commands` has no caller outside tests: its caller is the resume report. Milestone 5.
+55. `SavedCheckpoint.kept_commands` has no caller outside tests: the resume report reads the kept suite with `runs`'
+    `kept_suite`, the same rule, because `runs` may not import `workflow`'s domain. None, by design.
     [test_engine.md, Finding 2](test_engine.md#findings)
 56. `am`'s default clock is not brought over: the walk is always given its `Clock`. Milestone 5.
     [test_engine.md, Finding 3](test_engine.md#findings)
@@ -1178,8 +1179,9 @@ close.
 
 **test_exactly_once.md**
 
-60. Orphaned `started` attempts are not marked `harness_error` on resume, which is the resume command's; a `started`
-    attempt is proved never adopted. Milestone 5. [test_exactly_once.md, Finding 1](test_exactly_once.md#findings)
+60. Orphaned `started` attempts are marked `harness_error` on resume, by the task resume and by the milestone resume's
+    `reopen_rows`; a `started` attempt is proved never adopted. Closed by card `37e1719b`.
+    [test_exactly_once.md, Finding 1](test_exactly_once.md#findings)
 61. The source run is read through a fake `RecordedRuns` folded from the earlier walks' journal writes; whether the
     journal file or the events are read is the adapter's. None, by design.
     [test_exactly_once.md, Finding 2](test_exactly_once.md#findings)
@@ -1245,23 +1247,23 @@ Here "milestone design" means `docs/superpowers/specs/2026-12-03-phase-03-milest
 
 ## Milestone 4: left for the composition root, milestone 5
 
-What no milestone-4 test can prove, because nothing outside the tests builds the workflow controller yet; each entry is
-the wiring milestone 5's composition root owes.
+What no milestone-4 test could prove, because nothing outside the tests built the workflow controller; each entry was
+the wiring milestone 5's composition root owed, and card `67fd98f3` paid it.
 
 - The composition root passes `cancelled=ThreadBridge.cancelled` to both `AgentRunnerService` and `StepRunnerService`, so
   a cancelled step or agent call opens no folder, launches nothing and writes nothing
   ([engine-deviations.md](../engine-deviations.md#a-cancelled-step-turn-kills-its-command-and-the-abandoned-worker-writes-nothing)).
-  Milestone 5.
+  Closed by card `67fd98f3`: the wiring is `_workflow` in `unlit/bootstrap/app.py` (both runners get `ThreadBridge.cancelled`), the behaviour is pinned by the runners' own tests, and `tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel` runs a cancel through the real composition (it also passes without the argument, since the cancel is applied at a phase boundary, so only the runners' tests pin it).
 - The composition root gives `CheckpointService` the same `RecordedRuns` as the agent runner, so a carried floor is kept
   only while its source run can still be adopted from
   ([engine-deviations.md](../engine-deviations.md#a-phase-finished-in-a-relaunch-is-adopted-from-the-relaunch)).
-  Milestone 5.
+  Closed by card `67fd98f3`: `_workflow` builds one `RunstoreRecordedRuns` and gives it to `CheckpointService` and the agent runner; the floor behaviour is pinned by the deviation's tests, and the relaunch case runs in milestone 5's replay (story S9).
 - The composition root builds `WalkService` with the `RepoDocReader` adapter, so the walk seeds `repo_documents` through
   the reader ([engine-deviations.md](../engine-deviations.md#the-walk-seeds-repo_documents-through-the-reader)).
-  Milestone 5.
+  Closed by card `67fd98f3`: `tests/acceptance/test_composition.py::test_a_walk_reads_the_repositorys_documents_through_the_reader`.
 - The composition root supplies the adapters no milestone-4 card wrote: the one implementing `RepositoryLock` over
   `harness`'s `HoldProjectLock`, the one implementing `RecordedRuns`, and the one implementing `PhaseJournal`.
-  Milestone 5.
+  Closed by card `67fd98f3`: `tests/modules/workflow/adapters/test_harness_repository_lock.py`, `tests/modules/workflow/adapters/test_runstore_recorded_runs.py`, `tests/modules/workflow/adapters/test_runstore_journal.py::test_record_attempt_sends_the_attempt_as_json` and `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes`.
 
 ## Milestone 5: the files mapped
 
@@ -1270,15 +1272,17 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
-| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91` | 69 | 58 | 11 | 22 |
+| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b`, `76c49443`, `67fd98f3` | 32 | 24 | 8 | 9 |
+| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 16 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 361 | 338 | 23 | 99 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
-| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91` | 376 | 354 | 22 | 222 |
+| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 371 | 5 | 222 |
 
 The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
-`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eleven of them `left`, with 22 `## Added` rows); later
-cards add theirs. The `left` rows `bfe79a91` only re-noted for card 03.5.8.5 are not counted.
+`ad21bc77`, forty-five by `0a562e16`, eleven by `bfe79a91`, eighteen by `2dbf639c`, twenty-one by `625b4209`,
+ninety-six by `37e1719b`, forty-nine by `6770729a`, one hundred and eight by `76c49443`, twenty-three of them `left` after `67fd98f3` mapped two,
+with 99 `## Added` rows); later cards add theirs. Card `76c49443` maps the rows those cards had re-noted for it; they
+are counted once, under `76c49443`.
 
 ## Milestone 5: use cases added to workflow
 
@@ -1304,6 +1308,31 @@ mapped by milestone 4's `worktree`, `integrate` and merge-gate rows, so this lis
   wording, then `run_suite` judged by `verification_passed_gate` → `VerifySuite` over `SuiteVerdictService.judge`.
 - None of the four files → `MeasureMerge` over `MergeGateService.measure_merge`: kept because the milestone-5 design lists
   "measure a merge" among the `WorkflowSteps` operations.
+- `DescribeWorkflows` (`WorkflowController.describe_workflows`), added for card 03.5.8.6, its caller the composition
+  root's `_runs`: each declared workflow's name, current digest and agent phase names, so `runs` takes the digests and
+  the `AgentPhases` without reading `workflow`'s domain. Proved by
+  `tests/modules/workflow/application/test_describe_workflows.py`.
+
+## Milestone 5: use cases added to runstore
+
+`runs` reaches the run database only through `runstore`'s controller. The `runstore` use cases added for it, and the `am`
+function each carries:
+
+- `RequestControl` (`RunstoreController.request_control`), carrying `am`'s `request_control` (`cli.py` l. 4312), for
+  `runs`' `Pause` and `Cancel`: the refusals, the no-op rule, the `run_controls` row and its `control_requested` event
+  in one `BEGIN IMMEDIATE` transaction. Proved by `tests/modules/runstore/adapters/test_db_control_requests.py` and
+  `tests/modules/runstore/application/test_request_control.py` ([test_cli.md](test_cli.md), Finding 40).
+- Added for card 03.5.8.6, their caller `RunstoreRunRecords` in `unlit/bootstrap/` (`RunstoreOutboxRecords` for the four
+  outbox ones, `RunstoreRecordedRuns` for `ReadRecordedRun`, `RunstoreJournal` for `RecordAttempt` too): `HoldRun`,
+  `AdoptRun`, `ReleaseRun`, `HandOffRun`, `ShowTakeover`, `SetLeaseHolder`, `ReleaseHandedOff`, `ApplyControls`,
+  `ApplyControlsAsync`, `RecordRun`, `RecordStory`, `RecordSubtaskRow`, `RecordAttempt`, `ShowCheckpoint`,
+  `ShowOpenCheckpoint`, `ListCheckpointCards`, `LocateRepo`, `LoadRun`, `ReadRecordedRun`, `FindLiveClaim`,
+  `ShowLiveLease`, `EnqueueComment`, `MarkCommentPosted`, `RecordCommentFailure`, `PendingComments`. Proved by the files
+  of `tests/modules/runstore/application/` named for each (`test_hold_run.py`, `test_adopt_run.py`, `test_held_run.py`,
+  `test_record_row.py`, `test_show_checkpoint.py`, `test_show_open_checkpoint.py`,
+  `test_list_checkpoint_cards.py`, `test_locate_repo.py`, `test_load_run.py`, `test_read_recorded_run.py`,
+  `test_find_live_claim.py`, `test_show_live_lease.py`, `test_pending_comments.py`,
+  `test_record_comment_failure.py`) and by `tests/modules/runstore/adapters/test_db_run_holds.py` and `test_db_run_reads.py`.
 
 ## Not yet brought over
 

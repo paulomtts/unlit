@@ -1,0 +1,125 @@
+from collections.abc import Sequence
+from contextlib import ExitStack
+from pathlib import Path
+from typing import Any
+
+from unlit.kernel.stop import StopSignal
+from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.card_run_status import card_run_status
+from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
+from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.application.logic.kept_suite import kept_suite
+from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
+from unlit.modules.runs.application.logic.suite_warnings import kept_suite_warnings
+from unlit.modules.runs.application.logic.task_resume_payload import task_resume_payload
+from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.services.card_run_service import DriverFactory
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.domain.errors import ClaimedError, ClaimHeldError, LeaseHeldError, RunIsLiveError
+from unlit.modules.runs.domain.models import Run
+
+
+class TaskResumeService:
+    """The resume of a `task` run: its one in-flight subtask continued from the card's newest checkpoint, under the
+    run's own lease, with the walk's `task` digest `task_digest`. Construction does nothing."""
+
+    def __init__(
+        self,
+        records: RunRecords,
+        board: RunsBoard,
+        drivers: DriverFactory,
+        comments: CommentOutboxService,
+        clock: Clock,
+        task_digest: str,
+    ) -> None:
+        self._records = records
+        self._board = board
+        self._drivers = drivers
+        self._comments = comments
+        self._clock = clock
+        self._task_digest = task_digest
+
+    def resume(self, run: Run, *, root: Path, commands: Sequence[str] = ()) -> dict[str, Any]:
+        """Continue the one subtask of `run` in flight, in the repository at `root`, and answer its
+        `task_resume_payload`.
+
+        `run` is the record the resume runs with: its config drives the walk (its suite and opt-out) and is written
+        back. `commands` is the `--verify` as passed, read only to warn when it differs from the suite the checkpoint
+        keeps.
+
+        Refused before anything is held or written, in this order: no subtask in flight, or several
+        (`NotResumableError`); the board's refusal to show the card or its story (`BoardError`); another live run
+        claiming the card (`ClaimedError`). Then the run's lease is held with the card's claim: a live holder met on
+        entry is `RunIsLiveError`, a claim taken since is `ClaimedError`, each chained from the records' refusal, and
+        any other refusal on entry propagates. Under the hold, the card's newest checkpoint is judged
+        (`checkpoint_resume_phase`): its refusal propagates with nothing written. Otherwise the run's leftover comments
+        are posted (a board refusal is a warning), each attempt left `started` is recorded `harness_error`, the run,
+        story and subtask rows are recorded `started`, the driver is built from the `started` run row, and the card is
+        driven once from the checkpoint under live control. The run row then ends `canceled` on a cancel, else with
+        the walk's status; the story and subtask rows end with the walk's status. An exception of the drive propagates
+        with the `started` rows left and no outcome row. No comment is queued after the walk; the clock is read only to
+        word a refusal; the hold is released on every exit.
+
+        The payload's `warnings` are the posting's, then the kept-suite warning, then the drive's; `took_over` is the
+        dead holder the hold displaced, when there was one.
+        """
+        story, subtask = select_resumable(run)
+        card = self._board.show(subtask.card_id, repo_dir=root)
+        parent = self._board.show(story.card_id, repo_dir=root)
+        discarded = orphan_attempts(subtask)
+        resumed = subtask.model_copy(update={"status": "started"})
+        claims = [card_claim(subtask.card_id)]
+        claimed = self._records.live_claim(claims, excluding=run.id)
+        if claimed is not None:
+            raise ClaimedError(claimed, self._clock.now())
+        with ExitStack() as stack:
+            try:
+                token = stack.enter_context(self._records.hold(run.id, claims))
+            except LeaseHeldError as error:
+                raise RunIsLiveError(error.holder, self._clock.now()) from error
+            except ClaimHeldError as error:
+                raise ClaimedError(error.holder, self._clock.now()) from error
+            displaced = self._records.took_over(token)
+            checkpoint = self._records.latest_checkpoint(subtask.card_id)
+            checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=self._task_digest)
+            kept = kept_suite_warnings(commands, kept_suite(checkpoint.agent))
+            flushed = self._comments.flush(root, run_id=run.id)
+            for phase, attempt in discarded:
+                self._records.record_attempt(
+                    story.card_id, subtask.card_id, phase.name, attempt.model_copy(update={"status": "harness_error"}),
+                )
+            started = run.model_copy(update={"status": "started"})
+            self._records.record_run(started)
+            self._records.record_story(story.model_copy(update={"status": "started"}))
+            self._records.record_subtask(story.card_id, resumed)
+            driver = self._drivers(started)
+            stop = StopSignal()
+            drive = self._records.controlled(
+                lambda: driver.drive(
+                    card=card,
+                    parent=parent,
+                    subtask=resumed,
+                    repo_dir=root,
+                    commands=tuple(run.config.verify),
+                    allow_no_verification=run.config.allow_no_verification,
+                    stop=stop,
+                    resume_from=checkpoint,
+                ),
+                token=token,
+                stop=stop,
+            )
+            status = card_run_status(drive.status, stop)
+            self._records.record_run(run.model_copy(update={"status": status}))
+            self._records.record_story(story.model_copy(update={"status": drive.status}))
+            self._records.record_subtask(story.card_id, resumed.model_copy(update={"status": drive.status}))
+        return task_resume_payload(
+            run_id=run.id,
+            story_id=story.card_id,
+            subtask=subtask,
+            status=status,
+            drive=drive,
+            warnings=[*flushed, *kept, *drive.warnings],
+            discarded=discarded,
+            took_over=displaced,
+        )

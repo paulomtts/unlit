@@ -1,5 +1,5 @@
 import dataclasses
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -9,10 +9,13 @@ from unlit.modules.runstore.domain.errors import (
     ClaimHeldError,
     CliError,
     CorruptJournalError,
+    DeadRunError,
     JournalError,
     LeaseHeldError,
     LeaseLostError,
     MissingJournalError,
+    NotAcceptingError,
+    NotRunningError,
     ProjectionDivergedError,
     RepoDirError,
     StoreBusyError,
@@ -236,3 +239,43 @@ def test_backup_refused_names_its_reason_and_path(reason, path):
     assert (str(error), error.reason, error.path, isinstance(error, RuntimeError)) == (
         f"unlit backup refused ({reason}): {path}; nothing has been written", reason, path, True
     )
+
+
+_STALE = dataclasses.replace(_HOLDER, heartbeat_at=NOW - timedelta(seconds=31))
+
+_STALE_FRACTION = dataclasses.replace(_HOLDER, heartbeat_at=NOW - timedelta(seconds=31.9))
+
+_DEAD = (
+    "run run-a is not running: its lease is held by pid 7 on h2, last heartbeat 31s ago; `unlit resume run-a` picks it"
+    " up, or `unlit reset run-a` closes it"
+)
+
+
+@pytest.mark.parametrize("error, kind, base, message", [
+    pytest.param(
+        NotRunningError("run-a", "stopped", "pause"), "NotRunningError", CliError,
+        "run run-a is stopped, not started, so there is nothing to pause; `unlit status run-a` shows it, and"
+        " `unlit resume run-a` continues a stopped or escalated run",
+        id="not-running",
+    ),
+    pytest.param(
+        DeadRunError("run-a", None, NOW), "DeadRunError", CliError,
+        "run run-a is recorded started but no process holds its lease; it is not running, so `unlit resume run-a` picks"
+        " it up, or `unlit reset run-a` closes it",
+        id="dead-no-lease",
+    ),
+    pytest.param(DeadRunError("run-a", _STALE, NOW), "DeadRunError", CliError, _DEAD, id="dead-lease"),
+    pytest.param(DeadRunError("run-a", _STALE_FRACTION, NOW), "DeadRunError", CliError, _DEAD, id="stale-heartbeat-age-truncates"),
+    pytest.param(
+        NotAcceptingError("run-a"), "NotAcceptingError", CliError,
+        "run run-a is finishing and no longer accepts pause or cancel; `unlit status run-a` shows how it ends",
+        id="not-accepting",
+    ),
+    pytest.param(
+        UnknownRunError("run-a", None, control=True), "UnknownRunError", RuntimeError,
+        "run 'run-a' is not in the projection (`unlit runs` lists the ones that are)",
+        id="unknown-run-control",
+    ),
+])
+def test_a_control_refusal_names_the_run_and_what_to_run_instead(error, kind, base, message):
+    assert (type(error).__name__, str(error), isinstance(error, base), error.run_id) == (kind, message, True, "run-a")

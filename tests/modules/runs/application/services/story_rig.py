@@ -8,20 +8,24 @@ from typing import Any
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
+from tests.fakes.fake_isolation_probe import Answer, FakeIsolationProbe
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
+from tests.fakes.fake_run_settings import FakeRunSettings
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_milestone, seed_story
 from tests.modules.runs.builders import a_plan_id
+from unlit.modules.runs.application.logic.base_branch import CHECKED_OUT, LOCAL_BRANCHES, ORIGIN_HEAD, branch_probes
 from unlit.modules.runs.application.logic.comments import compose_run_end
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
@@ -41,17 +45,23 @@ from unlit.modules.runs.application.services.milestone_resume_service import Mil
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
+from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun
+from unlit.modules.runs.domain.errors import RecordsRefusedError
+from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
-from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
+from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW, RunCheckpoint
+from unlit.modules.runs.domain.settings import AgentPhases, ProfileValues
 from unlit.modules.runs.domain.steps import TipMerge, WalkEnd
 
 ROOT = Path("/w/repo")
@@ -65,6 +75,8 @@ A2_BRANCH = subtask_branch(PREFIX, SubtaskPlan(A2, "Story 1 subtask 2", "todo"))
 B1_BRANCH = subtask_branch(PREFIX, SubtaskPlan(B1, "Story 2 subtask 1", "todo"))
 RUN_ID = mint_run_id(A, NOW)
 MILESTONE_RUN_ID = mint_run_id(MILESTONE, NOW)
+TASK_RUN_ID = mint_run_id(A1, NOW)
+A1_WORKTREE = worktree_for(ROOT, A1_BRANCH)
 DIGESTS = {"task": TASK_DIGEST, "integrate": "integrate-digest-1"}
 INTEGRATION = integration_branch(PREFIX)
 INTEGRATION_WORKTREE = worktree_for(ROOT, INTEGRATION)
@@ -80,6 +92,23 @@ MILESTONE_CLEAN = {
     "integrated": INTEGRATED,
 }
 RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "supervisors", "controlled", "closed", "release"})
+
+TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
+PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
+SHA = "a" * 40 + "\n"
+SETTLE_GIT: dict[tuple[str, ...], str | None] = {
+    ORIGIN_HEAD: None,
+    CHECKED_OUT: "main\n",
+    branch_probes("main")[0]: SHA,
+    branch_probes("trunk")[0]: SHA,
+    branch_probes("nope")[0]: None,
+    branch_probes("nope")[1]: None,
+    LOCAL_BRANCHES: "main\ntrunk\n",
+}
+
+
+def a_silent_profile() -> FakeRunSettings:
+    return FakeRunSettings({ROOT: ProfileValues()})
 
 
 @dataclass
@@ -98,6 +127,10 @@ class Rig:
     posters: list[RunCommentService] = field(default_factory=list)
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
     integration_error: BaseException | None = None
+    driven_from: list[Run] = field(default_factory=list)
+    isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
+    profiles: FakeRunSettings = field(default_factory=a_silent_profile)
+    phases: AgentPhases = PHASES
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         self.journal.append(("supervisors", run.id))
@@ -168,10 +201,29 @@ class Rig:
 
     def drivers(self, run: Run) -> FakeSubtaskDriver:
         self.journal.append(("drivers", run.id))
+        self.driven_from.append(run)
         return self.driver
 
     def card_runs(self) -> CardRunService:
         return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
+
+    def task_resumes(self) -> TaskResumeService:
+        return TaskResumeService(
+            self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
+            self.clock, TASK_DIGEST,
+        )
+
+    def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:
+        return ResumeService(
+            self.records, self.clock, self.isolation if isolation is None else isolation, self.task_resumes(),
+            self.milestone_runs(), phases=self.phases,
+        )
+
+    def flags(self) -> RunFlagsService:
+        return RunFlagsService(
+            self.records, RunSettingsService(self.profiles), self.phases, isolation=self.isolation,
+            base=BaseBranchService(self.steps),
+        )
 
     def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
         return DetachBoardService(self.board_preflights(), self.board_runs(milestones), self.detacher, self.clock)
@@ -315,9 +367,88 @@ def a_recorded_milestone_run(stories: Sequence[StoryRun] = ()) -> Run:
     )
 
 
+def an_in_flight_subtask(
+    status: str = "stopped", *, phases: Sequence[PhaseRun] = (), worktree: Path | None = A1_WORKTREE,
+) -> SubtaskRun:
+    return SubtaskRun(
+        card_id=A1, branch=A1_BRANCH, base_branch="main", status=status, worktree_path=worktree, phases=list(phases),
+    )
+
+
+def a_recorded_task_run(
+    subtasks: Sequence[SubtaskRun] | None = None, *, status: str = "stopped", config: RunConfig | None = None,
+) -> Run:
+    story = StoryRun(
+        card_id=A, title="Story 1", level=0, status="started",
+        subtasks=[an_in_flight_subtask()] if subtasks is None else list(subtasks),
+    )
+    return Run(
+        id=TASK_RUN_ID,
+        workflow=CARD_WORKFLOW,
+        repo_dir=ROOT,
+        base_branch="main",
+        branch_prefix=PREFIX,
+        status=status,
+        started_at=NOW,
+        config=RunConfig() if config is None else config,
+        stories=[story],
+    )
+
+
+def a_task_checkpoint(
+    reason: str = "turn",
+    *,
+    current: str | None = "implement",
+    queue: Sequence[str] = (),
+    digest: str = TASK_DIGEST,
+    kept: Sequence[str] | None = None,
+) -> RunCheckpoint:
+    agent: dict[str, Any] = {
+        "current_turn": None if current is None else {"kwargs": {"phase": current, "loop": 0}},
+        "queue": [{"kwargs": {"phase": phase, "loop": 0}} for phase in queue],
+    }
+    if kept is not None:
+        agent["context_pool"] = {"items": [{"id": "subtask", "content": {"commands": list(kept)}}]}
+    return RunCheckpoint(
+        run_id=TASK_RUN_ID, card_id=A1, seq=3, workflow=CARD_WORKFLOW, digest=digest, reason=reason, agent=agent,
+    )
+
+
+def a_task_resume_rig(**settings: Any) -> Rig:
+    rig = a_rig()
+    run = a_recorded_task_run(config=RunConfig(**settings))
+    rig.records.runs[run.id] = run
+    rig.records.checkpoints = (a_task_checkpoint(),)
+    rig.records.located = ROOT
+    return rig
+
+
+def a_milestone_resume_rig(**settings: Any) -> Rig:
+    rig = a_milestone_rig()
+    run = a_recorded_milestone_run()
+    rig.records.runs[run.id] = run.model_copy(update={"config": run.config.model_copy(update=settings)})
+    rig.records.located = ROOT
+    return rig
+
+
 def post(comment: Comment) -> tuple:
     return ("comment_add", comment.card_id, comment.body, "unlit")
 
 
 def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID) -> Comment:
     return compose_run_end(run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total})
+
+
+def a_settle_rig(
+    profile: ProfileValues | Exception | None = None,
+    located: Path | RecordsRefusedError = ROOT,
+    isolation: Mapping[str, Answer] | None = None,
+    git: Mapping[tuple[str, ...], str | None] | None = None,
+) -> Rig:
+    rig = a_bare_rig()
+    rig.records.located = located
+    rig.steps.answers.update({**SETTLE_GIT, **(git or {})})
+    rig.isolation.answers.update(isolation or {})
+    if profile is not None:
+        rig.profiles.answers[ROOT] = profile
+    return rig

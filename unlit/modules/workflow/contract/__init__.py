@@ -1,6 +1,7 @@
 from unlit.modules.workflow.contract.commands import (
     AgentSettings,
     CheckRef,
+    DescribeWorkflows,
     EnsureWorktree,
     MeasureMerge,
     MergeTip,
@@ -39,6 +40,8 @@ from unlit.modules.workflow.contract.results import (
     WalkBusy,
     WalkRefused,
     WalkSubtaskResult,
+    WorkflowDescription,
+    WorkflowsDescribed,
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.published import (
@@ -54,6 +57,9 @@ from unlit.modules.workflow.domain.published import (
 )
 
 __all__ = [
+    "DescribeWorkflows",
+    "WorkflowDescription",
+    "WorkflowsDescribed",
     "AgentSettings",
     "WalkSubtask",
     "SubtaskWalked",

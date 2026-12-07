@@ -2,7 +2,7 @@
 
 Source: `am` at `74cc2a0`, `tests/test_orchestrate.py`, which tests `src/agent_manager/orchestrate.py`. Cards
 `74a873fc`, `736d7362`, `75120e02`, `87bdacd7`,
-`bfe79a91`.
+`bfe79a91`, `625b4209`, `6770729a`.
 
 Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/modules/runs/domain/test_supervisor_plan.py`,
 `LR` is `tests/modules/runs/application/logic/test_lane_rows.py`, `CP` is
@@ -68,7 +68,8 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_report_text.py`, `RE` is
 `tests/modules/runs/application/logic/test_reported_errors.py`, `AF` is
 `tests/modules/runs/application/logic/test_assert_fresh_milestone_run.py`, `DT` is
-`tests/modules/runs/domain/test_detach.py`.
+`tests/modules/runs/domain/test_detach.py`, `ZS` is `tests/modules/runs/application/services/test_reset_service.py`, `ZK`
+is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
 
 ## Findings
 
@@ -90,13 +91,19 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
    Closed by card `321468e4`.
 7. `RunRecords` and the two new `WorkflowSteps` methods have a fake and no adapter: `runstore`'s contract has no story
    or attempt write, no run load and no checkpoint read yet, and `workflow`'s `RefreshRepository` and `SetCardStatus`
-   are not yet wired to `runs`. That a run of another repository's project is absent from `load_run` (`t:4633`) is
-   the adapter's to prove. Closed by card `67fd98f3`.
+   are not yet wired to `runs`. That a run of another repository's project is absent from `load_run` (`t:4633`) is the
+   adapter's to prove. Closed by card `67fd98f3`:
+   `tests/modules/runstore/adapters/test_db_run_reads.py::test_load_run_answers_the_projects_run_as_json` and
+   `::test_load_run_of_another_projects_run_is_none` prove the read; `RunstoreRunRecords` and
+   `WorkflowControllerSteps` are in `unlit/bootstrap/` (its tests lie in no tier), run through the real wiring by
+   `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
 8. The milestone engine takes the workflows' digests by name (`digests`, which must name `task` and `integrate`;
    `ME::test_construction_refuses_digests_missing_a_workflow`), as `resume_checkpoints` does. Reading them from
    `workflow` needs a use case of its contract that answers a declared workflow's digest; its only caller is the
    composition root, whose adapter is blocked by the import cycle of `test_runs.md` Finding 4. Closed by card
-   `67fd98f3`.
+   `67fd98f3`: `DescribeWorkflows` answers each declared workflow's digest
+   (`tests/modules/workflow/application/test_describe_workflows.py`) and `_runs` hands them to the engine and the task
+   resume.
 9. Card `b97774ca` (not in this card's base) also creates `run_records.py`, `fake_run_records.py`,
    `test_run_records.py`, `WorkflowStepError`, and extends `WorkflowSteps`, `FakeWorkflowSteps` and the
    `WorkflowController` constructor; both sides are written to merge as a union (same names, signatures, docstrings,
@@ -120,7 +127,10 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`; the
     re-roll (`t:2270`, `t:2290`) takes the same path for a milestone preflight. Closed by card `75120e02`.
 12. `RunCheckpoint` holds what a resume reads; what the walker needs besides to continue it (its saved time and turn
-    floor) is added with the walker's adapter. Closed by card `67fd98f3`.
+    floor) is added with the walker's adapter. Closed by card `67fd98f3`: `RunCheckpoint` carries `saved_at` and
+    `floor`
+    (`tests/modules/runs/domain/test_resume.py::test_a_checkpoint_names_no_saved_time_and_no_floor_unless_given`);
+    Milestone 5, the replay of story S9 resumes a recorded checkpoint through the walker.
 13. The unknown-run refusal names `` `unlit runs` `` (`MR::test_a_run_the_records_do_not_hold_is_an_unknown_run`).
     Closed by `adace35`: see [engine-deviations.md](../engine-deviations.md).
 14. `MilestonePreflight` carries no drive and the preflight takes no `driver`: the engine builds the lanes' supervisor,
@@ -128,17 +138,22 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     launcher, harness timeouts and limit wait
     (`YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row`). Closed by card `736d7362`.
 15. `RunRecords.live_claim` has a fake and no adapter: `runstore`'s contract has no read-only claim query, and the
-    liveness judgement (`LeaseRow.is_live` at the read's own now, the host, the pid) is the adapter's, as for
-    Finding 7. Closed by card `67fd98f3`.
-16. `RunsBoard`'s `roots` and `tree` have a fake and no adapter (the shape is `workflow`'s `BoardModuleBoard`).
-    Closed by card `67fd98f3`.
+    liveness judgement (`LeaseRow.is_live` at the read's own now, the host, the pid) is the adapter's, as for Finding
+    7. Closed by card `67fd98f3`: runstore's `FindLiveClaim` judges liveness
+    (`tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`,
+    `tests/modules/runstore/application/test_find_live_claim.py`).
+16. `RunsBoard`'s `roots` and `tree` have a fake and no adapter (the shape is `workflow`'s `BoardModuleBoard`). Closed
+    by card `67fd98f3`: `BoardModuleRunsBoard` wraps the workflow module's board adapter
+    (`tests/modules/workflow/adapters/test_board_module_board.py`) and is in `unlit/bootstrap/` (its tests lie in no
+    tier), run through the real wiring by
+    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
 17. Card `bf93cdf1` (not in this card's base) also creates `runs_board.py`, `fake_runs_board.py`,
     `test_runs_board.py` and `BoardError`, and card `b97774ca` adds `WorkflowSteps.ref_exists` and the fake's
     `refs`; both sides are written to merge as a union (same names, signatures, docstrings, constructor and
     attributes), the class docstring of `RunsBoard` being widened to name both reads and comments. Closed by card
     `53aec9f1`.
-18. `--repo-dir` is resolved and checked by the command, not by the preflight: the service takes an absolute root
-    (`ValueError` for a relative one). Closed by card `76c49443`.
+18. `--repo-dir` is located by `Settle` (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`), not by the preflight: the service takes an
+    absolute root (`ValueError` for a relative one). Closed by card `76c49443`.
 19. A resume reports `took_over` from `RunRecords.took_over`, read once under the hold
     (`ME::test_a_resume_reports_resumed_and_took_over_on_every_shape`); taking over a dead holder's lease and claims
     is `runstore`'s (`tests/modules/runstore/adapters/test_db_leases.py::test_a_dead_claim_is_taken_over_within_its_project_only`),
@@ -151,7 +166,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     (`YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row`). Closed by card `736d7362`.
 22. The story preflight takes an absolute root and refuses a relative one
     (`SY::test_a_relative_root_is_refused_before_the_board_is_asked`), as the milestone preflight does; resolving
-    `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
+    `--repo-dir` is `Settle`'s (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`). Closed by card `76c49443`.
 23. `_local_branch_exists` is not built: the board preflight's lookup is `WorkflowSteps.ref_exists(root,
     "refs/heads/<branch>")`, whose adapter is proved over a scripted git
     (`tests/modules/workflow/application/test_check_ref.py`); that a real git answers `False` for a same-named tag or
@@ -159,10 +174,11 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     whose replay is card `5ca8f66f`'s. Closed by card `5ca8f66f`.
 24. The board preflight takes an absolute root and refuses a relative one
     (`BF::test_bad_arguments_are_refused_before_the_board_is_read`), as the milestone and story preflights do;
-    resolving `--repo-dir` is the command's (Finding 18). Closed by card `76c49443`.
+    `Settle` locates `--repo-dir` (`tests/modules/runs/application/test_settle.py::test_settle` row `repo-dir`). Closed by card `76c49443`.
 25. `board_prefix_of` (how `run --board` derives each milestone's prefix from `--branch-prefix` and the card) is not
-    built: the preflight takes the derivation as `branch_prefix_of`, and its only caller is the command. Closed by card
-    `76c49443`.
+    built in the preflight, which takes the derivation as `branch_prefix_of`; the controller derives it from
+    `RunBoard.branch_prefix` (`tests/modules/runs/application/test_run.py::test_run` row
+    `a-board-prefix-is-derived-per-milestone`). Closed by card `76c49443`.
 26. What a board run dispatches after its preflight (each milestone run, its `base_branch`, the order, nothing dispatched
     after a refusal) is the board run's: `BR::test_a_preflight_refusal_starts_no_milestone` and
     `BR::test_every_run_argument_reaches_each_milestone`. Closed by card `87bdacd7`.
@@ -187,7 +203,9 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 31. `build_merged_base` is not built: it only forwarded to `bases.build`. Its runner factory is the `SubtaskWalker`
     `BasesService` is built with, and `resume_from` defaults to `None` there, so the lanes call `BasesService.build`
     directly. Wiring production's walker into the `BasesService` the lanes get is the composition root's. Closed by
-    card `67fd98f3`.
+    card `67fd98f3`: `_runs` builds `BasesService` with the run's walker, in `unlit/bootstrap/` (its tests lie in no
+    tier), run through the real wiring by
+    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
 32. Both lanes post their comments through the run's `RunCommentService`, after the outcome each reports is recorded:
     a done comment on each finished subtask, an escalation comment on the escalated one (keyed by the lease token), a
     base-failed comment on a story whose merged base failed; a board refusal is one more warning on the outcome
@@ -207,10 +225,14 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `SU::test_a_done_merged_storys_dependent_waits_for_its_blockers`. Closed by card `2fe248df`.
 35. The drive is `SubtaskDriveService` over `SubtaskWalker.walk_task` (`KD`); the walker's adapter over `workflow`'s
     `walk_subtask`, mapping `SubtaskSummary` onto `SubtaskDrive`, is blocked by the import cycle of `test_runs.md`
-    Finding 4. Closed by card `67fd98f3`.
+    Finding 4. Closed by card `67fd98f3`: `WorkflowSubtaskWalker` maps `SubtaskSummary` onto `SubtaskDrive`, in
+    `unlit/bootstrap/` (its tests lie in no tier), run through the real wiring by
+    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
 36. `RunRecords.latest_open_checkpoint` has a fake and no adapter: the closed-card rule (newest row `done` or in a
     canceled run) and the across-runs read are `runstore`'s (`test_checkpoints.md`) and the adapter's. Closed by card
-    `67fd98f3`.
+    `67fd98f3`: `tests/modules/runstore/application/test_show_open_checkpoint.py` and
+    `tests/modules/runstore/adapters/test_db_run_reads.py::test_checkpoint_reads_answer_the_saved_rows` prove the
+    closed-card rule over real rows.
 37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and is proved
     end to end only by the replay. Milestone 5: the replay.
 38. A lane runs on a worker thread, which cannot be stopped. When the graph's run is killed (a lane's
@@ -229,36 +251,58 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
     `run --story`. Milestone 5, the maintainer's call.
 41. The `RunRecords.controlled_async` adapter (over `runstore`'s `LiveControl.controlled`, the poll interval `am`'s
     `control_interval`) is not built, for `test_runs.md` Finding 4's import cycle; its fake is proved by
-    `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work`. Closed by card `67fd98f3`.
+    `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work`. Closed by card `67fd98f3`:
+    `tests/modules/runstore/adapters/test_db_run_holds.py::test_controlled_applies_a_pending_request_and_answers_the_work`
+    and `::test_controlled_async_applies_a_pending_request_and_answers_the_work` prove it, over `LiveControl`
+    (`tests/modules/runstore/adapters/test_live_control.py`).
 42. Integrate runs on a worker thread, as its resolver runs an agent; a cancellation of the engine that arrives while
     the thread runs is held until the thread returns, then re-raised, so the hold is released only after it
     (`ME::test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released`). `am`'s row `t:2779` named
     `_run_milestone_async`; the wait is the engine's, and the `Run` use case above it is
     `RN::test_run`'s. None, by design.
 43. The adapter of `RunRecords.took_over` (over `runstore`'s `Lease.displaced`) and the production wiring of
-    `PosterFactory` (`RunCommentService` over the run's outbox and clock) and `IntegrationFactory` (the run's walker over `workflow`, with the run's launcher and timeouts) are not built; the
-    engine is proved over `FakeRunRecords` and `IntegrationService` on `FakeSubtaskWalker`. Closed by card `67fd98f3`.
+    `PosterFactory` (`RunCommentService` over the run's outbox and clock) and `IntegrationFactory` (the run's walker
+    over `workflow`, with the run's launcher and timeouts) are not built; the engine is proved over `FakeRunRecords`
+    and `IntegrationService` on `FakeSubtaskWalker`. Closed by card `67fd98f3`:
+    `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_free_lease_was_taken_over_from_nobody` proves the
+    takeover; `_runs` builds the poster and the integration factories, in `unlit/bootstrap/` (its tests lie in no
+    tier), run through the real wiring by
+    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
 44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): its `detach` is card
     `bfe79a91`'s (`RN::test_a_refusal_is_the_same_with_or_without_detach`) and its `dry_run` is card `f809f3cb`'s
     (`RN::test_run` rows `a milestone is previewed`, `a story is previewed`, `a board is previewed`, `a detached dry
     run is refused`, `a card dry run is refused`); the `run` command's `--detach` and `--dry-run` flags and their usage
-    errors, the profile's values and the `Resume` use case are S8's. Closed by card `76c49443`.
-45. The `RunResult` variants (`RN::test_run`, one row per variant) are not yet rendered as the envelope's `type` and
-    exit code; the `run` command does that. Closed by card `76c49443`.
-46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have a fake and no adapter (`RP`); `runstore`'s
-    contract has no use case for them, and its `Lease` already adopts and sets a holder. Closed by card `67fd98f3`.
+    errors are `Settle`'s and the command's
+    (`tests/cli/commands/test_run.py::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called`). Closed by card
+    `76c49443`.
+45. The `RunResult` variants (`RN::test_run`, one row per variant) are rendered as the envelope's `type` and exit code
+    by the `run` command's refusal table
+    (`tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`) and the exit
+    code by `tests/cli/commands/test_run.py::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target`. Closed
+    by card `76c49443`.
+46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have a fake and no adapter (`RP`);
+    `runstore`'s contract has no use case for them, and its `Lease` already adopts and sets a holder. Closed by card
+    `67fd98f3`: `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_adopted_lease_writes_under_its_token`,
+    `::test_set_holder_records_the_pid_on_the_handed_off_lease` and
+    `::test_a_handed_off_hold_releases_nothing_until_release_handed_off`.
 47. The child's report renders the envelope as `am`'s `render` did, with `type` the raised error's class name (`TX`);
-    the `run` command's foreground envelope for the same refusal must render and name it the same, or a detached and a
-    foreground refusal differ. Closed by card `76c49443`.
+    the `run` command's foreground envelope names the same refusal the same
+    (`tests/modules/runs/application/logic/test_report_text.py::test_an_error_report_names_the_errors_own_class_and_its_text`
+    rows `a-store-refusal-is-its-kind`, `a-busy-repository-is-a-lock-timeout`;
+    `tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`). Closed by card
+    `76c49443`.
 48. The real fork, the real `run.log` and `report.json` at mode 0600, a lease row naming the child's pid and this host,
     and a child that adopts the lease over its own store are proved together only end to end (`detached_*`,
     `story_detached_*`, `detached_board*`). Milestone 5: the replay.
 49. The adapter `HarnessRunDetacher`, which would carry `RunDetacher` to `harness`'s `OpenRunLog`, `OpenBoardLog`,
-    `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused` as
-    `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract` closes the
-    import cycle `runs → harness → runstore → runs` of [test_runs.md, Finding 4](test_runs.md#findings), which
-    `xarch check --strict` refuses. `RunDetacher` is proved over `FakeRunDetacher` (`RD`), and every service over it.
-    Closed by card `67fd98f3`.
+    `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused`
+    as `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract`
+    closes the import cycle `runs → harness → runstore → runs` of [test_runs.md, Finding 4](test_runs.md#findings),
+    which `xarch check --strict` refuses. `RunDetacher` is proved over `FakeRunDetacher` (`RD`), and every service
+    over it. Closed by card `67fd98f3`:
+    `tests/acceptance/test_composition.py::test_a_detached_runs_log_lands_in_runstores_run_folder` proves the log
+    lands in runstore's run folder; `HarnessRunDetacher` is built in `unlit/bootstrap/`, and its detached runs are
+    driven by Milestone 5, the replay of story S9.
 
 ## Where each name went
 
@@ -384,9 +428,9 @@ Not built here:
 | `test_a_done_subtask_is_skipped_but_still_anchors_the_next_base:1626` | reshaped | `MN::test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent` | with `t:1644` in one test |
 | `test_a_story_blocked_by_a_done_story_roots_on_that_storys_tip:1644` | reshaped | `MN::test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent` | with `t:1626` in one test |
 | `test_every_drivers_warnings_reach_the_result_in_order:1665` | reshaped | `MN::test_every_drives_warnings_reach_the_report_in_census_order` | the second story finishes first, gated on a `threading.Event` |
-| `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | left | — | card `67fd98f3`: the drivers are the composition root's `SuperviseFactory`, never read at call time (Finding 43) |
+| `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | reshaped | `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring` | the drivers are `_runs`' `SuperviseFactory`, built from the run's walker, never read at call time (Finding 43) |
 | `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | reshaped | `SD::test_a_drive_is_journalled_and_answers_the_scripted_drive`, `KD::test_the_drive_walks_task_with_the_gate_parameters` | the port is `runs`' own; `SubtaskDriveService` is the drive that fits it (Finding 35) |
-| `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | left | — | card `67fd98f3`: Integrate's walker is the composition root's `IntegrationFactory` (Finding 43) |
+| `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | reshaped | `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring` | Integrate's walker is `_runs`' `IntegrationFactory`, built from the run's walker (Finding 43) |
 | `test_the_engine_selecting_modules_never_import_pygents:1735` | left | — | held by `xarch check --strict`: `pygents-only-in-workflow` (`architecture/unlit/unlit.yaml:393`), run by `tests/architecture/test_rules.py`; no `runs` file imports pygents |
 | `test_an_integrate_escalation_is_recorded_and_reported_with_its_story_and_files:1747` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented`, `ME::test_an_integrate_escalation_records_escalated_and_reports_its_payload` | row `conflict` |
 | `test_an_integrate_that_raises_propagates_and_the_run_is_never_recorded_done:1782` | moved | `MN::test_an_integrate_that_raises_propagates_and_the_run_is_never_done` |  |
@@ -444,9 +488,9 @@ Not built here:
 | `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending`, `GG::test_after_an_error_no_node_that_has_not_started_starts` | the parked agent is a registered stand-in; real pygents agents are the replay's |
 | `test_a_pygents_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh:3710` | reshaped | `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | the closed-card rule (`done` newest) is `latest_open_checkpoint`'s adapter's (Finding 36) |
 | `test_a_checkpoint_lookup_that_fails_escalates_that_subtask:3740` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message` | row `the checkpoint read fails` |
-| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | left | — | card 03.5.8.2: `reset`: a relaunch after `reset_run` starts the card fresh at worktree |
-| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | left | — | card 03.5.8.2: `reset`: a relaunch after reset ignores an older run's open row |
-| `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | left | — | card 03.5.8.2: `reset`: a relaunch after reset continues the run `open_in` names |
+| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `own-row`; row `none`; both worktree rows and both reasons: after the reset `latest_open_checkpoint` answers `None` (Finding 36), so the lane starts the card fresh |
+| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | row `own-row`; the newest-row rule is `runstore`'s |
+| `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `another-run`; row `a turn under the task digest` |
 | `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | reshaped | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask`, `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base` | the base before the first subtask; after both blockers is the graph's (Finding 34). The base-only half is the `BO` test |
 | `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story` |
 | `test_a_merged_root_story_behind_an_edge_child_completes_instead_of_hanging:4047` | reshaped | `SU::test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it`, `GG::test_the_four_node_shape_completes` |  |
@@ -493,7 +537,7 @@ Not built here:
 | `test_a_crash_after_a_pause_propagates_releases_the_lease_and_records_neither:5299` | moved | `MN::test_a_lane_crash_after_a_pause_propagates_releases_and_records_neither` |  |
 | `test_a_refused_resume_never_takes_a_lease:5324` | reshaped | `ME::test_a_stale_checkpoint_refuses_the_resume_before_the_hold` | no lease is no `hold` in the journal |
 | `test_resuming_a_run_recorded_before_milestone_id_stamps_it:5345` | moved | `MN::test_resuming_a_run_recorded_before_milestone_id_stamps_it` |  |
-| `test_a_request_left_under_an_earlier_lease_never_reaches_the_resumed_run:5368` | left | — | card `67fd98f3`: the token filter is the `controlled_async` adapter's over `runstore` (Finding 41) |
+| `test_a_request_left_under_an_earlier_lease_never_reaches_the_resumed_run:5368` | reshaped | `tests/modules/runstore/adapters/test_live_control.py::test_a_request_under_an_old_lease_token_is_never_applied` | the token filter is `LiveControl`'s (Finding 41) |
 | `test_an_integrate_that_raises_still_releases_the_lease:5386` | reshaped | `ME::test_an_integrate_that_raises_propagates_with_no_final_row_or_comment_and_releases` | rows `factory`, `integrate` |
 | `test_a_paused_milestone_parks_records_stopped_and_skips_integrate:5399` | reshaped | `MN::test_a_pause_or_cancel_ends_the_run_before_integrate` | row `pause` |
 | `test_a_pause_applied_after_the_last_lane_already_finished_still_skips_integrate:5436` | reshaped | `MN::test_a_pause_or_cancel_ends_the_run_before_integrate` | row `pause-after-last-lane` |
@@ -699,22 +743,22 @@ Not built here:
 | `test_story_census_of_an_out_of_play_story_is_empty_as_the_preflights_plan:10824` | reshaped | `SN::test_an_out_of_play_story_gives_no_stories_and_asks_no_git`, `SY::test_the_plan_of_an_out_of_play_story_is_its_story_census` | the equality with the story preflight's plan is `SY`'s |
 | `test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate:10842` | reshaped | `DX::test_the_detached_story_child_drives_only_the_story_and_reports_no_integrate` | the child's body is run in the test; a real fork is the replay's (Finding 48) |
 | `test_detach_story_refuses_an_open_blocker_before_any_fork_or_write:10901` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing` | row `blocked` |
-| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` the command resolved is card `6770729a`'s |
+| `test_a_detached_story_run_records_and_leases_the_plan_and_drives_nothing_here:10943` | reshaped | `DX::test_a_detached_story_run_records_the_plan_and_drives_nothing_here` | the launcher `bwrap` is settled by `Settle` (`tests/modules/runs/application/test_settle.py::test_settle` rows `isolation-named`, `isolation-auto-falls-back`) |
 | `test_a_refused_detached_story_run_forks_nothing:10995` | reshaped | `DX::test_a_refused_detached_story_run_forks_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_detach` | `DX` rows `blocked`, `unknown`; `RN` rows `a story behind an open blocker`, `an unknown story` |
 | `test_a_board_run_hands_the_launcher_and_its_warning_to_every_milestone:11017` | reshaped | `BR::test_every_run_argument_reaches_each_milestone`, `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the board half is `BR`'s, the `detach_board` half `DB`'s |
-| `test_preflight_milestone_records_the_harness_timeouts:11043` | left | — | card 03.5.8.4: harness timeouts: `preflight_milestone` records them |
+| `test_preflight_milestone_records_the_harness_timeouts:11043` | moved | `PF::test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override` |  |
 | `test_preflight_story_records_the_harness_timeouts:11064` | moved | `SY::test_a_story_run_records_its_harness_timeouts` |  |
-| `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | left | — | card 03.5.8.4: harness timeouts: milestone and story entries forward them to their preflight |
-| `test_run_board_forwards_harness_timeouts_to_each_milestone:11126` | left | — | card 03.5.8.4: harness timeouts: `run_board` forwards them to each milestone |
-| `test_run_board_without_harness_timeouts_forwards_none:11139` | left | — | card 03.5.8.4: harness timeouts: `run_board` without them forwards None |
-| `test_the_detached_board_child_forwards_harness_timeouts_to_each_milestone:11149` | left | — | card 03.5.8.4: harness timeouts: the detached board child forwards them to each milestone |
-| `test_a_resumed_milestone_preflight_keeps_or_replaces_the_harness_timeouts:11208` | left | — | card 03.5.8.4: harness timeouts: a resumed milestone preflight keeps or replaces them |
-| `test_a_resumed_story_preflight_keeps_or_replaces_the_harness_timeouts:11233` | left | — | card 03.5.8.4: harness timeouts: a resumed story preflight keeps or replaces them |
-| `test_a_fresh_milestone_preflight_ignores_harness_override:11251` | left | — | card 03.5.8.4: harness timeouts: a fresh milestone preflight ignores `harness_override` |
-| `test_run_milestone_forwards_harness_override_to_preflight:11269` | left | — | card 03.5.8.4: harness timeouts: `run_milestone` forwards `harness_override` to preflight |
-| `test_the_milestone_engine_hands_on_no_factory_when_no_timeout_is_recorded:11319` | left | — | card 03.5.8.4: harness timeouts: the engine hands on no factory when none recorded |
-| `test_the_milestone_engine_binds_the_recorded_timeouts_for_lanes_and_integrate:11330` | left | — | card 03.5.8.4: harness timeouts: the engine binds recorded timeouts for lanes and Integrate |
-| `test_the_milestone_engine_hands_an_injected_factory_on_unchanged:11349` | left | — | card 03.5.8.4: harness timeouts: the engine hands an injected factory on unchanged |
+| `test_milestone_and_story_entry_points_forward_harness_timeouts_to_their_preflight:11104` | reshaped | `MN::test_every_run_input_reaches_the_recorded_run`, `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row` | both rows `harness-timeouts` |
+| `test_run_board_forwards_harness_timeouts_to_each_milestone:11126` | reshaped | `BR::test_every_run_argument_reaches_each_milestone` |  |
+| `test_run_board_without_harness_timeouts_forwards_none:11139` | moved | `BR::test_a_board_run_without_harness_timeouts_hands_none_to_each_milestone` |  |
+| `test_the_detached_board_child_forwards_harness_timeouts_to_each_milestone:11149` | reshaped | `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` |  |
+| `test_a_resumed_milestone_preflight_keeps_or_replaces_the_harness_timeouts:11208` | reshaped | `PF::test_a_resume_keeps_or_replaces_the_recorded_harness_timeouts`, `PF::test_a_resume_with_a_harness_override_replaces_both_timeouts_and_leaves_the_loaded_run_unchanged` | rows `milestone-kept`, `milestone-replaced` |
+| `test_a_resumed_story_preflight_keeps_or_replaces_the_harness_timeouts:11233` | reshaped | `PF::test_a_resume_keeps_or_replaces_the_recorded_harness_timeouts` | rows `story-kept`, `story-replaced`: a story run is resumed by the milestone preflight with `story_id` set |
+| `test_a_fresh_milestone_preflight_ignores_harness_override:11251` | moved | `PF::test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override` |  |
+| `test_run_milestone_forwards_harness_override_to_preflight:11269` | reshaped | `tests/modules/runs/application/services/test_resume_service.py::test_a_harness_override_replaces_both_recorded_timeouts` | row `milestone` |
+| `test_the_milestone_engine_hands_on_no_factory_when_no_timeout_is_recorded:11319` | reshaped | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the run row carries the recorded timeouts; binding them is `WorkflowSubtaskWalker`'s, in `unlit/bootstrap/`, which no tier holds a unit test of, and is milestone 5's replay (story S9), as `test_cli.md`'s `KR` rows say |
+| `test_the_milestone_engine_binds_the_recorded_timeouts_for_lanes_and_integrate:11330` | reshaped | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the run row carries the recorded timeouts; binding them is `WorkflowSubtaskWalker`'s, in `unlit/bootstrap/`, which no tier holds a unit test of, and is milestone 5's replay (story S9), as `test_cli.md`'s `KR` rows say |
+| `test_the_milestone_engine_hands_an_injected_factory_on_unchanged:11349` | left | — | no injectable runner factory; none, by design (as `test_cli.md`'s `test_run_card_engine_hands_an_injected_factory_on_unchanged:18159`) |
 
 ## Added
 
@@ -902,7 +946,7 @@ Not built here:
 | `ME::test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token` | the factory's arguments (Finding 14) |
 | `ME::test_a_fresh_run_takes_over_nothing_and_reports_no_resume_even_over_a_displaced_lease` | a fresh run never reads `took_over`: `None` on the recorded run, neither `resumed` nor `took_over` in the report |
 | `tests/modules/runs/contract/test_commands.py::test_start_run_defaults_and_field_order` | `StartRun`'s field order and defaults, a new `harness_timeouts` per command |
-| `tests/modules/runs/contract/test_commands.py::test_the_bounded_targets_default_to_one_lane` | `RunMilestone` and `RunBoard` default to one lane |
+| `tests/modules/runs/contract/test_commands.py::test_the_bounded_targets_default_to_one_lane_and_the_board_to_no_prefix` | `RunMilestone` and `RunBoard` default to one lane |
 | `tests/modules/runs/contract/test_commands.py::test_a_command_compares_by_value` | the run commands compare by value |
 | `tests/modules/runs/contract/test_commands.py::test_commands_differ_by_any_field` | a run command differs by any field |
 | `tests/modules/runs/contract/test_results.py::test_run_result_variants_compare_by_value` | every `RunResult` variant compares by value |
@@ -939,6 +983,6 @@ Not built here:
 | `HO::test_a_refused_adopt_runs_no_engine_and_writes_no_report` | a refused adopt |
 | `HO::test_a_refused_report_write_propagates_and_still_releases` | a refused report write |
 | `DB::test_a_refused_board_detach_raises_and_lets_nothing_go` | a refused board detach |
-| `RN::test_an_existing_board_log_is_a_refused_run` | `BoardLogExistsError` is `RunRefused` through `Run` |
+| `RN::test_an_existing_board_log_is_a_refused_run_naming_its_class` | `BoardLogExistsError` is `RunRefused` through `Run` |
 | `RN::test_a_refused_detach_propagates_from_run` | `DetachRefusedError` leaves the controller, the lease released |
 | `tests/modules/runs/contract/test_results.py::test_a_detached_run_is_a_run_result` | `RunDetached` is a `RunResult` |

@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
+
 from tests.modules.runs.builders import a_checkpoint
-from unlit.modules.runs.domain.resume import REOPENED_STATUSES, OpenCard, RunCheckpoint
+from unlit.modules.runs.domain.resume import REOPENED_STATUSES, CheckpointFloor, OpenCard, RunCheckpoint
 
 
 def test_reopened_statuses_are_stopped_escalated_and_started():
@@ -16,3 +18,15 @@ def test_a_checkpoint_and_an_open_card_are_equal_by_value():
         OpenCard("c1", "task") == OpenCard("c1", "task"),
         OpenCard("c1", "task") == OpenCard("c1", "integrate"),
     ) == (True, False, True, False)
+
+
+def test_a_checkpoint_names_no_saved_time_and_no_floor_unless_given() -> None:
+    bare = RunCheckpoint(run_id="r1", card_id="c1", seq=0, workflow="task", digest="d1", reason="turn", agent={})
+    at = datetime(2026, 12, 4, tzinfo=UTC)
+    full = RunCheckpoint(
+        run_id="r1", card_id="c1", seq=0, workflow="task", digest="d1", reason="turn", agent={}, saved_at=at,
+        floor=CheckpointFloor("implement", 0, "r0", 2),
+    )
+    assert ((bare.saved_at, bare.floor), (full.saved_at, full.floor)) == (
+        (None, None), (at, CheckpointFloor("implement", 0, "r0", 2))
+    )

@@ -62,8 +62,8 @@ class BoardLockError(RuntimeError):
 
 
 class RecordsRefusedError(RuntimeError):
-    """The run store refused a write or a read: `kind` is the refusal's name as the store reports it (`StoreBusyError`
-    or `NoRunOpenError`), `message` says why; `str(error)` is `f"{kind}: {message}"`."""
+    """The run store refused a write or a read: `kind` is the refusal's name as the store reports it (`StoreBusyError`,
+    `NoRunOpenError` or `RepoDirError`), `message` says why; `str(error)` is `f"{kind}: {message}"`."""
 
     def __init__(self, kind: str, message: str) -> None:
         self.kind = kind
@@ -74,6 +74,17 @@ class RecordsRefusedError(RuntimeError):
 class MilestoneBlockersError(ValueError):
     """A milestone would have to stack on two or more blockers at once: its base is one branch, so the blockers must be
     chained instead. The message is the caller's."""
+
+
+class ControlRefusedError(RuntimeError):
+    """The run store refused a pause or cancel request and recorded nothing: `kind` is the refusal's name as the store
+    reports it (`UnknownRunError`, `NotRunningError`, `DeadRunError`, `NotAcceptingError`, `RepoDirError`, ...),
+    `message` its text; `str(error)` is exactly `message`."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        self.kind = kind
+        self.message = message
+        super().__init__(message)
 
 
 class BaseBranchError(RuntimeError):
@@ -106,6 +117,19 @@ class NotResumableError(RuntimeError):
 class CheckpointMismatchError(RuntimeError):
     """A checkpoint `resume` would continue was saved under another digest of the workflow; nothing was run or
     recorded."""
+
+
+class IsolationUnavailableError(ValueError):
+    """An isolation mode a run records cannot start on this host; nothing was written.
+
+    `mode` is the mode and `detail` the failed probe's reason, which starts with the probe's argv; both are kept as
+    given. The message is `isolation <mode> is unavailable: <detail> — pass --isolation none to run without it`.
+    """
+
+    def __init__(self, mode: str, detail: str) -> None:
+        self.mode = mode
+        self.detail = detail
+        super().__init__(f"isolation {mode} is unavailable: {detail} — pass --isolation none to run without it")
 
 
 class InvalidProfileError(RuntimeError):
@@ -250,6 +274,35 @@ class RunIsLiveError(RuntimeError):
         )
 
 
+class ResetOfLiveRunError(RuntimeError):
+    """A reset was asked of a run a live process still drives; nothing was held or written.
+
+    `run_id` is the run, kept so a script acts on the refusal without parsing the message. With `age` the whole seconds
+    from the holder's heartbeat to `now`, truncated, the message is `run <run_id> is still running in pid <pid> on
+    <host> (heartbeat <age>s ago); `unlit cancel <run_id>` stops it, and `unlit reset` is for a run nobody is driving`.
+    """
+
+    def __init__(self, holder: LeaseHolder, now: datetime) -> None:
+        self.run_id = holder.run_id
+        age = int((now - holder.heartbeat_at).total_seconds())
+        super().__init__(
+            f"run {holder.run_id} is still running in pid {holder.pid} on {holder.host} (heartbeat {age}s ago);"
+            f" `unlit cancel {holder.run_id}` stops it, and `unlit reset` is for a run nobody is driving"
+        )
+
+
+class NotResettableError(RuntimeError):
+    """The run finished (`done`), so a reset has nothing to close; nothing was held or written.
+
+    `run_id` is kept as given. The message is `run <run_id> finished (done), so there is nothing to close; start new
+    work with `unlit run``.
+    """
+
+    def __init__(self, run_id: str) -> None:
+        self.run_id = run_id
+        super().__init__(f"run {run_id} finished (done), so there is nothing to close; start new work with `unlit run`")
+
+
 class ParentlessCardError(RuntimeError):
     """A card run was asked for a card that has no parent card: every run record is keyed by the story the card sits
     under, so nothing was read further or written."""
@@ -275,3 +328,16 @@ class DetachRefusedError(RuntimeError):
         self.kind = kind
         self.message = message
         super().__init__(f"{kind}: {message}")
+
+
+class RunFlagError(ValueError):
+    """A flag of `run` or `resume` is malformed or does not fit the run; nothing was read or written.
+
+    `option` is the option hint a usage error names (`'--harness-timeout'`, `--verify-from-env`, `'--card' /
+    '--milestone'`, ...) and `message` the text; both are kept as given, and `str(error)` is exactly `message`.
+    """
+
+    def __init__(self, option: str, message: str) -> None:
+        self.option = option
+        self.message = message
+        super().__init__(message)

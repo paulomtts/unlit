@@ -203,3 +203,19 @@ VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable
 
 SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
 """What setting a card's status answers."""
+
+
+@dataclass(frozen=True)
+class WorkflowDescription:
+    """One declared workflow: its name, its current digest, and its agent phase names in declared order."""
+
+    name: str
+    digest: str
+    agent_phases: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class WorkflowsDescribed:
+    """Every declared workflow, `task` then `integrate`."""
+
+    workflows: tuple[WorkflowDescription, ...]

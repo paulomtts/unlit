@@ -1,0 +1,21 @@
+from unlit.kernel.logic.canceled import is_canceled
+from unlit.modules.runs.domain.errors import NotResumableError
+from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW
+
+
+def refuse_canceled(run: Run) -> None:
+    """Raise `NotResumableError` when `run` is canceled, in either spelling, whatever its workflow: `run <id> was
+    canceled; start new work with `unlit run --milestone``. Return otherwise."""
+    if is_canceled(run.status):
+        raise NotResumableError(f"run {run.id} was canceled; start new work with `unlit run --milestone`")
+
+
+def refuse_unresumable_workflow(run: Run) -> None:
+    """Raise `NotResumableError` naming the run and its workflow when `run` records a workflow other than `task` and
+    `milestone`, the only two a resume continues. Return otherwise."""
+    if run.workflow not in (CARD_WORKFLOW, MILESTONE_WORKFLOW):
+        raise NotResumableError(
+            f"run {run.id!r} records workflow {run.workflow!r}, and `resume` continues only {CARD_WORKFLOW!r} and"
+            f" {MILESTONE_WORKFLOW!r} runs"
+        )

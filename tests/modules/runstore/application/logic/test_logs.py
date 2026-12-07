@@ -80,6 +80,20 @@ def _chosen(subtask, phase, attempt):
     pytest.param(LINEAR, None, None, ("implement", 2), id="latest-of-last-phase-with-attempts"),
     pytest.param(SHUFFLED, "implement", None, ("implement", 3), id="highest-n-not-last-in-list"),
     pytest.param(SHUFFLED, "spec", 1, ("spec", 1), id="phase-and-attempt"),
+    pytest.param(SHUFFLED, "spec", None, ("spec", 1), id="explicit-phase-over-a-later-one"),
+    pytest.param(
+        _subtask("card-1", _phase("implement", _attempt(2), _attempt(1, "gate_failed"))), None, None, ("implement", 2),
+        id="default-is-the-highest-n",
+    ),
+    pytest.param(
+        SHUFFLED, "spec", 0, ("UnknownAttemptError", "phase 'spec' of card 'card-1' has no attempt 0; recorded attempts: 1"),
+        id="attempt-zero",
+    ),
+    pytest.param(
+        SHUFFLED, "spec", -1,
+        ("UnknownAttemptError", "phase 'spec' of card 'card-1' has no attempt -1; recorded attempts: 1"),
+        id="attempt-negative",
+    ),
     pytest.param(
         _subtask("card-1", _phase("review")), None, None,
         ("UnknownAttemptError", "no attempt has been recorded for card 'card-1' yet (`unlit status` shows which phases exist)"),

@@ -1,7 +1,7 @@
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import NoReturn
 
@@ -45,6 +45,9 @@ def refuse(type: str, message: str, *, pretty: bool) -> NoReturn:
 EXIT_ERROR = 3
 """The exit code of an engine command that refused; `2` is Typer's usage error and `1` a board command's refusal."""
 
+EXIT_ESCALATED = 1
+"""The exit code of an engine command whose run escalated; its envelope is still `{"ok": true, ...}`."""
+
 
 def _json_default(value: object) -> str:
     if isinstance(value, datetime):
@@ -64,11 +67,28 @@ def engine_show(data: object, *, pretty: bool) -> None:
     typer.echo(_engine_text({"ok": True, "data": data}, pretty))
 
 
+def engine_report(data: Mapping[str, object], *, pretty: bool) -> None:
+    """Show an engine command's run report as `engine_show` does; then exit with `EXIT_ESCALATED` when the report's
+    `status` is `escalated` or its `escalated` is `True` (that very value), and return otherwise."""
+    engine_show(data, pretty=pretty)
+    if data.get("status") == "escalated" or data.get("escalated") is True:
+        raise typer.Exit(EXIT_ESCALATED)
+
+
 def engine_fail(kind: str, message: str, *, pretty: bool) -> NoReturn:
     """Show an engine command's refusal, `{"ok": false, "error": {"type": kind, "message": message}}`, as
     `engine_show` prints; then exit with `EXIT_ERROR`."""
     typer.echo(_engine_text({"ok": False, "error": {"type": kind, "message": message}}, pretty))
     raise typer.Exit(EXIT_ERROR)
+
+
+def with_warnings(data: Mapping[str, object], warnings: Sequence[str]) -> dict[str, object]:
+    """A copy of `data`. When `warnings` is not empty, the copy's `warnings` is a new list: `data`'s own (none when it
+    has no `warnings` key), then `warnings` in order; a missing key is added last. Every other key is kept in place,
+    and `data` is not changed."""
+    if not warnings:
+        return dict(data)
+    return {**data, "warnings": [*data.get("warnings", []), *warnings]}
 
 
 def stream_line(obj: Mapping[str, object]) -> None:

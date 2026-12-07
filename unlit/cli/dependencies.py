@@ -3,6 +3,7 @@ import typer
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
+from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runstore.application.controller import RunstoreController
 
 
@@ -20,3 +21,15 @@ def board_controller(ctx: typer.Context) -> BoardController:
 
 def runstore_controller(ctx: typer.Context) -> RunstoreController:
     return ctx.obj.runstore
+
+
+def runs_controller(ctx: typer.Context) -> RunsController:
+    return ctx.obj.runs
+
+
+def verify_json(ctx: typer.Context) -> str | None:
+    return ctx.obj.verify_json
+
+
+def argv_warnings(ctx: typer.Context) -> tuple[str, ...]:
+    return ctx.obj.argv_warnings

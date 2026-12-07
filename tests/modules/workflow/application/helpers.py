@@ -153,9 +153,10 @@ def walk_parts(
         )
 
     worktree = WorktreeService(git, files, lock, StaleBaseService(git, lock))
+    workflows = declared().service
     service = WalkService(
         engine=engine,
-        workflows=declared().service,
+        workflows=workflows,
         worktree=worktree,
         files=files,
         repo_docs=FakeRepoDocReader({Path(REPO): REPO_DOCS}),
@@ -172,6 +173,7 @@ def walk_parts(
         repository=RepositoryGitService(git, lock),
         suite=SuiteVerdictService(VerifyService(runner, FakeSuiteLogs())),
         rollup=RollupService(board),
+        workflows=workflows,
     )
     return Walk(service, controller, engine, git, files, built)
 

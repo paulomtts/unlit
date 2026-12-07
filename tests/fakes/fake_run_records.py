@@ -1,9 +1,11 @@
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
 
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError
+from unlit.modules.runs.domain.control_request import ControlRequest
+from unlit.modules.runs.domain.errors import ClaimHeldError, ControlRefusedError, LeaseHeldError, RecordsRefusedError
 from unlit.modules.runs.domain.models import Attempt, Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 
@@ -12,28 +14,39 @@ class FakeRunRecords:
     """`RunRecords` in memory: each write appends `("record_run", run)`, `("record_story", story)` or
     `("record_subtask", story_id, subtask)` to `journal`, the list given, kept as that very object, else a new list.
 
-    `record_attempt` appends `("record_attempt", story_id, subtask_id, phase_name, attempt)`. Reads append nothing:
-    `load_run` answers from `runs`, keyed by run id, `None` for any other id; `latest_checkpoint` answers the
+    `record_attempt` appends `("record_attempt", story_id, subtask_id, phase_name, attempt)`. Reads append nothing,
+    `checkpoint_cards` aside: `load_run` answers from `runs`, keyed by run id, `None` for any other id, except that
+    while a `hold` block is open a run id present in `held_runs` is answered `held_runs[run_id]` (a `None` value
+    answers `None`); `latest_checkpoint` answers the
     highest-`seq` checkpoint of the card among `checkpoints`, `latest_turn_checkpoint` the highest-`seq` one whose
     `reason` is `turn`, each `None` when there is none; `latest_open_checkpoint` answers `open_checkpoints[(card_id,
     workflow)]`, raising it when it is an exception, `None` when there is no entry; `live_claim` answers the first key
     of `keys`, in order, held by a holder of `claims` whose `run_id` is not `excluding`, else `None`. Every holder of
-    `claims` counts as live.
+    `claims` counts as live. `locate(repo_dir)` appends `repo_dir` to `located_from` (a list, not the journal) and
+    answers `located`, raising it when it is a `RecordsRefusedError`. `live_lease(run_id)` answers the first of `leases`
+    whose `run_id` is `run_id`, else `None`; every holder of `leases` counts as live. `checkpoint_cards(run_id)`
+    appends `("checkpoint_cards", run_id)` and answers the sorted distinct `(card_id, workflow)` pairs of `checkpoints`
+    whose `run_id` is `run_id`.
 
     Entering `hold(run_id, claims)` appends `("hold", run_id, tuple(claims))`; then, when `refusal` is a `LeaseHolder`
-    it raises `LeaseHeldError(refusal)`, when a `ClaimHolder` `ClaimHeldError(refusal)`, appending nothing more;
-    otherwise it yields `token` and on every exit, an exception included, appends `("release", token)` and lets the
-    exception through. `controlled(work, token=..., stop=...)` appends `("controlled", token)`, calls
-    `stop.request(command)` for each of `controls` in order, runs `work`, then appends `("closed", token)` and answers
-    its result; an exception of `work` propagates with `("closed", token)` not appended. `controlled_async` does the
-    same, awaiting `work` in place of calling it, and writes the same journal entries. `took_over(token)` answers
-    `displaced`, the `took_over` given (`None` by default), whatever the token, and appends nothing.
+    it raises `LeaseHeldError(refusal)`, when a `ClaimHolder` `ClaimHeldError(refusal)`, and otherwise when
+    `hold_refusal` is set it raises it, each appending nothing more; otherwise it yields `token` and on every exit, an
+    exception included, appends `("release", token)` and lets the exception through. `controlled(work, token=...,
+    stop=...)` appends `("controlled", token)`, calls `stop.request(command)` for each of `controls` in order, runs
+    `work`, then appends `("closed", token)` and answers its result; an exception of `work` propagates with
+    `("closed", token)` not appended. `controlled_async` does the same, awaiting `work` in place of calling it, and
+    writes the same journal entries. `took_over(token)` answers `displaced`, the `took_over` given (`None` by default),
+    whatever the token, and appends nothing.
 
     `hand_off(token)` appends `("hand_off", token)`; the `hold` block it was called in then appends `("close", token)`
     on exit in place of `("release", token)`. Entering `adopt(run_id, token)` appends `("adopt", run_id, token)`; when
     `adopt_refusal` is set it raises it, appending nothing more; otherwise it yields `None` and on every exit appends
     `("release", token)`. `set_holder(run_id, token, pid)` appends `("set_holder", run_id, token, pid)`, then raises
     `holder_refusal` when set. `release_handed_off(run_id, token)` appends `("release_handed_off", run_id, token)`.
+    `request_control(run_id, command, repo_dir)` appends `("request_control", run_id, command, repo_dir)` and answers
+    `control_answers[run_id]`, raising it when it is a `ControlRefusedError`; a run with no entry raises
+    `ControlRefusedError("UnknownRunError", "run '<run_id>' is not in the projection (`unlit runs` lists the ones that
+    are)")`.
     """
 
     def __init__(
@@ -50,8 +63,14 @@ class FakeRunRecords:
         took_over: LeaseHolder | None = None,
         adopt_refusal: Exception | None = None,
         holder_refusal: Exception | None = None,
+        control_answers: Mapping[str, ControlRequest | ControlRefusedError] | None = None,
+        located: Path | RecordsRefusedError = Path("/repo"),
+        leases: Sequence[LeaseHolder] = (),
+        held_runs: Mapping[str, Run | None] | None = None,
+        hold_refusal: Exception | None = None,
     ) -> None:
         self.journal: list[tuple] = journal if journal is not None else []
+        self.control_answers: dict[str, ControlRequest | ControlRefusedError] = dict(control_answers or {})
         self.runs: dict[str, Run] = dict(runs or {})
         self.checkpoints: tuple[RunCheckpoint, ...] = tuple(checkpoints)
         self.claims: tuple[ClaimHolder, ...] = tuple(claims)
@@ -63,6 +82,12 @@ class FakeRunRecords:
         self.adopt_refusal = adopt_refusal
         self.holder_refusal = holder_refusal
         self.handed: set[str] = set()
+        self.located = located
+        self.located_from: list[Path] = []
+        self.leases: tuple[LeaseHolder, ...] = tuple(leases)
+        self.held_runs: dict[str, Run | None] = dict(held_runs or {})
+        self.hold_refusal = hold_refusal
+        self.holding = False
 
     def record_run(self, run: Run) -> None:
         self.journal.append(("record_run", run))
@@ -86,9 +111,13 @@ class FakeRunRecords:
             raise LeaseHeldError(self.refusal)
         if isinstance(self.refusal, ClaimHolder):
             raise ClaimHeldError(self.refusal)
+        if self.hold_refusal is not None:
+            raise self.hold_refusal
+        self.holding = True
         try:
             yield self.token
         finally:
+            self.holding = False
             if self.token in self.handed:
                 self.handed.discard(self.token)
                 self.journal.append(("close", self.token))
@@ -140,6 +169,8 @@ class FakeRunRecords:
         return answer
 
     def load_run(self, run_id: str) -> Run | None:
+        if self.holding and run_id in self.held_runs:
+            return self.held_runs[run_id]
         return self.runs.get(run_id)
 
     def latest_checkpoint(self, card_id: str) -> RunCheckpoint | None:
@@ -160,6 +191,30 @@ class FakeRunRecords:
             if holder.run_id != excluding:
                 held.setdefault(holder.key, holder)
         return next((held[key] for key in keys if key in held), None)
+
+    def request_control(self, run_id: str, command: Command, repo_dir: Path) -> ControlRequest:
+        self.journal.append(("request_control", run_id, command, repo_dir))
+        answer = self.control_answers.get(run_id)
+        if answer is None:
+            raise ControlRefusedError(
+                "UnknownRunError", f"run {run_id!r} is not in the projection (`unlit runs` lists the ones that are)"
+            )
+        if isinstance(answer, ControlRefusedError):
+            raise answer
+        return answer
+
+    def locate(self, repo_dir: Path) -> Path:
+        self.located_from.append(repo_dir)
+        if isinstance(self.located, RecordsRefusedError):
+            raise self.located
+        return self.located
+
+    def live_lease(self, run_id: str) -> LeaseHolder | None:
+        return next((holder for holder in self.leases if holder.run_id == run_id), None)
+
+    def checkpoint_cards(self, run_id: str) -> list[tuple[str, str]]:
+        self.journal.append(("checkpoint_cards", run_id))
+        return sorted({(each.card_id, each.workflow) for each in self.checkpoints if each.run_id == run_id})
 
 
 def highest(found: Iterable[RunCheckpoint]) -> RunCheckpoint | None:

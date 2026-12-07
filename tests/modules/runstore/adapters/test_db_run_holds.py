@@ -1,0 +1,249 @@
+import asyncio
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from unlit.infra.clock import SystemClock
+from unlit.infra.files import LocalFiles
+from unlit.infra.ids import RandomIds
+from unlit.infra.processes import LocalProcesses
+from unlit.infra.sql.client import SqliteClient
+from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.contract import Run, StoryRun, SubtaskRun
+from unlit.modules.runstore.adapters.busy_retry import BusyRetry
+from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
+from unlit.modules.runstore.adapters.db_control_requests import DbControlRequests
+from unlit.modules.runstore.adapters.db_events import DbEvents
+from unlit.modules.runstore.adapters.db_leases import DbLeases
+from unlit.modules.runstore.adapters.db_outbox import DbOutbox
+from unlit.modules.runstore.adapters.db_projects import DbProjects
+from unlit.modules.runstore.adapters.db_run_holds import DbRunHolds
+from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
+from unlit.modules.runstore.adapters.live_control import Lease, LiveControl
+from unlit.modules.runstore.adapters.run_queries import RunQueries
+from unlit.modules.runstore.adapters.run_replay import RunReplay
+from unlit.modules.runstore.adapters.runs_database import RunsDatabase
+from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
+from unlit.modules.runstore.domain.errors import ClaimHeldError, LeaseHeldError, LeaseLostError, NoRunOpenError
+from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
+
+RUN = "20261204T000000Z-aaaaaaaa"
+OTHER = "20261204T000001Z-bbbbbbbb"
+NOW = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
+PHASE = PhaseEntry("explore", "agent", "done", NOW, NOW, None)
+
+
+class World:
+    """One run database under `tmp_path`, a repository folder `repo`, and the adapter under test over them."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        path = tmp_path / "data" / "unlit" / "runs.db"
+        self.repo = tmp_path / "repo"
+        self.repo.mkdir()
+        self.client = SqliteClient(path, ())
+        self.database = RunsDatabase(path, RandomIds())
+        self.projects = DbProjects(self.client, LocalFiles())
+        self.leases = DbLeases(self.client)
+        self.queries = RunQueries(self.client)
+        self.holds = DbRunHolds(
+            client=self.client,
+            database=self.database,
+            projects=self.projects,
+            leases=self.leases,
+            events=DbEvents(self.client),
+            rows=DbRunRows(self.client),
+            checkpoints=DbCheckpoints(self.client),
+            outbox=DbOutbox(self.client),
+            queries=self.queries,
+            clock=SystemClock(),
+            ids=RandomIds(),
+            processes=LocalProcesses(),
+            replay=RunReplay(),
+            retry=BusyRetry(),
+            lease=Lease,
+            control=LiveControl,
+            journal=StoreRunJournal,
+        )
+
+    def run(self, run_id: str = RUN, status: str = "started") -> dict:
+        return Run(
+            id=run_id, workflow="task", repo_dir=self.repo, base_branch="main", branch_prefix="m5", status=status,
+            started_at=NOW,
+        ).model_dump(mode="json")
+
+    def tree(self) -> None:
+        self.holds.record_run(self.run())
+        self.holds.record_story(StoryRun(card_id="s1", title="Story", level=0, status="started").model_dump(mode="json"))
+        self.holds.record_subtask_row(
+            "s1", SubtaskRun(card_id="c1", branch="m5/c1", base_branch="main", status="started").model_dump(mode="json")
+        )
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    return World(tmp_path)
+
+
+def test_a_hold_opens_the_journal_of_its_run(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.tree()
+    world.holds.record_phase("s1", "c1", PHASE)
+    world.holds.release(token, failed=False)
+    loaded = world.queries.load_run(RUN)
+    assert loaded is not None
+    assert [phase.name for phase in loaded.stories[0].subtasks[0].phases] == ["explore"]
+
+
+def test_the_journal_is_closed_again_after_the_hold_ends(world: World) -> None:
+    with pytest.raises(NoRunOpenError):
+        world.holds.record_phase("s1", "c1", PHASE)
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.release(token, failed=False)
+    with pytest.raises(NoRunOpenError):
+        world.holds.record_subtask("s1", SubtaskEntry("c1", "m5/c1", "main", "started", None))
+
+
+def test_a_live_lease_refuses_a_second_hold_with_nothing_taken(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    with pytest.raises(LeaseHeldError):
+        world.holds.hold(world.repo, RUN, ())
+    lease = world.leases.read_lease(RUN)
+    world.holds.release(token, failed=False)
+    assert (lease is not None and lease.token == token, world.leases.read_lease(RUN)) == (True, None)
+
+
+def test_a_live_claim_refuses_another_runs_hold(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ("card:c1",))
+    with pytest.raises(ClaimHeldError) as refused:
+        world.holds.hold(world.repo, OTHER, ("card:c1",))
+    world.holds.release(token, failed=False)
+    assert (refused.value.key, refused.value.holder.run_id, world.leases.read_lease(OTHER)) == ("card:c1", RUN, None)
+
+
+def test_release_frees_the_claims_then_the_lease(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ("card:c1", "branch:m5/c1"))
+    world.holds.release(token, failed=True)
+    assert (world.leases.read_lease(RUN), world.leases.held_claims(RUN, token)) == (None, [])
+
+
+def test_a_handed_off_hold_releases_nothing_until_release_handed_off(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ("card:c1",))
+    world.holds.hand_off(token)
+    world.holds.release(token, failed=False)
+    kept = world.leases.read_lease(RUN)
+    world.holds.release_handed_off(world.repo, RUN, token)
+    assert (kept is not None and kept.token == token, world.leases.read_lease(RUN)) == (True, None)
+
+
+def test_an_adopted_lease_writes_under_its_token(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.hand_off(token)
+    world.holds.release(token, failed=False)
+    world.holds.adopt(world.repo, RUN, token)
+    world.holds.record_run(world.run(status="done"))
+    world.holds.release(token, failed=False)
+    loaded = world.queries.load_run(RUN)
+    assert (loaded is not None and loaded.status, world.leases.read_lease(RUN)) == ("done", None)
+
+
+def test_adopting_a_lease_no_longer_held_raises_lease_lost(world: World) -> None:
+    with pytest.raises(LeaseLostError):
+        world.holds.adopt(world.repo, RUN, "not-the-token")
+    with pytest.raises(NoRunOpenError):
+        world.holds.record_phase("s1", "c1", PHASE)
+
+
+def test_a_free_lease_was_taken_over_from_nobody(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    displaced = world.holds.took_over(token)
+    world.holds.release(token, failed=False)
+    assert displaced is None
+
+
+def test_set_holder_records_the_pid_on_the_handed_off_lease(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.hand_off(token)
+    world.holds.release(token, failed=False)
+    world.holds.set_holder(world.repo, RUN, token, 4242)
+    lease = world.leases.read_lease(RUN)
+    world.holds.release_handed_off(world.repo, RUN, token)
+    assert lease is not None and lease.pid == 4242
+
+
+def a_pause_for(world: World) -> None:
+    DbControlRequests(
+        client=world.client, database=world.database, projects=world.projects, queries=world.queries,
+        leases=world.leases, events=DbEvents(world.client),
+    ).request(RUN, "pause", world.repo, datetime.now(UTC), lambda row: True)
+
+
+def test_controlled_applies_a_pending_request_and_answers_the_work(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.tree()
+    a_pause_for(world)
+    stop = StopSignal()
+    answer = world.holds.controlled(token, lambda: 7, stop)
+    world.holds.release(token, failed=False)
+    assert (answer, stop.requested) == (7, "pause")
+
+
+def test_controlled_async_applies_a_pending_request_and_answers_the_work(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.tree()
+    a_pause_for(world)
+    stop = StopSignal()
+
+    async def work() -> int:
+        return 8
+
+    answer = asyncio.run(world.holds.controlled_async(token, work(), stop))
+    world.holds.release(token, failed=False)
+    assert (answer, stop.requested) == (8, "pause")
+
+
+def test_the_latest_checkpoint_is_the_held_runs(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.tree()
+    entry = CheckpointEntry("task", "d1", "turn", {"name": "a"}, NOW, None)
+    world.holds.save_checkpoint("c1", entry)
+    world.holds.save_checkpoint("c1", CheckpointEntry("task", "d1", "parked", {"name": "a"}, NOW, None))
+    latest = world.holds.latest_checkpoint("c1", turn_only=False)
+    turn = world.holds.latest_checkpoint("c1", turn_only=True)
+    world.holds.release(token, failed=False)
+    assert (latest is not None and latest.seq, turn is not None and turn.seq) == (1, 0)
+
+
+def test_spellings_of_one_repository_share_one_project_row(world: World, tmp_path: Path) -> None:
+    link = tmp_path / "link"
+    link.symlink_to(world.repo)
+    token = world.holds.hold(link / ".." / "link", RUN, ())
+    world.tree()
+    world.holds.release(token, failed=False)
+    assert world.queries.run_project_id(RUN) == world.projects.lookup(world.repo)
+
+
+def test_an_outbox_write_outside_a_hold_is_refused_with_nothing_written(world: World) -> None:
+    world.holds.release(world.holds.hold(world.repo, RUN, ()), failed=False)
+    with pytest.raises(NoRunOpenError):
+        world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="hello", now=NOW)
+    assert DbOutbox(world.client).pending_comments() == []
+
+
+def test_a_queued_comment_is_queued_once_then_posted(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="hello", now=NOW)
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="again", now=NOW)
+    pending = DbOutbox(world.client).pending_comments()
+    world.holds.mark_comment_posted("k1", "cm-1", NOW)
+    world.holds.release(token, failed=False)
+    assert ([row.body for row in pending], DbOutbox(world.client).pending_comments()) == (["hello"], [])
+
+
+def test_failures_count_up_to_abandoned(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.holds.enqueue_comment(run_id=RUN, card_id="c1", key="k1", body="hello", now=NOW)
+    counts = [world.holds.record_comment_failure("k1") for _ in range(3)]
+    unknown = world.holds.record_comment_failure("nope")
+    world.holds.release(token, failed=False)
+    assert (counts, unknown, DbOutbox(world.client).pending_comments()) == ([1, 2, 3], 0, [])

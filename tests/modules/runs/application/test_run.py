@@ -8,12 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.modules.runs.application.helpers import controller
 from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
     PREFIX,
-    board_prefix,
-    board_tip,
     seed_board_milestone,
     seed_story,
 )
@@ -39,17 +38,18 @@ from tests.modules.runs.application.services.story_rig import (
     a_milestone_rig,
     a_rig,
 )
-from tests.modules.runs.builders import a_board_prefix, a_plan_id
+from tests.modules.runs.builders import a_plan_id
 from tests.modules.runs.graph_works import Killed
-from unlit.modules.runs.application.controller import RunsController
+from unlit.modules.runs.application.logic.board_prefix_of import board_prefix_of
 from unlit.modules.runs.application.logic.board_stem import board_stem
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
+    CardNode,
     CheckpointMismatched,
     Claimed,
     MilestoneBlockers,
@@ -73,6 +73,7 @@ from unlit.modules.runs.contract import (
     WalkFailed,
     WorkflowStepFailed,
 )
+from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
     BoardLogExistsError,
@@ -93,8 +94,19 @@ BEAT = NOW - timedelta(seconds=12.9)
 CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py",))
 CARD_RUN_ID = mint_run_id(A1, NOW)
 M1_RUN_ID = mint_run_id(M1, NOW)
-M1_INTEGRATION = integration_branch(board_prefix(901))
 NOTHING_OPEN = {"ok": True, "board": True, "levels": [], "milestones": []}
+WEAK = "isolation: none (bwrap and unshare are unavailable): agents can signal the engine"
+
+
+def m1_prefix(branch_prefix: str | None = None) -> str:
+    return board_prefix_of(branch_prefix)(CardNode(id=M1, title="Milestone 901", status="todo"))
+
+
+def m1_tip(rig: Rig, branch_prefix: str | None = None) -> str:
+    card = rig.board.board.cards[S1]
+    return subtask_branch(m1_prefix(branch_prefix), SubtaskPlan(card.id, card.title, card.status))
+
+
 CARD_DONE = {
     "run_id": CARD_RUN_ID,
     "card_id": A1,
@@ -118,15 +130,16 @@ STORY_DONE = {
 }
 
 
-def a_one_milestone_board() -> Rig:
+def a_one_milestone_board(branch_prefix: str | None = None) -> Rig:
     rig = a_bare_rig()
     seed_board_milestone(rig.board.board, 901, 51)
-    rig.steps.merges[board_tip(rig.board.board, 901, 51)] = CLEAN_MERGE
+    rig.steps.merges[m1_tip(rig, branch_prefix)] = CLEAN_MERGE
     return rig
 
 
-def board_done(rig: Rig) -> dict[str, object]:
-    tip = board_tip(rig.board.board, 901, 51)
+def board_done(rig: Rig, branch_prefix: str | None = None) -> dict[str, object]:
+    tip = m1_tip(rig, branch_prefix)
+    integration = integration_branch(m1_prefix(branch_prefix))
     report = {
         "done": True,
         "run_id": M1_RUN_ID,
@@ -135,7 +148,7 @@ def board_done(rig: Rig) -> dict[str, object]:
         "tips": [{"story": a_plan_id(51), "tip": tip}],
         "warnings": [],
         "integrated": {
-            "branch": M1_INTEGRATION, "worktree": str(worktree_for(ROOT, M1_INTEGRATION)), "merged": [a_plan_id(51)],
+            "branch": integration, "worktree": str(worktree_for(ROOT, integration)), "merged": [a_plan_id(51)],
             "resolved": [],
         },
     }
@@ -181,8 +194,9 @@ DETACHED_DRY_RUN = "a dry run writes nothing and cannot be detached"
 CARD_DRY_RUN = "a dry run previews a milestone, a story or the board and does not apply to a card"
 
 
-def board_previewed(rig: Rig) -> dict[str, object]:
-    tip = board_tip(rig.board.board, 901, 51)
+def board_previewed(rig: Rig, branch_prefix: str | None = None) -> dict[str, object]:
+    tip = m1_tip(rig, branch_prefix)
+    integration = integration_branch(m1_prefix(branch_prefix))
     plan = {
         "max_concurrent": 1,
         "levels": [{"level": 0, "concurrent": 1, "stories": [{
@@ -192,7 +206,7 @@ def board_previewed(rig: Rig) -> dict[str, object]:
         }]}],
         "already_done": [],
         "integrate": {
-            "branch": M1_INTEGRATION, "worktree": str(worktree_for(ROOT, M1_INTEGRATION)),
+            "branch": integration, "worktree": str(worktree_for(ROOT, integration)),
             "order": [{"story": a_plan_id(51), "tip": tip}],
         },
     }
@@ -200,8 +214,8 @@ def board_previewed(rig: Rig) -> dict[str, object]:
         "board": True,
         "max_concurrent": 1,
         "levels": [{"level": 0, "milestones": [{
-            "milestone_id": M1, "title": "Milestone 901", "branch_prefix": board_prefix(901), "base_branch": "main",
-            "plan": plan,
+            "milestone_id": M1, "title": "Milestone 901", "branch_prefix": m1_prefix(branch_prefix),
+            "base_branch": "main", "plan": plan,
         }]}],
     }
 
@@ -295,13 +309,6 @@ def an_integrate_walk_ending(error: Exception) -> Rig:
     return rig
 
 
-def controller(rig: Rig) -> RunsController:
-    return RunsController(
-        rig.card_runs(), StoryRunService(rig.preflights(), rig.engine()), rig.milestone_runs(), rig.board_runs(),
-        rig.detach_runs(), rig.detach_boards(), rig.dry_runs(),
-    )
-
-
 def start(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: object) -> StartRun:
     given: dict[str, object] = {"root": ROOT, "base_branch": "main"}
     given.update(changes)
@@ -336,9 +343,9 @@ RUN = [
     pytest.param(a_rig, start(RunStory(A, PREFIX)), RunReported(STORY_DONE), id="a clean story run is reported"),
     pytest.param(a_milestone_rig, start(MILESTONE_RUN), RunReported(MILESTONE_CLEAN),
                  id="a clean milestone run is reported"),
-    pytest.param(a_bare_rig, start(RunBoard(a_board_prefix)), RunReported(NOTHING_OPEN),
+    pytest.param(a_bare_rig, start(RunBoard()), RunReported(NOTHING_OPEN),
                  id="a board with nothing open is reported"),
-    pytest.param(a_one_milestone_board, start(RunBoard(a_board_prefix)), RunReported(board_done(a_one_milestone_board())),
+    pytest.param(a_one_milestone_board, start(RunBoard()), RunReported(board_done(a_one_milestone_board())),
                  id="a board run with one milestone done is reported"),
     pytest.param(a_rig, start(RunCard(A1, PREFIX), detach=True), RunDetached(handed(CARD_RUN_ID)),
                  id="a detached card run is handed off"),
@@ -346,15 +353,15 @@ RUN = [
                  id="a detached story run is handed off"),
     pytest.param(a_milestone_rig, start(MILESTONE_RUN, detach=True), RunDetached(handed(MILESTONE_RUN_ID)),
                  id="a detached milestone run is handed off"),
-    pytest.param(a_one_milestone_board, start(RunBoard(a_board_prefix), detach=True),
+    pytest.param(a_one_milestone_board, start(RunBoard(), detach=True),
                  RunDetached(board_handed([{"level": 0, "milestones": [M1]}])),
                  id="a detached board run is handed off"),
-    pytest.param(a_bare_rig, start(RunBoard(a_board_prefix), detach=True), RunDetached(board_handed([])),
+    pytest.param(a_bare_rig, start(RunBoard(), detach=True), RunDetached(board_handed([])),
                  id="a detached board with nothing open is handed off"),
     pytest.param(a_milestone_rig, start(MILESTONE_RUN, dry_run=True), RunPreviewed(MILESTONE_PREVIEW),
                  id="a milestone is previewed"),
     pytest.param(a_rig, start(RunStory(A, PREFIX), dry_run=True), RunPreviewed(STORY_PREVIEW), id="a story is previewed"),
-    pytest.param(a_one_milestone_board, start(RunBoard(a_board_prefix), dry_run=True),
+    pytest.param(a_one_milestone_board, start(RunBoard(), dry_run=True),
                  RunPreviewed(board_previewed(a_one_milestone_board())), id="a board is previewed"),
     pytest.param(a_milestone_rig, start(MILESTONE_RUN, dry_run=True, detach=True), RunRefused(DETACHED_DRY_RUN),
                  id="a detached dry run is refused"),
@@ -370,14 +377,14 @@ RUN = [
     pytest.param(a_sibling_cycle, start(MILESTONE_RUN),
                  SiblingsUnordered(f"census: 2 card(s) could not be ordered — cyclic blocked_by among siblings: {C}, {D}"),
                  id="stories that block each other"),
-    pytest.param(a_milestone_cycle, start(RunBoard(a_board_prefix)),
+    pytest.param(a_milestone_cycle, start(RunBoard()),
                  BlockerCycle(f"dag: dependency cycle among milestones #{M1}, #{M2}"),
                  id="milestones that block each other"),
-    pytest.param(two_open_blockers, start(RunBoard(a_board_prefix)), MilestoneBlockers(TWO_BLOCKERS),
+    pytest.param(two_open_blockers, start(RunBoard()), MilestoneBlockers(TWO_BLOCKERS),
                  id="a milestone behind two open milestones"),
     pytest.param(a_milestone_rig, start(RunMilestone(MILESTONE, PREFIX, max_concurrent=0)),
                  RunRefused("max_concurrent must be at least 1, got 0"), id="milestone-bound-zero"),
-    pytest.param(a_bare_rig, start(RunBoard(a_board_prefix), base_branch=""),
+    pytest.param(a_bare_rig, start(RunBoard(), base_branch=""),
                  RunRefused("a board run needs a base branch"), id="board-blank-base"),
     pytest.param(a_rig, start(RunCard(A1, PREFIX), root=Path("repo")),
                  RunRefused("preflight needs an absolute root, got PosixPath('repo')"), id="relative-root"),
@@ -391,7 +398,7 @@ RUN = [
     pytest.param(a_board_that_is_down, start(MILESTONE_RUN), BoardFailed("the board is down", None),
                  id="a board that is down"),
     pytest.param(a_busy_store, start(MILESTONE_RUN),
-                 RecordsRefused("StoreBusyError", "StoreBusyError: the store is busy"), id="a busy run store"),
+                 RecordsRefused("StoreBusyError", "the store is busy"), id="a busy run store"),
     pytest.param(a_busy_repository, start(MILESTONE_RUN),
                  RepositoryBusy(str(ROOT), f"the git lock of {ROOT} is held by another holder"),
                  id="a busy repository"),
@@ -402,6 +409,19 @@ RUN = [
     pytest.param(lambda: an_integrate_walk_ending(CheckpointMismatchError("saved under another digest")),
                  start(MILESTONE_RUN), CheckpointMismatched("saved under another digest"),
                  id="a mismatched integrate checkpoint"),
+    pytest.param(lambda: a_one_milestone_board("sprint9"), start(RunBoard("sprint9")),
+                 RunReported(board_done(a_one_milestone_board("sprint9"), "sprint9")),
+                 id="a-board-prefix-is-derived-per-milestone"),
+    pytest.param(a_rig, start(RunCard(A1, PREFIX), isolation_warning=WEAK),
+                 RunReported({**CARD_DONE, "warnings": [WEAK]}), id="an-isolation-warning-ends-a-reported-run"),
+    pytest.param(a_rig, start(RunCard(A1, PREFIX), detach=True, isolation_warning=WEAK),
+                 RunDetached({**handed(CARD_RUN_ID), "warnings": [WEAK]}),
+                 id="an-isolation-warning-ends-a-detached-hand-off"),
+    pytest.param(a_milestone_rig, start(MILESTONE_RUN, dry_run=True, isolation_warning=WEAK),
+                 RunPreviewed(MILESTONE_PREVIEW), id="a-preview-gets-no-isolation-warning"),
+    pytest.param(a_one_milestone_board, start(RunBoard(), isolation_warning=WEAK),
+                 RunReported({**board_done(a_one_milestone_board()), "warnings": [WEAK]}),
+                 id="a-board-run-s-warning-is-top-level-only"),
 ]
 
 
@@ -425,7 +445,7 @@ def test_a_board_run_with_a_failed_milestone_is_still_reported():
     rig = a_one_milestone_board()
     rig.driver.drives[S1] = SubtaskDrive("escalated", "review", "gave up")
 
-    answer = controller(rig).run(start(RunBoard(a_board_prefix)))
+    answer = controller(rig).run(start(RunBoard()))
 
     assert (type(answer), answer.report["ok"], answer.report["milestones"][0]["status"]) == (
         RunReported, False, "escalated",
@@ -463,13 +483,15 @@ def test_a_refusal_is_the_same_with_or_without_detach(row):
     assert (answer, {"open_run_log", "open_board_log", "detach"} & {entry[0] for entry in rig.journal}) == (then, set())
 
 
-def test_an_existing_board_log_is_a_refused_run():
+def test_an_existing_board_log_is_a_refused_run_naming_its_class():
     rig = a_one_milestone_board()
     rig.detacher.taken.add(board_stem(NOW, ROOT))
 
-    answer = controller(rig).run(start(RunBoard(a_board_prefix), detach=True))
+    answer = controller(rig).run(start(RunBoard(), detach=True))
 
-    assert answer == RunRefused(str(BoardLogExistsError(Path(f"/data/boards/{board_stem(NOW, ROOT)}.log"))))
+    assert answer == RunRefused(
+        str(BoardLogExistsError(Path(f"/data/boards/{board_stem(NOW, ROOT)}.log"))), "BoardLogExistsError",
+    )
 
 
 def test_a_refused_detach_propagates_from_run():
@@ -507,6 +529,43 @@ def test_a_refusal_is_the_same_with_or_without_dry_run(row):
     assert (answer, {"hold", "record_run", "refresh_repository"} & {entry[0] for entry in rig.journal}) == (then, set())
 
 
+@pytest.mark.parametrize("branch_prefix, prefix", [
+    pytest.param(None, "milestone-901-00000385", id="the-stem-alone"),
+    pytest.param("sprint9", "sprint9-milestone-901-00000385", id="the-prefix-then-the-stem"),
+])
+def test_a_board_milestone_runs_on_its_stem_or_the_given_prefix_then_its_stem(branch_prefix, prefix):
+    answer = controller(a_one_milestone_board(branch_prefix)).run(start(RunBoard(branch_prefix), dry_run=True))
+
+    assert answer.preview["levels"][0]["milestones"][0]["branch_prefix"] == prefix
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
+])
+def test_the_limit_wait_reaches_the_recorded_run(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, max_limit_wait_hours=6.0))
+
+    assert rig.runs()[0].config.max_limit_wait_hours == 6.0
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+])
+def test_the_limit_wait_reaches_a_detached_run_s_record(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, max_limit_wait_hours=6.0, detach=True))
+
+    assert rig.runs()[0].config.max_limit_wait_hours == 6.0
+
+
 RUN_ONLY = {
     "commands": ("pytest",),
     "allow_no_verification": True,
@@ -520,7 +579,7 @@ RUN_ONLY = {
 @pytest.mark.parametrize("given, target", [
     pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
     pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
-    pytest.param(a_one_milestone_board, RunBoard(a_board_prefix), id="board"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
 ])
 def test_a_dry_run_reads_no_run_only_value(given, target):
     plain = controller(given()).run(start(target, dry_run=True))

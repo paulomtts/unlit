@@ -1,6 +1,7 @@
 """The `task` and `integrate` workflows, built from the steps of the services they are given, and the check that a
 workflow may run."""
 
+from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
 from unlit.modules.workflow.application.logic.gates import (
     critic_blockers_gate,
@@ -22,6 +23,7 @@ from unlit.modules.workflow.application.services.plan_check_service import PlanC
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
+from unlit.modules.workflow.contract import WorkflowDescription
 from unlit.modules.workflow.domain.errors import RoleBundleError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, Workflow
 from unlit.modules.workflow.domain.results import (
@@ -55,6 +57,13 @@ class DeclaredWorkflowsService:
         self._verify = verify
         self._merge_gate = merge_gate
         self._roles = roles
+
+    def describe(self) -> tuple[WorkflowDescription, ...]:
+        """`task` then `integrate`, each with its name, its digest and its agent phase names; builds the two workflows
+        and nothing else."""
+        return tuple(
+            WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in (self.task(), self.integrate())
+        )
 
     def task(self) -> Workflow:
         """The fourteen-phase `task` workflow, its steps the bound methods of the held services; two calls give equal

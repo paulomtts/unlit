@@ -188,6 +188,19 @@ def test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override():
     assert (pre.run_record.config.harness_timeout, pre.run_record.config.harness_timeouts) == (600.0, {"review": 900.0})
 
 
+def test_a_fresh_run_records_its_limit_wait():
+    assert a_seeded_rig().fresh(max_limit_wait_hours=6.0).run_record.config.max_limit_wait_hours == 6.0
+
+
+def test_a_resume_keeps_the_recorded_limit_wait():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run(max_limit_wait_hours=2.0))
+
+    pre = rig.resume(max_limit_wait_hours=6.0)
+
+    assert pre.run_record.config.max_limit_wait_hours == 2.0
+
+
 def test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch():
     rig = a_rig()
     seed_milestone(rig.board.board)
@@ -493,3 +506,21 @@ def test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_o
     assert (pre.plan, pre.levels, pre.tips, pre.keys, rig.behind()) == (
         Census(MILESTONE_TITLE, []), [], [], [f"card:{MILESTONE}", f"card:{story}"], ([], [], 0),
     )
+
+
+@pytest.mark.parametrize("story, override, timeouts", [
+    pytest.param(False, None, (600.0, {"review": 900.0}), id="milestone-kept"),
+    pytest.param(False, (None, {"implement": 1200.0}), (None, {"implement": 1200.0}), id="milestone-replaced"),
+    pytest.param(True, None, (600.0, {"review": 900.0}), id="story-kept"),
+    pytest.param(True, (None, {"implement": 1200.0}), (None, {"implement": 1200.0}), id="story-replaced"),
+])
+def test_a_resume_keeps_or_replaces_the_recorded_harness_timeouts(story, override, timeouts):
+    rig = a_rig()
+    seed_milestone(rig.board.board)
+    story_id, _subtasks = seed_story(rig.board.board, MILESTONE, 1)
+    recorded(rig, a_recorded_run(story_id=story_id if story else None, harness_timeout=600.0,
+                                 harness_timeouts={"review": 900.0}))
+
+    pre = rig.resume(harness_override=override)
+
+    assert (pre.run_record.config.harness_timeout, pre.run_record.config.harness_timeouts) == timeouts

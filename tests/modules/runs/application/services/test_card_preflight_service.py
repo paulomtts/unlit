@@ -165,6 +165,15 @@ def test_a_card_run_records_its_harness_timeouts():
     ) == ((900.0, {"implement": 3600.0}), (None, {}))
 
 
+def test_a_card_run_records_its_limit_wait():
+    rig = a_rig()
+
+    pre = rig.run(max_limit_wait_hours=6.0)
+    default = rig.run()
+
+    assert (pre.run_record.config.max_limit_wait_hours, default.run_record.config.max_limit_wait_hours) == (6.0, 0.0)
+
+
 @pytest.mark.parametrize("arrange, card_id, message, shown", [
     pytest.param(lambda rig: None, a_plan_id(99), f"no card, issue, or document with id {a_plan_id(99)}", ["show"],
                  id="an unknown card"),

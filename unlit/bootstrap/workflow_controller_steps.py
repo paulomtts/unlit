@@ -1,0 +1,152 @@
+from pathlib import Path
+from typing import Protocol
+
+from unlit.modules.runs.domain.errors import (
+    CardStatusError,
+    RepositoryBusyError,
+    UnfinishedMergeError,
+    WorkflowStepError,
+)
+from unlit.modules.runs.domain.steps import SuiteVerdict, TipMerge
+from unlit.modules.workflow.contract import (
+    BoardFailed,
+    CardStatusSet,
+    CheckRef,
+    CheckRefResult,
+    EnsureWorktree,
+    EnsureWorktreeResult,
+    GitFailed,
+    GitRan,
+    MergeInProgress,
+    MergeTip,
+    MergeTipResult,
+    RefChecked,
+    RefreshRepository,
+    RefreshRepositoryResult,
+    RepositoryBusy,
+    RepositoryRefreshed,
+    RunGit,
+    RunGitResult,
+    SetCardStatus,
+    SetCardStatusResult,
+    StepRefused,
+    SuiteFailed,
+    SuiteMissing,
+    SuiteUnrunnable,
+    SuiteVerified,
+    TipMerged,
+    VerifySuite,
+    VerifySuiteResult,
+    WorktreeEnsured,
+)
+
+
+class _Workflow(Protocol):
+    def run_git(self, cmd: RunGit) -> RunGitResult: ...
+
+    def check_ref(self, cmd: CheckRef) -> CheckRefResult: ...
+
+    def ensure_worktree(self, cmd: EnsureWorktree) -> EnsureWorktreeResult: ...
+
+    def merge_tip(self, cmd: MergeTip) -> MergeTipResult: ...
+
+    def verify_suite(self, cmd: VerifySuite) -> VerifySuiteResult: ...
+
+    def refresh_repository(self, cmd: RefreshRepository) -> RefreshRepositoryResult: ...
+
+    def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult: ...
+
+
+class WorkflowControllerSteps:
+    """`WorkflowSteps` over the `workflow` module's controller, called in-process: a refusal before git runs is a
+    `ValueError`, a failed step a `WorkflowStepError` (`RepositoryBusyError` for a lock wait that ran out), each with
+    the workflow's message."""
+
+    def __init__(self, workflow: _Workflow) -> None:
+        self._workflow = workflow
+
+    def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
+        match self._workflow.run_git(RunGit(repo, argv)):
+            case GitRan(stdout):
+                return stdout
+            case GitFailed():
+                return None
+            case StepRefused(message):
+                raise ValueError(message)
+
+    def ref_exists(self, repo: Path, ref: str) -> bool:
+        match self._workflow.check_ref(CheckRef(repo, ref)):
+            case RefChecked(exists):
+                return exists
+            case GitFailed(message, _code):
+                raise WorkflowStepError(message)
+            case StepRefused(message):
+                raise ValueError(message)
+
+    def resolve_ref(self, repo: Path, ref: str) -> str | None:
+        match self._workflow.run_git(RunGit(repo, ("rev-parse", "--verify", "--quiet", ref))):
+            case GitRan(stdout):
+                return stdout.strip()
+            case GitFailed(_message, 1):
+                return None
+            case GitFailed(message, _code):
+                raise WorkflowStepError(message)
+            case StepRefused(message):
+                raise ValueError(message)
+
+    def ensure_worktree(self, branch: str, base: str, worktree: Path, repo_dir: Path) -> None:
+        match self._workflow.ensure_worktree(EnsureWorktree(branch, base, worktree, repo_dir)):
+            case WorktreeEnsured():
+                return
+            case StepRefused(message):
+                raise ValueError(message)
+            case GitFailed(message, _code):
+                raise WorkflowStepError(message)
+            case RepositoryBusy(repo, message):
+                raise RepositoryBusyError(repo, message)
+
+    def merge_tip(self, repo_dir: Path, worktree: Path, integration_branch: str, base_branch: str, tip: str) -> TipMerge:
+        match self._workflow.merge_tip(MergeTip(repo_dir, worktree, integration_branch, base_branch, tip)):
+            case TipMerged() as merged:
+                return TipMerge(conflict=merged.conflict, already_merged=merged.already_merged, files=merged.files)
+            case MergeInProgress(where, message):
+                raise UnfinishedMergeError(str(where), message)
+            case StepRefused(message):
+                raise ValueError(message)
+            case GitFailed(message, _code):
+                raise WorkflowStepError(message)
+            case RepositoryBusy(repo, message):
+                raise RepositoryBusyError(repo, message)
+
+    def verify_suite(self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool) -> SuiteVerdict:
+        match self._workflow.verify_suite(VerifySuite(worktree, commands, allow_no_verification)):
+            case SuiteVerified():
+                return SuiteVerdict("verified")
+            case SuiteMissing(detail):
+                return SuiteVerdict("missing", detail)
+            case SuiteFailed(detail):
+                return SuiteVerdict("failed", detail)
+            case SuiteUnrunnable(message):
+                raise WorkflowStepError(message)
+            case StepRefused(message):
+                raise ValueError(message)
+
+    def refresh_repository(self, repo: Path) -> bool:
+        match self._workflow.refresh_repository(RefreshRepository(repo)):
+            case RepositoryRefreshed(fetched):
+                return fetched
+            case RepositoryBusy(where, message):
+                raise RepositoryBusyError(where, message)
+            case GitFailed(message, _code):
+                raise WorkflowStepError(message)
+            case StepRefused(message):
+                raise ValueError(message)
+
+    def set_card_status(self, repo: Path, card_id: str, status: str) -> None:
+        match self._workflow.set_card_status(SetCardStatus(repo, card_id, status)):
+            case CardStatusSet():
+                return
+            case BoardFailed(message):
+                raise CardStatusError(message)
+            case StepRefused(message):
+                raise ValueError(message)

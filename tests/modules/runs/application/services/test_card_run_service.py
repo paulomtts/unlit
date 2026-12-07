@@ -263,6 +263,7 @@ def test_the_drive_gets_the_card_the_started_row_and_the_stop_the_controls_reach
                  RunConfig(harness_timeout=600.0, harness_timeouts={"review": 900.0}), id="default-and-per-phase"),
     pytest.param({"harness_timeouts": {"implement": 1200.0}}, RunConfig(harness_timeouts={"implement": 1200.0}),
                  id="per-phase-alone"),
+    pytest.param({"max_limit_wait_hours": 6.0}, RunConfig(max_limit_wait_hours=6.0), id="max-limit-wait"),
 ])
 def test_the_driver_is_built_once_from_the_recorded_started_run(overrides, config):
     rig = a_rig()

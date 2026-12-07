@@ -61,6 +61,7 @@ class MilestonePreflightService:
         resume_run_id: str | None = None,
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
+        max_limit_wait_hours: float = 0.0,
         harness_override: HarnessOverride | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
@@ -78,10 +79,11 @@ class MilestonePreflightService:
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
-        `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning and harness timeouts;
-        `harness_override` is not read. A resume runs no git and reads no clock: its record is the loaded run with
+        `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts and limit
+        wait; `harness_override` is not read. A resume runs no git and reads no clock: its record is the loaded run with
         `harness_override` applied, `started`, stamped with its milestone's id, the given suite and opt-out, and the
-        given launcher and warning only when `launcher` is not `None`. `resumed` is the loaded run, unchanged.
+        given launcher and warning only when `launcher` is not `None`; `max_limit_wait_hours` is not read on a resume,
+        the loaded run's is kept. `resumed` is the loaded run, unchanged.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
@@ -125,6 +127,7 @@ class MilestonePreflightService:
                     isolation_warning=isolation_warning,
                     harness_timeout=harness_timeout,
                     harness_timeouts=dict(harness_timeouts or {}),
+                    max_limit_wait_hours=max_limit_wait_hours,
                 ),
                 milestone_id=milestone_card.id,
             )

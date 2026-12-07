@@ -50,6 +50,7 @@ EVERY_ARGUMENT: dict[str, Any] = {
     "isolation_warning": "isolation unavailable: bwrap not found; running direct",
     "harness_timeout": 600.0,
     "harness_timeouts": {"review": 900.0},
+    "max_limit_wait_hours": 6.0,
 }
 
 
@@ -77,8 +78,8 @@ def run_card(rig: Rig, card_id: str = A1, **overrides: Any) -> dict[str, Any]:
     return rig.card_runs().run(card_id, root=ROOT, branch_prefix=PREFIX, base_branch="main", **overrides)
 
 
-def detach_story(rig: Rig, story: str = A) -> dict[str, Any]:
-    return rig.detach_runs().story(story, root=ROOT, base_branch="main", branch_prefix=PREFIX)
+def detach_story(rig: Rig, story: str = A, **overrides: Any) -> dict[str, Any]:
+    return rig.detach_runs().story(story, root=ROOT, base_branch="main", branch_prefix=PREFIX, **overrides)
 
 
 def detach_milestone(rig: Rig, milestone: str | None = MILESTONE, **overrides: Any) -> dict[str, Any]:
@@ -191,9 +192,23 @@ def test_every_run_argument_reaches_the_card_preflight():
     run_card(foreground, **EVERY_ARGUMENT)
 
     recorded = rig.runs()[0]
-    assert (recorded, recorded.config.launcher, recorded.config.verify, recorded.config.harness_timeouts) == (
-        foreground.runs()[0], "bwrap", ["uv run pytest"], {"review": 900.0},
-    )
+    assert (
+        recorded, recorded.config.launcher, recorded.config.verify, recorded.config.harness_timeouts,
+        recorded.config.max_limit_wait_hours,
+    ) == (foreground.runs()[0], "bwrap", ["uv run pytest"], {"review": 900.0}, 6.0)
+
+
+@pytest.mark.parametrize("detach", [
+    pytest.param(lambda rig: detach_card(rig, max_limit_wait_hours=6.0), id="card"),
+    pytest.param(lambda rig: detach_story(rig, max_limit_wait_hours=6.0), id="story"),
+    pytest.param(lambda rig: detach_milestone(rig, max_limit_wait_hours=6.0), id="milestone"),
+])
+def test_a_detached_run_records_its_limit_wait_in_the_parent(detach):
+    rig = a_milestone_rig()
+
+    detach(rig)
+
+    assert rig.runs()[0].config.max_limit_wait_hours == 6.0
 
 
 def test_a_detached_story_run_records_the_plan_and_drives_nothing_here():

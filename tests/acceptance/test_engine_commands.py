@@ -1,0 +1,123 @@
+import json
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from unlit.bootstrap.app import App, build_app
+from unlit.bootstrap.settings import Settings
+
+UNKNOWN = "20261204T090000Z-00000000"
+HANG_GUARD = 30.0
+"""How long a test waits on a pipe or a child before it calls the test broken; never compared with a duration."""
+
+_HOLDER = textwrap.dedent(
+    """
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.app import build_app
+    from unlit.bootstrap.settings import Settings
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, ReleaseRun, RunHeld
+    app = build_app(Settings.from_env({"XDG_DATA_HOME": sys.argv[1]}))
+    repo, run_id, stays = Path(sys.argv[2]), sys.argv[3], sys.argv[4] == "live"
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    app.runstore.record_run(RecordRun({
+        "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m5",
+        "status": "started", "started_at": "2026-12-04T09:00:00Z",
+    }))
+    print("held", flush=True)
+    if stays:
+        sys.stdin.read()
+    app.runstore.release_run(ReleaseRun(held.token))
+    """
+)
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+
+
+def holder(app: App, repo: Path, mode: str) -> subprocess.Popen[str]:
+    process = subprocess.Popen(
+        [sys.executable, "-c", _HOLDER, str(app.settings.data_dir.parent), str(repo), UNKNOWN, mode],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    assert process.stdout is not None
+    assert process.stdout.readline() == "held\n", process.communicate(timeout=HANG_GUARD)[1]
+    return process
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    (root / "README.md").write_text("base\n", encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "base")
+    monkeypatch.chdir(root)
+    return root
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> App:
+    return build_app(Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "data")}))
+
+
+def invoke(app: App, *args: str) -> tuple[int, dict]:
+    result = CliRunner().invoke(app.cli, list(args), obj=app)
+    return result.exit_code, json.loads(result.stdout)
+
+
+def seeded(app: App) -> dict[str, str]:
+    ids: dict[str, str] = {}
+    assert CliRunner().invoke(app.cli, ["init"], obj=app).exit_code == 0
+    for name, parent in (("Milestone 5", None), ("Story 1", "Milestone 5"), ("Subtask 1", "Story 1")):
+        args = ["add", "--title", name] + ([] if parent is None else ["--parent", ids[parent]])
+        ids[name] = invoke(app, *args)[1]["data"]["id"]
+    return ids
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(("pause", UNKNOWN), id="pause"),
+    pytest.param(("cancel", UNKNOWN), id="cancel"),
+    pytest.param(("reset", UNKNOWN), id="reset"),
+    pytest.param(("resume", UNKNOWN, "--verify", "git rev-parse --verify HEAD"), id="resume"),
+])
+def test_an_unknown_run_is_refused_with_its_envelope(app: App, repo: Path, args: tuple[str, ...]) -> None:
+    code, envelope = invoke(app, *args, "--repo-dir", str(repo))
+    assert (code, envelope["ok"], envelope["error"]["type"]) == (3, False, "UnknownRunError")
+
+
+def test_a_run_in_a_folder_that_is_no_repository_is_refused(app: App, repo: Path, tmp_path: Path) -> None:
+    code, envelope = invoke(app, "run", "--card", "c1", "--branch-prefix", "m5", "--repo-dir", str(tmp_path / "nowhere"),
+                            "--verify", "git rev-parse --verify HEAD")
+    assert (code, envelope["error"]["type"]) == (3, "RepoDirError")
+
+
+def test_a_reset_of_a_live_run_is_refused(app: App, repo: Path) -> None:
+    holding = holder(app, repo, "live")
+    try:
+        code, envelope = invoke(app, "reset", UNKNOWN, "--repo-dir", str(repo))
+    finally:
+        holding.communicate(timeout=HANG_GUARD)
+    assert (code, envelope["error"]["type"]) == (3, "RunIsLiveError")
+
+
+def test_a_dry_run_of_a_story_previews_it_and_writes_no_run(app: App, repo: Path) -> None:
+    seeded(app)
+    code, envelope = invoke(app, "run", "--story", "Story 1", "--branch-prefix", "m5", "--dry-run", "--repo-dir", str(repo))
+    _, runs = invoke(app, "runs", "--repo-dir", str(repo))
+    assert (code, envelope["ok"], runs["data"]["runs"]) == (0, True, [])
+
+
+def test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says(app: App, repo: Path) -> None:
+    holder(app, repo, "dead").communicate(timeout=HANG_GUARD)
+    code, envelope = invoke(app, "pause", UNKNOWN, "--repo-dir", str(repo))
+    assert (code, envelope["ok"], envelope["error"]["type"]) == (3, False, "DeadRunError")
