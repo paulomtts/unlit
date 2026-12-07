@@ -404,7 +404,39 @@ def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, firs
     assert outcomes[2].before_phase is None
     assert sorted(driven(journal)) == ["f1", "n1"]
     assert (stop.triggered, stop.primary, stop.requested) == (True, primary, requested)
-    assert (slots.acquired, slots.held, slots.waiting) == (3, 0, 0)
+    assert (slots.acquired, slots.held, slots.waiting) == (2, 0, 0)
+
+
+@pytest.mark.parametrize("fire", [
+    pytest.param(lambda stop: stop.request("pause"), id="a pause"),
+    pytest.param(lambda stop: stop.request("cancel"), id="a cancel"),
+    pytest.param(lambda stop: stop.trigger(F), id="an escalation"),
+])
+@pytest.mark.parametrize("fired", [pytest.param("while it waits", id="queued"), pytest.param("before", id="already fired")])
+def test_a_lane_queued_on_a_slot_another_run_holds_ends_stopped_without_it(fire, fired):
+    plan = a_plan(a_story(Q, "q1"))
+    slots = CountingSlots(1)
+    service, _, journal = a_service(plan)
+    stop = StopSignal()
+
+    async def beside_another_run() -> tuple[bool, list[LaneOutcome]]:
+        await slots.acquire()
+        if fired == "before":
+            fire(stop)
+        task = asyncio.create_task(supervising(service, plan, stop, slots=slots))
+        if fired != "before":
+            assert await asyncio.to_thread(slots.someone_waits.wait, HANG_GUARD)
+            fire(stop)
+        ended, _ = await asyncio.wait({task}, timeout=HANG_GUARD)
+        ended_while_held = task in ended
+        slots.release()
+        return ended_while_held, await task
+
+    ended_while_held, outcomes = asyncio.run(beside_another_run())
+
+    assert ended_while_held is True
+    assert outcomes == [LaneOutcome(kind="stopped", story=Q, level=0, subtask="q1")]
+    assert (driven(journal), slots.acquired, slots.held, slots.waiting) == ([], 1, 0, 0)
 
 
 def holding_until_aborted(

@@ -1,5 +1,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
+from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ class MilestoneRunService:
     def __init__(self, preflight: MilestonePreflightService, engine: MilestoneEngineService) -> None:
         self._preflight = preflight
         self._engine = engine
+        self._starting = asyncio.Lock()
 
     def run(
         self,
@@ -94,8 +97,12 @@ class MilestoneRunService:
         recorded bound on a resume), and the run row records `max_concurrent` whether or not `slots` is given. The
         report is the engine's, unchanged; the engine's refusals and exceptions propagate unchanged, and the lease is
         released on every exit.
+
+        The preflight runs on a worker thread, so runs sharing this loop keep being served while it reads the board and
+        fetches. Their start-ups (preflight and recorded stage) take turns, in the order the calls were made.
         """
-        pre = self._preflight.preflight(
+        preflight = partial(
+            self._preflight.preflight,
             milestone,
             root=root,
             base_branch=base_branch,
@@ -111,7 +118,10 @@ class MilestoneRunService:
             max_limit_wait_hours=max_limit_wait_hours,
             harness_override=harness_override,
         )
-        with self._engine.recorded(pre) as recorded:
+        with ExitStack() as stack:
+            async with self._starting:
+                pre = await asyncio.to_thread(preflight)
+                recorded = stack.enter_context(self._engine.recorded(pre))
             return await self._engine.run(
                 pre, recorded, commands=commands, allow_no_verification=allow_no_verification, slots=slots,
             )

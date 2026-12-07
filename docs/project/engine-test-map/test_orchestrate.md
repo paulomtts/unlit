@@ -216,7 +216,9 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
 33. The lane and the base-only lane are synchronous and take no slot; `SuperviseService` takes one around every lane
     that drives subtasks or builds a base alone, for the whole call, and runs it on a worker thread; a story with
     nothing left answers its tip on the loop with no slot (`SU::test_a_story_with_nothing_left_takes_no_slot`). Every
-    stop check made after taking the slot is made on entry. Closed by card `2fe248df`.
+    stop check made after taking the slot is made on entry. On slots handed in (a board run's) a stop that fires ends
+    the wait and the lane records `stopped` without a slot
+    (`SU::test_a_lane_queued_on_a_slot_another_run_holds_ends_stopped_without_it`). Closed by card `2fe248df`.
 34. What a whole run of merged-root stories shows (a base built only after both blockers returned, a dependent started
     only after it, no lane started behind a failed blocker, the run's `bases` and statuses) is proved here only for the
     lane; the order and the gate are the graph's:

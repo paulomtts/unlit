@@ -679,3 +679,80 @@ def test_resuming_a_story_run_finishes_only_that_story(status, finished, driven)
         report["done"], report["resumed"], report["run_id"], [entry[1] for entry in rig.driven()], report["completed"],
         "integrated" in report, rig.names(INTEGRATE_NAMES), rig.runs()[-1].status,
     ) == (True, True, RUN_ID, driven, driven, False, [], "done")
+
+
+HANG_GUARD = 30.0
+
+
+def holding_up(rig: Rig, where: str, entered: threading.Event, go: threading.Event, released: list[bool]) -> None:
+    owner, name, wanted = {
+        "the fetch": (rig.steps, "refresh_repository", lambda args: True),
+        "the start flush": (rig.outbox, "pending_comments", lambda args: True),
+        "the re-roll": (rig.steps, "set_card_status", lambda args: True),
+        "the run-end comment": (rig.board, "comment_add", lambda args: args[0] == MILESTONE),
+    }[where]
+    real = getattr(owner, name)
+
+    def held(*args: Any, **kwargs: Any) -> Any:
+        if not entered.is_set() and wanted(args):
+            entered.set()
+            released.append(go.wait(HANG_GUARD))
+        return real(*args, **kwargs)
+
+    setattr(owner, name, held)
+
+
+def a_rig_for(where: str) -> Rig:
+    if where != "the re-roll":
+        return a_milestone_rig()
+    rig = a_bare_rig()
+    seed_story(rig.board.board, MILESTONE, 1, subtasks=2, subtask_status="done")
+    rig.steps.merges[A2_BRANCH] = CLEAN_MERGE
+    return rig
+
+
+def running(rig: Rig):
+    return rig.milestone_runs().run_async(MILESTONE, root=ROOT, base_branch="main", branch_prefix=PREFIX)
+
+
+@pytest.mark.parametrize("where", ["the fetch", "the start flush", "the re-roll", "the run-end comment"])
+def test_the_loop_keeps_turning_while_a_milestones_board_or_git_call_blocks(where):
+    rig = a_rig_for(where)
+    entered, go = threading.Event(), threading.Event()
+    released: list[bool] = []
+    holding_up(rig, where, entered, go, released)
+
+    async def beside_a_sibling() -> None:
+        task = asyncio.create_task(running(rig))
+        assert await asyncio.to_thread(entered.wait, HANG_GUARD)
+        go.set()
+        await task
+
+    asyncio.run(beside_a_sibling())
+
+    assert released == [True]
+
+
+@pytest.mark.parametrize("where", ["the start flush", "the re-roll", "the run-end comment"])
+def test_a_cancel_during_a_call_under_the_hold_waits_for_it_before_the_hold_is_released(where):
+    rig = a_rig_for(where)
+    entered, go = threading.Event(), threading.Event()
+    released: list[bool] = []
+    holding_up(rig, where, entered, go, released)
+
+    async def cancelled() -> tuple[bool, bool]:
+        task = asyncio.create_task(running(rig))
+        assert await asyncio.to_thread(entered.wait, HANG_GUARD)
+        task.cancel()
+        for _ in range(100):
+            await asyncio.sleep(0)
+        held = (task.done(), ("release", TOKEN) in rig.journal)
+        go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return held
+
+    held = asyncio.run(cancelled())
+
+    assert (held, released, rig.journal[-1]) == ((False, False), [True], ("release", TOKEN))
+

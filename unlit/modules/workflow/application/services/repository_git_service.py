@@ -5,6 +5,9 @@ from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
 from unlit.modules.workflow.domain.errors import GitError
 
+FETCH_TIMEOUT = 600.0
+"""Seconds `git fetch origin` gets before it is killed and the refresh fails."""
+
 
 class RepositoryGitService:
     """Runs git in a repository: one command, a ref probe, or a refresh under the repository's git lock."""
@@ -42,11 +45,12 @@ class RepositoryGitService:
 
         A `repo` that is not an absolute path raises `ValueError` (`refresh_repository needs an absolute path for repo,
         got <repo!r>`) before the lock is taken. A `RepositoryLockTimeoutError` propagates before any git command runs.
-        A `GitError` propagates as it is, no later command runs, and the lock is released."""
+        A `GitError` propagates as it is, no later command runs, and the lock is released. The fetch is given
+        `FETCH_TIMEOUT` seconds."""
         path = required_repo(repo, "refresh_repository")
         with self._lock.held(path):
             fetched = has_origin(self._git.run(["-C", path, "remote"]))
             if fetched:
-                self._git.run(["-C", path, "fetch", "origin"])
+                self._git.run(["-C", path, "fetch", "origin"], timeout=FETCH_TIMEOUT)
             self._git.run(["-C", path, "worktree", "prune"])
         return fetched

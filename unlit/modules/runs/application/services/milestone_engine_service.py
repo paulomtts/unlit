@@ -159,6 +159,9 @@ class MilestoneEngineService:
         `done`. One run-end comment is then posted on the milestone. Every comment goes through the poster; a comment
         the board refuses is one more warning.
 
+        Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
+        on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
+
         The report is `controlled_payload`'s on a cancel or pause, `escalated_payload`'s on a lane escalation,
         `integrate_escalated_payload`'s on an Integrate escalation, else `done_payload`'s, with `integrated` as its
         last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
@@ -171,8 +174,9 @@ class MilestoneEngineService:
         until the thread returns, then propagates, its result dropped, no final row written and no cancel or run-end
         comment posted.
         """
-        warnings = self._comments.flush(pre.root, card_ids=milestone_card_ids(pre.milestone_card.id, pre.plan.stories))
-        warnings.extend(self._upkeep.reroll_stale_stories(pre.plan.stories, pre.root))
+        cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
+        warnings = await _to_completion(partial(self._comments.flush, pre.root, card_ids=cards))
+        warnings.extend(await _to_completion(partial(self._upkeep.reroll_stale_stories, pre.plan.stories, pre.root)))
         poster = self._posters(pre.run_id, recorded.token)
         stop = StopSignal()
         supervise = self._supervisors(pre.run_record, poster)
@@ -197,23 +201,25 @@ class MilestoneEngineService:
         if stop.requested == "cancel":
             self._records.record_run(pre.run_record.model_copy(update={"status": CANCELED}))
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
-            _comment_cancels(pre, poster, recorded, outcomes, payload)
-            return _run_end(pre, poster, recorded, payload, total)
+            await _to_completion(partial(_comment_cancels, pre, poster, recorded, outcomes, payload))
+            return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if any(outcome.kind == "escalated" for outcome in outcomes):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
             primary = next((outcome.story for outcome in outcomes if outcome.primary), None)
             payload = escalated_payload(pre.run_id, primary, outcomes, warnings)
             if stop.requested == "pause":
                 payload["control"] = "pause"
-            return _run_end(pre, poster, recorded, _report(pre, recorded, payload, built), total)
+            return await _to_completion(partial(
+                _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
+            ))
         if stop.requested == "pause":
             self._records.record_run(pre.run_record.model_copy(update={"status": "stopped"}))
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "pause", outcomes, warnings), built)
-            return _run_end(pre, poster, recorded, payload, total)
+            return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if pre.run_record.config.story_id is not None:
             self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
             payload = _report(pre, recorded, done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings), built)
-            return _run_end(pre, poster, recorded, payload, total)
+            return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         integration = self._integrations(pre.run_record)
         result = await _to_completion(partial(
             integration.integrate, pre.plan.stories, repo_dir=pre.root, base_branch=pre.base_branch,
@@ -229,7 +235,9 @@ class MilestoneEngineService:
                 **done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings),
                 "integrated": integrated_payload(result),
             }
-        return _run_end(pre, poster, recorded, _report(pre, recorded, payload, built), total)
+        return await _to_completion(partial(
+            _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
+        ))
 
 
 def _comment_cancels(
@@ -274,12 +282,13 @@ def _run_end(
     return payload
 
 
-async def _to_completion[T](work: Callable[[], T], stop: StopSignal) -> T:
+async def _to_completion[T](work: Callable[[], T], stop: StopSignal | None = None) -> T:
     future = asyncio.get_running_loop().run_in_executor(None, copy_context().run, work)
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
-        stop.abort()
+        if stop is not None:
+            stop.abort()
         while not future.done():
             try:
                 await asyncio.wait({future})

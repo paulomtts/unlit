@@ -50,3 +50,11 @@ def test_refresh_repository(given, busy, when, then, calls):
     parts = step_parts(given, busy=busy)
 
     assert (parts.controller.refresh_repository(when), [tuple(call) for call in parts.git.calls]) == (then, calls)
+
+
+def test_only_the_fetch_is_given_a_time_limit():
+    parts = step_parts({REMOTE: "origin\n", FETCH: "", PRUNE: ""})
+
+    parts.controller.refresh_repository(RefreshRepository(Path(REPO)))
+
+    assert [(tuple(argv), timeout) for argv, timeout in parts.git.timeouts] == [(FETCH, 600.0)]

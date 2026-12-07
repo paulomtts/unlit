@@ -1,4 +1,6 @@
 import asyncio
+import threading
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +16,7 @@ from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
 M1, M2, M3 = a_plan_id(901), a_plan_id(902), a_plan_id(903)
+HANG_GUARD = 30.0
 S1, S2, S3 = a_plan_id(511), a_plan_id(521), a_plan_id(531)
 STORIES = {901: 51, 902: 52, 903: 53}
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
@@ -274,3 +277,41 @@ def test_a_board_run_without_harness_timeouts_hands_none_to_each_milestone():
     assert [(given["harness_timeout"], given["harness_timeouts"]) for given in milestones.calls.values()] == [
         (None, None), (None, None),
     ]
+
+
+def test_milestones_start_up_one_at_a_time_in_the_order_they_are_dispatched():
+    rig = a_board((901, ()), (902, ()))
+    entered, go = threading.Event(), threading.Event()
+    refreshes: list[str] = []
+    real = rig.steps.refresh_repository
+
+    def held(repo: Path) -> bool:
+        refreshes.append("entered")
+        if not entered.is_set():
+            entered.set()
+            assert go.wait(HANG_GUARD)
+        return real(repo)
+
+    rig.steps.refresh_repository = held
+    runs = rig.milestone_runs()
+
+    async def both() -> list[str]:
+        started = [
+            asyncio.create_task(runs.run_async(
+                milestone, root=ROOT, base_branch="main", branch_prefix=board_prefix(n), slots=asyncio.Semaphore(1),
+            ))
+            for milestone, n in ((M1, 901), (M2, 902))
+        ]
+        assert await asyncio.to_thread(entered.wait, HANG_GUARD)
+        for _ in range(100):
+            await asyncio.sleep(0)
+        while_held = list(refreshes)
+        go.set()
+        await asyncio.gather(*started)
+        return while_held
+
+    while_held = asyncio.run(both())
+
+    assert (while_held, refreshes) == (["entered"], ["entered", "entered"])
+    assert [run.id for run in rig.runs() if run.status == "started"] == [mint_run_id(each, NOW) for each in (M1, M2)]
+

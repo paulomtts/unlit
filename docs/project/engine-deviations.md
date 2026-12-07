@@ -1072,3 +1072,36 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and
   `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written`.
 
+## A stopped lane of a board run does not wait for a shared slot
+
+- **`am`.** A lane queued on the board's shared semaphore looks at its stop only once it holds a slot, which another
+  milestone's lanes may keep for hours: until then a paused or canceled milestone records nothing and keeps its lease.
+- **`unlit`.** On slots handed to `SuperviseService.supervise`, a stop that fires (a pause, a cancel or an escalation)
+  ends the wait: the lane records `stopped` without a slot. A run with slots of its own waits as before.
+- **Differs from.** No recording: no board scenario stops a milestone while its lane is queued. The `unlit` pin is
+  `tests/modules/runs/application/services/test_supervise_service.py::test_a_lane_queued_on_a_slot_another_run_holds_ends_stopped_without_it`.
+
+## A milestone's board and git calls run off the event loop
+
+- **`am`.** A milestone's preflight, its start flush, its stale-story re-roll and its closing comments run synchronously
+  on the loop a board run's milestones share, so no sibling's control watcher runs while one of them waits on the board
+  or on a fetch.
+- **`unlit`.** `MilestoneRunService.run_async` runs the preflight, and `MilestoneEngineService.run` the flush, the
+  re-roll and the comments, on worker threads. Start-ups still take turns, in dispatch order; a cancellation waits for a
+  call made under the hold before the hold is released.
+- **Differs from.** No recording: the replays see the same calls in the same order. The `unlit` pins are
+  `tests/modules/runs/application/services/test_milestone_run_service.py::test_the_loop_keeps_turning_while_a_milestones_board_or_git_call_blocks`,
+  `::test_a_cancel_during_a_call_under_the_hold_waits_for_it_before_the_hold_is_released` and
+  `tests/modules/runs/application/services/test_board_run_service.py::test_milestones_start_up_one_at_a_time_in_the_order_they_are_dispatched`.
+
+## `git fetch origin` has a timeout
+
+- **`am`.** The refresh waits for `git fetch origin` with no limit, so a hung remote stalls the run for good, holding
+  the repository's git lock.
+- **`unlit`.** The fetch gets `FETCH_TIMEOUT` (600 s); a git that does not finish is killed and the refresh fails with
+  `git did not finish within 600s`, as any other fetch failure does. What git itself started (an `ssh`) is not killed
+  with it, so that the fetch can still prompt on the terminal.
+- **Differs from.** No recording: no scenario has a remote that hangs. The `unlit` pins are
+  `tests/modules/workflow/application/test_refresh_repository.py::test_only_the_fetch_is_given_a_time_limit` and
+  `tests/modules/workflow/adapters/test_git_cli.py::test_the_timeout_reaches_the_run_and_a_git_that_does_not_finish_is_a_git_error`.
+
