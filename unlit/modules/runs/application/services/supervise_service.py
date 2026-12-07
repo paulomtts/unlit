@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable, Sequence
+from contextvars import copy_context
 from functools import partial
 from pathlib import Path
 
@@ -20,8 +21,9 @@ class SuperviseService:
     A lane that drives subtasks or builds a merged base alone holds a concurrency slot for its whole run and runs on a
     worker thread, so every other lane keeps moving; it waits for its slot only once every blocker answered, so a chain
     never holds a slot while it waits. A story with nothing left answers its tip without a slot. A worker thread cannot
-    be stopped: when the graph is killed or cancelled, `supervise` ends at once and does not wait for a lane's thread,
-    which runs on to its next stop check or its end. Construction does nothing.
+    be stopped, so when the graph is killed or cancelled the run's stop is aborted, which kills what the lanes' agents
+    started, and `supervise` ends only once every lane's thread has returned, a further cancellation not shortening the
+    wait. A lane's slot is released when its thread returns. Construction does nothing.
     """
 
     def __init__(self, graph: GraphRunner, lane: LaneService) -> None:
@@ -49,13 +51,15 @@ class SuperviseService:
         `KeyError` before the graph runs and before any lane. A story that takes a slot (`takes_a_slot`) runs its lane
         under a slot on a worker thread; any other runs it on the loop with no slot. A lane's exceptions pass to the
         graph unchanged: an escalation or a stop keeps every story behind it from starting, and a lane's
-        `BaseException` that is not an `Exception`, or a cancellation, propagates from here with nothing collected.
+        `BaseException` that is not an `Exception`, or a cancellation, propagates from here with nothing collected, after
+        `stop.abort()` and the return of every lane's thread.
 
         Every lane of one call shares one `finished` mapping, never shared with another call. The answer is
         `collect_outcomes` over the stories whose node answered, the graph's errors in the order raised, and `finished`.
         """
         budget = asyncio.Semaphore(max_concurrent) if slots is None else slots
         finished: dict[str, LaneOutcome] = {}
+        threads: list[asyncio.Future[str]] = []
         nodes: list[GraphNode] = []
         for story in plan.stories:
             blockers = plan.roots[story.id].blockers
@@ -63,9 +67,14 @@ class SuperviseService:
                 self._lane.run, story, plan=plan, repo_dir=repo_dir, commands=commands,
                 allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop, finished=finished,
             )
-            work = _slotted(lane, budget) if takes_a_slot(story, plan) else _on_the_loop(lane)
+            work = _slotted(lane, budget, threads) if takes_a_slot(story, plan) else _on_the_loop(lane)
             nodes.append(GraphNode(id=story.id, blockers=blockers, work=work, forward_as=f"tip_{short_id(story.id)}"))
-        run = await self._graph.run(nodes)
+        try:
+            run = await self._graph.run(nodes)
+        except BaseException:
+            stop.abort()
+            await _returned(threads)
+            raise
         return collect_outcomes(plan, run.succeeded, run.errors, finished)
 
 
@@ -76,9 +85,23 @@ def _on_the_loop(lane: Callable[[], str]) -> NodeWork:
     return work
 
 
-def _slotted(lane: Callable[[], str], slots: asyncio.Semaphore) -> NodeWork:
+def _slotted(lane: Callable[[], str], slots: asyncio.Semaphore, threads: list[asyncio.Future[str]]) -> NodeWork:
     async def work(**tips: str) -> str:
-        async with slots:
-            return await asyncio.to_thread(lane)
+        await slots.acquire()
+        thread = asyncio.get_running_loop().run_in_executor(None, copy_context().run, lane)
+        thread.add_done_callback(lambda _: slots.release())
+        threads.append(thread)
+        return await asyncio.shield(thread)
 
     return work
+
+
+async def _returned(threads: Sequence[asyncio.Future[str]]) -> None:
+    while pending := [thread for thread in threads if not thread.done()]:
+        try:
+            await asyncio.wait(pending)
+        except asyncio.CancelledError:
+            continue
+    for thread in threads:
+        if not thread.cancelled():
+            thread.exception()

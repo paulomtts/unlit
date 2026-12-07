@@ -235,12 +235,12 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     closed-card rule over real rows.
 37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and is proved
     end to end only by the replay. Milestone 5: the replay.
-38. A lane runs on a worker thread, which cannot be stopped. When the graph's run is killed (a lane's
-    `KeyboardInterrupt` or other `BaseException`) or cancelled, `supervise` ends at once, but another lane's thread runs
-    on to its next stop check or its end, writing its rows, and the process's executor waits for it at exit; before,
-    that lane's agent was cancelled where it stood and its rows stayed as they were. Whether the engine kills the walk's
-    agents of an abandoned lane (through the stop, or a launch handle reaching the driver) belongs to whoever owns the
-    process's exit. Milestone 5, the maintainer's call.
+38. A lane runs on a worker thread, which cannot be cancelled. When the graph's run is killed (a lane's
+    `KeyboardInterrupt` or other `BaseException`) or cancelled, `supervise` aborts the run's stop, which kills what each
+    lane's agent started, and ends only once every lane's thread has returned, so the hold is released after them
+    (`SU::test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads`,
+    `SU::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread`). Closed by the deviation
+    [An interrupted run kills its agents](../engine-deviations.md#an-interrupted-run-kills-its-agents-and-keeps-its-lease-until-its-threads-return).
 39. The two refusals of `MilestoneEngineService` are lifted: `recorded` runs the resume half
     (`ME::test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens`), and `run` integrates a
     milestone run (`ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`)
@@ -470,8 +470,8 @@ Not built here:
 | `test_two_escalations_in_one_tick_give_one_primary:2913` | moved | `MN::test_two_escalations_in_one_tick_give_one_primary` | the two drives meet on a `threading.Barrier(2)` |
 | `test_a_lane_that_raises_escalates_and_parks_its_sibling:2967` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message`, `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the stop triggered, and a lane seeing it; two lanes side by side is the graph's (Finding 34) |
 | `test_stop_while_waiting_for_a_slot_ends_stopped:3002` | reshaped | `SU::test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped` | row `an escalation` |
-| `test_a_keyboard_interrupt_in_one_lane_cancels_the_other_and_propagates:3037` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_ends_supervise_at_once` | the other lane's thread is not stopped (Finding 38) |
-| `test_a_plain_base_exception_in_one_lane_cancels_the_other_and_propagates:3123` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_ends_supervise_at_once` | Integrate never running is the engine's: `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment`, `MN::test_a_lane_crash_after_a_pause_propagates_releases_and_records_neither` |
+| `test_a_keyboard_interrupt_in_one_lane_cancels_the_other_and_propagates:3037` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread` | the other lane's agents are killed and its thread waited for (Finding 38) |
+| `test_a_plain_base_exception_in_one_lane_cancels_the_other_and_propagates:3123` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread` | Integrate never running is the engine's: `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment`, `MN::test_a_lane_crash_after_a_pause_propagates_releases_and_records_neither` |
 | `test_cancelling_run_until_killed_cancels_the_work_it_awaits:3166` | reshaped | `GG::test_cancelling_the_run_cancels_every_running_node` |  |
 | `test_warnings_and_completed_follow_census_order_not_finish_order:3195` | reshaped | `MN::test_every_drives_warnings_reach_the_report_in_census_order` | `completed` too |
 | `test_a_story_starts_when_its_blocker_finishes_not_its_level:3223` | reshaped | `GG::test_a_dependent_starts_when_its_blocker_answers_while_another_root_still_runs`, `SU::test_a_story_starts_when_its_blocker_finishes_not_after_its_wave` |  |

@@ -1029,3 +1029,24 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** No recording: no scenario releases a run while its threads still work. The `unlit` pins are
   `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_abandoned_worker_of_a_released_run_writes_nothing_into_a_sibling_run`
   and `::test_a_context_whose_hold_was_released_writes_into_no_other_hold`.
+
+## An interrupted run kills its agents and keeps its lease until its threads return
+
+- **`am`.** A milestone's lanes are tasks of one event loop: a Ctrl-C, a crashed control watcher or a lane's
+  `BaseException` cancels them where they stand, and the lease is released after that.
+- **`unlit`.** A lane is a worker thread, which cannot be cancelled. A run torn down that way calls `StopSignal.abort()`:
+  each walk's task is cancelled on its own loop, so the running turn's `LaunchHandle` kills the harness process group
+  and the verification command's tree, as a cancelled step turn does. `SuperviseService`, `DbRunHolds.controlled` (a
+  card run and a task resume) and the Integrate wait then wait for their threads, and the lease and claims are released
+  only after the last one returned; a further Ctrl-C does not shorten that wait. A `kill -9` leaves a lease whose pid is
+  dead, which a resume takes over.
+- **Not killed.** A git command and a verification command that runs outside a walk (a merged base's, Integrate's final
+  suite) run to their end, the latter for at most its timeout, and the run holds its lease until then.
+- **Differs from.** No recording: no scenario interrupts a run. The `unlit` pins are
+  `tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`,
+  `tests/modules/runs/application/services/test_supervise_service.py::test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads`,
+  `::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread`,
+  `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_controlled_work_that_is_abandoned_is_aborted_and_waited_for`,
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_released`
+  and `tests/modules/workflow/adapters/test_pygents_engine.py::test_an_abort_kills_the_running_turns_process_and_writes_nothing_more`.
+

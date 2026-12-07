@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from contextvars import copy_context
 from functools import partial
 from typing import Any
 
@@ -160,8 +161,9 @@ class MilestoneEngineService:
         start flush's, the re-roll's, the lanes' in wave order, then the engine's comments'. An exception of the
         supervisor, the lanes, the integration factory or Integrate propagates unchanged, with no final run row and no
         run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation
-        that arrives while Integrate's thread runs is held until the thread returns, then propagates, its result
-        dropped, no final row written and no cancel or run-end comment posted.
+        that arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held
+        until the thread returns, then propagates, its result dropped, no final row written and no cancel or run-end
+        comment posted.
         """
         warnings = self._comments.flush(pre.root, card_ids=milestone_card_ids(pre.milestone_card.id, pre.plan.stories))
         warnings.extend(self._upkeep.reroll_stale_stories(pre.plan.stories, pre.root))
@@ -210,7 +212,8 @@ class MilestoneEngineService:
         result = await _to_completion(partial(
             integration.integrate, pre.plan.stories, repo_dir=pre.root, base_branch=pre.base_branch,
             branch_prefix=pre.branch_prefix, commands=tuple(commands), allow_no_verification=allow_no_verification,
-        ))
+            stop=stop,
+        ), stop)
         if isinstance(result, IntegrateEscalation):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
             payload = integrate_escalated_payload(pre.run_id, result, warnings)
@@ -265,11 +268,12 @@ def _run_end(
     return payload
 
 
-async def _to_completion[T](work: Callable[[], T]) -> T:
-    future = asyncio.ensure_future(asyncio.to_thread(work))
+async def _to_completion[T](work: Callable[[], T], stop: StopSignal) -> T:
+    future = asyncio.get_running_loop().run_in_executor(None, copy_context().run, work)
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
+        stop.abort()
         while not future.done():
             try:
                 await asyncio.wait({future})

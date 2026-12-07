@@ -3,6 +3,7 @@ import threading
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -41,7 +42,7 @@ HANG_GUARD = 30.0
 class World:
     """One run database under `tmp_path`, a repository folder `repo`, and the adapter under test over them."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, lease: type[Lease] = Lease, control: type[LiveControl] = LiveControl) -> None:
         path = tmp_path / "data" / "unlit" / "runs.db"
         self.repo = tmp_path / "repo"
         self.repo.mkdir()
@@ -65,8 +66,8 @@ class World:
             processes=LocalProcesses(),
             replay=RunReplay(),
             retry=BusyRetry(),
-            lease=Lease,
-            control=LiveControl,
+            lease=lease,
+            control=control,
             journal=StoreRunJournal,
         )
 
@@ -445,3 +446,60 @@ def test_the_checkpoint_read_is_the_calling_contexts_run(world: World) -> None:
 
     _, latest = asyncio.run(both())
     assert isinstance(latest, Checkpoint) and (latest.run_id, latest.seq, latest.reason) == (RUN, 0, "turn")
+
+
+def test_a_controlled_work_that_is_abandoned_is_aborted_and_waited_for(tmp_path: Path) -> None:
+    started, release = threading.Event(), threading.Event()
+    seen: list[str] = []
+    kept: set[asyncio.Task[None]] = set()
+
+    async def releasing() -> None:
+        for _ in range(1000):
+            await asyncio.sleep(0)
+        release.set()
+
+    class Crashing(LiveControl):
+        async def watch(self, token: str) -> NoReturn:
+            assert await asyncio.to_thread(started.wait, HANG_GUARD)
+            kept.add(asyncio.create_task(releasing()))
+            raise OSError("the watcher fell over")
+
+    class Noting(Lease):
+        def close_window(self) -> None:
+            seen.append("window closed")
+            release.set()
+            super().close_window()
+
+    world = World(tmp_path, lease=Noting, control=Crashing)
+    token = world.holds.hold(world.repo, RUN, ())
+    stop = StopSignal()
+
+    def work() -> None:
+        aborted = threading.Event()
+        stop.on_abort(aborted.set)
+        started.set()
+        seen.append("aborted" if aborted.wait(HANG_GUARD) else "never aborted")
+        assert release.wait(HANG_GUARD)
+        seen.append("returned")
+
+    with pytest.raises(OSError, match="the watcher fell over"):
+        world.holds.controlled(token, work, stop)
+    world.holds.release(token, failed=True)
+
+    assert seen == ["aborted", "returned", "window closed"]
+
+
+def test_a_controlled_work_that_ends_by_itself_is_not_aborted(world: World) -> None:
+    token = world.holds.hold(world.repo, RUN, ())
+    world.tree()
+    stop = StopSignal()
+
+    def work() -> None:
+        raise ValueError("no such card")
+
+    with pytest.raises(ValueError, match="no such card"):
+        world.holds.controlled(token, work, stop)
+    world.holds.release(token, failed=True)
+
+    assert stop.aborted is False
+

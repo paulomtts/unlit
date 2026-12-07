@@ -407,45 +407,100 @@ def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, firs
     assert (slots.acquired, slots.held, slots.waiting) == (3, 0, 0)
 
 
+def holding_until_aborted(
+    running: threading.Event, aborted: threading.Event, release: threading.Event, seen: list[str],
+) -> Gate:
+    def gate(stop: StopSignal) -> SubtaskDrive:
+        stop.on_abort(aborted.set)
+        running.set()
+        assert aborted.wait(HANG_GUARD)
+        seen.append("aborted")
+        assert release.wait(HANG_GUARD)
+        seen.append("returned")
+        return DONE
+
+    return gate
+
+
+async def turns(count: int = 100) -> None:
+    for _ in range(count):
+        await asyncio.sleep(0)
+
+
 @pytest.mark.parametrize("raised", [
     pytest.param(KeyboardInterrupt(), id="a KeyboardInterrupt"),
     pytest.param(Killed(), id="a plain BaseException"),
 ])
-def test_a_base_exception_in_one_lane_ends_supervise_at_once(raised):
+def test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread(raised):
     plan = a_plan(a_story(A, "a1"), a_story(B, "b1"))
-    b_running, release, b_returned = threading.Event(), threading.Event(), threading.Event()
-    returned_at_exit: list[bool] = []
+    b_running, aborted, release = threading.Event(), threading.Event(), threading.Event()
+    seen: list[str] = []
 
     def a1(stop: StopSignal) -> SubtaskDrive:
         assert b_running.wait(HANG_GUARD)
         raise raised
 
-    def b1(stop: StopSignal) -> SubtaskDrive:
-        b_running.set()
-        release.wait(HANG_GUARD)
-        b_returned.set()
-        return DONE
+    def releasing() -> None:
+        assert aborted.wait(HANG_GUARD)
+        seen.append("releasing")
+        release.set()
 
-    service, _, journal = a_service(plan, drives={"a1": a1, "b1": b1})
+    held = holding_until_aborted(b_running, aborted, release, seen)
+    service, _, journal = a_service(plan, drives={"a1": a1, "b1": held})
     stop = StopSignal()
+    helper = threading.Thread(target=releasing)
 
-    async def releasing() -> list[LaneOutcome]:
+    async def supervised() -> None:
+        helper.start()
         try:
-            return await supervising(service, plan, stop, max_concurrent=2)
+            await supervising(service, plan, stop, max_concurrent=2)
         finally:
-            returned_at_exit.append(b_returned.is_set())
-            release.set()
+            seen.append("ended")
 
     try:
         with pytest.raises(type(raised)) as caught:
-            asyncio.run(releasing())
+            asyncio.run(supervised())
+    finally:
+        release.set()
+        helper.join(HANG_GUARD)
+
+    assert caught.value is raised
+    assert [mark for mark in seen if mark != "aborted"] == ["releasing", "returned", "ended"]
+    assert not any(entry[0] == "record_story" and entry[1].status == "escalated" for entry in journal)
+    assert (stop.aborted, stop.primary) == (True, None)
+
+
+def test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads():
+    plan = a_plan(a_story(A, "a1"))
+    running, aborted, release = threading.Event(), threading.Event(), threading.Event()
+    seen: list[str] = []
+    slots = CountingSlots(1)
+    service, _, _ = a_service(plan, drives={"a1": holding_until_aborted(running, aborted, release, seen)})
+    stop = StopSignal()
+
+    async def cancelled() -> tuple[bool, bool, int]:
+        task = asyncio.create_task(supervising(service, plan, stop, slots=slots))
+        assert await asyncio.to_thread(running.wait, HANG_GUARD)
+        task.cancel()
+        assert await asyncio.to_thread(aborted.wait, HANG_GUARD)
+        await turns()
+        ended_on_one, held = task.done(), slots.held
+        task.cancel()
+        await turns()
+        ended_on_two = task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        seen.append("ended")
+        return ended_on_one, ended_on_two, held
+
+    try:
+        answered = asyncio.run(cancelled())
     finally:
         release.set()
 
-    assert caught.value is raised
-    assert returned_at_exit == [False]
-    assert not any(entry[0] == "record_story" and entry[1].status == "escalated" for entry in journal)
-    assert (stop.triggered, stop.primary) == (False, None)
+    assert seen == ["aborted", "returned", "ended"]
+    assert (answered, slots.held, stop.aborted) == ((False, False, 1), 0, True)
 
 
 def test_a_story_starts_when_its_blocker_finishes_not_after_its_wave():

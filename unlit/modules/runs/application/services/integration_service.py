@@ -1,6 +1,7 @@
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.integration_order import integration_branch, merge_order
 from unlit.modules.runs.application.logic.merged_base import resolver_context
 from unlit.modules.runs.application.logic.milestone_integration import (
@@ -36,6 +37,7 @@ class IntegrationService:
         branch_prefix: str,
         commands: Sequence[str],
         allow_no_verification: bool,
+        stop: StopSignal | None = None,
     ) -> IntegrateSuccess | IntegrateEscalation:
         """Merge each story's tip into `<branch_prefix>-integrate`, in its worktree under `repo_dir`, in `merge_order`,
         then verify the branch once, and answer the outcome; a stop on the way is an `IntegrateEscalation`, never an
@@ -50,7 +52,8 @@ class IntegrationService:
         escalates naming no story. Every escalation after the story `integrate` was recorded re-records it `escalated`
         first; a success re-records it `done`. Any other error a step raises propagates untouched, nothing walked after
         it. The base branch and the story branches are never written and nothing is pushed: every git write is
-        `merge_tip`'s or the resolver's.
+        `merge_tip`'s or the resolver's. Every resolver walk is given `stop`, so aborting it kills the resolver's
+        agent and the walk's `asyncio.CancelledError` propagates.
         """
         branch = integration_branch(branch_prefix)
         worktree = worktree_for(repo_dir, branch)
@@ -71,7 +74,7 @@ class IntegrationService:
                 self._records.record_subtask(INTEGRATE_STORY_ID, subtask)
                 end = self._walker.walk_integrate(
                     story_id=INTEGRATE_STORY_ID, subtask=subtask, repo_dir=repo_dir, commands=suite,
-                    extra_context=resolver_context(tip, merge.files, suite, allow_no_verification), stop=None,
+                    extra_context=resolver_context(tip, merge.files, suite, allow_no_verification), stop=stop,
                     resume_from=None,
                 )
                 if end.status != "done":

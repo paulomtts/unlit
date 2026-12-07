@@ -5,10 +5,11 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
+from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import MILESTONE, seed_story
 from tests.modules.runs.application.services.story_rig import (
@@ -47,6 +48,7 @@ from unlit.modules.runs.application.logic.milestone_integration import (
     integrate_resolver_detail,
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import (
@@ -142,6 +144,7 @@ MILESTONE_CLEAN = {
 CLEAN_ORDER = frozenset({
     "hold", "record_run", "controlled", "drive", "mark_comment_posted", "closed", "merge_tip", "verify_suite", "release",
 })
+HANG_GUARD = 30.0
 CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py",))
 GAVE_UP = WalkEnd("escalated", "resolve", "could not finish the merge")
 RED = "verification failed: uv run pytest — exit 1 — 1 failed"
@@ -603,6 +606,43 @@ def test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_relea
         "record_run", "merge_tip", "merge_tip", "verify_suite", "release",
     ]
     assert [write[1] for write in rig.posts()] == [A1, A2, B1]
+
+
+def test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_released():
+    rig = a_milestone_rig()
+    rig.steps.merges[A2_BRANCH] = CONFLICT
+    entered, aborted = threading.Event(), threading.Event()
+    seen: list[bool] = []
+
+    class Resolving(FakeSubtaskWalker):
+        def walk_integrate(self, **given: Any) -> WalkEnd:
+            stop = given["stop"]
+            if stop is not None:
+                stop.on_abort(aborted.set)
+            entered.set()
+            seen.append(aborted.wait(HANG_GUARD))
+            rig.journal.append(("resolver returned",))
+            return GAVE_UP
+
+    rig.integrations = lambda run: IntegrationService(rig.steps, Resolving((), rig.journal), rig.records)
+    pre = rig.milestone_preflight()
+    engine = rig.engine()
+
+    async def whole() -> dict:
+        with engine.recorded(pre) as recorded:
+            return await engine.run(pre, recorded)
+
+    async def cancelled_mid_resolve() -> None:
+        task = asyncio.create_task(whole())
+        assert await asyncio.to_thread(entered.wait, HANG_GUARD)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancelled_mid_resolve())
+
+    assert seen == [True]
+    assert rig.names(frozenset({"resolver returned", "release"})) == ["resolver returned", "release"]
 
 
 def test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token():

@@ -1,7 +1,7 @@
 import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -144,10 +144,11 @@ class DbRunHolds:
             store.close()
 
     def controlled[T](self, token: str, work: Callable[[], T], stop: StopSignal) -> T:
-        """Run `work` on a worker thread under `LiveControl.controlled`, in an event loop of its own."""
+        """Run `work` on a worker thread under `LiveControl.controlled`, in an event loop of its own. It returns or
+        raises only once `work`'s thread has returned: abandoned work is aborted through `stop` and waited for."""
         held = self._held(token)
         live = self._control(held.store, stop, clock=self._clock)
-        return asyncio.run(live.controlled(asyncio.to_thread(work), lease=held.lease))
+        return asyncio.run(live.controlled(_on_a_thread(work), lease=held.lease))
 
     async def controlled_async[T](self, token: str, work: Awaitable[T], stop: StopSignal) -> T:
         """Await `work` under `LiveControl.controlled` on the running loop."""
@@ -232,3 +233,18 @@ class DbRunHolds:
             if mine or not self._open:
                 raise NoRunOpenError()
             return next(reversed(self._open.values())).store
+
+
+async def _on_a_thread[T](work: Callable[[], T]) -> T:
+    thread = asyncio.get_running_loop().run_in_executor(None, copy_context().run, work)
+    try:
+        return await asyncio.shield(thread)
+    except asyncio.CancelledError:
+        while not thread.done():
+            try:
+                await asyncio.wait({thread})
+            except asyncio.CancelledError:
+                continue
+        if not thread.cancelled():
+            thread.exception()
+        raise
