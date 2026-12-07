@@ -1,0 +1,103 @@
+import math
+from dataclasses import FrozenInstanceError, asdict
+
+import pytest
+from pydantic import ValidationError
+
+from unlit.modules.runs.domain.settings import (
+    DEFAULT_ISOLATION,
+    DEFAULT_MAX_CONCURRENT,
+    DEFAULT_MAX_LIMIT_WAIT_HOURS,
+    DEFAULT_PLANS_DIR,
+    DEFAULT_SPECS_DIR,
+    ProfileValues,
+    RecordedSettings,
+    SettingFlags,
+)
+
+EVERY_FIELD = RecordedSettings(
+    base_branch="develop",
+    max_concurrent=2,
+    isolation="bwrap",
+    verify=("uv run pytest -q", "uv run ruff check"),
+    harness_timeout=900.0,
+    harness_timeouts={"implement": 3600.0, "plan": 120.5},
+    specs_dir="specs",
+    plans_dir="plans",
+    max_limit_wait_hours=2.5,
+)
+
+
+def test_the_built_in_defaults():
+    assert (
+        DEFAULT_MAX_LIMIT_WAIT_HOURS, DEFAULT_MAX_CONCURRENT, DEFAULT_ISOLATION, DEFAULT_SPECS_DIR, DEFAULT_PLANS_DIR,
+    ) == (0.0, 4, "auto", "docs/superpowers/specs", "docs/superpowers/plans")
+
+
+def test_an_empty_payload_loads_as_the_built_in_defaults():
+    assert RecordedSettings.model_validate({}).model_dump() == {
+        "base_branch": None,
+        "max_concurrent": 4,
+        "isolation": "auto",
+        "verify": (),
+        "harness_timeout": None,
+        "harness_timeouts": {},
+        "specs_dir": "docs/superpowers/specs",
+        "plans_dir": "docs/superpowers/plans",
+        "max_limit_wait_hours": 0.0,
+    }
+
+
+def test_recorded_settings_load_back_equal_from_their_stored_form():
+    assert (
+        RecordedSettings.model_validate(EVERY_FIELD.model_dump(mode="json")),
+        RecordedSettings.model_validate_json(EVERY_FIELD.model_dump_json()),
+    ) == (EVERY_FIELD, EVERY_FIELD)
+
+
+@pytest.mark.parametrize("field, value", [
+    pytest.param("max_concurrent", 0, id="max-concurrent-zero"),
+    pytest.param("max_concurrent", -1, id="max-concurrent-negative"),
+    pytest.param("max_limit_wait_hours", -1.0, id="limit-wait-negative"),
+    pytest.param("max_limit_wait_hours", math.nan, id="limit-wait-nan"),
+    pytest.param("max_limit_wait_hours", math.inf, id="limit-wait-inf"),
+    pytest.param("harness_timeout", 0.0, id="harness-timeout-zero"),
+    pytest.param("harness_timeout", math.inf, id="harness-timeout-inf"),
+    pytest.param("harness_timeouts", {"implement": 0.0}, id="per-phase-timeout-zero"),
+    pytest.param("harness_timeouts", {"": 60.0}, id="per-phase-empty-key"),
+    pytest.param("isolation", "docker", id="isolation-outside-the-four"),
+    pytest.param("specs_dir", "", id="specs-dir-empty"),
+    pytest.param("plans_dir", "", id="plans-dir-empty"),
+    pytest.param("base_branch", "", id="base-branch-empty"),
+])
+def test_a_recorded_value_out_of_bounds_is_refused(field, value):
+    with pytest.raises(ValidationError):
+        RecordedSettings.model_validate({field: value})
+
+
+def test_an_unknown_key_is_refused():
+    with pytest.raises(ValidationError):
+        RecordedSettings.model_validate({"max_concurrent_stories": 4})
+
+
+@pytest.mark.parametrize("record, field, refusal", [
+    pytest.param(EVERY_FIELD, "max_concurrent", ValidationError, id="recorded-settings"),
+    pytest.param(ProfileValues(), "max_concurrent", FrozenInstanceError, id="profile-values"),
+    pytest.param(SettingFlags(), "max_concurrent", FrozenInstanceError, id="setting-flags"),
+])
+def test_recorded_settings_are_frozen(record, field, refusal):
+    with pytest.raises(refusal):
+        setattr(record, field, 8)
+
+
+def test_no_flag_and_a_silent_profile_are_all_none():
+    assert (asdict(SettingFlags()), asdict(ProfileValues())) == (
+        dict.fromkeys((
+            "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
+            "max_limit_wait_hours",
+        )),
+        dict.fromkeys((
+            "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
+            "specs_dir", "plans_dir",
+        )),
+    )

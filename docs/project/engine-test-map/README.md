@@ -33,7 +33,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_errors.md](test_errors.md) | `tests/test_errors.py` | `2ce44800` | 3 | 1 | 2 | 6 |
 | [test_stop.md](test_stop.md) | `tests/runtime/test_stop.py` | `2ce44800` | 9 | 9 | 0 | 2 |
 | [test_limits.md](test_limits.md) | `tests/harness/test_limits.py` | `2ce44800`, `54029bf4` | 3 | 2 | 1 | 1 |
-| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092` | 87 | 85 | 2 | 3 |
+| [test_models.md](test_models.md) | `tests/test_models.py` | `bf3ca092`, `579575a7` | 87 | 85 | 2 | 5 |
 | [test_census.md](test_census.md) | `tests/test_census.py` | `18f9fc75` | 77 | 74 | 3 | 4 |
 | [test_dag.md](test_dag.md) | `tests/test_dag.py` | `1608463b` | 101 | 101 | 0 | 8 |
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
@@ -48,7 +48,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 83 | 4 | 0 |
-| **Total** | | | 652 | 631 | 21 | 45 |
+| **Total** | | | 652 | 631 | 21 | 47 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
 workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
@@ -81,7 +81,8 @@ by design" means the finding records a choice and leaves nothing to close.
 **test_models.md**
 
 3. A new `RunConfig` no longer picks up the CLI's `--max-limit-wait` by itself, because the context variable did not
-   come over. A config built without a value records `0.0`, and no test proves that the CLI default reaches a new run.
+   come over. The default and the precedence are proved by `new_run_settings` (card `579575a7`); what remains is the
+   `run` command building `RunConfig` from `RecordedSettings`, so that the flag reaches a new run.
    Milestone 5. [test_models.md, Finding 1](test_models.md#findings)
 
 **test_limits.md**
@@ -274,11 +275,11 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 | [test_control.md](test_control.md) | `tests/test_control.py` | `ec1565e2` | 40 | 38 | 2 | 2 |
 | [test_replay.md](test_replay.md) | `tests/store/test_replay.py` | `9273e8a7` | 5 | 1 | 4 | 21 |
 | [test_queries.md](test_queries.md) | `tests/store/test_queries.py` | `4f9f6e54`, `301fb10c`, `957604eb` | 27 | 22 | 5 | 19 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 648 | 231 | 417 | 0 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d` | 648 | 234 | 414 | 0 |
 | [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 26 | 6 | 0 |
 | [test_backup.md](test_backup.md) | `tests/store/test_backup.py` | `c9e05028` | 17 | 17 | 0 | 4 |
 | [test_cli_backup.md](test_cli_backup.md) | `tests/test_cli_backup.py` | `c9e05028` | 5 | 5 | 0 | 0 |
-| **Total** | | | 1403 | 872 | 531 | 168 |
+| **Total** | | | 1403 | 875 | 528 | 168 |
 | [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
 
 The `outside_proof.md` row counts reads, not tests, and is not summed in the total: it maps no `am` test file, so
@@ -1260,6 +1261,43 @@ the wiring milestone 5's composition root owes.
   `harness`'s `HoldProjectLock`, the one implementing `RecordedRuns`, and the one implementing `PhaseJournal`.
   Milestone 5.
 
+## Milestone 5: the files mapped
+
+Counted as in milestone 2 (`Added` counts the `added` rows of `## Tests` plus the rows of `## Added`). Each later
+milestone-5 card that maps an `am` test file adds its row here, or updates the row of a file it maps in part.
+
+| Map | `am` test file | Card | Tests | Mapped | Left | Added |
+|---|---|---|---|---|---|---|
+| [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77` | 32 | 23 | 9 | 9 |
+| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d` | 8 | 6 | 2 | 16 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77` | 13 | 13 | 0 | 0 |
+
+The `test_cli.md` row counts only the `test_cli` rows milestone-5 cards have mapped (three by `7cccc24d`, ten by
+`ad21bc77`); later cards add theirs.
+
+## Milestone 5: use cases added to workflow
+
+`runs` reaches git, worktrees and merges only through `workflow`'s controller. Each git call of `am`'s `bases.py`,
+`integration.py`, `runs.py` and `orchestrate.py` and the `workflow` use case that carries it. The behaviors are already
+mapped by milestone 4's `worktree`, `integrate` and merge-gate rows, so this list names no test.
+
+- `runs.py:109` `_git_out` (callers `_branch_exists` l. 117, `_branch_candidates` l. 124, `resolve_base_branch` l. 129):
+  `rev-parse --verify --quiet refs/heads/<n>` and `refs/remotes/origin/<n>`, `for-each-ref --format=%(refname:short)
+  refs/heads`, `symbolic-ref --quiet --short refs/remotes/origin/HEAD`, `symbolic-ref --quiet --short HEAD` →
+  `RunGit` (the caller strips and decides what a failure means).
+- `orchestrate.py:571` `refresh_git`: under the repository's git lock, `remote`, `fetch origin` only when `origin` is an
+  exact entry, `worktree prune` → `RefreshRepository`.
+- `orchestrate.py:2884` `_local_branch_exists`: `rev-parse --verify --quiet refs/heads/<branch>`, exit 1 is absent, no
+  lock → `CheckRef`.
+- `bases.py:105` `_missing_tips` → `steps/integrate.py:205` `_ref_exists`: `rev-parse --verify --quiet <tip>`, exit 1 is
+  absent → `CheckRef`.
+- `bases.py:115` `_in_progress_tip`: `rev-parse --verify --quiet MERGE_HEAD`, then per tip `rev-parse --verify
+  <tip>^{commit}` → `RunGit` (both commands; a failure's exit code is in the result).
+- `bases.py:~325` `worktree.ensure(branch, base, worktree, repo_dir)` → `EnsureWorktree` over `WorktreeService.ensure`.
+- `bases.py:336`, `integration.py:224` `integrate.merge_tip(...)` → `MergeTip` over `IntegrateService.merge_tip`.
+- None of the four files → `MeasureMerge` over `MergeGateService.measure_merge`: kept because the milestone-5 design lists
+  "measure a merge" among the `WorkflowSteps` operations.
+
 ## Not yet brought over
 
 The owner is a milestone (design l. 171-175) and its module (design l. 142-148). It can also be "not brought over"
@@ -1270,7 +1308,7 @@ The owner is a milestone (design l. 171-175) and its module (design l. 142-148).
 
 | Owner | `am` source files |
 |---|---|
-| 5, `runs` | `bases.py`, `comments.py`, `integration.py`, `orchestrate.py`, `runs.py`, the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), the rest of `prompt.py`: reading the repository documents a phase declares through `RepoDocReader` ([test_prompt.md](test_prompt.md#findings) Finding 1) |
+| 5, `runs` | `bases.py`, `comments.py`, `integration.py` (its `integration_branch` and `merge_order` are in `runs`, [test_runs.md](test_runs.md#findings) Finding 8), `orchestrate.py`, `runs.py`'s `RunnerFactory` (l. 187; [test_runs.md](test_runs.md#findings) Finding 5), the write side of `cli.py` (`run`, `resume`, `pause`, `cancel`, `reset`) and its error envelope (`HANDLED`), the rest of `models.py` (`DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait`), the rest of `prompt.py`: reading the repository documents a phase declares through `RepoDocReader` ([test_prompt.md](test_prompt.md#findings) Finding 1) |
 | not brought over | `export.py`, `migrate.py`, `store/legacy.py`, `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4, 5), `paths.py`'s `_projects_dir`, `project_db_path`, `project_db_location`, `legacy_project_dbs`, `store/db.py`'s migration marker code (`MIGRATED_KEY`, `MigrationRequiredError`, `migration_marker`, `_refuse_unmigrated`, `open_db_for_migration`) and `_ADDED_COLUMNS`, `store/journal.py`'s verbatim reader (`_ENVELOPE_KEYS`, `VerbatimLine`, `VerbatimJournal`, `UnimportableLineError`, `_is_int`, `_verbatim`, `read_verbatim`) (design l. 100-101) |
 
 Every `__init__.py` of the `am` package holds a docstring and no code, except `__init__.py` at the top, which reads
@@ -1384,7 +1422,7 @@ Milestone 4 brought over, into `workflow` unless named:
 | Owner | `am` test files |
 |---|---|
 | 2, helpers only | `tests/store/conftest.py` (helper; its `repo`, `conns`, `project_id` and `other_project_id` fixtures are reshaped into builders local to each adapter test, `_client`, `_pair` and `_projects`: see `## Where each name went` in [test_events.md](test_events.md), [test_leases.md](test_leases.md), [test_outbox.md](test_outbox.md), [test_queries.md](test_queries.md) and [test_writer.md](test_writer.md)), `tests/storehelpers.py` (helper; reshaped whole into `_HOLDER`, `_hold`, `_release` and `_reap` of `tests/soak/runstore/test_contention.py`, see [test_contention.md](test_contention.md); its other users are in `tests/e2e/`), `tests/eventlines.py` (helper; `run_lines` is read through `DbEvents.run_lines` and `journal_file` is `StoreLayout(data_dir).journal_path`, see [test_writer.md](test_writer.md); the test files of milestones 4 and 5 that use it bring their own reshaping) |
-| 5 | `tests/test_bases.py`, `tests/test_base_branch.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py` |
+| 5 | `tests/test_bases.py`, `tests/test_comments.py`, `tests/test_integration.py`, `tests/test_orchestrate.py`, `tests/test_runs.py` (its card 03.5.6.1, 03.5.7.2 and 03.5.8.3 rows) |
 | 2 and 5, split by command | `tests/test_cli.py`: its milestone-2 rows, the read commands and `backup`, are mapped in [test_cli.md](test_cli.md); the write commands are milestone 5 (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
 | not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper; its `journal_line` and `write_journal` are reshaped in [test_journal.md](test_journal.md)) |
 | none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |

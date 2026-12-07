@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
+from unlit.modules.runs.domain.models import Attempt, Dispatch, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import CardNode
 
 
@@ -87,3 +90,40 @@ def a_milestone_root(
 
 def a_card(id: str, status: str = "todo", children: list[CardNode] | None = None) -> CardNode:
     return CardNode(id=id, title=f"card {id}", status=status, children=list(children or []))
+
+
+def an_attempt(n: int, status: str = "ok") -> Attempt:
+    return Attempt(
+        n=n,
+        status=status,
+        dispatch=Dispatch(
+            harness="claude", model="m", role="r", cwd=Path("/w"), prompt_path=Path("/w/p"), result_path=Path("/w/r"),
+        ),
+    )
+
+
+def a_phase_run(name: str, status: str = "done", attempts: list[Attempt] | None = None) -> PhaseRun:
+    return PhaseRun(name=name, kind="agent", status=status, attempts=list(attempts or []))
+
+
+def a_subtask_run(card_id: str, status: str = "started", phases: list[PhaseRun] | None = None) -> SubtaskRun:
+    return SubtaskRun(
+        card_id=card_id, branch=f"m1/task-{card_id}", base_branch="main", status=status, phases=list(phases or []),
+    )
+
+
+def a_story_run(card_id: str, subtasks: list[SubtaskRun]) -> StoryRun:
+    return StoryRun(card_id=card_id, title=f"story {card_id}", level=0, subtasks=subtasks)
+
+
+def a_run(stories: list[StoryRun] | None = None, config: RunConfig | None = None) -> Run:
+    return Run(
+        id="20261006T120000Z-eee43099",
+        workflow="task",
+        repo_dir=Path("/repo"),
+        base_branch="main",
+        branch_prefix="m1",
+        status="escalated",
+        config=RunConfig() if config is None else config,
+        stories=list(stories or []),
+    )

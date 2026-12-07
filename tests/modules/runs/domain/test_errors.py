@@ -1,11 +1,18 @@
+from pathlib import Path
+
 import pytest
 
 from unlit.modules.runs.domain.errors import (
+    BaseBranchError,
     CensusOrderError,
+    CheckpointMismatchError,
     DependencyCycleError,
+    InvalidProfileError,
     MilestoneNotFoundError,
+    NotResumableError,
     StoryBlockedError,
     StoryNotFoundError,
+    UnreadableProfileError,
 )
 
 
@@ -40,3 +47,72 @@ def test_a_census_refusal_is_a_value_error(error):
 
 def test_a_dependency_cycle_error_is_a_value_error():
     assert issubclass(DependencyCycleError, ValueError)
+
+
+NO_DEFAULT = (
+    "no --base-branch given and /w/repo has no default branch to derive (no origin/HEAD, no commits on the checked-out"
+    " branch, no `master`); pass --base-branch. Existing branches: "
+)
+
+
+@pytest.mark.parametrize("requested, branches, message", [
+    pytest.param("master", ["develop", "main"],
+                 "--base-branch 'master' is not a branch of /w/repo; existing branches: develop, main",
+                 id="requested-with-branches"),
+    pytest.param("master", [], "--base-branch 'master' is not a branch of /w/repo; existing branches: none",
+                 id="requested-no-branches"),
+    pytest.param(None, ["develop"], NO_DEFAULT + "develop", id="derived-with-branches"),
+    pytest.param(None, [], NO_DEFAULT + "none", id="derived-no-branches"),
+])
+def test_a_base_branch_refusal_names_the_repository_and_the_branches(requested, branches, message):
+    error = BaseBranchError(Path("/w/repo"), requested, branches)
+    assert (
+        str(error), error.repo, error.requested, error.branches, type(error).__name__,
+        isinstance(error, RuntimeError), isinstance(error, ValueError),
+    ) == (message, Path("/w/repo"), requested, tuple(branches), "BaseBranchError", True, False)
+
+
+@pytest.mark.parametrize("refusal, name", [
+    pytest.param(NotResumableError, "NotResumableError", id="not-resumable"),
+    pytest.param(CheckpointMismatchError, "CheckpointMismatchError", id="checkpoint-mismatch"),
+])
+def test_a_resume_refusal_carries_its_message_and_is_a_runtime_error(refusal, name):
+    error = refusal("why")
+    assert (str(error), isinstance(error, RuntimeError), isinstance(error, ValueError), type(error).__name__) == (
+        "why", True, False, name,
+    )
+
+
+def test_the_resume_refusals_are_distinct_types():
+    refusals = (NotResumableError, CheckpointMismatchError, BaseBranchError)
+    assert [issubclass(one, other) for one in refusals for other in refusals if one is not other] == [False] * 6
+
+
+PROFILE_FILE = Path("/w/repo/unlit.toml")
+
+
+@pytest.mark.parametrize("problems, message", [
+    pytest.param([("run.max_concurrent", "must be 1 or more")],
+                 "/w/repo/unlit.toml is not a valid profile: run.max_concurrent: must be 1 or more", id="one-problem"),
+    pytest.param([("run.max_concurrent", "must be 1 or more"), ("docs.specs", "must be a non-empty relative path")],
+                 "/w/repo/unlit.toml is not a valid profile: run.max_concurrent: must be 1 or more;"
+                 " docs.specs: must be a non-empty relative path",
+                 id="two-problems-in-order"),
+])
+def test_an_invalid_profile_lists_every_problem_in_order(problems, message):
+    error = InvalidProfileError(PROFILE_FILE, problems)
+    assert (
+        str(error), error.path, error.problems, type(error).__name__,
+        isinstance(error, RuntimeError), isinstance(error, ValueError),
+    ) == (message, PROFILE_FILE, tuple(problems), "InvalidProfileError", True, False)
+
+
+def test_an_unreadable_profile_names_its_reason():
+    error = UnreadableProfileError(PROFILE_FILE, "Expected '=' after a key (line 1, column 5)")
+    assert (
+        str(error), error.path, error.reason, type(error).__name__,
+        isinstance(error, RuntimeError), isinstance(error, ValueError),
+    ) == (
+        "/w/repo/unlit.toml cannot be read: Expected '=' after a key (line 1, column 5)",
+        PROFILE_FILE, "Expected '=' after a key (line 1, column 5)", "UnreadableProfileError", True, False,
+    )

@@ -776,3 +776,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   worktree would be.
 - **Milestone 5.** The replay of a whole `task` run expects `plan_check` to find a plan already in the worktree and skip
   to `docs_commit`; no recording holds one.
+
+## `resume`'s refusals name `unlit status`
+
+- **`am`.** `select_resumable`'s two refusals end ``; `agent-manager status <run>` shows the run as it stands`` and
+  ``; `agent-manager status <run>` shows all of them``.
+- **`unlit`.** They name `` `unlit status <run>` ``: the engine speaks as `unlit` (P3 §5); `as_unlit` renames only the
+  word `am`.
+- **Differs from.** `contract_resume` (`commands[7]`, the refusal of a run with nothing in flight). The `unlit` pin is
+  `tests/modules/runs/application/logic/test_resume_selection.py::test_select_resumable_refuses_a_run_with_nothing_in_flight`.
+- **Commit.** `ed109fb`.
+- **Milestone 5.** The replay must expect `` `unlit status <run:1>` `` where the recording says `` `agent-manager status
+  <run:1>` ``.

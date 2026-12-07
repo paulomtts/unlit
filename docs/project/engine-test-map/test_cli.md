@@ -1,6 +1,6 @@
 # Test map: `am` `tests/test_cli.py`
 
-Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`.
+Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56`, `7cccc24d`, `ad21bc77`.
 
 ## Findings
 
@@ -165,6 +165,7 @@ For `logs`: `DL` is `tests/modules/runstore/domain/test_errors.py`; `LL` is
 For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `RW` is
 `tests/modules/runstore/adapters/test_db_watch_reader.py`; `IW` is `tests/modules/runstore/application/test_watch.py`;
 `CW` is `tests/cli/commands/test_watch.py`; `XW` is `tests/acceptance/test_watch.py`.
+For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selection.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -173,9 +174,9 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 | `test_ok_envelope_matches_brds_shape:94` | reshaped | `T::test_engine_show_prints_am_s_envelope` | `{"ok": true, "data"}` as `engine_show` prints it |
 | `test_error_envelope_carries_the_exception_class_name_and_message:98` | reshaped | `T::test_engine_fail_prints_the_error_envelope_and_exits_with_3`, `I::test_status` | the class name is `StatusRefused.kind` (rows `store-schema`, `store-busy`, `corrupt-journal`, `validation`) |
 | `test_render_survives_a_path_in_the_payload:106` | reshaped | `T::test_engine_show_prints_am_s_envelope` | a `Path` and a `datetime` as `str()` |
-| `test_mint_run_id_is_the_timestamp_and_the_cards_short_id:113` | left | | `run`: milestone 5 |
-| `test_mint_run_id_refuses_something_that_is_not_a_card_id:121` | left | | `run`: milestone 5 |
-| `test_worktree_for_is_absolute_and_under_dot_claude_worktrees:126` | left | | `run`: milestone 5 |
+| `test_mint_run_id_is_the_timestamp_and_the_cards_short_id:113` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_is_the_utc_timestamp_dash_the_short_id` | `mint_run_id` is `runs`' logic (card `7cccc24d`) |
+| `test_mint_run_id_refuses_something_that_is_not_a_card_id:121` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_refuses_what_is_not_a_card_id` | the exact message |
+| `test_worktree_for_is_absolute_and_under_dot_claude_worktrees:126` | reshaped | `tests/modules/runs/application/logic/test_worktree_path.py::test_worktree_for_splits_the_branch_into_path_segments` | rows `nested`, `flat`, `deep`, each asserting `is_absolute()` |
 | `test_resolve_repo_dir_returns_an_absolute_path:132` | reshaped | `F::test_locate_names_the_real_folder_and_whether_it_is_one` | rows `absolute`, `relative`, `home`, `dotdot`, `symlink` |
 | `test_resolve_repo_dir_refuses_a_path_that_is_not_a_directory:141` | reshaped | `F::test_locate_names_the_real_folder_and_whether_it_is_one`, `ER::test_unknown_run_and_repo_dir_messages`, `I::test_status` | rows `missing`, `file`; row `repo-dir`; rows `repo-dir-missing`, `repo-dir-is-a-file` |
 | `test_status_rows_are_one_row_per_attempt_in_tree_order:173` | reshaped | `L::test_status_rows_follow_the_tree` | row `one-per-attempt-in-tree-order`; a hand-written tree dict for the `Run` |
@@ -189,12 +190,12 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 | `test_find_subtask_looks_past_the_first_story:420` | left | | `resume`: milestone 5 |
 | `test_find_subtask_returns_none_for_a_card_that_is_not_in_the_tree:439` | left | | `resume`: milestone 5 |
 | `test_find_subtask_takes_the_first_match_when_a_card_id_is_duplicated:445` | left | | `resume`: milestone 5 |
-| `test_not_resumable_is_a_cli_error_and_rides_the_handled_tuple:461` | left | | milestone 5 |
-| `test_select_resumable_returns_the_single_started_subtask:468` | left | | `resume`: milestone 5 |
-| `test_select_resumable_refuses_a_run_with_nothing_in_flight:479` | left | | `resume`: milestone 5 |
-| `test_select_resumable_refuses_an_escalated_subtask_by_name:493` | left | | `resume`: milestone 5 |
-| `test_select_resumable_refuses_more_than_one_subtask_in_flight:506` | left | | `resume`: milestone 5 |
-| `test_orphan_attempts_are_exactly_the_ones_recorded_started:539` | left | | `resume`: milestone 5 |
+| `test_not_resumable_is_a_cli_error_and_rides_the_handled_tuple:461` | left | | `HANDLED` is the `run` command's envelope, card 03.5.8.5; the type is `RuntimeError` (`test_runs.md` Finding 7) |
+| `test_select_resumable_returns_the_single_started_subtask:468` | reshaped | `SR::test_select_resumable_returns_the_one_subtask_in_flight` | row `started-after-a-done-story` |
+| `test_select_resumable_refuses_a_run_with_nothing_in_flight:479` | reshaped | `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | row `done`; `unlit status` (`test_runs.md` Finding 9) |
+| `test_select_resumable_refuses_an_escalated_subtask_by_name:493` | reshaped | `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | row `escalated` |
+| `test_select_resumable_refuses_more_than_one_subtask_in_flight:506` | reshaped | `SR::test_select_resumable_refuses_more_than_one_subtask_in_flight` | row `two-started-in-one-story` |
+| `test_orphan_attempts_are_exactly_the_ones_recorded_started:539` | reshaped | `SR::test_orphan_attempts_are_exactly_the_attempts_recorded_started` | row `am-shape` |
 | `test_select_attempt_defaults_to_the_last_phase_with_attempts_and_its_highest_n:572` | left | | `resume`: milestone 5 |
 | `test_select_attempt_skips_a_trailing_phase_that_has_no_attempts:594` | left | | `resume`: milestone 5 |
 | `test_an_explicit_phase_wins_over_a_later_phase_that_also_has_attempts:630` | left | | `resume`: milestone 5 |
@@ -467,11 +468,11 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 | `test_status_rows_and_header_show_a_stopped_run_verbatim:8479` | reshaped | `L::test_status_rows_follow_the_tree`, `L::test_the_header_is_the_runs_identity_plus_story_id` | row `stopped-run-verbatim`; row `stopped` |
 | `test_a_stopped_card_run_is_ok_true_and_exit_zero:8514` | left | | `run`: milestone 5 |
 | `test_a_resumed_walk_that_stops_is_ok_true_and_exit_zero:8528` | left | | `resume`: milestone 5 |
-| `test_select_resumable_on_pygents_returns_a_lone_stopped_subtask:8546` | left | | `resume`: milestone 5 |
-| `test_select_resumable_on_pygents_still_returns_a_lone_started_subtask:8557` | left | | `resume`: milestone 5 |
-| `test_select_resumable_on_pygents_refuses_nothing_in_flight_without_the_relaunch_remedy:8567` | left | | `resume`: milestone 5 |
-| `test_select_resumable_on_pygents_refuses_a_lone_escalated_subtask:8582` | left | | `resume`: milestone 5 |
-| `test_select_resumable_on_pygents_refuses_a_started_and_a_stopped_subtask_together:8592` | left | | `resume`: milestone 5 |
+| `test_select_resumable_on_pygents_returns_a_lone_stopped_subtask:8546` | reshaped | `SR::test_select_resumable_returns_the_one_subtask_in_flight` | row `stopped-after-a-done-story` |
+| `test_select_resumable_on_pygents_still_returns_a_lone_started_subtask:8557` | reshaped | `SR::test_select_resumable_returns_the_one_subtask_in_flight` | row `a-lone-started` |
+| `test_select_resumable_on_pygents_refuses_nothing_in_flight_without_the_relaunch_remedy:8567` | reshaped | `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | row `done-and-escalated` (no `run --milestone`) |
+| `test_select_resumable_on_pygents_refuses_a_lone_escalated_subtask:8582` | reshaped | `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | row `escalated` |
+| `test_select_resumable_on_pygents_refuses_a_started_and_a_stopped_subtask_together:8592` | reshaped | `SR::test_select_resumable_refuses_more_than_one_subtask_in_flight` | row `started-and-stopped-across-stories` |
 | `test_drive_subtask_hands_resume_from_to_the_pygents_walk:8630` | left | | `run`: milestone 5 |
 | `test_checkpoint_resume_phase_is_the_queue_head_of_a_parked_row:8651` | left | | `resume`: milestone 5 |
 | `test_checkpoint_resume_phase_prefers_the_turn_in_flight:8661` | left | | `resume`: milestone 5 |
@@ -480,7 +481,7 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 | `test_checkpoint_resume_phase_refuses_a_changed_workflow_as_a_checkpoint_mismatch:8692` | left | | `resume`: milestone 5 |
 | `test_checkpoint_resume_phase_refuses_an_escalated_row_with_no_turn_left:8708` | left | | `resume`: milestone 5 |
 | `test_checkpoint_resume_phase_continues_an_escalated_row_that_still_holds_a_turn:8719` | left | | `resume`: milestone 5 |
-| `test_continuable_checkpoint_is_the_open_matching_row_or_none:8751` | left | | milestone 5 |
+| `test_continuable_checkpoint_is_the_open_matching_row_or_none:8751` | left | | the read is card 03.5.4.2's (`test_runs.md` Finding 6); the judgment is `tests/modules/runs/application/logic/test_continuable_checkpoint.py::test_a_checkpoint_is_continuable_only_under_the_task_digest_with_a_turn_left` |
 | `test_a_pygents_run_killed_in_plan_resumes_at_plan_from_its_checkpoint:8980` | left | | `resume`: milestone 5; `run`: milestone 5 |
 | `test_a_pygents_resume_with_its_worktree_deleted_re_adds_it_and_resumes_at_implement:9023` | left | | `resume`: milestone 5; `run`: milestone 5 |
 | `test_a_pygents_resume_with_worktree_and_branch_gone_declines_the_checkpoint:9047` | left | | `resume`: milestone 5; `run`: milestone 5 |
