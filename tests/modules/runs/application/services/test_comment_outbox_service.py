@@ -42,7 +42,7 @@ class Rig:
 
 def rig() -> Rig:
     runs_board = FakeRunsBoard()
-    records = FakeOutboxRecords(witness=lambda: runs_board.board.lock_held)
+    records = FakeOutboxRecords(witness=lambda: runs_board.board.lock_held, caller_holds=True)
     clock = FakeClock(NOW)
     return Rig(records, runs_board, clock, CommentOutboxService(records, runs_board, clock))
 

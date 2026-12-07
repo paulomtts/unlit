@@ -96,11 +96,11 @@ def a_base_only_rig(
         refs={A: True, B: True} if refs is None else refs, resolved=resolved, ensured=ensured,
         merges={B: CLEAN} if merges is None else merges, verdict=verdict, journal=journal,
     )
-    records = FakeRunRecords(journal)
+    records = FakeRunRecords(journal, caller_holds=True)
     walking = FakeSubtaskWalker(ends, journal) if walker else None
     board = FakeRunsBoard()
     board.board.add_card("story j", card_id=J)
-    outbox = FakeOutboxRecords()
+    outbox = FakeOutboxRecords(records=records)
     poster = RunCommentService(CommentOutboxService(outbox, board, FakeClock(NOW)), FakeClock(NOW), RUN_ID, "lease-token")
     lane = BaseOnlyLaneService(BasesService(steps, walking, records), records, poster)
     return BaseOnlyRig(lane, journal, board, outbox)

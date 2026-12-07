@@ -313,13 +313,14 @@ def a_bare_rig() -> Rig:
     journal: list[tuple] = []
     board = FakeRunsBoard()
     seed_milestone(board.board)
+    records = FakeRunRecords(journal, settled=True)
     return Rig(
         journal,
         board,
-        FakeRunRecords(journal),
+        records,
         FakeWorkflowSteps(journal=journal),
         FakeSubtaskDriver({}, journal),
-        FakeOutboxRecords(witness=lambda: len(journal)),
+        FakeOutboxRecords(witness=lambda: len(journal), records=records),
         FakeClock(NOW),
         detacher=FakeRunDetacher(journal),
     )

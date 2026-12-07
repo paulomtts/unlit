@@ -79,7 +79,7 @@ def resume(rig: Rig, run: Run, commands: Sequence[str] = ()) -> dict[str, Any]:
 
 
 def queue_a_leftover(rig: Rig) -> None:
-    rig.outbox.enqueue_comment(run_id=TASK_RUN_ID, card_id=A1, key="k1", body="leftover", now=NOW)
+    rig.outbox.seed(run_id=TASK_RUN_ID, card_id=A1, key="k1", body="leftover", now=NOW)
 
 
 def stopped_when_requested(stop: StopSignal) -> SubtaskDrive:

@@ -94,6 +94,35 @@ def test_a_dependent_starts_when_its_blocker_answers_while_another_root_still_ru
     assert run == GraphRun(frozenset({"a", "b", "c"}), ())
 
 
+def test_every_ready_node_starts_at_once_however_many_roots_the_graph_has():
+    timeline: list[tuple] = []
+    nodes = [
+        a_node("a", working(timeline, "a", yielding(5))),
+        a_node("d", working(timeline, "d", yielding(200))),
+        a_node("b", working(timeline, "b", yielding(200)), "a"),
+        a_node("c", working(timeline, "c"), "a"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    order = events(timeline)
+    assert max(order.index(("start", node)) for node in "bc") < min(order.index(("answer", node)) for node in "bd")
+    assert run == GraphRun(frozenset("abcd"), ())
+
+
+def test_a_cycle_no_root_reaches_the_end_of_never_runs_and_the_run_returns():
+    timeline: list[tuple] = []
+    nodes = [
+        a_node("a", working(timeline, "a")),
+        a_node("b", working(timeline, "b"), "a", "c"),
+        a_node("c", working(timeline, "c"), "b"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert (starts(timeline), run) == (["a"], GraphRun(frozenset({"a"}), ()))
+
+
 def test_a_node_whose_blocker_raised_never_runs():
     timeline: list[tuple] = []
     error = RuntimeError("lane bug")

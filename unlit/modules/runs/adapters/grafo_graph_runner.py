@@ -11,14 +11,16 @@ GRAFO_LOGGER = "grafo"
 
 
 class GrafoGraphRunner:
-    """`GraphRunner` over `grafo`: one `grafo.Node` per node, with no time limit, one edge per blocker, and the nodes
-    with no blockers as the executor's roots. Construction does nothing."""
+    """`GraphRunner` over `grafo`: one `grafo.Node` per node, with no time limit, every one a root of the executor and
+    holding itself back until its blockers returned, so that no ready node waits for one of the executor's workers.
+    Construction does nothing."""
 
     async def run(self, nodes: Sequence[GraphNode]) -> GraphRun:
         """Run `nodes` as the `GraphRunner` contract says.
 
         The `grafo` logger is set to `CRITICAL` before any node is built and its previous level is restored on every
-        exit (a return, an exception, a kill, a cancellation). No executor is built when no node is a root. A node's
+        exit (a return, an exception, a kill, a cancellation). No executor is built when no node has no blockers, and a
+        node of a cycle, or behind one, is left out. A node's
         `BaseException` that is neither an `Exception` nor a cancellation is re-raised at once, every other running
         node cancelled first; cancelling the caller cancels every running node. Either way the run returns once every
         cancelled node has unwound, never waiting for a node to finish its work.
@@ -30,25 +32,76 @@ class GrafoGraphRunner:
             fatal: list[BaseException] = []
             killed = asyncio.Event()
             running: set[asyncio.Task[object]] = set()
+            gates = _Gates(nodes)
             built = {
-                node.id: grafo.Node(coroutine=_attended(node.work, fatal, killed, running), uuid=node.id, timeout=None)
+                node.id: grafo.Node(
+                    coroutine=_attended(gates.gated(node), fatal, killed, running), uuid=node.id, timeout=None,
+                )
                 for node in nodes
             }
-            forwards = {node.id: node.forward_as for node in nodes}
-            roots = []
-            for node in nodes:
-                if not node.blockers:
-                    roots.append(built[node.id])
-                for blocker in node.blockers:
-                    await built[blocker].connect(built[node.id], forward=forwards[blocker])
-            if not roots:
+            reachable = gates.reachable()
+            if not reachable:
                 return GraphRun(frozenset(), ())
-            executor = grafo.TreeExecutor(roots=roots)
+            executor = grafo.TreeExecutor(roots=[built[node.id] for node in nodes if node.id in reachable])
             await _until_killed(executor.run(), killed, fatal, running)
             succeeded = frozenset(node_id for node_id, node in built.items() if node.output is not None)
             return GraphRun(succeeded, tuple(executor.errors))
         finally:
             logger.setLevel(level)
+
+
+class _Gates:
+    """Holds each node's work back until every blocker returned. Once a work raises an `Exception`, every node still
+    held answers `None` without running. A blocker that names no node raises `KeyError`."""
+
+    def __init__(self, nodes: Sequence[GraphNode]) -> None:
+        self._nodes = {node.id: node for node in nodes}
+        self._dependents: dict[str, list[str]] = {node.id: [] for node in nodes}
+        for node in nodes:
+            for blocker in node.blockers:
+                self._dependents[blocker].append(node.id)
+        self._turns = {node.id: asyncio.Event() for node in nodes}
+        self._answers: dict[str, str | None] = {}
+        self._failed = False
+
+    def reachable(self) -> set[str]:
+        """The ids of the nodes whose every blocker can return: none of a cycle, none behind one."""
+        reached: set[str] = set()
+        pending = [node_id for node_id, node in self._nodes.items() if not node.blockers]
+        while pending:
+            node_id = pending.pop()
+            reached.add(node_id)
+            pending.extend(
+                each for each in self._dependents[node_id]
+                if each not in reached and reached.issuperset(self._nodes[each].blockers)
+            )
+        return reached
+
+    def gated(self, node: GraphNode) -> NodeWork:
+        async def work(**_: object) -> str | None:
+            if node.blockers:
+                await self._turns[node.id].wait()
+                if self._failed:
+                    return None
+            forwarded = {
+                name: self._answers[blocker]
+                for blocker in node.blockers
+                if (name := self._nodes[blocker].forward_as) is not None
+            }
+            try:
+                answer = await node.work(**forwarded)
+            except Exception:
+                self._failed = True
+                for turn in self._turns.values():
+                    turn.set()
+                raise
+            self._answers[node.id] = answer
+            for dependent in self._dependents[node.id]:
+                if all(blocker in self._answers for blocker in self._nodes[dependent].blockers):
+                    self._turns[dependent].set()
+            return answer
+
+        return work
 
 
 def _attended(

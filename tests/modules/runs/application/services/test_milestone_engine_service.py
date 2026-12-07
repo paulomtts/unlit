@@ -380,7 +380,7 @@ def test_a_stale_story_is_rerolled_and_its_warning_reported():
 
 def test_a_start_flush_the_board_refuses_is_a_warning_and_the_run_goes_on():
     rig = a_rig()
-    rig.outbox.enqueue_comment(run_id=OTHER_RUN, card_id=MILESTONE, key=LEFTOVER, body="left over", now=EARLIER)
+    rig.outbox.seed(run_id=OTHER_RUN, card_id=MILESTONE, key=LEFTOVER, body="left over", now=EARLIER)
     rig.board.lock_error = LOCK_BUSY
     rig.driver.drives[A1] = board_back(rig)
 
@@ -407,7 +407,7 @@ def test_a_refused_run_end_comment_is_one_more_warning():
 
 def test_the_warnings_are_one_list_start_flush_lanes_then_comments():
     rig = a_rig()
-    rig.outbox.enqueue_comment(run_id=OTHER_RUN, card_id=MILESTONE, key=LEFTOVER, body="left over", now=EARLIER)
+    rig.outbox.seed(run_id=OTHER_RUN, card_id=MILESTONE, key=LEFTOVER, body="left over", now=EARLIER)
     rig.board.lock_error = LOCK_BUSY
     rig.driver.drives[A1] = SubtaskDrive("done", warnings=("w1",))
 

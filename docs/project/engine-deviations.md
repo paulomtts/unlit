@@ -1105,3 +1105,12 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/application/test_refresh_repository.py::test_only_the_fetch_is_given_a_time_limit` and
   `tests/modules/workflow/adapters/test_git_cli.py::test_the_timeout_reaches_the_run_and_a_git_that_does_not_finish_is_a_git_error`.
 
+
+## Every ready lane starts, however many roots the graph has
+
+- **`am`.** `grafo.TreeExecutor` begins with one worker per root and adds some only when its queue outgrows them: with two
+  roots, two stories a finished one unblocks can leave one of them idle while the others run.
+- **`unlit`.** `GrafoGraphRunner` gives the executor every node as a root, each holding itself back until its blockers
+  returned, so a ready story or milestone starts at once.
+- **Differs from.** No recording: no scenario has that shape. The `unlit` pin is
+  `tests/modules/runs/adapters/test_grafo_graph_runner.py::test_every_ready_node_starts_at_once_however_many_roots_the_graph_has`.

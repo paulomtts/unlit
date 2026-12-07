@@ -3,7 +3,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
+from tests.fakes.fake_run_records import FakeRunRecords
 from unlit.modules.runs.application.ports.outbox_records import OutboxRecords
+from unlit.modules.runs.domain.errors import RecordsRefusedError
 from unlit.modules.runs.domain.outbox import FailureCount, PendingComment
 
 START = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -22,7 +24,7 @@ def keys(records: OutboxRecords, run_id: str | None = None, card_ids: list[str] 
 
 
 def test_a_queued_comment_is_pending_with_its_fields():
-    records: OutboxRecords = FakeOutboxRecords()
+    records: OutboxRecords = FakeOutboxRecords(caller_holds=True)
     queue(records, "k1")
     assert records.pending_comments(None, None) == [
         PendingComment(run_id="r1", card_id="card-a", key="k1", body="body of k1", failed_attempts=0)]
@@ -34,7 +36,7 @@ def test_a_queued_comment_is_pending_with_its_fields():
     pytest.param(lambda records: [records.record_comment_failure("k1") for _ in range(3)], id="abandoned"),
 ])
 def test_a_key_already_queued_in_any_state_is_left_as_it_was(settle):
-    fake = FakeOutboxRecords()
+    fake = FakeOutboxRecords(caller_holds=True)
     records: OutboxRecords = fake
     records.enqueue_comment(run_id="r1", card_id="card-a", key="k1", body="first", now=at(0))
     settle(records)
@@ -44,7 +46,7 @@ def test_a_key_already_queued_in_any_state_is_left_as_it_was(settle):
 
 
 def test_pending_comments_are_oldest_first_then_in_insertion_order():
-    records: OutboxRecords = FakeOutboxRecords()
+    records: OutboxRecords = FakeOutboxRecords(caller_holds=True)
     queue(records, "late", minutes=5)
     queue(records, "tie-1", minutes=1)
     queue(records, "early", minutes=0)
@@ -60,7 +62,7 @@ def test_pending_comments_are_oldest_first_then_in_insertion_order():
     pytest.param(None, [], [], id="an empty card filter matches nothing"),
 ])
 def test_the_filters(run_id, card_ids, kept):
-    records: OutboxRecords = FakeOutboxRecords()
+    records: OutboxRecords = FakeOutboxRecords(caller_holds=True)
     queue(records, "a1", card_id="card-a", run_id="r1", minutes=0)
     queue(records, "b1", card_id="card-b", run_id="r1", minutes=1)
     queue(records, "a2", card_id="card-a", run_id="r2", minutes=2)
@@ -72,7 +74,7 @@ def test_the_filters(run_id, card_ids, kept):
     pytest.param(lambda records: [records.record_comment_failure("k1") for _ in range(3)], id="abandoned"),
 ])
 def test_a_marked_comment_is_posted_whatever_its_state(settle):
-    fake = FakeOutboxRecords()
+    fake = FakeOutboxRecords(caller_holds=True)
     records: OutboxRecords = fake
     queue(records, "k1")
     settle(records)
@@ -82,7 +84,7 @@ def test_a_marked_comment_is_posted_whatever_its_state(settle):
 
 
 def test_marking_an_unknown_key_changes_nothing():
-    fake = FakeOutboxRecords()
+    fake = FakeOutboxRecords(caller_holds=True)
     records: OutboxRecords = fake
     queue(records, "k1")
     records.mark_comment_posted("ghost", "c1", at(5))
@@ -90,7 +92,7 @@ def test_marking_an_unknown_key_changes_nothing():
 
 
 def test_failures_count_up_to_the_limit_and_abandon():
-    records: OutboxRecords = FakeOutboxRecords()
+    records: OutboxRecords = FakeOutboxRecords(caller_holds=True)
     queue(records, "k1")
     counts = [records.record_comment_failure("k1") for _ in range(4)]
     assert (counts, keys(records)) == (
@@ -98,14 +100,14 @@ def test_failures_count_up_to_the_limit_and_abandon():
 
 
 def test_a_pending_comment_below_the_limit_keeps_its_failures():
-    records: OutboxRecords = FakeOutboxRecords(limit=5)
+    records: OutboxRecords = FakeOutboxRecords(caller_holds=True, limit=5)
     queue(records, "k1")
     records.record_comment_failure("k1")
     assert [each.failed_attempts for each in records.pending_comments(None, None)] == [1]
 
 
 def test_a_posted_comment_counts_a_failure_and_stays_posted():
-    fake = FakeOutboxRecords()
+    fake = FakeOutboxRecords(caller_holds=True)
     records: OutboxRecords = fake
     queue(records, "k1")
     records.mark_comment_posted("k1", "c1", at(5))
@@ -114,7 +116,7 @@ def test_a_posted_comment_counts_a_failure_and_stays_posted():
 
 
 def test_an_unknown_key_counts_nothing():
-    fake = FakeOutboxRecords()
+    fake = FakeOutboxRecords(caller_holds=True)
     records: OutboxRecords = fake
     assert (records.record_comment_failure("ghost"), fake.rows) == (FailureCount(0, 3), {})
 
@@ -126,7 +128,7 @@ def test_an_unknown_key_counts_nothing():
     pytest.param("record_comment_failure", lambda records: records.record_comment_failure("k1"), id="failure"),
 ])
 def test_a_scripted_error_is_raised_before_anything_changes(name, when):
-    fake = FakeOutboxRecords()
+    fake = FakeOutboxRecords(caller_holds=True)
     records: OutboxRecords = fake
     queue(records, "k1")
     error = RuntimeError("scripted")
@@ -140,8 +142,31 @@ def test_a_scripted_error_is_raised_before_anything_changes(name, when):
 
 def test_calls_are_listed_with_their_key_and_what_the_witness_saw():
     seen = iter(["first", "second"])
-    fake = FakeOutboxRecords(witness=lambda: next(seen))
+    fake = FakeOutboxRecords(caller_holds=True, witness=lambda: next(seen))
     records: OutboxRecords = fake
     queue(records, "k1")
     records.pending_comments(None, None)
     assert fake.calls == [("enqueue_comment", "k1", "first"), ("pending_comments", None, "second")]
+
+
+@pytest.mark.parametrize("write", [
+    pytest.param(lambda records: queue(records, "k2"), id="enqueue"),
+    pytest.param(lambda records: records.mark_comment_posted("k1", "c1", at(5)), id="mark-posted"),
+    pytest.param(lambda records: records.record_comment_failure("k1"), id="count-failure"),
+])
+def test_a_write_outside_every_hold_is_refused_with_nothing_written(write):
+    held = FakeRunRecords(settled=True)
+    fake = FakeOutboxRecords(records=held)
+    records: OutboxRecords = fake
+    with held.hold("r1", ()):
+        queue(records, "k1")
+
+    with pytest.raises(RecordsRefusedError) as caught:
+        write(records)
+
+    assert (caught.value.kind, list(fake.rows), fake.rows["k1"].state, fake.rows["k1"].failed_attempts) == (
+        "NoRunOpenError", ["k1"], "pending", 0,
+    )
+    assert keys(records) == ["k1"]
+    with held.hold("r1", ()):
+        write(records)

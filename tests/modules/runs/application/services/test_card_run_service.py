@@ -122,11 +122,12 @@ def a_rig(
     journal: list[tuple] = []
     board = FakeRunsBoard()
     seed_story(board.board, seed_milestone(board.board), 1)
+    records = FakeRunRecords(journal, controls=controls, refusal=refusal, settled=True)
     return Rig(
         board,
-        FakeRunRecords(journal, controls=controls, refusal=refusal),
+        records,
         FakeSubtaskDriver({SUBTASK: drive}, journal),
-        FakeOutboxRecords(witness=lambda: len(journal)),
+        FakeOutboxRecords(witness=lambda: len(journal), records=records),
         FakeClock(NOW),
     )
 

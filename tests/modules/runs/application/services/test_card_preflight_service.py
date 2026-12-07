@@ -55,7 +55,7 @@ class Rig:
 
 
 def a_rig() -> Rig:
-    rig = Rig(FakeRunsBoard(), FakeRunRecords(), FakeClock(NOW))
+    rig = Rig(FakeRunsBoard(), FakeRunRecords(settled=True), FakeClock(NOW))
     seed_story(rig.board.board, seed_milestone(rig.board.board), 1)
     return rig
 

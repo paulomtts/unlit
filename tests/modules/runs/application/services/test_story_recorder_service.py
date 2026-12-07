@@ -25,7 +25,7 @@ def a_planned_subtask(card_id: str, base_branch: str) -> SubtaskRun:
 
 
 def a_recorder() -> tuple[StoryRecorderService, FakeRunRecords, StoryRun, dict[str, SubtaskRun]]:
-    records = FakeRunRecords()
+    records = FakeRunRecords(caller_holds=True)
     story = a_planned_story()
     subtasks = {FIRST: a_planned_subtask(FIRST, "main"), SECOND: a_planned_subtask(SECOND, "m3/t1")}
     return StoryRecorderService(records, STORY, LEVEL, story, subtasks), records, story, subtasks
@@ -185,7 +185,7 @@ def test_an_outcome_keeps_what_was_true_when_it_was_built():
 
 
 def test_a_recorder_without_rows_writes_nothing_and_its_outcomes_have_no_level():
-    records = FakeRunRecords()
+    records = FakeRunRecords(caller_holds=True)
     recorder = StoryRecorderService.without_rows(records, STORY)
 
     outcomes = (recorder.stopped(None, None), recorder.escalated(None, "base", "x"), recorder.done())
@@ -207,7 +207,7 @@ def test_a_recorder_without_rows_writes_nothing_and_its_outcomes_have_no_level()
                  id="escalated of a planned subtask"),
 ])
 def test_a_recorder_without_rows_refuses_every_subtask_write(call):
-    records = FakeRunRecords()
+    records = FakeRunRecords(caller_holds=True)
     recorder = StoryRecorderService.without_rows(records, STORY)
 
     with pytest.raises(KeyError):

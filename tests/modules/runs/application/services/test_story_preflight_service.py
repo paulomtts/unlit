@@ -83,7 +83,7 @@ class Rig:
 
 
 def a_rig() -> Rig:
-    rig = Rig(FakeRunsBoard(), FakeRunRecords(), FakeWorkflowSteps(), FakeClock(NOW))
+    rig = Rig(FakeRunsBoard(), FakeRunRecords(settled=True), FakeWorkflowSteps(), FakeClock(NOW))
     seed_milestone(rig.board.board)
     return rig
 

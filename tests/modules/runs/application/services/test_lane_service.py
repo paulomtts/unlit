@@ -141,7 +141,7 @@ def a_lane_rig(
     ends: Sequence[WalkEnd | Exception] = (),
 ) -> LaneRig:
     journal: list[tuple] = []
-    records = FakeRunRecords(journal, open_checkpoints=open_checkpoints)
+    records = FakeRunRecords(journal, open_checkpoints=open_checkpoints, caller_holds=True)
     board = FakeRunsBoard(journal=journal)
     for story_id, subtask_ids in CARDS.items():
         board.board.add_card(f"story {story_id}", card_id=story_id)
@@ -154,7 +154,7 @@ def a_lane_rig(
     )
     bases = BasesService(steps, FakeSubtaskWalker(ends, journal), records)
     driver = FakeSubtaskDriver(drives, journal, triggers)
-    outbox = FakeOutboxRecords(witness=lambda: len(journal))
+    outbox = FakeOutboxRecords(witness=lambda: len(journal), records=records)
     comments = CommentOutboxService(outbox, board, FakeClock(NOW))
     return LaneRig(journal, records, board, bases, driver, outbox, comments)
 

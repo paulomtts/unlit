@@ -131,7 +131,7 @@ RESOLVED_B = [*BOTH, story(), recorded(B_ID), walk(B_ID, TIP_B, CONFLICT.files)]
 def integrated(given: Given, arguments: dict[str, object]) -> tuple[object, list[tuple]]:
     journal: list[tuple] = []
     steps = FakeWorkflowSteps(merges=given.merges, verdict=given.verdict, journal=journal)
-    service = IntegrationService(steps, FakeSubtaskWalker(given.ends, journal), FakeRunRecords(journal))
+    service = IntegrationService(steps, FakeSubtaskWalker(given.ends, journal), FakeRunRecords(journal, caller_holds=True))
     try:
         outcome: object = service.integrate(**arguments)
     except (ValueError, WorkflowStepError, SubtaskWalkError, CheckpointMismatchError) as error:
@@ -204,7 +204,7 @@ def test_integrate(given, when, then, journal):
 def test_a_second_integrate_on_the_same_service_records_the_integrate_story_again():
     journal: list[tuple] = []
     steps = FakeWorkflowSteps(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, journal=journal)
-    service = IntegrationService(steps, FakeSubtaskWalker([DONE, DONE], journal), FakeRunRecords(journal))
+    service = IntegrationService(steps, FakeSubtaskWalker([DONE, DONE], journal), FakeRunRecords(journal, caller_holds=True))
     first = service.integrate(**when(stories=PAIR))
     second = service.integrate(**when(stories=PAIR))
     one_pass = [*RESOLVED_B, verify(), story("done")]

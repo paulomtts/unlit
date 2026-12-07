@@ -1,10 +1,12 @@
 import asyncio
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_run_records import FakeRunRecords
+from tests.fakes.fake_run_records import NO_RUN, FakeRunRecords
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, an_attempt
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -19,7 +21,7 @@ SUBTASK = SubtaskRun(card_id="base-s9", branch="m7/base", base_branch="m7/a", st
 
 def test_both_writes_are_journalled_in_order_into_a_shared_journal():
     journal: list[tuple] = [("before",)]
-    port: RunRecords = FakeRunRecords(journal)
+    port: RunRecords = FakeRunRecords(journal, settled=True, caller_holds=True)
     port.record_story(STORY)
     port.record_subtask("bases", SUBTASK)
     port.record_subtask("bases", SUBTASK)
@@ -29,7 +31,7 @@ def test_both_writes_are_journalled_in_order_into_a_shared_journal():
 
 def test_an_attempt_write_is_journalled_with_its_story_subtask_and_phase():
     attempt = an_attempt(1, "harness_error")
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
 
     port.record_attempt("story-a", "a2", "review", attempt)
@@ -39,7 +41,7 @@ def test_an_attempt_write_is_journalled_with_its_story_subtask_and_phase():
 
 def test_a_run_is_loaded_by_id_and_an_unknown_id_is_none():
     run = a_milestone_run("20260924T120000Z-00000009")
-    fake = FakeRunRecords(runs={run.id: run})
+    fake = FakeRunRecords(settled=True, caller_holds=True, runs={run.id: run})
     port: RunRecords = fake
 
     assert (port.load_run(run.id) is run, port.load_run("no-such-run"), fake.journal) == (True, None, [])
@@ -50,7 +52,7 @@ def test_the_latest_checkpoint_is_the_highest_seq_and_the_latest_turn_the_highes
     second_turn = a_checkpoint("c1", 2, "turn", phase="review")
     escalated = a_checkpoint("c1", 3, "escalated")
     other_card = a_checkpoint("c2", 4, "turn", phase="plan")
-    fake = FakeRunRecords(checkpoints=[escalated, first_turn, other_card, second_turn])
+    fake = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[escalated, first_turn, other_card, second_turn])
     port: RunRecords = fake
 
     with port.hold("r1", ()):
@@ -67,7 +69,7 @@ def test_a_run_checkpoint_is_the_named_runs_highest_seq_holding_or_not():
     own_turn = a_checkpoint("c1", 1, "turn", phase="implement", run_id="r1")
     own_escalated = a_checkpoint("c1", 3, "escalated", run_id="r1")
     other_run = a_checkpoint("c1", 5, "done", run_id="r2")
-    fake = FakeRunRecords(checkpoints=[other_run, own_escalated, own_turn])
+    fake = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[other_run, own_escalated, own_turn])
     port: RunRecords = fake
 
     outside = (
@@ -86,7 +88,7 @@ BEAT = datetime(2026, 9, 30, 8, 0, 0, tzinfo=UTC)
 def test_live_claim_answers_the_first_held_key_in_the_order_asked():
     card = ClaimHolder(key="card:a", run_id="r2", pid=1, host="box", heartbeat_at=BEAT)
     branch = ClaimHolder(key="branch:m3-integrate", run_id="r3", pid=2, host="box", heartbeat_at=BEAT)
-    fake = FakeRunRecords(claims=[branch, card])
+    fake = FakeRunRecords(settled=True, caller_holds=True, claims=[branch, card])
     port: RunRecords = fake
 
     assert (
@@ -99,8 +101,8 @@ def test_live_claim_answers_the_first_held_key_in_the_order_asked():
 def test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims():
     own = ClaimHolder(key="card:a", run_id="r1", pid=1, host="box", heartbeat_at=BEAT)
     other = ClaimHolder(key="card:b", run_id="r2", pid=2, host="box", heartbeat_at=BEAT)
-    port: RunRecords = FakeRunRecords(claims=[own, other])
-    bare: RunRecords = FakeRunRecords()
+    port: RunRecords = FakeRunRecords(settled=True, caller_holds=True, claims=[own, other])
+    bare: RunRecords = FakeRunRecords(settled=True, caller_holds=True)
 
     assert (
         port.live_claim(["card:a", "card:b"], excluding="r1"),
@@ -113,7 +115,9 @@ def test_the_open_checkpoint_is_answered_per_card_and_workflow():
     task = a_checkpoint("c1", 2, "parked", phase="review")
     integrate = a_checkpoint("c1", 5, "turn", phase="resolve", workflow="integrate")
     failure = RuntimeError("checkpoints table unreadable")
-    fake = FakeRunRecords(open_checkpoints={("c1", "task"): task, ("c1", "integrate"): integrate, ("c2", "task"): failure})
+    fake = FakeRunRecords(
+        settled=True, caller_holds=True, open_checkpoints={("c1", "task"): task, ("c1", "integrate"): integrate, ("c2", "task"): failure},
+    )
     port: RunRecords = fake
 
     assert (
@@ -127,7 +131,7 @@ def test_the_open_checkpoint_is_answered_per_card_and_workflow():
 
 def test_a_run_write_is_journalled():
     run = a_milestone_run("20260924T120000Z-00000009")
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
 
     port.record_run(run)
@@ -136,7 +140,7 @@ def test_a_run_write_is_journalled():
 
 
 def test_hold_yields_the_token_and_releases_it_on_leaving():
-    fake = FakeRunRecords(token="t-7")
+    fake = FakeRunRecords(settled=True, caller_holds=True, token="t-7")
     port: RunRecords = fake
 
     with port.hold("r1", ["card:a", "branch:m3"]) as token:
@@ -154,7 +158,7 @@ def test_hold_yields_the_token_and_releases_it_on_leaving():
     pytest.param(KeyboardInterrupt(), id="keyboard-interrupt"),
 ])
 def test_hold_releases_on_an_exception_and_lets_it_through(raised):
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
 
     with pytest.raises(type(raised)) as caught, port.hold("r1", ["card:a"]):
@@ -169,7 +173,7 @@ def test_hold_releases_on_an_exception_and_lets_it_through(raised):
                  id="claim-held"),
 ])
 def test_a_refused_hold_raises_before_yielding_and_releases_nothing(refusal, error):
-    fake = FakeRunRecords(refusal=refusal)
+    fake = FakeRunRecords(settled=True, caller_holds=True, refusal=refusal)
     port: RunRecords = fake
     entered: list[str] = []
 
@@ -190,7 +194,7 @@ class RecordingStop(StopSignal):
 
 
 def test_controlled_applies_its_controls_in_order_then_runs_the_work():
-    fake = FakeRunRecords(controls=("pause", "cancel"))
+    fake = FakeRunRecords(settled=True, caller_holds=True, controls=("pause", "cancel"))
     port: RunRecords = fake
     stop = RecordingStop()
     seen: list[tuple] = []
@@ -208,7 +212,7 @@ def test_controlled_applies_its_controls_in_order_then_runs_the_work():
 
 
 def test_controlled_lets_an_exception_of_the_work_through():
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
     failure = RuntimeError("the walk crashed")
 
@@ -222,7 +226,7 @@ def test_controlled_lets_an_exception_of_the_work_through():
 
 
 def test_controlled_async_applies_its_controls_in_order_then_awaits_the_work():
-    fake = FakeRunRecords(controls=("pause", "cancel"))
+    fake = FakeRunRecords(settled=True, caller_holds=True, controls=("pause", "cancel"))
     port: RunRecords = fake
     stop = RecordingStop()
     seen: list[tuple] = []
@@ -240,7 +244,7 @@ def test_controlled_async_applies_its_controls_in_order_then_awaits_the_work():
 
 
 def test_controlled_async_lets_an_exception_of_the_work_through():
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
     failure = RuntimeError("the lanes crashed")
 
@@ -261,7 +265,7 @@ DISPLACED = LeaseHolder(run_id="r1", pid=4242, host="box", heartbeat_at=datetime
     pytest.param({}, id="a-free-lease"),
 ])
 def test_took_over_answers_the_displaced_holder_and_journals_nothing(given):
-    fake = FakeRunRecords(**given)
+    fake = FakeRunRecords(settled=True, caller_holds=True, **given)
     port: RunRecords = fake
 
     with port.hold("r1", ["card:c1"]) as token:
@@ -273,7 +277,7 @@ def test_took_over_answers_the_displaced_holder_and_journals_nothing(given):
 
 
 def test_a_handed_off_hold_closes_on_exit_and_releases_nothing():
-    fake = FakeRunRecords(token="t-7")
+    fake = FakeRunRecords(settled=True, caller_holds=True, token="t-7")
     port: RunRecords = fake
 
     with port.hold("r1", ["card:a"]) as token:
@@ -287,7 +291,7 @@ def test_a_handed_off_hold_closes_on_exit_and_releases_nothing():
     pytest.param(RuntimeError("the engine crashed"), id="exception"),
 ])
 def test_an_adopted_lease_is_released_on_every_exit(raised):
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
     seen: list[object] = []
 
@@ -308,7 +312,7 @@ def test_an_adopted_lease_is_released_on_every_exit(raised):
 
 def test_a_refused_adopt_raises_and_releases_nothing():
     refusal = RuntimeError("the lease is no longer under t-7")
-    fake = FakeRunRecords(adopt_refusal=refusal)
+    fake = FakeRunRecords(settled=True, caller_holds=True, adopt_refusal=refusal)
     port: RunRecords = fake
     entered: list[object] = []
 
@@ -320,8 +324,8 @@ def test_a_refused_adopt_raises_and_releases_nothing():
 
 def test_set_holder_is_journalled_and_raises_its_refusal():
     refusal = RuntimeError("database is locked")
-    quiet = FakeRunRecords()
-    refusing = FakeRunRecords(holder_refusal=refusal)
+    quiet = FakeRunRecords(settled=True, caller_holds=True)
+    refusing = FakeRunRecords(settled=True, caller_holds=True, holder_refusal=refusal)
 
     quiet.set_holder("r1", "t-7", 4242)
     with pytest.raises(RuntimeError) as caught:
@@ -333,7 +337,7 @@ def test_set_holder_is_journalled_and_raises_its_refusal():
 
 
 def test_release_handed_off_is_journalled():
-    fake = FakeRunRecords()
+    fake = FakeRunRecords(settled=True, caller_holds=True)
     port: RunRecords = fake
 
     port.release_handed_off("r1", "t-7")
@@ -361,7 +365,7 @@ def _answer(port: RunRecords, run_id: str) -> object:
     pytest.param("r9", UNSCRIPTED, id="unscripted"),
 ])
 def test_a_control_request_answers_its_script_and_is_journalled(run_id, answer):
-    fake = FakeRunRecords(control_answers={"r1": REQUESTED, "r2": REFUSAL})
+    fake = FakeRunRecords(settled=True, caller_holds=True, control_answers={"r1": REQUESTED, "r2": REFUSAL})
 
     assert (_answer(fake, run_id), fake.journal) == (answer, [("request_control", run_id, "pause", Path("rel/repo"))])
 
@@ -381,7 +385,7 @@ def located_by(port: RunRecords, repo_dir: Path) -> Path | RecordsRefusedError:
     pytest.param(REPO_DIR_REFUSAL, REPO_DIR_REFUSAL, id="refused"),
 ])
 def test_locate_answers_the_located_folder_or_raises_its_refusal(located, answer):
-    fake = FakeRunRecords(located=located)
+    fake = FakeRunRecords(settled=True, caller_holds=True, located=located)
     port: RunRecords = fake
 
     assert (located_by(port, Path("rel/repo")), fake.located_from, fake.journal) == (answer, [Path("rel/repo")], [])
@@ -397,14 +401,14 @@ OTHER_LEASE = LeaseHolder(run_id="r2", pid=42, host="h", heartbeat_at=BEAT)
     pytest.param([], None, id="none"),
 ])
 def test_live_lease_answers_the_runs_holder_and_none_for_another_run(leases, answer):
-    fake = FakeRunRecords(leases=leases)
+    fake = FakeRunRecords(settled=True, caller_holds=True, leases=leases)
     port: RunRecords = fake
 
     assert (port.live_lease("r1"), fake.journal) == (answer, [])
 
 
 def test_checkpoint_cards_lists_the_runs_pairs_once_in_order_and_is_journalled():
-    fake = FakeRunRecords(checkpoints=[
+    fake = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[
         a_checkpoint("card-2", 1, "turn", run_id="r1"),
         a_checkpoint("card-1", 2, "turn", workflow="integrate", run_id="r1"),
         a_checkpoint("card-1", 3, "turn", run_id="r1"),
@@ -422,7 +426,9 @@ def test_load_run_answers_the_held_run_inside_a_hold():
     stopped = a_milestone_run("r1", status="stopped")
     done = a_milestone_run("r1", status="done")
     other = a_milestone_run("r2", status="stopped")
-    port: RunRecords = FakeRunRecords(runs={"r1": stopped, "r2": other}, held_runs={"r1": done, "r2": None})
+    port: RunRecords = FakeRunRecords(
+        settled=True, caller_holds=True, runs={"r1": stopped, "r2": other}, held_runs={"r1": done, "r2": None},
+    )
     seen = [port.load_run("r1")]
 
     with port.hold("r1", ()):
@@ -434,7 +440,7 @@ def test_load_run_answers_the_held_run_inside_a_hold():
 
 def test_a_hold_refusal_is_raised_on_entry_after_the_hold_is_journalled():
     refusal = RecordsRefusedError("StoreBusyError", "the store stayed busy")
-    fake = FakeRunRecords(hold_refusal=refusal)
+    fake = FakeRunRecords(settled=True, caller_holds=True, hold_refusal=refusal)
     port: RunRecords = fake
     entered: list[str] = []
 
@@ -442,3 +448,78 @@ def test_a_hold_refusal_is_raised_on_entry_after_the_hold_is_journalled():
         entered.append(token)
 
     assert (caught.value, entered, fake.journal) == (refusal, [], [("hold", "r1", ())])
+
+
+UNLOCATED = "RepoDirError: no repository was located before the run's records were used"
+UNHELD = f"NoRunOpenError: {NO_RUN}"
+
+
+def refusal_of(call: Callable[[], object]) -> str | None:
+    try:
+        call()
+    except RecordsRefusedError as error:
+        return str(error)
+    return None
+
+
+def entered(block: AbstractContextManager[object]) -> None:
+    with block:
+        pass
+
+
+@pytest.mark.parametrize("call", [
+    pytest.param(lambda port: entered(port.hold("r1", ())), id="hold"),
+    pytest.param(lambda port: entered(port.adopt("r1", "t-7")), id="adopt"),
+    pytest.param(lambda port: port.set_holder("r1", "t-7", 4242), id="set-holder"),
+    pytest.param(lambda port: port.release_handed_off("r1", "t-7"), id="release-handed-off"),
+    pytest.param(lambda port: port.load_run("r1"), id="load-run"),
+    pytest.param(lambda port: port.live_claim(["card:a"], excluding=None), id="live-claim"),
+    pytest.param(lambda port: port.live_lease("r1"), id="live-lease"),
+])
+def test_a_call_that_needs_the_repository_is_refused_until_one_is_located(call):
+    fake = FakeRunRecords()
+    port: RunRecords = fake
+
+    before = refusal_of(lambda: call(port))
+    kept = list(fake.journal)
+    port.locate(Path("/w/repo"))
+
+    assert (before, kept, refusal_of(lambda: call(port))) == (UNLOCATED, [], None)
+
+
+WRITES = [
+    pytest.param(lambda port: port.record_run(a_milestone_run("r1")), id="run"),
+    pytest.param(lambda port: port.record_story(STORY), id="story"),
+    pytest.param(lambda port: port.record_subtask("bases", SUBTASK), id="subtask"),
+    pytest.param(lambda port: port.record_attempt("s", "c", "review", an_attempt(1, "ok")), id="attempt"),
+]
+
+
+@pytest.mark.parametrize("write", WRITES)
+def test_a_write_outside_every_hold_is_refused_with_nothing_written(write):
+    fake = FakeRunRecords(settled=True)
+    port: RunRecords = fake
+    entered(port.hold("r1", ()))
+    kept = list(fake.journal)
+
+    assert (refusal_of(lambda: write(port)), fake.journal) == (UNHELD, kept)
+
+
+@pytest.mark.parametrize("write", WRITES)
+@pytest.mark.parametrize("open_block", [
+    pytest.param(lambda port: port.hold("r1", ()), id="a hold"),
+    pytest.param(lambda port: port.adopt("r1", "t-7"), id="an adopted lease"),
+])
+def test_a_write_inside_a_hold_or_an_adopted_lease_is_taken(open_block, write):
+    port: RunRecords = FakeRunRecords(settled=True)
+
+    with open_block(port):
+        assert refusal_of(lambda: write(port)) is None
+
+
+def test_one_hold_ending_leaves_another_open():
+    port: RunRecords = FakeRunRecords(settled=True)
+
+    with port.hold("r1", ()):
+        entered(port.hold("r2", ()))
+        assert refusal_of(lambda: port.record_story(STORY)) is None

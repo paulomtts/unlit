@@ -126,7 +126,7 @@ def built(given: Given, arguments: dict[str, object]) -> tuple[object, list[tupl
         journal=journal,
     )
     walker = FakeSubtaskWalker(given.ends, journal) if given.walker else None
-    records = FakeRunRecords(journal) if given.records else None
+    records = FakeRunRecords(journal, caller_holds=True) if given.records else None
     try:
         outcome: object = BasesService(steps, walker, records).build(**arguments)
     except BaseFailed as error:
@@ -268,7 +268,7 @@ def test_an_unfinished_merge_is_chained_to_the_failure():
 def test_two_bases_in_one_run_record_the_same_bases_story():
     journal: list[tuple] = []
     steps = FakeWorkflowSteps(refs={A: True, B: True}, merges={B: CONFLICT})
-    service = BasesService(steps, FakeSubtaskWalker([DONE, DONE]), FakeRunRecords(journal))
+    service = BasesService(steps, FakeSubtaskWalker([DONE, DONE]), FakeRunRecords(journal, caller_holds=True))
     service.build(**when())
     service.build(**when(story_id="s10"))
     assert journal == [

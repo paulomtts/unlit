@@ -77,7 +77,7 @@ class Rig:
 
 
 def a_rig() -> Rig:
-    return Rig(FakeRunsBoard(), FakeRunRecords(), FakeWorkflowSteps(), FakeClock(NOW))
+    return Rig(FakeRunsBoard(), FakeRunRecords(settled=True), FakeWorkflowSteps(), FakeClock(NOW))
 
 
 def a_seeded_rig() -> Rig:

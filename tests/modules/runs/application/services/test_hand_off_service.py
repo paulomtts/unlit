@@ -24,7 +24,7 @@ CLAIM = ClaimHolder(key="card:c1", run_id="r2", pid=7, host="box", heartbeat_at=
 class Rig:
     def __init__(self, **records: Any) -> None:
         self.journal: list[tuple] = []
-        self.records = FakeRunRecords(self.journal, **records)
+        self.records = FakeRunRecords(self.journal, settled=True, **records)
         self.detacher = FakeRunDetacher(self.journal, pid=PID)
         self.service = HandOffService(self.records, self.detacher)
 

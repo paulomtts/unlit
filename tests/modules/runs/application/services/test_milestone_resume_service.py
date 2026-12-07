@@ -35,13 +35,13 @@ def the_open_cards() -> list[OpenCard]:
 
 def test_a_resumable_milestone_run_is_the_recorded_run():
     run = a_milestone_run(RUN_ID)
-    records = FakeRunRecords(runs={RUN_ID: run})
+    records = FakeRunRecords(settled=True, caller_holds=True, runs={RUN_ID: run})
 
     assert (MilestoneResumeService(records).resumable_milestone_run(RUN_ID, ROOT) is run, records.journal) == (True, [])
 
 
 def test_a_run_the_records_do_not_hold_is_an_unknown_run():
-    records = FakeRunRecords(runs={RUN_ID: a_milestone_run(RUN_ID)})
+    records = FakeRunRecords(settled=True, caller_holds=True, runs={RUN_ID: a_milestone_run(RUN_ID)})
 
     with pytest.raises(UnknownRunError) as raised:
         MilestoneResumeService(records).resumable_milestone_run("20260924T120000Z-00000008", ROOT)
@@ -56,7 +56,7 @@ def test_each_open_card_resumes_from_its_newest_row_or_the_turn_it_failed_in():
     failed = a_checkpoint(a_plan_id(12), 2, "turn", phase="review")
     parked = a_checkpoint(a_plan_id(13), 4, "parked", phase="validate_spec")
     resolver = a_checkpoint(RESOLVER_C, 7, "parked", phase="verify", workflow="integrate", digest="integrate-digest")
-    records = FakeRunRecords(checkpoints=[
+    records = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[
         a_checkpoint(a_plan_id(12), 1, "turn", phase="implement"),
         failed,
         a_checkpoint(a_plan_id(12), 3, "escalated"),
@@ -76,7 +76,7 @@ def test_each_open_card_resumes_from_its_newest_row_or_the_turn_it_failed_in():
 
 
 def test_a_subtask_saved_under_another_task_digest_refuses_naming_the_card_and_both_digests():
-    records = FakeRunRecords(checkpoints=[
+    records = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[
         a_checkpoint(a_plan_id(13), 1, "parked", phase="plan", digest="saved-under-another-task"),
     ])
 
@@ -90,7 +90,7 @@ def test_a_subtask_saved_under_another_task_digest_refuses_naming_the_card_and_b
 
 
 def test_a_resolver_is_judged_against_the_integrate_digest_not_the_task_digest():
-    records = FakeRunRecords(checkpoints=[a_checkpoint(RESOLVER_C, 1, "parked", phase="verify")])
+    records = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[a_checkpoint(RESOLVER_C, 1, "parked", phase="verify")])
 
     with pytest.raises(CheckpointMismatchError) as raised:
         MilestoneResumeService(records).resume_checkpoints(CHECKPOINT_RUN, the_open_cards(), DIGESTS)
@@ -102,13 +102,13 @@ def test_a_resolver_is_judged_against_the_integrate_digest_not_the_task_digest()
 
 
 def test_an_escalation_with_no_turn_row_left_starts_the_card_fresh():
-    records = FakeRunRecords(checkpoints=[a_checkpoint(a_plan_id(31), 1, "escalated")])
+    records = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[a_checkpoint(a_plan_id(31), 1, "escalated")])
 
     assert MilestoneResumeService(records).resume_point(CHECKPOINT_RUN, a_plan_id(31), "task", "task-digest") is None
 
 
 def test_a_rewound_turn_under_another_digest_is_refused():
-    records = FakeRunRecords(checkpoints=[
+    records = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[
         a_checkpoint(a_plan_id(12), 1, "turn", phase="review", digest="old-digest"),
         a_checkpoint(a_plan_id(12), 2, "escalated"),
     ])
@@ -127,7 +127,7 @@ def test_resume_point_reads_only_the_named_run():
     later_run_turn = a_checkpoint(a_plan_id(12), 2, "turn", phase="review", run_id="r2")
     own_escalated = a_checkpoint(a_plan_id(12), 3, "escalated", run_id="r1")
     later_run_done = a_checkpoint(a_plan_id(12), 4, "done", run_id="r2")
-    records = FakeRunRecords(checkpoints=[own_turn, later_run_turn, own_escalated, later_run_done])
+    records = FakeRunRecords(settled=True, caller_holds=True, checkpoints=[own_turn, later_run_turn, own_escalated, later_run_done])
     service = MilestoneResumeService(records)
 
     assert (
@@ -138,7 +138,7 @@ def test_resume_point_reads_only_the_named_run():
 
 
 def test_a_held_run_checkpoint_read_outside_a_hold_is_refused():
-    records = FakeRunRecords(checkpoints=[a_checkpoint(a_plan_id(12), 1, "turn", phase="implement")])
+    records = FakeRunRecords(settled=True, checkpoints=[a_checkpoint(a_plan_id(12), 1, "turn", phase="implement")])
 
     with pytest.raises(RecordsRefusedError) as raised:
         records.latest_checkpoint(a_plan_id(12))
@@ -147,7 +147,9 @@ def test_a_held_run_checkpoint_read_outside_a_hold_is_refused():
 
 
 def test_a_workflow_with_no_digest_is_refused_before_any_read():
-    records = FakeRunRecords(checkpoints=[a_checkpoint(a_plan_id(12), 1, "parked", phase="plan", digest="old-digest")])
+    records = FakeRunRecords(
+        settled=True, caller_holds=True, checkpoints=[a_checkpoint(a_plan_id(12), 1, "parked", phase="plan", digest="old-digest")],
+    )
 
     with pytest.raises(ValueError, match="no digest given") as raised:
         MilestoneResumeService(records).resume_checkpoints(CHECKPOINT_RUN, the_open_cards(), {"task": "task-digest"})
@@ -165,7 +167,7 @@ def test_reopening_marks_orphans_harness_error_and_open_rows_started():
         a_subtask_run("closed", "escalated"),
     ])])
     before = run.model_copy(deep=True)
-    records = FakeRunRecords()
+    records = FakeRunRecords(settled=True, caller_holds=True)
 
     MilestoneResumeService(records).reopen_rows(run, {"a2", "a3", "a4", "a5"})
 

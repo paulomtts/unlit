@@ -71,7 +71,7 @@ class Rig:
 
 
 def a_rig() -> Rig:
-    return Rig(FakeRunsBoard(), FakeRunRecords(), FakeWorkflowSteps(), FakeClock(NOW))
+    return Rig(FakeRunsBoard(), FakeRunRecords(settled=True), FakeWorkflowSteps(), FakeClock(NOW))
 
 
 def a_holder(key: str, run_id: str = OTHER_RUN) -> ClaimHolder:

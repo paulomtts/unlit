@@ -27,7 +27,7 @@ def a_poster() -> tuple[RunCommentService, FakeOutboxRecords, FakeRunsBoard]:
     board = FakeRunsBoard()
     board.board.add_card("card one", card_id=CARD)
     board.board.add_card("card two", card_id=OTHER_CARD)
-    outbox = FakeOutboxRecords()
+    outbox = FakeOutboxRecords(caller_holds=True)
     clock = FakeClock(NOW)
     return RunCommentService(CommentOutboxService(outbox, board, clock), clock, RUN_ID, TOKEN), outbox, board
 

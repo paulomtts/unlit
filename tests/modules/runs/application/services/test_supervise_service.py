@@ -192,7 +192,7 @@ def a_service(
     *plans: SupervisorPlan, drives: Mapping[str, ScriptedDrive] | None = None,
 ) -> tuple[SuperviseService, FakeGraphRunner, list[tuple]]:
     journal: list[tuple] = []
-    records = FakeRunRecords(journal)
+    records = FakeRunRecords(journal, caller_holds=True)
     board = FakeRunsBoard(journal=journal)
     tips: set[str] = set()
     for plan in plans:
@@ -205,7 +205,7 @@ def a_service(
     bases = BasesService(steps, FakeSubtaskWalker((), journal), records)
     driver = FakeSubtaskDriver(drives, journal)
     poster = RunCommentService(
-        CommentOutboxService(FakeOutboxRecords(), board, FakeClock(NOW)), FakeClock(NOW), RUN_ID, "lease-token",
+        CommentOutboxService(FakeOutboxRecords(records=records), board, FakeClock(NOW)), FakeClock(NOW), RUN_ID, "lease-token",
     )
     lane = LaneService(
         records, board, bases, BaseOnlyLaneService(bases, records, poster), driver, StoryRecorderService, poster,
