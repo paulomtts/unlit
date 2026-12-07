@@ -1102,8 +1102,13 @@ a fact that leaves nothing to close.
     not move, the services tier `IntegrateService` and `MergeGateService` over fakes. Closed by card `7cdbb736`: the
     replay rows `integrate_clean` and `integrate_conflict_resolved` (deviation) run `IntegrateService` and
     `MergeGateService` on real git. [test_integrate_step.md, Finding 1](test_integrate_step.md#findings)
-14. `dirty_paths` strips each porcelain line, so a staged and an unstaged modification read alike in the verdict, as
-    the recording pins. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 2](test_integrate_step.md#findings)
+14. **`dirty_paths` stripped each porcelain line**, so a staged and an unstaged modification (`M  b.js`, ` M b.js`)
+    differed in the verdict only by a second space. A change that is only staged now reads `M b.js (staged)`; an
+    unstaged one reads as the recording pins
+    (`tests/modules/workflow/application/logic/test_merge_gate.py::test_dirty_paths_say_which_changes_are_only_staged`).
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#a-staged-change-says-so-in-the-merge-verdict).
+    [test_integrate_step.md, Finding 2](test_integrate_step.md#findings)
 15. A touched file that cannot be read raises its `OSError` out of `measure_merge` and the gate, as in `am`; no test
     pins it. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 3](test_integrate_step.md#findings)
 
@@ -1786,7 +1791,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 - [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
 - [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
   [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
-- [test_integrate_step.md, Finding 2](test_integrate_step.md#findings): staged and unstaged modifications read alike.
 - [test_integrate_step.md, Finding 3](test_integrate_step.md#findings): an unreadable touched file in the merge gate.
 - The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
 - Item 2 above: milestone 5 on `main` with CI green.

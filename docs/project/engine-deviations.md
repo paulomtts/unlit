@@ -1206,3 +1206,11 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** No recording: no scenario deletes a story's branch before Integrate. The pin is the row `a missing
   story tip escalates before anything is merged` of
   `tests/modules/runs/application/services/test_integration_service.py::test_integrate`.
+
+## A staged change says so in the merge verdict
+
+- **`am`.** The merge gate strips each `git status --porcelain` line, so a staged modification and an unstaged one differ
+  in the verdict only by a second space.
+- **`unlit`.** A change that is only staged reads `M b.js (staged)`; every other line is as `am` writes it.
+- **Differs from.** No recording: no recorded status holds a change that is only staged. The pin is
+  `tests/modules/workflow/application/logic/test_merge_gate.py::test_dirty_paths_say_which_changes_are_only_staged`.
