@@ -259,3 +259,14 @@ def test_the_integrate_workflow_is_walked_by_name():
     plan = first_plan(workflow="integrate", card=None)
 
     assert (plan.deps.workflow.name, "spec_path" in plan.binding) == ("integrate", False)
+
+
+UNCHECKED_KEYS = ["card", "card_details", "parent_story_details", "branch", "base", "base_branch", "worktree", "repo_dir",
+                  "commands", "merge_tip", "plan_path", "spec_path", "repo_documents"]
+
+
+def test_a_walk_without_a_checker_binds_what_it_bound():
+    plan = first_plan(extra_context={"merge_tip": "abc"})
+
+    assert list(plan.binding) == UNCHECKED_KEYS
+    assert ("checks" in plan.binding, "protected" in plan.binding) == (False, False)
