@@ -111,9 +111,8 @@ def test_a_finding_is_fixed_in_one_loop_and_the_card_is_done(
     assert tuple(trial.phases(run_id)) == CHECKED, envelope
     assert ("fix.1" in trial.attempts(run_id), "fix.2" in trial.attempts(run_id)) == (True, False), envelope
     git(trial.repo, "cat-file", "-e", f"{branch}:{MARKER}")
-    added = git(trial.repo, "log", branch, "--format=%H", "--", MARKER)
-    assert added != "", envelope
-    git(trial.repo, "merge-base", "--is-ancestor", added.splitlines()[-1], branch)
+    added = git(trial.repo, "log", branch, "--format=%s", "--", MARKER)
+    assert added.splitlines() == ["fix: add the marker"], envelope
 
 
 def test_a_finding_that_stays_escalates_with_the_finding_in_the_envelope(
