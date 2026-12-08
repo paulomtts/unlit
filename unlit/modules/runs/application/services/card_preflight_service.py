@@ -8,6 +8,7 @@ from unlit.modules.runs.application.logic.task_branch import task_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.domain.errors import ClaimedError, ParentlessCardError
 from unlit.modules.runs.domain.models import Launcher, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
@@ -16,13 +17,14 @@ from unlit.modules.runs.domain.resume import CARD_WORKFLOW
 
 class CardPreflightService:
     """Stage 1 of a card run: every read and refusal it makes before anything is written, then the records it would
-    write. Reads the board through `RunsBoard` and the claims through `RunRecords`, with time from `Clock`; it writes
-    nothing and runs no git."""
+    write. Reads the board through `RunsBoard`, the claims through `RunRecords` and the card's branch through
+    `CardBranchService`, with time from `Clock`; it writes nothing."""
 
-    def __init__(self, records: RunRecords, board: RunsBoard, clock: Clock) -> None:
+    def __init__(self, records: RunRecords, board: RunsBoard, clock: Clock, branches: CardBranchService) -> None:
         self._records = records
         self._board = board
         self._clock = clock
+        self._branches = branches
 
     def preflight(
         self,
@@ -44,7 +46,8 @@ class CardPreflightService:
         In this order, an earlier refusal winning and each leaving nothing written and the clock unread: `ValueError`
         for a relative `root`, the board not asked; `BoardError` for a card the board does not show;
         `ParentlessCardError` for a card with no parent card, the parent not read; `BoardError` for a parent the board
-        does not show; then `ClaimedError`, the clock read once, when any run's live lease claims the card.
+        does not show; then `ClaimedError`, the clock read once, when any run's live lease claims the card; then what
+        `CardBranchService.refuse_misfit` raises for the card's task branch and `base_branch`.
 
         It then reads the clock once for the run's id, minted from the card's id, and answers the card's task branch
         `<branch_prefix>/task-<stem>`, its worktree under `root`, the claim `card:<card_id>`, and three `started`
@@ -67,6 +70,7 @@ class CardPreflightService:
         holder = self._records.live_claim(claims, excluding=None)
         if holder is not None:
             raise ClaimedError(holder, self._clock.now())
+        self._branches.refuse_misfit(root, branch=branch, base_branch=base_branch, worktree=worktree)
         started_at = self._clock.now()
         run_id = mint_run_id(card.id, started_at)
         return CardPreflight(

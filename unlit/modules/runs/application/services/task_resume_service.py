@@ -9,6 +9,7 @@ from unlit.modules.runs.application.logic.card_outcome_comment import card_outco
 from unlit.modules.runs.application.logic.card_run_status import card_run_status
 from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
 from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
 from unlit.modules.runs.application.logic.kept_suite import kept_suite
 from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
@@ -18,12 +19,18 @@ from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.card_run_service import DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
-from unlit.modules.runs.domain.errors import ClaimedError, ClaimHeldError, LeaseHeldError, RunIsLiveError
+from unlit.modules.runs.domain.errors import (
+    ClaimedError,
+    ClaimHeldError,
+    LeaseHeldError,
+    NotResumableError,
+    RunIsLiveError,
+)
 from unlit.modules.runs.domain.models import Run
 
 
 class TaskResumeService:
-    """The resume of a `task` run: its one in-flight subtask continued from the card's newest checkpoint, under the
+    """The resume of a `task` run: its one in-flight or escalated subtask continued from its checkpoint, under the
     run's own lease, with the walk's `task` digest `task_digest`. Construction does nothing."""
 
     def __init__(
@@ -43,20 +50,23 @@ class TaskResumeService:
         self._task_digest = task_digest
 
     def resume(self, run: Run, *, root: Path, commands: Sequence[str] = ()) -> dict[str, Any]:
-        """Continue the one subtask of `run` in flight, in the repository at `root`, and answer its
+        """Continue the one subtask of `run` that `select_resumable` picks, in the repository at `root`, and answer its
         `task_resume_payload`.
 
         `run` is the record the resume runs with: its config drives the walk (its suite and opt-out) and is written
         back. `commands` is the `--verify` as passed, read only to warn when it differs from the suite the checkpoint
         keeps.
 
-        Refused before anything is held or written, in this order: no subtask in flight, or several
-        (`NotResumableError`); the board's refusal to show the card or its story (`BoardError`); another live run
-        claiming the card (`ClaimedError`). Then the run's lease is held with the card's claim: a live holder met on
+        Refused before anything is held or written, in this order: no subtask to continue, or several
+        (`NotResumableError`); the board's refusal to show the card or its story (`BoardError`); an escalated subtask
+        whose card the board now shows `done` (`NotResumableError`); another live run claiming the card
+        (`ClaimedError`). Then the run's lease is held with the card's claim: a live holder met on
         entry is `RunIsLiveError`, a claim taken since is `ClaimedError`, each chained from the records' refusal, and
         any other refusal on entry propagates. Under the hold the run is read again, and one that was canceled or finished
-        meanwhile is `NotResumableError` with nothing written (a run the records no longer answer is not). Then the
-        card's newest checkpoint is judged (`checkpoint_resume_phase`): its refusal propagates with nothing written.
+        meanwhile is `NotResumableError` with nothing written (a run the records no longer answer is not). A newest
+        checkpoint that an escalation ended, holding no turn, gives way to the card's newest `turn` checkpoint of this
+        run, when there is one, so the failed phase runs again. Then the
+        card's checkpoint is judged (`checkpoint_resume_phase`): its refusal propagates with nothing written.
         Otherwise the run's leftover comments
         are posted (a board refusal is a warning), each attempt left `started` is recorded `harness_error`, the run,
         story and subtask rows are recorded `started`, the driver is built from the `started` run row, and the card is
@@ -72,6 +82,10 @@ class TaskResumeService:
         story, subtask = select_resumable(run)
         card = self._board.show(subtask.card_id, repo_dir=root)
         parent = self._board.show(story.card_id, repo_dir=root)
+        if subtask.status == "escalated" and card.status == "done":
+            raise NotResumableError(
+                f"run {run.id} escalated, but card {card.id} is done since, so there is nothing left to continue"
+            )
         discarded = orphan_attempts(subtask)
         resumed = subtask.model_copy(update={"status": "started"})
         claims = [card_claim(subtask.card_id)]
@@ -90,6 +104,8 @@ class TaskResumeService:
             if current is not None:
                 refuse_ended_task_run(current)
             checkpoint = self._records.latest_checkpoint(subtask.card_id)
+            if checkpoint is not None and checkpoint.reason == "escalated" and pending_phase(checkpoint.agent) is None:
+                checkpoint = self._records.run_checkpoint(run.id, subtask.card_id, turn_only=True) or checkpoint
             checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=self._task_digest)
             kept = kept_suite_warnings(commands, kept_suite(checkpoint.agent))
             flushed = self._comments.flush(root, run_id=run.id)
@@ -123,6 +139,7 @@ class TaskResumeService:
             self._records.record_subtask(story.card_id, resumed.model_copy(update={"status": drive.status}))
             comment = card_outcome_comment(
                 run_id=run.id, card=card, drive=drive, stop=stop, branch=subtask.branch, token=token,
+                branch_prefix=run.branch_prefix, base_branch=subtask.base_branch,
             )
             posted: list[str] = []
             if comment is not None:

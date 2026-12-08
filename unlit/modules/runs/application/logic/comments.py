@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from unlit.kernel.logic.canceled import CANCELED, CANCELED_STATUSES
+from unlit.modules.runs.application.logic.relaunch_command import with_run_flags
 from unlit.modules.runs.domain.comment import Comment
 
 CAP = 1500
@@ -250,9 +251,12 @@ def compose_run_end(
     token: str,
     payload: Mapping[str, Any],
     story_id: str | None = None,
+    branch_prefix: str | None = None,
+    base_branch: str | None = None,
 ) -> Comment:
     """The milestone card's run-end comment, read from the milestone run's outcome `payload`. `story_id` is the story
-    of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`.
+    of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`, each followed by
+    `--branch-prefix` and `--base-branch` as given.
 
     The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
     `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
@@ -287,7 +291,10 @@ def compose_run_end(
         lines.append(f"{line}: {_unlink(str(detail))}" if detail else line)
     following = _next_command(
         outcome, integrate_failed=integrate_failed, run_id=run_id, integrated=integrated,
-        relaunch=f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
+        relaunch=with_run_flags(
+            f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
+            branch_prefix, base_branch,
+        ),
     )
     if following:
         lines.append(f"next: {_cmd(following)}")

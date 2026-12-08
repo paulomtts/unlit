@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -15,12 +16,13 @@ from tests.modules.runs.application.services.board_seeds import (
     seed_milestone,
     seed_story,
 )
+from tests.modules.runs.application.services.story_rig import fitting_branches
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.domain.claims import ClaimHolder
-from unlit.modules.runs.domain.errors import BoardError, ClaimedError, ParentlessCardError
+from unlit.modules.runs.domain.errors import BoardError, CardBranchError, ClaimedError, ParentlessCardError
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
@@ -38,9 +40,10 @@ class Rig:
     board: FakeRunsBoard
     records: FakeRunRecords
     clock: FakeClock
+    branches: Mock = field(default_factory=fitting_branches)
 
     def service(self) -> CardPreflightService:
-        return CardPreflightService(self.records, self.board, self.clock)
+        return CardPreflightService(self.records, self.board, self.clock, self.branches)
 
     def run(self, card_id: str = SUBTASK, **overrides: object) -> CardPreflight:
         given: dict[str, object] = {"root": ROOT, "branch_prefix": PREFIX, "base_branch": "main"}
@@ -227,4 +230,19 @@ def test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch():
 
     assert (pre.branch, pre.worktree, pre.subtask.branch) == (
         f"{PREFIX}/task-0000000d", ROOT / ".claude" / "worktrees" / PREFIX / "task-0000000d", f"{PREFIX}/task-0000000d",
+    )
+
+
+def test_a_card_whose_branch_does_not_fit_the_base_is_refused_before_the_clock_is_read():
+    rig = a_rig()
+    refusal = CardBranchError("branch holds another card's work")
+    rig.branches.refuse_misfit.side_effect = refusal
+    branch = branch_of(rig.board.board, SUBTASK)
+
+    with pytest.raises(CardBranchError) as raised:
+        rig.run()
+
+    assert (raised.value, rig.behind(), rig.branches.refuse_misfit.mock_calls) == (
+        refusal, ([], [], 0),
+        [call(ROOT, branch=branch, base_branch="main", worktree=worktree_for(ROOT, branch))],
     )

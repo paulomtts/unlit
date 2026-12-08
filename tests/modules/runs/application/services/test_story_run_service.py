@@ -1,6 +1,6 @@
 import pytest
 
-from tests.modules.runs.application.services.board_seeds import MILESTONE, seed_story
+from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_story
 from tests.modules.runs.application.services.story_rig import (
     A1,
     A1_BRANCH,
@@ -128,7 +128,7 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
     }
     cancel = compose_canceled(
         run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH,
-        relaunch=f"unlit run --story {A}",
+        relaunch=f"unlit run --story {A} --branch-prefix {PREFIX} --base-branch main",
     )
     assert (list(report.items()), [entry[1] for entry in rig.driven()], rig.statuses(), rig.posts()) == (
         list(expected.items()),

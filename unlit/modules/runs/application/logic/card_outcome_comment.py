@@ -5,6 +5,7 @@ from unlit.modules.runs.application.logic.comments import (
     compose_done,
     compose_escalated,
 )
+from unlit.modules.runs.application.logic.relaunch_command import with_run_flags
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.steps import SubtaskDrive
@@ -18,13 +19,16 @@ def card_outcome_comment(
     stop: StopSignal,
     branch: str,
     token: str,
+    branch_prefix: str | None = None,
+    base_branch: str | None = None,
 ) -> Comment | None:
     """The one comment a card run leaves on `card`, chosen by `drive.status` first.
 
     `done`: the done comment from `drive.results` on `branch`, naming `drive.resumed_at` when set. `escalated`: the
     escalation comment keyed by the lease `token`, its phase `drive.failed_phase` (`""` when `None`), its detail and
     the agent's reason. `stopped` under a cancel request on `stop`: the cancel comment naming the phase it stopped
-    before, `branch` and the relaunch `unlit run --card <card id>`. `stopped` otherwise: `None`.
+    before, `branch` and the relaunch `unlit run --card <card id>` followed by `--branch-prefix` and `--base-branch` as
+    given. `stopped` otherwise: `None`.
     """
     if drive.status == "done":
         return compose_done(run_id=run_id, card_id=card.id, results=drive.results, branch=branch, resumed_at=drive.resumed_at)
@@ -44,6 +48,6 @@ def card_outcome_comment(
             card_id=card.id,
             before_phase=drive.before_phase,
             branch=branch,
-            relaunch=f"unlit run --card {card.id}",
+            relaunch=with_run_flags(f"unlit run --card {card.id}", branch_prefix, base_branch),
         )
     return None

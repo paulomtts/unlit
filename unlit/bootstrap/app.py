@@ -103,6 +103,7 @@ from unlit.modules.runs.application.services.base_only_lane_service import BaseO
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
+from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -688,7 +689,7 @@ def _runs(
     story_preflights = StoryPreflightService(records, board_port, clock, upkeep, census)
     milestone_preflights = MilestonePreflightService(records, board_port, clock, milestone_resume, upkeep, census)
     board_preflights = BoardPreflightService(records, board_port, steps, clock)
-    card_preflights = CardPreflightService(records, board_port, clock)
+    card_preflights = CardPreflightService(records, board_port, clock, CardBranchService(steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, records, drivers, comments, clock)
     board_runs = BoardRunService(board_preflights, milestones.run_async, graph)

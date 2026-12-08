@@ -3,7 +3,7 @@ import pytest
 from tests.modules.runs.builders import a_phase_run, a_run, a_story_run, a_subtask_run, an_attempt
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
 from unlit.modules.runs.domain.errors import NotResumableError
-from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.models import Run, RunConfig
 
 NOTHING = (
     "run '20261006T120000Z-eee43099' has no subtask recorded 'started' or 'stopped', so there is no work in flight to"
@@ -12,6 +12,12 @@ NOTHING = (
 MANY = (
     "run '20261006T120000Z-eee43099' has {n} subtasks recorded 'started' or 'stopped' ({cards}), and `resume` drives"
     " one subtask the way `run --card` does; `unlit status 20261006T120000Z-eee43099` shows all of them"
+)
+
+
+ADVICE = (
+    "; an escalated card is continued once it has a verification suite: `unlit resume 20261006T120000Z-eee43099"
+    " --verify <command>`"
 )
 
 
@@ -32,6 +38,18 @@ def test_select_resumable_returns_the_one_subtask_in_flight(stories, at, story_i
     assert (story.card_id, story is run.stories[at[0]], subtask is run.stories[at[0]].subtasks[at[1]]) == (story_id, True, True)
 
 
+@pytest.mark.parametrize("config", [
+    pytest.param(RunConfig(verify=["uv run pytest"]), id="a suite"),
+    pytest.param(RunConfig(allow_no_verification=True), id="the opt-out"),
+])
+def test_select_resumable_picks_an_escalated_subtask_of_a_run_that_can_be_verified(config):
+    run = a_run([a_story_run("story-1", [a_subtask_run("card-1", "escalated")])], config=config)
+
+    story, subtask = select_resumable(run)
+
+    assert (story is run.stories[0], subtask is run.stories[0].subtasks[0]) == (True, True)
+
+
 @pytest.mark.parametrize("stories, found", [
     pytest.param([("story-1", [("card-1", "done")])], "card-1=done", id="done"),
     pytest.param([("story-1", [("card-1", "escalated")])], "card-1=escalated", id="escalated"),
@@ -47,7 +65,8 @@ def test_select_resumable_refuses_a_run_with_nothing_in_flight(stories, found):
     with pytest.raises(NotResumableError) as caught:
         select_resumable(a_run_of(*stories))
     message = str(caught.value)
-    assert (message, "agent-manager" in message, "run --milestone" in message) == (NOTHING.format(found=found), False, False)
+    expected = NOTHING.format(found=found) + (ADVICE if "=escalated" in found else "")
+    assert (message, "agent-manager" in message, "run --milestone" in message) == (expected, False, False)
 
 
 @pytest.mark.parametrize("stories, n, cards", [

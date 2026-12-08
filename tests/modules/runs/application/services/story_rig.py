@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock, create_autospec
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
@@ -30,6 +31,7 @@ from unlit.modules.runs.application.services.base_only_lane_service import BaseO
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService, MilestoneRun
+from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -234,7 +236,7 @@ class Rig:
     def detach_runs(self) -> DetachRunService:
         return DetachRunService(
             self.card_runs(),
-            CardPreflightService(self.records, self.board, self.clock),
+            CardPreflightService(self.records, self.board, self.clock, fitting_branches()),
             self.preflights(),
             self.milestone_preflights(),
             self.engine(),
@@ -301,11 +303,17 @@ class Rig:
         return [write for write in self.board.board.writes if write[0] == "comment_add"]
 
 
+def fitting_branches() -> Mock:
+    """A `CardBranchService` that finds every card's branch fit to run."""
+    return create_autospec(CardBranchService, instance=True)
+
+
 def card_run_service(
     records: FakeRunRecords, board: FakeRunsBoard, drivers: DriverFactory, outbox: FakeOutboxRecords, clock: FakeClock,
 ) -> CardRunService:
     return CardRunService(
-        CardPreflightService(records, board, clock), records, drivers, CommentOutboxService(outbox, board, clock), clock,
+        CardPreflightService(records, board, clock, fitting_branches()), records, drivers,
+        CommentOutboxService(outbox, board, clock), clock,
     )
 
 
@@ -439,6 +447,7 @@ def post(comment: Comment) -> tuple:
 def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID, story_id: str | None = None) -> Comment:
     return compose_run_end(
         run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total}, story_id=story_id,
+        branch_prefix=PREFIX, base_branch="main",
     )
 
 
