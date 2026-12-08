@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from unlit.kernel.logic.canceled import canonical_status
 
@@ -170,6 +170,17 @@ class RunConfig(_Model):
 
     max_limit_wait_hours: float = Field(default=DEFAULT_MAX_LIMIT_WAIT_HOURS, ge=0, allow_inf_nan=False)
     """The longest wait for a usage-limit reset before the phase escalates; 0 never waits."""
+
+    check: CheckConfig | None = None
+    """The checker the run runs with; `None` means the run has no checker. A config without a checker dumps without the
+    `check` key in every dump mode, nested or not; a payload without the key, or with `null`, loads as `None`."""
+
+    @model_serializer(mode="wrap")
+    def _without_an_absent_checker(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        dumped = handler(self)
+        if self.check is None:
+            dumped.pop("check", None)
+        return dumped
 
 
 class Run(_Model):

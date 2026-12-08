@@ -1006,3 +1006,87 @@ def test_a_check_config_keeps_its_own_lists():
     protected.append("q.py")
 
     assert (config.commands, config.protected) == (["c"], ["p.py"])
+
+
+TODAYS_CONFIG_DUMP = {
+    "max_concurrent_stories": 4,
+    "dry_run": False,
+    "launcher": "direct",
+    "harness_map": {},
+    "story_id": None,
+    "verify": [],
+    "allow_no_verification": False,
+    "isolation_warning": None,
+    "harness_timeout": None,
+    "harness_timeouts": {},
+    "max_limit_wait_hours": 0.0,
+}
+A_CHECKER = CheckConfig(commands=["c1", "c2"], max_fixes=3, protected=["a/"])
+A_CHECKER_DUMP = {"commands": ["c1", "c2"], "max_fixes": 3, "protected": ["a/"]}
+
+
+def test_a_config_without_a_checker_dumps_without_the_key():
+    config = RunConfig()
+
+    assert (config.model_dump(mode="json"), config.model_dump(), json.loads(config.model_dump_json())) == (
+        TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP,
+    )
+
+
+def test_a_config_with_a_checker_round_trips():
+    config = RunConfig(check=A_CHECKER)
+    dumped = config.model_dump(mode="json")
+
+    assert dumped == {**TODAYS_CONFIG_DUMP, "check": A_CHECKER_DUMP}
+    assert config.model_dump()["check"] == A_CHECKER_DUMP
+    assert json.loads(config.model_dump_json())["check"] == A_CHECKER_DUMP
+    assert (RunConfig.model_validate(dumped), RunConfig.model_validate_json(config.model_dump_json())) == (config, config)
+
+
+def test_a_stored_config_without_the_key_loads():
+    assert RunConfig().check is None
+    assert RunConfig.model_validate({}).check is None
+    assert RunConfig.model_validate(TODAYS_CONFIG_DUMP).check is None
+    assert RunConfig.model_validate_json(json.dumps(TODAYS_CONFIG_DUMP)).check is None
+
+
+def test_a_run_without_a_checker_dumps_its_config_without_the_key():
+    run = a_bare_run()
+
+    assert "check" not in run.model_dump(mode="json", exclude={"stories"})["config"]
+    assert "check" not in run.model_dump()["config"]
+    assert "check" not in json.loads(run.model_dump_json())["config"]
+
+    checked = a_bare_run(config=RunConfig(check=A_CHECKER))
+    upsert = checked.model_dump(mode="json", exclude={"stories"})
+
+    assert upsert["config"]["check"] == A_CHECKER_DUMP
+    assert json.loads(checked.model_dump_json())["config"]["check"] == A_CHECKER_DUMP
+    assert Run.model_validate_json(checked.model_dump_json()) == checked
+    assert Run.model_validate({**upsert, "stories": []}) == checked
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"check": {"commands": []}}, id="no-command"),
+    pytest.param({"check": {"commands": ["c"], "x": 1}}, id="an-unknown-key"),
+    pytest.param({"check": {"commands": ["c"], "max_fixes": 6}}, id="max-fixes-six"),
+    pytest.param({"check": "uv run pytest -q"}, id="not-an-object"),
+])
+def test_a_stored_config_with_a_broken_checker_is_refused(payload):
+    with pytest.raises(ValidationError):
+        RunConfig.model_validate(payload)
+
+
+def test_a_stored_config_with_a_null_checker_loads_none():
+    assert RunConfig.model_validate({"check": None}).check is None
+    assert "check" not in RunConfig.model_validate({"check": None}).model_dump(mode="json")
+
+
+def test_a_config_with_a_checker_honours_the_dump_filters():
+    config = RunConfig(check=A_CHECKER)
+    cleared = config.model_copy(update={"check": None})
+
+    assert config.model_dump(mode="json", exclude_none=True)["check"] == A_CHECKER_DUMP
+    assert "check" not in config.model_dump(mode="json", exclude={"check"})
+    assert cleared.model_dump(mode="json") == TODAYS_CONFIG_DUMP
+    assert config.model_copy(update={"verify": ["v"]}).check == A_CHECKER
