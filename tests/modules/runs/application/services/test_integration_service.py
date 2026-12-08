@@ -384,3 +384,14 @@ def test_the_repair_walk_is_given_the_integrations_stop():
 
     walks = [entry for entry in journal if entry[0] == "walk_repair"]
     assert len(walks) == 1 and walks[0][-1] is stop
+
+
+def test_a_broken_checker_after_a_resolved_conflict_re_records_the_story_escalated():
+    given = Given(
+        merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE], checked=CheckVerdict("broken", None, "checker: command not found"),
+    )
+
+    assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
+        IntegrateEscalation(None, (), f"the check of the integrated branch could not run in {WT}: checker: command not found"),
+        [*RESOLVED_B, check(), story("escalated")],
+    )
