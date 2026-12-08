@@ -1,5 +1,6 @@
 """A card run over a repository whose `unlit.toml` names a checker walks `check`, `fix` and `recheck` through the
-real wiring; with no `[check]` table it walks the fourteen phases."""
+real wiring; with no `[check]` table it walks the fourteen phases. A milestone run over such a repository checks the
+integrated branch after the last merge and, on a finding, walks the `repair` workflow before the final verification."""
 
 import json
 import os
@@ -7,6 +8,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 from typer.testing import CliRunner
@@ -16,6 +18,8 @@ from tests.acceptance.checker_stand_ins import (
     FIXER_MODE_ENV,
     FOURTEEN,
     IDLE,
+    IMPLEMENT_EDITS,
+    IMPLEMENTATION,
     MARK,
     MARKER,
     PROFILE,
@@ -34,6 +38,15 @@ PROTECTED_DETAIL = (
 )
 """The escalation detail of a fix that changed the profile."""
 
+STORY_FILES = ("story-a.txt", "story-b.txt")
+"""The file each of the two stories writes; the checker reports its finding only while both exist."""
+
+SHARED_IMPLEMENTATION = "# implementation of both stories\n"
+"""The `IMPLEMENTATION.md` both stories write, identical so that their tips merge without a conflict."""
+
+MILESTONE_SUITE = f"test ! -e {STORY_FILES[0]} -o ! -e {STORY_FILES[1]} -o -e {MARKER}"
+"""The milestone run's one suite command: it passes with at most one story file present, or with the marker."""
+
 
 def git(repo: Path, *args: str) -> str:
     """The stripped stdout of `git -C <repo> <args>`; a non-zero exit raises `CalledProcessError`."""
@@ -47,6 +60,7 @@ class Bench:
     app: App
     repo: Path
     card: str
+    milestone: str = ""
 
     def invoke(self, *args: str) -> tuple[int, dict]:
         """The exit code and the parsed envelope of the command `args`."""
@@ -59,6 +73,41 @@ class Bench:
             "run", "--card", self.card, "--branch-prefix", "t", "--base-branch", "main", "--isolation", "none",
             "--verify", "git rev-parse --verify HEAD", "--repo-dir", str(self.repo),
         )
+
+    def add_card(self, title: str) -> str:
+        """The id of a new card under a new story titled `title` under the milestone."""
+        story = self.invoke("add", "--title", title, "--parent", self.milestone)[1]["data"]["id"]
+        return self.invoke("add", "--title", f"{title} card", "--parent", story)[1]["data"]["id"]
+
+    def branches(self) -> dict[str, str]:
+        """Each card's branch, by card id, as `run --milestone --dry-run` over the milestone plans it, prefix `t`."""
+        code, envelope = self.invoke(
+            "run", "--milestone", self.milestone, "--branch-prefix", "t", "--base-branch", "main", "--dry-run",
+            "--repo-dir", str(self.repo),
+        )
+        assert code == 0, envelope
+        return {
+            each["id"]: each["branch"]
+            for level in envelope["data"]["levels"] for story in level["stories"] for each in story["subtasks"]
+        }
+
+    def run_milestone(self, suite: str) -> tuple[int, dict]:
+        """The exit code and the envelope of `run --milestone` over the milestone, isolation `none`, base `main`, with
+        `suite` as its one verification command."""
+        return self.invoke(
+            "run", "--milestone", self.milestone, "--branch-prefix", "t", "--base-branch", "main", "--isolation",
+            "none", "--verify", suite, "--repo-dir", str(self.repo),
+        )
+
+    def walked(self, run_id: str) -> dict[str, list[tuple[str, list[str]]]]:
+        """Each story of the run's status, by its card id: its subtasks' card ids with their phase names, in order."""
+        status = self.invoke("status", run_id, "--repo-dir", str(self.repo))[1]["data"]
+        return {
+            story["card_id"]: [
+                (subtask["card_id"], [phase["name"] for phase in subtask["phases"]]) for subtask in story["subtasks"]
+            ]
+            for story in status["stories"]
+        }
 
     def phases(self, run_id: str) -> list[str]:
         """The phase names of the run's events, in the order each first appears."""
@@ -78,10 +127,18 @@ class Bench:
         return json.loads((self.folder(run_id) / attempt / "findings.json").read_text(encoding="utf-8"))
 
 
+class BuildBench(Protocol):
+    """The `bench` fixture's factory."""
+
+    def __call__(self, max_fixes: int | None, files: tuple[str, ...] = ()) -> Bench:
+        """A `Bench` whose repository is seeded by `seed_repository` with `max_fixes` and `files`."""
+        ...
+
+
 @pytest.fixture
-def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[int | None], Bench]:
-    """A factory of one `Bench` per test, seeded by `seed_repository` with the given `max_fixes`."""
-    def build(max_fixes: int | None) -> Bench:
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BuildBench:
+    """A factory of one `Bench` per test, seeded by `seed_repository` with the given `max_fixes` and checker `files`."""
+    def build(max_fixes: int | None, files: tuple[str, ...] = ()) -> Bench:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         install_claude(bin_dir)
@@ -95,13 +152,13 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[int | No
         (repo / "README.md").write_text("base\n", encoding="utf-8")
         git(repo, "add", ".")
         git(repo, "commit", "-m", "base")
-        seed_repository(repo, max_fixes=max_fixes)
+        seed_repository(repo, max_fixes=max_fixes, files=files)
         monkeypatch.chdir(repo)
         app = build_app(Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "data")}))
         assert CliRunner().invoke(app.cli, ["init"], obj=app).exit_code == 0
         bench = Bench(app, repo, "")
-        milestone = bench.invoke("add", "--title", "Milestone")[1]["data"]["id"]
-        story = bench.invoke("add", "--title", "Story", "--parent", milestone)[1]["data"]["id"]
+        bench.milestone = bench.invoke("add", "--title", "Milestone")[1]["data"]["id"]
+        story = bench.invoke("add", "--title", "Story", "--parent", bench.milestone)[1]["data"]["id"]
         bench.card = bench.invoke("add", "--title", "Card", "--parent", story)[1]["data"]["id"]
         return bench
     return build
@@ -172,3 +229,28 @@ def test_a_repository_with_no_checker_runs_the_fourteen_phases(
     assert tuple(trial.phases(run_id)) == FOURTEEN, envelope
     checked = {name for name in trial.attempts(run_id) if name.split(".")[0] in ("check", "fix", "recheck")}
     assert checked == set(), envelope
+
+
+def test_a_finding_of_the_integrated_branch_is_fixed_before_the_final_verification(
+    bench: BuildBench, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, MARK)
+    trial = bench(2, STORY_FILES)
+    cards = {trial.card: STORY_FILES[0], trial.add_card("Story B"): STORY_FILES[1]}
+    branches = trial.branches()
+    edits = {
+        branches[card]: {name: f"{name}\n", IMPLEMENTATION: SHARED_IMPLEMENTATION} for card, name in cards.items()
+    }
+    (trial.repo / ".git" / IMPLEMENT_EDITS).write_text(json.dumps(edits), encoding="utf-8")
+
+    code, envelope = trial.run_milestone(MILESTONE_SUITE)
+
+    assert (code, envelope["data"]["done"], envelope["data"]["integrated"]["resolved"]) == (0, True, []), envelope
+    walked = trial.walked(envelope["data"]["run_id"])
+    assert walked["integrate"] == [("check", ["fix", "recheck"])], walked
+    subtasks = {card: names for story, rows in walked.items() if story != "integrate" for card, names in rows}
+    assert {card: ("check" in names, "fix" in names, "recheck" in names) for card, names in subtasks.items()} == {
+        card: (True, False, False) for card in cards
+    }, walked
+    for path in (MARKER, *STORY_FILES):
+        git(trial.repo, "cat-file", "-e", f"t-integrate:{path}")
