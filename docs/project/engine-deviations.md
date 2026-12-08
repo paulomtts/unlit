@@ -1282,3 +1282,55 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `am`'s pin of the 30 minutes became
   `tests/modules/workflow/domain/test_phases.py::test_defaults_match_the_declared_shape`; the new pin is
   `test_a_phase_declared_without_a_timeout_passes_against_the_default_launcher_timeout` there.
+
+## A card run is refused on a branch that does not fit its base
+
+- **`am`.** `run --card` reuses an existing task branch whatever base it is given. A branch a milestone run stacked on
+  other cards, run again on `main`, is taken as stale at the docs commit and reset to `main`; a branch cut from `main`
+  and run again on a predecessor's branch is used without that predecessor's work.
+- **`unlit`.** The card run's preflight refuses with `CardBranchError`, nothing written, when the existing branch has
+  another stack branch's tip on it that is not on the base, naming the nearest as the base to run on, and when the base
+  is a stack branch (`<prefix>/task-*`, `<prefix>/base-*`, `*-integrate`) the branch does not hold. Any other base may
+  have moved since the branch was cut and is not checked. Milestone, story and board runs make no such check.
+- **Differs from.** No recording: no recorded card run reuses a stacked branch. The pins are
+  `tests/acceptance/test_card_recovery.py` and the rows of
+  `tests/modules/runs/application/services/test_card_branch_service.py::test_refuse_misfit`.
+
+## A stale branch holding another branch's commits is not reset
+
+- **`am`.** A branch whose commits since the base all carry another plan's hash is preserved and reset to the base,
+  whoever's commits they are.
+- **`unlit`.** When such a branch has the tip of another local branch on it that is not on the base,
+  `DocsBackfillService.retire_stale_branch` raises `SharedStaleBranchError`, nothing preserved or reset, and the card
+  escalates at the docs commit with the branches named. A branch holding the older commits of a predecessor that was
+  itself recreated is reset as before, since no branch's tip is among them.
+- **Differs from.** No recording. The pin is
+  `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_a_stale_branch_holding_another_branchs_commits_is_refused_and_left_as_it_is`.
+
+## An escalated card run is resumed
+
+- **`am`.** `resume` of a `task` run picks up only a subtask recorded `started` or `stopped`, so an escalated card run
+  is refused, although its card comment says `next: ... resume <run>`.
+- **`unlit`.** An escalated subtask is picked up too, from the card's newest turn, so the failed phase runs again, as a
+  milestone resume does. It is refused when the card is `done` since, and when the run has neither a verification suite
+  nor the opt-out, which would escalate at the same gate again; that refusal ends with the `resume` that passes one.
+- **Differs from.** `contract_run`, whose `no-verify-resume` is refused with the longer message (the `escalated-resume`
+  expectation). The pins are `tests/acceptance/test_card_recovery.py` and
+  `tests/modules/runs/application/services/test_task_resume_service.py::test_an_escalated_card_is_continued_from_its_newest_turn`.
+
+## A relaunch comment carries the branch prefix and the base
+
+- **`am`.** A cancel or run-end comment says to relaunch with `run --card <id>` or `run --milestone <id>`, which is
+  refused for lack of `--branch-prefix`.
+- **`unlit`.** The command carries `--branch-prefix` and `--base-branch` as the run recorded them. The verification
+  suite is not repeated: it comes from `unlit.toml` or from `--verify`.
+- **Differs from.** `contract_cancel`, `contract_reset`, `contract_resume`, `integrate_red_suite` and
+  `live_cancel_relaunch` (the `relaunch-flags` expectation). The pin is
+  `tests/modules/runs/application/logic/test_relaunch_command.py::test_with_run_flags`.
+
+## A pause after a cancel says the cancel covers it
+
+- **`am`.** `pause` of a run asked to cancel answers `pause was already requested`, though it never was.
+- **`unlit`.** It answers that a cancel was already requested, covers a pause, and nothing was recorded.
+- **Differs from.** No recording. The pin is the row `pause-covered-by-cancel` of
+  `tests/modules/runs/application/logic/test_control_payload.py`.
