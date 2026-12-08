@@ -13,11 +13,12 @@ ONE_SHOT_RULE = """\
   without writing the result file, and the dispatch is lost.
 """
 
-ROLES = ("coder", "resolver")
+ROLES = ("coder", "resolver", "fixer")
 
 PRECEDING_LINE = {
     "coder": "  report its real output.",
     "resolver": "  merge is complete.",
+    "fixer": "  work is fixed.",
 }
 
 PHRASES = (
@@ -84,6 +85,12 @@ def test_the_resolvers_one_shot_rule_is_its_last_bullet():
     lines, start, end = rule_span(shipped("resolver").system)
     assert lines[start - 1] == PRECEDING_LINE["resolver"]
     assert end == len(lines) - 1, "the rule is not the resolver's last bullet"
+
+
+def test_the_fixers_one_shot_rule_closes_its_list():
+    lines, start, end = rule_span(shipped("fixer").system)
+    assert lines[start - 1] == PRECEDING_LINE["fixer"]
+    assert end == len(lines) - 1, "the rule is not the fixer's last bullet"
 
 
 @pytest.mark.parametrize("role", [pytest.param(role, id=f"the {role} rule is one unbroken list item") for role in ROLES])

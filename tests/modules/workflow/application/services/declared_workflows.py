@@ -28,7 +28,7 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.domain.errors import RoleBundleError
 from unlit.modules.workflow.domain.roles import Policy, RoleBundle
 
-ROLES = ("coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic")
+ROLES = ("coder", "explorer", "fixer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic")
 POLICY = Policy(allowed_tools=["Read"], default_model={"claude": "sonnet"}, max_attempts=1)
 NOW = datetime(2026, 12, 3, tzinfo=UTC)
 

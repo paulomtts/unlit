@@ -20,7 +20,7 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
    `DeclaredWorkflowsService.check`, whose tests read the roles through `FakeRoleFiles`. Closed by card `6eaf7a21`.
 4. **Packaging and byte identity are proved by a command, not a test**: `uv build --wheel` lists the 27 files under
    `unlit/modules/workflow/adapters/bundles/`, and `diff -r` against `am`'s `roles/bundles/` prints nothing. Building a
-   wheel is no tier's subject, and no test may read the `am` checkout. `A::test_the_packaged_bundles_are_the_twenty_seven_files_of_am`
+   wheel is no tier's subject, and no test may read the `am` checkout. `A::test_the_packaged_bundles_are_the_thirty_shipped_files`
    pins the file list inside the repository. None, by design.
 5. **Callers left for other cards**: `am:prompt.py`, `am:dispatch.py`, `am:workflow/phases.py:103` and their tests
    (`am:tests/test_prompt.py`, `am:tests/roles/test_{critic,document,one_shot,reviewer}_briefs.py`,
@@ -76,13 +76,13 @@ No row is `left`: every `am` test has a proof.
 | `test_duplicate_lock_entries_raise:408` | carried | `A::test_duplicate_lock_entries_raise` and `D::test_a_name_already_seen_in_the_lock_is_a_duplicate` | |
 | `test_a_lock_entry_pointing_outside_the_bundle_is_rejected:426` | reshaped | `A::test_a_lock_entry_pointing_outside_the_bundle_is_rejected[an entry that climbs out is refused, a nested entry is refused, the parent folder as an entry is refused]` and `D::test_check_filename` (3 rows) | |
 | `test_a_symlinked_methodology_file_is_rejected:435` | carried | `A::test_a_symlinked_methodology_file_is_rejected` | |
-| `test_list_roles_returns_exactly_the_eight_shipped_roles:479` | reshaped | `A::test_the_names_are_exactly_the_eight_shipped_roles` | |
-| `test_every_shipped_bundle_loads:485` | reshaped | `A::test_every_shipped_bundle_loads` (8 rows, `<role> loads`) | |
-| `test_every_shipped_bundle_pins_its_claude_model:495` | reshaped | `A::test_every_shipped_bundle_pins_its_claude_model` (8 rows, `<role> pins <model>`) | |
-| `test_shipped_vendored_files_match_their_recorded_hashes:500` | reshaped | `A::test_shipped_vendored_files_match_their_recorded_hashes` (8 rows, `<role> matches its lock`) | one comparison of two mappings instead of a loop of asserts |
-| `test_shipped_lock_and_methodology_directory_agree:513` | reshaped | `A::test_shipped_lock_and_methodology_folder_agree` (8 rows, `<role> lock and folder agree`) | |
+| `test_list_roles_returns_exactly_the_eight_shipped_roles:479` | reshaped | `A::test_the_names_are_exactly_the_nine_shipped_roles` | |
+| `test_every_shipped_bundle_loads:485` | reshaped | `A::test_every_shipped_bundle_loads` (9 rows, `<role> loads`) | |
+| `test_every_shipped_bundle_pins_its_claude_model:495` | reshaped | `A::test_every_shipped_bundle_pins_its_claude_model` (9 rows, `<role> pins <model>`) | |
+| `test_shipped_vendored_files_match_their_recorded_hashes:500` | reshaped | `A::test_shipped_vendored_files_match_their_recorded_hashes` (9 rows, `<role> matches its lock`) | one comparison of two mappings instead of a loop of asserts |
+| `test_shipped_lock_and_methodology_directory_agree:513` | reshaped | `A::test_shipped_lock_and_methodology_folder_agree` (9 rows, `<role> lock and folder agree`) | |
 | `test_writing_plans_and_tdd_reach_the_roles_that_need_them:522` | carried | `A::test_writing_plans_and_tdd_reach_the_roles_that_need_them` | |
-| `test_a_shipped_bundle_vendors_only_methodology_its_system_prompt_names:530` | reshaped | `A::test_a_shipped_bundle_vendors_only_methodology_its_system_prompt_names` (8 rows, `<role> vendors only what its prompt names`) | |
+| `test_a_shipped_bundle_vendors_only_methodology_its_system_prompt_names:530` | reshaped | `A::test_a_shipped_bundle_vendors_only_methodology_its_system_prompt_names` (9 rows, `<role> vendors only what its prompt names`) | |
 | `test_the_resolver_policy_allows_editing_and_retries_once_on_opus:540` | carried | `A::test_the_resolver_policy_allows_editing_and_retries_once_on_opus` | |
 | `test_the_resolver_vendors_no_methodology:549` | carried | `A::test_the_resolver_vendors_no_methodology` | |
 | `test_the_resolver_prompt_states_the_merge_rules:572` | reshaped | `A::test_the_resolver_prompt_states_the_merge_rules` (10 rows, `the prompt ...`) | the `am` comment becomes the row ids |
@@ -96,6 +96,6 @@ No row is `left`: every `am` test has a proof.
 | `A::test_the_first_failing_lock_entry_wins_over_a_later_duplicate` | the order of the per-entry checks |
 | `A::test_a_symlink_that_stays_inside_methodology_loads` | the escape check compares real paths, it does not refuse every symlink |
 | `A::test_a_bundle_without_a_methodology_folder_loads_with_no_methodology` | no orphan check without the folder |
-| `A::test_the_packaged_bundles_are_the_twenty_seven_files_of_am` | no file lost in the copy |
+| `A::test_the_packaged_bundles_are_the_thirty_shipped_files` | no file lost in the copy |
 | `tests/modules/workflow/domain/test_errors.py::test_a_role_bundle_error_names_the_role_the_reason_and_the_path` | the error's message shape |
 | `tests/modules/workflow/application/ports/test_role_files.py::test_the_fake`, `::test_the_fake_refuses` | the fake answers as the port promises (Finding 3) |
