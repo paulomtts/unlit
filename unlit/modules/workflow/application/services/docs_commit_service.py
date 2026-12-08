@@ -43,7 +43,8 @@ class DocsCommitService:
         A bad argument, a worktree that is no existing absolute folder, a document outside the worktree or missing, is a
         `ValueError` before any git command and before any file is read; a plan that cannot be read raises its `OSError`
         before any git command. `PartlyIgnoredDocumentsError` when git ignores exactly one document, before anything is
-        written; `UntaggedDocumentsError` when tracked documents have nothing to commit and no commit on the branch
+        written; `SharedStaleBranchError` when a branch of an older plan holds another branch's commits, before anything is
+        reset or committed; `UntaggedDocumentsError` when tracked documents have nothing to commit and no commit on the branch
         carries the hash. Any other `GitError` propagates as it is."""
         root = required_worktree(worktree)
         if not self._files.is_folder(Path(root)):

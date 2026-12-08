@@ -335,6 +335,61 @@ def _task_relaunch(value: object) -> object:
     return _in_strings(lambda text: refusals.get(text, text))(value)
 
 
+PARKED_RELAUNCH = re.compile(
+    r"(?P<line>branch: (?P<prefix>[^/\n]+)/task-[^\n]*\nrelaunch: `unlit run --(?:card|milestone|story) <uuid:\d+>)`"
+)
+"""A cancel comment's relaunch line, with the branch line before it that gives the run's branch prefix."""
+
+RUN_END_RELAUNCH = re.compile(r"(?P<line>next: `unlit run --(?:milestone|story) <uuid:\d+>)`")
+"""A run-end comment's relaunch line."""
+
+RUN_END_PREFIXES = {"integrate_red_suite": "m3", "live_cancel_relaunch": "m3"}
+"""Per scenario whose run-end comment names a relaunch, the run's branch prefix."""
+
+
+def _relaunch_flags(value: object) -> object:
+    def parked(text: str) -> str:
+        return PARKED_RELAUNCH.sub(r"\g<line> --branch-prefix \g<prefix> --base-branch main`", text)
+
+    rewritten = _in_strings(parked)(value)
+    if not isinstance(value, dict) or value.get("scenario") not in RUN_END_PREFIXES:
+        return rewritten
+    flags = rf"\g<line> --branch-prefix {RUN_END_PREFIXES[value['scenario']]} --base-branch main`"
+    return _in_strings(lambda text: RUN_END_RELAUNCH.sub(flags, text))(rewritten)
+
+
+ESCALATED_REFUSAL = re.compile(
+    r"\(found: (?P<card><uuid:\d+>)=escalated\); `unlit status <run:\d+>` shows the run as it stands$"
+)
+"""The end of the refusal to resume a run whose card escalated."""
+
+ESCALATED_NEXT = re.compile(
+    r"next: `unlit resume <run:\d+>`(?P<why>\nwhy: `unlit logs <run:\d+> (?P<card><uuid:\d+>) --phase explore`)"
+)
+"""The next command of an escalation comment of a card that stopped at `explore`."""
+
+
+def _with_a_suite(card: str) -> str:
+    return f"`unlit run --card {card} --branch-prefix c1 --base-branch main --verify <command>`"
+
+
+def _escalated_resume(value: object) -> object:
+    def refusal(text: str) -> str:
+        return ESCALATED_REFUSAL.sub(
+            lambda found: f"{found[0]}; it has no verification suite, and a resume cannot add one to the walk it"
+            f" continues: start it again with {_with_a_suite(found['card'])}",
+            text,
+        )
+
+    rewritten = _in_strings(refusal)(value)
+    if not isinstance(value, dict) or value.get("scenario") != "contract_run":
+        return rewritten
+    comment = _in_strings(lambda text: ESCALATED_NEXT.sub(
+        lambda found: f"next: {_with_a_suite(found['card'])}{found['why']}", text,
+    ))
+    return comment(rewritten)
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
@@ -353,6 +408,8 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     ),
     Expectation("task-relaunch", "a-run-that-cannot-be-resumed-is-told-its-own-relaunch", _task_relaunch),
     Expectation("resumed-card-comment", "a-resumed-card-run-leaves-its-outcome-comment", _resumed_card_comment),
+    Expectation("relaunch-flags", "a-relaunch-comment-carries-the-branch-prefix-and-the-base", _relaunch_flags),
+    Expectation("escalated-resume", "an-escalated-card-run-is-resumed", _escalated_resume),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

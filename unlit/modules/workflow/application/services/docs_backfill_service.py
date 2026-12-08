@@ -2,9 +2,11 @@ from unlit.kernel.time import Clock
 from unlit.modules.workflow.application.logic.docs_commit import (
     BACKFILL_REFLOG,
     branch_carries,
+    branches_under_head_argv,
     excluded_range,
     is_stamped,
     linear_range,
+    other_branches,
     rebuild_commit,
     split_commit,
     stale_ref,
@@ -12,7 +14,7 @@ from unlit.modules.workflow.application.logic.docs_commit import (
 )
 from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.ports.scratch import Scratch
-from unlit.modules.workflow.domain.errors import GitError
+from unlit.modules.workflow.domain.errors import GitError, SharedStaleBranchError
 
 
 class DocsBackfillService:
@@ -30,9 +32,10 @@ class DocsBackfillService:
         that keeps the old tip (`refs/unlit/stale/<branch>/<sha8>-<UTC stamp>`), or `None` when nothing was done. The
         branch is then reset to `origin/<base>` when that resolves, else to `<base>`; with neither, nothing is done. No
         commit is rewritten; the clock is read once, only when a branch is retired. A document present in the worktree
-        keeps its bytes through the reset, written back and left staged, even when the base lacks it. A `GitError` of
-        the listing, a `cat-file`, the status, the tip, the preserving `update-ref`, the reset or the saving and
-        restoring of a document propagates as that object."""
+        keeps its bytes through the reset, written back and left staged, even when the base lacks it. When such a branch
+        also has the tip of another local branch on `HEAD` and on neither base, it is `SharedStaleBranchError` with
+        nothing preserved or reset. A `GitError` of the listing, a `cat-file`, the status, the branch listing, the tip,
+        the preserving `update-ref`, the reset or the saving and restoring of a document propagates as that object."""
         local = self._resolves(worktree, base_branch)
         if not local and not self._resolves(worktree, f"origin/{base_branch}"):
             return None
@@ -52,6 +55,9 @@ class DocsBackfillService:
         )
         if status.strip():
             return None
+        under = other_branches(self._git.run(branches_under_head_argv(worktree, excluded)), ref)
+        if under:
+            raise SharedStaleBranchError(branch=ref.removeprefix("refs/heads/"), base_branch=base_branch, others=under)
         tip = self._git.run(["-C", worktree, "rev-parse", "--verify", "HEAD^{commit}"]).strip()
         preserved = stale_ref(ref, tip, self._clock.now())
         self._git.run(["-C", worktree, "update-ref", preserved, tip])

@@ -64,3 +64,13 @@ def test_a_cancel_comment_relaunches_with_unlit_run_card():
 
     assert comment is not None
     assert (comment.card_id, "relaunch: `unlit run --card c1`" in comment.body.splitlines()) == ("c1", True)
+
+
+def test_an_escalation_of_a_walk_with_no_suite_names_the_relaunch_not_a_resume():
+    comment = card_outcome_comment(
+        run_id=RUN, card=CARD, drive=SubtaskDrive("escalated", "explore", "no suite"), stop=StopSignal(), branch=BRANCH,
+        token=TOKEN, branch_prefix="m9", base_branch="main", gated=False,
+    )
+
+    lines = comment.body.splitlines()
+    assert "next: `unlit run --card c1 --branch-prefix m9 --base-branch main --verify <command>`" in lines

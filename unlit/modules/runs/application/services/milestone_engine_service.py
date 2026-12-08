@@ -17,7 +17,7 @@ from unlit.modules.runs.application.logic.integrate_escalated_payload import int
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
 from unlit.modules.runs.application.logic.open_cards import open_cards
-from unlit.modules.runs.application.logic.relaunch_command import relaunch_command
+from unlit.modules.runs.application.logic.relaunch_command import relaunch_command, with_run_flags
 from unlit.modules.runs.application.logic.resumable_run import resumable_run
 from unlit.modules.runs.application.logic.resume_report import with_resume
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
@@ -258,7 +258,10 @@ def _comment_cancels(
             card_id=outcome.subtask,
             before_phase=outcome.before_phase,
             branch=recorded.rows[outcome.story][1][outcome.subtask].branch,
-            relaunch=f"{relaunch_command(pre.run_record)} {pre.run_record.config.story_id or pre.milestone_card.id}",
+            relaunch=with_run_flags(
+                f"{relaunch_command(pre.run_record)} {pre.run_record.config.story_id or pre.milestone_card.id}",
+                pre.branch_prefix, pre.base_branch,
+            ),
         )
         payload["warnings"].extend(poster.post(comment, pre.root))
 
@@ -280,6 +283,7 @@ def _run_end(
     comment = compose_run_end(
         run_id=pre.run_id, milestone_id=pre.milestone_card.id, token=recorded.token,
         payload={**payload, "total": total}, story_id=pre.run_record.config.story_id,
+        branch_prefix=pre.branch_prefix, base_branch=pre.base_branch,
     )
     payload["warnings"].extend(poster.post(comment, pre.root))
     return payload

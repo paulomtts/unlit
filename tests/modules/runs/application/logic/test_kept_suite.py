@@ -1,6 +1,6 @@
 import pytest
 
-from unlit.modules.runs.application.logic.kept_suite import kept_suite
+from unlit.modules.runs.application.logic.kept_suite import keeps_no_gate, kept_suite
 
 
 def pooled(*items: object) -> dict[str, object]:
@@ -37,3 +37,14 @@ def test_the_kept_suite_is_a_new_list():
     kept.append("b")
 
     assert (kept is stored, stored) == (False, ["a"])
+
+
+@pytest.mark.parametrize("content, ungated", [
+    pytest.param({"commands": [], "allow_no_verification": False}, True, id="neither"),
+    pytest.param({"commands": []}, True, id="no opt-out recorded"),
+    pytest.param({"commands": [], "allow_no_verification": True}, False, id="the opt-out"),
+    pytest.param({"commands": ["uv run pytest"]}, False, id="a suite"),
+    pytest.param({}, False, id="nothing kept to judge"),
+])
+def test_keeps_no_gate(content, ungated):
+    assert keeps_no_gate({"context_pool": {"items": [{"id": "subtask", "content": content}]}}) is ungated

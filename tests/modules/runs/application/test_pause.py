@@ -49,7 +49,7 @@ REPO_DIR = "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo
         {RUN: ControlRequest("pause", "cancel", EARLIER, True)}, PauseRun(RUN, FOLDER),
         ControlRequested({
             "run_id": RUN, "command": "pause", "effective": "cancel", "requested_at": EARLIER.isoformat(),
-            "already_requested": True, "message": "pause was already requested for run r1; the effective request is cancel",
+            "already_requested": True, "message": "cancel was already requested for run r1 and covers a pause, so nothing was recorded",
         }),
         id="already-requested",
     ),

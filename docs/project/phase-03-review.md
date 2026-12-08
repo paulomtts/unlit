@@ -34,7 +34,7 @@ Items 7 and 8 delete code that existing tests name; the maintainer approved both
    as the record's defaults, and imported by `settings.py`; the record's `Dispatch.timeout` is a `HarnessSeconds`
    defaulting to the new `DEFAULT_HARNESS_TIMEOUT`.
 3. `SEAM_REASON` and `UNKNOWN_REASON` are built from `FORMS` (the implemented modes) and `LauncherMode`; the texts are
-   unchanged, pinned by `tests/modules/harness/domain/test_launcher_form.py`.
+   unchanged, pinned by `tests/modules/harness/application/logic/test_wrap_argv.py`.
 4. `Launchers.spawning` refuses a mode through `LauncherForm.of`.
 5. `AgentPhase.turn_timeout`, `AgentPhase.loop_back` and `Workflow.skipped_between` hold the three rules, tested in
    `tests/modules/workflow/domain/test_phases.py`; `STEP_TIMEOUT` stays in the adapter.

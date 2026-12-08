@@ -1658,7 +1658,7 @@ Milestone 5 brought over, into `runs` unless named:
   `HarnessIsolationProbe` in `unlit/bootstrap/`; `pause` and `cancel` as `ControlService`, `reset` as `ResetService`,
   `resume` as `ResumeService` and `TaskResumeService`; `HANDLED` as the result variants of `RunsController`, which the
   commands render as the frozen envelope.
-- The rest of `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS` in `domain/settings.py`, read by
+- The rest of `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS` in `domain/models.py`, read by
   `application/logic/new_run_settings.py` ([test_models.md](test_models.md)); the context variable and its getter are
   not brought over.
 - The rest of `prompt.py`: reading the repository documents a phase declares, as `workflow`'s port `RepoDocReader` and

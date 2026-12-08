@@ -47,7 +47,7 @@ CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py",))
 GAVE_UP = WalkEnd("escalated", "resolve", "could not finish the merge")
 RED = SuiteVerdict("failed", "verification failed: uv run pytest — exit 1 — 1 failed")
 LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
-RELAUNCH = f"unlit run --milestone {MILESTONE}"
+RELAUNCH = f"unlit run --milestone {MILESTONE} --branch-prefix {PREFIX} --base-branch main"
 INTEGRATE_NAMES = frozenset({"integrations", "merge_tip", "verify_suite"})
 TURN_A1 = a_checkpoint(A1, 4, "turn", phase="review", digest=TASK_DIGEST, run_id=MILESTONE_RUN_ID)
 STALE_A1 = a_checkpoint(A1, 4, "turn", phase="review", digest="task-digest-0", run_id=MILESTONE_RUN_ID)
@@ -660,6 +660,7 @@ def test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end():
     first_end = run_end(first, total=3, run_id=MILESTONE_RUN_ID)
     again_end = compose_run_end(
         run_id=MILESTONE_RUN_ID, milestone_id=MILESTONE, token="lease-token-2", payload={**again, "total": 3},
+        branch_prefix=PREFIX, base_branch="main",
     )
     assert (first["paused"], again["done"], run_ends(rig)) == (True, True, [first_end.body, again_end.body])
 

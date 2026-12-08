@@ -51,10 +51,11 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     restored,
     retire_probes,
     saved,
+    under_head,
     unresolved,
 )
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
-from unlit.modules.workflow.domain.errors import GitError
+from unlit.modules.workflow.domain.errors import GitError, SharedStaleBranchError
 
 NOW = datetime(2026, 12, 3, 2, 7, 7, tzinfo=timezone.utc)
 MINE = "9" * 40
@@ -174,7 +175,9 @@ def test_each_scratch_file_is_released_before_the_next_is_held():
 
 def stale(message: str | None = None, origin: bool = False, status: str = "", changes: dict | None = None) -> dict:
     return {**on_task(OLD, f"{OLD} {BASE}\n", "", {OLD: old() if message is None else old(message)}, origin=origin),
-            dirty(): status, preserve(STALE, OLD): "", reset("main"): "", is_ancestor(): "", reset("origin/main"): "",
+            dirty(): status, under_head(): f"{TASK}\n", under_head(excluding(True)): f"{TASK}\n",
+            under_head(["^origin/main"]): f"{TASK}\n",
+            preserve(STALE, OLD): "", reset("main"): "", is_ancestor(): "", reset("origin/main"): "",
             saved(SPEC): f"{blob_of(SPEC)}\n", saved(PLAN): f"{blob_of(PLAN)}\n",
             **restoring(SPEC), **restoring(PLAN), **(changes or {})}
 
@@ -184,7 +187,8 @@ def restoring(path: str) -> dict[tuple[str, ...], object]:
 
 
 def retired(origin: bool = False, present: tuple[str, ...] = (SPEC, PLAN)) -> list[tuple[str, ...]]:
-    return [*retire_probes(origin), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
+    return [*retire_probes(origin), cat(OLD), dirty(), under_head(excluding(origin)), head_tip(), preserve(STALE, OLD),
+            resolves("origin/main"),
             saved(SPEC), saved(PLAN), reset("origin/main" if origin else "main"),
             *[call for path in present for call in restored(path)]]
 
@@ -194,8 +198,8 @@ RETIREMENTS = [
     pytest.param(stale(changes={saved(SPEC): ABSENT_DOCUMENT}), STALE, retired(present=(PLAN,)), 1,
                  id="a document missing from the worktree is not restored"),
     pytest.param(stale(changes={saved(PLAN): SAVE_FAILED}), SAVE_FAILED,
-                 [*retire_probes(), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"), saved(SPEC),
-                  saved(PLAN)], 1, id="a document that cannot be saved stops the retirement before the reset"),
+                 [*retire_probes(), cat(OLD), dirty(), under_head(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
+                  saved(SPEC), saved(PLAN)], 1, id="a document that cannot be saved stops the retirement before the reset"),
     pytest.param(stale(changes={listing(excluding()): f"{MINE} {OLD}\n{OLD} {BASE}\n",
                                 cat(MINE): raw(TREES["b"], OLD, AUTHORS["b"], COMMITTERS["b"], f"my work\n\nPlan-Hash: {DIGEST}\n")}),
                  None, [*retire_probes(), cat(MINE)], 0, id="a branch with some commits of this plan resumes untouched"),
@@ -216,7 +220,8 @@ RETIREMENTS = [
     pytest.param({**stale(origin=True), resolves("main"): unresolved("main"),
                   listing(["^origin/main"]): f"{OLD} {BASE}\n"}, STALE,
                  [resolves("main"), resolves("origin/main"), head_ref(), resolves("origin/main"), listing(["^origin/main"]),
-                  *retired(origin=True)[4:]], 1, id="a stale branch on a base only origin holds is recreated on it"),
+                  cat(OLD), dirty(), under_head(["^origin/main"]), *retired(origin=True)[7:]], 1,
+                 id="a stale branch on a base only origin holds is recreated on it"),
     pytest.param({resolves("main"): f"{BASE}\n", head_ref(): DETACHED}, None, [resolves("main"), head_ref()], 0,
                  id="a detached head retires nothing"),
     pytest.param(stale(changes={head_ref(): "refs/tags/v1\n"}), None, [resolves("main"), head_ref()], 0,
@@ -225,9 +230,25 @@ RETIREMENTS = [
                  id="a failing reset propagates after the tip is preserved"),
     pytest.param(stale(status="\n"), STALE, retired(), 1, id="a status of a lone newline is clean"),
     pytest.param(stale(changes={preserve(STALE, OLD): PRESERVE_FAILED}), PRESERVE_FAILED,
-                 [*retire_probes(), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD)], 1,
+                 [*retire_probes(), cat(OLD), dirty(), under_head(), head_tip(), preserve(STALE, OLD)], 1,
                  id="a failing preserve propagates before any reset"),
 ]
+
+
+@pytest.mark.parametrize("listed, others", [
+    pytest.param(f"refs/heads/t/task-b\n{TASK}\n", ("t/task-b",), id="a branch it is stacked on"),
+    pytest.param("refs/heads/t/task-a\nrefs/heads/t/task-b\n", ("t/task-a", "t/task-b"), id="a whole stack"),
+])
+def test_a_stale_branch_holding_another_branchs_commits_is_refused_and_left_as_it_is(listed, others):
+    git = FakeGitPort(stale(changes={under_head(): listed}))
+    clock = FakeClock(NOW)
+
+    with pytest.raises(SharedStaleBranchError) as raised:
+        DocsBackfillService(git, FakeScratch(), clock).retire_stale_branch(WT, "main", DIGEST, (SPEC, PLAN))
+
+    assert (raised.value.branch, raised.value.base_branch, raised.value.others, clock.reads) == ("task", "main", others, 0)
+    assert git.calls == [list(argv) for argv in [*retire_probes(), cat(OLD), dirty(), under_head()]]
+    assert f"--base-branch <one of: {', '.join(others)}>" in str(raised.value)
 
 
 @pytest.mark.parametrize("given, then, calls, reads", RETIREMENTS)

@@ -1,9 +1,11 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
 
+from tests.modules.runs.application.services.board_seeds import PREFIX
 from tests.modules.runs.application.services.story_rig import (
     A1,
     A1_BRANCH,
@@ -22,7 +24,7 @@ from tests.modules.runs.application.services.story_rig import (
     an_in_flight_subtask,
     post,
 )
-from tests.modules.runs.builders import an_attempt
+from tests.modules.runs.builders import a_checkpoint, an_attempt
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_done, compose_escalated
 from unlit.modules.runs.application.logic.resumed_run import resumed_run
@@ -39,6 +41,7 @@ from unlit.modules.runs.domain.errors import (
     SubtaskWalkError,
 )
 from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
 CLAIM = f"card:{A1}"
@@ -223,7 +226,9 @@ def test_a_refused_checkpoint_writes_nothing_under_the_released_hold(checkpoints
     pytest.param(
         [an_in_flight_subtask("escalated")], (), (), NotResumableError,
         f"run {TASK_RUN_ID!r} has no subtask recorded 'started' or 'stopped', so there is no work in flight to pick up"
-        f" (found: {A1}=escalated); `unlit status {TASK_RUN_ID}` shows the run as it stands",
+        f" (found: {A1}=escalated); `unlit status {TASK_RUN_ID}` shows the run as it stands; it has no verification"
+        " suite, and a resume cannot add one to the walk it continues: start it again with"
+        f" `unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --verify <command>`",
         id="nothing-in-flight-escalated",
     ),
     pytest.param(
@@ -337,7 +342,7 @@ def canceled_mid_walk(stop: StopSignal) -> SubtaskDrive:
     )], id="escalated"),
     pytest.param(canceled_mid_walk, [compose_canceled(
         run_id=TASK_RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH,
-        relaunch=f"unlit run --card {A1}",
+        relaunch=f"unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main",
     )], id="canceled"),
     pytest.param(SubtaskDrive("stopped", before_phase="implement"), [], id="paused"),
 ])
@@ -368,3 +373,102 @@ def test_a_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_writ
     assert str(caught.value) == message
     assert (rig.journal, rig.driven()) == ([("hold", TASK_RUN_ID, (CLAIM,)), ("release", TOKEN)], [])
 
+
+
+VERIFIABLE = RunConfig(verify=["uv run pytest"])
+TURN = a_checkpoint(A1, 4, "turn", phase="review", digest=TASK_DIGEST, run_id=TASK_RUN_ID)
+ENDED = a_checkpoint(A1, 5, "escalated", digest=TASK_DIGEST, run_id=TASK_RUN_ID)
+
+
+def an_escalated_run() -> Run:
+    return a_recorded_task_run([an_in_flight_subtask("escalated")], status="escalated", config=VERIFIABLE)
+
+
+@pytest.mark.parametrize("checkpoints", [
+    pytest.param((TURN, ENDED), id="an escalation ended the walk"),
+    pytest.param((TURN,), id="the turn is still the newest"),
+])
+def test_an_escalated_card_is_continued_from_its_newest_turn(checkpoints):
+    rig = a_resume_rig(checkpoints)
+
+    payload = resume(rig, an_escalated_run())
+
+    assert ([entry[-1] for entry in rig.driven()], payload["status"], rig.statuses()["run"]) == ([TURN], "done", "done")
+
+
+def test_an_escalated_card_with_no_turn_saved_is_refused_with_nothing_written():
+    rig = a_resume_rig((ENDED,))
+
+    with pytest.raises(NotResumableError, match="no turn left to run"):
+        resume(rig, an_escalated_run())
+
+    assert rig.driven() == []
+
+
+@pytest.mark.parametrize("status", ["done", "merged", "canceled", "archived"])
+def test_an_escalated_card_finished_or_dropped_since_is_not_run_again(status):
+    rig = a_resume_rig((TURN, ENDED))
+    rig.board.board.cards[A1].status = status
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, an_escalated_run())
+
+    assert (str(caught.value), rig.journal) == (
+        f"run {TASK_RUN_ID} escalated, but card {A1} is {status} since, so there is nothing left to continue", [],
+    )
+
+
+@pytest.mark.parametrize("recorded", ["started", "stopped"])
+@pytest.mark.parametrize("status", ["merged", "canceled", "archived"])
+def test_a_card_a_person_has_closed_is_not_resumed(recorded, status):
+    rig = a_resume_rig()
+    rig.board.board.cards[A1].status = status
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, a_recorded_task_run([an_in_flight_subtask(recorded)], config=VERIFIABLE))
+
+    assert (str(caught.value), rig.journal) == (
+        f"run {TASK_RUN_ID} {recorded}, but card {A1} is {status} since, so there is nothing left to continue", [],
+    )
+
+
+@pytest.mark.parametrize("recorded", ["started", "stopped"])
+def test_an_in_flight_card_that_is_done_is_still_resumed_to_finish_its_records(recorded):
+    rig = a_resume_rig()
+    rig.board.board.cards[A1].status = "done"
+
+    resume(rig, a_recorded_task_run([an_in_flight_subtask(recorded)], config=VERIFIABLE))
+
+    assert len(rig.driven()) == 1
+
+
+def test_a_started_card_whose_walk_ended_escalated_is_continued_from_its_newest_turn():
+    rig = a_resume_rig((TURN, ENDED))
+
+    resume(rig, a_recorded_task_run(config=VERIFIABLE))
+
+    assert [entry[-1] for entry in rig.driven()] == [TURN]
+
+
+def keeping(commands: list[str], allow_no_verification: bool) -> RunCheckpoint:
+    content = {"commands": commands, "allow_no_verification": allow_no_verification}
+    return replace(TURN, agent={**TURN.agent, "context_pool": {"items": [{"id": "subtask", "content": content}]}})
+
+
+def test_an_escalated_card_whose_walk_has_no_suite_is_refused_with_the_relaunch():
+    rig = a_resume_rig((keeping([], False), ENDED))
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, an_escalated_run(), commands=("uv run pytest",))
+
+    assert (f"`unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --verify <command>`" in str(caught.value),
+            rig.driven(), rig.runs()) == (True, [], [])
+
+
+def test_an_escalated_card_run_with_the_opt_out_is_continued():
+    turn = keeping([], True)
+    rig = a_resume_rig((turn, ENDED))
+
+    resume(rig, an_escalated_run())
+
+    assert [entry[-1] for entry in rig.driven()] == [turn]

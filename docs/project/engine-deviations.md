@@ -1282,3 +1282,90 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `am`'s pin of the 30 minutes became
   `tests/modules/workflow/domain/test_phases.py::test_defaults_match_the_declared_shape`; the new pin is
   `test_a_phase_declared_without_a_timeout_passes_against_the_default_launcher_timeout` there.
+- **Commit.** `54a7499`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A card run is refused on a branch that does not fit its base
+
+- **`am`.** `run --card` reuses an existing task branch whatever base it is given. A branch a milestone run stacked on
+  other cards, run again on `main`, is taken as stale at the docs commit and reset to `main`; a branch cut from `main`
+  and run again on a predecessor's branch is used without that predecessor's work.
+- **`unlit`.** The card run's preflight refuses with `CardBranchError`, nothing written, when the existing branch has
+  another stack branch's tip on it that is not on the base, naming the nearest as the base to run on, and when the base
+  is a stack branch (`<prefix>/task-*`, `<prefix>/base-*`, `*-integrate`) the branch does not hold. Any other base may
+  have moved since the branch was cut and is not checked. Milestone, story and board runs make no such check.
+- **Differs from.** No recording: no recorded card run reuses a stacked branch. The pins are
+  `tests/acceptance/test_card_recovery.py` and the rows of
+  `tests/modules/runs/application/services/test_card_branch_service.py::test_refuse_misfit`.
+- **Commit.** `f46c8c2`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A stale branch holding another branch's commits is not reset
+
+- **`am`.** A branch whose commits since the base all carry another plan's hash is preserved and reset to the base,
+  whoever's commits they are.
+- **`unlit`.** When such a branch has the tip of another local branch on it that is not on the base,
+  `DocsBackfillService.retire_stale_branch` raises `SharedStaleBranchError`, nothing preserved or reset, and the card
+  escalates at the docs commit with the branches named. A branch holding the older commits of a predecessor that was
+  itself recreated is reset as before, since no branch's tip is among them.
+- **Differs from.** No recording. The pin is
+  `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_a_stale_branch_holding_another_branchs_commits_is_refused_and_left_as_it_is`.
+- **Commit.** `d712b17`.
+- **Milestone 5.** The replay need expect nothing.
+
+## An escalated card run is resumed
+
+- **`am`.** `resume` of a `task` run picks up only a subtask recorded `started` or `stopped`, so an escalated card run
+  is refused, although its card comment says `next: ... resume <run>`.
+- **`unlit`.** An escalated subtask is picked up too, from the card's newest turn, so the failed phase runs again, as a
+  milestone resume does. It is refused when the card is `done`, `merged`, `canceled` or `archived` since, and when the
+  walk has neither a verification suite nor the opt-out: a continued walk keeps the suite it was saved with, so it would
+  escalate at the same gate. That refusal, and such a run's escalation comment, name the `run --card` that passes a
+  suite. A `started` or `stopped` subtask whose newest checkpoint an escalation ended, with no turn in it, is continued
+  from the run's newest turn too, where `am` refuses it with `no turn left to run`.
+- **Differs from.** `contract_run`, whose `no-verify-resume` is refused with the longer message and whose escalation
+  comment names the relaunch (the `escalated-resume` expectation). `am`'s
+  `test_a_pygents_resume_refuses_a_phase_escalation_and_writes_nothing` and its two `select_resumable` refusals of an
+  escalated subtask are not kept. The pins are `tests/acceptance/test_card_recovery.py` (kept in the acceptance tier so
+  every card runs it: the maintainer's call of 2026-12-08) and, in
+  `tests/modules/runs/application/services/test_task_resume_service.py`,
+  `test_an_escalated_card_is_continued_from_its_newest_turn` and
+  `test_a_started_card_whose_walk_ended_escalated_is_continued_from_its_newest_turn`.
+- **Commit.** `f46c8c2`.
+- **Milestone 5.** The replay expects `escalated-resume` in `contract_run`.
+
+## A relaunch comment carries the branch prefix and the base
+
+- **`am`.** A cancel or run-end comment says to relaunch with `run --card <id>` or `run --milestone <id>`, which is
+  refused for lack of `--branch-prefix`.
+- **`unlit`.** The command carries `--branch-prefix` and `--base-branch` as the run recorded them. The verification
+  suite is not repeated: it comes from `unlit.toml` or from `--verify`.
+- **Differs from.** `contract_cancel`, `contract_reset`, `contract_resume`, `integrate_red_suite` and
+  `live_cancel_relaunch` (the `relaunch-flags` expectation). The pin is
+  `tests/modules/runs/application/logic/test_relaunch_command.py::test_with_run_flags`.
+- **Commit.** `f46c8c2`.
+- **Milestone 5.** The replay expects `relaunch-flags` where a recording
+  holds a cancel or run-end relaunch.
+
+## A pause after a cancel says the cancel covers it
+
+- **`am`.** `pause` of a run asked to cancel answers `pause was already requested`, though it never was.
+- **`unlit`.** It answers that a cancel was already requested, covers a pause, and nothing was recorded.
+- **Differs from.** No recording. The pin is the row `pause-covered-by-cancel` of
+  `tests/modules/runs/application/logic/test_control_payload.py`.
+- **Commit.** `f7d1979`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A card a person has closed is neither run nor resumed
+
+- **`am`.** `run --card` and `resume` of a `task` run drive a card whatever status the board shows, so a card marked
+  `merged`, `canceled` or `archived` is built again and gets a `done` comment.
+- **`unlit`.** `run --card` refuses such a card with `ClosedCardError`, and `resume` with `NotResumableError`, nothing
+  written. A `done` card still runs again, and a `started` or `stopped` subtask of a `done` card is still resumed, since
+  only its final records may be missing.
+- **Differs from.** No recording. The pins are
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_card_a_person_has_closed_is_refused_before_its_parent_or_the_clock_is_read`
+  and `tests/modules/runs/application/services/test_task_resume_service.py::test_a_card_a_person_has_closed_is_not_resumed`.
+- **Commit.** `472c7f3`.
+- **Milestone 5.** The replay need expect nothing.
+

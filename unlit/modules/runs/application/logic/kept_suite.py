@@ -19,3 +19,13 @@ def kept_suite(agent: Mapping[str, Any]) -> list[str] | None:
         commands = content.get("commands") if isinstance(content, Mapping) else None
         return list(commands) if isinstance(commands, list) else None
     return None
+
+
+def keeps_no_gate(agent: Mapping[str, Any]) -> bool:
+    """Whether the saved agent state `agent` keeps an empty suite (`kept_suite`) and no `allow_no_verification`, so
+    that a walk continued from it cannot pass verification whatever a resume is given."""
+    if kept_suite(agent) != []:
+        return False
+    items = agent["context_pool"]["items"]
+    content = next(item["content"] for item in items if isinstance(item, Mapping) and item.get("id") == "subtask")
+    return not content.get("allow_no_verification")
