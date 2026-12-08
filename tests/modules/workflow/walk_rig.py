@@ -215,15 +215,21 @@ CLEAN: Mapping[str, str] = {
 
 
 PROTECTED_LISTED = (
-    "-C", WT, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "unlit.toml",
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
+    "--exclude-per-directory=.gitignore", "--", "unlit.toml", ".gitignore",
 )
 """The listing a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
 
-PROTECTED_COMMITTED = ("-C", WT, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml")
+PROTECTED_COMMITTED = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml", ".gitignore",
+)
 """The tree entries a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
 
-HIDDEN_FLAGS = ("-C", WT, "ls-files", "-v", "-z")
+HIDDEN_FLAGS = ("-C", WT, "--no-replace-objects", "ls-files", "-v", "-z")
 """The index listing with its flags that the fixer's commit gate asks git for in `WT`."""
+
+FIX_STATUS = ("-C", WT, "--no-replace-objects", "status", "--porcelain", "--untracked-files=all")
+"""The status the fixer's commit gate asks git for in `WT`."""
 
 
 def clean_git() -> dict[tuple[str, ...], object]:
@@ -234,6 +240,7 @@ def clean_git() -> dict[tuple[str, ...], object]:
         PROTECTED_LISTED: "unlit.toml\0",
         PROTECTED_COMMITTED: "",
         HIDDEN_FLAGS: "",
+        FIX_STATUS: "",
         REFS: refs(BASE, BRANCH),
         LIST: porcelain((REPO, BASE)),
         PROBE: NO_ORIGIN,

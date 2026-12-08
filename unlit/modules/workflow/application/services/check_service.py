@@ -9,6 +9,7 @@ from unlit.modules.workflow.application.logic.findings import check_report, find
 from unlit.modules.workflow.application.logic.merge_gate import dirty_paths
 from unlit.modules.workflow.application.logic.protected_paths import (
     changed_paths,
+    ignore_files,
     listed_paths,
     pathspecs,
     protected_entries,
@@ -62,12 +63,15 @@ class CheckService:
         A command that prints a findings document adds a row per finding, whatever its exit code; one that exits 0 with
         no finding adds nothing. A command that cannot be started, prints no findings document, or exits non-zero with no
         finding raises `CheckError` naming it and its argv, and no later command runs. `protected` holds, once every
-        command ran, the fingerprint of `unlit.toml` and each entry of `protected`: one key per path git lists at or
-        under them, tracked or untracked but not ignored, or holds there at `HEAD`, as its posix path relative to the
-        worktree, sorted. Its value is `<working> | <committed>`: `<working>` is `file <sha256 of the bytes>`,
-        `link <target>` (never followed), `folder`, `missing`, or `beyond a link` when a folder on the way is a link
-        (nothing past it is read); `<committed>` is `<mode> <object>` as `HEAD` holds the path, else `uncommitted`. A
-        file git ignores adds no key; a missing entry adds nothing. A `GitError` listing them propagates.
+        command ran, the fingerprint of `unlit.toml`, each entry of `protected` and the `.gitignore` of every folder
+        above them (`ignore_files`): one key per path git lists at or under them, tracked or untracked but not ignored
+        by the repository's own `.gitignore` files (`.git/info/exclude` and a global excludes file are not read), or
+        holds there at `HEAD`, as its posix path relative to the worktree, sorted. Its value is
+        `<working> | <committed>`: `<working>` is `file <sha256 of the bytes>`, `link <target>` (never followed),
+        `folder`, `missing`, or `beyond a link` when a folder on the way is a link (nothing past it is read);
+        `<committed>` is `<mode> <object>` as `HEAD` holds the path, else `uncommitted`. Git is asked with replace refs
+        ignored, so a replaced object never stands in for what the branch holds. A file those `.gitignore` files ignore
+        adds no key; a missing entry adds nothing. A `GitError` listing them propagates.
 
         With `committed`, after those refusals and before the logs or any command, a worktree that `fix_committed_gate`
         would block raises `UncommittedError`, its text that verdict's detail with `the worktree holds work no commit
@@ -131,7 +135,8 @@ class CheckService:
 
     def fix_committed_gate(self, worktree: object) -> dict[str, str] | None:
         """`None` when `git status --porcelain --untracked-files=all` in `worktree` lists nothing and no index entry is
-        hidden from it (`git ls-files -v`, `hidden_paths`); otherwise a verdict blocked on `fix`. Its detail is
+        hidden from it (`git ls-files -v`, `hidden_paths`), both asked with replace refs ignored; otherwise a verdict
+        blocked on `fix`. Its detail is
         `the fix is not committed, so the branch would not hold it: <each status line as dirty_paths shows it, joined
         by "; ">` when the status lists any, then, after `. ` when both, `git status cannot see <each hidden entry,
         joined by ", ">, so the branch may not hold what the tree does` when any is hidden. A `GitError` propagates:
@@ -140,8 +145,8 @@ class CheckService:
         return None if detail is None else {"blocked": "fix", "detail": detail}
 
     def _uncommitted(self, worktree: str) -> tuple[list[str], list[str]]:
-        status = self._git.run(["-C", worktree, "status", "--porcelain", "--untracked-files=all"])
-        flags = self._git.run(["-C", worktree, "ls-files", "-v", "-z"])
+        status = self._git.run(["-C", worktree, "--no-replace-objects", "status", "--porcelain", "--untracked-files=all"])
+        flags = self._git.run(["-C", worktree, "--no-replace-objects", "ls-files", "-v", "-z"])
         return dirty_paths(status), hidden_paths(flags)
 
     def _findings(
@@ -168,11 +173,14 @@ class CheckService:
         return finding_rows(shown, findings)
 
     def _fingerprint(self, worktree: str, entries: list[str]) -> dict[str, str]:
-        spec = pathspecs(entries)
+        spec = pathspecs([*entries, *ignore_files(entries)])
         listed = listed_paths(self._git.run([
-            "-C", worktree, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", *spec,
+            "-C", worktree, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
+            "--exclude-per-directory=.gitignore", *spec,
         ]))
-        committed = tree_entries(self._git.run(["-C", worktree, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", *spec]))
+        committed = tree_entries(self._git.run([
+            "-C", worktree, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", *spec,
+        ]))
         base = Path(worktree)
         root = self._files.real_path(base)
         return {

@@ -10,11 +10,11 @@ from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.fake_suite_logs import FakeSuiteLogs
-from tests.modules.workflow.application.services.integrate_answers import status
 from tests.modules.workflow.walk_rig import (
     CARD_ID,
     CHECKER,
     CLEAN_END,
+    FIX_STATUS,
     GATE_CONTEXT,
     RUN,
     WT,
@@ -108,7 +108,7 @@ def test_a_changed_protected_path_escalates_at_fix():
 
 def test_a_fix_left_uncommitted_escalates_at_fix():
     rig = Rig(checker=[FINDINGS])
-    rig.launcher.on_launch["fixer"] = lambda: rig.git.answers.__setitem__(status(WT), " M a.py\n")
+    rig.launcher.on_launch["fixer"] = lambda: rig.git.answers.__setitem__(FIX_STATUS, " M a.py\n")
 
     walked = rig.walk(check_commands=CHECKER)
 

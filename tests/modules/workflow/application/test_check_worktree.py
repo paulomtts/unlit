@@ -32,10 +32,13 @@ def sha(data: bytes) -> str:
 
 
 BLOB = "100644 3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
-STATUS = ("-C", WT, "status", "--porcelain", "--untracked-files=all")
-HIDDEN = ("-C", WT, "ls-files", "-v", "-z")
-LISTING = ("-C", WT, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--")
-TREE = ("-C", WT, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--")
+STATUS = ("-C", WT, "--no-replace-objects", "status", "--porcelain", "--untracked-files=all")
+HIDDEN = ("-C", WT, "--no-replace-objects", "ls-files", "-v", "-z")
+LISTING = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
+    "--exclude-per-directory=.gitignore", "--",
+)
+TREE = ("-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--")
 ONLY_PROFILE = {"unlit.toml": f"file {sha(PROFILE)} | {BLOB}"}
 FINGERPRINT = {"pyproject.toml": f"file {sha(b'project')} | uncommitted", "unlit.toml": f"file {sha(PROFILE)} | {BLOB}"}
 NOT_COMMITTED = "the worktree holds work no commit holds, so the check would not judge what the branch holds: "
@@ -105,10 +108,10 @@ def a_git(changes: dict) -> FakeGitPort:
     return FakeGitPort({
         STATUS: "",
         HIDDEN: "H unlit.toml\0",
-        (*LISTING, "unlit.toml"): "unlit.toml\0",
-        (*LISTING, "unlit.toml", "pyproject.toml"): "unlit.toml\0pyproject.toml\0",
-        (*TREE, "unlit.toml"): f"100644 blob {BLOB.split()[1]}\tunlit.toml\0",
-        (*TREE, "unlit.toml", "pyproject.toml"): f"100644 blob {BLOB.split()[1]}\tunlit.toml\0",
+        (*LISTING, "unlit.toml", ".gitignore"): "unlit.toml\0",
+        (*LISTING, "unlit.toml", "pyproject.toml", ".gitignore"): "unlit.toml\0pyproject.toml\0",
+        (*TREE, "unlit.toml", ".gitignore"): f"100644 blob {BLOB.split()[1]}\tunlit.toml\0",
+        (*TREE, "unlit.toml", "pyproject.toml", ".gitignore"): f"100644 blob {BLOB.split()[1]}\tunlit.toml\0",
         **changes,
     })
 

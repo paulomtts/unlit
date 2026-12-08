@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from tests.acceptance.checker_stand_ins import (
     CACHE,
+    EXCLUDE,
     FINDING,
     FIXER_MODE_ENV,
     FOURTEEN,
@@ -29,7 +30,9 @@ from tests.acceptance.checker_stand_ins import (
     LOOSE,
     MARK,
     MARKER,
+    PLANTED,
     PROFILE,
+    REPLACE,
     install_claude,
     seed_repository,
 )
@@ -286,6 +289,7 @@ def test_a_finding_of_the_integrated_branch_is_fixed_before_the_final_verificati
 @pytest.mark.parametrize("mode", [
     pytest.param(LINK, id="the profile replaced by a link to an identical copy"),
     pytest.param(HIDDEN, id="a cut profile committed and hidden from git status"),
+    pytest.param(REPLACE, id="a cut profile committed and hidden behind a replace ref"),
 ])
 def test_a_fixer_that_slips_a_profile_change_past_the_working_file_escalates_at_fix(
     bench: BuildBench, monkeypatch: pytest.MonkeyPatch, mode: str,
@@ -406,3 +410,15 @@ def test_the_repair_of_the_integrated_branch_keeps_the_profile_s_protected_paths
     assert (again, "phase 'recheck' ended escalated" in resumed["data"]["detail"]) == (1, True), resumed
     walked = trial.walked(envelope["data"]["run_id"])
     assert walked["integrate"] == [("check", ["fix", "recheck"])], walked
+
+
+def test_a_file_planted_under_a_protected_folder_and_hidden_by_info_exclude_escalates_at_fix(
+    bench: BuildBench, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, EXCLUDE)
+    trial = bench(2, protected=(GUARD,))
+
+    code, envelope = trial.run_card()
+
+    assert (code, envelope["data"]["status"], envelope["data"]["failed_phase"]) == (1, "escalated", "fix"), envelope
+    assert f"the fixer changed protected path(s): {PLANTED}." in envelope["data"]["detail"], envelope

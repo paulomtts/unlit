@@ -33,8 +33,8 @@ ROWS = [
 BRIEF = "3 finding(s) from the check:\n- a.py:3: unused import [F401]\n- b.py: too long\n- no docstring Fix: add one"
 NOT_A_DOCUMENT = 'lint printed no findings document (one JSON object with a "findings" list): '
 PROTECTED = ("architecture/", "missing", "pyproject.toml", "linked", "architecture/sub")
-STATUS = ("-C", WT, "status", "--porcelain", "--untracked-files=all")
-HIDDEN = ("-C", WT, "ls-files", "-v", "-z")
+STATUS = ("-C", WT, "--no-replace-objects", "status", "--porcelain", "--untracked-files=all")
+HIDDEN = ("-C", WT, "--no-replace-objects", "ls-files", "-v", "-z")
 PROFILE_BLOB = "100644 3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
 OTHER_BLOB = "100644 9e2f8a1c0b3d4e5f60718293a4b5c6d7e8f90a1b"
 LINK_BLOB = "120000 1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c"
@@ -53,15 +53,18 @@ def held(working: str, committed: str = PROFILE_BLOB) -> str:
     return f"{working} | {committed}"
 
 
-def ls_files(*entries: str) -> tuple[str, ...]:
+def ls_files(*entries: str, ignores: tuple[str, ...] = (".gitignore",)) -> tuple[str, ...]:
     return (
-        "-C", WT, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "unlit.toml",
-        *entries,
+        "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
+        "--exclude-per-directory=.gitignore", "--", "unlit.toml", *entries, *ignores,
     )
 
 
-def ls_tree(*entries: str) -> tuple[str, ...]:
-    return ("-C", WT, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml", *entries)
+def ls_tree(*entries: str, ignores: tuple[str, ...] = (".gitignore",)) -> tuple[str, ...]:
+    return (
+        "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml",
+        *entries, *ignores,
+    )
 
 
 def tree(entries: dict[str, str]) -> str:
@@ -73,13 +76,14 @@ def a_git(
     committed: dict[str, str] | None = None,
     entries: tuple[str, ...] = (),
     more: dict[tuple[str, ...], str] | None = None,
+    ignores: tuple[str, ...] = (".gitignore",),
 ) -> FakeGitPort:
     """A git that lists `listed` as tracked or not ignored, and holds `committed` at `HEAD`, for the protected `entries`
-    after `unlit.toml`; `more` adds answers by argv."""
+    after `unlit.toml` and the `ignores` above them; `more` adds answers by argv."""
     held_at_head = {"unlit.toml": PROFILE_BLOB} if committed is None else committed
     return FakeGitPort({
-        ls_files(*entries): "".join(f"{path}\0" for path in listed),
-        ls_tree(*entries): tree(held_at_head),
+        ls_files(*entries, ignores=ignores): "".join(f"{path}\0" for path in listed),
+        ls_tree(*entries, ignores=ignores): tree(held_at_head),
         **(more or {}),
     })
 
@@ -104,14 +108,18 @@ def a_service(runner=None, logs=None, files=None, git=None) -> CheckService:
 TREE_ENTRIES = ("architecture", "missing", "pyproject.toml", "linked", "architecture/sub")
 """The protected entries of `a_tree`, after `unlit.toml`, as the listings name them."""
 
+TREE_IGNORES = (".gitignore", "architecture/.gitignore")
+"""The `.gitignore` files above `a_tree`'s protected entries."""
+
 TREE_LISTED = (
-    "unlit.toml", "architecture/gone.md", "architecture/link.md", "architecture/new.md", "architecture/rules.md",
+    "unlit.toml", ".gitignore", "architecture/gone.md", "architecture/link.md", "architecture/new.md", "architecture/rules.md",
     "architecture/sub/deep.md", "linked", "pyproject.toml",
 )
 """What git lists of `a_tree`'s protected entries: tracked, or untracked and not ignored."""
 
 TREE_COMMITTED = {
     "unlit.toml": PROFILE_BLOB,
+    ".gitignore": OTHER_BLOB,
     "architecture/gone.md": OTHER_BLOB,
     "architecture/link.md": LINK_BLOB,
     "architecture/rules.md": OTHER_BLOB,
@@ -128,6 +136,7 @@ def a_tree() -> FakeFiles:
     return FakeFiles(
         files={
             ROOT / "unlit.toml": PROFILE,
+            ROOT / ".gitignore": b"__pycache__/\n",
             ROOT / "architecture" / "rules.md": b"rules",
             ROOT / "architecture" / "new.md": b"new",
             ROOT / "architecture" / "sub" / "deep.md": b"deep",
@@ -144,10 +153,11 @@ def a_tree() -> FakeFiles:
 
 def tree_git() -> FakeGitPort:
     """The git of `a_tree`."""
-    return a_git(TREE_LISTED, TREE_COMMITTED, TREE_ENTRIES)
+    return a_git(TREE_LISTED, TREE_COMMITTED, TREE_ENTRIES, ignores=TREE_IGNORES)
 
 
 TREE_PRINT = {
+    ".gitignore": held(f"file {sha(b'__pycache__/' + bytes([10]))}", OTHER_BLOB),
     "architecture/gone.md": held("missing", OTHER_BLOB),
     "architecture/link.md": held("link /case/outside/secret.md", LINK_BLOB),
     "architecture/new.md": held(f"file {sha(b'new')}", "uncommitted"),
@@ -338,10 +348,12 @@ def test_the_fingerprint_holds_each_listed_path_s_kind_and_what_head_holds_there
 
     assert report["protected"] == TREE_PRINT
     assert list(report["protected"]) == sorted(report["protected"])
-    assert git.calls == [list(ls_files(*TREE_ENTRIES)), list(ls_tree(*TREE_ENTRIES))]
+    assert git.calls == [
+        list(ls_files(*TREE_ENTRIES, ignores=TREE_IGNORES)), list(ls_tree(*TREE_ENTRIES, ignores=TREE_IGNORES)),
+    ]
     assert sorted(files.read) == [
-        ROOT / "architecture" / "new.md", ROOT / "architecture" / "rules.md", ROOT / "architecture" / "sub" / "deep.md",
-        ROOT / "pyproject.toml", ROOT / "unlit.toml",
+        ROOT / ".gitignore", ROOT / "architecture" / "new.md", ROOT / "architecture" / "rules.md",
+        ROOT / "architecture" / "sub" / "deep.md", ROOT / "pyproject.toml", ROOT / "unlit.toml",
     ]
     assert files.listed == []
 
@@ -360,7 +372,9 @@ def test_a_listed_path_under_a_linked_folder_is_not_read():
 
 def test_a_protected_entry_spelled_with_dots_or_doubled_slashes_is_listed_in_posix_form():
     files = FakeFiles(files={ROOT / "unlit.toml": PROFILE, ROOT / "a" / "b.md": b"b", ROOT / "c.md": b"c"})
-    git = a_git(("unlit.toml", "c.md", "a/b.md"), {"unlit.toml": PROFILE_BLOB}, ("c.md", "a/b.md"))
+    git = a_git(
+        ("unlit.toml", "c.md", "a/b.md"), {"unlit.toml": PROFILE_BLOB}, ("c.md", "a/b.md"), ignores=(".gitignore", "a/.gitignore"),
+    )
 
     report = a_service(files=files, git=git).run(["lint"], WT, ["./c.md", "a//b.md"])
 
@@ -378,7 +392,7 @@ def test_a_changed_added_or_removed_protected_path_fails_the_fix():
     files.write(ROOT / "architecture" / "added.md", b"added")
     del files.files[ROOT / "pyproject.toml"]
     files.write(ROOT / "unlit.toml", b"[check]\n")
-    git = a_git((*TREE_LISTED, "architecture/added.md"), TREE_COMMITTED, TREE_ENTRIES)
+    git = a_git((*TREE_LISTED, "architecture/added.md"), TREE_COMMITTED, TREE_ENTRIES, ignores=TREE_IGNORES)
 
     verdict = a_service(files=files, git=git).protected_untouched_gate(check, WT, PROTECTED)
 
@@ -533,3 +547,13 @@ def test_a_committed_check_refuses_uncommitted_work_before_any_command_and_other
     assert (runner.calls, logs.asked) == ([], [])
     clean = a_service(git=a_git(more={STATUS: "", HIDDEN: "H unlit.toml\0"}))
     assert clean.run(["lint"], WT, committed=True)["clean"] is True
+
+
+def test_a_changed_gitignore_above_a_protected_entry_fails_the_fix():
+    files = a_tree()
+    check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
+    files.write(ROOT / ".gitignore", b"__pycache__/\narchitecture/planted.md\n")
+
+    verdict = a_service(files=files, git=tree_git()).protected_untouched_gate(check, WT, PROTECTED)
+
+    assert verdict is not None and verdict["detail"].startswith("the fixer changed protected path(s): .gitignore.")

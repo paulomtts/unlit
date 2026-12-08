@@ -5,6 +5,7 @@ import pytest
 from unlit.modules.workflow.application.logic.protected_paths import (
     PROFILE_FILE,
     changed_paths,
+    ignore_files,
     listed_paths,
     pathspecs,
     protected_entries,
@@ -117,3 +118,8 @@ def test_tree_entries_reads_each_entry_s_mode_and_object_by_path():
 def test_a_tree_entry_of_another_shape_is_refused(listing):
     with pytest.raises(ValueError, match=re.escape(f"git ls-tree printed an entry it does not print: {listing[:-1]!r}")):
         tree_entries(listing)
+
+
+def test_the_ignore_files_are_the_gitignore_of_every_folder_above_each_entry_once_root_first():
+    assert ignore_files(["unlit.toml", "./a/b/c", "a//d", "e/"]) == [".gitignore", "a/.gitignore", "a/b/.gitignore"]
+    assert ignore_files([]) == []

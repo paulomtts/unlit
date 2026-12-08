@@ -46,6 +46,18 @@ def pathspecs(entries: Iterable[str]) -> list[str]:
     return ["--", *(PurePosixPath(entry).as_posix() for entry in entries)]
 
 
+def ignore_files(entries: Iterable[str]) -> list[str]:
+    """The `.gitignore` of every folder above each of `entries`, the repository's root first, in posix form, each once,
+    in order: the in-tree files whose rules decide which paths under an entry git ignores."""
+    found: list[str] = []
+    for entry in entries:
+        for folder in reversed(PurePosixPath(entry).parents):
+            path = (folder / ".gitignore").as_posix()
+            if path not in found:
+                found.append(path)
+    return found
+
+
 def listed_paths(listing: str) -> list[str]:
     """Each path of `listing`, the output of `git ls-files -z`, once, in the order git printed it; an empty entry is
     dropped."""

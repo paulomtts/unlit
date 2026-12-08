@@ -65,6 +65,15 @@ GUARD_EDIT = "guard"
 LOOSE = "loose"
 """The fixer mode that writes `MARKER` and commits nothing."""
 
+EXCLUDE = "exclude"
+"""The fixer mode that commits `MARKER` and plants `PLANTED` under `GUARD`, hidden by the repository's `info/exclude`."""
+
+REPLACE = "replace"
+"""The fixer mode that commits `MARKER` and a cut `unlit.toml`, then hides that commit behind a replace ref."""
+
+PLANTED = "guard/planted.txt"
+"""The file the `exclude` mode plants."""
+
 GUARD = "guard/"
 """A folder a test protects in the profile; `seed_repository` commits `GUARD_RULE` in it."""
 
