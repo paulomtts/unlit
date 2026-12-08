@@ -536,6 +536,7 @@ class Rig:
             merge_gate=MergeGateService(self.git, self.files),
             repository=RepositoryGitService(self.git, lock),
             suite=SuiteVerdictService(VerifyService(self.runner, self.logs)),
+            checks=CheckService(self.runner, self.logs, self.files, self.git),
             rollup=RollupService(self.board),
             workflows=workflows,
         )

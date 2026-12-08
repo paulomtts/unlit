@@ -127,6 +127,15 @@ class VerifySuite:
 
 
 @dataclass(frozen=True)
+class CheckWorktree:
+    """Run the checker `checks.commands` once, in order, in `worktree`, an existing absolute folder, and fingerprint
+    `unlit.toml` and `checks.protected`; `checks.max_fixes` is not used. Nothing is validated here."""
+
+    worktree: Path
+    checks: CheckSettings
+
+
+@dataclass(frozen=True)
 class SetCardStatus:
     """Write `status` on the card `card_id` of the board of the repository at `repo`, an absolute path, then roll it up
     the card's ancestors, under the board's write lock."""

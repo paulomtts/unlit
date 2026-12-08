@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from unlit.modules.workflow.application.logic.repository_git import required_repo
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
@@ -15,6 +16,9 @@ from unlit.modules.workflow.contract import (
     CheckpointMismatched,
     CheckRef,
     CheckRefResult,
+    CheckUnrunnable,
+    CheckWorktree,
+    CheckWorktreeResult,
     DescribeWorkflows,
     EnsureWorktree,
     EnsureWorktreeResult,
@@ -46,10 +50,12 @@ from unlit.modules.workflow.contract import (
     WalkSubtask,
     WalkSubtaskResult,
     WorkflowsDescribed,
+    WorktreeChecked,
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.errors import (
     BoardError,
+    CheckError,
     CheckpointMismatch,
     EngineError,
     GitError,
@@ -72,6 +78,7 @@ class WorkflowController:
         merge_gate: MergeGateService,
         repository: RepositoryGitService,
         suite: SuiteVerdictService,
+        checks: CheckService,
         rollup: RollupService,
         workflows: DeclaredWorkflowsService,
     ) -> None:
@@ -81,6 +88,7 @@ class WorkflowController:
         self._merge_gate = merge_gate
         self._repository = repository
         self._suite = suite
+        self._checks = checks
         self._rollup = rollup
         self._workflows = workflows
 
@@ -236,6 +244,23 @@ class WorkflowController:
             return StepRefused(str(error))
         except VerifyError as error:
             return SuiteUnrunnable(str(error))
+
+    def check_worktree(self, cmd: CheckWorktree) -> CheckWorktreeResult:
+        """Run the checker `checks.commands` once, in order, in `worktree`, as `CheckService.run` does with
+        `checks.protected` and no attempt folder, run id or card id: nothing is written.
+
+        `WorktreeChecked` with the check's report when every command ran, clean or with findings; its `protected` holds
+        the sha256 of `unlit.toml` and of each file at or under an entry of `checks.protected`. `CheckUnrunnable` with
+        the message naming the command and its arguments when one could not start, printed no findings document, or
+        exited non-zero with no finding: no later command ran. `StepRefused` with the message when `worktree` is not an
+        existing absolute folder, no command is left once blank ones are dropped, or the commands or `checks.protected`
+        are malformed: nothing ran. Any other exception propagates."""
+        try:
+            return WorktreeChecked(self._checks.run(cmd.checks.commands, cmd.worktree, cmd.checks.protected))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except CheckError as error:
+            return CheckUnrunnable(str(error))
 
     def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult:
         """Write `status` on the card `card_id`, then roll it up the card's ancestors, as `RollupService.set_status`

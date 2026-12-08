@@ -634,6 +634,7 @@ def _workflow(
         merge_gate=merge_gate,
         repository=RepositoryGitService(git, lock),
         suite=SuiteVerdictService(verify),
+        checks=checks,
         rollup=rollup,
         workflows=declared,
     )
