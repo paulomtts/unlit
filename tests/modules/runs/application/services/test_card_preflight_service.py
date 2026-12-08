@@ -1,13 +1,13 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock, call
 
 import pytest
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
+from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import (
     MILESTONE,
     MILESTONE_TITLE,
@@ -18,8 +18,10 @@ from tests.modules.runs.application.services.board_seeds import (
 )
 from tests.modules.runs.application.services.story_rig import fitting_branches
 from tests.modules.runs.builders import a_plan_id
+from unlit.modules.runs.application.logic.card_branch import lacks_base
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import BoardError, CardBranchError, ClaimedError, ParentlessCardError
@@ -40,7 +42,7 @@ class Rig:
     board: FakeRunsBoard
     records: FakeRunRecords
     clock: FakeClock
-    branches: Mock = field(default_factory=fitting_branches)
+    branches: CardBranchService = field(default_factory=fitting_branches)
 
     def service(self) -> CardPreflightService:
         return CardPreflightService(self.records, self.board, self.clock, self.branches)
@@ -235,14 +237,17 @@ def test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch():
 
 def test_a_card_whose_branch_does_not_fit_the_base_is_refused_before_the_clock_is_read():
     rig = a_rig()
-    refusal = CardBranchError("branch holds another card's work")
-    rig.branches.refuse_misfit.side_effect = refusal
     branch = branch_of(rig.board.board, SUBTASK)
+    ref, base = f"refs/heads/{branch}", f"{PREFIX}/task-b"
+    unmerged = ("for-each-ref", "--format=%(refname)", "--merged", ref, "--no-merged", base, "refs/heads/")
+    rig.branches = CardBranchService(FakeWorkflowSteps(
+        {unmerged: "", ("merge-base", "--is-ancestor", base, ref): None},
+        refs={ref: True, base: True, f"origin/{base}": False},
+    ))
 
     with pytest.raises(CardBranchError) as raised:
-        rig.run()
+        rig.run(base_branch=base)
 
-    assert (raised.value, rig.behind(), rig.branches.refuse_misfit.mock_calls) == (
-        refusal, ([], [], 0),
-        [call(ROOT, branch=branch, base_branch="main", worktree=worktree_for(ROOT, branch))],
+    assert (str(raised.value), rig.behind()) == (
+        lacks_base(branch, base, worktree_for(ROOT, branch)), ([], [], 0),
     )

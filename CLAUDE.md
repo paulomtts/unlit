@@ -47,5 +47,7 @@ parity.
    stays closed. `/audit` itself changes no code.
    A workflow status of `clean` means every selected axis ran and every finding was resolved; `incomplete` (an axis
    not audited or a finding not verified) is not a pass.
+   Work done outside a run is audited the same way before it is merged into `dev`, and `xarch review` is run on the
+   files any merge into `dev` changes.
 3. **Not in place.** No CI step runs the audit on a pull request: it needs an API key and costs tokens. Revisit after a
    few audit runs.

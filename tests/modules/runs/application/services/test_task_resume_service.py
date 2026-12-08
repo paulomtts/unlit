@@ -405,16 +405,25 @@ def test_an_escalated_card_with_no_turn_saved_is_refused_with_nothing_written():
     assert rig.driven() == []
 
 
-def test_an_escalated_card_that_is_done_since_is_not_run_again():
+@pytest.mark.parametrize("status", ["done", "merged", "canceled", "archived"])
+def test_an_escalated_card_finished_or_dropped_since_is_not_run_again(status):
     rig = a_resume_rig((TURN, ENDED))
-    rig.board.board.cards[A1].status = "done"
+    rig.board.board.cards[A1].status = status
 
     with pytest.raises(NotResumableError) as caught:
         resume(rig, an_escalated_run())
 
     assert (str(caught.value), rig.journal) == (
-        f"run {TASK_RUN_ID} escalated, but card {A1} is done since, so there is nothing left to continue", [],
+        f"run {TASK_RUN_ID} escalated, but card {A1} is {status} since, so there is nothing left to continue", [],
     )
+
+
+def test_a_started_card_whose_walk_ended_escalated_is_continued_from_its_newest_turn():
+    rig = a_resume_rig((TURN, ENDED))
+
+    resume(rig, a_recorded_task_run(config=VERIFIABLE))
+
+    assert [entry[-1] for entry in rig.driven()] == [TURN]
 
 
 def keeping(commands: list[str], allow_no_verification: bool) -> RunCheckpoint:

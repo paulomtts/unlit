@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 48,
+  "draft": 49,
   "updated": "2026-12-08",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-12-08",
     "note": "Phases 01 to 04 are done: the switch was made on 12-07 and `unlit` does the work of `brd` and `am`. Phase 05 is next, with its cards ready.",
-    "resume": "First the card recovery fixes (a failed card can be run or resumed again without losing the commits under it) go into `dev` and `main`. Then milestone `M05.2 card rules` runs, from the branch `m052-spec` rebased onto `dev`, and its result stays on a local branch for the owner. Still unproved under a real `claude`: a usage-limit wait and a resume across two installed commits. Known limits, not fixed: a detached run dies with the process group that started it, and `reset` leaves the card and story reading `started`."
+    "resume": "First the card recovery fixes (a failed card can be run or resumed again without losing the commits under it) go into `dev` and `main`. Then milestone `M05.2 card rules` runs, from the branch `m052-spec` rebased onto `dev`, and its result stays on a local branch for the owner. Still unproved under a real `claude`: a usage-limit wait and a resume across two installed commits. Known limits, not fixed: a detached run stays in the systemd scope of whatever started it and dies with that scope, and `reset` leaves the card and story reading `started`."
   },
   "stand": {
     "lead": "The switch was made on 12-07: `unlit` is now the board and the run engine. `brd` and `am` stay installed, and their data is no longer written.",
@@ -93,6 +93,11 @@
        {"id": "8.2", "depends": ["8.1"], "title": "Open decisions become blocking issues on the board", "size": "M", "state": "not_started"},
        {"id": "8.3", "depends": ["8.1"], "title": "Planning workflow: cut one phase into a milestone", "size": "L", "state": "not_started"},
        {"id": "8.4", "depends": ["8.1"], "title": "Board status written back to the roadmap", "size": "M", "state": "not_started"}
+     ]},
+    {"id": "09", "name": "No catch-all code", "depends": ["04"], "critical": false, "sub": "module boundaries",
+     "done_when": "`bootstrap/` only builds and wires: every class that translates between two modules lives in the module whose port it implements and has its own tests, with no guard or profile loosened.",
+     "items": [
+       {"id": "9.1", "title": "Break the import cycle and move the module adapters out of `bootstrap/`", "size": "M", "state": "not_started", "source": "the owner ordered it on 12-08 after the architecture review: no folder may collect what did not fit elsewhere (`docs/project/architecture-review-2026-12-08.md`)"}
      ]}
   ],
   "prerequisites": [

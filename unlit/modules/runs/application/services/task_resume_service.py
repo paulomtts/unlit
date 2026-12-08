@@ -7,6 +7,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.card_outcome_comment import card_outcome_comment
 from unlit.modules.runs.application.logic.card_run_status import card_run_status
+from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
 from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
@@ -60,7 +61,7 @@ class TaskResumeService:
 
         Refused before anything is held or written, in this order: no subtask to continue, or several
         (`NotResumableError`); the board's refusal to show the card or its story (`BoardError`); an escalated subtask
-        whose card the board now shows `done` (`NotResumableError`); another live run claiming the card
+        whose card the board now shows `done`, `merged`, `canceled` or `archived` (`NotResumableError`); another live run claiming the card
         (`ClaimedError`). Then the run's lease is held with the card's claim: a live holder met on
         entry is `RunIsLiveError`, a claim taken since is `ClaimedError`, each chained from the records' refusal, and
         any other refusal on entry propagates. Under the hold the run is read again, and one that was canceled or finished
@@ -85,9 +86,10 @@ class TaskResumeService:
         story, subtask = select_resumable(run)
         card = self._board.show(subtask.card_id, repo_dir=root)
         parent = self._board.show(story.card_id, repo_dir=root)
-        if subtask.status == "escalated" and card.status == "done":
+        if subtask.status == "escalated" and (is_finished(card.status) or is_out_of_play(card.status)):
             raise NotResumableError(
-                f"run {run.id} escalated, but card {card.id} is done since, so there is nothing left to continue"
+                f"run {run.id} escalated, but card {card.id} is {card.status} since, so there is nothing left to"
+                " continue"
             )
         discarded = orphan_attempts(subtask)
         resumed = subtask.model_copy(update={"status": "started"})

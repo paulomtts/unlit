@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock, create_autospec
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
@@ -303,9 +302,9 @@ class Rig:
         return [write for write in self.board.board.writes if write[0] == "comment_add"]
 
 
-def fitting_branches() -> Mock:
-    """A `CardBranchService` that finds every card's branch fit to run."""
-    return create_autospec(CardBranchService, instance=True)
+def fitting_branches() -> CardBranchService:
+    """A `CardBranchService` over a repository that has no card branch yet, so every card is fit to run."""
+    return CardBranchService(FakeWorkflowSteps(no_other_refs=True))
 
 
 def card_run_service(
