@@ -8,6 +8,11 @@ code; section 2 names where. Nothing was prototyped and no production code was w
 It covers roadmap phase 06, items 6.1, 6.2 and 6.3. Item 6.4 is dropped. The owner answered roadmap decision Q1: the
 checker runs at each subtask, before verify, and again after Integrate.
 
+**Amendment (2026-12-08, after stories 1 and 2 were merged).** There is no `CheckSettings` record: it was a second
+copy of `runs`' `CheckConfig`, which the guard `no-twins` forbids. Where this spec names it, read: `WalkSubtask` takes
+`check_commands` (empty means no checker), `max_fixes` (default 2) and `protected`; `CheckWorktree` takes `worktree`,
+`commands` and `protected`. `runs` keeps `CheckConfig` and passes its values. Do not add the record back.
+
 ## 1. What it delivers
 
 A repository names one or more **checker commands** in its profile. A run then checks each subtask's work before it
