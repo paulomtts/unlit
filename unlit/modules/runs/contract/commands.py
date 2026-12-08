@@ -143,3 +143,12 @@ class ResumeRun:
     harness_timeouts: tuple[str, ...] = ()
     verify_from_env: bool = False
     verify_json: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class CheckShape:
+    """Check that the board of the repository `repo_dir` (as typed) has the shape a run accepts, for the milestone
+    `milestone` names (an id or a title substring) or, when `None`, for every open milestone; plan nothing."""
+
+    repo_dir: Path
+    milestone: str | None = None
