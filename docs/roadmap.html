@@ -15,8 +15,8 @@
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-12-07",
-    "note": "Phases 01 and 02 are done. Phase 03 is built and on `main`, milestone 5 (`runs`: the run commands and the replay of the scenario recordings) included. Phase 04: the parity run (4.1) passed on 12-07; its pull request (43) into `dev` is open.",
-    "resume": "Milestone 5 was run by `am` (`20261203T181831Z-ee681804`, 39 subtasks), audited (25 confirmed findings, all addressed) and checked with 12,869 tests, 2,475 scenario tests and 26 soak tests. Before phase 03 counts as done: run `xarch review` over the four engine modules with `TYPESAFE_API_KEY` set and investigate each doubt. The owner accepted the 17 recordings marked `left` in `docs/project/engine-test-map/replay.md` on 12-07. Phase 04, parity run: `unlit` drove the milestone `M05.1 card-shape rules` itself with no escalation (`20261207T120209Z-92315a52`); evidence per criterion is in `docs/project/parity-run.md`, pull request 43. Still unproved under a real `claude`: an escalation, a usage-limit wait, `reset`, `cancel`, a resume across two installed commits. Items 4.2 and 4.3 wait until the other sessions may leave `brd` and `am`."
+    "note": "Phases 01 to 03 are done: phase 03 is on `main`. Phase 04: the parity run (4.1) passed on 12-07 and is on `dev`, with the open findings of milestone 5.",
+    "resume": "Next on the switch: items 4.2 and 4.3, which wait until the other sessions may leave `brd` and `am`. Still unproved under a real `claude`: an escalation, a usage-limit wait, `reset`, `cancel`, a resume across two installed commits (`docs/project/parity-run.md`). The phase 03 `xarch review` was run on 12-07: 46 doubts, each read, 9 with something to change (`docs/project/phase-03-review.md`, pull request 44), none fixed yet."
   },
   "stand": {
     "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
@@ -61,14 +61,14 @@
      "done_when": "One real milestone is driven end to end by `unlit`, and the skills and hooks no longer call `brd` or `am`.",
      "items": [
        {"id": "4.4", "title": "Engine connected to the ported board, in-process", "size": "S", "state": "done", "source": "built by milestones 4 and 5: the engine reaches the board through the board module's controller and calls no `brd` binary"},
-       {"id": "4.1", "depends": ["4.4"], "title": "Parity run on a real milestone", "size": "M", "state": "in_progress", "decision": "Q2", "source": "the owner approved the design on 12-07: `unlit` builds a cut of item 5.1 itself, beside `brd` and `am`", "link": "`docs/superpowers/specs/2026-12-07-phase-04-parity-run-design.md`"},
+       {"id": "4.1", "depends": ["4.4"], "title": "Parity run on a real milestone", "size": "M", "state": "done", "decision": "Q2", "source": "passed on 12-07: `unlit` built a cut of item 5.1 itself, beside `brd` and `am`, with no escalation (`20261207T120209Z-92315a52`); on `dev` through pull request 43, report `docs/project/parity-run.md`","link": "`docs/superpowers/specs/2026-12-07-phase-04-parity-run-design.md`"},
        {"id": "4.2", "depends": ["4.1"], "title": "`brd` and `am` kept as aliases", "size": "S", "state": "not_started"},
        {"id": "4.3", "depends": ["4.1"], "title": "Skills and hooks call `unlit`", "size": "S", "state": "not_started"}
      ]},
     {"id": "05", "name": "Milestone contract", "depends": ["04"], "critical": false, "sub": "card rules",
      "done_when": "A board with an unchained subtask or a wrong parent is refused before any harness starts.",
      "items": [
-       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "in_progress", "source": "built by the parity run: `run` and its dry run refuse a milestone, story or board that breaks the chain or level rules; pull request 43"},
+       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "in_progress", "source": "built by the parity run: `run` and its dry run refuse a milestone, story or board that breaks the chain or level rules, on `dev` through pull request 43. The rest of the item waits for the switch: `run --card` at the wrong depth, the judgement rules, a command that checks without planning a run"},
        {"id": "5.2", "depends": ["5.1"], "title": "`setup-milestone` calls the check and keeps the judgement", "size": "S", "state": "not_started"}
      ]},
     {"id": "06", "name": "Checker loop", "depends": ["04"], "critical": false, "sub": "check, fix",
