@@ -28,6 +28,35 @@ unlit profile new [FOLDER]     # write unlit.toml in FOLDER (default .), never r
 The `profile` commands print JSON (`--pretty` indents it) and exit 1 on failure.
 A flag beats the profile, and the profile beats the built-in default.
 
+### A checker
+
+The `[check]` table is optional. This is an example for a repository whose checker is a command `my-checker` that
+prints findings; it is not this repository's profile:
+
+```toml
+[check]
+commands = ["my-checker --format findings"]
+max_fixes = 2
+protected = ["architecture/", "tests/architecture/"]
+```
+
+| Key | Accepts | Default | Meaning |
+|---|---|---|---|
+| `check.commands` | a list of non-empty strings | `[]` | the checker commands; none means no checker |
+| `check.max_fixes` | an integer from 1 to 5 | `2` | how many times the fixer may run for one subtask |
+| `check.protected` | a list of non-empty relative paths with no `..` part | `[]` | what the fixer may not change |
+
+- An entry of `check.protected` is a file, or a whole folder, relative to the repository root. In an entry,
+  a trailing `/` changes nothing, and there are no patterns: `architecture/` and `architecture` protect the same folder
+  and everything in it.
+- `unlit.toml` itself is always protected, listed or not.
+- `check.max_fixes` and `check.protected` are validated even when `check.commands` is empty or missing, and take
+  effect only when `check.commands` names at least one command.
+- The profile is the only way to set a checker: there is no `--check` flag. A new run takes the checker of the
+  profile, and `unlit resume` keeps the one the run recorded.
+
+What a run does with a checker is under [The checker loop](#the-checker-loop).
+
 ## Board
 
 unlit keeps a local board for each project: cards (units of work), issues (bugs, questions, findings), comments,
