@@ -42,36 +42,45 @@ def git(repo: Path, *args: str) -> str:
 
 @dataclass
 class Bench:
+    """An app built by `bootstrap/` over one seeded repository holding one milestone, one story and one card."""
+
     app: App
     repo: Path
     card: str
 
     def invoke(self, *args: str) -> tuple[int, dict]:
+        """The exit code and the parsed envelope of the command `args`."""
         result = CliRunner().invoke(self.app.cli, list(args), obj=self.app)
         return result.exit_code, json.loads(result.stdout)
 
     def run_card(self) -> tuple[int, dict]:
+        """The exit code and the envelope of `run --card` over the card, isolation `none`, base `main`."""
         return self.invoke(
             "run", "--card", self.card, "--branch-prefix", "t", "--base-branch", "main", "--isolation", "none",
             "--verify", "git rev-parse --verify HEAD", "--repo-dir", str(self.repo),
         )
 
     def phases(self, run_id: str) -> list[str]:
+        """The phase names of the run's events, in the order each first appears."""
         events = self.invoke("events", run_id)[1]["data"]["events"]
         return list(dict.fromkeys(event["phase"] for event in events if event.get("phase")))
 
     def folder(self, run_id: str) -> Path:
+        """The folder that holds the card's attempt folders for the run."""
         return self.app.settings.data_dir / "runs" / run_id / self.card
 
     def attempts(self, run_id: str) -> set[str]:
+        """The names (`<phase>.<n>`) of the card's attempt folders for the run."""
         return {entry.name for entry in self.folder(run_id).iterdir() if entry.is_dir()}
 
     def findings(self, run_id: str, attempt: str) -> list[dict]:
+        """The parsed `findings.json` of one attempt folder."""
         return json.loads((self.folder(run_id) / attempt / "findings.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
 def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[int | None], Bench]:
+    """A factory of one `Bench` per test, seeded by `seed_repository` with the given `max_fixes`."""
     def build(max_fixes: int | None) -> Bench:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
