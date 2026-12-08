@@ -55,7 +55,8 @@ def git(repo: Path, *args: str) -> str:
 
 @dataclass
 class Bench:
-    """An app built by `bootstrap/` over one seeded repository holding one milestone, one story and one card."""
+    """An app built by `bootstrap/` over one seeded repository holding one milestone, a first story with the card
+    `card`, and every story `add_card` adds under the milestone."""
 
     app: App
     repo: Path
