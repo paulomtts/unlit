@@ -1,4 +1,5 @@
-"""Integration: the checked `task` workflow, its `check`, `fix` and `recheck` phases between `review` and `verify`."""
+"""Integration: the checked `task` workflow, its `check`, `fix` and `recheck` phases between `review` and `verify`, and the
+`repair` workflow of `fix` then `recheck`."""
 
 import pytest
 
