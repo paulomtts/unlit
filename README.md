@@ -369,7 +369,7 @@ With no milestone open, `unlit check` prints `{"data":{"milestones":[]},"ok":tru
 unchained, `unlit check "Contract milestone"` prints exactly the line the dry run above prints, and exits 3: a check's
 refusal is the milestone dry run's.
 
-The output is compact JSON with sorted keys, written ASCII-only (each `—` of a message reads `—`); `--pretty`
+The output is compact JSON with sorted keys, written ASCII-only (each `—` of a message reads `\u2014`); `--pretty`
 indents it, and there is no `Error (type): message` text form. It exits 0 when the board passes, 3 when it is refused,
 and 2 for a usage error.
 
