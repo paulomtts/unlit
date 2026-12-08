@@ -49,11 +49,11 @@ def check_broken_detail(worktree: Path, message: str) -> str:
 def check_repair_detail(branch: str, worktree: Path, end: WalkEnd) -> str:
     """Why a fixer that did not clear the check of `branch` escalated: the phase (as `repr`), the status and the detail
     (as `str`; a missing phase or detail is written `None`), and that a person fixes what the check reports in
-    `worktree`, then resumes the run."""
+    `worktree` and commits it, then resumes the run."""
     return (
         f"the fixer did not clear the check of {branch}: phase {end.failed_phase!r} ended {end.status} ({end.detail})."
-        f" The branch and worktree are left as they are in {worktree}; a human must fix what the check reports there,"
-        " then resume the run."
+        f" The branch and worktree are left as they are in {worktree}; a human must fix what the check reports there"
+        " and commit the fix, then resume the run."
     )
 
 

@@ -39,6 +39,8 @@ PROTECTED_CHANGED = ("phase 'fix' gate 'protected_untouched_gate' failed: blocke
                      "resume.")
 UNCOMMITTED = ("phase 'fix' gate 'fix_committed_gate' failed: blocked=fix, detail=the fix is not committed, so the branch "
                "would not hold it: M a.py")
+RECHECK_UNCOMMITTED = ("phase 'recheck' gate 'fix_committed_gate' failed: blocked=fix, detail=the fix is not committed, so "
+                       "the branch would not hold it: ?? checked-ok")
 REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
 REPORT = {
     "clean": False,
@@ -163,3 +165,24 @@ def test_repair_walks_from_a_seeded_report():
     assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
     assert (rig.launcher.launched(), walked.step_names()) == (["fixer"], ["recheck"])
     assert MESSAGE in fixer_prompts(rig)[0]
+
+
+def test_a_recheck_over_work_no_commit_holds_escalates_at_recheck_at_the_cap():
+    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
+    rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n"]
+
+    walked = rig.walk(check_commands=CHECKER, max_fixes=1)
+
+    summary = walked.summary
+    assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "recheck", RECHECK_UNCOMMITTED)
+    assert "verify" not in walked.step_names()
+
+
+def test_a_recheck_over_work_no_commit_holds_sends_the_fixer_back_below_the_cap():
+    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
+    rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n", "", ""]
+
+    walked = rig.walk(check_commands=CHECKER, max_fixes=2)
+
+    assert (walked.summary.status, rig.launcher.count("fixer")) == ("done", 2)
+    assert "the fix is not committed" in fixer_prompts(rig)[1]

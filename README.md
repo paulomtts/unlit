@@ -527,11 +527,15 @@ between `review` and `verify`:
 - `check` clean: `fix` and `recheck` are skipped, and `verify` runs.
 - `check` with findings: `fix` runs the `fixer` role with the findings, the checker commands, the protected paths and
   the suite; then `recheck` runs the checkers again.
-- `recheck` clean: `verify` runs, so every fix is followed by the whole suite.
-- `recheck` with findings: back to `fix`, with the new findings as feedback.
+- `recheck` clean, with nothing uncommitted in the worktree: `verify` runs, so every fix is followed by the whole
+  suite.
+- `recheck` with findings, or over work no commit holds: back to `fix`, with the new findings, or the uncommitted
+  paths, as feedback.
 
 The fixer runs at most `check.max_fixes` times for one subtask; then the subtask escalates at `recheck`. With
-`max_fixes = 1` there is no second fix. A resume keeps the loop count and the cap the run recorded.
+`max_fixes = 1` there is no second fix. A resume keeps the loop count and the cap the run recorded. To put an
+escalation at `recheck` right by hand, fix what the check reports in the worktree and commit it, then
+`unlit resume`: the resumed `recheck` refuses a fix left uncommitted, so the branch holds what was checked.
 
 **The brief.** The findings reach the fixer, and a person, as a brief:
 
@@ -603,7 +607,7 @@ no `UNLIT_RUN_ID` or `UNLIT_CARD_ID`.
   `recheck` writes `findings.json`. When it ends done, the final verification runs. Otherwise the run escalates with
 
   ```text
-  the fixer did not clear the check of <branch>: phase '<phase>' ended <status> (<detail>). The branch and worktree are left as they are in <worktree>; a human must fix what the check reports there, then resume the run.
+  the fixer did not clear the check of <branch>: phase '<phase>' ended <status> (<detail>). The branch and worktree are left as they are in <worktree>; a human must fix what the check reports there and commit the fix, then resume the run.
   ```
 
 - Uncommitted work in the integrated branch's worktree, or a file the index hides from `git status`, makes that first
@@ -615,7 +619,8 @@ no `UNLIT_RUN_ID` or `UNLIT_CARD_ID`.
 
 `unlit resume` of a milestone run whose repair walk began continues that walk from its last saved turn, with the first
 check's findings and fingerprint, instead of checking again: a fix that changed a protected path or was left
-uncommitted escalates again until a person puts it right in the worktree. A repair walk that ended done is not
+uncommitted, the fixer's or a person's, escalates again until a person puts it right, and commits it, in the
+worktree. A repair walk that ended done is not
 continued; the resume checks the branch afresh.
 
 While Integrate runs (the merges, the check, the fixer and the final verification), `unlit pause` and `unlit cancel` are

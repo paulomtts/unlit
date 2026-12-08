@@ -78,7 +78,8 @@ class DeclaredWorkflowsService:
 
         With no `max_fixes`, the fourteen phases from `worktree` to `mark_done`. With a `max_fixes` of at least 1,
         seventeen: `check`, `fix` and `recheck` between `review` and `verify`, `check` skipping to `verify` on a clean
-        report, and the fixer running at most `max_fixes` times."""
+        report, `recheck` passing only on a clean report over a worktree that holds nothing uncommitted, and the fixer
+        running at most `max_fixes` times."""
         checked = () if max_fixes is None else (
             Step("check", self._checks.run, when=check_is_clean, skip_to="verify"),
             *self._fix_and_recheck(max_fixes),
@@ -206,7 +207,7 @@ class DeclaredWorkflowsService:
         recheck = Step(
             "recheck",
             self._checks.run,
-            gates=(no_findings_gate,),
+            gates=(no_findings_gate, self._checks.fix_committed_gate),
             on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None,
         )
         return fix, recheck

@@ -62,7 +62,7 @@ def test_the_recheck_step_loops_back_to_fix_below_the_cap(cap, goto):
     phase = BUILT.service.task(cap).phase("recheck")
     assert isinstance(phase, Step)
     assert phase.run == BUILT.checks.run
-    assert phase.gates == (no_findings_gate,)
+    assert phase.gates == (no_findings_gate, BUILT.checks.fix_committed_gate)
     assert phase.on_fail == goto
     assert phase.when is None
     assert phase.skip_to is None

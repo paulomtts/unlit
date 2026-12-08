@@ -78,7 +78,10 @@ REPORT = {
     "protected": {},
 }
 FINDINGS = CheckVerdict("findings", REPORT)
-CHECK_LEFT = f"The branch and worktree are left as they are in {WT}; a human must fix what the check reports there, then resume the run."
+CHECK_LEFT = (
+    f"The branch and worktree are left as they are in {WT}; a human must fix what the check reports there and commit the"
+    " fix, then resume the run."
+)
 NOT_CLEARED = (
     f"the fixer did not clear the check of m7-integrate: phase 'recheck' ended escalated (1 finding(s) from the check)."
     f" {CHECK_LEFT}"

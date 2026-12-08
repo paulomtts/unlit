@@ -422,3 +422,51 @@ def test_a_file_planted_under_a_protected_folder_and_hidden_by_info_exclude_esca
 
     assert (code, envelope["data"]["status"], envelope["data"]["failed_phase"]) == (1, "escalated", "fix"), envelope
     assert f"the fixer changed protected path(s): {PLANTED}." in envelope["data"]["detail"], envelope
+
+
+def a_hand_fix(worktree: Path) -> None:
+    """Write the marker in `worktree`, as a person putting the check right would, and commit nothing."""
+    (worktree / MARKER).write_text("ok\n", encoding="utf-8")
+
+
+def test_a_card_resumed_at_recheck_over_a_hand_fix_left_uncommitted_escalates_until_it_is_committed(
+    bench: BuildBench, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, IDLE)
+    trial = bench(1)
+    code, envelope = trial.run_card()
+    assert (code, envelope["data"]["failed_phase"]) == (1, "recheck"), envelope
+    run_id, worktree = envelope["data"]["run_id"], Path(envelope["data"]["worktree"])
+    a_hand_fix(worktree)
+
+    again, resumed = trial.resume(run_id)
+
+    assert (again, resumed["data"]["status"], resumed["data"]["failed_phase"]) == (1, "escalated", "recheck"), resumed
+    assert "the fix is not committed, so the branch would not hold it: ?? checked-ok" in resumed["data"]["detail"], resumed
+    git(worktree, "add", MARKER)
+    git(worktree, "commit", "-m", "fix: add the marker by hand")
+    done, finished = trial.resume(run_id)
+    assert (done, finished["data"]["status"]) == (0, "done"), finished
+    git(trial.repo, "cat-file", "-e", f"{envelope['data']['branch']}:{MARKER}")
+
+
+def test_an_integrate_repair_resumed_at_recheck_over_a_hand_fix_left_uncommitted_escalates_until_it_is_committed(
+    bench: BuildBench, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, IDLE)
+    trial = bench(1, STORY_FILES)
+    a_two_story_milestone(trial)
+    code, envelope = trial.run_milestone(MILESTONE_SUITE)
+    assert (code, "phase 'recheck' ended escalated" in envelope["data"]["detail"]) == (1, True), envelope
+    assert "and commit the fix, then resume the run." in envelope["data"]["detail"], envelope
+    run_id, integration = envelope["data"]["run_id"], trial.worktree_of("t-integrate")
+    a_hand_fix(integration)
+
+    again, resumed = trial.resume(run_id)
+
+    assert (again, "the fix is not committed" in resumed["data"]["detail"]) == (1, True), resumed
+    git(integration, "add", MARKER)
+    git(integration, "commit", "-m", "fix: add the marker by hand")
+    done, finished = trial.resume(run_id)
+    assert (done, finished["data"].get("done")) == (0, True), finished
+    git(trial.repo, "cat-file", "-e", f"t-integrate:{MARKER}")
