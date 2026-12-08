@@ -11,7 +11,7 @@ import pytest
 
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from tests.modules.runs.application.services.board_seeds import MILESTONE, seed_story
+from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_story
 from tests.modules.runs.application.services.story_rig import (
     A1,
     A1_BRANCH,
@@ -73,7 +73,7 @@ CLAIM_AFTER = ClaimHolder(key=f"card:{MILESTONE}", run_id=OTHER_RUN, pid=4242, h
 LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
 LEFTOVER = f"{OTHER_RUN}/{MILESTONE}/done"
 RUN_END_KEY = f"{RUN_ID}/{MILESTONE}/run-end:{TOKEN}"
-RELAUNCH = f"unlit run --story {A}"
+RELAUNCH = f"unlit run --story {A} --branch-prefix {PREFIX} --base-branch main"
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 STOPPED_AT_IMPLEMENT = SubtaskDrive("stopped", before_phase="implement")
 CANCEL_A1 = compose_canceled(run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=RELAUNCH)

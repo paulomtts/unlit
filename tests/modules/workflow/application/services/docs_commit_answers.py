@@ -147,6 +147,12 @@ def dirty(spec: str = SPEC, plan: str = PLAN, worktree: str = WT) -> tuple[str, 
     return ("-C", worktree, "status", "--porcelain", "--", ".", f":(exclude){spec}", f":(exclude){plan}")
 
 
+def under_head(excluded: Sequence[str] = ("^main",), worktree: str = WT) -> tuple[str, ...]:
+    """The argv that lists the local branches whose tip is on `HEAD` and on none of `excluded`."""
+    unmerged = [word for revision in excluded for word in ("--no-merged", revision.removeprefix("^"))]
+    return ("-C", worktree, "for-each-ref", "--format=%(refname)", "--merged", "HEAD", *unmerged, "refs/heads/")
+
+
 def preserve(ref: str, tip: str, worktree: str = WT) -> tuple[str, ...]:
     """The argv that writes `ref` at `tip`."""
     return ("-C", worktree, "update-ref", ref, tip)

@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from unlit.kernel.logic.canceled import CANCELED, CANCELED_STATUSES
+from unlit.modules.runs.application.logic.relaunch_command import with_run_flags
 from unlit.modules.runs.domain.comment import Comment
 
 CAP = 1500
@@ -107,8 +108,10 @@ def compose_escalated(
     failed_phase: str,
     detail: str | None,
     reason: str | None,
+    following: str | None = None,
 ) -> Comment:
-    """A subtask's escalation: its phase, the escaped detail, the agent's quoted reason, and what to run next.
+    """A subtask's escalation: its phase, the escaped detail, the agent's quoted reason, and what to run next:
+    `following`, else the resume of the run.
 
     The key is scoped to the lease `token`, so each lease of one run makes its own comment.
     """
@@ -123,7 +126,7 @@ def compose_escalated(
         f"unlit-key: {comment_key}",
         see=logs,
         quote=("reason", reason) if reason else None,
-        after=[f"next: {_cmd(f'unlit resume {run_id}')}", f"why: {_cmd(logs)}"],
+        after=[f"next: {_cmd(following or f'unlit resume {run_id}')}", f"why: {_cmd(logs)}"],
     )
     return Comment(card_id=card_id, key=comment_key, body=body)
 
@@ -250,9 +253,12 @@ def compose_run_end(
     token: str,
     payload: Mapping[str, Any],
     story_id: str | None = None,
+    branch_prefix: str | None = None,
+    base_branch: str | None = None,
 ) -> Comment:
     """The milestone card's run-end comment, read from the milestone run's outcome `payload`. `story_id` is the story
-    of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`.
+    of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`, each followed by
+    `--branch-prefix` and `--base-branch` as given.
 
     The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
     `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
@@ -287,7 +293,10 @@ def compose_run_end(
         lines.append(f"{line}: {_unlink(str(detail))}" if detail else line)
     following = _next_command(
         outcome, integrate_failed=integrate_failed, run_id=run_id, integrated=integrated,
-        relaunch=f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
+        relaunch=with_run_flags(
+            f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
+            branch_prefix, base_branch,
+        ),
     )
     if following:
         lines.append(f"next: {_cmd(following)}")

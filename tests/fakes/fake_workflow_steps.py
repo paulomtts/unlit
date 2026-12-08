@@ -15,7 +15,8 @@ class FakeWorkflowSteps:
     `merge_tip` from `merges`, keyed by the tip; `ensure_worktree` with `None`, or by raising `ensured` when it is set;
     `verify_suite` with `verdict`; `refresh_repository` with `refreshed`; `set_card_status` by raising
     `status_failures[card_id]` when the card has one, else with `None`. A scripted exception is raised instead of
-    answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git failure.
+    answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git failure, except
+    that with `no_other_refs` an unscripted ref is answered as absent.
     """
 
     def __init__(
@@ -30,6 +31,7 @@ class FakeWorkflowSteps:
         refreshed: bool | Exception = False,
         status_failures: Mapping[str, Exception] | None = None,
         journal: list[tuple] | None = None,
+        no_other_refs: bool = False,
     ) -> None:
         self.answers: dict[tuple[str, ...], str | None] = dict(answers or {})
         self.calls: list[tuple[Path, tuple[str, ...]]] = []
@@ -41,6 +43,7 @@ class FakeWorkflowSteps:
         self.refreshed = refreshed
         self.status_failures: dict[str, Exception] = dict(status_failures or {})
         self.journal: list[tuple] = journal if journal is not None else []
+        self.no_other_refs = no_other_refs
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
         self.calls.append((repo, argv))
@@ -53,6 +56,8 @@ class FakeWorkflowSteps:
         if ref not in self.refs:
             if ref in self.merges:
                 return True
+            if self.no_other_refs:
+                return False
             raise LookupError(f"no ref answer scripted for {ref!r}")
         return _answer(self.refs[ref])
 

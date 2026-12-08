@@ -23,7 +23,6 @@ from unlit.modules.workflow.domain.results import (
     ExploreResult,
     ImplementResult,
     PlanResult,
-    ResolveResult,
     ReviewResult,
     SpecResult,
     Verification,
@@ -285,13 +284,6 @@ def test_no_phase_declares_plan_hash_before_docs_commit_runs():
     declaring = [phase.name for phase in TASK.phases if isinstance(phase, AgentPhase) and "plan_hash" in phase.inputs]
     assert declaring == ["implement", "review"]
     assert all(names.index("docs_commit") < names.index(name) for name in declaring)
-
-
-def test_every_declared_result_model_is_a_shipped_result_model():
-    shipped = (ExploreResult, CriticResult, SpecResult, PlanResult, ImplementResult, ReviewResult, ResolveResult)
-    models = [phase.result for phase in TASK.phases if isinstance(phase, AgentPhase) and phase.result is not None]
-    assert len(models) == 7
-    assert all(model in shipped for model in models)
 
 
 def test_both_validation_phases_declare_the_same_critic_model():

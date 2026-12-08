@@ -118,6 +118,24 @@ class UntaggedDocumentsError(RuntimeError):
         )
 
 
+class SharedStaleBranchError(RuntimeError):
+    """A branch to be recreated at its base holds the commits of other branches, so nothing was reset.
+
+    `branch`, `base_branch` and `others` (a tuple) are as given; `str()` names them all and says what to run instead.
+    """
+
+    def __init__(self, *, branch: str, base_branch: str, others: Sequence[str]) -> None:
+        self.branch = branch
+        self.base_branch = base_branch
+        self.others = tuple(others)
+        named = ", ".join(self.others)
+        super().__init__(
+            f"{branch} holds only commits of other plans, and among them those of {named}, which are not on "
+            f"{base_branch}. They are not this card's alone, so nothing was reset. Run the card on the branch it is "
+            f"stacked on (`--base-branch <one of: {named}>`), or set {branch} aside, then relaunch."
+        )
+
+
 class PartlyIgnoredDocumentsError(RuntimeError):
     """Git ignores one of the two documents and not the other.
 

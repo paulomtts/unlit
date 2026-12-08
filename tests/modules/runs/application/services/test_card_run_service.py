@@ -17,7 +17,7 @@ from tests.modules.runs.application.services.board_seeds import (
     seed_milestone,
     seed_story,
 )
-from tests.modules.runs.application.services.story_rig import card_run_service
+from tests.modules.runs.application.services.story_rig import card_run_service, fitting_branches
 from tests.modules.runs.builders import a_plan_id
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.application.logic.comments import (
@@ -178,7 +178,8 @@ def escalation_comment(branch: str) -> Comment:
 
 def cancel_comment(branch: str) -> Comment:
     return compose_canceled(
-        run_id=RUN_ID, card_id=SUBTASK, before_phase="review", branch=branch, relaunch=f"unlit run --card {SUBTASK}",
+        run_id=RUN_ID, card_id=SUBTASK, before_phase="review", branch=branch,
+        relaunch=f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main",
     )
 
 
@@ -372,7 +373,7 @@ def test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome
 
 
 def a_preflight(rig: Rig, **overrides: Any) -> CardPreflight:
-    return CardPreflightService(rig.records, rig.board, rig.clock).preflight(
+    return CardPreflightService(rig.records, rig.board, rig.clock, fitting_branches()).preflight(
         SUBTASK, root=ROOT, branch_prefix=PREFIX, base_branch="main", **overrides,
     )
 

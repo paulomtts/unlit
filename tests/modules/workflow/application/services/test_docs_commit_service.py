@@ -60,6 +60,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     saved,
     staged,
     tracked,
+    under_head,
 )
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
@@ -97,10 +98,11 @@ HOLDING = {**tracked(), **on_task(A, f"{A} {BASE}\n", f"{A} {BASE}\n", {A: draft
 HOLDING_CALLS = [*CHECKS, *retire_probes(), cat(A), *backfill_probes(A), cat(A), hashed(SCRATCH), moved(TASK, A2, A),
                  add(), staged(), log()]
 RETIRING = {**tracked(), **on_task(OLD, f"{OLD} {BASE}\n", "", {OLD: old()}), head_tip(): [f"{OLD}\n", f"{BASE}\n"],
-            ordered(BASE, ["^main"]): "", dirty(): "", preserve(STALE, OLD): "", reset("main"): "", add(): "",
+            ordered(BASE, ["^main"]): "", dirty(): "", under_head(): f"{TASK}\n", preserve(STALE, OLD): "", reset("main"): "", add(): "",
             saved(SPEC): f"{blob_of(SPEC)}\n", saved(PLAN): f"{blob_of(PLAN)}\n",
             **{argv: "" for path in (SPEC, PLAN) for argv in restored(path)}, staged(): STAGED_BOTH, commit(): ""}
-RETIRED_CALLS = [*CHECKS, *retire_probes(), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
+RETIRED_CALLS = [*CHECKS, *retire_probes(), cat(OLD), dirty(), under_head(), head_tip(), preserve(STALE, OLD),
+                 resolves("origin/main"),
                  saved(SPEC), saved(PLAN), reset("main"), *restored(SPEC), *restored(PLAN), *backfill_probes(BASE), add(), staged(),
                  commit()]
 

@@ -30,7 +30,7 @@ KEYS = ["run_id", "command", "effective", "requested_at", "already_requested", "
     pytest.param(
         ControlRequest("pause", "cancel", EARLIER, True),
         {"run_id": "r1", "command": "pause", "effective": "cancel", "requested_at": EARLIER.isoformat(),
-         "already_requested": True, "message": "pause was already requested for run r1; the effective request is cancel"},
+         "already_requested": True, "message": "cancel was already requested for run r1 and covers a pause, so nothing was recorded"},
         id="pause-covered-by-cancel",
     ),
     pytest.param(

@@ -22,7 +22,7 @@ Source: `am` at `74cc2a0`, `tests/test_models.py`, which tests `src/agent_manage
 | `models.py`: `Status`, `PhaseKind`, `AttemptStatus`, `Launcher`, `HarnessSeconds`, `_Model`, `Dispatch`, `Attempt`, `PhaseRun`, `SubtaskRun`, `StoryRun`, `HarnessAssignment`, `RunConfig`, `Run` | `unlit/modules/runs/domain/models.py`: validation invariants of the run's records; a run record is not a `kernel/` primitive with no business meaning |
 | `models.py`: `Card`, `CardNode` | `unlit/modules/runs/domain/published.py`: the board's card, handed to other modules as it is |
 | `Attempt`, `Dispatch`, `HarnessAssignment`, `Launcher`, `PhaseRun`, `Run`, `RunConfig`, `Status`, `StoryRun`, `SubtaskRun` | re-exported, not redefined, by `unlit/modules/runs/domain/published.py`, and with `Card` and `CardNode` by `unlit/modules/runs/contract/__init__.py` |
-| `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait` | `DEFAULT_MAX_LIMIT_WAIT_HOURS` → `unlit/modules/runs/domain/settings.py` (card `579575a7`); the context variable and its getter are not brought over: a new run's limit wait is `new_run_settings`'s (the flag, else the default) |
+| `models.py`: `DEFAULT_MAX_LIMIT_WAIT_HOURS`, `max_limit_wait_default`, `_default_max_limit_wait` | `DEFAULT_MAX_LIMIT_WAIT_HOURS` → `unlit/modules/runs/domain/models.py` (card `579575a7`); the context variable and its getter are not brought over: a new run's limit wait is `new_run_settings`'s (the flag, else the default) |
 
 ## Tests
 
