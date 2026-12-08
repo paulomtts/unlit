@@ -233,7 +233,7 @@ class Rig:
     def task_resumes(self) -> TaskResumeService:
         return TaskResumeService(
             self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
-            self.clock, TASK_DIGEST,
+            self.clock, task_digest_by_cap,
         )
 
     def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:
