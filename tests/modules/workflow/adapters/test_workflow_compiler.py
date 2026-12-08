@@ -65,7 +65,8 @@ class Call(NamedTuple):
 @dataclass
 class StubSteps:
     """A step runner: records each call and answers from `answers` by phase name, raising an answer that is an
-    exception; a phase with no answer gets `StepOutcome(ok=True, result={})`."""
+    exception; an answer that is a list is answered in turn, one item per call. A phase with no answer, or whose list
+    is spent, gets `StepOutcome(ok=True, result={})`."""
 
     answers: dict[str, Any] = field(default_factory=dict)
     calls: list[Call] = field(default_factory=list)
@@ -74,6 +75,8 @@ class StubSteps:
     def run(self, phase, table):
         self.calls.append(Call(phase, dict(table), current_turn(self.agent)))
         answer = self.answers.get(phase.name, StepOutcome(ok=True, result={}))
+        if isinstance(answer, list):
+            answer = answer.pop(0) if answer else StepOutcome(ok=True, result={})
         if isinstance(answer, BaseException):
             raise answer
         return answer
@@ -940,3 +943,67 @@ def test_a_task_shaped_workflow_walks_as_before(plan_found, step_loops, agent_lo
     assert loops(deps.agent_runner) == agent_loops
     assert deps.skipped == skipped
     assert pool_ids(agent) == pooled
+
+
+def gate_fails(detail: str) -> StepOutcome:
+    return StepOutcome(ok=False, detail=detail, gate_failed=True)
+
+
+def fix_loop(max_loops: int) -> Workflow:
+    return Workflow(a_name(), (
+        AgentPhase("fix", "fixer", ("feedback",), None, timeout=DECLARED),
+        Step("recheck", noop, on_fail=Goto("fix", max_loops)),
+        AgentPhase("after", "reviewer", (), None, timeout=DECLARED),
+    ))
+
+
+def test_a_steps_gate_failure_loops_back_with_feedback():
+    deps = a_run(fix_loop(2), steps=StubSteps(answers={"recheck": [gate_fails("found 1")]}))
+
+    agent = walk(deps)
+
+    assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("after", 0)]
+    assert loops(deps.steps) == [("recheck", 0), ("recheck", 1)]
+    assert deps.render.seen == [
+        ("fix", []), ("fix", [{"for": "fix", "from": "recheck", "detail": "found 1"}]), ("after", []),
+    ]
+    assert pool_ids(agent) == ["subtask", "fix", "recheck", "after"]
+
+
+def test_a_steps_gate_failure_escalates_at_the_cap():
+    failures = [gate_fails("found 1"), gate_fails("found 2"), gate_fails("found 3")]
+    deps = a_run(fix_loop(2), steps=StubSteps(answers={"recheck": failures}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, caught.value.result) == ("recheck", "found 3", None)
+    assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("fix", 2)]
+    assert loops(deps.steps) == [("recheck", 0), ("recheck", 1), ("recheck", 2)]
+
+
+def test_a_step_that_raises_escalates_though_it_has_on_fail():
+    deps = a_run(fix_loop(2), steps=StubSteps(answers={"recheck": StepOutcome(ok=False, detail="CheckError: broken")}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail) == ("recheck", "CheckError: broken")
+    assert deps.agent_runner.names == ["fix"]
+
+
+def test_the_phase_after_a_passing_looping_step_starts_at_loop_0():
+    workflow = Workflow(a_name(), (
+        AgentPhase("fix", "fixer", ("feedback",), None, timeout=DECLARED),
+        Step("recheck", noop, on_fail=Goto("fix", 2), when=always, skip_to="last"),
+        AgentPhase("between", "reviewer", (), None, timeout=DECLARED),
+        AgentPhase("last", "reviewer", (), None, timeout=DECLARED),
+    ))
+    answers = [gate_fails("found 1"), StepOutcome(ok=True, result={}, skip_to="last")]
+    deps = a_run(workflow, steps=StubSteps(answers={"recheck": answers}))
+
+    walk(deps)
+
+    assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("last", 0)]
+    assert loops(deps.steps) == [("recheck", 0), ("recheck", 1)]
+    assert deps.skipped == ["between"]
