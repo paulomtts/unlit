@@ -63,7 +63,7 @@
        {"id": "4.4", "title": "Engine connected to the ported board, in-process", "size": "S", "state": "done", "source": "built by milestones 4 and 5: the engine reaches the board through the board module's controller and calls no `brd` binary"},
        {"id": "4.1", "depends": ["4.4"], "title": "Parity run on a real milestone", "size": "M", "state": "done", "decision": "Q2", "source": "passed on 12-07: `unlit` built a cut of item 5.1 itself, beside `brd` and `am`, with no escalation (`20261207T120209Z-92315a52`); on `dev` through pull request 43, report `docs/project/parity-run.md`","link": "`docs/superpowers/specs/2026-12-07-phase-04-parity-run-design.md`"},
        {"id": "4.2", "depends": ["4.1"], "title": "`brd` and `am` kept as aliases", "size": "S", "state": "dropped", "source": "the owner dropped it on 12-07: an alias would move every other session onto `unlit` at once"},
-       {"id": "4.3", "depends": ["4.1"], "title": "Skills and hooks call `unlit`", "size": "S", "state": "not_started"}
+       {"id": "4.3", "depends": ["4.1"], "title": "Skills and hooks call `unlit`", "size": "S", "state": "in_progress", "source": "the plugin change (6.0.0) is written and tested on a local branch of `leave-me-alone`, not released; the owner switches the whole machine once it is ready, by `docs/project/switch-over.md`"}
      ]},
     {"id": "05", "name": "Milestone contract", "depends": ["04"], "critical": false, "sub": "card rules",
      "done_when": "A board with an unchained subtask or a wrong parent is refused before any harness starts.",
