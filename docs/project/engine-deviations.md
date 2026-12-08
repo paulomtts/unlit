@@ -1326,7 +1326,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `contract_run`, whose `no-verify-resume` is refused with the longer message and whose escalation
   comment names the relaunch (the `escalated-resume` expectation). `am`'s
   `test_a_pygents_resume_refuses_a_phase_escalation_and_writes_nothing` and its two `select_resumable` refusals of an
-  escalated subtask are not kept. The pins are `tests/acceptance/test_card_recovery.py` and, in
+  escalated subtask are not kept. The pins are `tests/acceptance/test_card_recovery.py` (kept in the acceptance tier so
+  every card runs it: the maintainer's call of 2026-12-08) and, in
   `tests/modules/runs/application/services/test_task_resume_service.py`,
   `test_an_escalated_card_is_continued_from_its_newest_turn` and
   `test_a_started_card_whose_walk_ended_escalated_is_continued_from_its_newest_turn`.
@@ -1354,3 +1355,17 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/logic/test_control_payload.py`.
 - **Commit.** `f7d1979`.
 - **Milestone 5.** The replay need expect nothing.
+
+## A card a person has closed is neither run nor resumed
+
+- **`am`.** `run --card` and `resume` of a `task` run drive a card whatever status the board shows, so a card marked
+  `merged`, `canceled` or `archived` is built again and gets a `done` comment.
+- **`unlit`.** `run --card` refuses such a card with `ClosedCardError`, and `resume` with `NotResumableError`, nothing
+  written. A `done` card still runs again, and a `started` or `stopped` subtask of a `done` card is still resumed, since
+  only its final records may be missing.
+- **Differs from.** No recording. The pins are
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_card_a_person_has_closed_is_refused_before_its_parent_or_the_clock_is_read`
+  and `tests/modules/runs/application/services/test_task_resume_service.py::test_a_card_a_person_has_closed_is_not_resumed`.
+- **Commit.** `472c7f3`.
+- **Milestone 5.** The replay need expect nothing.
+
