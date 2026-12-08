@@ -1398,6 +1398,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/acceptance/test_follow_reader_gone.py` and
   `tests/modules/runstore/adapters/test_sleeping_polls.py::test_polling_stops_once_nobody_can_read_the_output`.
 - **Commit.** `4cc63de1`.
+- **Milestone 5.** The replay need expect nothing.
 
 ## A card run refuses a card that is not a subtask
 

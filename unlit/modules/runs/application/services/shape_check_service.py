@@ -11,8 +11,8 @@ from unlit.modules.runs.domain.errors import CardShapeError
 
 
 class ShapeCheckService:
-    """Judges milestones by the rules a card run refuses a misshapen milestone by, through the run records and the
-    board; it changes nothing."""
+    """Judges milestones by the shape rules a milestone run and its dry run refuse by, through the run records and
+    the board; it changes nothing."""
 
     def __init__(self, records: RunRecords, board: RunsBoard) -> None:
         self._records = records
