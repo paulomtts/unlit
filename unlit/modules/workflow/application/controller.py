@@ -62,6 +62,7 @@ from unlit.modules.workflow.domain.errors import (
     JournalBusy,
     MergeInProgressError,
     RepositoryLockTimeoutError,
+    UncommittedError,
     VerifyError,
 )
 
@@ -246,20 +247,22 @@ class WorkflowController:
             return SuiteUnrunnable(str(error))
 
     def check_worktree(self, cmd: CheckWorktree) -> CheckWorktreeResult:
-        """Run the checker `commands` once, in order, in `worktree`, as `CheckService.run` does with `protected` and no
-        attempt folder, run id or card id: nothing is written.
+        """Run the checker `commands` once, in order, in `worktree`, as `CheckService.run` does with `protected`,
+        `committed` and no attempt folder, run id or card id: nothing is written.
 
         `WorktreeChecked` with the check's report when every command ran, clean or with findings; its `protected` holds
-        the sha256 of `unlit.toml` and of each file at or under an entry of `protected`. `CheckUnrunnable` with
+        the fingerprint of `unlit.toml` and of each path at or under an entry of `protected`. `CheckUnrunnable` with
         the message naming the command and its arguments when one could not start, printed no findings document, or
-        exited non-zero with no finding: no later command ran. `StepRefused` with the message when `worktree` is not an
+        exited non-zero with no finding: no later command ran. `CheckUnrunnable` with the uncommitted work's detail
+        when the worktree holds work no commit holds or hides some from `git status`, and with git's error when git
+        fails: no command ran, or none after the failure. `StepRefused` with the message when `worktree` is not an
         existing absolute folder, no command is left once blank ones are dropped, or the commands or `protected`
         are malformed: nothing ran. Any other exception propagates."""
         try:
-            return WorktreeChecked(self._checks.run(cmd.commands, cmd.worktree, cmd.protected))
+            return WorktreeChecked(self._checks.run(cmd.commands, cmd.worktree, cmd.protected, committed=True))
         except ValueError as error:
             return StepRefused(str(error))
-        except CheckError as error:
+        except (CheckError, UncommittedError, GitError) as error:
             return CheckUnrunnable(str(error))
 
     def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult:

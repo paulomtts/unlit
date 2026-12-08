@@ -1,4 +1,5 @@
-"""Which paths a check protects from its fixer, and which of them differ between two fingerprints."""
+"""Which paths a check protects from its fixer, how git's listings of them read, and which of them differ between two
+fingerprints."""
 
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
@@ -37,3 +38,30 @@ def changed_paths(before: Mapping[str, str], after: Mapping[str, str]) -> list[s
     """Every key of `before` or `after` that the other lacks or holds with another value, sorted, each once."""
     keys = {*before, *after}
     return sorted(key for key in keys if key not in before or key not in after or before[key] != after[key])
+
+
+def pathspecs(entries: Iterable[str]) -> list[str]:
+    """`"--"`, then each of `entries` in posix form (a `.` part and a doubled `/` undone), in order: the arguments that
+    end a git listing of exactly those paths."""
+    return ["--", *(PurePosixPath(entry).as_posix() for entry in entries)]
+
+
+def listed_paths(listing: str) -> list[str]:
+    """Each path of `listing`, the output of `git ls-files -z`, once, in the order git printed it; an empty entry is
+    dropped."""
+    return list(dict.fromkeys(path for path in listing.split("\0") if path))
+
+
+def tree_entries(listing: str) -> dict[str, str]:
+    """`{<path>: "<mode> <object>"}` for each entry of `listing`, the output of `git ls-tree -z`, in the order printed.
+    Raises `ValueError` naming the first entry not shaped `<mode> <type> <object>\t<path>`."""
+    entries: dict[str, str] = {}
+    for entry in listing.split("\0"):
+        if not entry:
+            continue
+        head, tab, path = entry.partition("\t")
+        parts = head.split(" ")
+        if not tab or len(parts) != 3 or not path:
+            raise ValueError(f"git ls-tree printed an entry it does not print: {entry!r}")
+        entries[path] = f"{parts[0]} {parts[2]}"
+    return entries

@@ -116,12 +116,18 @@ def checked_task_digest(cap: int) -> str:
     return f"task-digest-checked-{cap}"
 
 
+def repair_digest(cap: int) -> str:
+    return f"repair-digest-{cap}"
+
+
 def digests_by_cap(digests: Mapping[str, str]) -> Callable[[int | None], Mapping[str, str]]:
     """The digests of a run by its cap: `digests` for a run with no checker, else `digests` with `task` answered by
-    `checked_task_digest(cap)`."""
+    `checked_task_digest(cap)` and `repair` by `repair_digest(cap)`."""
 
     def by_cap(cap: int | None) -> Mapping[str, str]:
-        return dict(digests) if cap is None else {**digests, "task": checked_task_digest(cap)}
+        if cap is None:
+            return dict(digests)
+        return {**digests, "task": checked_task_digest(cap), "repair": repair_digest(cap)}
 
     return by_cap
 
@@ -145,6 +151,7 @@ class Rig:
     factory_error: BaseException | None = None
     posters: list[RunCommentService] = field(default_factory=list)
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
+    integrate_repairs: list[WalkEnd | Exception] = field(default_factory=list)
     integration_error: BaseException | None = None
     driven_from: list[Run] = field(default_factory=list)
     isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
@@ -168,7 +175,8 @@ class Rig:
         self.journal.append(("integrations", run.id))
         if self.integration_error is not None:
             raise self.integration_error
-        return IntegrationService(self.steps, FakeSubtaskWalker(self.integrate_ends, self.journal), self.records)
+        walker = FakeSubtaskWalker(self.integrate_ends, self.journal, repairs=self.integrate_repairs)
+        return IntegrationService(self.steps, walker, self.records)
 
     def preflights(self) -> StoryPreflightService:
         return StoryPreflightService(

@@ -38,6 +38,7 @@ from tests.modules.runs.application.services.story_rig import (
     a_rig,
     checked_task_digest,
     post,
+    repair_digest,
     run_end,
 )
 from tests.modules.runs.builders import a_checkpoint, a_plan_id, an_attempt
@@ -64,6 +65,7 @@ from unlit.modules.runs.domain.errors import (
     WorkflowStepError,
 )
 from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
 
 OTHER_RUN = "20260930T075900Z-0000beef"
@@ -917,3 +919,61 @@ def test_a_fresh_checked_run_continues_only_an_open_checkpoint_of_its_cap(digest
     rig.run_story(checks=CheckConfig(commands=["c"], max_fixes=2))
 
     assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, open_turn if continued else None), (A2, None)]
+
+
+def a_saved_repair(digest: str, reason: str = "turn", run_id: str = MILESTONE_RUN_ID) -> RunCheckpoint:
+    return a_checkpoint("check", 5, reason, phase="fix", workflow="repair", digest=digest, run_id=run_id)
+
+
+def test_a_checked_resume_reads_the_repair_walk_s_checkpoint_and_integrate_resumes_it():
+    rig = a_milestone_rig()
+    saved = a_saved_repair(repair_digest(3))
+    rig.records.checkpoints = (saved,)
+    rig.integrate_repairs.append(WalkEnd("done"))
+    pre = rig.resumed_preflight(a_capped_milestone_run(3))
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+    rig.run_engine(pre)
+
+    repairs = [entry for entry in rig.journal if entry[0] == "walk_repair"]
+    assert (recorded.repair_from, recorded.checkpoints) == (saved, {})
+    assert ([entry[-1] for entry in repairs], "check" in rig.names(frozenset({"check"}))) == ([saved], False)
+    assert rig.runs()[-1].status == "done"
+
+
+@pytest.mark.parametrize("cap, saved, read", [
+    pytest.param(None, a_saved_repair("repair-digest-2"), None, id="a-run-with-no-checker-reads-no-repair"),
+    pytest.param(3, a_saved_repair(repair_digest(3), reason="done"), None, id="a-repair-saved-done-starts-fresh"),
+    pytest.param(3, a_saved_repair(repair_digest(3), run_id=OTHER_RUN), None, id="another-run-s-repair-is-not-read"),
+])
+def test_a_resume_continues_only_its_own_open_repair_walk(cap, saved, read):
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (saved,)
+    pre = rig.resumed_preflight(a_capped_milestone_run(cap))
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+
+    assert recorded.repair_from == read
+
+
+def test_a_repair_checkpoint_of_another_cap_refuses_the_resume_before_the_hold():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (a_saved_repair(repair_digest(2)),)
+    pre = rig.resumed_preflight(a_capped_milestone_run(3))
+    before = len(rig.journal)
+
+    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
+        pass
+
+    assert (rig.journal[before:], rig.built) == ([], [])
+
+
+def test_a_story_run_reads_no_repair_walk():
+    rig = a_rig()
+    rig.records.checkpoints = (a_saved_repair(repair_digest(2), run_id=OTHER_RUN),)
+
+    rig.run_story(checks=CheckConfig(commands=["c"], max_fixes=2))
+
+    assert "walk_repair" not in [entry[0] for entry in rig.journal]

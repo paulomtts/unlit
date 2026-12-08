@@ -270,74 +270,6 @@ _BUSY_WALK = _APP + textwrap.dedent(
 )
 
 
-_CHECKED_WALKS = textwrap.dedent(
-    """
-    import json
-    import sys
-    from pathlib import Path
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
-    from unlit.kernel.stop import StopSignal
-    from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
-    from unlit.modules.workflow.contract import WalkRefused
-    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
-    repo = Path(sys.argv[1])
-    subtask = SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt")
-
-
-    class Recording:
-        def __init__(self):
-            self.commands = []
-
-        def walk_subtask(self, cmd):
-            self.commands.append(cmd)
-            return WalkRefused(None, "recorded")
-
-
-    def a_walker(check):
-        run = Run(
-            id="20261208T090000Z-c1c1c1c1", workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m6",
-            status="started", started_at="2026-12-08T09:00:00Z", config=RunConfig(check=check),
-        )
-        workflow = Recording()
-        return WorkflowSubtaskWalker(workflow, run, repo.parent / "run"), workflow
-
-
-    def walk_task(walker):
-        walker.walk_task(
-            story_id=STORY, subtask=subtask, repo_dir=repo, commands=(),
-            card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
-            parent_story=Card(id=STORY, title="Story", status="in_progress"),
-            extra_context={}, stop=StopSignal(), resume_from=None,
-        )
-
-
-    def walk_integrate(walker):
-        walker.walk_integrate(
-            story_id=STORY, subtask=subtask, repo_dir=repo, commands=(), extra_context={}, stop=None, resume_from=None,
-        )
-
-
-    def walked(check, walk):
-        walker, workflow = a_walker(check)
-        refused = None
-        try:
-            walk(walker)
-        except Exception as error:
-            refused = type(error).__name__
-        cmd = workflow.commands[0]
-        return [refused, cmd.workflow, list(cmd.check_commands), cmd.max_fixes, list(cmd.protected)]
-
-
-    checker = CheckConfig(commands=["chk --all"], max_fixes=3, protected=["architecture/"])
-    print(json.dumps({
-        "checked task": walked(checker, walk_task),
-        "unchecked task": walked(None, walk_task),
-        "checked integrate": walked(checker, walk_integrate),
-    }), flush=True)
-    """
-)
-
-
 _CHECKER = textwrap.dedent(
     """
     import json
@@ -363,65 +295,10 @@ class Checker:
     protected: list[str] = field(default_factory=list)
 
 
-_RECORDED_REPAIR = textwrap.dedent(
-    """
-    import json
-    import sys
-    from pathlib import Path
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
-    from unlit.kernel.stop import StopSignal
-    from unlit.modules.runs.contract import CheckConfig, Run, RunConfig, SubtaskRun
-    from unlit.modules.workflow.contract import WalkRefused
-    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
-    repo = Path(sys.argv[1])
-
-
-    class Recording:
-        def __init__(self):
-            self.commands = []
-
-        def walk_subtask(self, cmd):
-            self.commands.append(cmd)
-            return WalkRefused(None, "recorded")
-
-
-    run = Run(
-        id="20261208T090000Z-c2c2c2c2", workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m6",
-        status="started", started_at="2026-12-08T09:00:00Z",
-        config=RunConfig(check=CheckConfig(commands=["chk --all"], max_fixes=3, protected=["architecture/"])),
-    )
-    workflow, stop, seeded = Recording(), StopSignal(), {"clean": False, "count": 1}
-    try:
-        WorkflowSubtaskWalker(workflow, run, repo.parent / "run").walk_repair(
-            story_id=STORY,
-            subtask=SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt"),
-            repo_dir=repo, commands=("pytest -q",), extra_context={"check": seeded}, stop=stop,
-        )
-        refused = None
-    except Exception as error:
-        refused = [type(error).__name__, str(error)]
-    cmd = workflow.commands[0]
-    print(json.dumps({
-        "refused": refused,
-        "walks": len(workflow.commands),
-        "workflow": cmd.workflow,
-        "story_id": cmd.story_id,
-        "commands": list(cmd.commands),
-        "check_commands": list(cmd.check_commands),
-        "max_fixes": cmd.max_fixes,
-        "protected": list(cmd.protected),
-        "resume_from": cmd.resume_from,
-        "card": cmd.card,
-        "parent_story": cmd.parent_story,
-        "seeded": cmd.extra_context["check"],
-        "same_stop": cmd.stop is stop,
-    }), flush=True)
-    """
-)
-
 _REPAIR_WALK = _APP + textwrap.dedent(
     """
     from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
     from unlit.modules.runs.contract import CheckConfig, Run, RunConfig, SubtaskRun
     from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
     from unlit.modules.runstore.domain.store_layout import StoreLayout
@@ -439,6 +316,9 @@ _REPAIR_WALK = _APP + textwrap.dedent(
     }}
     if mode == "reserved":
         extra["branch"] = "m6/elsewhere"
+    stop = StopSignal()
+    if mode == "paused":
+        stop.request("pause")
     held = app.runstore.hold_run(HoldRun(repo, run_id))
     assert isinstance(held, RunHeld)
     folder = StoreLayout(app.settings.data_dir).run_path(run_id)
@@ -465,7 +345,8 @@ _REPAIR_WALK = _APP + textwrap.dedent(
                 repo_dir=repo,
                 commands=("git rev-parse --verify HEAD",),
                 extra_context=extra,
-                stop=None,
+                stop=stop,
+                resume_from=None,
             )
             ended = [end.status, end.failed_phase]
         except Exception as error:
@@ -611,16 +492,6 @@ def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path)
     assert raised == ["RecordsRefusedError", "StoreBusyError", True]
 
 
-def test_a_task_walk_carries_the_run_s_checker_and_an_integrate_walk_carries_none(tmp_path: Path) -> None:
-    walks = json.loads(finished(child(_CHECKED_WALKS, str(tmp_path / "repo"))))
-
-    assert walks == {
-        "checked task": ["SubtaskWalkError", "task", ["chk --all"], 3, ["architecture/"]],
-        "unchecked task": ["SubtaskWalkError", "task", [], 2, []],
-        "checked integrate": ["SubtaskWalkError", "integrate", [], 2, []],
-    }
-
-
 def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes(tmp_path: Path) -> None:
     repo = a_repository(tmp_path)
     app, data = an_app(tmp_path)
@@ -725,30 +596,16 @@ def a_repair_walk(tmp_path: Path, run_id: str, mode: str) -> dict[str, object]:
     )))
 
 
-def test_a_repair_walk_carries_the_run_s_checker_and_the_seeded_report_and_is_never_resumed(tmp_path: Path) -> None:
-    walked = json.loads(finished(child(_RECORDED_REPAIR, str(tmp_path / "repo"))))
-
-    assert walked == {
-        "refused": ["SubtaskWalkError", "recorded"],
-        "walks": 1,
-        "workflow": "repair",
-        "story_id": "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30",
-        "commands": ["pytest -q"],
-        "check_commands": ["chk --all"],
-        "max_fixes": 3,
-        "protected": ["architecture/"],
-        "resume_from": None,
-        "card": None,
-        "parent_story": None,
-        "seeded": {"clean": False, "count": 1},
-        "same_stop": True,
-    }
-
-
 def test_a_repair_walk_walks_the_repair_workflow_from_the_seeded_report(tmp_path: Path) -> None:
     walked = a_repair_walk(tmp_path, "20261208T090000Z-a3a3a3a3", "checked")
 
     assert walked == {"ended": ["escalated", "fix"], "raised": None, "marked": True}
+
+
+def test_a_repair_walk_is_given_the_integrations_stop_and_parks_on_a_pause(tmp_path: Path) -> None:
+    walked = a_repair_walk(tmp_path, "20261208T090000Z-a6a6a6a6", "paused")
+
+    assert walked == {"ended": ["stopped", None], "raised": None, "marked": False}
 
 
 def test_a_repair_walk_of_a_run_with_no_checker_is_refused_by_the_workflow(tmp_path: Path) -> None:

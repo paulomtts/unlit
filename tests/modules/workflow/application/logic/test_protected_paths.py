@@ -2,7 +2,14 @@ import re
 
 import pytest
 
-from unlit.modules.workflow.application.logic.protected_paths import PROFILE_FILE, changed_paths, protected_entries
+from unlit.modules.workflow.application.logic.protected_paths import (
+    PROFILE_FILE,
+    changed_paths,
+    listed_paths,
+    pathspecs,
+    protected_entries,
+    tree_entries,
+)
 
 
 def test_the_profile_file_is_always_first_and_listed_once():
@@ -75,3 +82,38 @@ def test_changed_paths_names_changed_added_and_removed_sorted():
 ])
 def test_equal_fingerprints_have_no_changed_path(before, after):
     assert changed_paths(before, after) == []
+
+
+def test_the_pathspecs_are_the_entries_in_posix_form_after_a_double_dash():
+    assert pathspecs(["unlit.toml", "./c.md", "a//b.md", "docs/project"]) == [
+        "--", "unlit.toml", "c.md", "a/b.md", "docs/project",
+    ]
+
+
+def test_listed_paths_reads_a_nul_separated_listing_once_each_in_order():
+    assert listed_paths("b.md\0a b.md\0b.md\0dir/\u00e9.md\0") == ["b.md", "a b.md", "dir/\u00e9.md"]
+    assert listed_paths("") == []
+
+
+def test_tree_entries_reads_each_entry_s_mode_and_object_by_path():
+    listing = (
+        "100644 blob 3b18e512dba79e4c8300dd08aeb37f8e728b8dad\tunlit.toml\0"
+        "120000 blob 1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\tarchitecture/link.md\0"
+        "160000 commit 0123456789abcdef0123456789abcdef01234567\tvendored\twith a tab\0"
+    )
+
+    assert tree_entries(listing) == {
+        "unlit.toml": "100644 3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+        "architecture/link.md": "120000 1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+        "vendored\twith a tab": "160000 0123456789abcdef0123456789abcdef01234567",
+    }
+    assert tree_entries("") == {}
+
+
+@pytest.mark.parametrize("listing", [
+    pytest.param("unlit.toml\0", id="no tab"),
+    pytest.param("100644 3b18e5\tunlit.toml\0", id="no type"),
+])
+def test_a_tree_entry_of_another_shape_is_refused(listing):
+    with pytest.raises(ValueError, match=re.escape(f"git ls-tree printed an entry it does not print: {listing[:-1]!r}")):
+        tree_entries(listing)

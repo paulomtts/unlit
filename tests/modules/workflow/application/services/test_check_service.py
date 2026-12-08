@@ -14,7 +14,7 @@ from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.fake_suite_logs import FakeSuiteLogs
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import CheckError, GitError
+from unlit.modules.workflow.domain.errors import CheckError, GitError, UncommittedError
 
 WT = "/case/wt"
 ROOT = Path(WT)
@@ -34,6 +34,10 @@ BRIEF = "3 finding(s) from the check:\n- a.py:3: unused import [F401]\n- b.py: t
 NOT_A_DOCUMENT = 'lint printed no findings document (one JSON object with a "findings" list): '
 PROTECTED = ("architecture/", "missing", "pyproject.toml", "linked", "architecture/sub")
 STATUS = ("-C", WT, "status", "--porcelain", "--untracked-files=all")
+HIDDEN = ("-C", WT, "ls-files", "-v", "-z")
+PROFILE_BLOB = "100644 3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+OTHER_BLOB = "100644 9e2f8a1c0b3d4e5f60718293a4b5c6d7e8f90a1b"
+LINK_BLOB = "120000 1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c"
 NO_FINGERPRINT = {
     "blocked": "protected",
     "detail": "the check holds no fingerprint of the protected paths, so nothing the fixer did is accepted.",
@@ -42,6 +46,42 @@ NO_FINGERPRINT = {
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def held(working: str, committed: str = PROFILE_BLOB) -> str:
+    """A fingerprint's value: what the working tree holds at the path, then what `HEAD` holds there."""
+    return f"{working} | {committed}"
+
+
+def ls_files(*entries: str) -> tuple[str, ...]:
+    return (
+        "-C", WT, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "unlit.toml",
+        *entries,
+    )
+
+
+def ls_tree(*entries: str) -> tuple[str, ...]:
+    return ("-C", WT, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml", *entries)
+
+
+def tree(entries: dict[str, str]) -> str:
+    return "".join(f"{mode_object.split()[0]} blob {mode_object.split()[1]}\t{path}\0" for path, mode_object in entries.items())
+
+
+def a_git(
+    listed: tuple[str, ...] = ("unlit.toml",),
+    committed: dict[str, str] | None = None,
+    entries: tuple[str, ...] = (),
+    more: dict[tuple[str, ...], str] | None = None,
+) -> FakeGitPort:
+    """A git that lists `listed` as tracked or not ignored, and holds `committed` at `HEAD`, for the protected `entries`
+    after `unlit.toml`; `more` adds answers by argv."""
+    held_at_head = {"unlit.toml": PROFILE_BLOB} if committed is None else committed
+    return FakeGitPort({
+        ls_files(*entries): "".join(f"{path}\0" for path in listed),
+        ls_tree(*entries): tree(held_at_head),
+        **(more or {}),
+    })
 
 
 def a_runner(*answers) -> FakeCommandRunner:
@@ -57,26 +97,67 @@ def a_service(runner=None, logs=None, files=None, git=None) -> CheckService:
         runner if runner is not None else a_runner(),
         logs if logs is not None else FakeSuiteLogs([LOGS]),
         files if files is not None else FakeFiles(files={ROOT / "unlit.toml": PROFILE}, folders=[LOGS]),
-        git if git is not None else FakeGitPort(),
+        git if git is not None else a_git(),
     )
 
 
+TREE_ENTRIES = ("architecture", "missing", "pyproject.toml", "linked", "architecture/sub")
+"""The protected entries of `a_tree`, after `unlit.toml`, as the listings name them."""
+
+TREE_LISTED = (
+    "unlit.toml", "architecture/gone.md", "architecture/link.md", "architecture/new.md", "architecture/rules.md",
+    "architecture/sub/deep.md", "linked", "pyproject.toml",
+)
+"""What git lists of `a_tree`'s protected entries: tracked, or untracked and not ignored."""
+
+TREE_COMMITTED = {
+    "unlit.toml": PROFILE_BLOB,
+    "architecture/gone.md": OTHER_BLOB,
+    "architecture/link.md": LINK_BLOB,
+    "architecture/rules.md": OTHER_BLOB,
+    "architecture/sub/deep.md": OTHER_BLOB,
+    "linked": LINK_BLOB,
+    "pyproject.toml": OTHER_BLOB,
+}
+"""What `HEAD` holds of `a_tree`'s protected entries."""
+
+
 def a_tree() -> FakeFiles:
+    """A worktree whose protected entries hold a file, a folder with a deeper folder, a link to a file outside, a file
+    committed but deleted, an untracked file, an ignored cache file and a protected folder that is a link out."""
     return FakeFiles(
         files={
             ROOT / "unlit.toml": PROFILE,
             ROOT / "architecture" / "rules.md": b"rules",
+            ROOT / "architecture" / "new.md": b"new",
             ROOT / "architecture" / "sub" / "deep.md": b"deep",
+            ROOT / "architecture" / "__pycache__" / "rules.cpython-313.pyc": b"cache",
             ROOT / "pyproject.toml": b"project",
             OUTSIDE / "secret.md": b"secret",
         },
         links={
-            ROOT / "architecture" / "escape": OUTSIDE,
-            ROOT / "architecture" / "loop": ROOT / "architecture",
-            ROOT / "architecture" / "shared.md": OUTSIDE / "secret.md",
+            ROOT / "architecture" / "link.md": OUTSIDE / "secret.md",
             ROOT / "linked": OUTSIDE,
         },
     )
+
+
+def tree_git() -> FakeGitPort:
+    """The git of `a_tree`."""
+    return a_git(TREE_LISTED, TREE_COMMITTED, TREE_ENTRIES)
+
+
+TREE_PRINT = {
+    "architecture/gone.md": held("missing", OTHER_BLOB),
+    "architecture/link.md": held("link /case/outside/secret.md", LINK_BLOB),
+    "architecture/new.md": held(f"file {sha(b'new')}", "uncommitted"),
+    "architecture/rules.md": held(f"file {sha(b'rules')}", OTHER_BLOB),
+    "architecture/sub/deep.md": held(f"file {sha(b'deep')}", OTHER_BLOB),
+    "linked": held("link /case/outside", LINK_BLOB),
+    "pyproject.toml": held(f"file {sha(b'project')}", OTHER_BLOB),
+    "unlit.toml": held(f"file {sha(PROFILE)}"),
+}
+"""The fingerprint of `a_tree`."""
 
 
 def test_run_takes_the_keyword_only_options_after_protected():
@@ -90,15 +171,19 @@ def test_run_takes_the_keyword_only_options_after_protected():
         ("log_dir", "KEYWORD_ONLY", None),
         ("run_id", "KEYWORD_ONLY", None),
         ("card", "KEYWORD_ONLY", None),
+        ("committed", "KEYWORD_ONLY", False),
     ]
 
 
 def test_a_clean_check_reports_clean_and_the_fingerprint():
     report = a_service().run(["lint"], WT)
 
-    assert report == {"clean": True, "count": 0, "findings": [], "detail": "", "protected": {"unlit.toml": sha(PROFILE)}}
+    assert report == {
+        "clean": True, "count": 0, "findings": [], "detail": "", "protected": {"unlit.toml": held(f"file {sha(PROFILE)}")},
+    }
     assert list(report) == ["clean", "count", "findings", "detail", "protected"]
-    assert a_service(files=FakeFiles(folders=[ROOT])).run(["lint"], WT)["protected"] == {}
+    nothing = a_service(files=FakeFiles(folders=[ROOT]), git=a_git(listed=(), committed={}))
+    assert nothing.run(["lint"], WT)["protected"] == {}
 
 
 def test_findings_of_every_command_are_reported_in_order():
@@ -107,7 +192,10 @@ def test_findings_of_every_command_are_reported_in_order():
     report = a_service(runner).run(["lint-a", "lint-b --json"], WT)
 
     assert [call[0] for call in runner.calls] == [["lint-a"], ["lint-b", "--json"]]
-    assert report == {"clean": False, "count": 3, "findings": ROWS, "detail": BRIEF, "protected": {"unlit.toml": sha(PROFILE)}}
+    assert report == {
+        "clean": False, "count": 3, "findings": ROWS, "detail": BRIEF,
+        "protected": {"unlit.toml": held(f"file {sha(PROFILE)}")},
+    }
 
 
 @pytest.mark.parametrize("commands, answers, message, argv, ran", [
@@ -242,53 +330,107 @@ def test_each_command_gets_the_run_and_card_ids(worktree, ids, env):
     assert runner.calls == [(["lint"], WT, env), (["lint-b", "--json"], WT, env)]
 
 
-def test_the_fingerprint_covers_files_and_folders_and_stays_inside_the_worktree():
+def test_the_fingerprint_holds_each_listed_path_s_kind_and_what_head_holds_there():
     files = a_tree()
+    git = tree_git()
 
-    report = a_service(files=files).run(["lint"], WT, PROTECTED)
+    report = a_service(files=files, git=git).run(["lint"], WT, PROTECTED)
+
+    assert report["protected"] == TREE_PRINT
+    assert list(report["protected"]) == sorted(report["protected"])
+    assert git.calls == [list(ls_files(*TREE_ENTRIES)), list(ls_tree(*TREE_ENTRIES))]
+    assert sorted(files.read) == [
+        ROOT / "architecture" / "new.md", ROOT / "architecture" / "rules.md", ROOT / "architecture" / "sub" / "deep.md",
+        ROOT / "pyproject.toml", ROOT / "unlit.toml",
+    ]
+    assert files.listed == []
+
+
+def test_a_listed_path_under_a_linked_folder_is_not_read():
+    files = FakeFiles(files={ROOT / "unlit.toml": PROFILE, OUTSIDE / "secret.md": b"secret"}, links={ROOT / "linked": OUTSIDE})
+    git = a_git(("unlit.toml", "linked/secret.md"), {"unlit.toml": PROFILE_BLOB, "linked/secret.md": OTHER_BLOB}, ("linked",))
+
+    report = a_service(files=files, git=git).run(["lint"], WT, ["linked"])
 
     assert report["protected"] == {
-        "architecture/rules.md": sha(b"rules"),
-        "architecture/shared.md": sha(b"secret"),
-        "architecture/sub/deep.md": sha(b"deep"),
-        "pyproject.toml": sha(b"project"),
-        "unlit.toml": sha(PROFILE),
+        "linked/secret.md": held("beyond a link", OTHER_BLOB), "unlit.toml": held(f"file {sha(PROFILE)}"),
     }
-    assert list(report["protected"]) == sorted(report["protected"])
-    assert files.listed == [ROOT / "architecture", ROOT / "architecture" / "sub", ROOT / "architecture" / "sub"]
+    assert files.read == [ROOT / "unlit.toml"]
 
 
-def test_a_protected_entry_spelled_with_dots_or_doubled_slashes_keys_as_a_walk_would():
+def test_a_protected_entry_spelled_with_dots_or_doubled_slashes_is_listed_in_posix_form():
     files = FakeFiles(files={ROOT / "unlit.toml": PROFILE, ROOT / "a" / "b.md": b"b", ROOT / "c.md": b"c"})
+    git = a_git(("unlit.toml", "c.md", "a/b.md"), {"unlit.toml": PROFILE_BLOB}, ("c.md", "a/b.md"))
 
-    report = a_service(files=files).run(["lint"], WT, ["./c.md", "a//b.md"])
+    report = a_service(files=files, git=git).run(["lint"], WT, ["./c.md", "a//b.md"])
 
-    assert report["protected"] == {"a/b.md": sha(b"b"), "c.md": sha(b"c"), "unlit.toml": sha(PROFILE)}
+    assert report["protected"] == {
+        "a/b.md": held(f"file {sha(b'b')}", "uncommitted"),
+        "c.md": held(f"file {sha(b'c')}", "uncommitted"),
+        "unlit.toml": held(f"file {sha(PROFILE)}"),
+    }
 
 
 def test_a_changed_added_or_removed_protected_path_fails_the_fix():
     files = a_tree()
-    check = a_service(files=files).run(["lint"], WT, PROTECTED)
+    check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
     files.write(ROOT / "architecture" / "rules.md", b"rules, edited")
-    files.write(ROOT / "architecture" / "new.md", b"new")
+    files.write(ROOT / "architecture" / "added.md", b"added")
     del files.files[ROOT / "pyproject.toml"]
     files.write(ROOT / "unlit.toml", b"[check]\n")
+    git = a_git((*TREE_LISTED, "architecture/added.md"), TREE_COMMITTED, TREE_ENTRIES)
 
-    verdict = a_service(files=files).protected_untouched_gate(check, WT, PROTECTED)
+    verdict = a_service(files=files, git=git).protected_untouched_gate(check, WT, PROTECTED)
 
     assert verdict == {
         "blocked": "protected",
-        "detail": "the fixer changed protected path(s): architecture/new.md, architecture/rules.md, pyproject.toml, "
+        "detail": "the fixer changed protected path(s): architecture/added.md, architecture/rules.md, pyproject.toml, "
         "unlit.toml. Nothing it did is accepted; put those paths back as they were, then resume.",
     }
 
 
+def test_a_link_that_replaces_a_protected_file_fails_the_fix_committed_or_not():
+    files = FakeFiles(files={ROOT / "unlit.toml": PROFILE, ROOT / "copy.toml": PROFILE})
+    check = a_service(files=files).run(["lint"], WT)
+    del files.files[ROOT / "unlit.toml"]
+    files.links[ROOT / "unlit.toml"] = ROOT / "copy.toml"
+    blocked = {
+        "blocked": "protected",
+        "detail": "the fixer changed protected path(s): unlit.toml. Nothing it did is accepted; put those paths back as "
+        "they were, then resume.",
+    }
+
+    assert a_service(files=files).protected_untouched_gate(check, WT, ()) == blocked
+    committed = a_git(committed={"unlit.toml": LINK_BLOB})
+    assert a_service(files=files, git=committed).protected_untouched_gate(check, WT, ()) == blocked
+
+
+def test_a_committed_change_the_working_tree_does_not_show_fails_the_fix():
+    files = FakeFiles(files={ROOT / "unlit.toml": PROFILE})
+    check = a_service(files=files).run(["lint"], WT)
+
+    verdict = a_service(files=files, git=a_git(committed={"unlit.toml": OTHER_BLOB})).protected_untouched_gate(
+        check, WT, (),
+    )
+
+    assert verdict is not None and verdict["detail"].startswith("the fixer changed protected path(s): unlit.toml.")
+
+
+def test_an_ignored_file_that_appears_under_a_protected_folder_does_not_fail_the_fix():
+    files = a_tree()
+    check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
+    files.write(ROOT / "architecture" / "sub" / "__pycache__" / "deep.cpython-313.pyc", b"new cache")
+
+    assert a_service(files=files, git=tree_git()).protected_untouched_gate(check, WT, PROTECTED) is None
+
+
 def test_untouched_protected_paths_pass():
     files = a_tree()
-    check = a_service(files=files).run(["lint"], WT, PROTECTED)
+    check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
 
-    assert a_service(files=files).protected_untouched_gate(check, WT, PROTECTED) is None
-    assert a_service(files=FakeFiles(folders=[ROOT])).protected_untouched_gate({"protected": {}}, WT, ()) is None
+    assert a_service(files=files, git=tree_git()).protected_untouched_gate(check, WT, PROTECTED) is None
+    nothing = a_service(files=FakeFiles(folders=[ROOT]), git=a_git(listed=(), committed={}))
+    assert nothing.protected_untouched_gate({"protected": {}}, WT, ()) is None
 
 
 @pytest.mark.parametrize("check", [
@@ -301,10 +443,12 @@ def test_untouched_protected_paths_pass():
 def test_a_check_without_a_fingerprint_fails_the_fix(check):
     files = a_tree()
 
-    verdict = a_service(files=files).protected_untouched_gate(check, WT, PROTECTED)
+    git = tree_git()
+
+    verdict = a_service(files=files, git=git).protected_untouched_gate(check, WT, PROTECTED)
 
     assert verdict == NO_FINGERPRINT
-    assert (files.read, files.listed, files.asked) == ([], [], [])
+    assert (files.read, files.listed, files.asked, git.calls) == ([], [], [], [])
 
 
 @pytest.mark.parametrize("worktree, protected, message", [
@@ -318,15 +462,17 @@ def test_a_check_without_a_fingerprint_fails_the_fix(check):
 def test_the_protected_gate_refuses_a_bad_worktree_or_protected_list(worktree, protected, message):
     files = a_tree()
 
+    git = tree_git()
+
     with pytest.raises(ValueError, match=re.escape(message)) as raised:
-        a_service(files=files).protected_untouched_gate({"protected": {}}, worktree, protected)
+        a_service(files=files, git=git).protected_untouched_gate({"protected": {}}, worktree, protected)
 
     assert str(raised.value) == message
-    assert (files.read, files.asked) == ([], [])
+    assert (files.read, files.asked, git.calls) == ([], [], [])
 
 
 def test_a_dirty_tree_fails_the_fix_and_a_clean_one_passes():
-    git = FakeGitPort({STATUS: ["", "?? new.py\nM  a.py\n"]})
+    git = FakeGitPort({STATUS: ["", "?? new.py\nM  a.py\n"], HIDDEN: "H a.py\0H new.py\0"})
     service = a_service(git=git)
 
     assert service.fix_committed_gate(WT) is None
@@ -334,14 +480,32 @@ def test_a_dirty_tree_fails_the_fix_and_a_clean_one_passes():
         "blocked": "fix",
         "detail": "the fix is not committed, so the branch would not hold it: ?? new.py; M a.py (staged)",
     }
-    assert git.calls == [list(STATUS), list(STATUS)]
+    assert git.calls == [list(STATUS), list(HIDDEN), list(STATUS), list(HIDDEN)]
 
 
-def test_a_git_error_in_the_commit_gate_propagates():
-    error = GitError("fatal: not a git repository", argv=list(STATUS), exit_code=128)
+def test_a_file_the_index_hides_from_git_status_fails_the_fix():
+    git = FakeGitPort({STATUS: ["", "?? new.py\n"], HIDDEN: "H a.py\0S unlit.toml\0h b.py\0"})
+    service = a_service(git=git)
+
+    assert service.fix_committed_gate(WT) == {
+        "blocked": "fix",
+        "detail": "git status cannot see unlit.toml (skip-worktree), b.py (assume-unchanged), so the branch may not "
+        "hold what the tree does",
+    }
+    assert service.fix_committed_gate(WT) == {
+        "blocked": "fix",
+        "detail": "the fix is not committed, so the branch would not hold it: ?? new.py. git status cannot see "
+        "unlit.toml (skip-worktree), b.py (assume-unchanged), so the branch may not hold what the tree does",
+    }
+
+
+@pytest.mark.parametrize("failing", [STATUS, HIDDEN])
+def test_a_git_error_in_the_commit_gate_propagates(failing):
+    error = GitError("fatal: not a git repository", argv=list(failing), exit_code=128)
+    answers = {STATUS: "", HIDDEN: "", failing: error}
 
     with pytest.raises(GitError) as raised:
-        a_service(git=FakeGitPort({STATUS: error})).fix_committed_gate(WT)
+        a_service(git=FakeGitPort(answers)).fix_committed_gate(WT)
 
     assert raised.value is error
 
@@ -352,3 +516,20 @@ def test_neither_gate_takes_the_fixers_result():
 
     assert protected == ["self", "check", "worktree", "protected"]
     assert committed == ["self", "worktree"]
+
+
+def test_a_committed_check_refuses_uncommitted_work_before_any_command_and_otherwise_runs():
+    runner = a_runner()
+    logs = FakeSuiteLogs([LOGS])
+    dirty = a_service(runner, logs, git=a_git(more={STATUS: "?? checked-ok\n", HIDDEN: "S unlit.toml\0"}))
+
+    with pytest.raises(UncommittedError) as raised:
+        dirty.run(["lint"], WT, committed=True, log_dir=LOGS)
+
+    assert str(raised.value) == (
+        "the worktree holds work no commit holds, so the check would not judge what the branch holds: ?? checked-ok. git "
+        "status cannot see unlit.toml (skip-worktree), so the branch may not hold what the tree does"
+    )
+    assert (runner.calls, logs.asked) == ([], [])
+    clean = a_service(git=a_git(more={STATUS: "", HIDDEN: "H unlit.toml\0"}))
+    assert clean.run(["lint"], WT, committed=True)["clean"] is True

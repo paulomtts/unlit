@@ -46,7 +46,7 @@ REPORT = {
     "findings": [{"command": CHECKER[0], "message": MESSAGE, "file": None, "line": None, "rule": None, "fix": None,
                   "hint": None}],
     "detail": f"1 finding(s) from the check:\n- {MESSAGE}",
-    "protected": {},
+    "protected": {"unlit.toml": "missing | uncommitted"},
 }
 
 

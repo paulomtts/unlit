@@ -3,16 +3,23 @@ import json
 from collections.abc import Mapping
 from pathlib import Path, PurePath, PurePosixPath
 
+from unlit.modules.workflow.application.logic.check_gates import hidden_paths, uncommitted_detail
 from unlit.modules.workflow.application.logic.command_plan import id_overlay, plan_commands
 from unlit.modules.workflow.application.logic.findings import check_report, finding_rows, read_findings
 from unlit.modules.workflow.application.logic.merge_gate import dirty_paths
-from unlit.modules.workflow.application.logic.protected_paths import changed_paths, protected_entries
+from unlit.modules.workflow.application.logic.protected_paths import (
+    changed_paths,
+    listed_paths,
+    pathspecs,
+    protected_entries,
+    tree_entries,
+)
 from unlit.modules.workflow.application.logic.suite_report import display, log_section
 from unlit.modules.workflow.application.ports.command_runner import CommandRunner
 from unlit.modules.workflow.application.ports.files import Files
 from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.ports.suite_logs import SuiteLogs
-from unlit.modules.workflow.domain.errors import CheckError
+from unlit.modules.workflow.domain.errors import CheckError, UncommittedError
 
 
 class CheckService:
@@ -42,6 +49,7 @@ class CheckService:
         log_dir: Path | None = None,
         run_id: str | None = None,
         card: str | None = None,
+        committed: bool = False,
     ) -> dict[str, object]:
         """Run every command of `checks` in `worktree`, in order, and report `{"clean", "count", "findings", "detail",
         "protected"}` (exactly those keys, in that order), as `check_report` builds it.
@@ -54,9 +62,17 @@ class CheckService:
         A command that prints a findings document adds a row per finding, whatever its exit code; one that exits 0 with
         no finding adds nothing. A command that cannot be started, prints no findings document, or exits non-zero with no
         finding raises `CheckError` naming it and its argv, and no later command runs. `protected` holds, once every
-        command ran, the sha256 of every regular file at or under `unlit.toml` and each entry of `protected`, keyed by
-        its posix path relative to the worktree and sorted; a missing entry adds nothing, and a folder that resolves
-        outside the worktree, or to a folder already being walked, is not entered.
+        command ran, the fingerprint of `unlit.toml` and each entry of `protected`: one key per path git lists at or
+        under them, tracked or untracked but not ignored, or holds there at `HEAD`, as its posix path relative to the
+        worktree, sorted. Its value is `<working> | <committed>`: `<working>` is `file <sha256 of the bytes>`,
+        `link <target>` (never followed), `folder`, `missing`, or `beyond a link` when a folder on the way is a link
+        (nothing past it is read); `<committed>` is `<mode> <object>` as `HEAD` holds the path, else `uncommitted`. A
+        file git ignores adds no key; a missing entry adds nothing. A `GitError` listing them propagates.
+
+        With `committed`, after those refusals and before the logs or any command, a worktree that `fix_committed_gate`
+        would block raises `UncommittedError`, its text that verdict's detail with `the worktree holds work no commit
+        holds, so the check would not judge what the branch holds: ` in place of the gate's lead; a `GitError` asking
+        propagates.
 
         With `log_dir`, both logs are started before the first command (their `OSError` propagates), each command that
         ran appends its sections before it is judged, the detail ends by naming `<log_dir>/findings.json`, and the
@@ -69,6 +85,13 @@ class CheckService:
             raise ValueError(f"check.run needs at least one checker command, got {checks!r}")
         overlay = id_overlay(run_id, card)
         entries = protected_entries(protected)
+        if committed:
+            detail = uncommitted_detail(
+                "the worktree holds work no commit holds, so the check would not judge what the branch holds: ",
+                *self._uncommitted(text),
+            )
+            if detail is not None:
+                raise UncommittedError(detail)
         if log_dir is not None:
             self._logs.start(log_dir)
         rows: list[dict[str, object]] = []
@@ -80,13 +103,14 @@ class CheckService:
         return report
 
     def protected_untouched_gate(self, check: object, worktree: object, protected: object) -> dict[str, str] | None:
-        """`None` when the protected paths of `worktree` hash as `check["protected"]` recorded them; otherwise a verdict
-        blocked on `protected`.
+        """`None` when the fingerprint `run` takes of the protected paths of `worktree` equals `check["protected"]`;
+        otherwise a verdict blocked on `protected`. So a path changed in the working tree or at `HEAD`, a file turned
+        into a link or a link into a file, and a path added or removed each fail it, whatever the index hides.
 
-        A `check` that is not a mapping, or whose `protected` is not a mapping, is blocked with no file read; an empty
-        mapping is a fingerprint. Otherwise a `worktree` or `protected` that `run` would refuse raises the same
-        `ValueError`, named for this gate, and the detail names every path added, removed or changed, sorted, joined by
-        `", "`. An `OSError` reading the paths propagates.
+        A `check` that is not a mapping, or whose `protected` is not a mapping, is blocked with no file read and no git
+        call; an empty mapping is a fingerprint. Otherwise a `worktree` or `protected` that `run` would refuse raises
+        the same `ValueError`, named for this gate, and the detail names every path added, removed or changed, sorted,
+        joined by `", "`. An `OSError` reading the paths and a `GitError` listing them propagate.
         """
         if not isinstance(check, Mapping) or not isinstance(check.get("protected"), Mapping):
             return {
@@ -106,14 +130,19 @@ class CheckService:
         }
 
     def fix_committed_gate(self, worktree: object) -> dict[str, str] | None:
-        """`None` when `git status --porcelain --untracked-files=all` in `worktree` lists nothing; otherwise a verdict
-        blocked on `fix` whose detail names each listed line as `dirty_paths` shows it, joined by `"; "`. A `GitError`
-        propagates: never a pass, never a verdict."""
-        status = self._git.run(["-C", str(worktree), "status", "--porcelain", "--untracked-files=all"])
-        lines = dirty_paths(status)
-        if not lines:
-            return None
-        return {"blocked": "fix", "detail": "the fix is not committed, so the branch would not hold it: " + "; ".join(lines)}
+        """`None` when `git status --porcelain --untracked-files=all` in `worktree` lists nothing and no index entry is
+        hidden from it (`git ls-files -v`, `hidden_paths`); otherwise a verdict blocked on `fix`. Its detail is
+        `the fix is not committed, so the branch would not hold it: <each status line as dirty_paths shows it, joined
+        by "; ">` when the status lists any, then, after `. ` when both, `git status cannot see <each hidden entry,
+        joined by ", ">, so the branch may not hold what the tree does` when any is hidden. A `GitError` propagates:
+        never a pass, never a verdict."""
+        detail = uncommitted_detail("the fix is not committed, so the branch would not hold it: ", *self._uncommitted(str(worktree)))
+        return None if detail is None else {"blocked": "fix", "detail": detail}
+
+    def _uncommitted(self, worktree: str) -> tuple[list[str], list[str]]:
+        status = self._git.run(["-C", worktree, "status", "--porcelain", "--untracked-files=all"])
+        flags = self._git.run(["-C", worktree, "ls-files", "-v", "-z"])
+        return dirty_paths(status), hidden_paths(flags)
 
     def _findings(
         self, shown: str, argv: list[str], text: str, overlay: dict[str, str], log_dir: Path | None
@@ -139,29 +168,28 @@ class CheckService:
         return finding_rows(shown, findings)
 
     def _fingerprint(self, worktree: str, entries: list[str]) -> dict[str, str]:
+        spec = pathspecs(entries)
+        listed = listed_paths(self._git.run([
+            "-C", worktree, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", *spec,
+        ]))
+        committed = tree_entries(self._git.run(["-C", worktree, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", *spec]))
         base = Path(worktree)
         root = self._files.real_path(base)
-        prints: dict[str, str] = {}
-        for entry in entries:
-            path = base / entry
-            if self._files.is_file(path):
-                prints[PurePosixPath(entry).as_posix()] = self._digest(path)
-            elif self._files.is_folder(path):
-                self._walk(path, PurePosixPath(entry), root, (), prints)
-        return dict(sorted(prints.items()))
+        return {
+            key: f"{self._working(base, root, key)} | {committed.get(key, 'uncommitted')}"
+            for key in sorted({*listed, *committed})
+        }
 
-    def _walk(
-        self, folder: Path, key: PurePosixPath, root: Path, walking: tuple[Path, ...], prints: dict[str, str]
-    ) -> None:
-        real = self._files.real_path(folder)
-        if not real.is_relative_to(root) or real in walking:
-            return
-        for name in sorted(self._files.list_names(folder)):
-            child = folder / name
-            if self._files.is_file(child):
-                prints[(key / name).as_posix()] = self._digest(child)
-            elif self._files.is_folder(child):
-                self._walk(child, key / name, root, (*walking, real), prints)
-
-    def _digest(self, path: Path) -> str:
-        return hashlib.sha256(self._files.read_bytes(path)).hexdigest()
+    def _working(self, base: Path, root: Path, key: str) -> str:
+        relative = PurePosixPath(key)
+        path = base.joinpath(*relative.parts)
+        if self._files.real_path(path.parent) != root.joinpath(*relative.parent.parts):
+            return "beyond a link"
+        target = self._files.link_target(path)
+        if target is not None:
+            return f"link {target}"
+        if self._files.is_file(path):
+            return f"file {hashlib.sha256(self._files.read_bytes(path)).hexdigest()}"
+        if self._files.is_folder(path):
+            return "folder"
+        return "missing"

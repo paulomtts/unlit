@@ -87,17 +87,17 @@ def test_the_check_broken_detail_is_whole():
     pytest.param(WalkEnd("escalated", "recheck", "1 finding(s) from the check"),
                  "the fixer did not clear the check of m7-integrate: phase 'recheck' ended escalated"
                  " (1 finding(s) from the check). The branch and worktree are left as they are in"
-                 " /w/repo/.claude/worktrees/m7-integrate; a human must fix what the check reports there, then relaunch.",
+                 " /w/repo/.claude/worktrees/m7-integrate; a human must fix what the check reports there, then resume the run.",
                  id="an escalated repair"),
     pytest.param(WalkEnd("stopped", "fix", "stopped before fix"),
                  "the fixer did not clear the check of m7-integrate: phase 'fix' ended stopped (stopped before fix)."
                  " The branch and worktree are left as they are in /w/repo/.claude/worktrees/m7-integrate; a human must"
-                 " fix what the check reports there, then relaunch.",
+                 " fix what the check reports there, then resume the run.",
                  id="a stopped repair"),
     pytest.param(WalkEnd("stopped"),
                  "the fixer did not clear the check of m7-integrate: phase None ended stopped (None). The branch and"
                  " worktree are left as they are in /w/repo/.claude/worktrees/m7-integrate; a human must fix what the"
-                 " check reports there, then relaunch.",
+                 " check reports there, then resume the run.",
                  id="a bare stopped end"),
 ])
 def test_the_check_repair_detail_is_whole(end, whole):

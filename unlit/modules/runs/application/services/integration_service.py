@@ -23,6 +23,7 @@ from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.errors import UnfinishedMergeError
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, IntegrateEscalation, IntegrateSuccess
 from unlit.modules.runs.domain.models import CheckConfig, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
 
 
 class IntegrationService:
@@ -46,6 +47,7 @@ class IntegrationService:
         allow_no_verification: bool,
         stop: StopSignal | None = None,
         checks: CheckConfig | None = None,
+        repair_from: RunCheckpoint | None = None,
     ) -> IntegrateSuccess | IntegrateEscalation:
         """Merge each story's tip into `<branch_prefix>-integrate`, in its worktree under `repo_dir`, in `merge_order`,
         check the branch when `checks` is given, then verify it once, and answer the outcome; a stop on the way is an
@@ -58,14 +60,18 @@ class IntegrationService:
         the story `integrate` and a subtask named for the conflicting story (recorded before each walk); a walk that
         does not end `done` escalates naming the story and the unmerged files.
 
-        With `checks` given and every tip merged, the worktree is checked once with `checks`, before the final
-        verification; with `checks` `None` no check is made. A `clean` verdict records and walks nothing. A `broken`
+        With `checks` given, every tip merged and no `repair_from`, the worktree is checked once with `checks`, before
+        the final verification; with `checks` `None` no check is made and `repair_from` is not read. A worktree holding
+        work no commit holds is a `broken` verdict. A `clean` verdict records and walks nothing. A `broken`
         verdict escalates naming no story and no files, with `check_broken_detail`'s text, nothing verified. A
         `findings` verdict records the subtask `check` under the story `integrate` and walks it through the `repair`
         workflow, given the suite as a tuple, `stop`, and the binding keys `check` (the verdict's report),
         `suite_cmds`, `allow_no_verification`, `caller_provided` and `provided_verification`, in that order; a repair
         that does not end `done` escalates naming no story and no files, with `check_repair_detail`'s text, nothing
-        verified; one that ends `done` goes on to the final verification.
+        verified; one that ends `done` goes on to the final verification. With `checks` and `repair_from`, a saved
+        checkpoint of that repair walk from an earlier life of the run, no check is made: the subtask `check` is
+        recorded and its walk resumed from `repair_from`, given the same suite, `stop` and binding keys but `check`, so
+        the walk keeps the report and the fingerprint its first check took; it ends as a fresh repair does.
 
         The story `integrate` is recorded `started` at most once per call, before the first walk, resolver or repair.
         The suite is verified once after the last tip and the check, even when nothing was merged; a `missing` or
@@ -106,7 +112,17 @@ class IntegrationService:
                     return self._escalate(IntegrateEscalation(story.id, merge.files, detail), branch, recorded)
                 resolved.append(story.id)
             merged.append(story.id)
-        if checks is not None:
+        if checks is not None and repair_from is not None:
+            subtask = check_subtask(branch, base_branch, worktree)
+            recorded = self._record_walked(branch, recorded, subtask)
+            end = self._walker.walk_repair(
+                story_id=INTEGRATE_STORY_ID, subtask=subtask, repo_dir=repo_dir, commands=suite,
+                extra_context=gate_context(suite, allow_no_verification), stop=stop, resume_from=repair_from,
+            )
+            if end.status != "done":
+                detail = check_repair_detail(branch, worktree, end)
+                return self._escalate(IntegrateEscalation(None, (), detail), branch, recorded)
+        elif checks is not None:
             verdict = self._steps.check(worktree, checks)
             if verdict.kind == "broken":
                 detail = check_broken_detail(worktree, verdict.detail)
@@ -117,6 +133,7 @@ class IntegrationService:
                 end = self._walker.walk_repair(
                     story_id=INTEGRATE_STORY_ID, subtask=subtask, repo_dir=repo_dir, commands=suite,
                     extra_context={"check": verdict.report, **gate_context(suite, allow_no_verification)}, stop=stop,
+                    resume_from=None,
                 )
                 if end.status != "done":
                     detail = check_repair_detail(branch, worktree, end)

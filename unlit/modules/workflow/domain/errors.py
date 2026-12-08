@@ -190,6 +190,11 @@ class CheckError(RuntimeError):
         super().__init__(f"{message} (argv={self.argv!r})")
 
 
+class UncommittedError(RuntimeError):
+    """A worktree holds work that no commit holds, or hides some from `git status`, so a check of it would not judge what
+    its branch holds. `str(error)` is the detail that names that work."""
+
+
 class BoardError(RuntimeError):
     """A board operation failed.
 
