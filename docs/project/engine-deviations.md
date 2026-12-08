@@ -1382,6 +1382,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** No recording: no recorded output carries an agent's temp folder. The pins are
   `tests/acceptance/test_agent_temp.py` and
   `tests/modules/harness/adapters/test_local_process_launcher.py`.
+- **Commit.** `6f39a854`.
+- **Milestone 5.** The replay need expect nothing.
 
 ## A followed stream ends once its reader is gone
 
@@ -1393,3 +1395,5 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** No recording: every recorded stream is read until it is ended. The pins are
   `tests/acceptance/test_follow_reader_gone.py` and
   `tests/modules/runstore/adapters/test_sleeping_polls.py::test_polling_stops_once_nobody_can_read_the_output`.
+- **Commit.** `4cc63de1`.
+- **Milestone 5.** The replay need expect nothing.

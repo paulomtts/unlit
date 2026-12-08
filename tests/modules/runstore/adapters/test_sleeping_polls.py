@@ -81,6 +81,16 @@ def _terminal(root: Path) -> Iterator[int]:
 
 
 @contextmanager
+def _hung_up_terminal(root: Path) -> Iterator[int]:
+    controller, terminal = os.openpty()
+    os.close(controller)
+    try:
+        yield terminal
+    finally:
+        os.close(terminal)
+
+
+@contextmanager
 def _closed(root: Path) -> Iterator[int]:
     with _pipe(root) as write:
         unused = os.dup(write)
@@ -97,6 +107,7 @@ def _closed(root: Path) -> Iterator[int]:
     pytest.param(_file, True, id="file"),
     pytest.param(_null, True, id="null-device"),
     pytest.param(_terminal, True, id="open-terminal"),
+    pytest.param(_hung_up_terminal, True, id="hung-up-terminal"),
     pytest.param(_closed, True, id="closed-descriptor"),
 ])
 def test_polling_stops_once_nobody_can_read_the_output(tmp_path, output, goes_on):
