@@ -55,9 +55,11 @@ class StoryPreflightService:
         of its title. In this order, an earlier refusal winning and each leaving no git refresh, nothing written and
         the clock unread: `ValueError` for a relative `root`; `BoardError` from the board; `StoryNotFoundError` for a
         needle naming no story, several, a milestone or a subtask; `CensusOrderError` or `DependencyCycleError` for a
-        blocker cycle anywhere in the story's milestone; `StoryBlockedError`, naming every open direct blocker, before
-        any branch lookup; a `WorkflowStepError` of a done blocker's tip lookup; then `ClaimedError`, the clock read
-        once, when another run's live lease claims one of the story run's keys.
+        blocker cycle anywhere in the story's milestone; `CardShapeError`, with `assert_card_shape`'s text, when the
+        story has a shape a run would plan wrongly, a misshapen sibling story being no refusal; `StoryBlockedError`,
+        naming every open direct blocker, before any branch lookup; a `WorkflowStepError` of a done blocker's tip
+        lookup; then `ClaimedError`, the clock read once, when another run's live lease claims one of the story run's
+        keys.
 
         It then refreshes git once, its only side effect, letting `RepositoryBusyError` and `WorkflowStepError`
         propagate with the clock unread, then reads the clock once for the run's id, minted from the story's id, and

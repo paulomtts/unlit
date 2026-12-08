@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.assert_no_blocker_cycles import assert_no_blocker_cycles
 from unlit.modules.runs.application.logic.claim_keys import story_claims
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
@@ -23,14 +24,16 @@ class StoryCensusService:
         """A story run's census: `tree`'s, cut to `story`, a child of `tree`, and the done blockers it stacks on.
 
         `tree`'s census is taken whole first: `CensusOrderError` for a sibling cycle, `DependencyCycleError` for a
-        blocker cycle anywhere in it, even one `story` is not part of. A `story` the census dropped (out of play) gives
-        no stories and asks no git. An open blocker is `StoryBlockedError` before any git. Then each done blocker's tip
-        is looked up once, in order, as `refs/heads/<tip>` in the repository at `root`, so only a local branch counts;
-        a blocker whose tip is not local is dropped, and a `WorkflowStepError` of the lookup propagates. The stories
-        are the kept blockers, each with no `blocked_by`, then `story` blocked by them.
+        blocker cycle anywhere in it, even one `story` is not part of. Then `CardShapeError`, with `assert_card_shape`'s
+        text, when `story` alone has a shape a run would plan wrongly, a misshapen sibling being no refusal. A `story`
+        the census dropped (out of play) gives no stories and asks no git. An open blocker is `StoryBlockedError` before
+        any git. Then each done blocker's tip is looked up once, in order, as `refs/heads/<tip>` in the repository at
+        `root`, so only a local branch counts; a blocker whose tip is not local is dropped, and a `WorkflowStepError` of
+        the lookup propagates. The stories are the kept blockers, each with no `blocked_by`, then `story` blocked by them.
         """
         full = flatten_milestone(tree)
         assert_no_blocker_cycles(full.stories)
+        assert_card_shape(tree, only=story.id)
         selected = next((each for each in full.stories if each.id == story.id), None)
         if selected is None:
             return Census(full.milestone_title, [])

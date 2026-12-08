@@ -10,12 +10,15 @@ from tests.modules.runs.application.services.board_seeds import (
     PREFIX,
     branch_of,
     seed_milestone,
+    seed_misshapen_story,
     seed_story,
+    shape_problem,
+    shape_refusal,
 )
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.domain.census import Census
-from unlit.modules.runs.domain.errors import CensusOrderError, StoryBlockedError, WorkflowStepError
+from unlit.modules.runs.domain.errors import CardShapeError, CensusOrderError, StoryBlockedError, WorkflowStepError
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 ROOT = Path("/w/repo")
@@ -169,3 +172,57 @@ def test_story_plan_of_an_out_of_play_story_claims_its_milestone_and_story_cards
     assert (plan, levels, tips, keys, steps.journal) == (
         Census(MILESTONE_TITLE, []), [], [], [f"card:{milestone}", f"card:{story}"], [],
     )
+
+
+def test_a_misshapen_story_is_refused_before_any_git():
+    board = FakeBoardPort()
+    milestone = seed_milestone(board)
+    blocker, (b1,) = seed_story(board, milestone, 1, status="done")
+    story = seed_misshapen_story(board, milestone, 2, "unchained", blocked_by=[blocker])
+    steps = FakeWorkflowSteps(refs={f"refs/heads/{branch_of(board, b1)}": True})
+
+    with pytest.raises(CardShapeError) as raised:
+        census_of(board, milestone, story, steps)
+
+    assert (str(raised.value), steps.journal) == (shape_refusal(milestone, MILESTONE_TITLE, shape_problem(2, "unchained")), [])
+
+
+def test_a_misshapen_sibling_does_not_refuse_the_story():
+    board = FakeBoardPort()
+    milestone = seed_milestone(board)
+    story, _subtasks = seed_story(board, milestone, 1, subtasks=2)
+    before = census_of(board, milestone, story, FakeWorkflowSteps())
+    seed_misshapen_story(board, milestone, 2, "no subtask")
+
+    after = census_of(board, milestone, story, FakeWorkflowSteps())
+
+    assert (after, edges(after)) == (before, [(story, [])])
+
+
+def test_a_misshapen_story_is_refused_before_its_open_blocker():
+    board = FakeBoardPort()
+    milestone = seed_milestone(board)
+    blocker, _chain = seed_story(board, milestone, 1, status="in_progress")
+    story = seed_misshapen_story(board, milestone, 2, "unchained", blocked_by=[blocker])
+    steps = FakeWorkflowSteps()
+
+    with pytest.raises(CardShapeError) as raised:
+        census_of(board, milestone, story, steps)
+
+    assert (str(raised.value), steps.journal) == (
+        shape_refusal(milestone, MILESTONE_TITLE, shape_problem(2, "unchained")), [],
+    )
+
+
+def test_a_cycle_elsewhere_wins_over_a_misshapen_story():
+    board = FakeBoardPort()
+    milestone = seed_milestone(board)
+    seed_story(board, milestone, 1, blocked_by=[a_plan_id(2)])
+    seed_story(board, milestone, 2, blocked_by=[a_plan_id(1)])
+    story = seed_misshapen_story(board, milestone, 3, "unchained")
+    steps = FakeWorkflowSteps()
+
+    with pytest.raises(CensusOrderError, match="could not be ordered"):
+        census_of(board, milestone, story, steps)
+
+    assert steps.journal == []

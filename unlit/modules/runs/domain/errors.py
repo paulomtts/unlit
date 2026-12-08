@@ -37,6 +37,11 @@ class DependencyCycleError(ValueError):
     """The `blocked_by` edges among stories, or among milestone roots, form a cycle, so no order exists."""
 
 
+class CardShapeError(ValueError):
+    """A milestone whose cards have a shape a run would plan wrongly: a story's subtasks are not one chain, or work sits
+    at the wrong depth. The message is the caller's and names every problem; `str(error)` is exactly that message."""
+
+
 class BoardError(RuntimeError):
     """A board operation failed.
 

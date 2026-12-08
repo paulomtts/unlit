@@ -14,7 +14,10 @@ from tests.modules.runs.application.services.board_seeds import (
     PREFIX,
     branch_of,
     seed_milestone,
+    seed_misshapen_story,
     seed_story,
+    shape_problem,
+    shape_refusal,
 )
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.claim_keys import story_claims
@@ -28,6 +31,7 @@ from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
+    CardShapeError,
     CensusOrderError,
     ClaimedError,
     RepositoryBusyError,
@@ -635,3 +639,40 @@ def test_the_plan_of_an_out_of_play_story_is_its_story_census():
     )
 
     assert (pre.plan == census, census) == (True, Census(MILESTONE_TITLE, []))
+
+
+def test_a_misshapen_story_is_refused_leaving_nothing_behind():
+    rig = a_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 1, "deep card")
+    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
+
+    with pytest.raises(CardShapeError) as raised:
+        rig.run(STORY)
+
+    assert (str(raised.value), rig.behind()) == (
+        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(1, "deep card")), ([], [], 0),
+    )
+
+
+def test_a_cycle_is_refused_before_a_misshapen_story():
+    rig = a_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 1, "no subtask")
+    seed_story(rig.board.board, MILESTONE, 2, blocked_by=[a_plan_id(3)])
+    seed_story(rig.board.board, MILESTONE, 3, blocked_by=[a_plan_id(2)])
+
+    with pytest.raises(CensusOrderError, match="could not be ordered"):
+        rig.run(STORY)
+
+    assert rig.behind() == ([], [], 0)
+
+
+def test_a_misshapen_sibling_does_not_refuse_a_story_run():
+    expected = a_seeded_rig().run(STORY)
+    rig = a_seeded_rig()
+    seed_misshapen_story(rig.board.board, MILESTONE, 2, "no subtask")
+
+    pre = rig.run(STORY)
+
+    assert (pre.plan, pre.levels, pre.tips, pre.keys, pre.run_record) == (
+        expected.plan, expected.levels, expected.tips, expected.keys, expected.run_record,
+    )
