@@ -94,6 +94,7 @@ from unlit.modules.runs.domain.steps import SubtaskDrive, TipMerge
 C, D = a_plan_id(3), a_plan_id(4)
 M1, M2, M3 = a_plan_id(901), a_plan_id(902), a_plan_id(903)
 S1 = a_plan_id(511)
+DEEP = a_plan_id(111)
 OTHER_RUN = "20260930T075900Z-0000beef"
 BEAT = NOW - timedelta(seconds=12.9)
 CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py",))
@@ -243,6 +244,12 @@ def a_claimed_card() -> Rig:
     return rig
 
 
+def a_card_below_a_subtask() -> Rig:
+    rig = a_rig()
+    rig.board.board.add_card("Deep card", parent_id=A1, card_id=DEEP)
+    return rig
+
+
 def a_blocked_story() -> Rig:
     rig = a_rig()
     seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[A])
@@ -361,6 +368,14 @@ PARENTLESS = (
     f"card {MILESTONE} ({MILESTONE_TITLE!r}) has no parent card; `run --card` drives a subtask of a story, and the story"
     " is what every run record is keyed by"
 )
+STORY_CARD = (
+    f'card shape: card "Story 1" ({A}) is a story of milestone "{MILESTONE_TITLE}" ({MILESTONE}), not a subtask'
+    " — `run --card` drives a subtask of a story; run it with `unlit run --story`, or give the card a story for a parent"
+)
+BELOW_A_SUBTASK = (
+    f'card shape: card "Deep card" ({DEEP}) sits under subtask "Story 1 subtask 1" ({A1})'
+    " — `run --card` drives a subtask of a story; move the card under a story and run again"
+)
 MISSHAPEN_STORY = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "no subtask"))
 MISSHAPEN_MILESTONE = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "unchained"))
 MISSHAPEN_BOARD = shape_refusal(M1, "Milestone 901", shape_problem(51, "deep card"))
@@ -422,6 +437,9 @@ RUN = [
     pytest.param(a_rig, start(RunCard(A1, PREFIX), root=Path("repo")),
                  RunRefused("preflight needs an absolute root, got PosixPath('repo')"), id="relative-root"),
     pytest.param(a_rig, start(RunCard(MILESTONE, PREFIX)), ParentlessCard(PARENTLESS), id="a card with no parent"),
+    pytest.param(a_rig, start(RunCard(A, PREFIX)), RunRefused(STORY_CARD, "CardShapeError"), id="a card run of a story"),
+    pytest.param(a_card_below_a_subtask, start(RunCard(DEEP, PREFIX)), RunRefused(BELOW_A_SUBTASK, "CardShapeError"),
+                 id="a card run of a card below a subtask"),
     pytest.param(a_claimed_card, start(RunCard(A1, PREFIX)), Claimed(f"card:{A1}", OTHER_RUN, CARD_CLAIMED),
                  id="a card another run claims"),
     pytest.param(a_claimed_milestone, start(MILESTONE_RUN), Claimed(f"card:{MILESTONE}", OTHER_RUN, CLAIMED),
@@ -496,6 +514,8 @@ REFUSED_BEFORE_THE_HAND_OFF = [
     "board-blank-base",
     "relative-root",
     "a card with no parent",
+    "a card run of a story",
+    "a card run of a card below a subtask",
     "a card another run claims",
     "a milestone another run claims",
     "a run another live process holds",

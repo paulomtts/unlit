@@ -39,7 +39,8 @@ class DependencyCycleError(ValueError):
 
 class CardShapeError(ValueError):
     """A milestone whose cards have a shape a run would plan wrongly: a story's subtasks are not one chain, or work sits
-    at the wrong depth. The message is the caller's and names every problem; `str(error)` is exactly that message."""
+    at the wrong depth; or a card run asked for a card that is not a subtask: a story, or a card below a subtask. The
+    message is the caller's and names every problem; `str(error)` is exactly that message."""
 
 
 class BoardError(RuntimeError):

@@ -21,6 +21,7 @@ from unlit.cli import root
 from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import cancel as cancel_commands
+from unlit.cli.commands import check as check_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import events as events_commands
@@ -41,7 +42,9 @@ from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.clock import SystemClock
+from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
+from unlit.infra.held_folders import HeldFolders
 from unlit.infra.ids import RandomIds
 from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
@@ -125,6 +128,7 @@ from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
 from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
+from unlit.modules.runs.application.services.shape_check_service import ShapeCheckService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
@@ -211,6 +215,9 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
+
+STDOUT = 1
+"""The descriptor a followed stream is printed to."""
 
 
 @dataclass
@@ -497,12 +504,12 @@ def _runstore(
         reader=logs_reader,
         files=attempt_files,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
     )
     watch_service = WatchService(
         reader=watch_reader,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
         version=version,
         runs_dir=layout.runs_path,
     )
@@ -552,7 +559,8 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
         IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
         IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
     )
-    process_launcher = LocalProcessLauncher(launchers, child_processes)
+    temps = HeldFolders(data_dir / "tmp", FlockFiles())
+    process_launcher = LocalProcessLauncher(launchers, child_processes, temps, os.environ)
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
@@ -724,6 +732,7 @@ def _runs(
             records, RunSettingsService(ProfileRunSettings(profile)), phases, isolation=isolation,
             base=BaseBranchService(steps),
         ),
+        check=ShapeCheckService(records, board_port),
     )
 
 
@@ -749,6 +758,7 @@ def _cli() -> Typer:
     pause_commands.register(cli)
     cancel_commands.register(cli)
     reset_commands.register(cli)
+    check_commands.register(cli)
     events_commands.register(cli)
     logs_commands.register(cli)
     watch_commands.register(cli)

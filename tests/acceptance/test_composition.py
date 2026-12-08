@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -764,3 +765,11 @@ def test_a_repair_walk_given_a_reserved_key_is_refused_by_the_workflow(tmp_path:
     assert (walked["ended"], raised[0], raised[1].startswith("extra_context supplies 'branch', which the engine owns")) == (
         None, "SubtaskWalkError", True,
     ), raised
+
+
+def test_the_root_help_lists_check(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    shown = CliRunner().invoke(app.cli, ["--help"], obj=app)
+    rows = [line.strip("│ ") for line in re.sub(r"\x1b\[[0-9;]*m", "", shown.stdout).splitlines()]
+    listed = [row for row in rows if row.startswith("check ") and "Check that the board has the shape a run accepts" in row]
+    assert (shown.exit_code, len(listed)) == (0, 1)

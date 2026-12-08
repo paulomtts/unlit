@@ -15,6 +15,7 @@ from unlit.modules.runs.application.services.milestone_run_service import Milest
 from unlit.modules.runs.application.services.reset_service import ResetService
 from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
+from unlit.modules.runs.application.services.shape_check_service import ShapeCheckService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.contract import (
     BlockerCycle,
@@ -22,6 +23,9 @@ from unlit.modules.runs.contract import (
     CancelResult,
     CancelRun,
     CheckpointMismatched,
+    CheckRefused,
+    CheckResult,
+    CheckShape,
     Claimed,
     ControlRefused,
     ControlRequested,
@@ -53,6 +57,7 @@ from unlit.modules.runs.contract import (
     SettleRefused,
     SettleResult,
     SettleRun,
+    ShapeChecked,
     SiblingsUnordered,
     StartRun,
     StoryBlocked,
@@ -105,6 +110,7 @@ class RunsController:
         reset: ResetService,
         resume: ResumeService,
         flags: RunFlagsService,
+        check: ShapeCheckService,
     ) -> None:
         self._card = card
         self._story = story
@@ -117,6 +123,7 @@ class RunsController:
         self._reset = reset
         self._resume = resume
         self._flags = flags
+        self._shape_check = check
 
     def run(self, cmd: StartRun) -> RunResult:
         """Run `cmd`'s target once, fresh, to its end, and answer `RunReported` with its report, or the variant naming
@@ -277,6 +284,25 @@ class RunsController:
             return SettleRefused("BaseBranchError", str(error))
         except (InvalidProfileError, UnreadableProfileError, ValueError) as error:
             return SettleRefused(type(error).__name__, str(error))
+
+    def check(self, cmd: CheckShape) -> CheckResult:
+        """Check that the board of the repository `cmd.repo_dir` (as typed) has the shape a run accepts, for the
+        milestone `cmd.milestone` names or, when it is `None`, for every open milestone: `ShapeChecked` with the
+        answer's payload, unchanged, or `CheckRefused` with the refusal's kind and message, nothing written.
+
+        The kinds are `MilestoneNotFoundError`, `CensusOrderError`, `DependencyCycleError`, `CardShapeError` (one line
+        per misshapen milestone) and every other `ValueError` by its class name with its text, `BoardError` with its
+        text, and the store's own (`RepoDirError`, `StoreBusyError`, ...) with its message alone. Plans nothing, reads
+        no setting and starts no event loop; any other exception propagates.
+        """
+        try:
+            return ShapeChecked(self._shape_check.check(cmd.repo_dir, cmd.milestone))
+        except RecordsRefusedError as error:
+            return CheckRefused(error.kind, error.message)
+        except BoardError as error:
+            return CheckRefused("BoardError", str(error))
+        except ValueError as error:
+            return CheckRefused(type(error).__name__, str(error))
 
     def _requested(self, command: Command, run_id: str, repo_dir: Path) -> ControlRequested | ControlRefused:
         try:

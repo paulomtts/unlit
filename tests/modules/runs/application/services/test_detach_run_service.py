@@ -28,6 +28,7 @@ from unlit.modules.runs.application.logic.report_text import ok_report
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
+    CardShapeError,
     CensusOrderError,
     ClaimedError,
     DetachRefusedError,
@@ -148,6 +149,7 @@ def test_the_detached_card_child_reports_the_foreground_payload_then_releases():
 @pytest.mark.parametrize("make, card_id, error", [
     pytest.param(a_rig, MILESTONE, ParentlessCardError, id="parentless"),
     pytest.param(a_claimed_card, A1, ClaimedError, id="claimed"),
+    pytest.param(a_rig, A, CardShapeError, id="a story"),
 ])
 def test_a_card_preflight_refusal_opens_and_detaches_nothing(make, card_id, error):
     rig, foreground = make(), make()

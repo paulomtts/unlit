@@ -1007,7 +1007,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `[default: ...]` (`contract_run.json:199`, `run --help`); `brd board` reads `unlit board`; an optional argument's row in the Arguments panel shows its
   bare name, `RUN_ID`, as `am`'s `events` already showed `RUN` (`contract_status.json:272`); a repeatable option shows
   `<list[str]>` where `am` showed `<str>` (`resume --help`'s `--verify`); `backup`'s help names `runs.db` and
-  `unlit-<UTC stamp>.db`; and Rich re-wraps and re-pads lines the longer
+  `unlit-<UTC stamp>.db`; the root help also lists `check` (`Check that the board has the shape a run accepts, and
+  plan nothing.`), a command `am` does not have; and Rich re-wraps and re-pads lines the longer
   name lengthens (`contract_logs.json:216`, `logs --help`). In a usage error, Rich pads the box to the terminal's 100
   characters, where the rename (`AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`) lengthened the recorded line past it
   (`contract_run`'s `--verify-from-env` refusals).
@@ -1016,7 +1017,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
   `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
   `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
-- **Commit.** `8c48462` (phase 01, the root help); each command's help since.
+- **Commit.** `8c48462` (phase 01, the root help); each command's help since; milestone M05.2 for the root help's
+  `check` row.
 - **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
   (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
   box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
@@ -1369,6 +1371,56 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `472c7f3`.
 - **Milestone 5.** The replay need expect nothing.
 
+## A harness process works in a temp folder of its own
+
+- **`am`.** A harness process inherits the engine's temp folder, and nothing removes what an agent writes there. Where
+  `/tmp` is held in memory, the repositories and virtualenvs agents build there fill it until the kernel kills the run.
+- **`unlit`.** Each launch makes a folder `<data folder>/tmp/<8 characters>` and hands it to the harness process as both
+  `TMPDIR` and `CLAUDE_CODE_TMPDIR`. The folder is removed when the launch ends, however it ends. The launch holds a
+  `flock` on the file `<name>.lock` beside it, and the harness process inherits the descriptor: a later launch removes
+  every folder whose lock is free, so what a killed engine left goes once its agents are gone too. A folder that cannot
+  be removed stays for a later launch and fails nothing; one that cannot be made refuses the launch. Verification
+  commands keep the engine's temp folder.
+- **Differs from.** No recording: no recorded output carries an agent's temp folder. The pins are
+  `tests/acceptance/test_agent_temp.py` and
+  `tests/modules/harness/adapters/test_local_process_launcher.py`.
+- **Commit.** `6f39a854`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A followed stream ends once its reader is gone
+
+- **`am`.** `watch --follow` and `logs --follow` notice a closed pipe only when a write fails, so a stream with nothing
+  to print runs for ever after its reader died, and each one stays in memory.
+- **`unlit`.** Before each pause between polls, a stdout that is a pipe or a socket nobody can read from any more ends
+  the stream: nothing is printed and the exit code is 0. A file, a terminal or the null device never ends it. A TCP
+  socket whose peer closed is noticed only by the write that fails, as in `am`.
+- **Differs from.** No recording: every recorded stream is read until it is ended. The pins are
+  `tests/acceptance/test_follow_reader_gone.py` and
+  `tests/modules/runstore/adapters/test_sleeping_polls.py::test_polling_stops_once_nobody_can_read_the_output`.
+- **Commit.** `4cc63de1`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A card run refuses a card that is not a subtask
+
+- **`am`.** `run --card` drives any card that has a parent: a story (a card under a root card) is run as a subtask
+  with the root card as its story, and a card below a subtask, at any depth, is run with its own parent as its story.
+- **`unlit`.** `run --card` and its `--detach` form refuse both with `CardShapeError`, nothing written and the clock
+  unread, before the claim is checked. A story is refused after two board reads, its parent's parent not read; a card
+  below a subtask after three, its text naming the card's own parent; a parent's parent the board does not show is the
+  board's `BoardError`. No card's status and no child is read for the rule, so a story with no children is refused
+  too. The CLI prints the `CardShapeError` envelope and exits 3.
+- **Differs from.** No `am` test and no recording: no recorded `--card` command names a story or a card below a
+  subtask. The pins are
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_story_is_refused_before_a_third_card_or_the_clock_is_read`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_card_below_a_subtask_is_refused_leaving_nothing_written`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_parents_parent_the_board_does_not_show_is_a_board_error`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_misplaced_card_is_refused_before_a_claim_is_asked`,
+  the rows `a card run of a story` and `a card run of a card below a subtask` of
+  `tests/modules/runs/application/test_run.py::test_run`, the row `a story` of
+  `tests/modules/runs/application/services/test_detach_run_service.py::test_a_card_preflight_refusal_opens_and_detaches_nothing`,
+  and `tests/acceptance/test_engine_commands.py::test_a_card_run_of_a_story_is_refused_and_creates_nothing`.
+- **Commit.** `8938a5f4`.
+- **Milestone 5.** The replay need expect nothing.
 
 ## A configured checker adds a check and fix loop
 
