@@ -77,7 +77,7 @@ One row is `left` (72).
 | `test_the_same_phase_and_context_render_byte_identical_text:82` | carried | `L::test_the_same_phase_and_context_render_byte_identical_text` | |
 | `test_a_phase_with_no_inputs_renders_the_header_alone:92` | carried | `L::test_a_phase_with_no_inputs_renders_the_header_alone` | |
 | `test_an_input_named_twice_renders_one_section:99` | carried | `L::test_an_input_named_twice_renders_one_section` | |
-| `test_an_unknown_input_name_names_the_phase_the_input_and_the_table:107` | carried | `L::test_an_unknown_input_name_names_the_phase_the_input_and_the_table` | the whole reason, with the thirteen names sorted |
+| `test_an_unknown_input_name_names_the_phase_the_input_and_the_table:107` | carried | `L::test_an_unknown_input_name_names_the_phase_the_input_and_the_table` | the whole reason, with the sixteen names sorted |
 | `test_card_inlines_the_full_card_as_json:123` | reshaped | `L::test_card_inlines_the_full_card_as_json` | a stand-in card whose `model_dump(mode)` returns its fields; the whole payload is compared |
 | `test_parent_story_inlines_the_parent_card_as_json:132` | reshaped | `L::test_parent_story_inlines_the_parent_card_as_json` | the same stand-in |
 | `test_a_subtask_with_no_parent_renders_parent_story_as_null:140` | carried | `L::test_a_subtask_with_no_parent_renders_parent_story_as_null` | the body is exactly `null` |
@@ -104,7 +104,7 @@ One row is `left` (72).
 | `test_a_docs_commit_result_without_the_digest_is_a_step_contract_breach[3]:386` | carried | `L::test_a_docs_commit_result_that_cannot_supply_the_plan_hash_is_refused[an empty docs commit result supplied no plan hash, a plan hash of None is supplied no plan hash, a result carrying another key supplied no plan hash]` | the whole reason, so it is never the "nothing in the context supplies it" one |
 | `test_a_docs_commit_result_that_is_not_a_mapping_is_an_engine_error:399` | carried | `L::test_a_docs_commit_result_that_cannot_supply_the_plan_hash_is_refused[a docs commit result that is not a mapping is refused as not a mapping]` | |
 | `test_a_blank_plan_hash_from_docs_commit_is_refused[3]:409` | carried | `L::test_a_docs_commit_result_that_cannot_supply_the_plan_hash_is_refused[an empty plan hash is refused, a plan hash of spaces is refused, a plan hash of a newline is refused]` | |
-| `test_the_table_carries_exactly_the_thirteen_names_section_7_integrate_and_feedback:443` | reshaped | `L::test_the_table_carries_exactly_the_thirteen_names` | compared with `INPUT_NAMES`, not `_TABLE` |
+| `test_the_table_carries_exactly_the_thirteen_names_section_7_integrate_and_feedback:443` | reshaped | `L::test_the_table_carries_exactly_the_sixteen_names` | compared with `INPUT_NAMES`, not `_TABLE` |
 | `test_merge_tip_renders_the_tip_ref_verbatim:470` | carried | `L::test_merge_tip_renders_the_tip_ref_verbatim` | |
 | `test_conflict_files_inlines_the_list_as_json:480` | carried | `L::test_conflict_files_inlines_the_list_as_json` | |
 | `test_conflict_file_names_with_spaces_quotes_and_non_ascii_round_trip_exactly:491` | carried | `L::test_conflict_file_names_with_spaces_quotes_and_non_ascii_round_trip_exactly` | |
@@ -151,7 +151,7 @@ One row is `left` (72).
 | `test_blank_feedback_produces_no_feedback_section[4]:1069` | carried | `B::test_blank_feedback_produces_no_feedback_section` (4 rows) | the brief equals the brief without feedback, so the heading is absent |
 | `test_feedback_that_already_ends_in_newlines_does_not_accumulate_blank_lines:1076` | carried | `B::test_feedback_that_already_ends_in_newlines_does_not_accumulate_blank_lines` | |
 | `test_feedback_still_appends_after_the_process_safety_block:1087` | reshaped | `B::test_feedback_still_appends_after_the_process_safety_block`, `LD::test_append_feedback_follows_the_process_safety_block` | the `compose_brief` half, and the `_append_feedback` half (Finding 5) |
-| `test_input_names_are_exactly_the_resolver_table:1104` | reshaped | `L::test_input_names_are_exactly_the_thirteen_names_of_the_table` | compared with the thirteen names, not `_TABLE` |
+| `test_input_names_are_exactly_the_resolver_table:1104` | reshaped | `L::test_input_names_are_exactly_the_sixteen_names_of_the_table` | compared with the sixteen names, not `_TABLE` |
 | `test_prompt_reads_phases_through_a_protocol_not_the_yaml_type:1110` | reshaped | `L::test_render_prompt_reads_an_agent_phase_and_a_namespace_alike` | the signature introspection is not carried: it tests an annotation, not a behaviour |
 | `test_feedback_renders_each_item_and_nothing_when_empty:1126` | reshaped | `L::test_feedback_renders_each_item_and_nothing_when_empty` (5 rows) | one row per context: `[]`, `{}`, `None`, one item, two items (Finding 12) |
 | `test_feedback_renders_under_its_own_section_heading_and_omits_the_for_key:1158` | carried | `L::test_feedback_renders_each_item_and_nothing_when_empty[one item renders under the title without its for key]` and `L::test_the_feedback_title_is_feedback_from_review` | |
