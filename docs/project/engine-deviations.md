@@ -1007,7 +1007,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `[default: ...]` (`contract_run.json:199`, `run --help`); `brd board` reads `unlit board`; an optional argument's row in the Arguments panel shows its
   bare name, `RUN_ID`, as `am`'s `events` already showed `RUN` (`contract_status.json:272`); a repeatable option shows
   `<list[str]>` where `am` showed `<str>` (`resume --help`'s `--verify`); `backup`'s help names `runs.db` and
-  `unlit-<UTC stamp>.db`; and Rich re-wraps and re-pads lines the longer
+  `unlit-<UTC stamp>.db`; the root help also lists `check` (`Check that the board has the shape a run accepts, and
+  plan nothing.`), a command `am` does not have; and Rich re-wraps and re-pads lines the longer
   name lengthens (`contract_logs.json:216`, `logs --help`). In a usage error, Rich pads the box to the terminal's 100
   characters, where the rename (`AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`) lengthened the recorded line past it
   (`contract_run`'s `--verify-from-env` refusals).
@@ -1016,7 +1017,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
   `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
   `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
-- **Commit.** `8c48462` (phase 01, the root help); each command's help since.
+- **Commit.** `8c48462` (phase 01, the root help); each command's help since; milestone M05.2 for the root help's
+  `check` row.
 - **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
   (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
   box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every

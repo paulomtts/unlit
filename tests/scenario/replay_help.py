@@ -53,6 +53,7 @@ HELP_TEXTS: dict[tuple[str, ...], str] = {
         "│ pause     Ask a running run to park at its next phase boundary; `unlit resume` continues it.     │",
         "│ cancel    Ask a running run to stop at its next phase boundary and close it for good.            │",
         "│ reset     Close a run nobody is driving: record it canceled under its own lease.                 │",
+        "│ check     Check that the board has the shape a run accepts, and plan nothing.                    │",
         "│ events    List one run's events, or every run's escalations, in gseq order, with                 │",
         "│           the machine-wide head.                                                                 │",
         "│ logs      Print one attempt's prompt, result and captured stdout/stderr.                         │",
