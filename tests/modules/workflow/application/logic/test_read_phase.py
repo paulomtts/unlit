@@ -341,3 +341,37 @@ def test_a_read_only_mapping_reads_as_a_table():
 def test_a_key_that_is_not_a_string_is_a_problem():
     phase, problems = read_phase({**STEP, 1: "x"}, REGISTRY, key="")
     assert (phase, pairs(problems)) == (None, (("1", "is not a key of a step"),))
+
+
+def test_the_problems_of_a_step_come_in_the_order_of_its_keys():
+    phase, problems = read_phase(
+        {"colour": "red", "on_fail": "spec", "gates": ["nope"], "skip_to": "", "when": "nope", "best_effort": 1,
+         "args": {"status": "open"}, "step": "find", "name": "X"}, REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, (
+        ("name", NAME_FORM),
+        ("args.status", 'must be one of "in_progress", "done"'),
+        ("best_effort", "must be a boolean"),
+        ("when", "names no predicate; the predicates are: found"),
+        ("skip_to", TEXT),
+        ("gates[0]", NO_GATE),
+        ("on_fail", "must be a table"),
+        ("colour", "is not a key of a step"),
+    ))
+
+
+def test_the_problems_of_an_agent_phase_come_in_the_order_of_its_keys():
+    phase, problems = read_phase(
+        {"colour": "red", "on_fail": "spec", "gates": ["nope"], "timeout_minutes": 0, "writes": "", "retry": 2,
+         "result": "nope", "inputs": "card", "role": "", "name": "X"}, REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, (
+        ("name", NAME_FORM),
+        ("role", TEXT),
+        ("inputs", TEXTS),
+        ("result", "names no result; the results are: explore"),
+        ("retry", "must be a table"),
+        ("writes", TEXT),
+        ("timeout_minutes", MINUTES),
+        ("gates[0]", NO_GATE),
+        ("on_fail", "must be a table"),
+        ("colour", "is not a key of an agent phase"),
+    ))
