@@ -6,6 +6,8 @@ import pytest
 VALID = 'version = 1\n\n[run]\nmax_concurrent = 2\n'
 UNKNOWN = 'version = 1\n\n[run]\ncolour = "red"\n'
 BROKEN = 'version = = 1\n'
+CHECKED = 'version = 1\n\n[check]\ncommands = ["c --findings"]\nmax_fixes = 3\nprotected = ["architecture/"]\n'
+OUT_OF_RANGE = 'version = 1\n\n[check]\nmax_fixes = 0\n'
 
 
 def _filled(value: object, tmp: Path) -> object:
@@ -51,6 +53,28 @@ def _holds(actual: object, expected: object) -> bool:
     pytest.param(VALID, ["profile", "new", "{tmp}/nope"], 1,
                  {"ok": False, "error": {"type": "ProfileUnwritable"}},
                  id="a new profile into a missing folder fails"),
+    pytest.param(VALID, ["profile", "explain", "check"], 0,
+                 {"ok": True, "data": {"keys": [
+                     {"name": "check.commands", "type": "list of strings", "default": "[]",
+                      "accepts": "a list of non-empty strings", "meaning": "the checker commands; none means no checker"},
+                     {"name": "check.max_fixes", "type": "integer", "default": "2",
+                      "accepts": "an integer from 1 to 5", "meaning": "how many times the fixer may run for one subtask"},
+                     {"name": "check.protected", "type": "list of strings", "default": "[]",
+                      "accepts": "a list of non-empty relative paths with no `..` part",
+                      "meaning": "what the fixer may not change"},
+                 ]}},
+                 id="explaining check lists and explains its three keys"),
+    pytest.param(CHECKED, ["profile", "check", "{tmp}/unlit.toml"], 0,
+                 {"ok": True, "data": {"profile": {"check": {
+                     "commands": ["c --findings"], "max_fixes": 3, "protected": ["architecture/"]}}}},
+                 id="a checked file shows its check table"),
+    pytest.param(VALID, ["profile", "check", "{tmp}/unlit.toml"], 0,
+                 {"ok": True, "data": {"profile": {"check": {"commands": [], "max_fixes": 2, "protected": []}}}},
+                 id="a file without a check table shows its defaults"),
+    pytest.param(OUT_OF_RANGE, ["profile", "check", "{tmp}/unlit.toml"], 1,
+                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
+                     {"key": "check.max_fixes", "message": "must be an integer from 1 to 5"}]}},
+                 id="a check table out of range fails the check"),
 ])
 def test_profile(client, tmp_path: Path, text, args, code, expected):
     (tmp_path / "unlit.toml").write_text(text, encoding="utf-8")
@@ -63,6 +87,7 @@ def test_explaining_every_key_lists_the_keys(client):
     document = json.loads(result.stdout)
     assert (result.exit_code, document["ok"]) == (0, True)
     assert document["data"]["keys"] and all(key["name"] for key in document["data"]["keys"])
+    assert [key["name"] for key in document["data"]["keys"]][-3:] == ["check.commands", "check.max_fixes", "check.protected"]
 
 
 def test_a_new_profile_is_written(client, tmp_path: Path):

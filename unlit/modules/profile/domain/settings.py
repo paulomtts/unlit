@@ -128,4 +128,7 @@ SETTINGS: tuple[Setting, ...] = (
             per=PHASES),
     Setting("docs.specs", RelativePath(), "the folder holding specs", default="docs/superpowers/specs"),
     Setting("docs.plans", RelativePath(), "the folder holding plans", default="docs/superpowers/plans"),
+    Setting("check.commands", TextList(), "the checker commands; none means no checker", default=()),
+    Setting("check.max_fixes", Whole(1, 5), "how many times the fixer may run for one subtask", default=2),
+    Setting("check.protected", RelativePathList(), "what the fixer may not change", default=()),
 )

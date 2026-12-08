@@ -32,7 +32,7 @@ def test_as_document_shows_the_check_table():
 def test_every_key_is_listed_once():
     assert [k.name for k in KEYS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
-        "harness.timeouts.<phase>", "docs.specs", "docs.plans",
+        "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
     ]
 
 
@@ -52,4 +52,10 @@ def test_the_key_catalogue_is_this_table():
             "seconds one named phase may run, overriding harness.timeout"),
         Key("docs.specs", "string", "docs/superpowers/specs", "a non-empty relative path", "the folder holding specs"),
         Key("docs.plans", "string", "docs/superpowers/plans", "a non-empty relative path", "the folder holding plans"),
+        Key("check.commands", "list of strings", "[]", "a list of non-empty strings",
+            "the checker commands; none means no checker"),
+        Key("check.max_fixes", "integer", "2", "an integer from 1 to 5",
+            "how many times the fixer may run for one subtask"),
+        Key("check.protected", "list of strings", "[]", "a list of non-empty relative paths with no `..` part",
+            "what the fixer may not change"),
     )

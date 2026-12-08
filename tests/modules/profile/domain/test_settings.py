@@ -119,10 +119,10 @@ def test_relative_path_list(value, held):
     assert RelativePathList().holds(value) is held
 
 
-def test_the_settings_are_these_nine_in_order():
+def test_the_settings_are_these_twelve_in_order():
     assert [s.name for s in SETTINGS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
-        "harness.timeouts.<phase>", "docs.specs", "docs.plans",
+        "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
     ]
 
 
