@@ -14,7 +14,7 @@ from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.fake_suite_logs import FakeSuiteLogs
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import CheckError
+from unlit.modules.workflow.domain.errors import CheckError, GitError
 
 WT = "/case/wt"
 ROOT = Path(WT)
@@ -33,6 +33,11 @@ ROWS = [
 BRIEF = "3 finding(s) from the check:\n- a.py:3: unused import [F401]\n- b.py: too long\n- no docstring Fix: add one"
 NOT_A_DOCUMENT = 'lint printed no findings document (one JSON object with a "findings" list): '
 PROTECTED = ("architecture/", "missing", "pyproject.toml", "linked", "architecture/sub")
+STATUS = ("-C", WT, "status", "--porcelain", "--untracked-files=all")
+NO_FINGERPRINT = {
+    "blocked": "protected",
+    "detail": "the check holds no fingerprint of the protected paths, so nothing the fixer did is accepted.",
+}
 
 
 def sha(data: bytes) -> str:
@@ -259,3 +264,91 @@ def test_a_protected_entry_spelled_with_dots_or_doubled_slashes_keys_as_a_walk_w
     report = a_service(files=files).run(["lint"], WT, ["./c.md", "a//b.md"])
 
     assert report["protected"] == {"a/b.md": sha(b"b"), "c.md": sha(b"c"), "unlit.toml": sha(PROFILE)}
+
+
+def test_a_changed_added_or_removed_protected_path_fails_the_fix():
+    files = a_tree()
+    check = a_service(files=files).run(["lint"], WT, PROTECTED)
+    files.write(ROOT / "architecture" / "rules.md", b"rules, edited")
+    files.write(ROOT / "architecture" / "new.md", b"new")
+    del files.files[ROOT / "pyproject.toml"]
+    files.write(ROOT / "unlit.toml", b"[check]\n")
+
+    verdict = a_service(files=files).protected_untouched_gate(check, WT, PROTECTED)
+
+    assert verdict == {
+        "blocked": "protected",
+        "detail": "the fixer changed protected path(s): architecture/new.md, architecture/rules.md, pyproject.toml, "
+        "unlit.toml. Nothing it did is accepted; put those paths back as they were, then resume.",
+    }
+
+
+def test_untouched_protected_paths_pass():
+    files = a_tree()
+    check = a_service(files=files).run(["lint"], WT, PROTECTED)
+
+    assert a_service(files=files).protected_untouched_gate(check, WT, PROTECTED) is None
+    assert a_service(files=FakeFiles(folders=[ROOT])).protected_untouched_gate({"protected": {}}, WT, ()) is None
+
+
+@pytest.mark.parametrize("check", [
+    pytest.param(None, id="no check"),
+    pytest.param("text", id="a string"),
+    pytest.param({}, id="no protected key"),
+    pytest.param({"protected": None}, id="protected none"),
+    pytest.param({"protected": ["a"]}, id="protected a list"),
+])
+def test_a_check_without_a_fingerprint_fails_the_fix(check):
+    files = a_tree()
+
+    verdict = a_service(files=files).protected_untouched_gate(check, WT, PROTECTED)
+
+    assert verdict == NO_FINGERPRINT
+    assert (files.read, files.listed, files.asked) == ([], [], [])
+
+
+@pytest.mark.parametrize("worktree, protected, message", [
+    pytest.param(3, (), "check.protected_untouched_gate needs an absolute worktree path, got 3", id="not a path"),
+    pytest.param("/case/missing", (),
+                 "check.protected_untouched_gate needs an existing absolute worktree directory, got '/case/missing'",
+                 id="a missing worktree"),
+    pytest.param(WT, ["../x"], "a protected path must be a relative path inside the repository, got '../x'",
+                 id="an entry outside"),
+])
+def test_the_protected_gate_refuses_a_bad_worktree_or_protected_list(worktree, protected, message):
+    files = a_tree()
+
+    with pytest.raises(ValueError, match=re.escape(message)) as raised:
+        a_service(files=files).protected_untouched_gate({"protected": {}}, worktree, protected)
+
+    assert str(raised.value) == message
+    assert (files.read, files.asked) == ([], [])
+
+
+def test_a_dirty_tree_fails_the_fix_and_a_clean_one_passes():
+    git = FakeGitPort({STATUS: ["", "?? new.py\nM  a.py\n"]})
+    service = a_service(git=git)
+
+    assert service.fix_committed_gate(WT) is None
+    assert service.fix_committed_gate(WT) == {
+        "blocked": "fix",
+        "detail": "the fix is not committed, so the branch would not hold it: ?? new.py; M a.py (staged)",
+    }
+    assert git.calls == [list(STATUS), list(STATUS)]
+
+
+def test_a_git_error_in_the_commit_gate_propagates():
+    error = GitError("fatal: not a git repository", argv=list(STATUS), exit_code=128)
+
+    with pytest.raises(GitError) as raised:
+        a_service(git=FakeGitPort({STATUS: error})).fix_committed_gate(WT)
+
+    assert raised.value is error
+
+
+def test_neither_gate_takes_the_fixers_result():
+    protected = list(inspect.signature(CheckService.protected_untouched_gate).parameters)
+    committed = list(inspect.signature(CheckService.fix_committed_gate).parameters)
+
+    assert protected == ["self", "check", "worktree", "protected"]
+    assert committed == ["self", "worktree"]

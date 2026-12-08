@@ -1,10 +1,12 @@
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path, PurePath, PurePosixPath
 
 from unlit.modules.workflow.application.logic.command_plan import id_overlay, plan_commands
 from unlit.modules.workflow.application.logic.findings import check_report, finding_rows, read_findings
-from unlit.modules.workflow.application.logic.protected_paths import protected_entries
+from unlit.modules.workflow.application.logic.merge_gate import dirty_paths
+from unlit.modules.workflow.application.logic.protected_paths import changed_paths, protected_entries
 from unlit.modules.workflow.application.logic.suite_report import display, log_section
 from unlit.modules.workflow.application.ports.command_runner import CommandRunner
 from unlit.modules.workflow.application.ports.files import Files
@@ -15,7 +17,7 @@ from unlit.modules.workflow.domain.errors import CheckError
 
 class CheckService:
     """Runs a check's checker commands in a worktree and reports their findings and a fingerprint of the protected
-    paths."""
+    paths, and judges whether a fixer left those paths as the check found them and committed its fix."""
 
     def __init__(self, runner: CommandRunner, logs: SuiteLogs, files: Files, git: GitPort) -> None:
         self._runner = runner
@@ -76,6 +78,42 @@ class CheckService:
         if log_dir is not None:
             self._files.append_text(log_dir / "findings.json", json.dumps(report["findings"], indent=2) + "\n")
         return report
+
+    def protected_untouched_gate(self, check: object, worktree: object, protected: object) -> dict[str, str] | None:
+        """`None` when the protected paths of `worktree` hash as `check["protected"]` recorded them; otherwise a verdict
+        blocked on `protected`.
+
+        A `check` that is not a mapping, or whose `protected` is not a mapping, is blocked with no file read; an empty
+        mapping is a fingerprint. Otherwise a `worktree` or `protected` that `run` would refuse raises the same
+        `ValueError`, named for this gate, and the detail names every path added, removed or changed, sorted, joined by
+        `", "`. An `OSError` reading the paths propagates.
+        """
+        if not isinstance(check, Mapping) or not isinstance(check.get("protected"), Mapping):
+            return {
+                "blocked": "protected",
+                "detail": "the check holds no fingerprint of the protected paths, so nothing the fixer did is accepted.",
+            }
+        text = self._worktree(worktree, "check.protected_untouched_gate")
+        entries = protected_entries(protected)
+        changed = changed_paths(check["protected"], self._fingerprint(text, entries))
+        if not changed:
+            return None
+        return {
+            "blocked": "protected",
+            "detail": "the fixer changed protected path(s): "
+            + ", ".join(changed)
+            + ". Nothing it did is accepted; put those paths back as they were, then resume.",
+        }
+
+    def fix_committed_gate(self, worktree: object) -> dict[str, str] | None:
+        """`None` when `git status --porcelain --untracked-files=all` in `worktree` lists nothing; otherwise a verdict
+        blocked on `fix` whose detail names each listed line as `dirty_paths` shows it, joined by `"; "`. A `GitError`
+        propagates: never a pass, never a verdict."""
+        status = self._git.run(["-C", str(worktree), "status", "--porcelain", "--untracked-files=all"])
+        lines = dirty_paths(status)
+        if not lines:
+            return None
+        return {"blocked": "fix", "detail": "the fix is not committed, so the branch would not hold it: " + "; ".join(lines)}
 
     def _findings(
         self, shown: str, argv: list[str], text: str, overlay: dict[str, str], log_dir: Path | None
