@@ -4,7 +4,7 @@ from tests.modules.workflow.application.services.declared_workflows import bind,
 from unlit.modules.workflow.application.logic.gates import verification_passed_gate
 from unlit.modules.workflow.application.logic.prompt import INPUT_PRODUCERS, render_prompt
 from unlit.modules.workflow.domain.phases import AgentPhase, Retry, Step
-from unlit.modules.workflow.domain.results import RESULT_MODELS, ResolveResult
+from unlit.modules.workflow.domain.results import ResolveResult
 
 BUILT = declared()
 INTEGRATE = BUILT.service.integrate()
@@ -31,7 +31,6 @@ def test_resolve_is_the_resolver_judged_by_the_merge_gate_with_two_attempts():
     assert phase.role == "resolver"
     assert phase.inputs == RESOLVE_INPUTS
     assert phase.result is ResolveResult
-    assert RESULT_MODELS["ResolveResult"] is ResolveResult
     assert phase.gates == (BUILT.merge_gate.merge_completed_gate,)
     assert phase.writes is None
     assert phase.retry == Retry(2, ("gate_failed", "schema_invalid"))

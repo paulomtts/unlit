@@ -39,8 +39,8 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
 | [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 8 | 2 | 5 |
 | [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 7 | 3 | 0 |
-| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 29 | 1 | 0 |
-| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
+| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 28 | 2 | 0 |
+| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 47 | 8 | 3 |
 | [test_reducers.md](test_reducers.md) | `tests/steps/test_reducers.py` | `c386b8bf` | 100 | 98 | 2 | 9 |
 | [test_loader.md](test_loader.md) | `tests/roles/test_loader.py` | `364e862b` | 37 | 37 | 0 | 0 |
 | [test_critic_briefs.md](test_critic_briefs.md) | `tests/roles/test_critic_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
@@ -48,7 +48,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 86 | 1 | 0 |
-| **Total** | | | 652 | 636 | 16 | 47 |
+| **Total** | | | 652 | 627 | 25 | 46 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
 workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
@@ -115,8 +115,8 @@ by design" means the finding records a choice and leaves nothing to close.
 8. The class docstrings were rewritten to state the contract, so each model's JSON Schema `description` differs from
    `am`'s, and no test pins the class descriptions. None, by design.
    [test_results.md, Finding 2](test_results.md#findings)
-9. `resolve_result_model` lives in `application/logic/` with a type parameter, because `domain/` holds classes only.
-   None, by design. [test_results.md, Finding 3](test_results.md#findings)
+9. `RESULT_MODELS` and `resolve_result_model` are not carried: a phase names its result model as a class, so nothing
+   resolves a name (phase 03 review, item 7). None, by design. [test_results.md, Finding 3](test_results.md#findings)
 
 **test_reducers.md**
 

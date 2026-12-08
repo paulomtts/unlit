@@ -135,7 +135,7 @@ One row is `left` (72).
 | `test_the_coder_brief_states_the_resume_rule_and_who_commits_the_documents:855` | reshaped | `S::test_the_coder_text_states_the_resume_rule_and_who_commits_the_documents` (8 rows) | the shipped system text, which is the brief's first part verbatim |
 | `test_the_contract_states_the_absolute_path_and_embeds_the_real_schema:883` | reshaped | `B::test_the_contract_states_the_absolute_path_and_embeds_the_real_schema` and `B::test_the_contract_is_the_exact_text` | `StandInResult` is a plain class with `model_json_schema` |
 | `test_the_spec_authors_contract_names_its_path_and_embeds_the_real_schema:898` | carried | `B::test_the_spec_authors_contract_names_its_path_and_embeds_the_real_schema` | `SpecResult` from `domain/results.py` |
-| `test_every_shipped_result_model_embeds_its_own_schema_in_the_contract[7]:913` | carried | `B::test_every_shipped_result_model_embeds_its_own_schema_in_the_contract` (7 rows) and `B::test_the_rows_cover_every_shipped_result_model` | |
+| `test_every_shipped_result_model_embeds_its_own_schema_in_the_contract[7]:913` | carried | `B::test_every_shipped_result_model_embeds_its_own_schema_in_the_contract` (7 rows) | the rows name the seven classes; no table of result models is left to compare them with ([test_results.md](test_results.md), Finding 3) |
 | `test_the_contract_says_write_valid_json_and_stay_out_of_the_worktree:925` | carried | `B::test_the_contract_says_write_valid_json_and_stay_out_of_the_worktree` | |
 | `test_the_contract_lands_after_the_rendered_prompt:938` | carried | `B::test_the_contract_lands_after_the_rendered_prompt` | |
 | `test_a_phase_with_no_result_gets_no_contract_section:949` | carried | `B::test_a_phase_with_no_result_gets_no_contract_section` | |

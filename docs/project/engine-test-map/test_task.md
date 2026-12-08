@@ -47,7 +47,7 @@ the workflow over, so `is` becomes `==` for a step's `run`.
 | `test_the_plan_hash_gate_is_the_adapter_not_the_bare_reducer:225` | moved | `T::test_the_plan_hash_gate_is_the_adapter_not_the_bare_gate` | renamed: the gates live in `application/logic/gates.py` |
 | `test_implement_is_handed_the_plan_hash_last_after_the_documents:235` | moved | `T::test_implement_is_handed_the_plan_hash_last_after_the_documents` | |
 | `test_no_phase_declares_plan_hash_before_docs_commit_runs:256` | moved | `T::test_no_phase_declares_plan_hash_before_docs_commit_runs` | |
-| `test_every_declared_result_model_is_in_the_shipped_table:272` | moved | `T::test_every_declared_result_model_is_in_the_shipped_table` | |
+| `test_every_declared_result_model_is_in_the_shipped_table:272` | left | `T::test_every_declared_result_model_is_a_shipped_result_model` | no table of result models is left ([test_results.md](test_results.md), Finding 3); the test proves the seven declared models are shipped result classes |
 | `test_both_validation_phases_declare_the_same_critic_model:287` | moved | `T::test_both_validation_phases_declare_the_same_critic_model` | |
 | `test_each_critic_brief_names_only_its_phases_inputs:295` | reshaped | `T::test_each_critic_phase_declares_the_inputs_its_brief_may_name[validate_spec reads the card and the spec, validate_plan reads the spec and the plan]` and `C::test_each_critic_brief_names_only_its_phases_inputs[the spec_critic brief names only the card and the spec, the plan_critic brief names only the spec and the plan]` | split by tier (Finding 2) |
 | `test_the_workflow_still_holds_exactly_the_gates_this_suite_covers:449` | moved | `T::test_the_workflow_still_holds_exactly_the_gates_this_suite_covers` | |
