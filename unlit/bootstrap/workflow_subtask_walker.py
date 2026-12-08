@@ -32,7 +32,9 @@ class _Workflow(Protocol):
 
 class WorkflowSubtaskWalker:
     """`SubtaskWalker` over the `workflow` module's controller, bound to the run `run` whose folder is `folder`: every
-    walk records into that run and runs its agents with `run.config`'s launcher, harness map, timeouts and limit wait."""
+    walk records into that run and runs its agents with `run.config`'s launcher, harness map, timeouts and limit wait.
+    Every `task` walk carries `run.config.check` as its checker: its commands, its `max_fixes` and its protected paths;
+    with no checker, and on every `integrate` walk, the walk carries none."""
 
     def __init__(self, workflow: _Workflow, run: Run, folder: Path) -> None:
         self._workflow = workflow
@@ -45,6 +47,10 @@ class WorkflowSubtaskWalker:
             dict(config.harness_timeouts),
             config.max_limit_wait_hours,
         )
+        check = config.check
+        self._check_commands: tuple[str, ...] = () if check is None else tuple(check.commands)
+        self._max_fixes = 2 if check is None else check.max_fixes
+        self._protected: tuple[str, ...] = () if check is None else tuple(check.protected)
 
     def walk_integrate(
         self,
@@ -81,6 +87,7 @@ class WorkflowSubtaskWalker:
             workflow="task", story_id=story_id, subtask=subtask, repo_dir=repo_dir, run=self._place,
             agents=self._agents, commands=commands, card=_card(card), parent_story=_card(parent_story),
             extra_context=extra_context, stop=stop, resume_from=None if resume_from is None else _saved(resume_from),
+            check_commands=self._check_commands, max_fixes=self._max_fixes, protected=self._protected,
         ))
         return SubtaskDrive(
             status=summary.status,

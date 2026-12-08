@@ -267,6 +267,74 @@ _BUSY_WALK = _APP + textwrap.dedent(
 )
 
 
+_CHECKED_WALKS = textwrap.dedent(
+    """
+    import json
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
+    from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
+    from unlit.modules.workflow.contract import WalkRefused
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo = Path(sys.argv[1])
+    subtask = SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt")
+
+
+    class Recording:
+        def __init__(self):
+            self.commands = []
+
+        def walk_subtask(self, cmd):
+            self.commands.append(cmd)
+            return WalkRefused(None, "recorded")
+
+
+    def a_walker(check):
+        run = Run(
+            id="20261208T090000Z-c1c1c1c1", workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m6",
+            status="started", started_at="2026-12-08T09:00:00Z", config=RunConfig(check=check),
+        )
+        workflow = Recording()
+        return WorkflowSubtaskWalker(workflow, run, repo.parent / "run"), workflow
+
+
+    def walk_task(walker):
+        walker.walk_task(
+            story_id=STORY, subtask=subtask, repo_dir=repo, commands=(),
+            card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+            parent_story=Card(id=STORY, title="Story", status="in_progress"),
+            extra_context={}, stop=StopSignal(), resume_from=None,
+        )
+
+
+    def walk_integrate(walker):
+        walker.walk_integrate(
+            story_id=STORY, subtask=subtask, repo_dir=repo, commands=(), extra_context={}, stop=None, resume_from=None,
+        )
+
+
+    def walked(check, walk):
+        walker, workflow = a_walker(check)
+        refused = None
+        try:
+            walk(walker)
+        except Exception as error:
+            refused = type(error).__name__
+        cmd = workflow.commands[0]
+        return [refused, cmd.workflow, list(cmd.check_commands), cmd.max_fixes, list(cmd.protected)]
+
+
+    checker = CheckConfig(commands=["chk --all"], max_fixes=3, protected=["architecture/"])
+    print(json.dumps({
+        "checked task": walked(checker, walk_task),
+        "unchecked task": walked(None, walk_task),
+        "checked integrate": walked(checker, walk_integrate),
+    }), flush=True)
+    """
+)
+
+
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
 
@@ -392,6 +460,16 @@ def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path)
         _BUSY_WALK, str(tmp_path / "data"), str(repo), "20261204T090000Z-b1b1b1b1", env={"PATH": a_stand_in_path(tmp_path)},
     )))
     assert raised == ["RecordsRefusedError", "StoreBusyError", True]
+
+
+def test_a_task_walk_carries_the_run_s_checker_and_an_integrate_walk_carries_none(tmp_path: Path) -> None:
+    walks = json.loads(finished(child(_CHECKED_WALKS, str(tmp_path / "repo"))))
+
+    assert walks == {
+        "checked task": ["SubtaskWalkError", "task", ["chk --all"], 3, ["architecture/"]],
+        "unchecked task": ["SubtaskWalkError", "task", [], 2, []],
+        "checked integrate": ["SubtaskWalkError", "integrate", [], 2, []],
+    }
 
 
 def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes(tmp_path: Path) -> None:
