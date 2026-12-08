@@ -36,6 +36,7 @@ from unlit.modules.runs.domain.errors import (
     StoryBlockedError,
     StoryNotFoundError,
 )
+from unlit.modules.runs.domain.models import CheckConfig
 
 C, D = a_plan_id(3), a_plan_id(4)
 PID = 4242
@@ -43,6 +44,7 @@ CARD_RUN_ID = mint_run_id(A1, NOW)
 OTHER_RUN = "20260930T075900Z-0000beef"
 REFUSED = DetachRefusedError("PermissionError", "[Errno 13] Permission denied")
 HELD = frozenset({"hold", "open_run_log", "detach", "go"})
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EVERY_ARGUMENT: dict[str, Any] = {
     "commands": ["uv run pytest"],
     "allow_no_verification": True,
@@ -51,6 +53,7 @@ EVERY_ARGUMENT: dict[str, Any] = {
     "harness_timeout": 600.0,
     "harness_timeouts": {"review": 900.0},
     "max_limit_wait_hours": 6.0,
+    "checks": CHECK,
 }
 
 
@@ -194,8 +197,8 @@ def test_every_run_argument_reaches_the_card_preflight():
     recorded = rig.runs()[0]
     assert (
         recorded, recorded.config.launcher, recorded.config.verify, recorded.config.harness_timeouts,
-        recorded.config.max_limit_wait_hours,
-    ) == (foreground.runs()[0], "bwrap", ["uv run pytest"], {"review": 900.0}, 6.0)
+        recorded.config.max_limit_wait_hours, recorded.config.check,
+    ) == (foreground.runs()[0], "bwrap", ["uv run pytest"], {"review": 900.0}, 6.0, CHECK)
 
 
 @pytest.mark.parametrize("detach", [
@@ -209,6 +212,19 @@ def test_a_detached_run_records_its_limit_wait_in_the_parent(detach):
     detach(rig)
 
     assert rig.runs()[0].config.max_limit_wait_hours == 6.0
+
+
+@pytest.mark.parametrize("detach", [
+    pytest.param(lambda rig: detach_card(rig, checks=CHECK), id="card"),
+    pytest.param(lambda rig: detach_story(rig, checks=CHECK), id="story"),
+    pytest.param(lambda rig: detach_milestone(rig, checks=CHECK), id="milestone"),
+])
+def test_a_detached_run_records_its_checker_in_the_parent(detach):
+    rig = a_milestone_rig()
+
+    detach(rig)
+
+    assert rig.runs()[0].config.check == CHECK
 
 
 def test_a_detached_story_run_records_the_plan_and_drives_nothing_here():

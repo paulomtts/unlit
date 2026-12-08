@@ -12,7 +12,7 @@ from unlit.modules.runs.application.services.hand_off_service import HandOffServ
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
-from unlit.modules.runs.domain.models import Launcher
+from unlit.modules.runs.domain.models import CheckConfig, Launcher
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 
 
@@ -55,6 +55,7 @@ class DetachRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
     ) -> dict[str, Any]:
         """Start a run of the card `card_id` whose drive runs in a detached child, and answer the hand-off's payload.
 
@@ -78,6 +79,7 @@ class DetachRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
         )
         with self._cards.recorded(pre) as token:
             files = self._detacher.open_run_log(pre.run_id)
@@ -105,6 +107,7 @@ class DetachRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
     ) -> dict[str, Any]:
         """Start a run of the story `story` whose engine runs in a detached child, and answer the hand-off's payload.
 
@@ -124,6 +127,7 @@ class DetachRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
         )
         return self._recorded(pre, commands=commands, allow_no_verification=allow_no_verification)
 
@@ -142,6 +146,7 @@ class DetachRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
     ) -> dict[str, Any]:
         """Start a fresh run of the milestone `milestone` whose engine runs in a detached child, and answer the
         hand-off's payload.
@@ -170,6 +175,7 @@ class DetachRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
         )
         return self._recorded(pre, commands=commands, allow_no_verification=allow_no_verification)
 
