@@ -1706,34 +1706,23 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
    their form, and `board_down_comments` runs neither. The scenario tier was not run for this section; these counts
    are the rows [replay.md](replay.md) records for cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`,
    `4b324ec4` and `4bde458b`, not a run made here. The maintainer accepted the 17 `left` rows on 2026-12-07.
-2. **The three gates pass on `main`, and CI passes: not met at this commit.** On this branch `uv run pytest -q`
-   printed `12776 passed`, `uv run ruff check` `All checks passed!`, and `uv run xarch check --strict` exited 0.
-   `git merge-base --is-ancestor HEAD origin/main` exits 1: milestone 5 is not on `main`, whose latest CI run
-   (`gh run list --branch main --limit 1`) is the merge of milestones 3 and 4 (#27), green. The item is met when the
-   milestone's pull request is merged to `dev`, then `dev` to `main`, with CI green (milestone design §9).
-3. **Each milestone's pull request carries its test map: met for milestones 1 to 4; met for milestone 5 when its pull
-   request is opened.** The pull requests of milestones 1 (#14), 2 (#16), 3 (#25) and 4 (#32) changed 19, 20, 12 and
-   41 files of this folder (`gh pr view <n> --json files`), each milestone's maps counted in its "files mapped" table
-   above. Milestone 5's maps are on this branch, counted under "Milestone 5: the files mapped"; its pull request does
-   not exist yet.
+2. **The three gates pass on `main`, and CI passes: met on 2026-12-07.** Milestone 5 went to `dev` (#37), then to
+   `main` (#39), with CI green.
+3. **Each milestone's pull request carries its test map: met.** The pull requests of milestones 1 (#14), 2 (#16),
+   3 (#25) and 4 (#32) changed 19, 20, 12 and 41 files of this folder (`gh pr view <n> --json files`), each milestone's maps counted in its "files mapped" table
+   above. Milestone 5's maps went in with #37, counted under "Milestone 5: the files mapped".
 4. **The seam recordings that could be made replay in milestones 3 and 4: met.** `uv run pytest -q
    tests/modules/harness tests/modules/workflow -k replay` printed `386 passed`. [launcher_seam.md](launcher_seam.md)
    replays 68 cases and leaves 4, those under the real `bwrap` and `unshare`; the seven `steps_seam_*.md` maps replay
    271 of the steps recording's 371 cases and leave 100, each with its reason in its map (milestone 4's table above).
-5. **`xarch review` over the four modules has been run and every doubt investigated: not met.** `uv run xarch review
-   unlit/modules/runs unlit/modules/workflow unlit/modules/harness unlit/modules/runstore --max-files 1000 --offline
-   --format json` exited 3: 403 files found, 309 to be judged, 94 left out, 352 requests unanswered, 0 answers in the
-   cache. The decision model's key (`TYPESAFE_API_KEY`) is not set, so the review sent nothing, asked nothing and
-   raised no doubts; that is not the same as finding none. `--dry-run` shows that the command reaches all 403 files of
-   the four modules. What meets it: the maintainer runs the same command with the key set, then a card reads each
-   doubtful placement and each flagged evaluation against `uv run xarch where <path>` and the profile, and records each
-   outcome here.
+5. **`xarch review` over the four modules has been run and every doubt investigated: met on 2026-12-07.** 313 files
+   judged, 46 doubts, each read: 37 fine as they are and 9 with something to change, listed in
+   [phase-03-review.md](../phase-03-review.md).
 
 **Open after milestone 5**
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- Item 2 above: milestone 5 on `main` with CI green.
-- Item 5 above: `xarch review` with the decision model's key, and each doubt read.
+- The 9 changes of [phase-03-review.md](../phase-03-review.md#to-change).
 
 The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6) are not open: the maintainer accepted them
 on 2026-12-07.
