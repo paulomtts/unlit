@@ -8,6 +8,7 @@ from unlit.cli import root
 from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import cancel as cancel_commands
+from unlit.cli.commands import check as check_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import events as events_commands
@@ -74,6 +75,7 @@ def client():
         pause_commands.register(cli)
         cancel_commands.register(cli)
         reset_commands.register(cli)
+        check_commands.register(cli)
         resume_commands.register(cli)
         run_commands.register(cli)
         return partial(

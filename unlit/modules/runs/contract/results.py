@@ -281,3 +281,24 @@ class SettleRefused:
 
 SettleResult = RunSettled | RunFlagRefused | SettleRefused
 """What checking `run`'s flags and settling a new run's settings answers."""
+
+
+@dataclass(frozen=True)
+class ShapeChecked:
+    """The board passed: `data` is the answer, with `milestones` (each `milestone_id` and `title`, in judged order;
+    empty when no milestone is open)."""
+
+    data: dict[str, object]
+
+
+@dataclass(frozen=True)
+class CheckRefused:
+    """The check refused the board or could not read it, and nothing was written: `kind` is the envelope's error type,
+    `message` its text."""
+
+    kind: str
+    message: str
+
+
+CheckResult = ShapeChecked | CheckRefused
+"""What checking a board's shape answers."""
