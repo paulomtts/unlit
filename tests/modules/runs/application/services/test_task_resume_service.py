@@ -432,11 +432,12 @@ def test_a_card_a_person_has_closed_is_not_resumed(recorded, status):
     )
 
 
-def test_a_started_card_that_is_done_is_still_resumed_to_finish_its_records():
+@pytest.mark.parametrize("recorded", ["started", "stopped"])
+def test_an_in_flight_card_that_is_done_is_still_resumed_to_finish_its_records(recorded):
     rig = a_resume_rig()
     rig.board.board.cards[A1].status = "done"
 
-    resume(rig, a_recorded_task_run(config=VERIFIABLE))
+    resume(rig, a_recorded_task_run([an_in_flight_subtask(recorded)], config=VERIFIABLE))
 
     assert len(rig.driven()) == 1
 
