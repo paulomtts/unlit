@@ -95,7 +95,8 @@ class WorkflowController:
 
         `SubtaskWalked` with the summary when the walk ended `done`, `escalated` or `stopped`. `WalkRefused` with the
         phase at fault (or `None`) and the message for a wiring or workflow fault (an extra key the engine owns, a
-        document path that cannot be resolved, a missing runner, an unresolvable input): nothing more recorded.
+        document path that cannot be resolved, a missing runner, an unresolvable input, a `repair` walk with no
+        checker): nothing more recorded.
         `CheckpointMismatched` when `cmd.resume_from` was saved under another digest of the workflow: nothing run or
         recorded. `WalkBusy` when a journal write gave up: the walk's stop triggered when it has one, nothing more
         written. A `BaseException` that is not an `Exception` propagates.

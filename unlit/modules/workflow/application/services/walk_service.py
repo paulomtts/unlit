@@ -8,6 +8,7 @@ from unlit.modules.workflow.application.logic.dispatch import timeout_for
 from unlit.modules.workflow.application.logic.document_paths import document_paths
 from unlit.modules.workflow.application.logic.limit_wait import turn_allowance
 from unlit.modules.workflow.application.logic.prompt import render_prompt
+from unlit.modules.workflow.application.logic.protected_paths import protected_entries
 from unlit.modules.workflow.application.logic.resume import (
     checkpoint_label,
     mismatch_message,
@@ -29,12 +30,14 @@ from unlit.modules.workflow.contract import WalkSubtask
 from unlit.modules.workflow.domain.adoption import Adoption
 from unlit.modules.workflow.domain.checkpoint import NextTurn, SavedCheckpoint
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
-from unlit.modules.workflow.domain.errors import CheckpointMismatch
+from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError
 from unlit.modules.workflow.domain.phases import Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
 from unlit.modules.workflow.domain.walk_plan import WalkPlan
+
+REPAIR_NEEDS_CHECKER = "the repair workflow needs a checker, and the walk was given none"
 
 
 class WalkService:
@@ -66,19 +69,23 @@ class WalkService:
     def walk(self, cmd: WalkSubtask) -> SubtaskSummary:
         """Walk the subtask `cmd` names through its workflow and return the engine's summary, `resumed_at` set.
 
-        Nothing is recorded, run or asked of git before the engine is called, but a resume's worktree check. The binding
-        is the subtask's context, then `cmd.extra_context`, then the workflow's document paths, then `repo_documents`,
-        the conventions documents read through the `RepoDocReader` (the subtask's worktree when its folder exists, else
-        the repository); an extra key the engine
-        owns raises `EngineError` (no phase), and so does an unresolvable document path. A resume saved under another
-        digest of the workflow raises `CheckpointMismatch`. A resume whose worktree folder is missing asks git to add it
-        again: a branch that survived keeps the resume, with one warning; a gone branch or an error declines it, with one
-        warning, and the walk starts over; the check never raises. A kept resume continues from the saved agent with its
-        floor and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk.
+        The workflow is `repair` for `cmd.checks.max_fixes`; `integrate`; or `task`, the checked `task` for
+        `cmd.checks.max_fixes` when `cmd.checks` is set. A `repair` walk with no `cmd.checks` raises `EngineError` (no
+        phase) before anything else. Nothing is recorded, run or asked of git before the engine is called, but a resume's
+        worktree check. The binding is the subtask's context, then `cmd.extra_context`, then the workflow's document
+        paths, then `repo_documents`, the conventions documents read through the `RepoDocReader` (the subtask's worktree
+        when its folder exists, else the repository); with `cmd.checks` set, `checks` (its commands, as a list) and
+        `protected` (`protected_entries` of its protected paths) follow last, over any extra key of those names, and a
+        protected path `protected_entries` refuses raises its `ValueError`. An extra key the engine owns raises
+        `EngineError` (no phase), and so does an unresolvable document path. A resume saved under another digest of the
+        workflow raises `CheckpointMismatch`. A resume whose worktree folder is missing asks git to add it again: a
+        branch that survived keeps the resume, with one warning; a gone branch or an error declines it, with one warning,
+        and the walk starts over; the check never raises. A kept resume continues from the saved agent with its floor
+        and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk.
         Either way the saved agent's name is freed before the walk. The summary's warnings are the engine's, then every
         warning the walk's agent runner collected. The engine's `EngineError` and `JournalBusy` propagate.
         """
-        workflow = self._workflows.task() if cmd.workflow == "task" else self._workflows.integrate()
+        workflow = self._workflow(cmd)
         binding = self._binding(cmd, workflow)
         warnings: list[str] = []
         saved_agent: Mapping[str, Any] | None = None
@@ -112,6 +119,16 @@ class WalkService:
         summary.resumed_at = resumed_at
         return summary
 
+    def _workflow(self, cmd: WalkSubtask) -> Workflow:
+        checks = cmd.checks
+        if cmd.workflow == "repair":
+            if checks is None:
+                raise EngineError(REPAIR_NEEDS_CHECKER)
+            return self._workflows.repair(checks.max_fixes)
+        if cmd.workflow == "integrate":
+            return self._workflows.integrate()
+        return self._workflows.task(None if checks is None else checks.max_fixes)
+
     def _binding(self, cmd: WalkSubtask, workflow: Workflow) -> dict[str, Any]:
         binding = subtask_context(cmd.subtask, cmd.repo_dir, cmd.commands, card=cmd.card, parent_story=cmd.parent_story)
         refused = reserved_keys_error(cmd.extra_context)
@@ -120,6 +137,13 @@ class WalkService:
         binding.update(cmd.extra_context)
         binding.update(document_paths(workflow, cmd.card))
         binding["repo_documents"] = self._repo_docs.read(cmd.subtask.worktree_path, cmd.repo_dir)
+        checks = cmd.checks
+        if checks is not None:
+            protected = protected_entries(checks.protected)
+            binding.pop("checks", None)
+            binding.pop("protected", None)
+            binding["checks"] = list(checks.commands)
+            binding["protected"] = protected
         return binding
 
     def _worktree_kept(self, cmd: WalkSubtask, saved: SavedCheckpoint, warnings: list[str]) -> bool:
