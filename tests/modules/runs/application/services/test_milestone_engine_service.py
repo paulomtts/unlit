@@ -496,6 +496,22 @@ def test_a_milestone_run_with_nothing_left_still_integrates_once():
     ) == ([], [], [A], [], ["integrations", "verify_suite"], "done")
 
 
+def test_the_engine_hands_the_runs_checker_to_integrate():
+    checked = a_milestone_rig()
+    checked.run_engine(checked.milestone_preflight(checks=CheckConfig(commands=["c"])))
+    unchecked = a_milestone_rig()
+    unchecked.run_engine(unchecked.milestone_preflight())
+
+    kept = frozenset({"merge_tip", "check", "verify_suite"})
+    assert (
+        checked.names(kept), [entry for entry in checked.journal if entry[0] == "check"], checked.runs()[-1].status,
+        unchecked.names(kept), unchecked.runs()[-1].status,
+    ) == (
+        ["merge_tip", "merge_tip", "check", "verify_suite"], [("check", INTEGRATION_WORKTREE, CheckConfig(commands=["c"]))],
+        "done", ["merge_tip", "merge_tip", "verify_suite"], "done",
+    )
+
+
 @pytest.mark.parametrize("merges, ends, verdict, story, files, detail", [
     pytest.param({A2_BRANCH: CONFLICT}, [GAVE_UP], SuiteVerdict("verified"), A, ["src/app.py"],
                  integrate_resolver_detail(A2_BRANCH, INTEGRATION, INTEGRATION_WORKTREE, GAVE_UP), id="conflict"),

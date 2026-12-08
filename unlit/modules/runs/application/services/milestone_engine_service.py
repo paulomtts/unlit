@@ -161,7 +161,8 @@ class MilestoneEngineService:
         id>`, or `unlit run --story <story id>` for a story run), `escalated` when a lane escalated (`control: pause`
         added on a pause), `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no
         Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story of the
-        plan, even when no lane had anything to drive, on a worker thread: an Integrate escalation ends the run
+        plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker), even when
+        no lane had anything to drive, on a worker thread: an Integrate escalation ends the run
         `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment goes through
         the poster; a comment the board refuses is one more warning.
 
@@ -231,7 +232,7 @@ class MilestoneEngineService:
         result = await _to_completion(partial(
             integration.integrate, pre.plan.stories, repo_dir=pre.root, base_branch=pre.base_branch,
             branch_prefix=pre.branch_prefix, commands=tuple(commands), allow_no_verification=allow_no_verification,
-            stop=stop,
+            stop=stop, checks=pre.run_record.config.check,
         ), stop)
         if isinstance(result, IntegrateEscalation):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
