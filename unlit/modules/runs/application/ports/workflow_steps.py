@@ -1,14 +1,16 @@
 from pathlib import Path
 from typing import Protocol
 
-from unlit.modules.runs.domain.steps import SuiteVerdict, TipMerge
+from unlit.modules.runs.domain.models import CheckConfig
+from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
 
 class WorkflowSteps(Protocol):
     """What `runs` needs done in a repository by the workflow.
 
     Every method but `run_git` raises `ValueError`, its message the workflow's refusal, for an input the workflow
-    refuses before git runs, and `WorkflowStepError`, its message the workflow's, when a step failed.
+    refuses before anything runs. Every method but `run_git` and `check` raises `WorkflowStepError`, its message the
+    workflow's, when a step failed; `check` answers a checker that could not run with the verdict `broken` instead.
     """
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
@@ -58,6 +60,19 @@ class WorkflowSteps(Protocol):
         commands run in order, stopping at the first that fails: `verified` when all pass, else `failed` with why.
         `ValueError` for a refused input (a `worktree` that is not an existing absolute folder, malformed commands);
         `WorkflowStepError` when a command cannot start.
+        """
+        ...
+
+    def check(self, worktree: Path, checks: CheckConfig) -> CheckVerdict:
+        """Run the checker commands `checks.commands` once, in order, in `worktree`, fingerprinting `unlit.toml` and
+        `checks.protected`; nothing is written. `checks.max_fixes` plays no part.
+
+        `clean` with the check's report, handed back as the workflow made it, when every command ran and the report
+        says it is clean; `findings` with that report when every command ran and it is not; `broken` with no report and
+        the message naming the command and why when a command could not start, printed no findings document, or exited
+        non-zero with no finding: no later command ran. `ValueError`, its message the workflow's refusal, when `worktree`
+        is not an existing absolute folder, every command is blank, or the commands or `checks.protected` are malformed:
+        nothing ran. Never `WorkflowStepError`; any other exception propagates.
         """
         ...
 

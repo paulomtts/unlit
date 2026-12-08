@@ -34,6 +34,29 @@ def integrate_resolver_detail(tip: str, branch: str, worktree: Path, end: WalkEn
     )
 
 
+def check_subtask(branch: str, base_branch: str, worktree: Path) -> SubtaskRun:
+    """The `started` subtask the fixer walks when the check of the integrated branch reports findings: card `check`, on
+    `branch`, cut from `base_branch`, in `worktree`."""
+    return SubtaskRun(card_id="check", branch=branch, base_branch=base_branch, status="started", worktree_path=worktree)
+
+
+def check_broken_detail(worktree: Path, message: str) -> str:
+    """Why a check of the integrated branch that could not run escalated: the worktree it was to run in and the
+    checker's `message`."""
+    return f"the check of the integrated branch could not run in {worktree}: {message}"
+
+
+def check_repair_detail(branch: str, worktree: Path, end: WalkEnd) -> str:
+    """Why a fixer that did not clear the check of `branch` escalated: the phase (as `repr`), the status and the detail
+    (as `str`; a missing phase or detail is written `None`), and that a person fixes what the check reports in
+    `worktree`, then relaunches."""
+    return (
+        f"the fixer did not clear the check of {branch}: phase {end.failed_phase!r} ended {end.status} ({end.detail})."
+        f" The branch and worktree are left as they are in {worktree}; a human must fix what the check reports there,"
+        " then relaunch."
+    )
+
+
 def final_verification_failure(worktree: Path, verdict: SuiteVerdict) -> str | None:
     """`None` for a `verified` suite; a `missing` one is the verdict's detail alone; a `failed` one says the integrated
     branch failed its final verification in `worktree`, with the verdict's detail."""

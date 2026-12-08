@@ -9,7 +9,6 @@ from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_files import FakeFiles
 from tests.modules.workflow.application.helpers import walk_parts
 from unlit.modules.workflow.contract import (
-    CheckSettings,
     CheckUnrunnable,
     CheckWorktree,
     StepRefused,
@@ -39,9 +38,9 @@ NO_DOCUMENT = (
 )
 
 ROWS = [
-    pytest.param([(["lint"], NONE_FOUND)], CheckWorktree(ROOT, CheckSettings(("lint",))), WorktreeChecked(CLEAN_REPORT),
+    pytest.param([(["lint"], NONE_FOUND)], CheckWorktree(ROOT, ("lint",)), WorktreeChecked(CLEAN_REPORT),
                  [(["lint"], WT, None)], id="a clean check is checked and clean"),
-    pytest.param([(["lint"], ONE_FINDING)], CheckWorktree(ROOT, CheckSettings(("lint",), protected=("pyproject.toml",))),
+    pytest.param([(["lint"], ONE_FINDING)], CheckWorktree(ROOT, ("lint",), protected=("pyproject.toml",)),
                  WorktreeChecked({
                      "clean": False,
                      "count": 1,
@@ -51,31 +50,31 @@ ROWS = [
                      "protected": FINGERPRINT,
                  }),
                  [(["lint"], WT, None)], id="findings are checked, not unrunnable, and name no findings file"),
-    pytest.param([(["lint-a"], NONE_FOUND), (["lint-b"], NONE_FOUND)], CheckWorktree(ROOT, CheckSettings(("lint-a", "lint-b"))),
+    pytest.param([(["lint-a"], NONE_FOUND), (["lint-b"], NONE_FOUND)], CheckWorktree(ROOT, ("lint-a", "lint-b")),
                  WorktreeChecked(CLEAN_REPORT), [(["lint-a"], WT, None), (["lint-b"], WT, None)], id="two commands run in order"),
     pytest.param([(["nope"], FileNotFoundError(2, "No such file or directory", "nope")), (["lint"], NONE_FOUND)],
-                 CheckWorktree(ROOT, CheckSettings(("nope", "lint"))),
+                 CheckWorktree(ROOT, ("nope", "lint")),
                  CheckUnrunnable("could not run nope: [Errno 2] No such file or directory: 'nope' (argv=['nope'])"),
                  [(["nope"], WT, None)], id="a checker that cannot start is unrunnable naming it"),
-    pytest.param([(["lint"], CommandResult(2, '{"findings": []}\n', ""))], CheckWorktree(ROOT, CheckSettings(("lint",))),
+    pytest.param([(["lint"], CommandResult(2, '{"findings": []}\n', ""))], CheckWorktree(ROOT, ("lint",)),
                  CheckUnrunnable("lint exited 2 but reported no finding (argv=['lint'])"),
                  [(["lint"], WT, None)], id="a checker that fails with no finding is unrunnable"),
-    pytest.param([(["lint"], CommandResult(0, "not json\n", ""))], CheckWorktree(ROOT, CheckSettings(("lint",))),
+    pytest.param([(["lint"], CommandResult(0, "not json\n", ""))], CheckWorktree(ROOT, ("lint",)),
                  CheckUnrunnable(NO_DOCUMENT), [(["lint"], WT, None)],
                  id="a checker that prints no findings document is unrunnable, not clean"),
-    pytest.param([], CheckWorktree(Path("/case/missing"), CheckSettings(("lint",))),
+    pytest.param([], CheckWorktree(Path("/case/missing"), ("lint",)),
                  StepRefused("check.run needs an existing absolute worktree directory, got PosixPath('/case/missing')"),
                  [], id="a worktree that does not exist is refused"),
-    pytest.param([], CheckWorktree(Path("wt"), CheckSettings(("lint",))),
+    pytest.param([], CheckWorktree(Path("wt"), ("lint",)),
                  StepRefused("check.run needs an existing absolute worktree directory, got PosixPath('wt')"),
                  [], id="a relative worktree is refused"),
-    pytest.param([], CheckWorktree(ROOT, CheckSettings(())),
+    pytest.param([], CheckWorktree(ROOT, ()),
                  StepRefused("check.run needs at least one checker command, got ()"),
                  [], id="a checker with no command is refused"),
-    pytest.param([], CheckWorktree(ROOT, CheckSettings(("  ",))),
+    pytest.param([], CheckWorktree(ROOT, ("  ",)),
                  StepRefused("check.run needs at least one checker command, got ('  ',)"),
                  [], id="a checker of blank commands is refused"),
-    pytest.param([], CheckWorktree(ROOT, CheckSettings(("lint",), protected=("../x",))),
+    pytest.param([], CheckWorktree(ROOT, ("lint",), protected=("../x",)),
                  StepRefused("a protected path must be a relative path inside the repository, got '../x'"),
                  [], id="a protected path outside the repository is refused"),
 ]
@@ -98,4 +97,4 @@ def test_an_unexpected_error_propagates():
     runner = FakeCommandRunner([(["lint"], RuntimeError("boom"))], directories=[WT])
 
     with pytest.raises(RuntimeError, match="boom"):
-        walk_parts(runner=runner, files=a_tree()).controller.check_worktree(CheckWorktree(ROOT, CheckSettings(("lint",))))
+        walk_parts(runner=runner, files=a_tree()).controller.check_worktree(CheckWorktree(ROOT, ("lint",)))

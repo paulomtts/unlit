@@ -21,17 +21,6 @@ class AgentSettings:
 
 
 @dataclass(frozen=True)
-class CheckSettings:
-    """A walk's checker: the checker `commands`, run in order; `max_fixes`, the most times its fixer runs; `protected`,
-    the paths relative to the repository that the fixer may not change, besides `unlit.toml`, which is always protected.
-    Nothing is validated here."""
-
-    commands: tuple[str, ...]
-    max_fixes: int = 2
-    protected: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
 class WalkSubtask:
     """Walk one subtask through the `task`, the `integrate` or the `repair` workflow to an end.
 
@@ -39,9 +28,11 @@ class WalkSubtask:
     records into, whose id names the agent `<run_id>:<card_id>`; `agents` how its agent phases run; `commands` the
     verification commands; `card` and `parent_story` the cards its phases read, or `None`; `extra_context` more binding
     keys, none of them a key the engine owns. `stop` is the walk's only stop, or `None`. `resume_from` continues from a
-    saved checkpoint instead of the first phase, or is `None`. `checks` is the walk's checker, its cap on fixes and its
-    protected paths: with it, `task` is the checked `task` for that cap and `repair` is walked for that cap; `None`
-    walks without a checker, and `repair` needs one. Each command has its own `extra_context`.
+    saved checkpoint instead of the first phase, or is `None`. `check_commands` are the checker commands, run in order;
+    `max_fixes` the most times its fixer runs; `protected` the paths relative to the repository that the fixer may not
+    change, besides `unlit.toml`, which is always protected. With `check_commands`, `task` is the checked `task` for that
+    cap and `repair` is walked for that cap; with none the walk has no checker, `max_fixes` and `protected` are not used,
+    and `repair` needs one. None of the three is validated here. Each command has its own `extra_context`.
     """
 
     workflow: Literal["task", "integrate", "repair"]
@@ -56,7 +47,9 @@ class WalkSubtask:
     extra_context: Mapping[str, object] = field(default_factory=dict)
     stop: StopSignal | None = None
     resume_from: SavedCheckpoint | None = None
-    checks: CheckSettings | None = None
+    check_commands: tuple[str, ...] = ()
+    max_fixes: int = 2
+    protected: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -128,11 +121,12 @@ class VerifySuite:
 
 @dataclass(frozen=True)
 class CheckWorktree:
-    """Run the checker `checks.commands` once, in order, in `worktree`, an existing absolute folder, and fingerprint
-    `unlit.toml` and `checks.protected`; `checks.max_fixes` is not used. Nothing is validated here."""
+    """Run the checker `commands` once, in order, in `worktree`, an existing absolute folder, and fingerprint
+    `unlit.toml` and `protected`, paths relative to the repository. Nothing is validated here."""
 
     worktree: Path
-    checks: CheckSettings
+    commands: tuple[str, ...]
+    protected: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

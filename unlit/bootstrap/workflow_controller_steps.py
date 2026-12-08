@@ -1,18 +1,22 @@
 from pathlib import Path
 from typing import Protocol
 
+from unlit.modules.runs.contract import CheckConfig
 from unlit.modules.runs.domain.errors import (
     CardStatusError,
     RepositoryBusyError,
     UnfinishedMergeError,
     WorkflowStepError,
 )
-from unlit.modules.runs.domain.steps import SuiteVerdict, TipMerge
+from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 from unlit.modules.workflow.contract import (
     BoardFailed,
     CardStatusSet,
     CheckRef,
     CheckRefResult,
+    CheckUnrunnable,
+    CheckWorktree,
+    CheckWorktreeResult,
     EnsureWorktree,
     EnsureWorktreeResult,
     GitFailed,
@@ -37,6 +41,7 @@ from unlit.modules.workflow.contract import (
     TipMerged,
     VerifySuite,
     VerifySuiteResult,
+    WorktreeChecked,
     WorktreeEnsured,
 )
 
@@ -52,15 +57,17 @@ class _Workflow(Protocol):
 
     def verify_suite(self, cmd: VerifySuite) -> VerifySuiteResult: ...
 
+    def check_worktree(self, cmd: CheckWorktree) -> CheckWorktreeResult: ...
+
     def refresh_repository(self, cmd: RefreshRepository) -> RefreshRepositoryResult: ...
 
     def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult: ...
 
 
 class WorkflowControllerSteps:
-    """`WorkflowSteps` over the `workflow` module's controller, called in-process: a refusal before git runs is a
+    """`WorkflowSteps` over the `workflow` module's controller, called in-process: a refusal before anything runs is a
     `ValueError`, a failed step a `WorkflowStepError` (`RepositoryBusyError` for a lock wait that ran out), each with
-    the workflow's message."""
+    the workflow's message; a checker that could not run is the verdict `broken`, never an error."""
 
     def __init__(self, workflow: _Workflow) -> None:
         self._workflow = workflow
@@ -128,6 +135,15 @@ class WorkflowControllerSteps:
                 return SuiteVerdict("failed", detail)
             case SuiteUnrunnable(message):
                 raise WorkflowStepError(message)
+            case StepRefused(message):
+                raise ValueError(message)
+
+    def check(self, worktree: Path, checks: CheckConfig) -> CheckVerdict:
+        match self._workflow.check_worktree(CheckWorktree(worktree, tuple(checks.commands), tuple(checks.protected))):
+            case WorktreeChecked(report):
+                return CheckVerdict("clean" if report["clean"] else "findings", report)
+            case CheckUnrunnable(message):
+                return CheckVerdict("broken", None, message)
             case StepRefused(message):
                 raise ValueError(message)
 

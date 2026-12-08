@@ -22,6 +22,7 @@ from tests.modules.runs.application.services.story_rig import (
     a_rig,
     a_task_checkpoint,
     an_in_flight_subtask,
+    checked_task_digest,
     post,
 )
 from tests.modules.runs.builders import a_checkpoint, an_attempt
@@ -40,7 +41,7 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     SubtaskWalkError,
 )
-from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, RunConfig, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
@@ -472,3 +473,28 @@ def test_an_escalated_card_run_with_the_opt_out_is_continued():
     resume(rig, an_escalated_run())
 
     assert [entry[-1] for entry in rig.driven()] == [turn]
+
+
+CHECKED = RunConfig(check=CheckConfig(commands=["c"], max_fixes=3))
+
+
+def test_a_checked_card_run_resumes_from_a_checkpoint_of_its_cap():
+    checkpoint = a_task_checkpoint(digest=checked_task_digest(3))
+    rig = a_resume_rig([checkpoint])
+
+    resume(rig, a_recorded_task_run(config=CHECKED))
+
+    assert [entry[8] for entry in rig.driven()] == [checkpoint]
+
+
+def test_a_checked_card_run_refuses_a_checkpoint_saved_with_no_checker():
+    rig = a_resume_rig([a_task_checkpoint()])
+
+    with pytest.raises(CheckpointMismatchError) as caught:
+        resume(rig, a_recorded_task_run(config=CHECKED))
+
+    assert (str(caught.value), rig.driven()) == (
+        f"workflow changed since checkpoint: checkpoint #3 of card {A1} in run {TASK_RUN_ID!r} was saved under digest"
+        f" {TASK_DIGEST}, but workflow 'task' now has digest {checked_task_digest(3)}; {FRESH}",
+        [],
+    )

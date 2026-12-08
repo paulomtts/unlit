@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.card_outcome_comment import card_outcome_comment
 from unlit.modules.runs.application.logic.card_run_status import card_run_status
 from unlit.modules.runs.application.logic.card_status import is_finished, is_landed
+from unlit.modules.runs.application.logic.check_cap import check_cap
 from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
@@ -33,7 +34,8 @@ from unlit.modules.runs.domain.models import Run
 
 class TaskResumeService:
     """The resume of a `task` run: its one in-flight or escalated subtask continued from its checkpoint, under the
-    run's own lease, with the walk's `task` digest `task_digest`. Construction does nothing."""
+    run's own lease. `task_digest` answers the walk's `task` digest for a cap (`None` for a run with no checker).
+    Construction does nothing."""
 
     def __init__(
         self,
@@ -42,7 +44,7 @@ class TaskResumeService:
         drivers: DriverFactory,
         comments: CommentOutboxService,
         clock: Clock,
-        task_digest: str,
+        task_digest: Callable[[int | None], str],
     ) -> None:
         self._records = records
         self._board = board
@@ -69,7 +71,8 @@ class TaskResumeService:
         meanwhile is `NotResumableError` with nothing written (a run the records no longer answer is not). A newest
         checkpoint that an escalation ended, holding no turn, gives way to the card's newest `turn` checkpoint of this
         run, when there is one, so the failed phase runs again. Then the
-        card's checkpoint is judged (`checkpoint_resume_phase`): its refusal propagates with nothing written.
+        card's checkpoint is judged (`checkpoint_resume_phase`) against the `task` digest for the cap of `run`
+        (`check_cap`): its refusal propagates with nothing written.
         An escalated
         subtask whose checkpoint keeps neither suite nor opt-out is then `NotResumableError` (`no_suite_advice`), nothing
         written. Otherwise the run's leftover comments
@@ -112,7 +115,8 @@ class TaskResumeService:
             checkpoint = self._records.latest_checkpoint(subtask.card_id)
             if checkpoint is not None and checkpoint.reason == "escalated" and pending_phase(checkpoint.agent) is None:
                 checkpoint = self._records.run_checkpoint(run.id, subtask.card_id, turn_only=True) or checkpoint
-            checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=self._task_digest)
+            task_digest = self._task_digest(check_cap(run.config))
+            checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=task_digest)
             ungated = keeps_no_gate(checkpoint.agent)
             if subtask.status == "escalated" and ungated:
                 advice = no_suite_advice(subtask.card_id, run.branch_prefix, subtask.base_branch)

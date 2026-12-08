@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -112,6 +112,24 @@ def a_silent_profile() -> FakeRunSettings:
     return FakeRunSettings({ROOT: ProfileValues()})
 
 
+def checked_task_digest(cap: int) -> str:
+    return f"task-digest-checked-{cap}"
+
+
+def digests_by_cap(digests: Mapping[str, str]) -> Callable[[int | None], Mapping[str, str]]:
+    """The digests of a run by its cap: `digests` for a run with no checker, else `digests` with `task` answered by
+    `checked_task_digest(cap)`."""
+
+    def by_cap(cap: int | None) -> Mapping[str, str]:
+        return dict(digests) if cap is None else {**digests, "task": checked_task_digest(cap)}
+
+    return by_cap
+
+
+def task_digest_by_cap(cap: int | None) -> str:
+    return TASK_DIGEST if cap is None else checked_task_digest(cap)
+
+
 @dataclass
 class Rig:
     journal: list[tuple]
@@ -157,7 +175,11 @@ class Rig:
             self.records, self.board, self.clock, RepositoryUpkeepService(self.steps), StoryCensusService(self.steps),
         )
 
-    def engine(self, digests: Mapping[str, str] = DIGESTS) -> MilestoneEngineService:
+    def engine(
+        self,
+        digests: Mapping[str, str] = DIGESTS,
+        by_cap: Callable[[Mapping[str, str]], Callable[[int | None], Mapping[str, str]]] = digests_by_cap,
+    ) -> MilestoneEngineService:
         return MilestoneEngineService(
             self.records,
             PlanRecordService(self.records),
@@ -168,7 +190,7 @@ class Rig:
             self.supervisors,
             self.integrations,
             self.clock,
-            digests,
+            by_cap(digests),
         )
 
     def milestone_preflights(self) -> MilestonePreflightService:
@@ -211,7 +233,7 @@ class Rig:
     def task_resumes(self) -> TaskResumeService:
         return TaskResumeService(
             self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
-            self.clock, TASK_DIGEST,
+            self.clock, task_digest_by_cap,
         )
 
     def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:

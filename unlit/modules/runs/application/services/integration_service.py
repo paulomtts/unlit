@@ -2,9 +2,13 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.application.logic.gate_context import gate_context
 from unlit.modules.runs.application.logic.integration_order import integration_branch, merge_order
 from unlit.modules.runs.application.logic.merged_base import resolver_context
 from unlit.modules.runs.application.logic.milestone_integration import (
+    check_broken_detail,
+    check_repair_detail,
+    check_subtask,
     final_verification_failure,
     integrate_resolver_detail,
     integrate_story,
@@ -18,11 +22,13 @@ from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.errors import UnfinishedMergeError
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, IntegrateEscalation, IntegrateSuccess
+from unlit.modules.runs.domain.models import CheckConfig, SubtaskRun
 
 
 class IntegrationService:
     """Folds every story tip of a milestone into one integration branch through the workflow, handing a conflicting tip
-    to the `integrate` resolver under the story `integrate`, and verifies the integrated branch once."""
+    to the `integrate` resolver under the story `integrate`; when a checker is configured, checks the integrated branch
+    and hands its findings to the fixer; then verifies the integrated branch once."""
 
     def __init__(self, steps: WorkflowSteps, walker: SubtaskWalker, records: RunRecords) -> None:
         self._steps = steps
@@ -39,23 +45,37 @@ class IntegrationService:
         commands: Sequence[str],
         allow_no_verification: bool,
         stop: StopSignal | None = None,
+        checks: CheckConfig | None = None,
     ) -> IntegrateSuccess | IntegrateEscalation:
         """Merge each story's tip into `<branch_prefix>-integrate`, in its worktree under `repo_dir`, in `merge_order`,
-        then verify the branch once, and answer the outcome; a stop on the way is an `IntegrateEscalation`, never an
-        exception.
+        check the branch when `checks` is given, then verify it once, and answer the outcome; a stop on the way is an
+        `IntegrateEscalation`, never an exception.
 
         `repo_dir` relative raises `ValueError` before any step; `stories` is read once, and a story with no subtasks
         is left out. A story tip that does not exist escalates before anything is merged, naming the first such story
         in merge order and every missing tip. A merge already in progress in the worktree escalates naming its story,
         with the workflow's message, nothing walked. A conflicting tip is walked through the `integrate` resolver under
-        the story `integrate` (recorded `started` once per call, before the first walk) and a subtask named for the
-        conflicting story (recorded before each walk); a walk that does not end `done` escalates naming the story and
-        the unmerged files. The suite is verified once after the last tip, even when nothing was merged; a `missing` or
+        the story `integrate` and a subtask named for the conflicting story (recorded before each walk); a walk that
+        does not end `done` escalates naming the story and the unmerged files.
+
+        With `checks` given and every tip merged, the worktree is checked once with `checks`, before the final
+        verification; with `checks` `None` no check is made. A `clean` verdict records and walks nothing. A `broken`
+        verdict escalates naming no story and no files, with `check_broken_detail`'s text, nothing verified. A
+        `findings` verdict records the subtask `check` under the story `integrate` and walks it through the `repair`
+        workflow, given the suite as a tuple, `stop`, and the binding keys `check` (the verdict's report),
+        `suite_cmds`, `allow_no_verification`, `caller_provided` and `provided_verification`, in that order; a repair
+        that does not end `done` escalates naming no story and no files, with `check_repair_detail`'s text, nothing
+        verified; one that ends `done` goes on to the final verification.
+
+        The story `integrate` is recorded `started` at most once per call, before the first walk, resolver or repair.
+        The suite is verified once after the last tip and the check, even when nothing was merged; a `missing` or
         `failed` verdict escalates naming no story. Every escalation after the story `integrate` was recorded
         re-records it `escalated` first; a success re-records it `done`. Any other error a step raises propagates
-        untouched, nothing walked after it. The base branch and the story branches are never written and nothing is
-        pushed: every git write is `merge_tip`'s or the resolver's. Every resolver walk is given `stop`, so aborting it
-        kills the resolver's agent and the walk's `asyncio.CancelledError` propagates.
+        untouched, nothing walked or verified after it and the story not re-recorded: a `ValueError` from the check,
+        a `SubtaskWalkError` or `RecordsRefusedError` from a walk among them. The base branch and the story branches
+        are never written and nothing is pushed: every git write is `merge_tip`'s, the resolver's or the fixer's.
+        Every resolver and repair walk is given `stop`, so aborting it kills the walk's agent and the walk's
+        `asyncio.CancelledError` propagates.
         """
         branch = integration_branch(branch_prefix)
         worktree = worktree_for(repo_dir, branch)
@@ -74,11 +94,8 @@ class IntegrationService:
             except UnfinishedMergeError as error:
                 return self._escalate(IntegrateEscalation(story.id, (), str(error)), branch, recorded)
             if merge.conflict:
-                if not recorded:
-                    self._records.record_story(integrate_story(branch))
-                    recorded = True
                 subtask = integrate_subtask(story.id, branch, base_branch, worktree)
-                self._records.record_subtask(INTEGRATE_STORY_ID, subtask)
+                recorded = self._record_walked(branch, recorded, subtask)
                 end = self._walker.walk_integrate(
                     story_id=INTEGRATE_STORY_ID, subtask=subtask, repo_dir=repo_dir, commands=suite,
                     extra_context=resolver_context(tip, merge.files, suite, allow_no_verification), stop=stop,
@@ -89,12 +106,33 @@ class IntegrationService:
                     return self._escalate(IntegrateEscalation(story.id, merge.files, detail), branch, recorded)
                 resolved.append(story.id)
             merged.append(story.id)
+        if checks is not None:
+            verdict = self._steps.check(worktree, checks)
+            if verdict.kind == "broken":
+                detail = check_broken_detail(worktree, verdict.detail)
+                return self._escalate(IntegrateEscalation(None, (), detail), branch, recorded)
+            if verdict.kind == "findings":
+                subtask = check_subtask(branch, base_branch, worktree)
+                recorded = self._record_walked(branch, recorded, subtask)
+                end = self._walker.walk_repair(
+                    story_id=INTEGRATE_STORY_ID, subtask=subtask, repo_dir=repo_dir, commands=suite,
+                    extra_context={"check": verdict.report, **gate_context(suite, allow_no_verification)}, stop=stop,
+                )
+                if end.status != "done":
+                    detail = check_repair_detail(branch, worktree, end)
+                    return self._escalate(IntegrateEscalation(None, (), detail), branch, recorded)
         failure = final_verification_failure(worktree, self._steps.verify_suite(worktree, suite, allow_no_verification))
         if failure is not None:
             return self._escalate(IntegrateEscalation(None, (), failure), branch, recorded)
         if recorded:
             self._records.record_story(integrate_story(branch, "done"))
         return IntegrateSuccess(branch, worktree, tuple(merged), tuple(resolved))
+
+    def _record_walked(self, branch: str, recorded: bool, subtask: SubtaskRun) -> bool:
+        if not recorded:
+            self._records.record_story(integrate_story(branch))
+        self._records.record_subtask(INTEGRATE_STORY_ID, subtask)
+        return True
 
     def _escalate(self, escalation: IntegrateEscalation, branch: str, recorded: bool) -> IntegrateEscalation:
         if recorded:

@@ -11,7 +11,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.contract import (
     AgentSettings,
     CheckRef,
-    CheckSettings,
+    CheckWorktree,
     EnsureWorktree,
     MeasureMerge,
     MergeTip,
@@ -23,7 +23,8 @@ from unlit.modules.workflow.contract import (
 )
 
 FIELDS = ["workflow", "story_id", "subtask", "repo_dir", "run", "agents", "commands", "card", "parent_story",
-          "extra_context", "stop", "resume_from", "checks"]
+          "extra_context", "stop", "resume_from",
+          "check_commands", "max_fixes", "protected"]
 
 
 @dataclass(frozen=True)
@@ -101,24 +102,29 @@ def test_step_commands_differ_by_any_field():
 
 
 def test_a_walk_has_no_checker_by_default():
-    assert a_command().checks is None
+    assert a_command().check_commands == ()
 
 
 def test_a_walk_names_three_workflows():
     assert typing.get_args(typing.get_type_hints(WalkSubtask)["workflow"]) == ("task", "integrate", "repair")
 
 
-def test_check_settings_hold_the_commands_a_cap_of_two_and_no_protected_path_by_default():
-    settings = CheckSettings(("chk",))
+def test_a_walk_caps_fixes_at_two_and_protects_no_path_by_default():
+    command = a_command(check_commands=("chk",))
+    hints = typing.get_type_hints(WalkSubtask)
 
-    assert [each.name for each in dataclasses.fields(CheckSettings)] == ["commands", "max_fixes", "protected"]
-    assert (settings.commands, settings.max_fixes, settings.protected) == (("chk",), 2, ())
-    assert typing.get_type_hints(WalkSubtask)["checks"] == CheckSettings | None
+    assert (command.check_commands, command.max_fixes, command.protected) == (("chk",), 2, ())
+    assert (hints["check_commands"], hints["max_fixes"], hints["protected"]) == (tuple[str, ...], int, tuple[str, ...])
 
 
-def test_check_settings_validate_nothing_and_compare_by_value():
-    settings = CheckSettings(("chk",), max_fixes=0, protected=("../out",))
+def test_a_walk_validates_no_checker_value_and_compares_them_by_value():
+    command = a_command(check_commands=("chk",), max_fixes=0, protected=("../out",))
 
-    assert settings == CheckSettings(("chk",), 0, ("../out",))
+    assert command == a_command(check_commands=("chk",), max_fixes=0, protected=("../out",))
+    assert command != a_command(check_commands=("chk",), max_fixes=1, protected=("../out",))
     with pytest.raises(dataclasses.FrozenInstanceError):
-        settings.max_fixes = 3  # type: ignore[misc]
+        command.max_fixes = 3  # type: ignore[misc]
+
+
+def test_a_check_protects_no_path_by_default():
+    assert CheckWorktree(Path("/abs/wt"), ("chk",)).protected == ()

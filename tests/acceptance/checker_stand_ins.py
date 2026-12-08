@@ -1,0 +1,81 @@
+"""The stand-ins of a run whose repository names a checker: the checker, the fixer, and the files that install them.
+
+`install_claude` puts the fixer on a `bin` folder as `claude`, beside the scripted stand-in it hands every phase but
+`fix` to; `seed_repository` commits the checker and a profile naming it, with the file names the checker needs. The
+fixer reads its mode from the variable `FIXER_MODE_ENV`; the checker reports `FINDING` until the file `MARKER` exists
+in the worktree it checks, and, when given file names, only while every one of them exists there. A test gives a
+card's implement phase extra files through the JSON object `<repo>/.git/<IMPLEMENT_EDITS>`, keyed by branch.
+"""
+
+import json
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).parent
+"""The folder of this module and of the two stand-in scripts."""
+
+CHECKER = HERE / "fake_checker.py"
+"""The checker stand-in, copied into a repository as `check.py`."""
+
+FIXER = HERE / "fake_fixer.py"
+"""The fixer stand-in, installed as the executable `claude`."""
+
+FAKE_CLAUDE = HERE.parent / "scenario" / "fake_claude.py"
+"""The scripted stand-in for `claude` the fixer hands every phase but `fix` to; read, never edited."""
+
+FINDING = "the marker checked-ok is missing"
+"""The message of the one finding the checker reports while the marker is missing."""
+
+MARKER = "checked-ok"
+"""The file whose presence in the worktree makes the checker report no finding."""
+
+IMPLEMENT_EDITS = "fake-claude-implement-edits"
+"""The file, in the repository's git folder, whose JSON object maps a branch to the `{path: content}` the scripted
+stand-in writes in that branch's implement phase, after and over its own `IMPLEMENTATION`."""
+
+IMPLEMENTATION = "IMPLEMENTATION.md"
+"""The file the scripted stand-in writes in every implement phase, naming the card's own plan."""
+
+FIXER_MODE_ENV = "FAKE_FIXER_MODE"
+"""The environment variable that says what the fixer does in the `fix` phase."""
+
+MARK = "mark"
+"""The fixer mode that commits `MARKER`."""
+
+IDLE = "idle"
+"""The fixer mode that changes nothing and says so."""
+
+PROFILE = "profile"
+"""The fixer mode that commits a change to `unlit.toml`, a protected path."""
+
+FOURTEEN = (
+    "worktree", "explore", "mark_in_progress", "plan_check", "spec", "validate_spec", "plan", "validate_plan",
+    "mark_validated", "docs_commit", "implement", "review", "verify", "mark_done",
+)
+"""The phases of the `task` workflow with no checker, in order."""
+
+
+def install_claude(bin_dir: Path) -> None:
+    """Write the fixer as the executable `<bin_dir>/claude`, run by this interpreter, and a verbatim copy of the
+    scripted stand-in as `<bin_dir>/fake_claude.py`. `bin_dir` must exist; existing files are replaced."""
+    claude = bin_dir / "claude"
+    claude.write_text(f"#!{sys.executable}\n" + FIXER.read_text(encoding="utf-8"), encoding="utf-8")
+    claude.chmod(0o755)
+    (bin_dir / "fake_claude.py").write_text(FAKE_CLAUDE.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def seed_repository(repo: Path, *, max_fixes: int | None, files: tuple[str, ...] = ()) -> None:
+    """Write `check.py` (the checker) and `unlit.toml` into the git repository `repo` and commit both on its current
+    branch. The profile is `version = 1` and, unless `max_fixes` is `None`, a `[check]` table whose one command runs
+    `check.py` with this interpreter, followed by each of `files` shell-quoted, and whose `max_fixes` is
+    `max_fixes`."""
+    (repo / "check.py").write_text(CHECKER.read_text(encoding="utf-8"), encoding="utf-8")
+    profile = "version = 1\n"
+    if max_fixes is not None:
+        command = " ".join([shlex.quote(sys.executable), "check.py", *(shlex.quote(name) for name in files)])
+        profile += f"\n[check]\ncommands = [{json.dumps(command)}]\nmax_fixes = {max_fixes}\n"
+    (repo / "unlit.toml").write_text(profile, encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "check.py", "unlit.toml"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "seed the checker"], check=True, capture_output=True)

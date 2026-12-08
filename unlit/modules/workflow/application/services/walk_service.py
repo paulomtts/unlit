@@ -69,13 +69,13 @@ class WalkService:
     def walk(self, cmd: WalkSubtask) -> SubtaskSummary:
         """Walk the subtask `cmd` names through its workflow and return the engine's summary, `resumed_at` set.
 
-        The workflow is `repair` for `cmd.checks.max_fixes`; `integrate`; or `task`, the checked `task` for
-        `cmd.checks.max_fixes` when `cmd.checks` is set. A `repair` walk with no `cmd.checks` raises `EngineError` (no
+        The workflow is `repair` for `cmd.max_fixes`; `integrate`; or `task`, the checked `task` for `cmd.max_fixes`
+        when `cmd.check_commands` is not empty. A `repair` walk with no `cmd.check_commands` raises `EngineError` (no
         phase) before anything else. Nothing is recorded, run or asked of git before the engine is called, but a resume's
         worktree check. The binding is the subtask's context, then `cmd.extra_context`, then the workflow's document
         paths, then `repo_documents`, the conventions documents read through the `RepoDocReader` (the subtask's worktree
-        when its folder exists, else the repository); with `cmd.checks` set, `checks` (its commands, as a list) and
-        `protected` (`protected_entries` of its protected paths) follow last, over any extra key of those names, and a
+        when its folder exists, else the repository); with `cmd.check_commands`, `checks` (those commands, as a list) and
+        `protected` (`protected_entries` of `cmd.protected`) follow last, over any extra key of those names, and a
         protected path `protected_entries` refuses raises its `ValueError`. An extra key the engine owns raises
         `EngineError` (no phase), and so does an unresolvable document path. A resume saved under another digest of the
         workflow raises `CheckpointMismatch`. A resume whose worktree folder is missing asks git to add it again: a
@@ -120,14 +120,13 @@ class WalkService:
         return summary
 
     def _workflow(self, cmd: WalkSubtask) -> Workflow:
-        checks = cmd.checks
         if cmd.workflow == "repair":
-            if checks is None:
+            if not cmd.check_commands:
                 raise EngineError(REPAIR_NEEDS_CHECKER)
-            return self._workflows.repair(checks.max_fixes)
+            return self._workflows.repair(cmd.max_fixes)
         if cmd.workflow == "integrate":
             return self._workflows.integrate()
-        return self._workflows.task(None if checks is None else checks.max_fixes)
+        return self._workflows.task(cmd.max_fixes if cmd.check_commands else None)
 
     def _binding(self, cmd: WalkSubtask, workflow: Workflow) -> dict[str, Any]:
         binding = subtask_context(cmd.subtask, cmd.repo_dir, cmd.commands, card=cmd.card, parent_story=cmd.parent_story)
@@ -137,12 +136,11 @@ class WalkService:
         binding.update(cmd.extra_context)
         binding.update(document_paths(workflow, cmd.card))
         binding["repo_documents"] = self._repo_docs.read(cmd.subtask.worktree_path, cmd.repo_dir)
-        checks = cmd.checks
-        if checks is not None:
-            protected = protected_entries(checks.protected)
+        if cmd.check_commands:
+            protected = protected_entries(cmd.protected)
             binding.pop("checks", None)
             binding.pop("protected", None)
-            binding["checks"] = list(checks.commands)
+            binding["checks"] = list(cmd.check_commands)
             binding["protected"] = protected
         return binding
 

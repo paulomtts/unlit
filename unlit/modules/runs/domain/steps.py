@@ -23,6 +23,18 @@ class SuiteVerdict:
 
 
 @dataclass(frozen=True)
+class CheckVerdict:
+    """What checking a worktree found: `clean` (every checker command ran and found nothing), `findings` (every command
+    ran and at least one finding was reported) or `broken` (a command could not run). `report` is the check's report
+    (`clean`, `count`, `findings`, `detail`, `protected`) for `clean` and `findings`, `None` for `broken`; `detail` is
+    the message naming the command and why for `broken`, `""` otherwise. Equal by value."""
+
+    kind: Literal["clean", "findings", "broken"]
+    report: Mapping[str, object] | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
 class WalkEnd:
     """How a walk of one subtask ended: `done`, `escalated` or `stopped`; `failed_phase` the phase it ended at and
     `detail` why, each `None` when there is none."""

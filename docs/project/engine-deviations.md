@@ -1369,3 +1369,19 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `472c7f3`.
 - **Milestone 5.** The replay need expect nothing.
 
+
+## A configured checker adds a check and fix loop
+
+- **`am`.** A step's failure cannot be sent back to an earlier phase, and there is no checker: a run has no check and no
+  fixer, and the first failing gate escalates.
+- **`unlit`.** A repository whose `unlit.toml` names `check.commands` gets `check`, `fix` and `recheck` between `review`
+  and `verify`. The fixer runs at most `check.max_fixes` times for one subtask, then the subtask escalates at `recheck`;
+  a changed protected path or an uncommitted fix escalates at `fix`. After Integrate, a milestone run checks the
+  integrated branch and walks its findings through the fixer before the final verification.
+- **Differs from.** No recording: a run with no checker is unchanged and no recorded run has one. The pins are
+  `tests/acceptance/test_checker_loop.py`, `tests/modules/workflow/application/test_walk_checked.py`,
+  `tests/modules/workflow/application/services/test_check_service.py`,
+  `tests/modules/workflow/application/services/test_checked_declared.py` and
+  `tests/modules/runs/application/services/test_integration_service.py::test_without_a_checker_integrate_makes_the_calls_it_made`.
+- **Commit.** `13bbb79` (a step loops back), `3f8025f` (the checked task), `f80cbc7` (the check after Integrate).
+- **Milestone 5.** The replay need expect nothing.
