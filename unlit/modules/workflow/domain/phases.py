@@ -61,6 +61,20 @@ class AgentPhase:
     timeout: timedelta = DEFAULT_AGENT_TIMEOUT
     on_fail: Goto | None = None
 
+    def turn_timeout(self, launcher_timeout: float | None, allowance: float = 0.0) -> float:
+        """The seconds a turn of this phase gets: `timeout`, raised to `launcher_timeout` plus `LAUNCHER_MARGIN` when
+        that is given and larger, then grown by `allowance`."""
+        timeout = self.timeout.total_seconds()
+        if launcher_timeout is not None:
+            timeout = max(timeout, launcher_timeout + LAUNCHER_MARGIN.total_seconds())
+        return timeout + allowance
+
+    def loop_back(self, loop: int) -> Goto | None:
+        """Where a failure at `loop` goes: `on_fail` while `loop` is below its `max_loops`, else `None`."""
+        if self.on_fail is not None and loop < self.on_fail.max_loops:
+            return self.on_fail
+        return None
+
 
 def _qual(fn: object) -> str:
     """A callable's stable identity for the digest: `module.qualname`."""
@@ -85,6 +99,12 @@ class Workflow:
             if p.name == name:
                 return p
         raise WorkflowError(f"no phase named {name!r} (phases: {', '.join(self.phase_names)})")
+
+    def skipped_between(self, phase: str, skip_to: str) -> tuple[str, ...]:
+        """The names of the phases declared after `phase` and before `skip_to`, in declared order; a name not in the
+        workflow raises `ValueError`."""
+        names = self.phase_names
+        return names[names.index(phase) + 1:names.index(skip_to)]
 
     def fresh_loop_after(self) -> frozenset[str]:
         """The names of the agent phases with an `on_fail` whose pass resets the loop count of what follows.
