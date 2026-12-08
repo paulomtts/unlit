@@ -226,3 +226,13 @@ def test_a_second_integrate_on_the_same_service_records_the_integrate_story_agai
         IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)),
         [*one_pass, *one_pass],
     )
+
+
+def test_without_a_checker_integrate_makes_the_calls_it_made():
+    clean = integrated(Given(merges={TIP_A: CLEAN, TIP_B: CLEAN}), when(stories=PAIR))
+    resolved = integrated(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE]), when(stories=PAIR))
+
+    assert (clean, resolved) == (
+        (IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), [*BOTH, verify()]),
+        (IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), [*RESOLVED_B, verify(), story("done")]),
+    )
