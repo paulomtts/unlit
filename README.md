@@ -3,7 +3,45 @@
 A dark software factory: a board and a run engine in one tool.
 Command line: `unlit` (alias `un`).
 
-Status: phase 02, the board; the run engine is not built yet.
+You write the work as cards on a local board. `unlit` then drives Claude Code agents through them, each story in its
+own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
+with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
+
+Status: 0.1.0, early. The board and the run engine work; commands and formats may still change between releases.
+
+> **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
+> without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
+> signal the engine, but that is **not a sandbox**: it can still read and write what your user can, and use your network. Run `unlit` only on repositories
+> and boards you trust, ideally in a virtual machine or container.
+
+## Install
+
+```bash
+uv tool install unlit      # or: pipx install unlit
+unlit --help
+```
+
+- Python 3.13 or newer. Developed and tested on Linux.
+- The board needs nothing else.
+- Runs also need `git` and the [Claude Code](https://claude.com/claude-code) CLI, `claude`, on `PATH` and signed in.
+  Agent work counts against your Claude usage.
+
+## First run
+
+In a git repository:
+
+```bash
+unlit init
+unlit add --title "Greeting"                                        # the milestone
+unlit add --title "Say hello" --parent <milestone-id>               # a story
+unlit add --title "Add the hello command" --parent <story-id> \
+  --description "What it must do, and how you will know it works."  # a subtask: the unit an agent builds
+unlit profile new                                                   # writes unlit.toml; put your test commands in it
+unlit run --milestone "Greeting" --branch-prefix m1 --dry-run --pretty
+unlit run --milestone "Greeting" --branch-prefix m1
+```
+
+The engine never modifies the base branch and pushes nothing.
 
 ## Repository profile
 
@@ -31,8 +69,8 @@ A flag beats the profile, and the profile beats the built-in default.
 ## Board
 
 unlit keeps a local board for each project: cards (units of work), issues (bugs, questions, findings), comments,
-and the project's Markdown documents. Run it as `uv run unlit` from a clone, or, from another directory, as
-`uv run --project <clone> unlit`; the examples write `unlit`.
+and the project's Markdown documents. From a clone of this repository, run it as `uv run unlit`, or from another
+directory as `uv run --project <clone> unlit`.
 
 ### Quick tour
 
@@ -205,6 +243,27 @@ unlit import board.json           # add --yes to replace projects that are not e
 the usage guide: cards and containers, issues, blocking, documents, links, comments and output.
 
 ## Runs
+
+```bash
+unlit run --milestone M --branch-prefix p            # every remaining subtask, then the integrate branch
+unlit run --story S --branch-prefix p                # one story, no integrate branch
+unlit run --card ID --branch-prefix p                # one subtask
+unlit run --board                                    # every open milestone, in dependency order
+unlit status [RUN_ID]                                # one run: story, subtask, phase, attempt, state
+unlit runs                                           # this project's runs, newest first (--all-projects)
+unlit watch --all --follow --from-now                # events as they happen, one JSON line each
+unlit logs RUN_ID CARD_ID                            # an attempt's prompt, result and output
+unlit pause RUN_ID                                   # park at the next phase boundary
+unlit resume RUN_ID                                  # continue a stopped, escalated or killed run
+unlit cancel RUN_ID                                  # stop a running run for good
+unlit reset RUN_ID                                   # close a run nobody is driving
+```
+
+- A run uses the `verify.commands` of `unlit.toml`, or each `--verify "<command>"` given. With neither it needs
+  `--allow-no-verification`.
+- `--detach` runs in the background. `--max-limit-wait HOURS` waits out a usage limit instead of escalating.
+- A run **escalates** when it needs you: read `unlit status` and `unlit logs`, fix the cause, then `unlit resume`.
+- Runs are recorded in `runs.db` in the data directory; `unlit backup` copies it safely while runs are live.
 
 ### The shape a run accepts
 
