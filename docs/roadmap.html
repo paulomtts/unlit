@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 51,
+  "draft": 52,
   "updated": "2026-12-08",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-12-08",
-    "note": "Phases 01 to 04 are done. Phase 05 is running. The owner chose on 12-08 to do 05, 06 and 07, and to leave 08 and 09 until some intermediate work has been added before them.",
-    "resume": "Milestone `M05.2 card rules` is running from the branch `m052-spec`. Then phases 06 and 07; 06 is being designed. Each of 05, 06 and 07 is merged into `dev` once built, tested and audited; `main` waits for the owner. Do not run the `untangle` cards: phase 09 waits. The card recovery fixes are on `dev` (pull request 48) and on their way to `main`. Still unproved under a real `claude`: a usage-limit wait and a resume across two installed commits. Known limits, not fixed: a detached run stays in the systemd scope of whatever started it and dies with that scope, and `reset` leaves the card and story reading `started`."
+    "note": "Phases 01 to 04 are done. Phase 05 is on `dev` but for item 5.2, which waits for a release. Phase 06 is running and phase 07 is designed and carded. 08 and 09 wait for intermediate work the owner will add.",
+    "resume": "Milestone `M06 checker loop` is running; then `M07 workflow in the profile` starts from `m06-integrate`. Each is merged into `dev` once audited; `main` waits for the owner. Before installing `unlit` from `dev`: the memory fix there puts agent temp files on disk, which makes test suites far slower. Do not run the `untangle` cards."
   },
   "stand": {
     "lead": "The switch was made on 12-07: `unlit` is now the board and the run engine. `brd` and `am` stay installed, and their data is no longer written.",
@@ -68,15 +68,15 @@
     {"id": "05", "name": "Milestone contract", "depends": ["04"], "critical": false, "sub": "card rules",
      "done_when": "A board with an unchained subtask or a wrong parent is refused before any harness starts.",
      "items": [
-       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "in_progress", "decision": "Q7", "source": "built by the parity run: `run` and its dry run refuse a milestone, story or board that breaks the chain or level rules, on `dev` through pull request 43. The rest is specified and carded as milestone `M05.2 card rules` on the branch `m052-spec`: `run --card` refuses a card that is not a subtask, and `unlit check` checks without planning a run", "link": "`docs/superpowers/specs/2026-12-08-phase-05-card-rules-design.md`"},
-       {"id": "5.2", "depends": ["5.1"], "title": "`setup-milestone` calls the check and keeps the judgement", "size": "S", "state": "not_started"}
+       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "done", "decision": "Q7", "source": "the chain and level rules came with the parity run (pull request 43); `run --card` refusing a non-subtask and `unlit check` came with milestone `M05.2 card rules`, on `dev` through pull request 52 after its audit", "link": "`docs/superpowers/specs/2026-12-08-phase-05-card-rules-design.md`"},
+       {"id": "5.2", "depends": ["5.1"], "title": "`setup-milestone` calls the check and keeps the judgement", "size": "S", "state": "blocked", "source": "written on the local branch `setup-milestone-unlit-check` of `leave-me-alone`; it is released once `unlit check` is on `main` and installed"}
      ]},
     {"id": "06", "name": "Checker loop", "depends": ["04"], "critical": false, "sub": "check, fix",
      "done_when": "A milestone with an xarch violation ends clean after one fix loop; an unfixable one escalates with the findings attached.",
      "items": [
-       {"id": "6.1", "title": "Findings format the tool accepts", "size": "S", "state": "not_started"},
-       {"id": "6.2", "depends": ["6.1"], "title": "A step can route to a fixer and loop, with a cap", "size": "L", "state": "not_started", "decision": "Q1"},
-       {"id": "6.3", "depends": ["6.2"], "title": "The fixer may not edit the profile, baseline or guard test", "size": "M", "state": "not_started"},
+       {"id": "6.1", "title": "Findings format the tool accepts", "size": "S", "state": "in_progress"},
+       {"id": "6.2", "depends": ["6.1"], "title": "A step can route to a fixer and loop, with a cap", "size": "L", "state": "in_progress", "decision": "Q1"},
+       {"id": "6.3", "depends": ["6.2"], "title": "The fixer may not edit the profile, baseline or guard test", "size": "M", "state": "in_progress"},
        {"id": "6.4", "depends": ["6.1"], "title": "Report mode (its only user was rulegraph, left out for now)", "size": "S", "state": "dropped", "decision": "Q3"}
      ]},
     {"id": "07", "name": "Workflow in the profile", "depends": ["04"], "critical": true, "sub": "phases declared",
