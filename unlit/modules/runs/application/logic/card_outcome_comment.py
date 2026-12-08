@@ -21,13 +21,13 @@ def card_outcome_comment(
 ) -> Comment | None:
     """The one comment a card run leaves on `card`, chosen by `drive.status` first.
 
-    `done`: the done comment from `drive.results` on `branch`. `escalated`: the escalation comment keyed by the lease
-    `token`, its phase `drive.failed_phase` (`""` when `None`), its detail and the agent's reason. `stopped` under a
-    cancel request on `stop`: the cancel comment naming the phase it stopped before, `branch` and the relaunch
-    `unlit run --card <card id>`. `stopped` otherwise: `None`.
+    `done`: the done comment from `drive.results` on `branch`, naming `drive.resumed_at` when set. `escalated`: the
+    escalation comment keyed by the lease `token`, its phase `drive.failed_phase` (`""` when `None`), its detail and
+    the agent's reason. `stopped` under a cancel request on `stop`: the cancel comment naming the phase it stopped
+    before, `branch` and the relaunch `unlit run --card <card id>`. `stopped` otherwise: `None`.
     """
     if drive.status == "done":
-        return compose_done(run_id=run_id, card_id=card.id, results=drive.results, branch=branch, resumed_at=None)
+        return compose_done(run_id=run_id, card_id=card.id, results=drive.results, branch=branch, resumed_at=drive.resumed_at)
     if drive.status == "escalated":
         failed_phase = drive.failed_phase or ""
         return compose_escalated(

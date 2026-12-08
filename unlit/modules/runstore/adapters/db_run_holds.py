@@ -27,7 +27,7 @@ from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
-from unlit.modules.runstore.domain.errors import NoRunOpenError
+from unlit.modules.runstore.domain.errors import NoRunOpenError, RefusedValueError
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
 
@@ -91,17 +91,22 @@ class DbRunHolds:
 
     def hold(self, root: Path, run_id: str, claims: Sequence[str]) -> str:
         """Open `run_id`'s store in `root`'s project and enter a `Lease` with `claims`; answer its token. The hold
-        becomes the calling context's. The lease's refusals propagate with the store closed and nothing held."""
-        store = self._store(root, run_id)
-        lease = self._lease(store, clock=self._clock, ids=self._ids, processes=self._processes, claims=tuple(claims))
-        self._enter(store, lease)
+        becomes the calling context's. The lease's refusals propagate with the store closed and nothing held, and a
+        `ValueError`, such as a stored row that does not read back, as `RefusedValueError`."""
+        with RefusedValueError.raising():
+            store = self._store(root, run_id)
+            lease = self._lease(store, clock=self._clock, ids=self._ids, processes=self._processes, claims=tuple(claims))
+            self._enter(store, lease)
         return lease.token
 
     def adopt(self, root: Path, run_id: str, token: str) -> None:
         """Open `run_id`'s store and adopt the lease `token`; the hold becomes the calling context's.
-        `LeaseLostError` propagates with the store closed."""
-        store = self._store(root, run_id)
-        self._enter(store, self._lease(store, clock=self._clock, ids=self._ids, processes=self._processes, adopt=token))
+        `LeaseLostError` propagates with the store closed, and a `ValueError` as `RefusedValueError`."""
+        with RefusedValueError.raising():
+            store = self._store(root, run_id)
+            self._enter(
+                store, self._lease(store, clock=self._clock, ids=self._ids, processes=self._processes, adopt=token)
+            )
 
     def release(self, token: str, *, failed: bool) -> None:
         """Exit the hold `token`'s lease, cleanly or as after a failure, then close its store whatever happens,

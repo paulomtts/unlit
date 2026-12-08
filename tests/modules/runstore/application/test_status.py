@@ -9,7 +9,12 @@ from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.fakes.fake_status_reader import FakeStatusReader, StoredRun
 from tests.modules.runstore.application.helpers import HERE, NOW, controller
 from unlit.modules.runstore.contract import ShowStatus, StatusRefused, StatusShown
-from unlit.modules.runstore.domain.errors import CorruptJournalError, StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import (
+    CorruptJournalError,
+    RefusedValueError,
+    StoreBusyError,
+    StoreSchemaError,
+)
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow
 from unlit.modules.runstore.domain.status_read import EventCheck
 
@@ -220,7 +225,7 @@ CORRUPT_ERROR = CorruptJournalError("journal line 3 is not JSON")
                  id="store-busy"),
     pytest.param({"reader": _raising(CORRUPT_ERROR)}, ShowStatus("run-a", None),
                  StatusRefused("CorruptJournalError", "journal line 3 is not JSON"), id="corrupt-journal"),
-    pytest.param({"reader": _raising(ValueError("1 validation error for Run"))}, ShowStatus("run-a", None),
+    pytest.param({"reader": _raising(RefusedValueError("ValueError", "1 validation error for Run"))}, ShowStatus("run-a", None),
                  StatusRefused("ValueError", "1 validation error for Run"), id="validation"),
 ])
 def test_status(given, when, then):

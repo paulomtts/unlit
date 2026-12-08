@@ -50,6 +50,12 @@ class FakeRefRepo:
         graph = self._cards.graph()
         return tuple(_reference(graph, other_id, origin) for origin, other_id in ends)
 
+    def outgoing_in(self, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        return self._grouped(project_id, 0)
+
+    def incoming_in(self, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        return self._grouped(project_id, 1)
+
     def explicit_from(self, project_id: str) -> tuple[StoredRef, ...]:
         return tuple(StoredRef(src_id, dst_id, origin) for src_id, dst_id, origin in sorted(self._cards.refs)
                      if origin == "explicit" and self._owned_by(src_id, project_id))
@@ -57,6 +63,15 @@ class FakeRefRepo:
     def _owned_by(self, entity_id: str, project_id: str) -> bool:
         owner = self._cards.owner(entity_id)
         return owner is not None and owner.id == project_id
+
+    def _grouped(self, project_id: str, listed: int) -> Mapping[str, tuple[Reference, ...]]:
+        other = 1 - listed
+        graph = self._cards.graph()
+        grouped: dict[str, list[Reference]] = {}
+        for row in sorted(self._cards.refs, key=lambda row: (row[listed], row[2], row[other])):
+            if self._owned_by(row[listed], project_id):
+                grouped.setdefault(row[listed], []).append(_reference(graph, row[other], row[2]))
+        return {entity_id: tuple(references) for entity_id, references in grouped.items()}
 
 
 def _reference(graph: Mapping[str, Node], entity_id: str, origin: str) -> Reference:

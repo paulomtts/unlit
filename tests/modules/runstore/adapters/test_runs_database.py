@@ -1,9 +1,10 @@
+import json
 import re
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,13 @@ from unlit.modules.runstore.adapters.runs_database import (
     STORE_ID_KEY,
     RunsDatabase,
 )
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreColumnsError, StoreReadError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import (
+    RefusedValueError,
+    StoreBusyError,
+    StoreColumnsError,
+    StoreReadError,
+    StoreSchemaError,
+)
 
 RUN_ID = "run-2026-09-23-01"
 
@@ -274,6 +281,16 @@ def _store_id_rows(path: Path) -> list[str]:
 def _tables(path: Path) -> list[str]:
     with closing(sqlite3.connect(path)) as connection:
         return [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+
+
+@contextmanager
+def _unwritable(folder: Path) -> Iterator[None]:
+    """`folder` allows no file to be created or removed until the block ends."""
+    folder.chmod(0o500)
+    try:
+        yield
+    finally:
+        folder.chmod(0o700)
 
 
 def _listing(folder: Path) -> dict[str, bytes | None]:
@@ -863,6 +880,40 @@ def test_reading_a_settled_file_creates_no_sidecars(tmp_path: Path):
     assert (before, _sidecars(path)) == ([], [])
 
 
+def test_a_reader_opened_before_a_writers_first_write_sees_it(tmp_path: Path):
+    path = _path(tmp_path)
+    _db(path).open_db().close()
+    with closing(_db(path).open_db_for_reading()) as reader:
+        before = _count(reader, "projects")
+        with closing(_db(path).open_db()) as writer:
+            _project(writer)
+            writer.commit()
+            after = _count(reader, "projects")
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                _project(reader)
+    assert (before, after) == (0, 1)
+
+
+def test_reading_a_settled_file_in_a_folder_that_cannot_be_written_creates_nothing(tmp_path: Path):
+    path = _path(tmp_path)
+    _db(path).open_db().close()
+    with _unwritable(path.parent):
+        before = _listing(path.parent)
+        with closing(_db(path).open_db_for_reading()) as connection:
+            read = RunsDatabase.store_id(connection)
+        assert (read is not None, _listing(path.parent)) == (True, before)
+
+
+def test_reading_a_settled_file_that_cannot_be_written_leaves_nothing_behind(tmp_path: Path):
+    path = _path(tmp_path)
+    _db(path).open_db().close()
+    path.chmod(0o400)
+    before = _listing(path.parent)
+    with closing(_db(path).open_db_for_reading()) as connection:
+        read = RunsDatabase.store_id(connection)
+    assert (read is not None, _listing(path.parent)) == (True, before)
+
+
 def test_reading_reads_the_store_id_open_db_minted(tmp_path: Path):
     database = _db(_path(tmp_path))
     minted = _read_store_id(database.open_db)
@@ -1165,3 +1216,10 @@ def test_an_sqlite_error_inside_read_snapshot_leaves_the_connection_reading(tmp_
             _read_a_missing_table_in_a_snapshot(reader)
         after = (reader.in_transaction, _head(reader))
     assert after == (False, 1)
+
+
+def test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name(tmp_path: Path):
+    raised = json.JSONDecodeError("Expecting value", "x", 0)
+    with pytest.raises(RefusedValueError) as caught:
+        _raise_while_reading(_db(_path(tmp_path)), raised, [])
+    assert (caught.value.kind, str(caught.value), caught.value.__cause__) == ("JSONDecodeError", str(raised), raised)

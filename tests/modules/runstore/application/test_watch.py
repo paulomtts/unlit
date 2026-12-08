@@ -9,7 +9,7 @@ from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.fakes.fake_watch_reader import FakeWatchReader
 from tests.modules.runstore.application.helpers import RUNS_DIR, VERSION, controller
 from unlit.modules.runstore.contract import WatchBroken, WatchEvents, WatchFollowing, WatchRefused, WatchResult, WatchShown
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError
+from unlit.modules.runstore.domain.errors import RefusedValueError, StoreBusyError, StoreSchemaError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.watch_read import WatchPoll, WatchStart
 
@@ -45,7 +45,7 @@ NEEDS_FOLLOW = (
 UNKNOWN = "run 'no-such-run' is not in the projection (`unlit runs --all-projects` lists the ones that are)"
 SCHEMA_ERROR = StoreSchemaError(Path("/d/runs.db"), 1000, 1)
 BUSY_ERROR = StoreBusyError("read", 5, 10.2)
-DECODE_ERROR = ValueError("Expecting value: line 1 column 1 (char 0)")
+DECODE_ERROR = RefusedValueError("ValueError", "Expecting value: line 1 column 1 (char 0)")
 
 
 def _row(

@@ -39,8 +39,8 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
 | [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 8 | 2 | 5 |
 | [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 7 | 3 | 0 |
-| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 29 | 1 | 0 |
-| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
+| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 28 | 2 | 0 |
+| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 47 | 8 | 3 |
 | [test_reducers.md](test_reducers.md) | `tests/steps/test_reducers.py` | `c386b8bf` | 100 | 98 | 2 | 9 |
 | [test_loader.md](test_loader.md) | `tests/roles/test_loader.py` | `364e862b` | 37 | 37 | 0 | 0 |
 | [test_critic_briefs.md](test_critic_briefs.md) | `tests/roles/test_critic_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
@@ -48,7 +48,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 86 | 1 | 0 |
-| **Total** | | | 652 | 636 | 16 | 47 |
+| **Total** | | | 652 | 627 | 25 | 46 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
 workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
@@ -115,8 +115,8 @@ by design" means the finding records a choice and leaves nothing to close.
 8. The class docstrings were rewritten to state the contract, so each model's JSON Schema `description` differs from
    `am`'s, and no test pins the class descriptions. None, by design.
    [test_results.md, Finding 2](test_results.md#findings)
-9. `resolve_result_model` lives in `application/logic/` with a type parameter, because `domain/` holds classes only.
-   None, by design. [test_results.md, Finding 3](test_results.md#findings)
+9. `RESULT_MODELS` and `resolve_result_model` are not carried: a phase names its result model as a class, so nothing
+   resolves a name (phase 03 review, item 7). None, by design. [test_results.md, Finding 3](test_results.md#findings)
 
 **test_reducers.md**
 
@@ -318,10 +318,13 @@ nothing to close.
 
 **test_paths.md**
 
-1. `project_digest` no longer resolves its argument; `harness`'s `ProcessLocks.lock` resolves the root first (card
-   `1d7a9b7a`), and no test proves it yet for the board-run logs. Milestone 5 proves the board log's root link by link
-   (`LocalRepoFolders.locate`, `Settle`, `DetachBoardService`), and no test runs a board log from a symlinked
-   `--repo-dir`. Milestone 5, the maintainer's call. [test_paths.md, Finding 1](test_paths.md#findings)
+1. `project_digest` no longer resolves its argument: its callers must pass a resolved path (for example from
+   `LocalFiles.real_path`). `harness`'s `ProcessLocks.lock` resolves the root through `LocalFiles.real_path` first,
+   pinned by `test_one_object_per_real_path` and `test_a_relative_spelling_names_the_same_file` of
+   `tests/modules/harness/adapters/test_process_lock.py` (card `1d7a9b7a`), and the board log is named for the
+   repository a symlinked `--repo-dir` links to, run as its own process by
+   `tests/acceptance/test_engine_commands.py::test_a_board_log_of_a_symlinked_repo_dir_is_named_for_the_repository_it_links_to`.
+   None, by design (both callers are proved). [test_paths.md, Finding 1](test_paths.md#findings)
 2. `_runstore` in `unlit/bootstrap/app.py` builds `StoreLayout(settings.data_dir)`, and
    `tests/acceptance/test_status.py`'s `newer-runs-db` row proves through the built app that `runs.db` is opened
    beside `unlit.db`. Closed by card `67137ec6`. [test_paths.md, Finding 2](test_paths.md#findings)
@@ -773,11 +776,15 @@ nothing to close.
      [outside_proof.md, Finding 7](outside_proof.md#findings)
 166. No driven read holds `am`, `AM_X` or `am-key:`, so no rename beyond `as_unlit` was needed. None, by design.
      [outside_proof.md, Finding 8](outside_proof.md#findings)
-167. `read_only_uri` picks `immutable=1` after checking that no `-wal` or `-shm` exists, and a writer may start right
-     after the check, as in `am` (`store/db.py`, `_read_only_uri`), which is identical; `mode=ro` on a WAL file with no
-     sidecars would create them, so a reader would need write access to the data folder. Not changed. Writers now run
-     beside readers, and no test opens a reader between the sidecar check and a writer's first write. Milestone 5, the
-     maintainer's call. [test_db.md, Finding 12](test_db.md#findings)
+167. `read_only_uri` picked `immutable=1` after checking that no `-wal` or `-shm` existed, so a writer that started
+     right after the check checkpointed under a reader that took no lock, and the reader saw none of its commits.
+     `open_read_only` now opens such a file `mode=rw` with `PRAGMA query_only=ON` when the file and its folder can be
+     written, which locks as every connection does and removes the two files again on close; it reads `immutable` only
+     where they cannot be written, so a reader needs no write access it did not have
+     (`tests/modules/runstore/adapters/test_runs_database.py::test_a_reader_opened_before_a_writers_first_write_sees_it`,
+     `::test_reading_a_settled_file_in_a_folder_that_cannot_be_written_creates_nothing`). Closed by the deviation in
+     [engine-deviations.md](../engine-deviations.md#a-reader-of-a-settled-run-database-takes-sqlites-locks).
+     [test_db.md, Finding 12](test_db.md#findings)
 168. In `am`, a heartbeat error other than `StoreBusyError` ended the heartbeat thread silently and the lease went
     stale under a live run; `Lease` now logs it as an error naming the token and keeps beating, and only a
     `LeaseLostError` ends the thread. Changes a log line only, no recorded output. Closed by
@@ -791,12 +798,14 @@ nothing to close.
     `L::test_controls_touch_the_database_off_the_event_loop_thread`; see
     [engine-deviations.md](../engine-deviations.md). [test_control.md, Finding
     12](test_control.md#findings)
-170. `RunstoreController._REFUSED` still catches every `ValueError`: its kind is part of recorded envelopes
-    (`ValueError` for a `--limit` below 1, a pydantic `ValidationError` for a corrupt row), so narrowing it to the
-    module's own error types would turn those envelopes into tracebacks or rename their kind, which the frozen
-    envelope forbids. A read-side `sqlite3.OperationalError` is now a refusal: `RunsDatabase.reading` raises
-    `StoreBusyError` when it is busy and `StoreReadError` otherwise. Narrowing waits for the module's own error types
-    to carry those two cases. Milestone 5, the maintainer's call. [test_cli.md, Finding 30](test_cli.md#findings)
+170. `RunstoreController._REFUSED` caught every `ValueError`, so a programming error read as a refusal. It now catches
+     the module's own `RefusedValueError`, which carries the class name and text of the error first raised and is
+     raised where a value is refused: reading the database, replaying or rendering its events, taking or adopting a
+     lease, recording a control and checking its command. Every refusal keeps its `type` and message; any other
+     `ValueError` propagates
+     (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`). Closed by
+     the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal). [test_cli.md,
+     Finding 30](test_cli.md#findings)
 171. In `am`, `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt; its callers
     pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
     line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every
@@ -921,9 +930,8 @@ nothing to close.
 
 **test_claude_limits.md**
 
-9. `ClaudeAdapter.limit_hit` is the `claude` adapter's `limit_hit(text, now)`, proved by
-   `tests/modules/harness/application/logic/test_claude.py`, and a missing log by `test_read_limit`'s `unreadable-log`
-   row. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
+9. `ClaudeAdapter.limit_hit` is not carried (phase 03 review, item 8): `LimitService.read_limit` parses with
+   `parse_limit`, and `test_read_limit`'s rows prove a hit, a clean log and a missing log. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
 
 **test_launcher.md**
 
@@ -1048,10 +1056,12 @@ a fact that leaves nothing to close.
 
 **test_stale_base.md**
 
-6. The stale base is proved in two halves, never on real git end to end: the git tier proves each command
-   `fast_forward_base` issues, the services tier the order and the lock over fakes. No replay or composition test gives
-   its repository an `origin`, so on real git `fast_forward_base` only ever takes its early return for a missing origin
-   branch. Milestone 5, the maintainer's call. [test_stale_base.md, Finding 1](test_stale_base.md#findings)
+6. **The stale base was proved in two halves, never on real git end to end.** Card runs in a clone one commit behind
+   its origin now fast-forward a checked-out base and one checked out nowhere, and leave a base with local-only commits
+   (checked out or not) and a dirty checkout alone, through the built app
+   (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
+   and its four neighbours). None, by design (the git tier still proves each command and the services their order).
+   [test_stale_base.md, Finding 1](test_stale_base.md#findings)
 7. Both services hold `RepositoryLock`, which no adapter implements over `harness`'s `HoldProjectLock` (card
    `5c5fda84`), and nothing outside the tests builds the workflow controller. Closed by card `67fd98f3`: `_workflow` in
    `unlit/bootstrap/app.py` gives `WorktreeService` and `StaleBaseService` one `HarnessRepositoryLock`
@@ -1078,8 +1088,13 @@ a fact that leaves nothing to close.
     a stale branch or a later commit to backfill, so `retire_stale_branch` and a non-empty backfill stay proved in two
     halves. Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation) runs `docs_commit` on real git.
     [test_docs_commit.md, Finding 1](test_docs_commit.md#findings)
-12. A commit whose raw object is not UTF-8 text makes `cat-file`'s decoding raise `UnicodeDecodeError` out of the
-    step, as in `am`; no test pins it. Milestone 5, the maintainer's call.
+12. **A commit whose raw object is not UTF-8 text** made `cat-file`'s decoding raise `UnicodeDecodeError` out of the
+    step, as in `am`. It no longer does: git's output is decoded with surrogate escapes and the rebuilt commit is
+    written back byte for byte, pinned on real git by
+    `tests/git/modules/workflow/adapters/test_git_cli.py::test_a_commit_in_another_encoding_comes_back_as_the_bytes_it_was`
+    and through the step by `tests/modules/workflow/application/services/test_docs_backfill_service.py::test_backfill`.
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#output-that-is-not-utf-8-is-carried-as-surrogate-escapes).
     [test_docs_commit.md, Finding 2](test_docs_commit.md#findings)
 
 **test_integrate_step.md**
@@ -1088,10 +1103,18 @@ a fact that leaves nothing to close.
     not move, the services tier `IntegrateService` and `MergeGateService` over fakes. Closed by card `7cdbb736`: the
     replay rows `integrate_clean` and `integrate_conflict_resolved` (deviation) run `IntegrateService` and
     `MergeGateService` on real git. [test_integrate_step.md, Finding 1](test_integrate_step.md#findings)
-14. `dirty_paths` strips each porcelain line, so a staged and an unstaged modification read alike in the verdict, as
-    the recording pins. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 2](test_integrate_step.md#findings)
-15. A touched file that cannot be read raises its `OSError` out of `measure_merge` and the gate, as in `am`; no test
-    pins it. Milestone 5, the maintainer's call. [test_integrate_step.md, Finding 3](test_integrate_step.md#findings)
+14. **`dirty_paths` stripped each porcelain line**, so a staged and an unstaged modification (`M  b.js`, ` M b.js`)
+    differed in the verdict only by a second space. A change that is only staged now reads `M b.js (staged)`; an
+    unstaged one reads as the recording pins
+    (`tests/modules/workflow/application/logic/test_merge_gate.py::test_dirty_paths_say_which_changes_are_only_staged`).
+    Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#a-staged-change-says-so-in-the-merge-verdict).
+    [test_integrate_step.md, Finding 2](test_integrate_step.md#findings)
+15. **A touched file that cannot be read** (permissions) raises its `OSError` out of `measure_merge` and the gate, as
+    in `am`, and so the gate never passes over it: the walk judges a gate that raises `broken`, naming the file, and
+    fails the phase
+    (`tests/modules/workflow/application/services/test_merge_gate_service.py::test_a_touched_file_that_cannot_be_read_breaks_the_gate_naming_it`).
+    None, by design (it fails closed). [test_integrate_step.md, Finding 3](test_integrate_step.md#findings)
 
 **test_verify.md**
 
@@ -1182,8 +1205,8 @@ a fact that leaves nothing to close.
 
 40. That `Adoption`'s fields are `runstore`'s `TurnFloor`'s is proved through `runstore`'s published `FloorEntry`,
     pinned on both sides. Closed by card `3a6bd80f`. [test_state.md, Finding 1](test_state.md#findings)
-41. `RunDeps` and `current_run` are in `domain/`, not `adapters/`: they import no outside package, and
-    `take_adoption` is a state transition. None, by design. [test_state.md, Finding 2](test_state.md#findings)
+41. `RunDeps` is in `domain/`, `take_adoption` being a state transition; `current_run` is in `adapters/`, the only
+    part that reads it (phase 03 review, item 6). None, by design. [test_state.md, Finding 2](test_state.md#findings)
 
 **test_context.md**
 
@@ -1321,10 +1344,12 @@ a fact that leaves nothing to close.
 
 **steps_seam_stale_base.md**
 
-70. The real-git cases are not replayed: each records the final state of real repositories, not the git calls; the 5
-    `ensure` cases are proved in two halves. No replayed scenario has an `origin`, so `fast_forward_base` on real git
-    runs in no test. Milestone 5, the maintainer's call. [steps_seam_stale_base.md, Finding
-    1](steps_seam_stale_base.md#findings)
+70. **The real-git cases are not replayed.** Each case builds real repositories (a bare origin, a seed, a clone) and
+    records their final state, not the git calls, so the step cannot be replayed over `FakeGitPort`. The four `ensure`
+    cases that fast-forward are driven over real repositories by `tests/scenario/test_bootstrap_stale_base.py`
+    ([test_stale_base.md, Finding 1](test_stale_base.md#findings)); `without_the_flag_the_base_never_moves` and the
+    four document-commit cases stay proved as their rows say. None, by design (the recording stays as `am` made it).
+    [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings)
 
 **test_locks.md** (milestone 3's map, changed by milestone 4)
 
@@ -1465,57 +1490,13 @@ function each carries:
 ## Milestone 5: findings
 
 This section gathers only the findings of the milestone-5 maps that are still open. Every other finding of those maps
-is closed, or marked "None, by design", in the map itself. The open `test_cli.md` Finding 30 is milestone 2's and is
-listed in its section above. Each entry gives the finding in short, then what closes it, then a link to the full text.
-
-**test_bases.md**
-
-1. A relaunch re-merging nothing, a removed worktree re-added, a sha tip, a conflict left in progress for a person and
-   a resumed resolver are driven end to end by no test. Milestone 5, the maintainer's call.
-   [test_bases.md, Finding 2](test_bases.md#findings)
-2. A `parked` or `escalated` resolver checkpoint, and two bases in one run leaving one `bases` story, are proved only
-   in halves. Milestone 5, the maintainer's call. [test_bases.md, Finding 3](test_bases.md#findings)
-3. The resume refusal keeps `am`'s words "needs a store, a story id and a runner factory", though `unlit` has no runner
-   factory. Milestone 5, the maintainer's call. [test_bases.md, Finding 6](test_bases.md#findings)
-
-**test_integration.md**
-
-4. `MERGE_HEAD` left in place by a resolver that does not finish, and a person's commit kept on relaunch, are driven
-   end to end by no test. Milestone 5, the maintainer's call. [test_integration.md, Finding 2](test_integration.md#findings)
-5. That a run holding an Integrate story rebuilds from its events is proved only in halves. Milestone 5, the
-   maintainer's call. [test_integration.md, Finding 3](test_integration.md#findings)
-6. A story whose tip does not exist is refused by the merge, after earlier tips were merged, where bases refuses up
-   front; carried from `am`. Milestone 5, the maintainer's call.
-   [test_integration.md, Finding 4](test_integration.md#findings)
-
-**test_orchestrate.md**
-
-7. A cancelled story run's comments name `unlit run --milestone` as the next command, though relaunching a story is
-   `run --story`. Milestone 5, the maintainer's call. [test_orchestrate.md, Finding 40](test_orchestrate.md#findings)
+is closed, or marked "None, by design", in the map itself. Each entry gives the finding in short, then what closes it,
+then a link to the full text.
 
 **test_cli.md**
 
-8. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
+1. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
    maintainer's call. [test_cli.md, Finding 56](test_cli.md#findings)
-9. A canceled run is refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
-   Milestone 5, the maintainer's call. [test_cli.md, Finding 57](test_cli.md#findings)
-10. A resumed `task` run posts no outcome comment on its card, as in `am`. Milestone 5, the maintainer's call.
-    [test_cli.md, Finding 58](test_cli.md#findings)
-
-**replay.md**
-
-11. `contract_resume` is not compared: a resumed card finds its own validated plan. Milestone 5, the maintainer's call.
-    [replay.md, Finding 1](replay.md#findings)
-12. `contract_backup` is not compared: the backup's size follows the length of the temporary folder. Milestone 5, the
-    maintainer's call. [replay.md, Finding 2](replay.md#findings)
-13. Three relaunch scenarios are not compared: a relaunched card skips to the plan check. Milestone 5, the maintainer's
-    call. [replay.md, Finding 3](replay.md#findings)
-14. Ten scenarios are not compared: commits landing in the same second change the masked form. Milestone 5, the
-    maintainer's call. [replay.md, Finding 4](replay.md#findings)
-15. `board_down_comments` runs neither its form nor its checks: `unlit` calls no `brd`. Milestone 5, the maintainer's
-    call. [replay.md, Finding 5](replay.md#findings)
-16. `store_busy_exit_3` is not compared: its heartbeat lines follow the timing. Milestone 5, the maintainer's call.
-    [replay.md, Finding 6](replay.md#findings)
 
 ## Not yet brought over
 
@@ -1621,8 +1602,8 @@ Milestone 4 brought over, into `workflow` unless named:
   [test_integrate_workflow.md](test_integrate_workflow.md)): `DeclaredWorkflowsService.task()` and `.integrate()`,
   and the timeouts in `application/logic/agent_timeout.py`.
 - `runtime/state.py` and `runtime/context.py` in full ([test_state.md](test_state.md), [test_context.md](test_context.md)):
-  `Adoption`, `RunDeps` and `current_run` in `domain/`, `ContextCodec` in `domain/context_codec.py`, `PoolCodec` in
-  `adapters/pool_codec.py`.
+  `Adoption` and `RunDeps` in `domain/`, `current_run` in `adapters/current_run.py`, `ContextCodec` in
+  `domain/context_codec.py`, `PoolCodec` in `adapters/pool_codec.py`.
 - `runtime/bridge.py` in full ([test_bridge.md](test_bridge.md), [test_stop_bridge.md](test_stop_bridge.md),
   [test_cancellation.md](test_cancellation.md)): `ThreadBridge`, killing through `harness`'s `LaunchHandle`.
 - `runtime/checkpoint.py` in full ([test_checkpoint.md](test_checkpoint.md)): `CheckpointHooks` and
@@ -1723,50 +1704,23 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
    reasons are listed under "Milestone 5: the files mapped" above: 16 run their own checks against `unlit` but not
    their form, and `board_down_comments` runs neither. The scenario tier was not run for this section; these counts
    are the rows [replay.md](replay.md) records for cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`,
-   `4b324ec4` and `4bde458b`, not a run made here. What meets it in full: a decision by the maintainer on each `left`
-   group (Open after milestone 5, below).
-2. **The three gates pass on `main`, and CI passes: not met at this commit.** On this branch `uv run pytest -q`
-   printed `12776 passed`, `uv run ruff check` `All checks passed!`, and `uv run xarch check --strict` exited 0.
-   `git merge-base --is-ancestor HEAD origin/main` exits 1: milestone 5 is not on `main`, whose latest CI run
-   (`gh run list --branch main --limit 1`) is the merge of milestones 3 and 4 (#27), green. The item is met when the
-   milestone's pull request is merged to `dev`, then `dev` to `main`, with CI green (milestone design §9).
-3. **Each milestone's pull request carries its test map: met for milestones 1 to 4; met for milestone 5 when its pull
-   request is opened.** The pull requests of milestones 1 (#14), 2 (#16), 3 (#25) and 4 (#32) changed 19, 20, 12 and
-   41 files of this folder (`gh pr view <n> --json files`), each milestone's maps counted in its "files mapped" table
-   above. Milestone 5's maps are on this branch, counted under "Milestone 5: the files mapped"; its pull request does
-   not exist yet.
+   `4b324ec4` and `4bde458b`, not a run made here. The maintainer accepted the 17 `left` rows on 2026-12-07.
+2. **The three gates pass on `main`, and CI passes: met on 2026-12-07.** Milestone 5 went to `dev` (#37), then to
+   `main` (#39), with CI green.
+3. **Each milestone's pull request carries its test map: met.** The pull requests of milestones 1 (#14), 2 (#16),
+   3 (#25) and 4 (#32) changed 19, 20, 12 and 41 files of this folder (`gh pr view <n> --json files`), each milestone's maps counted in its "files mapped" table
+   above. Milestone 5's maps went in with #37, counted under "Milestone 5: the files mapped".
 4. **The seam recordings that could be made replay in milestones 3 and 4: met.** `uv run pytest -q
    tests/modules/harness tests/modules/workflow -k replay` printed `386 passed`. [launcher_seam.md](launcher_seam.md)
    replays 68 cases and leaves 4, those under the real `bwrap` and `unshare`; the seven `steps_seam_*.md` maps replay
    271 of the steps recording's 371 cases and leave 100, each with its reason in its map (milestone 4's table above).
-5. **`xarch review` over the four modules has been run and every doubt investigated: not met.** `uv run xarch review
-   unlit/modules/runs unlit/modules/workflow unlit/modules/harness unlit/modules/runstore --max-files 1000 --offline
-   --format json` exited 3: 403 files found, 309 to be judged, 94 left out, 352 requests unanswered, 0 answers in the
-   cache. The decision model's key (`TYPESAFE_API_KEY`) is not set, so the review sent nothing, asked nothing and
-   raised no doubts; that is not the same as finding none. `--dry-run` shows that the command reaches all 403 files of
-   the four modules. What meets it: the maintainer runs the same command with the key set, then a card reads each
-   doubtful placement and each flagged evaluation against `uv run xarch where <path>` and the profile, and records each
-   outcome here.
+5. **`xarch review` over the four modules has been run and every doubt investigated: met on 2026-12-07.** 313 files
+   judged, 46 doubts, each read: 37 fine as they are and 9 with something to change, listed in
+   [phase-03-review.md](../phase-03-review.md).
 
 **Open after milestone 5**
 
-- [test_paths.md, Finding 1](test_paths.md#findings): no test runs a board log from a symlinked `--repo-dir`.
-- [test_db.md, Finding 12](test_db.md#findings): the reader's sidecar check races a writer's first write.
-- [test_cli.md, Finding 30](test_cli.md#findings): `RunstoreController._REFUSED` still catches every `ValueError`.
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- [test_cli.md, Finding 57](test_cli.md#findings): a canceled `task` run is told `unlit run --milestone`.
-- [test_cli.md, Finding 58](test_cli.md#findings): a resumed `task` run posts no outcome comment.
-- [test_orchestrate.md, Finding 40](test_orchestrate.md#findings): a canceled story run's comments name
-  `unlit run --milestone`.
-- [test_bases.md, Findings 2 and 3](test_bases.md#findings): the base paths no test drives end to end.
-- [test_bases.md, Finding 6](test_bases.md#findings): the resume refusal still says "a runner factory".
-- [test_integration.md, Findings 2 and 3](test_integration.md#findings): the integrate paths no test drives end to end.
-- [test_integration.md, Finding 4](test_integration.md#findings): a missing story tip is refused only at its merge.
-- [test_stale_base.md, Finding 1](test_stale_base.md#findings) and
-  [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings): no test fast-forwards a base on real git.
-- [test_docs_commit.md, Finding 2](test_docs_commit.md#findings): a commit whose raw object is not UTF-8.
-- [test_integrate_step.md, Finding 2](test_integrate_step.md#findings): staged and unstaged modifications read alike.
-- [test_integrate_step.md, Finding 3](test_integrate_step.md#findings): an unreadable touched file in the merge gate.
-- The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6), each the maintainer's call.
-- Item 2 above: milestone 5 on `main` with CI green.
-- Item 5 above: `xarch review` with the decision model's key, and each doubt read.
+
+The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6) are not open: the maintainer accepted them
+on 2026-12-07.

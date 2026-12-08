@@ -5,6 +5,7 @@ from typing import Any
 
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.card_outcome_comment import card_outcome_comment
 from unlit.modules.runs.application.logic.card_run_status import card_run_status
 from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
 from unlit.modules.runs.application.logic.claim_keys import card_claim
@@ -60,12 +61,13 @@ class TaskResumeService:
         are posted (a board refusal is a warning), each attempt left `started` is recorded `harness_error`, the run,
         story and subtask rows are recorded `started`, the driver is built from the `started` run row, and the card is
         driven once from the checkpoint under live control. The run row then ends `canceled` on a cancel, else with
-        the walk's status; the story and subtask rows end with the walk's status. An exception of the drive propagates
-        with the `started` rows left and no outcome row. No comment is queued after the walk; the clock is read only to
-        word a refusal; the hold is released on every exit.
+        the walk's status; the story and subtask rows end with the walk's status. The card's outcome comment
+        (`card_outcome_comment`), when there is one, is then queued and posted, a board refusal being a warning. An
+        exception of the drive propagates with the `started` rows left, no outcome row and no comment; the hold is
+        released on every exit.
 
-        The payload's `warnings` are the posting's, then the kept-suite warning, then the drive's; `took_over` is the
-        dead holder the hold displaced, when there was one.
+        The payload's `warnings` are the leftover posting's, then the kept-suite warning, then the drive's, then the
+        outcome comment's; `took_over` is the dead holder the hold displaced, when there was one.
         """
         story, subtask = select_resumable(run)
         card = self._board.show(subtask.card_id, repo_dir=root)
@@ -119,13 +121,20 @@ class TaskResumeService:
             self._records.record_run(run.model_copy(update={"status": status}))
             self._records.record_story(story.model_copy(update={"status": drive.status}))
             self._records.record_subtask(story.card_id, resumed.model_copy(update={"status": drive.status}))
+            comment = card_outcome_comment(
+                run_id=run.id, card=card, drive=drive, stop=stop, branch=subtask.branch, token=token,
+            )
+            posted: list[str] = []
+            if comment is not None:
+                self._comments.enqueue(comment, run_id=run.id, now=self._clock.now())
+                posted = self._comments.flush(root, card_ids=[card.id])
         return task_resume_payload(
             run_id=run.id,
             story_id=story.card_id,
             subtask=subtask,
             status=status,
             drive=drive,
-            warnings=[*flushed, *kept, *drive.warnings],
+            warnings=[*flushed, *kept, *drive.warnings, *posted],
             discarded=discarded,
             took_over=displaced,
         )

@@ -35,10 +35,14 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
     `read_snapshot` is used by the read side's adapters (`unlit/modules/runstore/adapters/db_*_reader.py`). No
     `bootstrap/` code builds `BusyRetry` or `DbRunStore`: `_runstore` (`unlit/bootstrap/app.py:251-343`) builds the
     read side only, and their first application user is the write side (`run`, `resume`). Milestone 5.
-12. `read_only_uri` picks `immutable=1` after checking that no `-wal` or `-shm` exists, and a writer may start right
-    after the check, as in `am` (`store/db.py`, `_read_only_uri`), which is identical; `mode=ro` on a WAL file with no
-    sidecars would create them, so a reader would need write access to the data folder. Not changed. Milestone 5, when
-    a writer runs beside readers.
+12. `read_only_uri` picked `immutable=1` after checking that no `-wal` or `-shm` existed, so a writer that started
+    right after the check checkpointed under a reader that took no lock, and the reader saw none of its commits.
+    `open_read_only` now opens such a file `mode=rw` with `PRAGMA query_only=ON` when the file and its folder can be
+    written, which locks as every connection does and removes the two files again on close; it reads `immutable` only
+    where they cannot be written, so a reader needs no write access it did not have
+    (`tests/modules/runstore/adapters/test_runs_database.py::test_a_reader_opened_before_a_writers_first_write_sees_it`,
+    `::test_reading_a_settled_file_in_a_folder_that_cannot_be_written_creates_nothing`). Closed by the deviation in
+    [engine-deviations.md](../engine-deviations.md#a-reader-of-a-settled-run-database-takes-sqlites-locks).
 
 ## Where each name went
 
@@ -47,7 +51,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 | `store/db.py`: the DDL of each table (`store/db.py:20-202`) | `unlit/infra/sql/tables/<table>.py`: `RUN_PROJECTS` (now `IF NOT EXISTS`), `RUNS`, `STORIES`, `SUBTASKS`, `PHASES`, `ATTEMPTS`, `CHECKPOINTS`, `CHECKPOINT_FLOORS`, `RUN_CONTROLS`, `RUN_LEASES`, `RUN_CLAIMS`, `BOARD_COMMENTS`, `META`, `EVENTS` |
 | `_SCHEMA` | `unlit/modules/runstore/adapters/runs_database.py`: `SCHEMA`, one statement per string, `am`'s order |
 | `_enable_wal`, `_WAL_RETRY_FIRST_PAUSE`, `_WAL_RETRY_PAUSE_CAP` | `unlit/infra/sql/opening.py`: `enable_wal` (clock and sleep injected), private pause constants |
-| `_read_only_uri`; the `mode=ro` URI of `open_reader` | `unlit/infra/sql/opening.py`: `read_only_uri`, `live_reader_uri` |
+| `_read_only_uri`; the `mode=ro` URI of `open_reader` | `unlit/infra/sql/opening.py`: `open_read_only`, `live_reader_uri` |
 | `StoreSchemaError`, `StoreBusyError`, `RETRY_ATTEMPTS`, `RETRY_DEADLINE_SECONDS` | `unlit/modules/runstore/domain/errors.py` (`StoreSchemaError` gains `known`) |
 | `BUSY_TIMEOUT_SECONDS`, `SCHEMA_VERSION`, `STORE_ID_KEY` | `unlit/modules/runstore/adapters/runs_database.py` |
 | `open_db`, `open_db_for_migration`'s body | `RunsDatabase.open_db` |

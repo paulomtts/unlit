@@ -30,7 +30,7 @@ Cards `a7d41c09`, `6eaf7a21`, `b71967cd`. `am`'s `tests/steps/test_integrate.py`
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_integrate_is_resolve_then_verify_with_no_worktree_phase:47` | moved | `I::test_integrate_is_resolve_then_verify_with_no_worktree_phase` | |
-| `test_resolve_is_the_resolver_judged_by_the_merge_gate_with_two_attempts:60` | moved | `I::test_resolve_is_the_resolver_judged_by_the_merge_gate_with_two_attempts` | the gate is the bound `merge_completed_gate` of the service's `MergeGateService` |
+| `test_resolve_is_the_resolver_judged_by_the_merge_gate_with_two_attempts:60` | moved | `I::test_resolve_is_the_resolver_judged_by_the_merge_gate_with_two_attempts` | the gate is the bound `merge_completed_gate` of the service's `MergeGateService`; no table of result models is left to look `ResolveResult` up in ([test_results.md](test_results.md), Finding 3) |
 | `test_verify_is_shaped_exactly_like_the_task_workflows_verify:72` | moved | `I::test_verify_is_shaped_exactly_like_the_task_workflows_verify` | |
 | `test_no_resolve_input_is_produced_by_another_phase_or_reserved:84` | left | `I::test_no_resolve_input_is_produced_by_another_phase` | the producer half is proved; the reserved-key half is proved through the walk, not key by key (Finding 1) |
 | `test_the_workflow_still_holds_exactly_the_gates_this_suite_covers:137` | moved | `I::test_the_workflow_still_holds_exactly_the_gates_this_suite_covers` | |

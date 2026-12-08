@@ -1,5 +1,6 @@
 _OPENING = b"<<<<<<< "
 _CLOSING = b">>>>>>> "
+_STAGED_CODES = frozenset("MADRCT")
 
 
 def nul_separated(output: str) -> list[str]:
@@ -21,8 +22,16 @@ def has_conflict_markers(content: bytes) -> bool:
 
 
 def dirty_paths(status: str) -> list[str]:
-    """Each line of a `git status --porcelain` listing that is not blank, stripped, in order."""
-    return [line.strip() for line in status.split("\n") if line.strip()]
+    """Each line of a `git status --porcelain` listing that is not blank, stripped, in order. A change that is only
+    staged (an `M`, `A`, `D`, `R`, `C` or `T` in the first column, a space in the second) reads `<code> <path>
+    (staged)`, so it differs from the same change not staged."""
+    return [_shown(line) for line in status.split("\n") if line.strip()]
+
+
+def _shown(line: str) -> str:
+    if line[:1] in _STAGED_CODES and line[1:3] == "  ":
+        return f"{line[0]} {line[3:].strip()} (staged)"
+    return line.strip()
 
 
 def merge_verdict(*, in_progress: bool, marked: list[str], dirty: list[str]) -> dict[str, str] | None:

@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -201,7 +203,91 @@ def test_a_milestone_dry_run_orders_the_real_board_by_its_blockers(app: App, rep
     )
 
 
+SHAPE_SUBTASKS = ("First subtask", "Second subtask", "Third subtask", "Fourth subtask")
+"""The subtasks of the one story of the shape board, in the order a chain blocks them."""
+
+SHAPE_TAIL = " — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+"""How every card-shape refusal ends."""
+
+
+def shape_board(app: App) -> dict[str, str]:
+    """A board holding `Shape milestone`, its story `Shape story` and the four `SHAPE_SUBTASKS` under it, no edge
+    between any two; the ids by title."""
+    ids: dict[str, str] = {}
+    assert CliRunner().invoke(app.cli, ["init"], obj=app).exit_code == 0
+    rows = (("Shape milestone", None), ("Shape story", "Shape milestone"), *((name, "Shape story") for name in SHAPE_SUBTASKS))
+    for name, parent in rows:
+        args = ["add", "--title", name] + ([] if parent is None else ["--parent", ids[parent]])
+        ids[name] = invoke(app, *args)[1]["data"]["id"]
+    return ids
+
+
+def chain(app: App, ids: dict[str, str]) -> None:
+    """Block each of `SHAPE_SUBTASKS` by the one before it."""
+    for blocker, dependent in zip(SHAPE_SUBTASKS, SHAPE_SUBTASKS[1:], strict=False):
+        assert invoke(app, "block", ids[dependent], "--by", ids[blocker])[0] == 0
+
+
+def shape_dry_run(app: App, repo: Path) -> tuple[int, dict]:
+    return invoke(app, "run", "--milestone", "Shape milestone", "--branch-prefix", "m5", "--base-branch", "main",
+                  "--dry-run", "--repo-dir", str(repo))
+
+
+def test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing(app: App, repo: Path) -> None:
+    ids = shape_board(app)
+    before = tree(app.settings.data_dir)
+
+    code, envelope = shape_dry_run(app, repo)
+
+    message = envelope["error"]["message"]
+    assert (code, envelope["ok"], envelope["error"]["type"]) == (3, False, "CardShapeError")
+    assert ((app.settings.data_dir / "runs.db").exists(), tree(app.settings.data_dir)) == (False, before)
+    assert (
+        message.startswith(f'card shape: milestone "Shape milestone" ({ids["Shape milestone"]}) has 3 problem(s) — '),
+        message.endswith(SHAPE_TAIL),
+        message.count("is not blocked by"),
+        [name for name in SHAPE_SUBTASKS if ids[name] not in message],
+    ) == (True, True, 3, [])
+
+
+def test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next(app: App, repo: Path) -> None:
+    ids = shape_board(app)
+    chain(app, ids)
+
+    code, envelope = shape_dry_run(app, repo)
+
+    levels = envelope["data"]["levels"]
+    subtasks = [each for level in levels for story in level["stories"] for each in story["subtasks"]]
+    assert (code, [[story["story"] for story in level["stories"]] for level in levels], [each["id"] for each in subtasks]) == (
+        0, [[ids["Shape story"]]], [ids[name] for name in SHAPE_SUBTASKS],
+    )
+    assert [each["base"] for each in subtasks] == ["main", *(each["branch"] for each in subtasks[:-1])]
+
+
 def test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says(app: App, repo: Path) -> None:
     holder(app, repo, "dead").communicate(timeout=HANG_GUARD)
     code, envelope = invoke(app, "pause", UNKNOWN, "--repo-dir", str(repo))
     assert (code, envelope["ok"], envelope["error"]["type"]) == (3, False, "DeadRunError")
+
+
+def test_a_board_log_of_a_symlinked_repo_dir_is_named_for_the_repository_it_links_to(repo: Path, tmp_path: Path) -> None:
+    """The command runs as its own process: a detached run forks the process that starts it."""
+    linked = tmp_path / "linked"
+    linked.symlink_to(repo, target_is_directory=True)
+    env = {**os.environ, "XDG_DATA_HOME": str(tmp_path / "data")}
+
+    def unlit(*args: str) -> dict:
+        completed = subprocess.run(
+            [str(Path(sys.executable).with_name("unlit")), *args], cwd=repo, env=env, capture_output=True, text=True,
+            stdin=subprocess.DEVNULL, timeout=HANG_GUARD,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        return json.loads(completed.stdout)["data"]
+
+    unlit("init")
+
+    started = unlit("run", "--board", "--detach", "--isolation", "none", "--allow-no-verification",
+                    "--repo-dir", str(linked))
+
+    log = Path(started["log"])
+    assert (log.stem.split("-")[-1], log.exists()) == (hashlib.sha256(str(repo.resolve()).encode()).hexdigest(), True)

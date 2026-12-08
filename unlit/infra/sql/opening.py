@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -37,14 +38,30 @@ def enable_wal(
             pause = min(pause * 2, _PAUSE_CAP)
 
 
-def read_only_uri(location: Path) -> str:
-    """A URI that opens the existing file `location` without writing or creating anything.
+def open_read_only(location: Path, timeout: float) -> sqlite3.Connection:
+    """A connection, usable from any thread, that reads the existing file `location` and refuses every write.
 
-    `immutable=1` (no lock, nothing created, the rows as they are at open) when neither `<name>-wal` nor `<name>-shm`
-    exists beside `location`, so no connection holds the file; else `mode=ro`, which reads the rows live.
+    It sees what other connections commit after the open, and when it closes no file is left beside `location` that
+    was not there before, unless another connection is open. The one exception is a `location` with neither
+    `<name>-wal` nor `<name>-shm` beside it, where the file or its folder cannot be written: it is read `immutable`
+    (no lock, nothing created, the rows as they are at open), so reading never needs write access. `timeout` is the
+    busy wait in seconds.
     """
-    settled = not any(location.with_name(location.name + suffix).exists() for suffix in ("-wal", "-shm"))
-    return f"{location.absolute().as_uri()}?{'immutable=1' if settled else 'mode=ro'}"
+    if any(location.with_name(location.name + suffix).exists() for suffix in ("-wal", "-shm")):
+        mode = "mode=ro"
+    elif os.access(location.parent, os.W_OK) and os.access(location, os.W_OK):
+        mode = "mode=rw"
+    else:
+        mode = "immutable=1"
+    connection = sqlite3.connect(
+        f"{location.absolute().as_uri()}?{mode}", uri=True, timeout=timeout, check_same_thread=False
+    )
+    try:
+        connection.execute("PRAGMA query_only=ON")
+    except BaseException:
+        connection.close()
+        raise
+    return connection
 
 
 def live_reader_uri(location: Path) -> str:

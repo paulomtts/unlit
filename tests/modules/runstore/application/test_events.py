@@ -8,7 +8,7 @@ from tests.fakes.fake_events_reader import FakeEventsReader
 from tests.fakes.fake_repo_folders import FakeRepoFolders
 from tests.modules.runstore.application.helpers import controller
 from unlit.modules.runstore.contract import EventsRefused, EventsShown, ShowEvents
-from unlit.modules.runstore.domain.errors import StoreBusyError, StoreSchemaError, UnknownRunError
+from unlit.modules.runstore.domain.errors import RefusedValueError, StoreBusyError, StoreSchemaError, UnknownRunError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.events_read import EventsRead
 
@@ -98,8 +98,14 @@ def _calls_run(after_seq=None, limit=None, tail=None, before_seq=None) -> list[t
         {"raises": SCHEMA_ERROR}, _show(), EventsRefused("StoreSchemaError", str(SCHEMA_ERROR)), _calls_run(), id="store-schema",
     ),
     pytest.param({"raises": BUSY_ERROR}, _show(), EventsRefused("StoreBusyError", str(BUSY_ERROR)), _calls_run(), id="store-busy"),
-    pytest.param({"raises": INVALID}, _show(), EventsRefused("ValidationError", str(INVALID)), _calls_run(), id="validation"),
-    pytest.param({"raises": DECODE}, _show(), EventsRefused("JSONDecodeError", str(DECODE)), _calls_run(), id="json-decode"),
+    pytest.param(
+        {"raises": RefusedValueError("ValidationError", str(INVALID))}, _show(), EventsRefused("ValidationError", str(INVALID)),
+        _calls_run(), id="validation",
+    ),
+    pytest.param(
+        {"raises": RefusedValueError("JSONDecodeError", str(DECODE))}, _show(), EventsRefused("JSONDecodeError", str(DECODE)),
+        _calls_run(), id="json-decode",
+    ),
 ])
 def test_events(given, when, then, asked):
     reader = FakeEventsReader(given.get("read", EventsRead(0, ())), raises=given.get("raises"))

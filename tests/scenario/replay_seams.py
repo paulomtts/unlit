@@ -21,7 +21,7 @@ from tests.scenario import (
     detached_run,
     store_contention,
 )
-from tests.scenario.contract_setup import DATA_FOLDER
+from tests.scenario.contract_setup import DATA_FOLDER, refusal
 from tests.scenario.feed_contract import Feed
 from tests.scenario.replay_subject import RUN_TREE_LINK, UNLIT_DATA, as_am
 from tests.scenario.sandbox import Sandbox
@@ -150,6 +150,10 @@ UNLIT_RUN_DIR = Seam(detached_run, "run_dir", lambda _: unlit_run_dir)
 UNLIT_PAUSE_RUNS = Seam(detached_pause_resume, "runs_folder", lambda _: unlit_runs_folder)
 """`detached_pause_resume.runs_folder`, which names `am`'s runs folder, made to name `unlit`'s."""
 
+CARD_SHAPE_REFUSED = refusal("CardShapeError", "card shape: milestone", "has 3 problem(s)", "{s2}", "{s3}", "{s4}")
+"""What `contract_run`'s milestone dry run must show: the contract board's four subtasks have no edge between them, so
+it is refused as `CardShapeError` at exit 3, naming the three later subtasks."""
+
 SEAMS: dict[str, tuple[Seam, ...]] = {
     "feed_replaced_larger": (REPLACED_DATABASE,),
     "feed_replaced_smaller": (REPLACED_DATABASE,),
@@ -158,7 +162,10 @@ SEAMS: dict[str, tuple[Seam, ...]] = {
     "detached_milestone": (UNLIT_RUN_DIR,),
     "detached_milestone_pause_resume": (UNLIT_PAUSE_RUNS,),
     "contract_am": (Seam(contract_run.CHECKS, "contract_am", reads_as_am),),
-    "contract_run": (Seam(contract_run, "contract_run_failures", reads_as_am),),
+    "contract_run": (
+        Seam(contract_run, "contract_run_failures", reads_as_am),
+        Seam(contract_run.RUN_EXPECTS, "dry-run-creates-nothing", lambda _: CARD_SHAPE_REFUSED),
+    ),
     "contract_status": (
         Seam(contract_reads, "contract_status_failures", reads_as_am),
         Seam(contract_reads, "STORE_ENTRY", lambda _: f"{DATA_FOLDER}/{UNLIT_STORE}"),
@@ -180,11 +187,12 @@ SEAMS: dict[str, tuple[Seam, ...]] = {
     "store_busy_exit_3": (UNLIT_STORE_NAME,),
 }
 """Each scenario that needs one, to the seams the replay sets while it runs: every contract scenario's inline check
-reads `as_am_read`; `contract_status`'s store entry and locked file, and `store_busy_exit_3`'s locked file, are
-`runs.db` (deviation "The run database is `runs.db`"); `contract_backup`'s stamp reads `unlit`'s default backup name and
-its backups folder is `unlit`'s (deviations "The default backup is named for `unlit`" and "The run tree lies in
-`unlit`'s data folder"); the two replaced-database feeds remove `runs.db`; `detached_board`'s check looks for the
-board's log and report in `unlit`'s boards folder, `detached_board_pause_resume`'s for the watch's runs folder in
-`unlit`'s runs folder, `detached_milestone`'s compares the detach's log with `unlit`'s run folder, and
-`detached_milestone_pause_resume`'s the watch's runs folder with `unlit`'s runs folder (deviation "The run tree lies in
-`unlit`'s data folder")."""
+reads `as_am_read`; `contract_run`'s check expects its milestone dry run refused as `CARD_SHAPE_REFUSED` and still
+checks it created nothing (deviation "A misshapen milestone is refused before anything starts"); `contract_status`'s
+store entry and locked file, and `store_busy_exit_3`'s locked file, are `runs.db` (deviation "The run database is
+`runs.db`"); `contract_backup`'s stamp reads `unlit`'s default backup name and its backups folder is `unlit`'s
+(deviations "The default backup is named for `unlit`" and "The run tree lies in `unlit`'s data folder"); the two
+replaced-database feeds remove `runs.db`; `detached_board`'s check looks for the board's log and report in `unlit`'s
+boards folder, `detached_board_pause_resume`'s for the watch's runs folder in `unlit`'s runs folder,
+`detached_milestone`'s compares the detach's log with `unlit`'s run folder, and `detached_milestone_pause_resume`'s the
+watch's runs folder with `unlit`'s runs folder (deviation "The run tree lies in `unlit`'s data folder")."""

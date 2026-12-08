@@ -42,6 +42,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     moved,
     old,
     on_task,
+    ordered,
     preserve,
     raw,
     rebuilt_raws,
@@ -103,8 +104,13 @@ BACKFILLS = [
     pytest.param(on_task(C, "", f"{A} {BASE}\n{C} {A} {B}\n", {}), [], backfill_probes(C), [],
                  id="a merge in range leaves the branch untouched"),
     pytest.param(on_task(A, "", f"{A}\n", {}), [], backfill_probes(A), [], id="a root commit in range leaves the branch untouched"),
-    pytest.param({resolves("main"): unresolved("main")}, [], [resolves("main")], [],
-                 id="an unresolvable base leaves the branch untouched"),
+    pytest.param({resolves("main"): unresolved("main"), resolves("origin/main"): unresolved("origin/main")}, [],
+                 [resolves("main"), resolves("origin/main")], [], id="an unresolvable base leaves the branch untouched"),
+    pytest.param({**single(A, ORIGIN, "task work\n", origin=True), resolves("main"): unresolved("main"),
+                  ordered(A, ["^origin/main"]): f"{A} {ORIGIN}\n"}, [A],
+                 [resolves("main"), resolves("origin/main"), head_ref(), head_tip(), resolves("origin/main"),
+                  ordered(A, ["^origin/main"]), cat(A), hashed(SCRATCH), moved(TASK, A2, A)],
+                 rewritten(ORIGIN, f"task work\n\nPlan-Hash: {DIGEST}\n"), id="a base only origin holds is stamped against it"),
     pytest.param({resolves("main"): f"{BASE}\n", head_ref(): DETACHED}, [], [resolves("main"), head_ref()], [],
                  id="a detached head leaves the branch untouched"),
     pytest.param(single(A, ORIGIN, "task work\n", origin=True), [A],
@@ -177,10 +183,9 @@ def restoring(path: str) -> dict[tuple[str, ...], object]:
     return {argv: "" for argv in restored(path)}
 
 
-def retired(origin: bool = False, ancestor: bool = True, present: tuple[str, ...] = (SPEC, PLAN)) -> list[tuple[str, ...]]:
-    target = "origin/main" if ancestor and origin else "main"
+def retired(origin: bool = False, present: tuple[str, ...] = (SPEC, PLAN)) -> list[tuple[str, ...]]:
     return [*retire_probes(origin), cat(OLD), dirty(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
-            *([is_ancestor()] if origin else []), saved(SPEC), saved(PLAN), reset(target),
+            saved(SPEC), saved(PLAN), reset("origin/main" if origin else "main"),
             *[call for path in present for call in restored(path)]]
 
 
@@ -197,8 +202,8 @@ RETIREMENTS = [
     pytest.param(stale(status="?? scratch.txt\n"), None, [*retire_probes(), cat(OLD), dirty()], 0,
                  id="a dirty worktree keeps a stale branch as it is"),
     pytest.param(stale(origin=True), STALE, retired(origin=True), 1, id="a stale branch is recreated on the fetched base"),
-    pytest.param(stale(origin=True, changes={is_ancestor(): NOT_ANCESTOR}), STALE, retired(origin=True, ancestor=False), 1,
-                 id="a local base ahead of origin is the new base"),
+    pytest.param(stale(origin=True, changes={is_ancestor(): NOT_ANCESTOR}), STALE, retired(origin=True), 1,
+                 id="a local base that left origin is not the new base"),
     pytest.param(stale("old work\n"), None, [*retire_probes(), cat(OLD)], 0, id="an unstamped commit keeps the branch for the backfill"),
     pytest.param(stale("old work\n\nPlan-Hash: zzz\n"), None, [*retire_probes(), cat(OLD)], 0, id="a malformed hash keeps the branch"),
     pytest.param(stale(f"old work\n\nPlan-Hash: 11111111\nx Plan-Hash: {DIGEST}\n"), STALE, retired(), 1,
@@ -206,7 +211,12 @@ RETIREMENTS = [
     pytest.param(stale(changes={listing(excluding()): ""}), None, retire_probes(), 0, id="an empty range retires nothing"),
     pytest.param(stale(changes={listing(excluding()): f"{OLD} {BASE} {A}\n"}), None, retire_probes(), 0,
                  id="a merge in range retires nothing"),
-    pytest.param({resolves("main"): unresolved("main")}, None, [resolves("main")], 0, id="an unresolvable base retires nothing"),
+    pytest.param({resolves("main"): unresolved("main"), resolves("origin/main"): unresolved("origin/main")}, None,
+                 [resolves("main"), resolves("origin/main")], 0, id="an unresolvable base retires nothing"),
+    pytest.param({**stale(origin=True), resolves("main"): unresolved("main"),
+                  listing(["^origin/main"]): f"{OLD} {BASE}\n"}, STALE,
+                 [resolves("main"), resolves("origin/main"), head_ref(), resolves("origin/main"), listing(["^origin/main"]),
+                  *retired(origin=True)[4:]], 1, id="a stale branch on a base only origin holds is recreated on it"),
     pytest.param({resolves("main"): f"{BASE}\n", head_ref(): DETACHED}, None, [resolves("main"), head_ref()], 0,
                  id="a detached head retires nothing"),
     pytest.param(stale(changes={head_ref(): "refs/tags/v1\n"}), None, [resolves("main"), head_ref()], 0,

@@ -12,8 +12,8 @@ profile's rules for `application/logic/` replace.
 | `am` name | `unlit` place |
 |---|---|
 | `harness/claude.py`: `COMMAND`, `PROMPT_INSTRUCTION` | `unlit/modules/harness/application/logic/claude.py` |
-| `harness/claude.py`: `ClaudeAdapter` | the module `unlit/modules/harness/application/logic/claude.py` itself: `ClaudeAdapter.name`, `.capabilities`, `.build_command` and `.limit_hit` are its top-level `name`, `capabilities`, `build_command` and `limit_hit`. The profile lets `application/logic/` hold functions, records and exceptions, not a class with methods (`parts.logic.holds`), and `domain/` may not import `parse_limit`; a module satisfies `HarnessAdapter` and `LimitReporting` by shape as a class does. A layout change: the answers are `am`'s |
-| `harness/claude.py`: `ClaudeAdapter.limit_hit(stdout_path, now)` | `limit_hit(text, now)` in the same module: it takes the log's end as text; the file read is the port `LogTail` and `LimitService.read_limit`, and a missing or unreadable log never reaches the adapter (`HarnessController.read_limit` answers `NoLimitReached()`) |
+| `harness/claude.py`: `ClaudeAdapter` | the module `unlit/modules/harness/application/logic/claude.py` itself: `ClaudeAdapter.name`, `.capabilities` and `.build_command` are its top-level `name`, `capabilities` and `build_command`. The profile lets `application/logic/` hold functions, records and exceptions, not a class with methods (`parts.logic.holds`); a module satisfies `HarnessAdapter` by shape as a class does. A layout change: the answers are `am`'s |
+| `harness/claude.py`: `ClaudeAdapter.limit_hit(stdout_path, now)` | not carried: `LimitService.read_limit` reads the log's end through the port `LogTail` and parses it with `parse_limit` directly, so nothing would call it (item 8 of [phase-03-review.md](../phase-03-review.md#to-change)) |
 | `models.py`: `Dispatch`, as `build_command` reads it | `HarnessDispatch` in `unlit/modules/harness/domain/adapter.py`, which `runs`' `Dispatch` satisfies |
 | `tests/harness/test_claude.py`: `_dispatch` | `StubDispatch` in `tests/modules/harness/stub_dispatch.py`, without `role` and `timeout` |
 | `tests/harness/test_claude.py`: `_imported_names`, `_launch_imports` | none: the tests that used them are left |
@@ -24,12 +24,9 @@ Abbreviations: `C` is `tests/modules/harness/application/logic/test_claude.py`; 
 `tests/modules/harness/application/logic/test_registry.py`; `W` is
 `tests/modules/workflow/adapters/test_packaged_role_files.py`.
 
-`C::test_limit_hit_reports_a_hit_from_a_log_and_nothing_from_a_clean_one` is mapped in
-[test_claude_limits.md](test_claude_limits.md#tests), against the `am` test of that file it proves.
-
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_the_adapter_satisfies_the_protocol_structurally:42` | reshaped | `C::test_the_adapter_satisfies_both_protocols_structurally` | the adapter is the module `claude`: it has every member of `HarnessAdapter` and of `LimitReporting` (`typing.get_protocol_members`), and its `build_command` and `limit_hit` take the Protocols' parameters with the Protocols' types; as a module it inherits from no class |
+| `test_the_adapter_satisfies_the_protocol_structurally:42` | reshaped | `C::test_the_adapter_satisfies_the_protocol_structurally` | the adapter is the module `claude`: it has every member of `HarnessAdapter` (`typing.get_protocol_members`), and its `build_command` takes the Protocol's parameters with the Protocol's types; as a module it inherits from no class |
 | `test_the_name_is_the_one_key_routing_and_policy_both_use:54` | reshaped | `C::test_the_name_is_the_one_key_routing_and_policy_both_use`, `R::test_the_default_table_holds_the_claude_adapter_under_its_own_name`, `W::test_every_shipped_bundle_pins_its_claude_model` | the name is `"claude"` and is the registry's key; that the `coder` bundle pins `default_model.claude == "sonnet"` is `workflow`'s test, since `harness` cannot read `workflow`'s role files |
 | `test_capabilities_is_a_frozenset_of_non_empty_strings:65` | moved | `C::test_capabilities_is_a_frozenset_of_non_empty_strings` | |
 | `test_build_command_returns_the_whole_expected_argv:87` | moved | `C::test_build_command_returns_the_whole_expected_argv` | |

@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -192,8 +194,32 @@ class RepoDirError(RuntimeError):
         self.resolved = resolved
 
 
+class RefusedValueError(ValueError):
+    """A value the module refuses: a request's argument, or a stored record that does not read back.
+
+    `kind` is the class name a refusal reports, that of the error first raised; the text is that error's.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+    @classmethod
+    @contextmanager
+    def raising(cls) -> Iterator[None]:
+        """Every `ValueError` raised in the block leaves it as a `RefusedValueError` with that error as `__cause__`;
+        one that already is, unchanged."""
+        try:
+            yield
+        except RefusedValueError:
+            raise
+        except ValueError as error:
+            raise cls(type(error).__name__, str(error)) from error
+
+
 class CliError(RuntimeError):
-    """A command's arguments were refused before anything was read."""
+    """A command was refused because of what the caller asked: an argument, or a run, card, phase or attempt it names
+    that is not in the state the command needs. The message says what was refused; nothing was changed."""
 
 
 class UnknownCardError(CliError):

@@ -18,10 +18,13 @@ from tests.modules.board.builders import (
     K1_ID,
     K2_ID,
     LATER,
+    M1_ID,
+    M2_ID,
     OLD,
     P1_ID,
     UNKNOWN,
     a_card,
+    a_comment,
     a_detail,
 )
 from unlit.modules.board.contract import Card, CardDetail, Foreign, Missing, NextCards, Outside, Ready, Reference
@@ -35,6 +38,14 @@ K1 = a_card(id=K1_ID, title="Older child", parent_id=P1_ID, created_at="2026-05-
 K2 = a_card(id=K2_ID, title="Newer child", parent_id=P1_ID, created_at="2026-06-01T00:00:00+00:00")
 G1 = a_card(id=G1_ID, title="Grandchild", parent_id=K1_ID, created_at="2026-07-01T00:00:00+00:00")
 F1 = a_card(id=F1_ID, title="Far")
+ON_C1 = a_comment(id=M1_ID, entity_id=C1_ID, body="on the first")
+ON_C2 = a_comment(id=M2_ID, entity_id=C2_ID, body="on the second")
+OWN_DATA = {"cards": (*((HOME.id, card) for card in (C1, C2)), (AWAY.id, F1)), "comments": (ON_C1, ON_C2),
+            "refs": ((C1_ID, C2_ID, "explicit"), (C2_ID, GHOST, "link"), (F1_ID, C1_ID, "explicit"))}
+C1_OWN = a_detail(C1, comments=(ON_C1,), refs=(Reference(C2_ID, "card", "Second", "explicit"),),
+                  referenced_by=(Reference(F1_ID, "card", "Far", "explicit"),))
+C2_OWN = a_detail(C2, comments=(ON_C2,), refs=(Reference(GHOST, None, None, "link"),),
+                  referenced_by=(Reference(C1_ID, "card", "First", "explicit"),))
 
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
@@ -84,6 +95,10 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
     pytest.param({"cards": _home(C1), "refs": ((C1_ID, GHOST, "explicit"),)}, NextCards(HERE, None, None),
                  Ready((a_detail(C1, refs=(Reference(GHOST, None, None, "explicit"),)),)),
                  id="a ready card answers its references, one to no entity does not hold it back"),
+    pytest.param(OWN_DATA, NextCards(HERE, None, None), Ready((C1_OWN, C2_OWN)),
+                 id="each ready card answers exactly its own comments and references"),
+    pytest.param(OWN_DATA, NextCards(HERE, 1, None), Ready((C1_OWN,)),
+                 id="a limit keeps the first ready card with its own data"),
 ])
 def test_next_cards(given, when, then):
     assert controller(**given).next_cards(when) == then

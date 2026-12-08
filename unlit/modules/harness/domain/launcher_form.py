@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from typing import get_args
 
 from unlit.modules.harness.domain.errors import UnsupportedLauncherError
+from unlit.modules.harness.domain.published import LauncherMode
 
 BWRAP_PREFIX: tuple[str, ...] = (
     "bwrap",
@@ -30,11 +32,20 @@ UNSHARE_PREFIX: tuple[str, ...] = (
 """The `unshare` form: a user namespace mapping the caller to root, which lets an unprivileged user make the new PID
 namespace."""
 
-SEAM_REASON = "is a seam, not an implementation -- the implemented modes are direct, bwrap and unshare"
-"""Why `container` cannot run: it is named but not built."""
+FORMS: dict[str, tuple[str, ...]] = {"direct": (), "bwrap": BWRAP_PREFIX, "unshare": UNSHARE_PREFIX}
+"""The prefix of each implemented launcher mode, in `LauncherMode`'s order."""
 
-UNKNOWN_REASON = "not a launcher mode; the modes are direct, bwrap, unshare and container"
-"""Why a name that is not one of the four launcher modes cannot run."""
+
+def _listed(names: list[str]) -> str:
+    """`names` as an English list: commas, and `and` before the last."""
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+SEAM_REASON = f"is a seam, not an implementation -- the implemented modes are {_listed(list(FORMS))}"
+"""Why a launcher mode with no form, `container`, cannot run: it is named but not built."""
+
+UNKNOWN_REASON = f"not a launcher mode; the modes are {_listed(list(get_args(LauncherMode)))}"
+"""Why a name that is not one of the launcher modes cannot run."""
 
 
 @dataclass(frozen=True)
@@ -47,13 +58,9 @@ class LauncherForm:
     def of(cls, mode: str) -> "LauncherForm":
         """The form of `mode`: `direct`, `bwrap` or `unshare`. `container` raises `UnsupportedLauncherError` with
         `SEAM_REASON`; any other name raises it with `UNKNOWN_REASON`."""
-        if mode == "direct":
-            return cls(())
-        if mode == "bwrap":
-            return cls(BWRAP_PREFIX)
-        if mode == "unshare":
-            return cls(UNSHARE_PREFIX)
-        if mode == "container":
+        if mode in FORMS:
+            return cls(FORMS[mode])
+        if mode in get_args(LauncherMode):
             raise UnsupportedLauncherError(mode, reason=SEAM_REASON)
         raise UnsupportedLauncherError(mode, reason=UNKNOWN_REASON)
 

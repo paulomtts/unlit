@@ -131,6 +131,7 @@ from unlit.modules.runstore.domain.errors import (
     LeaseHeldError,
     LeaseLostError,
     NoRunOpenError,
+    RefusedValueError,
     RepoDirError,
     StoreBusyError,
     StoreColumnsError,
@@ -149,8 +150,13 @@ _REFUSED = (
     StoreBusyError,
     CorruptJournalError,
     BackupRefusedError,
-    ValueError,
+    RefusedValueError,
 )
+
+
+def _kind(error: BaseException) -> str:
+    """The class name a refusal of `error` reports."""
+    return error.kind if isinstance(error, RefusedValueError) else type(error).__name__
 
 
 class RunstoreController:
@@ -185,21 +191,21 @@ class RunstoreController:
         try:
             data = self._status.status(cmd.run_id, cmd.repo_dir)
         except _REFUSED as error:
-            return StatusRefused(kind=type(error).__name__, message=str(error))
+            return StatusRefused(kind=_kind(error), message=str(error))
         return StatusShown(data)
 
     def runs(self, cmd: ListRuns) -> RunsResult:
         try:
             data = self._runs.runs(cmd.repo_dir, cmd.all_projects, cmd.limit, cmd.before)
         except _REFUSED as error:
-            return RunsRefused(kind=type(error).__name__, message=str(error))
+            return RunsRefused(kind=_kind(error), message=str(error))
         return RunsShown(data)
 
     def events(self, cmd: ShowEvents) -> EventsResult:
         try:
             data = self._events.events(cmd.run_id, cmd.escalations, cmd.project, cmd.after_seq, cmd.limit, cmd.tail, cmd.before_seq)
         except _REFUSED as error:
-            return EventsRefused(kind=type(error).__name__, message=str(error))
+            return EventsRefused(kind=_kind(error), message=str(error))
         return EventsShown(data)
 
     def logs(self, cmd: ShowLogs) -> LogsResult:
@@ -211,7 +217,7 @@ class RunstoreController:
                 return LogsFollowing(hello, _until_refused(lines, LogsBroken))
             data = self._logs.show(cmd.run_id, cmd.card, cmd.phase, cmd.attempt, cmd.repo_dir)
         except _REFUSED as error:
-            return LogsRefused(kind=type(error).__name__, message=str(error))
+            return LogsRefused(kind=_kind(error), message=str(error))
         return LogsShown(data)
 
     def watch(self, cmd: WatchEvents) -> WatchResult:
@@ -221,14 +227,14 @@ class RunstoreController:
                 return WatchFollowing(hello, _until_refused(lines, WatchBroken))
             data = self._watch.show(cmd.run_id, cmd.all_runs, cmd.project, cmd.since, cmd.since_seq, cmd.from_now)
         except _REFUSED as error:
-            return WatchRefused(kind=type(error).__name__, message=str(error))
+            return WatchRefused(kind=_kind(error), message=str(error))
         return WatchShown(data)
 
     def backup(self, cmd: TakeBackup) -> BackupResult:
         try:
             data = self._backup.backup(cmd.out)
         except _REFUSED as error:
-            return BackupRefused(kind=type(error).__name__, message=str(error))
+            return BackupRefused(kind=_kind(error), message=str(error))
         return BackupTaken(data)
 
     def open_run_folder(self, cmd: OpenRunFolder) -> OpenRunFolderResult:
@@ -237,7 +243,7 @@ class RunstoreController:
         try:
             path = self._folders.run_folder(cmd.run_id)
         except OSError as error:
-            return FolderRefused(kind=type(error).__name__, message=str(error))
+            return FolderRefused(kind=_kind(error), message=str(error))
         return FolderOpened(path)
 
     def open_boards_folder(self, cmd: OpenBoardsFolder) -> OpenBoardsFolderResult:
@@ -246,7 +252,7 @@ class RunstoreController:
         try:
             path = self._folders.boards_folder()
         except OSError as error:
-            return FolderRefused(kind=type(error).__name__, message=str(error))
+            return FolderRefused(kind=_kind(error), message=str(error))
         return FolderOpened(path)
 
     def record_phase(self, cmd: RecordPhase) -> RecordPhaseResult:
@@ -256,7 +262,7 @@ class RunstoreController:
         try:
             self._journal.record_phase(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def record_subtask(self, cmd: RecordSubtask) -> RecordSubtaskResult:
@@ -266,7 +272,7 @@ class RunstoreController:
         try:
             self._journal.record_subtask(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def save_checkpoint(self, cmd: SaveCheckpoint) -> SaveCheckpointResult:
@@ -276,7 +282,7 @@ class RunstoreController:
         try:
             self._journal.save_checkpoint(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def request_control(self, cmd: RequestControl) -> RequestControlResult:
@@ -288,7 +294,7 @@ class RunstoreController:
         try:
             record = self._control.request(cmd.run_id, cmd.command, cmd.repo_dir)
         except _REFUSED as error:
-            return ControlRequestRefused(kind=type(error).__name__, message=str(error))
+            return ControlRequestRefused(kind=_kind(error), message=str(error))
         return ControlRecorded(record)
 
     def hold_run(self, cmd: HoldRun) -> HoldRunResult:
@@ -302,7 +308,7 @@ class RunstoreController:
         except ClaimHeldError as error:
             return ClaimHeld(ClaimEntry(error.key, holder_entry(error.holder)))
         except _REFUSED as error:
-            return HoldRefused(type(error).__name__, str(error))
+            return HoldRefused(_kind(error), str(error))
 
     def adopt_run(self, cmd: AdoptRun) -> AdoptRunResult:
         """`RunAdopted()` once the lease is taken over and the run's records are open; `LeaseNotHeld` when the lease
@@ -311,9 +317,9 @@ class RunstoreController:
         try:
             self._holds.adopt(cmd)
         except LeaseLostError as error:
-            return LeaseNotHeld(type(error).__name__, str(error))
+            return LeaseNotHeld(_kind(error), str(error))
         except _REFUSED as error:
-            return HoldRefused(type(error).__name__, str(error))
+            return HoldRefused(_kind(error), str(error))
         return RunAdopted()
 
     def release_run(self, cmd: ReleaseRun) -> Applied:
@@ -355,7 +361,7 @@ class RunstoreController:
         try:
             self._holds.record_run(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def record_story(self, cmd: RecordStory) -> RecordRowResult:
@@ -364,7 +370,7 @@ class RunstoreController:
         try:
             self._holds.record_story(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def record_subtask_row(self, cmd: RecordSubtaskRow) -> RecordRowResult:
@@ -373,7 +379,7 @@ class RunstoreController:
         try:
             self._holds.record_subtask_row(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def record_attempt(self, cmd: RecordAttempt) -> RecordRowResult:
@@ -382,7 +388,7 @@ class RunstoreController:
         try:
             self._holds.record_attempt(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def show_checkpoint(self, cmd: ShowCheckpoint) -> ShowCheckpointResult:
@@ -391,21 +397,21 @@ class RunstoreController:
         try:
             return CheckpointShown(self._holds.latest_checkpoint(cmd))
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
 
     def locate_repo(self, cmd: LocateRepo) -> LocateRepoResult:
         """`RepoLocated(root)`; `ReadRefused` with `RepoDirError` for a repository that is no folder."""
         try:
             return RepoLocated(self._reads.locate(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def load_run(self, cmd: LoadRun) -> LoadRunResult:
         """`RunLoaded` with the run or `None`; `ReadRefused` for a repository that is no folder or a store refusal."""
         try:
             return RunLoaded(self._reads.load_run(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def read_recorded_run(self, cmd: ReadRecordedRun) -> ReadRecordedRunResult:
         """`RunRecorded` with the replayed run; `RecordedUnreadable("<class>: <text>")` when its records cannot be
@@ -413,14 +419,14 @@ class RunstoreController:
         try:
             return RunRecorded(self._reads.recorded_run(cmd))
         except (*_REFUSED, JournalError) as error:
-            return RecordedUnreadable(f"{type(error).__name__}: {error}")
+            return RecordedUnreadable(f"{_kind(error)}: {error}")
 
     def show_open_checkpoint(self, cmd: ShowOpenCheckpoint) -> ShowOpenCheckpointResult:
         """`CheckpointShown` with the newest open checkpoint or `None`; `ReadRefused` for a store refusal."""
         try:
             return CheckpointShown(self._reads.open_checkpoint(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def show_run_checkpoint(self, cmd: ShowRunCheckpoint) -> ShowRunCheckpointResult:
         """`CheckpointShown` with the run's checkpoint or `None` (an unknown run included); `ReadRefused` for a store
@@ -428,14 +434,14 @@ class RunstoreController:
         try:
             return CheckpointShown(self._reads.run_checkpoint(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def list_checkpoint_cards(self, cmd: ListCheckpointCards) -> ListCheckpointCardsResult:
         """`CheckpointCardsShown` with the pairs; `ReadRefused` for a store refusal."""
         try:
             return CheckpointCardsShown(self._reads.checkpoint_cards(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def find_live_claim(self, cmd: FindLiveClaim) -> FindLiveClaimResult:
         """`ClaimFound` with the first live conflict or `None`; `ReadRefused` for a repository that is no folder or a
@@ -443,7 +449,7 @@ class RunstoreController:
         try:
             return ClaimFound(self._reads.live_claim(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def show_live_lease(self, cmd: ShowLiveLease) -> ShowLiveLeaseResult:
         """`LeaseShown` with the live lease or `None`; `ReadRefused` for a repository that is no folder or a store
@@ -451,7 +457,7 @@ class RunstoreController:
         try:
             return LeaseShown(self._reads.live_lease(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
     def enqueue_comment(self, cmd: EnqueueComment) -> RecordRowResult:
         """`Recorded()` once queued (a key already queued is left as it was); `RecordRefused` when this process holds
@@ -459,7 +465,7 @@ class RunstoreController:
         try:
             self._holds.enqueue_comment(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def mark_comment_posted(self, cmd: MarkCommentPosted) -> RecordRowResult:
@@ -467,7 +473,7 @@ class RunstoreController:
         try:
             self._holds.mark_comment_posted(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
     def record_comment_failure(self, cmd: RecordCommentFailure) -> RecordCommentFailureResult:
@@ -476,18 +482,18 @@ class RunstoreController:
         try:
             return FailureCounted(self._holds.record_comment_failure(cmd), COMMENT_ATTEMPTS)
         except (StoreBusyError, NoRunOpenError) as error:
-            return RecordRefused(kind=type(error).__name__, message=str(error))
+            return RecordRefused(kind=_kind(error), message=str(error))
 
     def pending_comments(self, cmd: PendingComments) -> PendingCommentsResult:
         """`CommentsPending` with the pending comments, oldest first; `ReadRefused` for a store refusal."""
         try:
             return CommentsPending(self._reads.pending_comments(cmd))
         except _REFUSED as error:
-            return ReadRefused(type(error).__name__, str(error))
+            return ReadRefused(_kind(error), str(error))
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:
     try:
         yield from lines
     except _REFUSED as error:
-        yield broken(type(error).__name__, str(error))
+        yield broken(_kind(error), str(error))

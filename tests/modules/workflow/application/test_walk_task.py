@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 from tests.fakes.fake_sleeper import FakeSleeper
-from tests.modules.workflow.application.services.worktree_answers import REFS
+from tests.modules.workflow.application.services.worktree_answers import PROBE, REFS, rev_list
 from tests.modules.workflow.walk_rig import (
     CARD_ID,
     COMMANDS,
@@ -86,6 +86,24 @@ def test_a_task_walk_runs_every_phase_in_order_and_ends_done():
     assert walked.statuses == ["done"]
     assert walked.reasons() == ["turn"] * 14 + ["done"]
     assert rig.board.cards[CARD_ID].status == "done"
+
+
+def named_base(prompt: str) -> str:
+    return prompt.split("\n## base_branch\n", 1)[1].split("\n", 1)[0]
+
+
+@pytest.mark.parametrize("git, named", [
+    pytest.param({}, "main", id="with no origin the briefs name the base"),
+    pytest.param({PROBE: f"{'a' * 40}\n", rev_list("origin/main"): "1\n"}, "origin/main",
+                 id="the briefs name the ref the card was cut from"),
+])
+def test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from(git, named):
+    rig = Rig(git=git)
+
+    walked = rig.walk()
+
+    prompts = [text for _, text in rig.dispatch_files.writes if "\n## base_branch\n" in text]
+    assert (walked.summary.status, [named_base(text) for text in prompts]) == ("done", [named, named])
 
 
 def test_verify_runs_the_cards_commands_then_the_explore_phases_own():

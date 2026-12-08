@@ -11,11 +11,17 @@ Card `6f22906b`. Two `am` files are named `test_integrate.py`; `tests/workflow/t
    proves what each command the step issues does to a real repository; `S` and `M` prove that the services issue the
    right commands, with the right arguments, in the right order, and read each answer right, for every state, over
    `FakeGitPort` and `FakeFiles`. Every `G` row also proves the base `main` did not move. Milestone 5.
-2. **`dirty_paths` strips each porcelain line**, so a staged and an unstaged modification (`M  b.js`, ` M b.js`) read
-   alike in the verdict, as the recording pins (`M b.js`); the verdict is a sentence for a resolver, not a parse.
-   Carried as recorded. Milestone 5, the maintainer's call.
-3. **A touched file that cannot be read** (permissions) raises its `OSError` out of `measure_merge` and the gate, as
-   in `am`; no test pins it. Milestone 5, the maintainer's call.
+2. **`dirty_paths` stripped each porcelain line**, so a staged and an unstaged modification (`M  b.js`, ` M b.js`)
+   differed in the verdict only by a second space. A change that is only staged now reads `M b.js (staged)`; an
+   unstaged one reads as the recording pins
+   (`tests/modules/workflow/application/logic/test_merge_gate.py::test_dirty_paths_say_which_changes_are_only_staged`).
+   Closed by the deviation in
+   [engine-deviations.md](../engine-deviations.md#a-staged-change-says-so-in-the-merge-verdict).
+3. **A touched file that cannot be read** (permissions) raises its `OSError` out of `measure_merge` and the gate, as in
+   `am`, and so the gate never passes over it: the walk judges a gate that raises `broken`, naming the file, and fails
+   the phase
+   (`tests/modules/workflow/application/services/test_merge_gate_service.py::test_a_touched_file_that_cannot_be_read_breaks_the_gate_naming_it`).
+   None, by design (it fails closed).
 
 ## Where each name went
 

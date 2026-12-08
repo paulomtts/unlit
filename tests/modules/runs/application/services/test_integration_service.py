@@ -74,11 +74,13 @@ PARKED = (
 
 @dataclass(frozen=True)
 class Given:
-    """The fakes' scripts: each tip's merge, the walker's ends in order, and the suite's verdict."""
+    """The fakes' scripts: the tips that do not exist, each tip's merge, the walker's ends in order, and the suite's
+    verdict."""
 
     merges: Mapping[str, TipMerge | Exception] = field(default_factory=lambda: {TIP_A: CLEAN, TIP_B: CLEAN, TIP_C: CLEAN})
     ends: Sequence[WalkEnd | Exception] = ()
     verdict: SuiteVerdict | Exception = SuiteVerdict("verified")
+    missing: tuple[str, ...] = ()
 
 
 def when(**changes: object) -> dict[str, object]:
@@ -103,6 +105,10 @@ def recorded(story_id: str) -> tuple:
     return ("record_subtask", "integrate", subtask(story_id))
 
 
+def exists(*tips: str) -> list[tuple]:
+    return [("ref_exists", REPO, tip) for tip in tips]
+
+
 def merge(tip: str) -> tuple:
     return ("merge_tip", REPO, WT, BRANCH, "main", tip)
 
@@ -123,14 +129,15 @@ def raised(error: type[Exception], message: str) -> tuple:
     return (error.__name__, message)
 
 
-ALL = [merge(TIP_C), merge(TIP_A), merge(TIP_B)]
-BOTH = [merge(TIP_A), merge(TIP_B)]
+ALL = [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C), merge(TIP_A), merge(TIP_B)]
+BOTH = [*exists(TIP_A, TIP_B), merge(TIP_A), merge(TIP_B)]
 RESOLVED_B = [*BOTH, story(), recorded(B_ID), walk(B_ID, TIP_B, CONFLICT.files)]
 
 
 def integrated(given: Given, arguments: dict[str, object]) -> tuple[object, list[tuple]]:
     journal: list[tuple] = []
-    steps = FakeWorkflowSteps(merges=given.merges, verdict=given.verdict, journal=journal)
+    refs = {tip: tip not in given.missing for tip in (TIP_A, TIP_B, TIP_C)}
+    steps = FakeWorkflowSteps(refs=refs, merges=given.merges, verdict=given.verdict, journal=journal)
     service = IntegrationService(steps, FakeSubtaskWalker(given.ends, journal), FakeRunRecords(journal, caller_holds=True))
     try:
         outcome: object = service.integrate(**arguments)
@@ -151,9 +158,12 @@ ROWS = [
     pytest.param(Given(merges={TIP_A: HELD, TIP_B: HELD, TIP_C: HELD}), when(), IntegrateSuccess(BRANCH, WT, ORDER, ()),
                  [*ALL, verify()], id="an already integrated milestone is a no-op"),
     pytest.param(Given(merges={TIP_C: CLEAN, TIP_A: WorkflowStepError(NO_TIP)}), when(), raised(WorkflowStepError, NO_TIP),
-                 [merge(TIP_C), merge(TIP_A)], id="a missing story tip propagates the workflow's error"),
+                 [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C), merge(TIP_A)], id="a failing merge propagates the workflow's error"),
+    pytest.param(Given(missing=(TIP_A, TIP_B)), when(),
+                 IntegrateEscalation(A_ID, (), f"cannot integrate into m7-integrate: story tip {TIP_A}, {TIP_B} does not exist in {REPO}"),
+                 exists(TIP_C, TIP_A, TIP_B), id="a missing story tip escalates before anything is merged"),
     pytest.param(Given(merges={TIP_C: UnfinishedMergeError(str(WT), UNFINISHED)}), when(),
-                 IntegrateEscalation(C_ID, (), UNFINISHED), [merge(TIP_C)],
+                 IntegrateEscalation(C_ID, (), UNFINISHED), [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C)],
                  id="a merge already in progress escalates without walking"),
     pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE]), when(stories=PAIR),
                  IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), [*RESOLVED_B, verify(), story("done")],
@@ -166,7 +176,9 @@ ROWS = [
                  id="a stopped resolver walk escalates the same way"),
     pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT, TIP_C: CONFLICT_C}, ends=[DONE, DONE]),
                  when(stories=(A, B_FREE, C)), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID, C_ID), (B_ID, C_ID)),
-                 [*RESOLVED_B, merge(TIP_C), recorded(C_ID), walk(C_ID, TIP_C, CONFLICT_C.files), verify(), story("done")],
+                 [*exists(TIP_A, TIP_B, TIP_C), merge(TIP_A), merge(TIP_B), story(), recorded(B_ID),
+                  walk(B_ID, TIP_B, CONFLICT.files), merge(TIP_C), recorded(C_ID), walk(C_ID, TIP_C, CONFLICT_C.files),
+                  verify(), story("done")],
                  id="two conflicting tips walk once each under one integrate story"),
     pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: HELD}), when(stories=PAIR), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()),
                  [*BOTH, verify()], id="a relaunch after a person finished the merge succeeds without walking"),
@@ -175,7 +187,8 @@ ROWS = [
                  id="a failing final verification after a resolved conflict re-records the integrate story escalated"),
     pytest.param(Given(merges={TIP_A: CONFLICT, TIP_B: UnfinishedMergeError(str(WT), UNFINISHED)}, ends=[DONE]),
                  when(stories=PAIR), IntegrateEscalation(B_ID, (), UNFINISHED),
-                 [merge(TIP_A), story(), recorded(A_ID), walk(A_ID, TIP_A, CONFLICT.files), merge(TIP_B), story("escalated")],
+                 [*exists(TIP_A, TIP_B), merge(TIP_A), story(), recorded(A_ID), walk(A_ID, TIP_A, CONFLICT.files), merge(TIP_B),
+                  story("escalated")],
                  id="a merge in progress after a resolved conflict re-records the integrate story escalated"),
     pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[SubtaskWalkError("a journal write gave up")]),
                  when(stories=PAIR), raised(SubtaskWalkError, "a journal write gave up"), RESOLVED_B,
@@ -203,7 +216,8 @@ def test_integrate(given, when, then, journal):
 
 def test_a_second_integrate_on_the_same_service_records_the_integrate_story_again():
     journal: list[tuple] = []
-    steps = FakeWorkflowSteps(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, journal=journal)
+    refs = {TIP_A: True, TIP_B: True}
+    steps = FakeWorkflowSteps(refs=refs, merges={TIP_A: CLEAN, TIP_B: CONFLICT}, journal=journal)
     service = IntegrationService(steps, FakeSubtaskWalker([DONE, DONE], journal), FakeRunRecords(journal, caller_holds=True))
     first = service.integrate(**when(stories=PAIR))
     second = service.integrate(**when(stories=PAIR))

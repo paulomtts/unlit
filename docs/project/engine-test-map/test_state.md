@@ -11,20 +11,23 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_state.py`, which tests `src/agent
    pins `Adoption` against `FloorEntry`, and
    `tests/modules/runstore/adapters/test_store_run_journal.py::test_a_floor_entry_has_the_turn_floors_fields` pins
    `FloorEntry` against `TurnFloor`. Closed by card `3a6bd80f`.
-2. **`RunDeps` and `current_run` are in `domain/`, not `adapters/`.** They import no outside package, and a file of
-   `workflow/adapters/` must import one, or `infra/` or a `contract/` (`parts.adapters.imports.must`); `take_adoption`
-   is a state transition of the value, which is `domain/`'s litmus. None, by design.
+2. **`RunDeps` is in `domain/`; `current_run` is in `adapters/`.** `take_adoption` is a state transition of the value,
+   which is `domain/`'s litmus. `current_run`, the process-wide context variable, is no domain rule and only adapters
+   read it, so it is `unlit/modules/workflow/adapters/current_run.py`, moved there by item 6 of
+   [phase-03-review.md](../phase-03-review.md#to-change). None, by design.
 
 ## Where each class went
 
 | `am` name | `unlit` place |
 |---|---|
 | `runtime/state.py`: `Adoption` | `unlit/modules/workflow/domain/adoption.py` |
-| `runtime/state.py`: `RunDeps`, `RunDeps.take_adoption`, `current_run` | `unlit/modules/workflow/domain/run_state.py` |
+| `runtime/state.py`: `RunDeps`, `RunDeps.take_adoption` | `unlit/modules/workflow/domain/run_state.py` |
+| `runtime/state.py`: `current_run` | `unlit/modules/workflow/adapters/current_run.py` |
 
 ## Tests
 
-`A` is `tests/modules/workflow/domain/test_adoption.py`; `R` is `tests/modules/workflow/domain/test_run_state.py`.
+`A` is `tests/modules/workflow/domain/test_adoption.py`; `R` is `tests/modules/workflow/domain/test_run_state.py`; `C` is
+`tests/modules/workflow/adapters/test_current_run.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -36,5 +39,5 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_state.py`, which tests `src/agent
 
 ## Added
 
-- `R::test_a_task_sees_the_run_set_before_it_starts`: `current_run` is unset in a fresh context, and a task started
+- `C::test_a_task_sees_the_run_set_before_it_starts`: `current_run` is unset in a fresh context, and a task started
   after a `set` reads the value set; untested in `am`.

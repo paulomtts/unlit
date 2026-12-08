@@ -2,18 +2,13 @@ import dataclasses
 import inspect
 import re
 import typing
-from datetime import UTC, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from tests.modules.harness.stub_dispatch import StubDispatch
-from unlit.kernel.limits import LimitHit
 from unlit.modules.harness.application.logic import claude
-from unlit.modules.harness.domain.adapter import HarnessAdapter, LimitReporting
-
-NOON_ISH = datetime(2026, 10, 7, 13, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+from unlit.modules.harness.domain.adapter import HarnessAdapter
 
 EXPECTED_PROMPT_ARGUMENT = (
     "Read /runs/run-1/9a2524a8/implement.1/prompt.md and follow the instructions in it exactly."
@@ -31,15 +26,11 @@ def _relative(field: str, path: Path) -> str:
             " would resolve inside it -- and a result file written there gets committed (D4 keeps it outside)")
 
 
-def test_the_adapter_satisfies_both_protocols_structurally():
-    members = typing.get_protocol_members(HarnessAdapter) | typing.get_protocol_members(LimitReporting)
-
-    for member in members:
+def test_the_adapter_satisfies_the_protocol_structurally():
+    for member in typing.get_protocol_members(HarnessAdapter):
         assert hasattr(claude, member), member
     assert list(inspect.signature(claude.build_command).parameters) == ["d"]
     assert typing.get_type_hints(claude.build_command) == typing.get_type_hints(HarnessAdapter.build_command)
-    assert list(inspect.signature(claude.limit_hit).parameters) == ["text", "now"]
-    assert typing.get_type_hints(claude.limit_hit) == typing.get_type_hints(LimitReporting.limit_hit)
 
 
 def test_the_name_is_the_one_key_routing_and_policy_both_use():
@@ -174,10 +165,3 @@ def test_a_model_that_looks_like_a_flag_stays_its_own_argv_element():
     assert argv[:3] == ["claude", "--model", "--help"]
     assert len(argv) == 6
 
-
-def test_limit_hit_reports_a_hit_from_a_log_and_nothing_from_a_clean_one():
-    line = "You've hit your session limit · resets 10pm (UTC)"
-
-    assert claude.limit_hit(line + "\n", NOON_ISH) == LimitHit("session", datetime(2026, 10, 7, 22, 0, tzinfo=UTC), line)
-    assert claude.limit_hit("all fine\n", NOON_ISH) is None
-    assert claude.limit_hit("", NOON_ISH) is None

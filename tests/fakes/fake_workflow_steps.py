@@ -8,14 +8,14 @@ class FakeWorkflowSteps:
     """`WorkflowSteps` answering from scripts.
 
     `run_git` answers git from `answers`, keyed by `argv`: a `str` or `None` answer is returned on every call with that
-    `argv`, whatever the `repo`, and `calls` holds every `(repo, argv)` in order, an unscripted one included. Every other
-    method first appends its call to `journal` (the list given, kept as that very object, else a new list) as a tuple
-    led by the method's name and followed by its arguments in order, then answers: `ref_exists` from `refs` and
-    `resolve_ref` from `resolved`, each keyed by the ref; `merge_tip` from `merges`, keyed by the tip; `ensure_worktree`
-    with `None`, or by raising `ensured` when it is set; `verify_suite` with `verdict`; `refresh_repository` with
-    `refreshed`; `set_card_status` by raising `status_failures[card_id]` when the card has one, else with `None`. A
-    scripted exception is raised instead of answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of
-    the test and never a git failure.
+    `argv`, whatever the `repo`, and `calls` holds every `(repo, argv)` in order, an unscripted one included. Every
+    other method first appends its call to `journal` (the list given, kept as that very object, else a new list) as a
+    tuple led by the method's name and followed by its arguments in order, then answers: `ref_exists` from `refs` and
+    `resolve_ref` from `resolved`, each keyed by the ref (a ref absent from `refs` that has a scripted merge exists);
+    `merge_tip` from `merges`, keyed by the tip; `ensure_worktree` with `None`, or by raising `ensured` when it is set;
+    `verify_suite` with `verdict`; `refresh_repository` with `refreshed`; `set_card_status` by raising
+    `status_failures[card_id]` when the card has one, else with `None`. A scripted exception is raised instead of
+    answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git failure.
     """
 
     def __init__(
@@ -51,6 +51,8 @@ class FakeWorkflowSteps:
     def ref_exists(self, repo: Path, ref: str) -> bool:
         self.journal.append(("ref_exists", repo, ref))
         if ref not in self.refs:
+            if ref in self.merges:
+                return True
             raise LookupError(f"no ref answer scripted for {ref!r}")
         return _answer(self.refs[ref])
 

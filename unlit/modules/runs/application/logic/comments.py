@@ -232,10 +232,10 @@ def _escalation(payload: Mapping[str, Any]) -> tuple[Any, Any] | None:
     return None
 
 
-def _next_command(outcome: str, *, integrate_failed: bool, run_id: str, milestone_id: str, integrated: Any) -> str | None:
-    """What a person runs next: relaunch the milestone, resume the run, merge the integrated branch, or nothing."""
+def _next_command(outcome: str, *, integrate_failed: bool, run_id: str, relaunch: str, integrated: Any) -> str | None:
+    """What a person runs next: `relaunch`, resume the run, merge the integrated branch, or nothing."""
     if outcome == CANCELED or integrate_failed:
-        return f"unlit run --milestone {milestone_id}"
+        return relaunch
     if outcome in ("escalated", "paused"):
         return f"unlit resume {run_id}"
     if outcome == "done" and integrated:
@@ -249,8 +249,10 @@ def compose_run_end(
     milestone_id: str,
     token: str,
     payload: Mapping[str, Any],
+    story_id: str | None = None,
 ) -> Comment:
-    """The milestone card's run-end comment, read from the milestone run's outcome `payload`.
+    """The milestone card's run-end comment, read from the milestone run's outcome `payload`. `story_id` is the story
+    of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`.
 
     The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
     `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
@@ -284,7 +286,8 @@ def compose_run_end(
         line = f"integrate failed at {where}"
         lines.append(f"{line}: {_unlink(str(detail))}" if detail else line)
     following = _next_command(
-        outcome, integrate_failed=integrate_failed, run_id=run_id, milestone_id=milestone_id, integrated=integrated
+        outcome, integrate_failed=integrate_failed, run_id=run_id, integrated=integrated,
+        relaunch=f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
     )
     if following:
         lines.append(f"next: {_cmd(following)}")

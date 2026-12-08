@@ -170,9 +170,11 @@ def linear_range(listing: str) -> list[tuple[str, str]] | None:
     return [(row[0], row[1]) for row in rows]
 
 
-def excluded_range(base: str, origin_resolves: bool) -> list[str]:
-    """The revisions a task branch's range leaves out: `^<base>`, and `^origin/<base>` when that resolves."""
-    return [f"^{base}", f"^origin/{base}"] if origin_resolves else [f"^{base}"]
+def excluded_range(base: str, origin_resolves: bool, base_resolves: bool = True) -> list[str]:
+    """The revisions a task branch's range leaves out: `^<base>` when that resolves, and `^origin/<base>` when that
+    does."""
+    local = [f"^{base}"] if base_resolves else []
+    return [*local, f"^origin/{base}"] if origin_resolves else local
 
 
 def stale_ref(head_ref: str, tip: str, now: datetime) -> str:

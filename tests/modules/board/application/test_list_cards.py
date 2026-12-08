@@ -4,7 +4,26 @@ from pathlib import Path
 import pytest
 
 from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, C2_ID, F1_ID, HOME, K1_ID, K2_ID, LATER, P1_ID, UNKNOWN, a_card, a_detail
+from tests.modules.board.builders import (
+    AWAY,
+    C1_ID,
+    C2_ID,
+    F1_ID,
+    G1_ID,
+    GHOST,
+    HOME,
+    K1_ID,
+    K2_ID,
+    LATER,
+    M1_ID,
+    M2_ID,
+    MA_ID,
+    P1_ID,
+    UNKNOWN,
+    a_card,
+    a_comment,
+    a_detail,
+)
 from unlit.modules.board.contract import Blocker, Card, CardDetail, ListCards, Listed, Outside, Reference
 
 HERE = Path("/r/home")
@@ -19,6 +38,14 @@ K2_DONE = a_card(id=K2_ID, title="Newer child", status="done", parent_id=P1_ID, 
 F1 = a_card(id=F1_ID, title="Far")
 EARLIER = Blocker(C1_ID, "card", HOME, "Earlier", "todo", False)
 EARLIER_DONE = Blocker(C1_ID, "card", HOME, "Earlier", "done", True)
+G1 = a_card(id=G1_ID, title="Grandchild", parent_id=K1_ID, created_at="2026-05-01T00:00:00+00:00")
+ON_P1 = a_comment(id=M1_ID, entity_id=P1_ID, body="on the parent")
+ON_K1 = a_comment(id=M2_ID, entity_id=K1_ID, body="first on the child")
+ON_K1_AGAIN = a_comment(id=MA_ID, entity_id=K1_ID, body="again", created_at=LATER)
+CROSSED_REFS = ((P1_ID, K1_ID, "link"), (P1_ID, K1_ID, "explicit"), (P1_ID, GHOST, "explicit"), (F1_ID, K2_ID, "explicit"))
+K1_DETAIL = a_detail(K1, (G1_ID,), comments=(ON_K1, ON_K1_AGAIN),
+                     referenced_by=(Reference(P1_ID, "card", "Parent", "explicit"), Reference(P1_ID, "card", "Parent", "link")))
+K2_DETAIL = a_detail(K2, referenced_by=(Reference(F1_ID, "card", "Far", "explicit"),))
 
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
@@ -65,6 +92,18 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
                  Listed((a_detail(C1, refs=(Reference(C2_ID, "card", "Later", "explicit"),)),
                          a_detail(C2, referenced_by=(Reference(C1_ID, "card", "Earlier", "explicit"),)))),
                  id="each detail answers its references both ways"),
+    pytest.param({"cards": (*_home(P1, K1, K2, G1), (AWAY.id, F1)), "comments": (ON_P1, ON_K1, ON_K1_AGAIN),
+                  "refs": CROSSED_REFS},
+                 ListCards(HERE, None, None),
+                 Listed((a_detail(P1, (K1_ID, K2_ID), comments=(ON_P1,),
+                                  refs=(Reference(GHOST, None, None, "explicit"), Reference(K1_ID, "card", "Older child", "explicit"),
+                                        Reference(K1_ID, "card", "Older child", "link"))),
+                         K1_DETAIL, K2_DETAIL, a_detail(G1))),
+                 id="listing several cards gives each exactly its own children, comments, refs and referenced_by"),
+    pytest.param({"cards": (*_home(P1, K1, K2, G1), (AWAY.id, F1)), "comments": (ON_P1, ON_K1, ON_K1_AGAIN),
+                  "refs": CROSSED_REFS},
+                 ListCards(HERE, None, P1_ID), Listed((K1_DETAIL, K2_DETAIL)),
+                 id="a filtered list gives each listed card exactly its own data"),
 ])
 def test_list_cards(given, when, then):
     assert controller(**given).list_cards(when) == then

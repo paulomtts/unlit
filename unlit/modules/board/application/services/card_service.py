@@ -29,7 +29,7 @@ from unlit.modules.board.domain.errors import (
     UnknownBlocker,
 )
 from unlit.modules.board.domain.graph import Node
-from unlit.modules.board.domain.published import Card, CardDetail, CardTree, DocumentDetail, IssueDetail, Owner
+from unlit.modules.board.domain.published import Card, CardDetail, CardTree, Comment, DocumentDetail, IssueDetail, Owner, Reference
 from unlit.modules.board.domain.status import StoredStatus
 
 _BLOCKER_KINDS = ("card", "issue")
@@ -69,7 +69,7 @@ class CardService:
         self._repo.add(project.id, card, blocked_by)
         if description:
             self._links.reindex(card.id)
-        return self._detail(card, project, self._repo.graph(), None)
+        return self._detail(card, project, self._repo.graph())
 
     def show(self, cwd: Path, card_id: str) -> CardDetail | IssueDetail | DocumentDetail:
         self._project(cwd)
@@ -82,15 +82,13 @@ class CardService:
         card = self._repo.get(card_id)
         if card is None:
             return self._issues.show(cwd, card_id)
-        detail = self._detail(card, owner, self._repo.graph(), None)
+        detail = self._detail(card, owner, self._repo.graph())
         return replace(detail, rendered=self._links.rendered(card_id, card.description, detail.comments))
 
     def list_cards(self, cwd: Path, status: str | None, parent_id: str | None) -> tuple[CardDetail, ...]:
         project = self._project(cwd)
         cards = self._repo.in_project(project.id, status, parent_id)
-        graph = self._repo.graph()
-        index = child_index(graph)
-        return tuple(self._detail(card, project, graph, index) for card in cards)
+        return self._details(cards, project, self._repo.graph())
 
     def update(self, cwd: Path, card_id: str, title: str | None, description: str | None, status: str | None,
                parent_id: str | None, clear_parent: bool) -> CardDetail:
@@ -158,9 +156,7 @@ class CardService:
             self._check_in_project(project, parent_id)
         graph = self._repo.graph()
         ready = ready_cards(parent_id, self._repo.in_project(project.id, None, None), graph)
-        ready = ready if limit is None else ready[:limit]
-        index = child_index(graph)
-        return tuple(self._detail(card, project, graph, index) for card in ready)
+        return self._details(ready if limit is None else ready[:limit], project, graph)
 
     def _project(self, cwd: Path) -> Owner:
         return required_project(str(cwd), self._current.at(cwd))
@@ -176,16 +172,27 @@ class CardService:
         card = self._repo.get(card_id)
         if card is None:
             raise CardNotFound(card_id)
-        return self._detail(card, owner, self._repo.graph(), None)
+        return self._detail(card, owner, self._repo.graph())
 
-    def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node],
-                index: Mapping[str, list[str]] | None) -> CardDetail:
-        index = child_index(graph) if index is None else index
-        return CardDetail(card=card, children=self._repo.children(card.id), owner=owner,
-                          status=resolve_status(card.id, graph, index),
-                          blockers=blocker_entries(card.id, graph, index),
-                          comments=self._comments.on(card.id), refs=self._refs.outgoing(card.id),
-                          referenced_by=self._refs.incoming(card.id))
+    def _detail(self, card: Card, owner: Owner, graph: Mapping[str, Node]) -> CardDetail:
+        return _assembled(card, owner, graph, child_index(graph), self._repo.children(card.id), self._comments.on(card.id),
+                          self._refs.outgoing(card.id), self._refs.incoming(card.id))
+
+    def _details(self, cards: Sequence[Card], owner: Owner, graph: Mapping[str, Node]) -> tuple[CardDetail, ...]:
+        index = child_index(graph)
+        children = self._repo.children_in(owner.id)
+        comments: dict[str, list[Comment]] = {}
+        for comment in self._comments.in_project(owner.id):
+            comments.setdefault(comment.entity_id, []).append(comment)
+        refs, referenced_by = self._refs.outgoing_in(owner.id), self._refs.incoming_in(owner.id)
+        return tuple(_assembled(card, owner, graph, index, children.get(card.id, ()), tuple(comments.get(card.id, ())),
+                                refs.get(card.id, ()), referenced_by.get(card.id, ())) for card in cards)
+
+
+def _assembled(card: Card, owner: Owner, graph: Mapping[str, Node], index: Mapping[str, list[str]], children: tuple[str, ...],
+               comments: tuple[Comment, ...], refs: tuple[Reference, ...], referenced_by: tuple[Reference, ...]) -> CardDetail:
+    return CardDetail(card=card, children=children, owner=owner, status=resolve_status(card.id, graph, index),
+                      blockers=blocker_entries(card.id, graph, index), comments=comments, refs=refs, referenced_by=referenced_by)
 
 
 def _check_blocker(blocker_id: str, graph: Mapping[str, Node]) -> None:

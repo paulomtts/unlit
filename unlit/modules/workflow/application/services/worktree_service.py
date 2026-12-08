@@ -32,9 +32,9 @@ class WorktreeService:
 
         Returns `{"branch", "worktree", "branch_existed", "worktree_existed", "created", "commit_count"}`, in that order,
         then `"base_fast_forwarded": True` as a seventh key only when the base was fast-forwarded (never the key with
-        `False`): `worktree` is the stripped text given, `commit_count` the commits on `HEAD` not on the base
-        (`origin/<base>` when it resolves, else `<base>`), `0` when git's count is not a number. A missing branch is cut
-        from that base; an existing one is checked out as it is. A path git still has registered but whose folder is gone
+        `False`): `worktree` is the stripped text given, `commit_count` the commits on `HEAD` not on
+        `cut_ref(repo_dir, base)`, `0` when git's count is not a number. A missing branch is cut from that ref; an
+        existing one is checked out as it is. A path git still has registered but whose folder is gone
         is re-added with `-f`, unless the branch is checked out in a live folder at another path.
 
         With `fast_forward` true, local `base` is first fast-forwarded to `origin/<base>` when that loses nothing, whether
@@ -58,7 +58,7 @@ class WorktreeService:
         registered = worktree_paths(self._git.run(["-C", repo, "worktree", "list", "--porcelain"]))
         worktree_existed = self._is_live(target, registered)
         base_fast_forwarded = bool(fast_forward) and self._stale_base.fast_forward_base(repo, base)
-        resolved = self._resolved_base(repo, base)
+        resolved = self.cut_ref(repo, base)
         created = False
         if not worktree_existed:
             with self._lock.held(repo):
@@ -94,9 +94,11 @@ class WorktreeService:
         `GitError` from it propagates."""
         return self._is_live(worktree, worktree_paths(self._git.run(["-C", repo_dir, "worktree", "list", "--porcelain"])))
 
-    def _resolved_base(self, repo: str, base: str) -> str:
+    def cut_ref(self, repo_dir: str, base: str) -> str:
+        """The ref a card's branch is cut from and measured against: `origin/<base>` when that resolves in the repository
+        at `repo_dir`, else `base`. Runs that one probe; its `GitError` means `base`."""
         try:
-            self._git.run(["-C", repo, "rev-parse", "--verify", "--quiet", f"origin/{base}"])
+            self._git.run(["-C", repo_dir, "rev-parse", "--verify", "--quiet", f"origin/{base}"])
         except GitError:
             return base
         return f"origin/{base}"

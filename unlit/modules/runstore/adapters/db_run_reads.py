@@ -12,7 +12,7 @@ from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
 from unlit.modules.runstore.domain.comment_row import CommentRow
-from unlit.modules.runstore.domain.errors import JournalError
+from unlit.modules.runstore.domain.errors import JournalError, RefusedValueError
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 
 
@@ -55,7 +55,8 @@ class DbRunReads:
             lines = self._events.run_lines(run_id, connection=connection)
         if not lines:
             raise JournalError(f"run {run_id!r} has no events")
-        return self._replay.replay(lines).model_dump(mode="json")
+        with RefusedValueError.raising():
+            return self._replay.replay(lines).model_dump(mode="json")
 
     def latest_open_checkpoint(self, card_id: str, workflow: str) -> Checkpoint | None:
         """The newest open checkpoint of `card_id` under `workflow`."""
@@ -82,7 +83,8 @@ class DbRunReads:
             project = self._projects.lookup(root, connection=connection)
         if project is None:
             return None
-        conflicts = self._leases.claim_conflicts(keys, project_id=project, is_live=is_live, run_id=excluding)
+        with RefusedValueError.raising():
+            conflicts = self._leases.claim_conflicts(keys, project_id=project, is_live=is_live, run_id=excluding)
         return conflicts[0] if conflicts else None
 
     def live_lease(self, run_id: str, is_live: Callable[[LeaseRow], bool]) -> LeaseRow | None:

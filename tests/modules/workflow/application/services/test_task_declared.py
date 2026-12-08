@@ -19,11 +19,11 @@ from unlit.modules.workflow.application.logic.plan_check import has_validated_pl
 from unlit.modules.workflow.application.logic.prompt import render_prompt
 from unlit.modules.workflow.domain.phases import AgentPhase, Retry, Step
 from unlit.modules.workflow.domain.results import (
-    RESULT_MODELS,
     CriticResult,
     ExploreResult,
     ImplementResult,
     PlanResult,
+    ResolveResult,
     ReviewResult,
     SpecResult,
     Verification,
@@ -287,10 +287,11 @@ def test_no_phase_declares_plan_hash_before_docs_commit_runs():
     assert all(names.index("docs_commit") < names.index(name) for name in declaring)
 
 
-def test_every_declared_result_model_is_in_the_shipped_table():
+def test_every_declared_result_model_is_a_shipped_result_model():
+    shipped = (ExploreResult, CriticResult, SpecResult, PlanResult, ImplementResult, ReviewResult, ResolveResult)
     models = [phase.result for phase in TASK.phases if isinstance(phase, AgentPhase) and phase.result is not None]
     assert len(models) == 7
-    assert [RESULT_MODELS[model.__name__] for model in models] == models
+    assert all(model in shipped for model in models)
 
 
 def test_both_validation_phases_declare_the_same_critic_model():

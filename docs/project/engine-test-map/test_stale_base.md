@@ -5,11 +5,11 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 
 ## Findings
 
-1. **The stale base is proved in two halves, never on real git end to end.** The git tier may import only adapters and
-   domain, and `StaleBaseService` and `WorktreeService` are services, so no tier runs them over the real `GitCli`. `G`
-   proves what each command `fast_forward_base` issues does to a real repository; `SB` and `S` prove that the services
-   issue the right commands in the right order, under the lock where it must be, for every state, over `FakeGitPort`
-   and `FakeRepositoryLock`. Milestone 5.
+1. **The stale base was proved in two halves, never on real git end to end.** Card runs in a clone one commit behind
+   its origin now fast-forward a checked-out base and one checked out nowhere, and leave a base with local-only commits
+   (checked out or not) and a dirty checkout alone, through the built app
+   (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
+   and its four neighbours). None, by design (the git tier still proves each command and the services their order).
 2. **The repository lock is a port with a fake, and no adapter.** Both services hold `RepositoryLock`. The `harness`
    use case that holds a project lock across a block is `HoldProjectLock` (card `5c5fda84`), over one
    `ProcessLocks(settings.data_dir)` the bootstrap builds; no adapter implements `RepositoryLock` over it (name
@@ -17,6 +17,13 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 3. **A checked-out base is re-checked under the lock for cleanliness, not for its tip.** If another writer moves it
    between the ancestor check and the lock, `merge --ff-only` either refuses (`False`) or finds nothing to do, and the
    step then reports `True` without having moved it. No commit can be lost. Milestone 4, the maintainer's call.
+4. **A card whose local base could not be fast-forwarded escalated at review.** The worktree was cut from
+   `origin/<base>` while the coder's and the reviewer's briefs named `<base>`, so with a dirty or diverged local base
+   behind origin the upstream commits counted as the card's, as in `am`; the docs commit likewise recreated a stale
+   branch from a diverged local base and did nothing for a base only origin holds. Closed by one cut ref
+   (`WorktreeService.cut_ref`) for the cut, the briefs and the docs commit, proved end to end by
+   `tests/scenario/test_bootstrap_stale_base_review.py`; see
+   [engine-deviations.md](../engine-deviations.md#a-card-is-measured-against-the-ref-it-was-cut-from).
 
 ## Where each name went
 
@@ -72,3 +79,5 @@ Abbreviations: as in [test_worktree.md](test_worktree.md); `SB` is
 | | added | `SB::test_fast_forward_base[an error other than a git failure from a probe propagates]` | not read as `False` |
 | | added | `SB::test_the_stale_base_never_rewrites` | over every row's calls |
 | | added | `G::test_what_each_stale_base_command_does_to_a_repository[merge-base is-ancestor reversed fails]` | the strict-ancestor direction |
+| | added | `tests/modules/workflow/application/test_walk_task.py::test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from` | Finding 4 |
+| | added | `B::test_retire_stale_branch[a local base that left origin is not the new base]`, `B::test_retire_stale_branch[a stale branch on a base only origin holds is recreated on it]`, `B::test_backfill[a base only origin holds is stamped against it]` | Finding 4 |

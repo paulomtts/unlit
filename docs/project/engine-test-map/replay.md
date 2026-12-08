@@ -14,16 +14,17 @@ recording, with the card that decided so and the reason: the scenario's own chec
 ## Findings
 
 None of the replays of cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`, `4b324ec4` and `4bde458b`
-shows a difference that a mask hid.
+shows a difference that a mask hid. The maintainer accepted the 17 `left` rows below, Findings 1 to 6, on 2026-12-07:
+they are not an open call.
 
 1. `contract_resume`'s form is left: its run L of s3 finds K's validated plan in the reused worktree and skips `spec`
    to `mark_validated` (the [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to)
    deviation), so its events, heads and done comment differ from the recording in ways no rewrite expresses; its own
-   checks still run against `unlit`. Milestone 5, the maintainer's call.
+   checks still run against `unlit`. None, by design (accepted by the maintainer on 2026-12-07).
 2. `contract_backup`'s form is left: the recording holds the backup's size unmasked (`contract_backup.json:244,293,311`,
    `258048`), and `unlit`'s `runs.db` records absolute paths, so its size follows the length of the replay's temporary
    folder (`253952`, `262144` and `270336` bytes in three folders); a value that differs by folder cannot be compared.
-   Its own checks still run against `unlit`. Milestone 5, the maintainer's call.
+   Its own checks still run against `unlit`. None, by design (accepted by the maintainer on 2026-12-07).
 3. `milestone_review_fail_relaunch`'s, `milestone_parked_continues`' and `parallel_relaunch_after_escalation`'s forms
    are left: a relaunched or resumed card (b1, b1 and b2) finds its own validated plan in its reused worktree and
    skips `spec` to `validate_plan` (the
@@ -31,7 +32,7 @@ shows a difference that a mask hid.
    where `am` re-planned and its done comment names a spec (`milestone_review_fail_relaunch.json:93`,
    `milestone_parked_continues.json:62`, `parallel_relaunch_after_escalation.json:102`), so the launches, sequence
    numbers and `git log` sha ranks differ in ways no rewrite expresses, as entry 1 for `contract_resume`; their own
-   checks still run against `unlit`. Milestone 5, the maintainer's call.
+   checks still run against `unlit`. None, by design (accepted by the maintainer on 2026-12-07).
 4. `parallel_one_lane`'s, `board_blocked_pair`'s, `board_stacks_on_blocker`'s, `board_three_chain`'s,
    `detached_board`'s, `detached_milestone`'s and `detached_milestone_pause_resume`'s forms are not reproducible: the
    order of the integrate branch's `git log`, and so the `<sha:N>` ranks the mask hands out by first appearance, follows
@@ -44,7 +45,7 @@ shows a difference that a mask hid.
    (`--max-concurrent 1`): the tie is between commits of one lane landing in the same second, a `feat: implement this
    card` commit and a `docs: add spec and plan ...` commit or a merge trading places, so three replays differed by 32,
    20 and 32 (`multi_claimed_card_refused`), 0, 16 and 0 (`multi_prefix_in_use_refused`) and 32, 16 and 20
-   (`multi_resume_takes_over`). Their own checks still run against `unlit`. Milestone 5, the maintainer's call.
+   (`multi_resume_takes_over`). Their own checks still run against `unlit`. None, by design (accepted by the maintainer on 2026-12-07).
 5. `board_down_comments` cannot be driven: the scenario downs comments with a `brd` shim first on the sandbox's `PATH`
    that fails every `brd comment`, and `unlit` reaches its board in process, so the shim is never called and no
    comment fails (`run 1 warnings: 0 comment warnings, expected 5`); neither its form nor its checks run. What it
@@ -52,7 +53,7 @@ shows a difference that a mask hid.
    `FakeBoardPort` by `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`,
    `::test_board_down_leaves_rows_pending_then_posts_them_later` and
    `::test_three_failures_abandon_a_row_with_one_warning_each_flush`. A fault switch in `unlit` for the board's comment
-   writes would let the replay drive it. Milestone 5, the maintainer's call.
+   writes would let the replay drive it. None, by design (accepted by the maintainer on 2026-12-07).
 6. `store_busy_exit_3`'s form is left: its stderr's `missed a heartbeat` lines, how many and where among the cleanup
    lines, follow where the lease heartbeat's 5 s period (`HEARTBEAT_SECONDS`,
    `unlit/modules/runstore/adapters/live_control.py`) stands when the scenario takes the foreign lock, a time set by
@@ -61,8 +62,7 @@ shows a difference that a mask hid.
    heartbeat`, `close_window`, `missed a heartbeat`, `release_claims`, `release_lease`, and a slower or faster runner
    can print zero, one or two heartbeat lines in either place. The other difference, `5 attempt(s)` where the
    recording says `1 attempt(s)`, is the [busy timeout](../engine-deviations.md#the-writers-busy-timeout-is-250-ms)
-   deviation and would be an expectation were the form compared. Its own checks still run against `unlit`. Milestone 5,
-   the maintainer's call.
+   deviation and would be an expectation were the form compared. Its own checks still run against `unlit`. None, by design (accepted by the maintainer on 2026-12-07).
 
 ## Scenarios
 
@@ -127,7 +127,7 @@ shows a difference that a mask hid.
 | `store_two_processes_in_order` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[store_two_processes_in_order]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t) |
 | `store_busy_exit_3` | left | | card 03.5.9.7, the stderr's missed-heartbeat lines follow the heartbeat's period against the foreign lock, so the form is not reproducible (Findings 6); `unlit` fix: a journal write that gives up mid-walk is `StoreBusyError`, not `SubtaskWalkError`; replay seam: `store_contention.STORE_NAME` names `runs.db`; `test_a_scenario_whose_form_is_left_still_passes_its_checks[store_busy_exit_3]` runs its own checks against `unlit` |
 | `contract_am` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]` | [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
-| `contract_run` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [board error argv](../engine-deviations.md#boarderror-carries-no-argv-and-no-exit_code), [board init](../engine-deviations.md#the-boards-no-project-refusal-names-unlit-init), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own), [usage width](../engine-deviations.md#help-and-usage-text-is-unlits-own); `unlit` fix: `--isolation`'s usage error names its choices without `Value error, ` |
+| `contract_run` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [board error argv](../engine-deviations.md#boarderror-carries-no-argv-and-no-exit_code), [board init](../engine-deviations.md#the-boards-no-project-refusal-names-unlit-init), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own), [usage width](../engine-deviations.md#help-and-usage-text-is-unlits-own), [card shape](../engine-deviations.md#a-misshapen-milestone-is-refused-before-anything-starts); `unlit` fix: `--isolation`'s usage error names its choices without `Value error, ` |
 | `contract_status` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_status]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own); `unlit` fix: the usage line shows `[RUN_ID]` once |
 | `contract_runs` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_runs]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |
 | `contract_events` | deviation | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_events]` | [run tree](../engine-deviations.md#the-run-tree-lies-in-unlits-data-folder), [ISO datetimes](../engine-deviations.md#every-datetime-prints-as-iso-8601-with-a-t), [refusals name unlit](../engine-deviations.md#every-refusal-names-the-unlit-command), [help text](../engine-deviations.md#help-and-usage-text-is-unlits-own) |

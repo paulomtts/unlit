@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from unlit.modules.board.domain.published import Reference, StoredRef
@@ -38,6 +38,18 @@ class RefRepo(Protocol):
     def incoming(self, entity_id: str) -> tuple[Reference, ...]:
         """The references made to `entity_id` from any project, every `explicit` one before every `link` one, then
         ascending by the source's id, each describing the source; `()` when there are none. Reads only."""
+        ...
+
+    def outgoing_in(self, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        """Each entity of the project whose id is `project_id` that makes a reference, by id, with the references it
+        makes exactly as `outgoing` answers them; an entity that makes none is no key, and a project whose entities make
+        none answers `{}`. Reads only."""
+        ...
+
+    def incoming_in(self, project_id: str) -> Mapping[str, tuple[Reference, ...]]:
+        """Each entity of the project whose id is `project_id` that a reference is made to, from any project, by id, with
+        those references exactly as `incoming` answers them; an entity no reference is made to is no key, and a project
+        none is made to answers `{}`. Reads only."""
         ...
 
     def explicit_from(self, project_id: str) -> tuple[StoredRef, ...]:

@@ -14,6 +14,7 @@ from pygents import Agent, AgentRegistry
 from pygents.errors import UnregisteredAgentError
 
 from unlit.kernel.stop import StopSignal
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.adapters.workflow_compiler import Compiled, WorkflowCompiler
@@ -21,7 +22,7 @@ from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy
 from unlit.modules.workflow.domain.phases import AgentPhase, Step, Workflow
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.run_state import RunDeps
 from unlit.modules.workflow.domain.step_run import StepOutcome
 from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
 from unlit.modules.workflow.domain.walk_plan import WalkPlan

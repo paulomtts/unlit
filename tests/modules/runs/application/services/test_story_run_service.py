@@ -128,13 +128,13 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
     }
     cancel = compose_canceled(
         run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH,
-        relaunch=f"unlit run --milestone {MILESTONE}",
+        relaunch=f"unlit run --story {A}",
     )
     assert (list(report.items()), [entry[1] for entry in rig.driven()], rig.statuses(), rig.posts()) == (
         list(expected.items()),
         [A1],
         {"run": "canceled", A: "stopped", A1: "stopped", A2: "pending"},
-        [post(cancel), post(run_end(expected))],
+        [post(cancel), post(run_end(expected, story_id=A))],
     )
 
 

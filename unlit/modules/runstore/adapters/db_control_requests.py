@@ -12,6 +12,7 @@ from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.domain.control_request import ControlLife, ControlTarget
+from unlit.modules.runstore.domain.errors import RefusedValueError
 from unlit.modules.runstore.domain.journal import JournalLine
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.published import ControlRecord
@@ -53,12 +54,12 @@ class DbControlRequests:
         requests addressed to the lease's token are read. When one covers `command`, nothing is written and the answer
         is that row with `already`. Otherwise one `run_controls` row and its `control_requested` event (source `live`,
         stamped `now`) are written together, and the answer is the new row. `effective` is worked out over every row
-        addressed to the token. Any error inside the transaction rolls it back and propagates unchanged; so does a busy
-        database's `sqlite3.OperationalError`.
+        addressed to the token. Any error inside the transaction rolls it back and propagates unchanged, a `ValueError`
+        as `RefusedValueError`; a busy database's `sqlite3.OperationalError` propagates.
         """
         self._database.open_db().close()
         try:
-            with self._client.connect() as connection, immediate(connection):
+            with RefusedValueError.raising(), self._client.connect() as connection, immediate(connection):
                 lease = self._leases.read_lease(run_id, connection=connection)
                 target = ControlTarget(
                     run_id=run_id,

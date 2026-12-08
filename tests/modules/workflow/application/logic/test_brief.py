@@ -16,7 +16,15 @@ from unlit.modules.workflow.application.logic.prompt import render_prompt
 from unlit.modules.workflow.domain.errors import EngineError
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
-from unlit.modules.workflow.domain.results import RESULT_MODELS, SpecResult
+from unlit.modules.workflow.domain.results import (
+    CriticResult,
+    ExploreResult,
+    ImplementResult,
+    PlanResult,
+    ResolveResult,
+    ReviewResult,
+    SpecResult,
+)
 from unlit.modules.workflow.domain.roles import Policy, RoleBundle
 
 POLICY = Policy(allowed_tools=["Read", "Edit"], default_model={"claude": "sonnet"}, max_attempts=2)
@@ -294,29 +302,22 @@ def test_the_spec_authors_contract_names_its_path_and_embeds_the_real_schema():
     assert set(fenced_json(brief)["properties"]) == {"path", "note"}
 
 
-@pytest.mark.parametrize("name", [
-    pytest.param("CriticResult", id="the critic result embeds its own schema"),
-    pytest.param("ExploreResult", id="the explore result embeds its own schema"),
-    pytest.param("ImplementResult", id="the implement result embeds its own schema"),
-    pytest.param("PlanResult", id="the plan result embeds its own schema"),
-    pytest.param("ResolveResult", id="the resolve result embeds its own schema"),
-    pytest.param("ReviewResult", id="the review result embeds its own schema"),
-    pytest.param("SpecResult", id="the spec result embeds its own schema"),
+@pytest.mark.parametrize("model", [
+    pytest.param(CriticResult, id="the critic result embeds its own schema"),
+    pytest.param(ExploreResult, id="the explore result embeds its own schema"),
+    pytest.param(ImplementResult, id="the implement result embeds its own schema"),
+    pytest.param(PlanResult, id="the plan result embeds its own schema"),
+    pytest.param(ResolveResult, id="the resolve result embeds its own schema"),
+    pytest.param(ReviewResult, id="the review result embeds its own schema"),
+    pytest.param(SpecResult, id="the spec result embeds its own schema"),
 ])
-def test_every_shipped_result_model_embeds_its_own_schema_in_the_contract(name):
-    model = RESULT_MODELS[name]
-    result_path = f"/var/unlit/runs/r1/card/{name}.1/result.json"
+def test_every_shipped_result_model_embeds_its_own_schema_in_the_contract(model):
+    result_path = f"/var/unlit/runs/r1/card/{model.__name__}.1/result.json"
 
     brief = compose_brief(role(), rendered(), result_path=Path(result_path), result_model=model)
 
     assert result_path in brief
     assert fenced_json(brief) == model.model_json_schema()
-
-
-def test_the_rows_cover_every_shipped_result_model():
-    assert sorted(RESULT_MODELS) == [
-        "CriticResult", "ExploreResult", "ImplementResult", "PlanResult", "ResolveResult", "ReviewResult", "SpecResult",
-    ]
 
 
 def test_the_contract_says_write_valid_json_and_stay_out_of_the_worktree():

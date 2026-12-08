@@ -9,12 +9,13 @@ from pygents import Agent, AgentRegistry, ContextPool, ContextQueue
 from pygents.errors import UnregisteredAgentError
 
 from unlit.modules.workflow.adapters.checkpoint_hooks import CheckpointHooks
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.workflow_compiler import WorkflowCompiler
 from unlit.modules.workflow.application.ports.subtask_engine import SubtaskEngine
 from unlit.modules.workflow.domain.context_codec import SKIPPED, SUBTASK, ContextCodec
 from unlit.modules.workflow.domain.errors import EngineError, Escalated, JournalBusy, Parked
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.run_state import RunDeps
 from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
 from unlit.modules.workflow.domain.walk_plan import WalkPlan
 

@@ -12,13 +12,14 @@ from typing import Any, ClassVar
 
 from pygents import ContextItem, ContextPool, ContextQueue, Turn, tool
 
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.context_codec import ContextCodec
 from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, Escalated, JournalBusy, LimitWaitInterrupted
-from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Workflow
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.phases import AgentPhase, Workflow
+from unlit.modules.workflow.domain.run_state import RunDeps
 
 STEP_COMMANDS = 8
 """How many verification commands, each running to `VERIFY_TIMEOUT`, a step turn outlasts."""
@@ -44,19 +45,17 @@ class Compiled:
     def turn_for(self, name: str, loop: int, allowance: float = 0.0) -> Turn:
         """The turn of phase `name` at `loop`, its kwargs `{"phase": name, "loop": loop}`.
 
-        An agent phase's turn runs `agent_phase` with its declared timeout, raised to `launcher_timeout(name)` plus
-        `LAUNCHER_MARGIN` when that is set and larger, then grown by `allowance` seconds; `launcher_timeout` is asked
-        for agent phases only. A step's turn runs `step_phase` with `STEP_TIMEOUT`, whatever `allowance` is. A name not
-        in the workflow raises `WorkflowError`.
+        An agent phase's turn runs `agent_phase` with the phase's `turn_timeout` of `launcher_timeout(name)` (none when
+        `launcher_timeout` is not set) and `allowance`; `launcher_timeout` is asked for agent phases only. A step's turn
+        runs `step_phase` with `STEP_TIMEOUT`, whatever `allowance` is. A name not in the workflow raises
+        `WorkflowError`.
         """
         p = self.workflow.phase(name)
         kwargs = {"phase": name, "loop": loop}
         if not isinstance(p, AgentPhase):
             return Turn(self.step_phase, timeout=STEP_TIMEOUT, kwargs=kwargs)
-        timeout = p.timeout.total_seconds()
-        if self.launcher_timeout is not None:
-            timeout = max(timeout, self.launcher_timeout(name) + LAUNCHER_MARGIN.total_seconds())
-        return Turn(self.agent_phase, timeout=timeout + allowance, kwargs=kwargs)
+        launcher = self.launcher_timeout(name) if self.launcher_timeout is not None else None
+        return Turn(self.agent_phase, timeout=p.turn_timeout(launcher, allowance), kwargs=kwargs)
 
     def first_turn(self, allowance: float = 0.0) -> Turn:
         """The turn of the first declared phase, at loop 0."""
@@ -101,6 +100,14 @@ class WorkflowCompiler:
         return deps
 
     @staticmethod
+    async def _against_cut_ref(deps: RunDeps, phase: Any, table: dict[str, Any]) -> dict[str, Any]:
+        """`table` as the prompt of `phase` reads it: when the phase takes `base_branch` and the run has a `cut_ref`, a
+        copy whose `base` is the ref the subtask's branch is cut from."""
+        if deps.cut_ref is None or "base_branch" not in phase.inputs:
+            return table
+        return {**table, "base": await ThreadBridge.call_step(deps.cut_ref, {"base": table["base"]})}
+
+    @staticmethod
     def _rename(fn: Any, name: str) -> None:
         """Name `fn` `name`, as both `__name__` and `__qualname__`."""
         fn.__name__ = name
@@ -124,7 +131,7 @@ class WorkflowCompiler:
             if deps.render is None:
                 raise EngineError("is an agent phase, but no prompt renderer was injected", phase=phase)
             table = PoolCodec.binding_table(pool, memory, phase)
-            rendered = deps.render(p, table)
+            rendered = deps.render(p, await WorkflowCompiler._against_cut_ref(deps, p, table))
             adoption = deps.take_adoption(phase, loop)
             adopt = getattr(runner, "adopt", None)
             try:
@@ -139,9 +146,10 @@ class WorkflowCompiler:
             except JournalBusy:
                 raise
             except AgentPhaseFailed as failure:
-                if p.on_fail is not None and loop < p.on_fail.max_loops:
-                    yield ContextItem(content={"for": p.on_fail.phase, "from": phase, "detail": failure.detail})
-                    yield compiled.turn_for(p.on_fail.phase, loop + 1, deps.turn_allowance)
+                goto = p.loop_back(loop)
+                if goto is not None:
+                    yield ContextItem(content={"for": goto.phase, "from": phase, "detail": failure.detail})
+                    yield compiled.turn_for(goto.phase, loop + 1, deps.turn_allowance)
                     return
                 raise Escalated(phase, failure.detail, result=failure.result) from failure
             except LimitWaitInterrupted:
@@ -172,8 +180,7 @@ class WorkflowCompiler:
             else:
                 yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(outcome.result))
                 if outcome.skip_to is not None:
-                    names = compiled.workflow.phase_names
-                    deps.skipped.extend(names[names.index(phase) + 1:names.index(outcome.skip_to)])
+                    deps.skipped.extend(compiled.workflow.skipped_between(phase, outcome.skip_to))
                     yield compiled.turn_for(outcome.skip_to, loop, deps.turn_allowance)
                     return
             nxt = compiled.after(phase, loop, deps.turn_allowance)

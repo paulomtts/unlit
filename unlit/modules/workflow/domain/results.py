@@ -96,19 +96,3 @@ class ResolveResult(_Result):
 
     resolved: bool
     summary: str
-
-
-RESULT_MODELS: dict[str, type[BaseModel]] = {
-    "ExploreResult": ExploreResult,
-    "CriticResult": CriticResult,
-    "SpecResult": SpecResult,
-    "PlanResult": PlanResult,
-    "ImplementResult": ImplementResult,
-    "ReviewResult": ReviewResult,
-    "ResolveResult": ResolveResult,
-}
-"""Every result model a declared phase may name, keyed by class name.
-
-Verification is absent: it is reached only as ExploreResult.verification.
-"""
-

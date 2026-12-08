@@ -1,12 +1,10 @@
 import inspect
 import typing
-from datetime import datetime
 
 import pytest
 
 from tests.modules.harness.stub_dispatch import StubDispatch
-from unlit.kernel.limits import LimitHit
-from unlit.modules.harness.domain.adapter import HarnessAdapter, HarnessDispatch, LimitReporting
+from unlit.modules.harness.domain.adapter import HarnessAdapter, HarnessDispatch
 
 
 class StubAdapter:
@@ -43,7 +41,6 @@ def test_a_structural_stub_satisfies_the_adapter_interface():
 
 @pytest.mark.parametrize("protocol", [
     pytest.param(HarnessAdapter, id="harness-adapter"),
-    pytest.param(LimitReporting, id="limit-reporting"),
     pytest.param(HarnessDispatch, id="harness-dispatch"),
 ])
 def test_the_protocols_are_not_runtime_checkable(protocol):
@@ -51,8 +48,5 @@ def test_the_protocols_are_not_runtime_checkable(protocol):
         isinstance(StubAdapter(), protocol)
 
 
-def test_limit_reporting_and_the_dispatch_declare_exactly_their_members():
-    assert typing.get_protocol_members(LimitReporting) == {"limit_hit"}
-    assert list(inspect.signature(LimitReporting.limit_hit).parameters) == ["self", "text", "now"]
-    assert typing.get_type_hints(LimitReporting.limit_hit) == {"text": str, "now": datetime, "return": LimitHit | None}
+def test_the_dispatch_declares_exactly_its_five_fields():
     assert typing.get_protocol_members(HarnessDispatch) == {"harness", "model", "cwd", "prompt_path", "result_path"}
