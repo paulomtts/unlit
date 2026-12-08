@@ -12,14 +12,29 @@ from tests.modules.workflow.application.services.declared_workflows import (
 )
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
+from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
+from unlit.modules.workflow.application.logic.gates import plan_hash_gate_adapter
+from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
+from unlit.modules.workflow.domain.declaration import StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowError
-from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Workflow
+from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
+from unlit.modules.workflow.domain.results import CriticResult, FixResult
 
 SHIPPED = ["coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
 BROKEN_EXPLORER = RoleBundleError("system.md is empty", role="explorer", path=Path("explorer/system.md"))
 BROKEN_RESOLVER = RoleBundleError("system.md is empty", role="resolver", path=Path("resolver/system.md"))
 BROKEN_CODER = RoleBundleError("policy.toml is missing", role="coder", path=Path("coder/policy.toml"))
+CHECK_NAMES = {"run_check", "no_findings", "protected_untouched", "fix_committed", "check_is_clean", "fix"}
+AGENT_RESULTS = {
+    "explore": "explore",
+    "spec": "spec",
+    "validate_spec": "critic",
+    "plan": "plan",
+    "validate_plan": "critic",
+    "implement": "implement",
+    "review": "review",
+}
 
 
 def agent_timeouts(workflow: Workflow) -> dict[str, timedelta]:
@@ -174,3 +189,115 @@ def test_the_agent_phase_names_are_the_declared_workflows_agent_phases():
         agent_phase_names(service.task(), service.task()),
         "worktree" in service.task().phase_names,
     ) == (task, (*task, "resolve"), task, True)
+
+
+def test_the_registry_names_exactly_these():
+    registry = declared().service.registry()
+    assert sorted(registry.steps) == [
+        "commit_documents", "ensure_worktree", "find_validated_plan", "mark_validated", "run_suite", "set_card_status"]
+    assert sorted(registry.gates) == [
+        "critic_blockers", "exploration_output", "implement_blocked", "merge_completed", "plan_hash", "review",
+        "review_blockers", "stale_branch", "verification", "verification_passed"]
+    assert sorted(registry.predicates) == ["has_validated_plan"]
+    assert sorted(registry.results) == ["critic", "explore", "implement", "plan", "resolve", "review", "spec"]
+
+
+def test_a_step_may_be_given_only_these_arguments():
+    steps = declared().service.registry().steps
+    assert {name: dict(entry.args) for name, entry in steps.items() if entry.args} == {
+        "ensure_worktree": {"fast_forward": (True, False)},
+        "set_card_status": {"status": ("in_progress", "done")},
+    }
+
+
+def test_every_entry_is_the_code_todays_task_and_integrate_use():
+    service = declared().service
+    registry = service.registry()
+    task, integrate = service.task(), service.integrate()
+    steps = registry.steps
+    assert steps["ensure_worktree"].run == task.phase("worktree").run
+    assert steps["run_suite"].run == task.phase("verify").run
+    assert (steps["set_card_status"].run, steps["set_card_status"].run) == (
+        task.phase("mark_in_progress").run, task.phase("mark_done").run)
+    assert steps["find_validated_plan"].run == task.phase("plan_check").run
+    assert steps["mark_validated"].run == task.phase("mark_validated").run
+    assert steps["commit_documents"].run == task.phase("docs_commit").run
+    assert registry.gates["plan_hash"] is plan_hash_gate_adapter
+    assert registry.gates["merge_completed"] == integrate.phase("resolve").gates[0]
+    assert registry.predicates["has_validated_plan"] is task.phase("plan_check").when
+    assert registry.results["critic"] is CriticResult
+    assert all(task.phase(phase).result is registry.results[name] for phase, name in AGENT_RESULTS.items())
+    assert integrate.phase("resolve").result is registry.results["resolve"]
+
+
+def test_with_a_checker_the_registry_also_names_the_check_phases():
+    built = declared()
+    unchecked, checked, task = built.service.registry(), built.service.registry(checked=True), built.service.task(1)
+    assert checked.steps["run_check"] == StepEntry(task.phase("check").run)
+    assert checked.steps["run_check"].run == task.phase("recheck").run
+    assert checked.steps["run_check"].run == built.checks.run
+    assert checked.gates["no_findings"] is no_findings_gate
+    assert checked.gates["no_findings"] is task.phase("recheck").gates[0]
+    assert (checked.gates["protected_untouched"], checked.gates["fix_committed"]) == task.phase("fix").gates
+    assert checked.predicates["check_is_clean"] is check_is_clean
+    assert checked.predicates["check_is_clean"] is task.phase("check").when
+    assert checked.results["fix"] is FixResult
+    assert checked.results["fix"] is task.phase("fix").result
+    assert (
+        {name: checked.steps[name] for name in unchecked.steps},
+        {name: checked.gates[name] for name in unchecked.gates},
+        {name: checked.predicates[name] for name in unchecked.predicates},
+        {name: checked.results[name] for name in unchecked.results},
+    ) == (dict(unchecked.steps), dict(unchecked.gates), dict(unchecked.predicates), dict(unchecked.results))
+    assert (
+        set(checked.steps) | set(checked.gates) | set(checked.predicates) | set(checked.results)
+    ) - (set(unchecked.steps) | set(unchecked.gates) | set(unchecked.predicates) | set(unchecked.results)) == CHECK_NAMES
+    assert CHECK_NAMES & (set(unchecked.steps) | set(unchecked.gates) | set(unchecked.predicates) | set(unchecked.results)) == set()
+
+
+def test_each_call_builds_a_new_equal_registry():
+    service = declared().service
+    first, second = service.registry(), service.registry()
+    assert (first == second, first == service.registry(checked=True)) == (True, False)
+    assert service.registry(checked=True) == service.registry(checked=True)
+    firsts = (first.steps, first.gates, first.predicates, first.results)
+    seconds = (second.steps, second.gates, second.predicates, second.results)
+    assert [a is b for a, b in zip(firsts, seconds)] == [False, False, False, False]
+    assert (first.gates is GATES, first.predicates is PREDICATES, first.results is RESULTS) == (False, False, False)
+
+
+def test_a_changed_table_does_not_reach_the_next_registry():
+    service = declared().service
+    handed = service.registry()
+    handed.steps["stray"] = StepEntry(check_is_clean)
+    handed.gates["stray"] = no_findings_gate
+    handed.predicates["stray"] = check_is_clean
+    handed.results["stray"] = FixResult
+    fresh = service.registry()
+    assert [
+        "stray" in table
+        for table in (fresh.steps, fresh.gates, fresh.predicates, fresh.results, GATES, PREDICATES, RESULTS)
+    ] == [False] * 7
+
+
+def test_two_services_build_registries_apart():
+    first, second = declared(), declared()
+    theirs = second.service.registry()
+    assert first.service.registry() != theirs
+    assert theirs.steps["ensure_worktree"].run == second.worktree.ensure
+    assert theirs.steps["ensure_worktree"].run != first.worktree.ensure
+    assert theirs.gates["merge_completed"] == second.merge_gate.merge_completed_gate
+
+
+def test_every_gate_predicate_and_result_todays_workflows_use_is_named():
+    service = declared().service
+    registry = service.registry(checked=True)
+    phases = service.task(1).phases + service.integrate().phases
+    gates = list(registry.gates.values())
+    runs = [entry.run for entry in registry.steps.values()]
+    predicates = list(registry.predicates.values())
+    results = list(registry.results.values())
+    assert [gate for phase in phases for gate in phase.gates if gate not in gates] == []
+    assert [phase.name for phase in phases if isinstance(phase, Step) and phase.run not in runs] == []
+    assert [phase.name for phase in phases if isinstance(phase, Step) and phase.when is not None and phase.when not in predicates] == []
+    assert [phase.name for phase in phases if isinstance(phase, AgentPhase) and phase.result not in results] == []

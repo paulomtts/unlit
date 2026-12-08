@@ -17,6 +17,7 @@ from unlit.modules.workflow.application.logic.gates import (
 )
 from unlit.modules.workflow.application.logic.plan_check import has_validated_plan
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
+from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
@@ -26,6 +27,7 @@ from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import WorkflowDescription
+from unlit.modules.workflow.domain.declaration import Registry, StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, Workflow
 from unlit.modules.workflow.domain.results import (
@@ -174,6 +176,33 @@ class DeclaredWorkflowsService:
         those of `task(max_fixes)`; its caller seeds the context key `check`. Two calls with the same `max_fixes` give
         equal workflows."""
         return Workflow("repair", self._fix_and_recheck(max_fixes))
+
+    def registry(self, checked: bool = False) -> Registry:
+        """The words a declaration may use and the code each stands for, the very code `task()` and `integrate()` use;
+        with `checked`, also the step `run_check`, the gates `no_findings`, `protected_untouched`, `fix_committed`, the
+        predicate `check_is_clean` and the result `fix` of `task(max_fixes)`. Each call returns a new `Registry` with
+        new tables; two calls with the same `checked` compare equal."""
+        steps = {
+            "ensure_worktree": StepEntry(self._worktree.ensure, {"fast_forward": (True, False)}),
+            "set_card_status": StepEntry(self._rollup.set_status, {"status": ("in_progress", "done")}),
+            "find_validated_plan": StepEntry(self._plan_check.find_validated_plan),
+            "mark_validated": StepEntry(self._plan_check.mark_validated),
+            "commit_documents": StepEntry(self._docs_commit.commit_documents),
+            "run_suite": StepEntry(self._verify.run_suite),
+        }
+        gates = {**GATES, "merge_completed": self._merge_gate.merge_completed_gate}
+        predicates = dict(PREDICATES)
+        results = dict(RESULTS)
+        if checked:
+            steps["run_check"] = StepEntry(self._checks.run)
+            gates |= {
+                "no_findings": no_findings_gate,
+                "protected_untouched": self._checks.protected_untouched_gate,
+                "fix_committed": self._checks.fix_committed_gate,
+            }
+            predicates["check_is_clean"] = check_is_clean
+            results["fix"] = FixResult
+        return Registry(steps, gates, predicates, results)
 
     def check(self, workflow: Workflow) -> None:
         """Refuse `workflow` with a `WorkflowError` naming the first phase at fault, or return `None`.
