@@ -4,16 +4,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from unlit.modules.runs.domain.models import HarnessSeconds
+from unlit.modules.runs.domain.models import DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_LIMIT_WAIT_HOURS, HarnessSeconds
 
 IsolationRequest = Literal["auto", "bwrap", "unshare", "none"]
 """The isolation an operator asks for; which launcher it resolves to is decided when the run runs, not recorded here."""
-
-DEFAULT_MAX_LIMIT_WAIT_HOURS = 0.0
-"""The longest wait for a usage-limit reset when no flag sets it: 0, never wait."""
-
-DEFAULT_MAX_CONCURRENT = 4
-"""How many stories run at once when neither a flag nor the profile sets it."""
 
 DEFAULT_ISOLATION: IsolationRequest = "auto"
 """The isolation asked for when neither a flag nor the profile sets it."""
