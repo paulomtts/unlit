@@ -9,6 +9,7 @@ from unlit.kernel.logic.canceled import CANCELED
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.bases_payload import bases_payload, with_bases
+from unlit.modules.runs.application.logic.check_cap import check_cap
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_run_end
 from unlit.modules.runs.application.logic.controlled_payload import controlled_payload
 from unlit.modules.runs.application.logic.done_payload import done_payload
@@ -55,7 +56,8 @@ class MilestoneEngineService:
     """Stages 2 and 3 of a milestone run: the recorded stage under the run's lease, then the engine that drives the
     run's lanes and, at the clean end of a milestone run, its Integrate, to the run's report. Writes through
     `RunRecords` and the services it is given, with time from `Clock`; `posters` builds each run's comment poster.
-    `digests` maps a workflow's name to its current digest and must name `task` and `integrate`: one missing raises
+    `digests` answers, for a cap (`None` for a run with no checker), each workflow's current digest by name.
+    Construction asks it once, with `None`, and that answer must name `task` and `integrate`: the first missing raises
     `ValueError` naming it. Construction does nothing else."""
 
     def __init__(
@@ -69,10 +71,11 @@ class MilestoneEngineService:
         supervisors: SuperviseFactory,
         integrations: IntegrationFactory,
         clock: Clock,
-        digests: Mapping[str, str],
+        digests: Callable[[int | None], Mapping[str, str]],
     ) -> None:
+        unchecked = digests(None)
         for workflow in _WORKFLOWS:
-            if workflow not in digests:
+            if workflow not in unchecked:
                 raise ValueError(f"no digest given for workflow {workflow!r}")
         self._records = records
         self._plans = plans
@@ -83,18 +86,18 @@ class MilestoneEngineService:
         self._supervisors = supervisors
         self._integrations = integrations
         self._clock = clock
-        self._digests = dict(digests)
+        self._digests = digests
 
     @contextmanager
     def recorded(self, pre: MilestonePreflight) -> Iterator[RecordedMilestoneRun]:
         """Hold the run's lease with `pre.keys`, record the run and its plan, and yield the recorded run.
 
         On a resume (`pre.resumed` set), the checkpoints of every open card of the plan are read first, against
-        `digests`: a checkpoint saved under another digest of `task`, or of `integrate` for a resolver
-        `base-<story>`, raises `CheckpointMismatchError` (the first in card order) with nothing held, refreshed or
-        written. Then the hold is taken: a lease another live process holds is `RunIsLiveError` and a key another run
-        took since the preflight is `ClaimedError`, each raised on entry from the records' refusal and chained from
-        it, before git and with nothing written.
+        `digests` for the cap of `pre.run_record` (`check_cap`): a checkpoint saved under another digest of `task`, or
+        of `integrate` for a resolver `base-<story>`, raises `CheckpointMismatchError` (the first in card order) with
+        nothing held, refreshed or written. Then the hold is taken: a lease another live process holds is
+        `RunIsLiveError` and a key another run took since the preflight is `ClaimedError`, each raised on entry from
+        the records' refusal and chained from it, before git and with nothing written.
 
         Under the hold, on a resume: the lease the hold displaced is read, the run is read again and one that no longer
         resumes (`resumable_run`, a run canceled or finished meanwhile) is refused with nothing refreshed or written (a
@@ -112,9 +115,8 @@ class MilestoneEngineService:
         reopened: set[str] = set()
         if resumed is not None:
             cards = open_cards(pre.plan.stories, branch_prefix=pre.branch_prefix, base_branch=pre.base_branch)
-            checkpoints = self._resume.resume_checkpoints(
-                pre.run_id, cards, self._digests, relaunch_command(pre.run_record),
-            )
+            digests = self._digests(check_cap(pre.run_record.config))
+            checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, digests, relaunch_command(pre.run_record))
             reopened = {card.card_id for card in cards}
         with ExitStack() as stack:
             try:
@@ -152,7 +154,8 @@ class MilestoneEngineService:
         In order: the milestone's pending comments are posted (a board refusal is a warning and the run goes on); the
         stale stories are re-rolled; one comment poster is bound to the run and the lease token; the supervisor is
         built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
-        reaching every lane through one stop, with `commands` as a tuple, the `task` digest, and the slots `slots` when
+        reaching every lane through one stop, with `commands` as a tuple, the `task` digest for the cap of
+        `pre.run_record` (`check_cap`), and the slots `slots` when
         given. The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one
         cancel comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone
         id>`, or `unlit run --story <story id>` for a story run), `escalated` when a lane escalated (`control: pause`
@@ -187,10 +190,11 @@ class MilestoneEngineService:
             pre.plan.stories, pre.levels, recorded.rows, branch_prefix=pre.branch_prefix,
             base_branch=pre.base_branch, checkpoints=recorded.checkpoints,
         )
+        task_digest = self._digests(check_cap(pre.run_record.config))[CARD_WORKFLOW]
         outcomes = await self._records.controlled_async(
             supervise.supervise(
                 plan, repo_dir=pre.root, commands=tuple(commands), allow_no_verification=allow_no_verification,
-                task_digest=self._digests[CARD_WORKFLOW], max_concurrent=pre.max_concurrent, stop=stop, slots=slots,
+                task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots,
             ),
             token=recorded.token,
             stop=stop,
