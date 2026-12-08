@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 from datetime import timedelta
 
 import pytest
@@ -303,3 +304,22 @@ def test_an_agent_phase_loops_back_while_its_on_fail_budget_lasts(on_fail, loop,
 def test_skipped_between_names_the_phases_strictly_between(phase, skip_to, expected):
     workflow = wf(Step("a", step_fn), agent("b"), agent("c"), Step("d", step_fn))
     assert workflow.skipped_between(phase, skip_to) == expected
+
+
+def test_the_digest_of_a_step_without_on_fail_is_what_it_was():
+    workflow = wf(
+        Step("a", step_fn, args={"x": 1}, gates=(gate_ok,), when=other_when, skip_to="b"),
+        Step("b", step_fn, best_effort=True),
+        agent("c", on_fail=Goto("a")),
+    )
+    records = [
+        ["step", "a", f"{__name__}.step_fn", "[('x', 1)]", f"{__name__}.gate_ok", "False", f"{__name__}.other_when", "b"],
+        ["step", "b", f"{__name__}.step_fn", "[]", "True", "-", "-"],
+        ["agent", "c", "explorer", "card", "-", "None", "-", str(timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN),
+         "Goto(phase='a', max_loops=1)"],
+    ]
+    expected = hashlib.sha256(b"t")
+    for record in records:
+        expected.update("\x1f".join(record).encode() + b"\x1e")
+
+    assert workflow.digest() == expected.hexdigest()

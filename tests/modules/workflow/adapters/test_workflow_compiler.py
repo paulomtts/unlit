@@ -904,3 +904,39 @@ def test_the_turn_allowance_grows_every_agent_turn():
         ("spec", 2700), ("validate_spec", 2700), ("spec", 2700), ("validate_spec", 2700), ("review", 3300),
     ]
     assert timeouts(deps.steps) == [("a", STEP_TIMEOUT)]
+
+
+@pytest.mark.parametrize("plan_found, step_loops, agent_loops, skipped, pooled", [
+    pytest.param(
+        True,
+        [("worktree", 0), ("mark_in_progress", 0), ("plan_check", 0), ("docs_commit", 0), ("verify", 0),
+         ("mark_done", 0)],
+        [("explore", 0), ("implement", 0), ("review", 0)],
+        ["spec", "validate_spec", "plan", "validate_plan", "mark_validated"],
+        ["subtask", "worktree", "explore", "mark_in_progress", "plan_check", "docs_commit", "implement", "review",
+         "verify", "mark_done"],
+        id="plan found",
+    ),
+    pytest.param(
+        False,
+        [("worktree", 0), ("mark_in_progress", 0), ("plan_check", 0), ("mark_validated", 0), ("docs_commit", 0),
+         ("verify", 0), ("mark_done", 0)],
+        [("explore", 0), ("spec", 0), ("validate_spec", 0), ("spec", 1), ("validate_spec", 1), ("plan", 0),
+         ("validate_plan", 0), ("implement", 0), ("review", 0)],
+        [],
+        ["subtask", "worktree", "explore", "mark_in_progress", "plan_check", "spec", "validate_spec", "plan",
+         "validate_plan", "mark_validated", "docs_commit", "implement", "review", "verify", "mark_done"],
+        id="no plan",
+    ),
+])
+def test_a_task_shaped_workflow_walks_as_before(plan_found, step_loops, agent_loops, skipped, pooled):
+    steps = StubSteps(answers={"plan_check": StepOutcome(ok=True, result={}, skip_to="docs_commit")} if plan_found else {})
+    runner = StubRunner(answers={} if plan_found else {"validate_spec": [failed("validate_spec", "validate_spec blocks")]})
+    deps = a_run(task_shaped(), steps=steps, agent_runner=runner)
+
+    agent = walk(deps)
+
+    assert loops(deps.steps) == step_loops
+    assert loops(deps.agent_runner) == agent_loops
+    assert deps.skipped == skipped
+    assert pool_ids(agent) == pooled
