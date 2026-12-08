@@ -1382,3 +1382,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** No recording: no recorded output carries an agent's temp folder. The pins are
   `tests/acceptance/test_agent_temp.py` and
   `tests/modules/harness/adapters/test_local_process_launcher.py`.
+
+## A followed stream ends once its reader is gone
+
+- **`am`.** `watch --follow` and `logs --follow` notice a closed pipe only when a write fails, so a stream with nothing
+  to print runs for ever after its reader died, and each one stays in memory.
+- **`unlit`.** Before each pause between polls, a stdout that is a pipe or a socket nobody can read from any more ends
+  the stream: nothing is printed and the exit code is 0. A file, a terminal or the null device never ends it. A TCP
+  socket whose peer closed is noticed only by the write that fails, as in `am`.
+- **Differs from.** No recording: every recorded stream is read until it is ended. The pins are
+  `tests/acceptance/test_follow_reader_gone.py` and
+  `tests/modules/runstore/adapters/test_sleeping_polls.py::test_polling_stops_once_nobody_can_read_the_output`.

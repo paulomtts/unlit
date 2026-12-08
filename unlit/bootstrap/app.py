@@ -213,6 +213,9 @@ from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 
+STDOUT = 1
+"""The descriptor a followed stream is printed to."""
+
 
 @dataclass
 class App:
@@ -498,12 +501,12 @@ def _runstore(
         reader=logs_reader,
         files=attempt_files,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
     )
     watch_service = WatchService(
         reader=watch_reader,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
         version=version,
         runs_dir=layout.runs_path,
     )
