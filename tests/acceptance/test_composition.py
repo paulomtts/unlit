@@ -678,6 +678,20 @@ def test_the_runs_steps_adapter_answers_findings_with_the_report(tmp_path: Path)
     assert list(verdict.report) == ["clean", "count", "findings", "detail", "protected"]
 
 
+def test_the_runs_steps_adapter_fingerprints_the_run_s_protected_paths(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path, {"unlit.toml": "[check]\n", "guard.md": "keep\n", "free.md": "edit\n"})
+    app, _ = an_app(tmp_path)
+
+    verdict = WorkflowControllerSteps(app.workflow).check(
+        repo, Checker(commands=[a_checker(tmp_path, "clean")], protected=["guard.md"]),
+    )
+
+    assert verdict.report is not None
+    protected = verdict.report["protected"]
+    assert isinstance(protected, dict)
+    assert (verdict.kind, sorted(protected)) == ("clean", ["guard.md", "unlit.toml"])
+
+
 def test_the_runs_steps_adapter_answers_a_broken_checker_with_its_message(tmp_path: Path) -> None:
     repo = a_repository(tmp_path)
     app, _ = an_app(tmp_path)
