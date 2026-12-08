@@ -125,6 +125,22 @@ class HarnessAssignment(_Model):
     model: str = Field(min_length=1)
 
 
+class CheckConfig(BaseModel):
+    """The checker of a run: the commands that check a subtask's work, how many times the fixer may run for one
+    subtask, and the paths, relative to the repository, the fixer may not change.
+
+    `commands` holds at least one command, each a non-empty string, kept in order. `max_fixes` is 1 to 5, 2 when not
+    given. `protected` is `[]` when not given. An unknown key or a value out of bounds is a validation error, and so is
+    assigning a field. What `model_dump(mode="json")` or `model_dump_json()` gives loads back equal.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    commands: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    max_fixes: int = Field(default=2, ge=1, le=5)
+    protected: list[str] = Field(default_factory=list)
+
+
 class RunConfig(_Model):
     """The knobs a run was started with, recorded so resume reuses them. A payload without any one key loads with that
     key's default."""

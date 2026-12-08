@@ -10,6 +10,7 @@ from unlit.kernel.logic.canceled import CANCELED, LEGACY_CANCELED
 from unlit.modules.runs.domain.models import (
     Attempt,
     AttemptStatus,
+    CheckConfig,
     Dispatch,
     HarnessAssignment,
     PhaseRun,
@@ -950,3 +951,58 @@ def test_a_run_config_payload_without_a_key_loads_its_default(key, default):
     payload = RunConfig().model_dump(mode="json")
     del payload[key]
     assert getattr(RunConfig.model_validate(payload), key) == default
+
+
+def test_a_check_config_takes_the_defaults():
+    config = CheckConfig(commands=["c"])
+
+    assert (config.commands, config.max_fixes, config.protected) == (["c"], 2, [])
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"commands": []}, id="no-command"),
+    pytest.param({"commands": [""]}, id="an-empty-command"),
+    pytest.param({"commands": ["c", ""]}, id="an-empty-command-after-a-good-one"),
+    pytest.param({}, id="commands-missing"),
+    pytest.param({"commands": ["c"], "max_fixes": 0}, id="max-fixes-zero"),
+    pytest.param({"commands": ["c"], "max_fixes": 6}, id="max-fixes-six"),
+    pytest.param({"commands": ["c"], "patterns": ["*.py"]}, id="an-unknown-key"),
+])
+def test_a_check_config_out_of_bounds_is_refused(payload):
+    with pytest.raises(ValidationError):
+        CheckConfig.model_validate(payload)
+
+
+@pytest.mark.parametrize("max_fixes", [
+    pytest.param(1, id="one"),
+    pytest.param(5, id="five"),
+])
+def test_a_check_config_takes_its_bounds(max_fixes):
+    assert CheckConfig(commands=["c"], max_fixes=max_fixes).max_fixes == max_fixes
+
+
+def test_a_check_config_is_frozen():
+    config = CheckConfig(commands=["c"])
+
+    with pytest.raises(ValidationError):
+        config.max_fixes = 3
+
+
+def test_a_check_config_round_trips_through_json():
+    config = CheckConfig(commands=["uv run pytest -q", "uv run ruff check"], max_fixes=4, protected=["tests/x.py"])
+
+    assert (
+        CheckConfig.model_validate(config.model_dump(mode="json")),
+        CheckConfig.model_validate_json(config.model_dump_json()),
+    ) == (config, config)
+
+
+def test_a_check_config_keeps_its_own_lists():
+    commands = ["c"]
+    protected = ["p.py"]
+    config = CheckConfig(commands=commands, protected=protected)
+
+    commands.append("d")
+    protected.append("q.py")
+
+    assert (config.commands, config.protected) == (["c"], ["p.py"])

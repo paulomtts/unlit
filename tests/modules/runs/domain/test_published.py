@@ -213,6 +213,7 @@ PUBLISHED_NAMES = {
     "Attempt",
     "Card",
     "CardNode",
+    "CheckConfig",
     "Dispatch",
     "HarnessAssignment",
     "IsolationRequest",
@@ -229,6 +230,7 @@ PUBLISHED_NAMES = {
 
 @pytest.mark.parametrize("handed_out, defined", [
     pytest.param(published.Attempt, models.Attempt, id="Attempt is the run record itself, not a copy"),
+    pytest.param(published.CheckConfig, models.CheckConfig, id="CheckConfig is the run record itself, not a copy"),
     pytest.param(published.Dispatch, models.Dispatch, id="Dispatch is the run record itself, not a copy"),
     pytest.param(published.HarnessAssignment, models.HarnessAssignment, id="HarnessAssignment is the run record itself, not a copy"),
     pytest.param(published.Launcher, models.Launcher, id="Launcher is the run record itself, not a copy"),
