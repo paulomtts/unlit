@@ -191,6 +191,7 @@ from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -583,7 +584,10 @@ def _workflow(
     gates = GateEvaluationService()
     launcher = HarnessLauncher(harness)
     sleeper = SystemSleeper()
-    verify = VerifyService(SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files), LocalSuiteLogs(files))
+    runner = SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files)
+    logs = LocalSuiteLogs(files)
+    verify = VerifyService(runner, logs)
+    checks = CheckService(runner, logs, disk, git)
     worktree = WorktreeService(git, disk, lock, StaleBaseService(git, lock))
     merge_gate = MergeGateService(git, disk)
     rollup = RollupService(board)
@@ -594,6 +598,7 @@ def _workflow(
         rollup,
         verify,
         merge_gate,
+        checks,
         roles,
     )
 

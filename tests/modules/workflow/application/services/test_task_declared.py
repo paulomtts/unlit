@@ -155,6 +155,7 @@ INTEGRATE_DIGEST = "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036
 def test_task_without_a_cap_is_the_fourteen_phases_with_the_digest_it_had():
     assert TASK.phase_names == tuple(name for name, _ in EXPECTED_PHASES)
     assert BUILT.service.task() == TASK
+    assert BUILT.service.task(None) == TASK
     assert TASK.digest() == TASK_DIGEST
     assert BUILT.service.integrate().digest() == INTEGRATE_DIGEST
 

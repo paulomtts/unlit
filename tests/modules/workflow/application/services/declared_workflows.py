@@ -16,6 +16,7 @@ from tests.fakes.fake_role_files import FakeRoleFiles
 from tests.fakes.fake_scratch import FakeScratch
 from tests.fakes.fake_suite_logs import FakeSuiteLogs
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
@@ -78,6 +79,7 @@ class Declared:
     rollup: RollupService
     verify: VerifyService
     merge_gate: MergeGateService
+    checks: CheckService
 
 
 def declared(roles: RoleFiles | None = None) -> Declared:
@@ -91,10 +93,11 @@ def declared(roles: RoleFiles | None = None) -> Declared:
     rollup = RollupService(FakeBoardPort())
     verify = VerifyService(FakeCommandRunner(), FakeSuiteLogs())
     merge_gate = MergeGateService(git, files)
+    checks = CheckService(FakeCommandRunner(), FakeSuiteLogs(), files, git)
     service = DeclaredWorkflowsService(
-        worktree, plan_check, docs_commit, rollup, verify, merge_gate, role_files() if roles is None else roles
+        worktree, plan_check, docs_commit, rollup, verify, merge_gate, checks, role_files() if roles is None else roles
     )
-    return Declared(service, worktree, plan_check, docs_commit, rollup, verify, merge_gate)
+    return Declared(service, worktree, plan_check, docs_commit, rollup, verify, merge_gate, checks)
 
 
 def bind(gate: Callable[..., object], values: Mapping[str, object]) -> dict[str, object]:

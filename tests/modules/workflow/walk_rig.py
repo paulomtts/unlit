@@ -54,6 +54,7 @@ from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.step_journal import StepJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -140,6 +141,7 @@ def declared_over(
         RollupService(board),
         VerifyService(runner, logs),
         MergeGateService(git, files),
+        CheckService(runner, logs, files, git),
         role_files(),
     )
 
