@@ -177,6 +177,18 @@ def excluded_range(base: str, origin_resolves: bool, base_resolves: bool = True)
     return [*local, f"^origin/{base}"] if origin_resolves else local
 
 
+def branches_under_head_argv(worktree: str, excluded: list[str]) -> list[str]:
+    """The git arguments listing, as full ref names, every local branch whose tip is on `HEAD` of `worktree` and on
+    none of the revisions `excluded` (each written `^<revision>`) leaves out."""
+    unmerged = [word for revision in excluded for word in ("--no-merged", revision.removeprefix("^"))]
+    return ["-C", worktree, "for-each-ref", "--format=%(refname)", "--merged", "HEAD", *unmerged, "refs/heads/"]
+
+
+def other_branches(listing: str, head_ref: str) -> list[str]:
+    """The branch names of the full ref names in `listing`, one per line, but for `head_ref`'s, in order."""
+    return [line.strip().removeprefix("refs/heads/") for line in listing.splitlines() if line.strip() not in ("", head_ref)]
+
+
 def stale_ref(head_ref: str, tip: str, now: datetime) -> str:
     """The ref that preserves `tip` of the branch `head_ref`: `refs/unlit/stale/<branch>/<first 8 of tip>-<now as
     %Y%m%dT%H%M%SZ>`, `<branch>` being `head_ref` without `refs/heads/`. `now` is formatted as given."""
