@@ -10,16 +10,16 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 52,
+  "draft": 53,
   "updated": "2026-12-08",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
     "date": "2026-12-08",
-    "note": "Phases 01 to 04 are done. Phase 05 is on `dev` but for item 5.2, which waits for a release. Phase 06 is running and phase 07 is designed and carded. 08 and 09 wait for intermediate work the owner will add.",
-    "resume": "Milestone `M06 checker loop` is running; then `M07 workflow in the profile` starts from `m06-integrate`. Each is merged into `dev` once audited; `main` waits for the owner. Before installing `unlit` from `dev`: the memory fix there puts agent temp files on disk, which makes test suites far slower. Do not run the `untangle` cards."
+    "note": "Phases 01 to 04 are done. Phase 05 is on `dev` but for item 5.2, which waits for a release. Phase 06 is built (17 of 17 cards) and not in `dev` yet: its audit confirmed 18 findings, which are being fixed. Phase 07 is paused while its design is updated. 08 and 09 are deferred until the owner adds intermediate work.",
+    "resume": "Finish the audit fixes on `m06-fixes` and merge `M06 checker loop` into `dev`. Then take the updated design of `M07 workflow in the profile`, put its revised cards on the board and continue the milestone; its paused run is `20261208T223103Z-dc033623`. `main` waits for the owner. The memory fix (pull request 50) is on `dev` and not installed: it puts agent temp files on disk, which slows test suites that write many databases, and the owner has not decided what to do. Do not run the `untangle` cards."
   },
   "stand": {
-    "lead": "The switch was made on 12-07: `unlit` is now the board and the run engine. `brd` and `am` stay installed, and their data is no longer written.",
+    "lead": "The switch was made on 12-07: `unlit` is now the board and the run engine. `brd` and `am` stay installed, and their data is no longer written. CI runs once per pull request (and on pushes to `main`); the `scenario` job runs only for pull requests into `main` or when started by hand (pull requests 54 and 55). `publish.yml`, which publishes to PyPI on a GitHub release, is on `main` and `dev` (pull requests 53 and 56); nothing has been published yet.",
     "tools": [
       {"name": "`brd`", "job": "track work", "today": "retired: ported as the board module of `unlit`", "later": "can be uninstalled when the owner says"},
       {"name": "`am`", "job": "execute work", "today": "retired: ported as the run engine of `unlit`", "later": "can be uninstalled when the owner says"},
@@ -72,17 +72,17 @@
        {"id": "5.2", "depends": ["5.1"], "title": "`setup-milestone` calls the check and keeps the judgement", "size": "S", "state": "blocked", "source": "written on the local branch `setup-milestone-unlit-check` of `leave-me-alone`; it is released once `unlit check` is on `main` and installed"}
      ]},
     {"id": "06", "name": "Checker loop", "depends": ["04"], "critical": false, "sub": "check, fix",
-     "done_when": "A milestone with an xarch violation ends clean after one fix loop; an unfixable one escalates with the findings attached.",
+     "done_when": "A milestone with an xarch violation ends clean after one fix loop; an unfixable one escalates with the findings attached. `xarch` itself cannot meet this yet: it prints `violations` and `unlit` reads a `findings` list.",
      "items": [
-       {"id": "6.1", "title": "Findings format the tool accepts", "size": "S", "state": "in_progress"},
-       {"id": "6.2", "depends": ["6.1"], "title": "A step can route to a fixer and loop, with a cap", "size": "L", "state": "in_progress", "decision": "Q1"},
-       {"id": "6.3", "depends": ["6.2"], "title": "The fixer may not edit the profile, baseline or guard test", "size": "M", "state": "in_progress"},
+       {"id": "6.1", "title": "Findings format the tool accepts", "size": "S", "state": "in_progress", "source": "built on the local branch `m06-integrate`, not in `dev` yet. A checker prints one JSON object with a `findings` list. `xarch` 0.4.0 does not print one, so this repository's `unlit.toml` has no `[check]` table", "link": "`docs/superpowers/specs/2026-12-08-phase-06-checker-loop-design.md` on `m06-integrate`"},
+       {"id": "6.2", "depends": ["6.1"], "title": "A step can route to a fixer and loop, with a cap", "size": "L", "state": "in_progress", "decision": "Q1", "source": "built on `m06-integrate`: check, fix and recheck between review and verify on each card, and one check of the integrated branch after Integrate. The audit's fixes are on `m06-fixes`"},
+       {"id": "6.3", "depends": ["6.2"], "title": "The fixer may not edit the profile, baseline or guard test", "size": "M", "state": "in_progress", "source": "built on `m06-integrate`: a fixer that changes a protected path escalates. The audit found ways round the rule; they are being fixed on `m06-fixes`"},
        {"id": "6.4", "depends": ["6.1"], "title": "Report mode (its only user was rulegraph, left out for now)", "size": "S", "state": "dropped", "decision": "Q3"}
      ]},
     {"id": "07", "name": "Workflow in the profile", "depends": ["04"], "critical": true, "sub": "phases declared",
-     "done_when": "The bundled `task` profile gives today's phases, and a repository can add or remove a phase without a code change.",
+     "done_when": "The bundled `task` profile gives today's phases, and without a code change a user can list only the agent steps in `unlit.toml`, write their own prompt for a step, take steps off, choose a flow per card and run a command as a step.",
      "items": [
-       {"id": "7.1", "title": "Registry of named steps and gates", "size": "M", "state": "not_started"},
+       {"id": "7.1", "title": "Registry of named steps and gates", "size": "M", "state": "blocked", "decision": "Q8", "source": "milestone `M07 workflow in the profile` was paused on 12-08 for the design update. Two of its 16 cards, `07.1.1` (this registry) and `07.2.1` (the profile's workflow table), are built and reviewed on their branches, not verified. The revised cards are not on the board yet", "link": "the first design, `docs/superpowers/specs/2026-12-08-phase-07-workflow-in-profile-design.md` on `m07-spec`"},
        {"id": "7.2", "depends": ["7.1"], "title": "Resume digest covers the profile", "size": "M", "state": "not_started"},
        {"id": "7.3", "depends": ["7.1"], "title": "`task` and `integrate` as bundled profiles", "size": "L", "state": "not_started"}
      ]},
@@ -117,7 +117,8 @@
     {"id": "Q3", "state": "answered", "question": "Does unlit run audits?", "context": "Today the only audit is a report-only skill started by hand.", "recommended": "Not in this roadmap.", "blocks": ["6.4"], "answer": "No. Audits stay something the owner starts by hand; they can be a later roadmap. (2026-11-28)"},
     {"id": "Q4", "state": "answered", "question": "How deep does the profile go at first?", "context": "", "recommended": "Repository settings first; workflow shape in phase 07.", "blocks": ["1.3"], "answer": "Settings only: verify commands, base branch, limits, doc paths. The format is designed to grow. (2026-11-28)"},
     {"id": "Q5", "state": "answered", "question": "When do we switch over?", "context": "", "recommended": "Right after the port, before any new feature, so new work is built with `unlit`.", "blocks": ["4.1"], "answer": "Right after the port, before any new feature. (2026-11-28)"},
-    {"id": "Q7", "state": "answered", "question": "Does `run --card` refuse a card that sits directly under a milestone?", "context": "It has no subtasks, and today it runs. A tested behaviour changes either way it is refused.", "recommended": "Refuse it: one rule everywhere.", "blocks": ["5.1"], "answer": "Yes: milestone, then story, then subtask. A one-off task gets a story above it. (2026-12-08)"}
+    {"id": "Q7", "state": "answered", "question": "Does `run --card` refuse a card that sits directly under a milestone?", "context": "It has no subtasks, and today it runs. A tested behaviour changes either way it is refused.", "recommended": "Refuse it: one rule everywhere.", "blocks": ["5.1"], "answer": "Yes: milestone, then story, then subtask. A one-off task gets a story above it. (2026-12-08)"},
+    {"id": "Q8", "state": "answered", "question": "How much of a card's steps can a user change?", "context": "", "recommended": "", "blocks": ["7.1"], "answer": "A user can list only the agent steps in `unlit.toml` and write their own prompt for a step, take steps off, choose a flow per card, and run a command as a step. The design of `M07` is updated for this; it is not replaced and no other milestone follows it. (2026-12-08)"}
   ],
   "sources": [
     "agent-manager: `workflow/`, `integration.py`, `board.py`, `docs/standards/architecture.md`",
@@ -356,7 +357,7 @@ details.entry > summary b{flex:1}
   <polyline class="e" points="702,147 724,147 724,75 748,75" marker-end="url(#a)"/>
 </svg>
 </div>
-<figcaption>A card takes at least seven agent turns, each a fresh <code>claude</code> with one role. <code>unlit</code> does the other steps itself and judges each answer before moving on. A critic can send its document back once, and review is the last step that changes code: if <code>verify</code> then fails, nothing fixes it and the run stops. A fix loop there is phase 06.</figcaption>
+<figcaption>A card takes at least seven agent turns, each a fresh <code>claude</code> with one role. <code>unlit</code> does the other steps itself and judges each answer before moving on. A critic can send its document back once, and review is the last step that changes code: if <code>verify</code> then fails, nothing fixes it and the run stops. Phase 06, built and not yet in <code>dev</code>, adds a check and fix loop before <code>verify</code> for what a checker reports; a failing <code>verify</code> still stops the run.</figcaption>
 <div class="key"><span><i class="p"></i>an agent works</span><span><i class="t"></i>unlit does it itself</span><span><i></i>your gate commands</span></div>
 </figure>
 </section>
@@ -417,7 +418,7 @@ details.entry > summary b{flex:1}
   <line class="new" x1="550" y1="290" x2="550" y2="240" marker-end="url(#an)"/><text class="newt" x="558" y="270">brief for a fixer</text>
 </svg>
 </div>
-<figcaption>A milestone's path: skills cut the cards, the engine reads them from the board in-process, launches one harness per phase, and after integrating runs each checker the profile names. Findings come back as a brief for a fixer, and the check runs again.</figcaption>
+<figcaption>A milestone's path: skills cut the cards, the engine reads them from the board in-process, launches one harness per phase, and runs each checker the profile names on every card and again after integrating. Findings come back as a brief for a fixer, and the check runs again.</figcaption>
 <div class="key"><span><i class="p"></i>the package</span><span><i class="d"></i>outside it, reached by a command</span><span><i></i>the checker loop, new</span></div>
 </figure>
 </section>
