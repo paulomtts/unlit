@@ -70,7 +70,20 @@ class RelativePath:
         return _is_text(value) and not str(value).startswith("/")
 
 
-Rule = Whole | Text | OneOf | TextList | RelativePath
+def _is_relative_path(value: object) -> bool:
+    return _is_text(value) and not str(value).startswith("/") and ".." not in str(value).split("/")
+
+
+@dataclass(frozen=True)
+class RelativePathList:
+    type = "list of strings"
+    accepts = "a list of non-empty relative paths with no `..` part"
+
+    def holds(self, value: object) -> bool:
+        return isinstance(value, list) and all(_is_relative_path(item) for item in value)
+
+
+Rule = Whole | Text | OneOf | TextList | RelativePath | RelativePathList
 
 
 @dataclass(frozen=True)

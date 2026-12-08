@@ -5,6 +5,7 @@ from unlit.modules.profile.domain.settings import (
     SETTINGS,
     OneOf,
     RelativePath,
+    RelativePathList,
     Setting,
     Text,
     TextList,
@@ -51,6 +52,8 @@ def test_whole_without_a_high_end_holds_any_larger_value(value, held):
     pytest.param(OneOf(("a", "b")), "string", "one of a, b", id="a choice"),
     pytest.param(TextList(), "list of strings", "a list of non-empty strings", id="a list"),
     pytest.param(RelativePath(), "string", "a non-empty relative path", id="a path"),
+    pytest.param(RelativePathList(), "list of strings", "a list of non-empty relative paths with no `..` part",
+                 id="a list of paths"),
 ])
 def test_a_rule_says_its_type_and_what_it_accepts(rule, type_, accepts):
     assert (rule.type, rule.accepts) == (type_, accepts)
@@ -95,6 +98,25 @@ def test_text_list(value, held):
 ])
 def test_relative_path(value, held):
     assert RelativePath().holds(value) is held
+
+
+@pytest.mark.parametrize("value, held", [
+    pytest.param([], True, id="an empty list is held"),
+    pytest.param(["architecture/", "tests/architecture/", "pyproject.toml"], True, id="folders and files are held"),
+    pytest.param(["a/"], True, id="a trailing slash is held"),
+    pytest.param(["..x", "x..y"], True, id="two dots inside a name are held"),
+    pytest.param("architecture/", False, id="one path not in a list is refused"),
+    pytest.param(("a",), False, id="a tuple is not a list"),
+    pytest.param(["a", ""], False, id="an empty path is refused"),
+    pytest.param(["a", 1], False, id="a number among them is refused"),
+    pytest.param(["/etc"], False, id="an absolute path is refused"),
+    pytest.param([".."], False, id="the parent alone is refused"),
+    pytest.param(["../x"], False, id="a leading parent part is refused"),
+    pytest.param(["a/../b"], False, id="a parent part in the middle is refused"),
+    pytest.param(["a/.."], False, id="a trailing parent part is refused"),
+])
+def test_relative_path_list(value, held):
+    assert RelativePathList().holds(value) is held
 
 
 def test_the_settings_are_these_nine_in_order():
