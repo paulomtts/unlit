@@ -36,8 +36,9 @@ def new_run_settings(flags: SettingFlags, profile: ProfileValues) -> RecordedSet
     else the built-in default.
 
     `None` is not given, an empty `verify` is not given, and the two harness timeouts are one pair, given when either
-    half is and taken whole from one source, never merged. The docs folders have no flag; the limit wait has no profile
-    key. The per-phase map is copied. Raises `ValueError` when a chosen value breaks a `RecordedSettings` rule.
+    half is and taken whole from one source, never merged. The docs folders and the checker have no flag; the limit
+    wait has no profile key. The per-phase map is copied. Raises `ValueError` when a chosen value breaks a
+    `RecordedSettings` rule.
     """
     seconds, per_phase = first_given(
         given_timeouts(flags.harness_timeout, flags.harness_timeouts),
@@ -53,4 +54,5 @@ def new_run_settings(flags: SettingFlags, profile: ProfileValues) -> RecordedSet
         specs_dir=first_given(profile.specs_dir, DEFAULT_SPECS_DIR),
         plans_dir=first_given(profile.plans_dir, DEFAULT_PLANS_DIR),
         max_limit_wait_hours=first_given(flags.max_limit_wait_hours, DEFAULT_MAX_LIMIT_WAIT_HOURS),
+        check=profile.check,
     )
