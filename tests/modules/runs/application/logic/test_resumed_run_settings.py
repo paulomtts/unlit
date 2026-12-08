@@ -1,6 +1,7 @@
 import pytest
 
 from unlit.modules.runs.application.logic.resumed_run_settings import resumed_run_settings
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import RecordedSettings, SettingFlags
 
 RECORDED = RecordedSettings(
@@ -13,8 +14,20 @@ RECORDED = RecordedSettings(
     specs_dir="p/specs",
     plans_dir="p/plans",
     max_limit_wait_hours=2.0,
+    check=CheckConfig(commands=["make lint"], max_fixes=4, protected=["tests/a.py"]),
 )
 """A recorded run whose every value differs from the built-in defaults."""
+
+EVERY_FLAG = SettingFlags(
+    base_branch="main",
+    max_concurrent=2,
+    isolation="none",
+    verify=("uv run pytest -q",),
+    harness_timeout=600.0,
+    harness_timeouts={"plan": 120.0},
+    max_limit_wait_hours=0.0,
+)
+"""Every flag given."""
 
 
 def test_no_flag_keeps_every_recorded_value():
@@ -74,3 +87,24 @@ def test_the_resumed_per_phase_map_is_a_copy():
 def test_a_resume_flag_out_of_bounds_is_refused(flags):
     with pytest.raises(ValueError, match="RecordedSettings"):
         resumed_run_settings(RECORDED, flags)
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(SettingFlags(verify=("x",)), id="a-verify-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_resume_keeps_the_recorded_checker_whatever_the_flags(flags):
+    assert resumed_run_settings(RECORDED, flags).check == CheckConfig(
+        commands=["make lint"], max_fixes=4, protected=["tests/a.py"],
+    )
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_run_recorded_without_a_checker_resumes_without_one(flags):
+    recorded = RECORDED.model_copy(update={"check": None})
+
+    assert resumed_run_settings(recorded, flags).check is None

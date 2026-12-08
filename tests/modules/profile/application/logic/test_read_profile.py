@@ -3,7 +3,16 @@ import pytest
 from unlit.modules.profile.application.logic.read_profile import read_profile
 from unlit.modules.profile.domain.errors import ProfileInvalid
 from unlit.modules.profile.domain.published import PHASES, Profile
-from unlit.modules.profile.domain.settings import SETTINGS, OneOf, RelativePath, Setting, Text, TextList, Whole
+from unlit.modules.profile.domain.settings import (
+    SETTINGS,
+    OneOf,
+    RelativePath,
+    RelativePathList,
+    Setting,
+    Text,
+    TextList,
+    Whole,
+)
 
 FULL = {
     "version": 1,
@@ -11,6 +20,7 @@ FULL = {
     "verify": {"commands": ["uv run pytest", "uv run ruff check"]},
     "harness": {"timeout": 1800, "timeouts": {"review": 600, "implement": 5400}},
     "docs": {"specs": "specs", "plans": "plans"},
+    "check": {"commands": ["c --findings"], "max_fixes": 5, "protected": ["architecture/", "unlit.toml"]},
 }
 
 
@@ -18,6 +28,7 @@ def test_an_empty_document_is_the_defaults():
     assert read_profile({}) == Profile(
         version=1, base_branch=None, max_concurrent=4, isolation="auto", verify_commands=(), harness_timeout=None,
         harness_timeouts=(), specs_dir="docs/superpowers/specs", plans_dir="docs/superpowers/plans",
+        check_commands=(), check_max_fixes=2, check_protected=(),
     )
 
 
@@ -26,7 +37,21 @@ def test_every_key_is_read():
         version=1, base_branch="main", max_concurrent=2, isolation="bwrap",
         verify_commands=("uv run pytest", "uv run ruff check"), harness_timeout=1800,
         harness_timeouts=(("implement", 5400), ("review", 600)), specs_dir="specs", plans_dir="plans",
+        check_commands=("c --findings",), check_max_fixes=5, check_protected=("architecture/", "unlit.toml"),
     )
+
+
+@pytest.mark.parametrize("document, commands, max_fixes, protected", [
+    pytest.param({"check": {"max_fixes": 1}}, (), 1, (), id="one fix is the low end"),
+    pytest.param({"check": {"max_fixes": 5}}, (), 5, (), id="five fixes is the high end"),
+    pytest.param({"check": {"commands": [], "protected": ["architecture/"]}}, (), 2, ("architecture/",),
+                 id="protected is read with no checker named"),
+    pytest.param({"check": {}}, (), 2, (), id="an empty check table is the defaults"),
+    pytest.param({"check": {"commands": ["a", "b c"]}}, ("a", "b c"), 2, (), id="the commands keep their order"),
+])
+def test_the_check_table_is_read(document, commands, max_fixes, protected):
+    profile = read_profile(document)
+    assert (profile.check_commands, profile.check_max_fixes, profile.check_protected) == (commands, max_fixes, protected)
 
 
 @pytest.mark.parametrize("document, refused", [
@@ -51,6 +76,19 @@ def test_every_key_is_read():
                  id="a misspelled phase is refused"),
     pytest.param({"docs": {"specs": "/abs"}}, ["docs.specs"], id="an absolute docs folder is refused"),
     pytest.param({"docs": {"plans": ""}}, ["docs.plans"], id="an empty docs folder is refused"),
+    pytest.param({"check": 3}, ["check"], id="a number where the check table belongs is refused"),
+    pytest.param({"check": {"colour": 1}}, ["check.colour"], id="an unknown key of the check table is refused"),
+    pytest.param({"check": {"commands": "c"}}, ["check.commands"], id="one checker not in a list is refused"),
+    pytest.param({"check": {"commands": ["c", ""]}}, ["check.commands"], id="an empty checker is refused"),
+    pytest.param({"check": {"max_fixes": 0}}, ["check.max_fixes"], id="zero fixes is refused"),
+    pytest.param({"check": {"max_fixes": 6}}, ["check.max_fixes"], id="six fixes is refused"),
+    pytest.param({"check": {"max_fixes": True}}, ["check.max_fixes"], id="a boolean is not a fix count"),
+    pytest.param({"check": {"protected": "architecture/"}}, ["check.protected"], id="one protected path not in a list is refused"),
+    pytest.param({"check": {"protected": ["a", ""]}}, ["check.protected"], id="an empty protected path is refused"),
+    pytest.param({"check": {"protected": ["/etc"]}}, ["check.protected"], id="an absolute protected path is refused"),
+    pytest.param({"check": {"protected": ["../x"]}}, ["check.protected"], id="a protected path out of the repository is refused"),
+    pytest.param({"check": {"commands": ["c"], "max_fixes": 0, "zzz": 1}}, ["check.zzz", "check.max_fixes"],
+                 id="every problem of the check table is reported at once"),
     pytest.param({"version": 2, "run": {"isolation": "x"}, "colour": 1}, ["version", "run.isolation", "colour"],
                  id="every problem is reported at once"),
     pytest.param({"harness": {"timeouts": {"implment": 5400}}, "run": {"max_concurrent": 0}},
@@ -100,6 +138,7 @@ _NOT_A_PHASE = f"is not a phase; the phases are {_PHASES_SAID}"
 _BAD_PHASE_TIMEOUT = f"must be an integer from 60 to 86400, under one of the phases {_PHASES_SAID}"
 
 _MANY_MISTAKES = {
+    "check": {"protected": ["../x"], "max_fixes": 0, "commands": [""], "yy": 1},
     "docs": {"plans": "", "specs": "/x", "zzz": 1},
     "harness": {"timeouts": {"bad": 1, "review": 5, "also": 2, "plan": 0, "implement": 60}, "timeout": 3, "q": 1},
     "verify": {"commands": [1], "x": 2},
@@ -108,6 +147,44 @@ _MANY_MISTAKES = {
     "top": 1,
     "alpha": 2,
 }
+
+
+_NOT_A_PATH_LIST = "must be a list of non-empty relative paths with no `..` part"
+
+
+@pytest.mark.parametrize("document, problems", [
+    pytest.param({"check": 3}, [("check", "must be a table")], id="a number is not the check table"),
+    pytest.param({"check": []}, [("check", "must be a table")], id="a list is not the check table"),
+    pytest.param({"check": {"colour": 1}}, [("check.colour", "is not a key of the profile")], id="an unknown key"),
+    pytest.param({"check": {"commands": "c"}}, [("check.commands", "must be a list of non-empty strings")],
+                 id="one checker not in a list"),
+    pytest.param({"check": {"commands": ["c", ""]}}, [("check.commands", "must be a list of non-empty strings")],
+                 id="an empty checker"),
+    pytest.param({"check": {"max_fixes": 0}}, [("check.max_fixes", "must be an integer from 1 to 5")], id="zero fixes"),
+    pytest.param({"check": {"max_fixes": 6}}, [("check.max_fixes", "must be an integer from 1 to 5")], id="six fixes"),
+    pytest.param({"check": {"max_fixes": True}}, [("check.max_fixes", "must be an integer from 1 to 5")],
+                 id="a boolean fix count"),
+    pytest.param({"check": {"max_fixes": 2.0}}, [("check.max_fixes", "must be an integer from 1 to 5")],
+                 id="a float fix count"),
+    pytest.param({"check": {"protected": "architecture/"}}, [("check.protected", _NOT_A_PATH_LIST)],
+                 id="one protected path not in a list"),
+    pytest.param({"check": {"protected": ["a", ""]}}, [("check.protected", _NOT_A_PATH_LIST)], id="an empty protected path"),
+    pytest.param({"check": {"protected": ["/etc"]}}, [("check.protected", _NOT_A_PATH_LIST)], id="an absolute protected path"),
+    pytest.param({"check": {"protected": ["../x"]}}, [("check.protected", _NOT_A_PATH_LIST)],
+                 id="a protected path out of the repository"),
+    pytest.param({"check": {"protected": ["a/../b", "c/.."]}}, [("check.protected", _NOT_A_PATH_LIST)],
+                 id="many bad protected paths give one problem"),
+])
+def test_a_check_refusal_says_what_is_accepted(document, problems):
+    with pytest.raises(ProfileInvalid) as caught:
+        read_profile(document)
+    assert [(p.key, p.message) for p in caught.value.problems] == problems
+
+
+def test_check_not_a_table_comes_after_docs():
+    with pytest.raises(ProfileInvalid) as caught:
+        read_profile({"check": 1, "docs": 2})
+    assert [(p.key, p.message) for p in caught.value.problems] == [("docs", "must be a table"), ("check", "must be a table")]
 
 
 def test_the_problems_come_in_the_order_of_the_document_walk():
@@ -120,6 +197,7 @@ def test_the_problems_come_in_the_order_of_the_document_walk():
         ("verify.x", "is not a key of the profile"),
         ("harness.q", "is not a key of the profile"),
         ("docs.zzz", "is not a key of the profile"),
+        ("check.yy", "is not a key of the profile"),
         ("version", "must be exactly 1"),
         ("run.base_branch", "must be a non-empty string"),
         ("run.max_concurrent", "must be 1 or more"),
@@ -132,11 +210,14 @@ def test_the_problems_come_in_the_order_of_the_document_walk():
         ("harness.timeouts.plan", _BAD_PHASE_TIMEOUT),
         ("docs.specs", "must be a non-empty relative path"),
         ("docs.plans", "must be a non-empty relative path"),
+        ("check.commands", "must be a list of non-empty strings"),
+        ("check.max_fixes", "must be an integer from 1 to 5"),
+        ("check.protected", "must be a list of non-empty relative paths with no `..` part"),
     ]
 
 
 def _refused(setting: Setting) -> object:
-    return {Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs"}[type(setting.rule)]
+    return {Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs", RelativePathList: ["/abs"]}[type(setting.rule)]
 
 
 def _document(setting: Setting, value: object) -> dict[str, object]:

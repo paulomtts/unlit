@@ -20,6 +20,7 @@ from unlit.modules.runs.domain.errors import (
     DetachRefusedError,
     MilestoneBlockersError,
 )
+from unlit.modules.runs.domain.models import CheckConfig
 
 M1, M2, M3 = a_plan_id(901), a_plan_id(902), a_plan_id(903)
 STORIES = {901: 51, 902: 52, 903: 53}
@@ -29,6 +30,7 @@ LOG = Path(f"/data/boards/{STEM}.log")
 REPORT = Path(f"/data/boards/{STEM}.report.json")
 OTHER_RUN = "20260930T075900Z-0000beef"
 REFUSED = DetachRefusedError("BlockingIOError", "[Errno 11] Resource temporarily unavailable")
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EVERY_ARGUMENT: dict[str, Any] = {
     "commands": ["uv run pytest"],
     "allow_no_verification": True,
@@ -37,6 +39,7 @@ EVERY_ARGUMENT: dict[str, Any] = {
     "harness_timeout": 600.0,
     "harness_timeouts": {"review": 900.0},
     "max_limit_wait_hours": 6.0,
+    "checks": CHECK,
 }
 
 

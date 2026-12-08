@@ -215,6 +215,7 @@ def run(
                 harness_timeout=settled.settings.harness_timeout,
                 harness_timeouts=settled.settings.harness_timeouts,
                 max_limit_wait_hours=settled.settings.max_limit_wait_hours,
+                checks=settled.settings.check,
                 detach=detach,
                 dry_run=dry_run,
             )

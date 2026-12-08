@@ -4,11 +4,22 @@ from typing import Protocol, cast
 from unlit.modules.profile.contract import Checked, CheckProfile, CheckResult, Invalid, Profile
 from unlit.modules.runs.application.ports.run_settings import RunSettings
 from unlit.modules.runs.domain.errors import InvalidProfileError, UnreadableProfileError
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import IsolationRequest, ProfileValues
 
 
 class _Profile(Protocol):
     def check(self, cmd: CheckProfile) -> CheckResult: ...
+
+
+def _check(profile: Profile) -> CheckConfig | None:
+    if not profile.check_commands:
+        return None
+    return CheckConfig(
+        commands=list(profile.check_commands),
+        max_fixes=profile.check_max_fixes,
+        protected=list(profile.check_protected),
+    )
 
 
 def _values(profile: Profile) -> ProfileValues:
@@ -21,6 +32,7 @@ def _values(profile: Profile) -> ProfileValues:
         harness_timeouts={phase: float(seconds) for phase, seconds in profile.harness_timeouts} or None,
         specs_dir=profile.specs_dir,
         plans_dir=profile.plans_dir,
+        check=_check(profile),
     )
 
 
@@ -28,7 +40,8 @@ class ProfileRunSettings(RunSettings):
     """A repository's profile, read by the `profile` module from `unlit.toml` at the repository's root.
 
     A found profile reports every value the `profile` module answers for it, its own defaults included; an empty
-    `verify.commands` and an empty `harness.timeouts` are reported as silent (`None`). Timeouts are reported as float
+    `verify.commands` and an empty `harness.timeouts` are reported as silent (`None`), and an empty `check.commands`
+    as no checker (`None`), whatever `check.max_fixes` and `check.protected` say. Timeouts are reported as float
     seconds. A repository with no `unlit.toml` reports nothing (`ProfileValues()`).
     """
 

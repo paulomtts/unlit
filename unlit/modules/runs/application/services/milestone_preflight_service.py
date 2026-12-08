@@ -18,7 +18,7 @@ from unlit.modules.runs.application.services.repository_upkeep_service import Re
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.errors import ClaimedError, NotResumableError
-from unlit.modules.runs.domain.models import Launcher, Run, RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, Launcher, Run, RunConfig
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.published import CardNode
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
@@ -63,6 +63,7 @@ class MilestonePreflightService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
         harness_override: HarnessOverride | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
@@ -82,11 +83,12 @@ class MilestonePreflightService:
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
-        `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts and limit
-        wait; `harness_override` is not read. A resume runs no git and reads no clock: its record is the loaded run with
+        `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit
+        wait and checker (`None` when `checks` is not given); `harness_override` is not read. A resume runs no git and
+        reads no clock: its record is the loaded run with
         `harness_override` applied, `started`, stamped with its milestone's id, the given suite and opt-out, and the
-        given launcher and warning only when `launcher` is not `None`; `max_limit_wait_hours` is not read on a resume,
-        the loaded run's is kept. `resumed` is the loaded run, unchanged.
+        given launcher and warning only when `launcher` is not `None`; `max_limit_wait_hours` and `checks` are not read
+        on a resume, the loaded run's limit wait and checker are kept. `resumed` is the loaded run, unchanged.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
@@ -131,6 +133,7 @@ class MilestonePreflightService:
                     harness_timeout=harness_timeout,
                     harness_timeouts=dict(harness_timeouts or {}),
                     max_limit_wait_hours=max_limit_wait_hours,
+                    check=checks,
                 ),
                 milestone_id=milestone_card.id,
             )
