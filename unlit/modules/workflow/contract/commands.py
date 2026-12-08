@@ -124,4 +124,8 @@ class SetCardStatus:
 
 @dataclass(frozen=True)
 class DescribeWorkflows:
-    """Describe each declared workflow: its name, its current digest and the agent phases it dispatches."""
+    """Describe each declared workflow: its name, its current digest and the agent phases it dispatches. With no
+    `max_fixes`, `task` then `integrate`; with a `max_fixes` of at least 1, the checked `task` for that cap, `integrate`,
+    then `repair` for that cap."""
+
+    max_fixes: int | None = None

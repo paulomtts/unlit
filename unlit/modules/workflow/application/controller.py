@@ -85,9 +85,10 @@ class WorkflowController:
         self._workflows = workflows
 
     def describe_workflows(self, cmd: DescribeWorkflows) -> WorkflowsDescribed:
-        """Every declared workflow, `task` then `integrate`, with its name, current digest and agent phase names. Reads
-        no file and compiles nothing."""
-        return WorkflowsDescribed(self._workflows.describe())
+        """Every declared workflow with its name, current digest and agent phase names: with no `cmd.max_fixes`, `task`
+        then `integrate`; with a `cmd.max_fixes` of at least 1, the checked `task` for that cap, `integrate`, then
+        `repair` for that cap. Reads no file and compiles nothing."""
+        return WorkflowsDescribed(self._workflows.describe(cmd.max_fixes))
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.

@@ -63,12 +63,14 @@ class DeclaredWorkflowsService:
         self._checks = checks
         self._roles = roles
 
-    def describe(self) -> tuple[WorkflowDescription, ...]:
-        """`task` then `integrate`, each with its name, its digest and its agent phase names; builds the two workflows
-        and nothing else."""
-        return tuple(
-            WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in (self.task(), self.integrate())
+    def describe(self, max_fixes: int | None = None) -> tuple[WorkflowDescription, ...]:
+        """Each declared workflow with its name, its digest and its agent phase names: with no `max_fixes`, `task` then
+        `integrate`; with a `max_fixes` of at least 1, `task(max_fixes)`, `integrate`, then `repair(max_fixes)`. Builds
+        the workflows and nothing else."""
+        workflows = (self.task(), self.integrate()) if max_fixes is None else (
+            self.task(max_fixes), self.integrate(), self.repair(max_fixes)
         )
+        return tuple(WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in workflows)
 
     def task(self, max_fixes: int | None = None) -> Workflow:
         """The `task` workflow, its steps the bound methods of the held services; two calls with the same `max_fixes`
