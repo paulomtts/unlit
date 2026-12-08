@@ -1,10 +1,7 @@
-"""The interface every harness adapter has, the optional limit-reporting capability, and the dispatch fields they read."""
+"""The interface every harness adapter has, and the dispatch fields it reads."""
 
-from datetime import datetime
 from pathlib import Path
 from typing import Protocol
-
-from unlit.kernel.limits import LimitHit
 
 
 class HarnessDispatch(Protocol):
@@ -38,13 +35,3 @@ class HarnessAdapter(Protocol):
 
     def build_command(self, d: HarnessDispatch) -> list[str]: ...
 
-
-class LimitReporting(Protocol):
-    """The optional capability of an adapter that can tell a usage-limit hit; an adapter that cannot has no `limit_hit`."""
-
-    def limit_hit(self, text: str, now: datetime) -> LimitHit | None:
-        """The hit `text`, the end of a harness log, reports; `None` when it reports none.
-
-        `now` anchors a reset time stated without a date.
-        """
-        ...

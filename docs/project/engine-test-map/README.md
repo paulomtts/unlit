@@ -930,9 +930,8 @@ nothing to close.
 
 **test_claude_limits.md**
 
-9. `ClaudeAdapter.limit_hit` is the `claude` adapter's `limit_hit(text, now)`, proved by
-   `tests/modules/harness/application/logic/test_claude.py`, and a missing log by `test_read_limit`'s `unreadable-log`
-   row. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
+9. `ClaudeAdapter.limit_hit` is not carried (phase 03 review, item 8): `LimitService.read_limit` parses with
+   `parse_limit`, and `test_read_limit`'s rows prove a hit, a clean log and a missing log. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
 
 **test_launcher.md**
 
