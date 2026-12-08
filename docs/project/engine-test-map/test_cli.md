@@ -1173,7 +1173,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `CF::test_a_board_refusal_leaves_nothing_behind` | an unknown card, a parent the board does not know and a board that is down |
 | `CF::test_a_relative_root_is_refused_before_the_board_is_asked` | a relative root is refused before the board is asked |
 | `CF::test_an_omitted_base_branch_is_master_on_the_record_the_subtask_and_the_preflight` | the default base branch |
-| `CF::test_a_card_under_a_root_card_is_run_with_that_root_as_its_story` | a story-level card run keys its story row by the root card |
+| `CF::test_a_story_is_refused_before_a_third_card_or_the_clock_is_read` | a story-level card run is refused before a third card or the clock is read |
 | `CF::test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch` | a title with no slug gives `<prefix>/task-<short id>` |
 | `DC::test_a_lease_holder_is_frozen_and_equal_by_value` | `LeaseHolder` is frozen and equal by value |
 | `DE::test_a_held_lease_or_claim_keeps_its_holder` | `LeaseHeldError` and `ClaimHeldError` keep their holder and name it |

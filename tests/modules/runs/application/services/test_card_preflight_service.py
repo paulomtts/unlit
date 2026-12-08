@@ -27,6 +27,7 @@ from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
     CardBranchError,
+    CardShapeError,
     ClaimedError,
     ClosedCardError,
     ParentlessCardError,
@@ -41,6 +42,8 @@ OTHER_RUN = "20260930T075900Z-0000beef"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 STORY = a_plan_id(1)
 SUBTASK = a_plan_id(11)
+DEEP = a_plan_id(111)
+DEEPER = a_plan_id(1111)
 
 
 @dataclass
@@ -84,6 +87,43 @@ def forget_the_parent(rig: Rig) -> None:
     del rig.board.board.cards[STORY]
 
 
+def forget_the_milestone(rig: Rig) -> None:
+    del rig.board.board.cards[MILESTONE]
+
+
+def a_card_below(rig: Rig) -> str:
+    return rig.board.board.add_card("Deep card", parent_id=SUBTASK, card_id=DEEP)
+
+
+def a_card_two_below(rig: Rig) -> str:
+    a_card_below(rig)
+    return rig.board.board.add_card("Deeper card", parent_id=DEEP, card_id=DEEPER)
+
+
+def a_story_with_no_subtask(rig: Rig) -> str:
+    story, _chain = seed_story(rig.board.board, MILESTONE, 2, subtasks=0)
+    return story
+
+
+def a_milestone_with_an_empty_parent(rig: Rig) -> str:
+    rig.board.board.cards[MILESTONE].parent_id = ""
+    return STORY
+
+
+def story_refusal(card_id: str, title: str) -> str:
+    return (
+        f'card shape: card "{title}" ({card_id}) is a story of milestone "{MILESTONE_TITLE}" ({MILESTONE}), not a subtask'
+        " — `run --card` drives a subtask of a story; run it with `unlit run --story`, or give the card a story for a parent"
+    )
+
+
+def below_refusal(card_id: str, title: str, parent_id: str, parent_title: str) -> str:
+    return (
+        f'card shape: card "{title}" ({card_id}) sits under subtask "{parent_title}" ({parent_id})'
+        " — `run --card` drives a subtask of a story; move the card under a story and run again"
+    )
+
+
 def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
     rig = a_rig()
     branch = branch_of(rig.board.board, SUBTASK)
@@ -103,7 +143,7 @@ def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
         ),
         StoryRun(card_id=STORY, title="Story 1", level=0, status="started", tip_branch=branch),
         SubtaskRun(card_id=SUBTASK, branch=branch, base_branch="main", status="started", worktree_path=worktree),
-        "task", ([], [], 1), ["show", "show"], [ROOT, ROOT],
+        "task", ([], [], 1), ["show", "show", "show"], [ROOT, ROOT, ROOT],
     )
 
 
@@ -220,14 +260,88 @@ def test_an_omitted_base_branch_is_master_on_the_record_the_subtask_and_the_pref
     assert (pre.base_branch, pre.run_record.base_branch, pre.subtask.base_branch) == ("master", "master", "master")
 
 
-def test_a_card_under_a_root_card_is_run_with_that_root_as_its_story():
+@pytest.mark.parametrize("arrange, title", [
+    pytest.param(lambda rig: STORY, "Story 1", id="a story with a subtask"),
+    pytest.param(a_story_with_no_subtask, "Story 2", id="a story with no subtask"),
+    pytest.param(a_milestone_with_an_empty_parent, "Story 1", id="a story whose milestone's parent id is empty"),
+])
+def test_a_story_is_refused_before_a_third_card_or_the_clock_is_read(arrange, title):
     rig = a_rig()
+    card_id = arrange(rig)
 
-    pre = rig.run(STORY)
+    with pytest.raises(CardShapeError) as raised:
+        rig.run(card_id)
 
-    assert (pre.parent.id, pre.story.card_id, pre.story.title, pre.subtask.card_id, pre.claims) == (
-        MILESTONE, MILESTONE, MILESTONE_TITLE, STORY, [f"card:{STORY}"],
+    assert (str(raised.value), rig.behind(), rig.shown()) == (
+        story_refusal(card_id, title), ([], [], 0), ["show", "show"],
     )
+
+
+@pytest.mark.parametrize("arrange, title, parent_id, parent_title", [
+    pytest.param(a_card_below, "Deep card", SUBTASK, "Story 1 subtask 1", id="a card one level below a subtask"),
+    pytest.param(a_card_two_below, "Deeper card", DEEP, "Deep card",
+                 id="a card two levels below a subtask names its own parent"),
+])
+def test_a_card_below_a_subtask_is_refused_leaving_nothing_written(arrange, title, parent_id, parent_title):
+    rig = a_rig()
+    card_id = arrange(rig)
+
+    with pytest.raises(CardShapeError) as raised:
+        rig.run(card_id)
+
+    assert (str(raised.value), rig.behind(), rig.shown()) == (
+        below_refusal(card_id, title, parent_id, parent_title), ([], [], 0), ["show", "show", "show"],
+    )
+
+
+def test_a_parents_parent_the_board_does_not_show_is_a_board_error():
+    rig = a_rig()
+    forget_the_milestone(rig)
+
+    with pytest.raises(BoardError) as raised:
+        rig.run()
+
+    assert (raised.value.message, rig.behind(), rig.shown()) == (
+        f"no card, issue, or document with id {MILESTONE}", ([], [], 0), ["show", "show", "show"],
+    )
+
+
+@pytest.mark.parametrize("arrange", [
+    pytest.param(lambda rig: STORY, id="a story"),
+    pytest.param(a_card_below, id="a card below a subtask"),
+])
+def test_a_misplaced_card_is_refused_before_a_claim_is_asked(arrange):
+    rig = a_rig()
+    card_id = arrange(rig)
+    rig.records.claims = (a_holder(f"card:{card_id}"),)
+
+    with pytest.raises(CardShapeError):
+        rig.run(card_id)
+
+    assert rig.behind() == ([], [], 0)
+
+
+def test_a_closed_story_is_refused_as_closed_before_its_shape_is_judged():
+    rig = a_rig()
+    rig.board.board.cards[STORY].status = "merged"
+
+    with pytest.raises(ClosedCardError) as raised:
+        rig.run(STORY)
+
+    assert (str(raised.value), rig.behind(), rig.shown()) == (
+        f"card {STORY} is merged, so `run --card` does not run it; set its status to todo to run it again",
+        ([], [], 0), ["show"],
+    )
+
+
+def test_a_subtask_runs_whatever_status_its_story_and_milestone_show():
+    rig = a_rig()
+    rig.board.board.cards[STORY].status = "merged"
+    rig.board.board.cards[MILESTONE].status = "archived"
+
+    pre = rig.run()
+
+    assert (pre.card.id, pre.parent.id, rig.shown()) == (SUBTASK, STORY, ["show", "show", "show"])
 
 
 def test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch():
