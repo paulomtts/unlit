@@ -10,20 +10,20 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 46,
-  "updated": "2026-12-07",
+  "draft": 47,
+  "updated": "2026-12-08",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
-    "date": "2026-12-07",
-    "note": "Phases 01 to 03 are done: phase 03 is on `main`. Phase 04: the parity run (4.1) passed on 12-07 and is on `dev`, with the open findings of milestone 5.",
-    "resume": "Next on the switch: item 4.3, the `leave-me-alone` skills and hook calling `unlit`, without disturbing the sessions that still use `brd` and `am`. Item 4.2 is dropped. Still unproved under a real `claude`: an escalation, a usage-limit wait, `reset`, `cancel`, a resume across two installed commits (`docs/project/parity-run.md`). The phase 03 `xarch review` was run on 12-07: 46 doubts, each read, 9 with something to change (`docs/project/phase-03-review.md`); all 9 are fixed, in a pull request into `dev`."
+    "date": "2026-12-08",
+    "note": "Phases 01 to 04 are done: the switch was made on 12-07 and `unlit` does the work of `brd` and `am`. Phase 05 is next, with its cards ready.",
+    "resume": "First the card recovery fixes (a failed card can be run or resumed again without losing the commits under it) go into `dev` and `main`. Then milestone `M05.2 card rules` runs, from the branch `m052-spec` rebased onto `dev`, and its result stays on a local branch for the owner. Still unproved under a real `claude`: a usage-limit wait and a resume across two installed commits. Known limits, not fixed: a detached run dies with the process group that started it, and `reset` leaves the card and story reading `started`."
   },
   "stand": {
-    "lead": "Five tools are used together today. None of them changes until the switch in phase 04.",
+    "lead": "The switch was made on 12-07: `unlit` is now the board and the run engine. `brd` and `am` stay installed, and their data is no longer written.",
     "tools": [
-      {"name": "`brd`", "job": "track work", "today": "own package and database", "later": "ported: the board module"},
-      {"name": "`am`", "job": "execute work", "today": "runs the `brd` binary; configured by flags", "later": "ported: the run engine, configured by a profile"},
-      {"name": "leave-me-alone", "job": "operate the others", "today": "card rules exist only as prose in a skill", "later": "stays a plugin; rules move into the tool"},
+      {"name": "`brd`", "job": "track work", "today": "retired: ported as the board module of `unlit`", "later": "can be uninstalled when the owner says"},
+      {"name": "`am`", "job": "execute work", "today": "retired: ported as the run engine of `unlit`", "later": "can be uninstalled when the owner says"},
+      {"name": "leave-me-alone", "job": "operate the others", "today": "version 6.0.0 calls `unlit`; some card rules are still only prose", "later": "stays a plugin; rules move into the tool"},
       {"name": "`xarch`", "job": "check structure", "today": "independent", "later": "stays separate; a checker, and unlit's own architecture guard"},
       {"name": "`rulegraph`", "job": "check behaviour", "today": "independent", "later": "left out for now: it is not working as intended"}
     ]
@@ -63,12 +63,12 @@
        {"id": "4.4", "title": "Engine connected to the ported board, in-process", "size": "S", "state": "done", "source": "built by milestones 4 and 5: the engine reaches the board through the board module's controller and calls no `brd` binary"},
        {"id": "4.1", "depends": ["4.4"], "title": "Parity run on a real milestone", "size": "M", "state": "done", "decision": "Q2", "source": "passed on 12-07: `unlit` built a cut of item 5.1 itself, beside `brd` and `am`, with no escalation (`20261207T120209Z-92315a52`); on `dev` through pull request 43, report `docs/project/parity-run.md`","link": "`docs/superpowers/specs/2026-12-07-phase-04-parity-run-design.md`"},
        {"id": "4.2", "depends": ["4.1"], "title": "`brd` and `am` kept as aliases", "size": "S", "state": "dropped", "source": "the owner dropped it on 12-07: an alias would move every other session onto `unlit` at once"},
-       {"id": "4.3", "depends": ["4.1"], "title": "Skills and hooks call `unlit`", "size": "S", "state": "in_progress", "source": "the plugin change (6.0.0) is written and tested on a local branch of `leave-me-alone`, not released; the owner switches the whole machine once it is ready, by `docs/project/switch-over.md`"}
+       {"id": "4.3", "depends": ["4.1"], "title": "Skills and hooks call `unlit`", "size": "S", "state": "done", "source": "`leave-me-alone` 6.0.0 is released and the whole machine switched on 12-07 by `docs/project/switch-over.md`: 6 projects and 5,714 cards imported identical, and the Omarchy project manager follows `unlit`. The first runs on another repository followed on 12-08: two `nomica` milestones, 20 subtasks, no escalation, left on local branches"}
      ]},
     {"id": "05", "name": "Milestone contract", "depends": ["04"], "critical": false, "sub": "card rules",
      "done_when": "A board with an unchained subtask or a wrong parent is refused before any harness starts.",
      "items": [
-       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "in_progress", "source": "built by the parity run: `run` and its dry run refuse a milestone, story or board that breaks the chain or level rules, on `dev` through pull request 43. The rest of the item waits for the switch: `run --card` at the wrong depth, the judgement rules, a command that checks without planning a run"},
+       {"id": "5.1", "title": "Card-shape rules as a check the tool runs", "size": "M", "state": "in_progress", "decision": "Q7", "source": "built by the parity run: `run` and its dry run refuse a milestone, story or board that breaks the chain or level rules, on `dev` through pull request 43. The rest is specified and carded as milestone `M05.2 card rules` on the branch `m052-spec`: `run --card` refuses a card that is not a subtask, and `unlit check` checks without planning a run", "link": "`docs/superpowers/specs/2026-12-08-phase-05-card-rules-design.md`"},
        {"id": "5.2", "depends": ["5.1"], "title": "`setup-milestone` calls the check and keeps the judgement", "size": "S", "state": "not_started"}
      ]},
     {"id": "06", "name": "Checker loop", "depends": ["04"], "critical": false, "sub": "check, fix",
@@ -111,7 +111,8 @@
     {"id": "Q2", "state": "answered", "question": "Is one install for board and engine acceptable?", "context": "A board fix then means reinstalling `unlit`, which today needs every run stopped.", "recommended": "Accept it for the switch; make reinstalling safe during runs later.", "blocks": ["4.1"], "answer": "Yes. `brd` and `am` stay installed, because other sessions use them, and the switch over is tested in one session only. (2026-12-07)"},
     {"id": "Q3", "state": "answered", "question": "Does unlit run audits?", "context": "Today the only audit is a report-only skill started by hand.", "recommended": "Not in this roadmap.", "blocks": ["6.4"], "answer": "No. Audits stay something the owner starts by hand; they can be a later roadmap. (2026-11-28)"},
     {"id": "Q4", "state": "answered", "question": "How deep does the profile go at first?", "context": "", "recommended": "Repository settings first; workflow shape in phase 07.", "blocks": ["1.3"], "answer": "Settings only: verify commands, base branch, limits, doc paths. The format is designed to grow. (2026-11-28)"},
-    {"id": "Q5", "state": "answered", "question": "When do we switch over?", "context": "", "recommended": "Right after the port, before any new feature, so new work is built with `unlit`.", "blocks": ["4.1"], "answer": "Right after the port, before any new feature. (2026-11-28)"}
+    {"id": "Q5", "state": "answered", "question": "When do we switch over?", "context": "", "recommended": "Right after the port, before any new feature, so new work is built with `unlit`.", "blocks": ["4.1"], "answer": "Right after the port, before any new feature. (2026-11-28)"},
+    {"id": "Q7", "state": "answered", "question": "Does `run --card` refuse a card that sits directly under a milestone?", "context": "It has no subtasks, and today it runs. A tested behaviour changes either way it is refused.", "recommended": "Refuse it: one rule everywhere.", "blocks": ["5.1"], "answer": "Yes: milestone, then story, then subtask. A one-off task gets a story above it. (2026-12-08)"}
   ],
   "sources": [
     "agent-manager: `workflow/`, `integration.py`, `board.py`, `docs/standards/architecture.md`",
