@@ -37,6 +37,9 @@ class Profile:
     harness_timeouts: tuple[tuple[str, int], ...]
     specs_dir: str
     plans_dir: str
+    check_commands: tuple[str, ...] = ()
+    check_max_fixes: int = 2
+    check_protected: tuple[str, ...] = ()
 
     def as_document(self) -> dict[str, object]:
         return {
@@ -45,4 +48,9 @@ class Profile:
             "verify": {"commands": list(self.verify_commands)},
             "harness": {"timeout": self.harness_timeout, "timeouts": dict(self.harness_timeouts)},
             "docs": {"specs": self.specs_dir, "plans": self.plans_dir},
+            "check": {
+                "commands": list(self.check_commands),
+                "max_fixes": self.check_max_fixes,
+                "protected": list(self.check_protected),
+            },
         }

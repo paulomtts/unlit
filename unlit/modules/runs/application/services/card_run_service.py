@@ -12,7 +12,7 @@ from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.domain.errors import ClaimedError, ClaimHeldError, LeaseHeldError, RunIsLiveError
-from unlit.modules.runs.domain.models import Launcher, Run
+from unlit.modules.runs.domain.models import CheckConfig, Launcher, Run
 from unlit.modules.runs.domain.preflight import CardPreflight
 
 DriverFactory = Callable[[Run], SubtaskDriver]
@@ -52,6 +52,7 @@ class CardRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
     ) -> dict[str, Any]:
         """Run the card `card_id` of the repository at `root` once, and answer its payload.
 
@@ -81,6 +82,7 @@ class CardRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
         )
         with self.recorded(pre) as token:
             return self.engine(pre, token, commands=commands, allow_no_verification=allow_no_verification)

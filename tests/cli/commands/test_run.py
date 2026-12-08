@@ -11,6 +11,7 @@ from unlit.cli.commands.run import RUN_EXAMPLES
 from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
+    CheckConfig,
     CheckpointMismatched,
     Claimed,
     MilestoneBlockers,
@@ -42,6 +43,7 @@ from unlit.modules.runs.contract import (
 from unlit.modules.runstore.contract import LeaseLostError
 
 ROOT = Path("/w/repo")
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 SETTLED = RunSettled(ROOT, RecordedSettings(), "main")
 CARD_ARGS = ["run", "--card", "c1", "--branch-prefix", "m9"]
 MILESTONE_ARGS = ["run", "--milestone", "M9", "--branch-prefix", "m9"]
@@ -52,7 +54,8 @@ ARGV = "argv: verification commands visible in the process command line"
 FULL = RunSettled(
     ROOT,
     RecordedSettings(base_branch="trunk", max_concurrent=3, isolation="bwrap", verify=("uv run pytest",),
-                     harness_timeout=900.0, harness_timeouts={"implement": 3600.0}, max_limit_wait_hours=1.5),
+                     harness_timeout=900.0, harness_timeouts={"implement": 3600.0}, max_limit_wait_hours=1.5,
+                     check=CHECK),
     "trunk", "bwrap", WARNING,
 )
 EXAMPLES = (
@@ -173,7 +176,7 @@ def test_the_flags_reach_settle_as_typed(client, args, verify_json, sent):
     pytest.param(MILESTONE_ARGS, FULL,
                  StartRun(RunMilestone("M9", "m9", 3), ROOT, "trunk", commands=("uv run pytest",), launcher="bwrap",
                           isolation_warning=WARNING, harness_timeout=900.0, harness_timeouts={"implement": 3600.0},
-                          max_limit_wait_hours=1.5),
+                          max_limit_wait_hours=1.5, checks=CHECK),
                  id="every-settled-value"),
     pytest.param([*CARD_ARGS, "--allow-no-verification"], SETTLED,
                  StartRun(RunCard("c1", "m9"), ROOT, "main", allow_no_verification=True), id="opt-out"),
@@ -181,6 +184,8 @@ def test_the_flags_reach_settle_as_typed(client, args, verify_json, sent):
     pytest.param([*MILESTONE_ARGS, "--dry-run"], RunSettled(ROOT, RecordedSettings(harness_timeout=900.0), "trunk"),
                  StartRun(RunMilestone("M9", "m9", 4), ROOT, "trunk", harness_timeout=900.0, dry_run=True),
                  id="dry-run-keeps-the-settled-values"),
+    pytest.param([*CARD_ARGS, "--detach"], RunSettled(ROOT, RecordedSettings(check=CHECK), "main"),
+                 StartRun(RunCard("c1", "m9"), ROOT, "main", detach=True, checks=CHECK), id="checker-with-detach"),
 ])
 def test_the_settled_values_reach_run(client, args, settled, sent):
     runs = a_controller(settled=settled)

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from unlit.modules.runs.domain.models import DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_LIMIT_WAIT_HOURS, HarnessSeconds
+from unlit.modules.runs.domain.models import DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_LIMIT_WAIT_HOURS, CheckConfig, HarnessSeconds
 
 IsolationRequest = Literal["auto", "bwrap", "unshare", "none"]
 """The isolation an operator asks for; which launcher it resolves to is decided when the run runs, not recorded here."""
@@ -23,7 +23,8 @@ DEFAULT_PLANS_DIR = "docs/superpowers/plans"
 class ProfileValues:
     """What a repository's profile sets for a run; a field is `None` when the profile is silent about it.
 
-    `harness_timeout` and `harness_timeouts` are in seconds; `harness_timeouts` is keyed by phase name.
+    `harness_timeout` and `harness_timeouts` are in seconds; `harness_timeouts` is keyed by phase name. `check` is the
+    profile's checker, `None` when the profile names no checker command.
     """
 
     base_branch: str | None = None
@@ -34,6 +35,7 @@ class ProfileValues:
     harness_timeouts: Mapping[str, float] | None = None
     specs_dir: str | None = None
     plans_dir: str | None = None
+    check: CheckConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,9 @@ class RecordedSettings(BaseModel):
 
     max_limit_wait_hours: float = Field(default=DEFAULT_MAX_LIMIT_WAIT_HOURS, ge=0, allow_inf_nan=False)
     """The longest wait for a usage-limit reset before a phase escalates, in hours; 0 never waits."""
+
+    check: CheckConfig | None = None
+    """The checker the run runs with; `None` means the run has no checker."""
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.domain.errors import ClaimedError, ClosedCardError, ParentlessCardError
-from unlit.modules.runs.domain.models import Launcher, Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, Launcher, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
 
@@ -41,6 +41,7 @@ class CardPreflightService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
     ) -> CardPreflight:
         """What stage 1 of a run of the card `card_id` read and decided, in the repository at `root`, an absolute path.
 
@@ -54,7 +55,8 @@ class CardPreflightService:
         It then reads the clock once for the run's id, minted from the card's id, and answers the card's task branch
         `<branch_prefix>/task-<stem>`, its worktree under `root`, the claim `card:<card_id>`, and three `started`
         records: the run (`workflow` `task`, no milestone, its config the given suite, opt-out, launcher (`direct`
-        when `None`), warning, harness timeouts and limit wait, every other knob its default), the parent's story row at level 0
+        when `None`), warning, harness timeouts, limit wait and checker (`None` when `checks` is not given), every other
+        knob its default), the parent's story row at level 0
         whose tip is the card's branch, and the card's subtask row on that branch, from `base_branch`, in that worktree.
         """
         if not root.is_absolute():
@@ -105,6 +107,7 @@ class CardPreflightService:
                     harness_timeout=harness_timeout,
                     harness_timeouts=dict(harness_timeouts or {}),
                     max_limit_wait_hours=max_limit_wait_hours,
+                    check=checks,
                 ),
             ),
             story=StoryRun(card_id=parent.id, title=parent.title, level=0, status="started", tip_branch=branch),

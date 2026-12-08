@@ -19,7 +19,7 @@ from unlit.modules.runs.contract import (
 )
 
 FIELDS = ["target", "root", "base_branch", "commands", "allow_no_verification", "launcher", "isolation_warning",
-          "harness_timeout", "harness_timeouts", "detach", "dry_run", "max_limit_wait_hours"]
+          "harness_timeout", "harness_timeouts", "detach", "dry_run", "max_limit_wait_hours", "checks"]
 
 
 def test_start_run_defaults_and_field_order():
@@ -27,8 +27,8 @@ def test_start_run_defaults_and_field_order():
 
     assert [each.name for each in dataclasses.fields(StartRun)] == FIELDS
     assert (first.commands, first.allow_no_verification, first.launcher, first.isolation_warning, first.harness_timeout,
-            first.harness_timeouts, first.detach, first.dry_run, first.max_limit_wait_hours) == (
-        (), False, None, None, None, {}, False, False, 0.0,
+            first.harness_timeouts, first.detach, first.dry_run, first.max_limit_wait_hours, first.checks) == (
+        (), False, None, None, None, {}, False, False, 0.0, None,
     )
     assert first.harness_timeouts is not second.harness_timeouts
 
