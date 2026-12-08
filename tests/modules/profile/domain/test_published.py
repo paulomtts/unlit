@@ -15,7 +15,18 @@ def test_as_document_has_every_key():
         "verify": {"commands": []},
         "harness": {"timeout": None, "timeouts": {}},
         "docs": {"specs": "docs/superpowers/specs", "plans": "docs/superpowers/plans"},
+        "check": {"commands": [], "max_fixes": 2, "protected": []},
     }
+
+
+def test_as_document_shows_the_check_table():
+    document = Profile(
+        version=1, base_branch=None, max_concurrent=4, isolation="auto", verify_commands=(), harness_timeout=None,
+        harness_timeouts=(), specs_dir="docs/superpowers/specs", plans_dir="docs/superpowers/plans",
+        check_commands=("a", "b"), check_max_fixes=3, check_protected=("x/",),
+    ).as_document()
+    assert document["check"] == {"commands": ["a", "b"], "max_fixes": 3, "protected": ["x/"]}
+    assert list(document) == ["version", "run", "verify", "harness", "docs", "check"]
 
 
 def test_every_key_is_listed_once():
