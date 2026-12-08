@@ -88,10 +88,13 @@ protected = ["architecture/", "tests/architecture/"]
   a trailing `/` changes nothing, and there are no patterns: `architecture/` and `architecture` protect the same folder
   and everything in it.
 - `unlit.toml` itself is always protected, listed or not, and so is the `.gitignore` of every folder above an entry
-  (for `unlit.toml`, the root `.gitignore`), since those files decide what git ignores under it.
-- A protected path is what git tracks there, or would track: a file the repository's own `.gitignore` files ignore,
-  such as `__pycache__/`, is not part of it. `.git/info/exclude` and a global excludes file are not read for this, so a
-  file they hide under a protected folder still counts.
+  (for `unlit.toml`, the root `.gitignore`).
+- A protected path is every file at or under an entry, but one that the `.gitignore` files of the branch's last commit
+  ignore, such as `__pycache__/`. A rule from anywhere else hides nothing: a file that `.git/info/exclude`, a global
+  excludes file, or a `.gitignore` the last commit does not hold ignores still counts, and so does that `.gitignore`
+  itself. So a `.gitignore` written during a fix, even one that ignores itself, cannot hide a file under a protected
+  folder. A tool that writes its own self-ignoring folder (such as `.pytest_cache/`) inside a protected folder makes
+  that folder's files count too, unless the repository's `.gitignore` names it.
 - `check.max_fixes` and `check.protected` are validated even when `check.commands` is empty or missing, and take
   effect only when `check.commands` names at least one command.
 - The profile is the only way to set a checker: there is no `--check` flag. A new run takes the checker of the

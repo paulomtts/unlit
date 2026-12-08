@@ -1430,16 +1430,19 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   and `verify`. The fixer runs at most `check.max_fixes` times for one subtask, then the subtask escalates at `recheck`;
   a changed protected path or an uncommitted fix escalates at `fix`. After Integrate, a milestone run checks the
   integrated branch and walks its findings through the fixer before the final verification.
-  The fingerprint of the protected paths holds, per path git tracks or would track (ignored by the repository's own
-  `.gitignore` files only), the working file's hash or a link's target and the mode and object `HEAD` holds; the
-  `.gitignore` of every folder above an entry is protected with it, and git is asked with replace refs ignored. The
+  The fingerprint of the protected paths holds, per path at or under an entry that the `.gitignore` files held at
+  `HEAD` do not ignore (a rule of `.git/info/exclude`, a global excludes file, or a `.gitignore` `HEAD` does not hold,
+  self-ignoring ones included, hides nothing), the working file's hash or a link's target and the mode and object
+  `HEAD` holds; the `.gitignore` of every folder above an entry is protected with it, and git is asked with replace
+  refs ignored. The recheck step also runs the commit gate, so a resume at `recheck` refuses a hand fix left
+  uncommitted, and the repair escalation tells a person to commit the fix. The
   commit gate also refuses an index entry marked `skip-worktree` or `assume-unchanged`. The spec's fingerprint (section
   6.2: the hash of every regular file, links followed) let a link swap, a change hidden by the index, and a planted
   file under a protected folder through, and escalated for ever on a `__pycache__` file a fixer's test run left.
   The check of the integrated branch refuses a worktree holding uncommitted work, and a resume of a milestone run
   continues the repair walk from its checkpoint (the spec's section 8 never resumed it, so a resume re-fingerprinted
-  the fixer's change and accepted it, and accepted an uncommitted fix), so its escalation now says to resume, not to
-  relaunch.
+  the fixer's change and accepted it, and accepted an uncommitted fix), so its escalation now says to commit the fix
+  and resume, not to relaunch.
 - **Differs from.** No recording: a run with no checker is unchanged and no recorded run has one. The pins are
   `tests/acceptance/test_checker_loop.py`, `tests/modules/workflow/application/test_walk_checked.py`,
   `tests/modules/workflow/application/services/test_check_service.py`,
@@ -1451,7 +1454,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_integration_service.py::test_without_a_checker_integrate_makes_the_calls_it_made`.
 - **Commit.** `13bbb79` (a step loops back), `3f8025f` (the checked task), `f80cbc7` (the check after Integrate),
   `a51fccb` (the fingerprint through git, the hidden index entries, the committed Integrate check and its resumed
-  repair), `0f3bd68` (the in-tree ignore rules, the `.gitignore` files above an entry, replace refs).
+  repair), `0f3bd68` (the in-tree ignore rules, the `.gitignore` files above an entry, replace refs), `c035a24` (the
+  commit gate on `recheck`), `123ae4d` (only the `.gitignore` files `HEAD` holds hide a file).
 - **Milestone 5.** The replay need expect nothing.
 
 ## A new run after an escalation at `fix` takes a new fingerprint

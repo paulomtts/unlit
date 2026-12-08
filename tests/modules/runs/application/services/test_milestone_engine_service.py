@@ -970,10 +970,14 @@ def test_a_repair_checkpoint_of_another_cap_refuses_the_resume_before_the_hold()
     assert (rig.journal[before:], rig.built) == ([], [])
 
 
-def test_a_story_run_reads_no_repair_walk():
-    rig = a_rig()
-    rig.records.checkpoints = (a_saved_repair(repair_digest(2), run_id=OTHER_RUN),)
+def test_a_resumed_story_run_reads_no_repair_walk_even_one_of_its_own_under_another_cap():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (a_saved_repair(repair_digest(2)),)
+    run = a_capped_milestone_run(3)
+    story_run = run.model_copy(update={"config": run.config.model_copy(update={"story_id": A})})
+    pre = rig.resumed_preflight(story_run)
 
-    rig.run_story(checks=CheckConfig(commands=["c"], max_fixes=2))
+    with rig.engine().recorded(pre) as recorded:
+        pass
 
-    assert "walk_repair" not in [entry[0] for entry in rig.journal]
+    assert (pre.run_record.config.story_id, recorded.repair_from) == (A, None)
