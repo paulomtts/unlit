@@ -58,3 +58,24 @@ class SubtaskWalker(Protocol):
         `RecordsRefusedError` with kind `StoreBusyError`, its message the store's, when a journal write gave up.
         """
         ...
+
+    def walk_repair(
+        self,
+        *,
+        story_id: str,
+        subtask: SubtaskRun,
+        repo_dir: Path,
+        commands: tuple[str, ...],
+        extra_context: Mapping[str, object],
+        stop: StopSignal | None,
+    ) -> WalkEnd:
+        """Walk `subtask` of story `story_id` through the `repair` workflow (`fix`, then `recheck`, capped at the run's
+        `max_fixes`) from its first phase to an end, and say how it ended. The walk is never resumed and carries the
+        run's checker.
+
+        `commands` are the verification commands; `extra_context` holds more binding keys, the report to repair from
+        under `check`; `stop` is the walk's only stop, or `None`. Raises `SubtaskWalkError`, its message the workflow's,
+        when the workflow refused the walk, a run with no checker among them; `RecordsRefusedError` with kind
+        `StoreBusyError`, its message the store's, when a journal write gave up.
+        """
+        ...
