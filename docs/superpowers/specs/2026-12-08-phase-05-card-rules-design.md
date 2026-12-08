@@ -3,7 +3,7 @@
 Status: written by two design sessions (Fable) on 2026-12-07 for 2026-12-08, against `main` at `54a7499` (M05.1 landed
 through pull request 43); the second session checked the first one's draft against the code and finished it. Nobody
 could answer questions while it was written: each open question has the conservative answer this spec is built on, and
-section 10 lists them all. Every claim about today's code was read in the code; the ones marked *tried* were also run
+section 10 lists them all. The owner has since answered question 1: reject it. Every claim about today's code was read in the code; the ones marked *tried* were also run
 (a throwaway prototype of section 3 in `CardPreflightService`, then removed).
 
 It covers the rest of roadmap phase 05: what item 5.1 left (section 9 of
@@ -76,7 +76,8 @@ earlier refusal winning, each leaving nothing written and the clock unread:
 
 1. `ValueError` for a relative root (the board not asked);
 2. `BoardError` for a card the board does not show;
-3. `ParentlessCardError` (the parent not read);
+3. `ParentlessCardError` (the parent not read), then `ClosedCardError` for a merged or canceled card (the parent not
+   read; on `dev` since pull request 48, kept as it is);
 4. `BoardError` for a parent the board does not show;
 5. **`CardShapeError`, the story text** (the parent's parent not read);
 6. **`BoardError` for a parent's parent the board does not show**;
@@ -310,7 +311,7 @@ items 5.1 and 5.2) is updated by the session that shepherds this milestone, not 
 
 | # | Question | Assumed | To change it |
 |---|---|---|---|
-| 1 | Does `run --card` refuse every card under a root card, also one with no children on a two-level board? | Yes: the depth rule as M05.1 approved it. A root's child is a story | Drop the story text and step 5 of 3.3 from card 05.2.1.1; the below-a-subtask refusal stands alone |
+| 1 | Does `run --card` refuse every card under a root card, also one with no children on a two-level board? | **Answered by the owner on 2026-12-08: yes, reject it.** The depth rule as M05.1 approved it: a root's child is a story | Drop the story text and step 5 of 3.3 from card 05.2.1.1; the below-a-subtask refusal stands alone |
 | 2 | Is a resumed card run judged? | No: it continues recorded work and reads no card preflight | A later card in `TaskResumeService` |
 | 3 | Does `check` answer a misshapen board as a refusal (exit 3), or as `ok: true` with a list of problems? | A refusal with the run's own type and text: nothing new for a caller to learn, and the envelope is untouched | Change 4.3 and card 05.2.2.1's answer |
 | 4 | With no name, does `check` report the first misshapen milestone (as a board run) or all of them? | All, one line each: seeing everything is what the command is for | One line of the service |
