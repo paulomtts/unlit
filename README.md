@@ -211,7 +211,9 @@ the usage guide: cards and containers, issues, blocking, documents, links, comme
 A **milestone** is a root card (a card with no parent), its **stories** are its children, and a story's **subtasks**
 are the story's children. A milestone, story or board run drives subtasks only, story by story, one stack of branches
 per story. Before it starts, a run checks that the board has that shape, and refuses it otherwise. The checks only
-refuse: a board of the right shape plans exactly as it would without them.
+refuse: a board of the right shape plans exactly as it would without them. A **card** run (`unlit run --card`) also
+drives a subtask only, and judges only the card's own level, read from its parent links: not the chain, not any
+status, not the card's children.
 
 The rules use these words: a card is **out of play** when it is `canceled` or `archived`, **finished** when it is
 `done` or `merged`, and **open** otherwise. A **live** subtask is one that is not out of play. An out-of-play story is
@@ -242,8 +244,8 @@ The problem reads `subtask "<title>" (<id>) of story "<story title>" (<story id>
   status of the story and the subtask above it. A finished card down there is not reported, but the open cards under
   it are; a canceled or archived card hides everything under it.
 
-The milestone card's own status is not judged: a milestone, story or resumed run still judges the stories of a
-`canceled` or `archived` milestone, while a board run skips such a milestone. A milestone with no story is not a
+The milestone card's own status is not judged: a milestone or story run, fresh or resumed, still judges the stories
+of a `canceled` or `archived` milestone, while a board run skips such a milestone. A milestone with no story is not a
 problem of these rules.
 
 **Which runs check them.**
@@ -254,14 +256,28 @@ problem of these rules.
 | `unlit run --story`, a dry run and a `--detach` run included | that story only; its sibling stories are not judged |
 | `unlit run --board`, a dry run and a `--detach` run included | every open milestone, in the order the board would run them; the first misshapen one is the refusal, and the run is refused whole |
 | `unlit resume` of a milestone or story run | as a fresh run of the same kind: a board reshaped while the run was stopped is refused until it is put right |
-| `unlit run --card`, and `unlit resume` of a card run | not judged |
+| `unlit run --card`, a `--detach` run included | the card's level only: it must be a subtask (its parent's parent is a root card); a story (its parent is a root card) or a card below a subtask is refused with `CardShapeError`. The story's chain and its siblings are not judged |
+| `unlit resume` of a card run | not judged |
+
+A card run's refusal is one of two texts, each on one line:
+
+```
+card shape: card "<title>" (<id>) is a story of milestone "<parent title>" (<parent id>), not a subtask — `run --card` drives a subtask of a story; run it with `unlit run --story`, or give the card a story for a parent
+card shape: card "<title>" (<id>) sits under subtask "<parent title>" (<parent id>) — `run --card` drives a subtask of a story; move the card under a story and run again
+```
+
+In the second, the parent named is the card's own parent, and the word stays `subtask` at any depth.
 
 A `--card` dry run is refused for its own reason (`a dry run previews a milestone, a story or the board and does not
-apply to a card`). A refusal comes before anything is claimed, written or started: no run is recorded, no branch or
-worktree is made, no harness starts. An earlier refusal (a cycle, a missing milestone or story) still wins.
+apply to a card`). A refusal, a card run's included, comes before anything is claimed, written or started: no run is
+recorded, no branch or worktree is made, no harness starts. For a milestone, story or board run, an earlier refusal
+(a cycle, a missing milestone or story) still wins. A card run refuses in this order: an unknown card (`BoardError`),
+a card with no parent (`ParentlessCardError`, never `CardShapeError`), a `merged`, `canceled` or `archived` card
+(`ClosedCardError`), an unknown parent or parent's parent (`BoardError`), then the two shape texts above, then a
+live claim on the card (`ClaimedError`) and a task branch that does not fit its base (`CardBranchError`).
 
-**The refusal.** One message holds every problem of the milestone: story by story in the board's order, each story's
-depth problems before its chain problems:
+**The refusal.** A milestone, story or board run's refusal is one message holding every problem of the milestone:
+story by story in the board's order, each story's depth problems before its chain problems:
 
 ```
 card shape: milestone "<title>" (<id>) has <n> problem(s) — <problem>; <problem> — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again
@@ -297,8 +313,66 @@ unlit run --milestone "<M>" --branch-prefix <p> --dry-run           # see the pl
   the canceled card.
 - *has no subtask*: add a subtask under the story; or, when the "story" is really a subtask put under the milestone,
   move it under its story with `unlit update <card-id> --parent <story-id>` and chain it there; or cancel it.
-- *sits under subtask*: move the card up to its story with `unlit update <card-id> --parent <story-id>`, then chain it
-  where it belongs; or cancel it.
+- *sits under subtask*, from any run, `run --card` included: move the card up to its story with `unlit update
+  <card-id> --parent <story-id>`, then chain it where it belongs; or cancel it.
+- *is a story of milestone*, from `run --card`: run it with `unlit run --story`, or move it under a story with
+  `unlit update <card-id> --parent <story-id>`.
 
 Then `--dry-run` shows the plan (exit 0) or the next refusal. The board itself never refuses these shapes: `add`,
-`block` and `update` accept them, and only a run checks.
+`block` and `update` accept them; a run, or `unlit check`, does.
+
+### Checking a board
+
+```bash
+unlit check [MILESTONE] [--repo-dir PATH] [--pretty]
+```
+
+Check that the board has the shape a run accepts, and plan nothing.
+
+- `MILESTONE`: a milestone card's id, its exact title, or a piece of its title that names one root only, resolved as
+  `run --milestone` resolves it. A named milestone is judged whatever its own status.
+- Omitted: every open milestone, in the order a board run takes them. A milestone is open when its root card is not
+  `done`, `merged`, `canceled` or `archived` and some in-play card under it is not finished; a milestone with no story,
+  or whose work is all finished, is skipped.
+- `--repo-dir` (default `.`): the repository whose board is checked. `--pretty` indents the JSON.
+
+**What it judges.** Each milestone in the order and with the texts of `run --milestone <it> --dry-run`: a cycle among
+the stories or among a story's subtasks (`CensusOrderError`), a cycle among the stories' blockers
+(`DependencyCycleError`), then the chain rule and the depth rule (`CardShapeError`). With no name, a cycle among the
+open milestones' blockers (`DependencyCycleError`) is refused before any milestone is judged. A cycle is refused at
+once and wins over every shape problem, even one in a milestone judged before it. Shape problems are collected over
+every judged milestone, where a board dry run stops at the first: one milestone's whole message per line, in judged
+order (a `\n` in the JSON between them), so one milestone gives exactly its dry run's message.
+
+**What it does not judge.** A branch prefix, a base branch, a claim, a milestone with two blockers to stack on
+(`MilestoneBlockersError`), a story's open blocker: a run or its dry run judges those.
+
+**Other refusals.** A repository that cannot be located (the store's kind, such as `RepoDirError`), a board that
+cannot be read (`BoardError`), and a `MILESTONE` that names no root or several (`MilestoneNotFoundError`).
+
+**It writes nothing.** It reads the board once, and records no run, takes no claim or lease, makes no branch or
+worktree and reads no git.
+
+With the four subtasks of "Contract milestone" above chained,
+
+```bash
+unlit check "Contract milestone"
+```
+
+prints one line and exits 0:
+
+```
+{"data":{"milestones":[{"milestone_id":"<milestone-id>","title":"Contract milestone"}]},"ok":true}
+```
+
+With no milestone open, `unlit check` prints `{"data":{"milestones":[]},"ok":true}` and exits 0. With the subtasks
+unchained, `unlit check "Contract milestone"` prints exactly the line the dry run above prints, and exits 3: a check's
+refusal is the milestone dry run's.
+
+The output is compact JSON with sorted keys, written ASCII-only (each `—` of a message reads `\u2014`); `--pretty`
+indents it, and there is no `Error (type): message` text form. It exits 0 when the board passes, 3 when it is refused,
+and 2 for a usage error.
+
+To fix a refusal, put the board right as "Putting the board right" shows (`unlit block <id> --by <before>`, `unlit
+update <card-id> --parent <story-id>`, `unlit add --title T --parent <story-id>`), then run `unlit check` again until
+it exits 0.
