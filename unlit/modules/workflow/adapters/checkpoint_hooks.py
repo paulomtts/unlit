@@ -9,9 +9,9 @@ from typing import Any
 
 from pygents import AgentHook, hook
 
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.domain.checkpoint import CheckpointReason, NextTurn
 from unlit.modules.workflow.domain.errors import EngineError, Parked
-from unlit.modules.workflow.domain.run_state import current_run
 
 
 class CheckpointHooks:

@@ -1,11 +1,8 @@
-import asyncio
-import contextvars
-
 import pytest
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.domain.adoption import Adoption
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.run_state import RunDeps
 
 
 def deps(adopt: Adoption | None = None) -> RunDeps:
@@ -51,24 +48,6 @@ def test_take_adoption_with_nothing_carried_returns_none():
 
     assert empty.take_adoption("explore", 0) is None
     assert empty.adopt is None
-
-
-def test_a_task_sees_the_run_set_before_it_starts():
-    running = deps()
-
-    async def read() -> RunDeps:
-        return current_run.get()
-
-    async def scenario() -> RunDeps:
-        current_run.set(running)
-        return await asyncio.create_task(read())
-
-    def isolated() -> tuple[bool, RunDeps]:
-        with pytest.raises(LookupError):
-            current_run.get()
-        return True, asyncio.run(scenario())
-
-    assert contextvars.Context().run(isolated) == (True, running)
 
 
 def test_run_deps_binds_the_stop_signal_seventh():

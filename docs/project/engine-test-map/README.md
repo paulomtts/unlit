@@ -1206,8 +1206,8 @@ a fact that leaves nothing to close.
 
 40. That `Adoption`'s fields are `runstore`'s `TurnFloor`'s is proved through `runstore`'s published `FloorEntry`,
     pinned on both sides. Closed by card `3a6bd80f`. [test_state.md, Finding 1](test_state.md#findings)
-41. `RunDeps` and `current_run` are in `domain/`, not `adapters/`: they import no outside package, and
-    `take_adoption` is a state transition. None, by design. [test_state.md, Finding 2](test_state.md#findings)
+41. `RunDeps` is in `domain/`, `take_adoption` being a state transition; `current_run` is in `adapters/`, the only
+    part that reads it (phase 03 review, item 6). None, by design. [test_state.md, Finding 2](test_state.md#findings)
 
 **test_context.md**
 
@@ -1603,8 +1603,8 @@ Milestone 4 brought over, into `workflow` unless named:
   [test_integrate_workflow.md](test_integrate_workflow.md)): `DeclaredWorkflowsService.task()` and `.integrate()`,
   and the timeouts in `application/logic/agent_timeout.py`.
 - `runtime/state.py` and `runtime/context.py` in full ([test_state.md](test_state.md), [test_context.md](test_context.md)):
-  `Adoption`, `RunDeps` and `current_run` in `domain/`, `ContextCodec` in `domain/context_codec.py`, `PoolCodec` in
-  `adapters/pool_codec.py`.
+  `Adoption` and `RunDeps` in `domain/`, `current_run` in `adapters/current_run.py`, `ContextCodec` in
+  `domain/context_codec.py`, `PoolCodec` in `adapters/pool_codec.py`.
 - `runtime/bridge.py` in full ([test_bridge.md](test_bridge.md), [test_stop_bridge.md](test_stop_bridge.md),
   [test_cancellation.md](test_cancellation.md)): `ThreadBridge`, killing through `harness`'s `LaunchHandle`.
 - `runtime/checkpoint.py` in full ([test_checkpoint.md](test_checkpoint.md)): `CheckpointHooks` and

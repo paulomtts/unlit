@@ -1,7 +1,6 @@
-"""The dependencies of a running subtask, reachable by the compiled tools through `current_run`."""
+"""The dependencies of a running subtask, which the compiled tools read."""
 
 from collections.abc import Callable, Mapping
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -57,7 +56,3 @@ class RunDeps:
         if carried is not None and (carried.phase, carried.loop) == (phase, loop):
             return carried
         return None
-
-
-current_run: ContextVar[RunDeps] = ContextVar("current_run")
-"""The running subtask's `RunDeps`: unset until a caller sets it, and seen by every task started after the set."""

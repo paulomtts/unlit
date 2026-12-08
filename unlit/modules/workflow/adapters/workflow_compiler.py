@@ -12,13 +12,14 @@ from typing import Any, ClassVar
 
 from pygents import ContextItem, ContextPool, ContextQueue, Turn, tool
 
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.context_codec import ContextCodec
 from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, Escalated, JournalBusy, LimitWaitInterrupted
 from unlit.modules.workflow.domain.phases import AgentPhase, Workflow
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.run_state import RunDeps
 
 STEP_COMMANDS = 8
 """How many verification commands, each running to `VERIFY_TIMEOUT`, a step turn outlasts."""

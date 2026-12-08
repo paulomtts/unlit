@@ -10,9 +10,10 @@ import pytest
 from pygents import Agent, Turn, tool
 
 from unlit.modules.workflow.adapters import checkpoint_hooks
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.errors import EngineError, JournalBusy, Parked
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.run_state import RunDeps
 
 NAMES = itertools.count()
 
