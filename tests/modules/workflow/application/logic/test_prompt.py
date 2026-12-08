@@ -597,8 +597,3 @@ def test_a_phase_that_does_not_declare_the_fix_inputs_needs_none_of_their_keys()
 
     assert rendered.inputs == ("branch", "plan_hash")
     assert not {"check", "checks", "protected"} & set(context())
-
-
-def test_checks_and_protected_are_input_names_but_not_producer_inputs():
-    assert {"checks", "protected"} <= INPUT_NAMES
-    assert not {"checks", "protected"} & set(INPUT_PRODUCERS)

@@ -572,10 +572,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`am`.** `run_subtask` and `run_subtask_async` take a store and raise `EngineError`, `CheckpointMismatch` and
   `StoreBusyError`; a store with no `run_id` names the agent `run:<card_id>`; a caller running an event loop awaits
   `run_subtask_async`.
-- **`unlit`.** `WalkSubtask` names the workflow (`task` or `integrate`) and carries a required `RunPlace`, so the agent
-  is always `<run_id>:<card_id>`; `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`,
-  `CheckpointMismatched` or `WalkBusy`. There is no async entry: `PygentsEngine.walk` runs its own `asyncio.run`, and a
-  caller with a running loop calls it on a worker thread.
+- **`unlit`.** `WalkSubtask` names the workflow (`task`, `integrate`, or `repair`, the walk of section "A configured
+  checker adds a check and fix loop") and carries a required `RunPlace`, so the agent is always `<run_id>:<card_id>`;
+  `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`, `CheckpointMismatched` or `WalkBusy`. There is no async entry:
+  `PygentsEngine.walk` runs its own `asyncio.run`, and a caller with a running loop calls it on a worker thread.
 - **Differs from.** `am`'s `runtime/engine.py:79-256`. The `unlit` pins are the rows of
   `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
 - **Commit.** `df93a57`.

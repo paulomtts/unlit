@@ -6,7 +6,7 @@ import pytest
 
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
+from tests.fakes.fake_workflow_steps import CLEAN_CHECK, FakeWorkflowSteps
 from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.services.integration_service import IntegrationService
@@ -74,7 +74,7 @@ PARKED = (
 CHECKS = CheckConfig(commands=["checker"])
 REPORT = {
     "clean": False, "count": 1, "findings": [{"file": "src/app.py", "line": 3, "message": "unused import"}], "detail": "",
-    "protected": [],
+    "protected": {},
 }
 FINDINGS = CheckVerdict("findings", REPORT)
 CHECK_LEFT = f"The branch and worktree are left as they are in {WT}; a human must fix what the check reports there, then relaunch."
@@ -94,7 +94,7 @@ class Given:
     ends: Sequence[WalkEnd | Exception] = ()
     verdict: SuiteVerdict | Exception = SuiteVerdict("verified")
     missing: tuple[str, ...] = ()
-    checked: CheckVerdict | Exception = CheckVerdict("clean")
+    checked: CheckVerdict | Exception = CLEAN_CHECK
     repairs: Sequence[WalkEnd | Exception] = ()
 
 

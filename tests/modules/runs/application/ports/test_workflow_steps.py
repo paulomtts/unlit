@@ -209,10 +209,12 @@ def test_check_answers_its_scripted_verdict_and_journals_its_call():
     )
 
 
-def test_check_answers_clean_when_nothing_is_scripted():
+def test_check_answers_clean_with_an_empty_report_when_nothing_is_scripted():
     port: WorkflowSteps = FakeWorkflowSteps()
 
-    assert port.check(WT, CHECKS) == CheckVerdict("clean")
+    assert port.check(WT, CHECKS) == CheckVerdict(
+        "clean", {"clean": True, "count": 0, "findings": [], "detail": "", "protected": {}},
+    )
 
 
 def test_check_raises_a_scripted_refusal_after_journaling_it():

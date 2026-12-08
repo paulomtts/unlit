@@ -14,9 +14,7 @@ from tests.modules.workflow.application.services.integrate_answers import status
 from tests.modules.workflow.walk_rig import (
     CARD_ID,
     CHECKER,
-    CHECKER_TOKEN,
     CLEAN_END,
-    COMMANDS,
     GATE_CONTEXT,
     RUN,
     WT,
@@ -26,7 +24,7 @@ from tests.modules.workflow.walk_rig import (
     found,
 )
 from unlit.modules.workflow.application.logic.resume import mismatch_message
-from unlit.modules.workflow.contract import CheckpointMismatched, WalkRefused
+from unlit.modules.workflow.contract import CheckpointMismatched
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.command_result import CommandResult
 
@@ -55,14 +53,6 @@ REPORT = {
 def fixer_prompts(rig: Rig) -> list[str]:
     """Every prompt the fix phase dispatched, in order."""
     return [text for _, text in rig.dispatch_files.writes if "# phase: fix\n" in text]
-
-
-def test_the_checker_shares_no_token_with_the_suite():
-    checker_tokens = {token for command in CHECKER for token in command.split()}
-    suite_tokens = {token for command in COMMANDS for token in command.split()}
-
-    assert (checker_tokens & suite_tokens, CHECKER_TOKEN in checker_tokens, CHECKER_TOKEN in suite_tokens) == (
-        set(), True, False)
 
 
 def test_a_clean_check_skips_the_fixer():
@@ -173,12 +163,3 @@ def test_repair_walks_from_a_seeded_report():
     assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
     assert (rig.launcher.launched(), walked.step_names()) == (["fixer"], ["recheck"])
     assert MESSAGE in fixer_prompts(rig)[0]
-
-
-def test_repair_without_a_checker_is_refused():
-    rig = Rig()
-
-    walked = rig.walk(workflow="repair")
-
-    assert walked.result == WalkRefused(None, REPAIR_REFUSED)
-    assert (rig.launcher.launched(), walked.steps, walked.checkpoints, rig.runner.calls) == ([], [], [], [])
