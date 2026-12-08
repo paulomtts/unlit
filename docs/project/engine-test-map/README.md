@@ -1721,7 +1721,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- The 9 changes of [phase-03-review.md](../phase-03-review.md#to-change).
 
 The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6) are not open: the maintainer accepted them
 on 2026-12-07.

@@ -6,7 +6,8 @@
 reproduces it.
 
 It raised 46 doubts: 40 placements and 6 `restated-fact` readings. Each file was read against its part's litmus.
-**37 are fine as they are; 9 have something to change.** No file is in the wrong part as a whole. Nothing was changed.
+**37 are fine as they are; 9 have something to change.** No file is in the wrong part as a whole. The 9 are fixed; see
+[Fixed](#fixed).
 
 ## To change
 
@@ -22,7 +23,29 @@ It raised 46 doubts: 40 placements and 6 `restated-fact` readings. Each file was
 | 8 | `harness/domain/adapter.py` | `LimitReporting` is named by no caller: `LimitService` calls claude's parser directly |
 | 9 | `runstore/domain/errors.py` | `CliError`'s docstring says arguments are refused before anything is read; some uses refuse after reading |
 
-Items 7 and 8 delete code that existing tests name, so each needs the maintainer's word.
+Items 7 and 8 delete code that existing tests name; the maintainer approved both.
+
+## Fixed
+
+1. `AgentPhase.timeout` defaults to `DEFAULT_AGENT_TIMEOUT`, dispatch's `DEFAULT_TIMEOUT` plus `LAUNCHER_MARGIN` (35
+   minutes), so a phase declared without `timeout=` passes against the default launcher timeout. A deviation from `am`:
+   [engine-deviations.md](engine-deviations.md#an-agent-phase-declared-without-a-timeout-passes-the-launcher-check).
+2. `DEFAULT_MAX_CONCURRENT` and `DEFAULT_MAX_LIMIT_WAIT_HOURS` are declared in `runs/domain/models.py`, which uses them
+   as the record's defaults, and imported by `settings.py`; the record's `Dispatch.timeout` is a `HarnessSeconds`
+   defaulting to the new `DEFAULT_HARNESS_TIMEOUT`.
+3. `SEAM_REASON` and `UNKNOWN_REASON` are built from `FORMS` (the implemented modes) and `LauncherMode`; the texts are
+   unchanged, pinned by `tests/modules/harness/domain/test_launcher_form.py`.
+4. `Launchers.spawning` refuses a mode through `LauncherForm.of`.
+5. `AgentPhase.turn_timeout`, `AgentPhase.loop_back` and `Workflow.skipped_between` hold the three rules, tested in
+   `tests/modules/workflow/domain/test_phases.py`; `STEP_TIMEOUT` stays in the adapter.
+6. `current_run` is `workflow/adapters/current_run.py`, its test `tests/modules/workflow/adapters/test_current_run.py`;
+   the test map's `test_state.md` Finding 2 says so.
+7. `RESULT_MODELS` and `logic/result_model.py` are deleted, with `test_result_model.py` and the tests that pinned the
+   table; the test map leaves the eight `am` rows of `test_results.md` that proved them, and one of `test_task.md`.
+8. `LimitReporting` is deleted, and with it `claude.limit_hit`, which only satisfied it; `LimitService` and
+   `test_read_limit` already read and prove a limit with `parse_limit`.
+9. `CliError`'s docstring says a command was refused because of what the caller asked, an argument or a state it
+   names, and that nothing was changed.
 
 ## Fine as they are
 
