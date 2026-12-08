@@ -1,0 +1,66 @@
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: false
+      - name: Tag matches the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version="$(uv version --short)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::release tag '$TAG' does not match package version '$version' (expected 'v$version')"
+            exit 1
+          fi
+      - run: uv python install 3.13
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run pytest -q
+      - run: uv run xarch check --strict
+      - run: uv build
+      - name: Fresh install
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          uv venv --python 3.13 "$work/venv"
+          uv pip install --python "$work/venv/bin/python" "$PWD/$(ls dist/*.whl)"
+          "$work/venv/bin/unlit" --version
+          "$work/venv/bin/un" --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: false
+      - name: Upload to PyPI
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: uv publish dist/*
