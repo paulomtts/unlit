@@ -1,0 +1,9 @@
+{
+  "model": "jev-1.14.0",
+  "probabilities": {
+    "yes": 0.56,
+    "no": 0.43999999999999995
+  },
+  "input_tokens": 1290,
+  "output_tokens": 23
+}

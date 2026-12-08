@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "probabilities": {
+    "cli": 0.0,
+    "bootstrap": 0.0,
+    "kernel": 0.43,
+    "kernel-logic": 0.09,
+    "domain": 0.13,
+    "logic": 0.01,
+    "ports": 0.02,
+    "services": 0.01,
+    "controller": 0.01,
+    "adapters": 0.01,
+    "contract": 0.27,
+    "infra": 0.02
+  },
+  "input_tokens": 0,
+  "output_tokens": 0
+}
