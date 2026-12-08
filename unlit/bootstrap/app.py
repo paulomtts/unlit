@@ -42,7 +42,9 @@ from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.clock import SystemClock
+from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
+from unlit.infra.held_folders import HeldFolders
 from unlit.infra.ids import RandomIds
 from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
@@ -212,6 +214,9 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
+
+STDOUT = 1
+"""The descriptor a followed stream is printed to."""
 
 
 @dataclass
@@ -498,12 +503,12 @@ def _runstore(
         reader=logs_reader,
         files=attempt_files,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
     )
     watch_service = WatchService(
         reader=watch_reader,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
         version=version,
         runs_dir=layout.runs_path,
     )
@@ -553,7 +558,8 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
         IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
         IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
     )
-    process_launcher = LocalProcessLauncher(launchers, child_processes)
+    temps = HeldFolders(data_dir / "tmp", FlockFiles())
+    process_launcher = LocalProcessLauncher(launchers, child_processes, temps, os.environ)
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
