@@ -1369,3 +1369,24 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `472c7f3`.
 - **Milestone 5.** The replay need expect nothing.
 
+## A card run refuses a card that is not a subtask
+
+- **`am`.** `run --card` drives any card that has a parent: a story (a card under a root card) is run as a subtask
+  with the root card as its story, and a card below a subtask, at any depth, is run with its own parent as its story.
+- **`unlit`.** `run --card` and its `--detach` form refuse both with `CardShapeError`, nothing written and the clock
+  unread, before the claim is checked. A story is refused after two board reads, its parent's parent not read; a card
+  below a subtask after three, its text naming the card's own parent; a parent's parent the board does not show is the
+  board's `BoardError`. No card's status and no child is read for the rule, so a story with no children is refused
+  too. The CLI prints the `CardShapeError` envelope and exits 3.
+- **Differs from.** No `am` test and no recording: no recorded `--card` command names a story or a card below a
+  subtask. The pins are
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_story_is_refused_before_a_third_card_or_the_clock_is_read`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_card_below_a_subtask_is_refused_leaving_nothing_written`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_parents_parent_the_board_does_not_show_is_a_board_error`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_misplaced_card_is_refused_before_a_claim_is_asked`,
+  the rows `a card run of a story` and `a card run of a card below a subtask` of
+  `tests/modules/runs/application/test_run.py::test_run`, the row `a story` of
+  `tests/modules/runs/application/services/test_detach_run_service.py::test_a_card_preflight_refusal_opens_and_detaches_nothing`,
+  and `tests/acceptance/test_engine_commands.py::test_a_card_run_of_a_story_is_refused_and_creates_nothing`.
+- **Commit.** `8938a5f4`.
+- **Milestone 5.** The replay need expect nothing.
