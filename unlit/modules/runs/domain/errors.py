@@ -313,6 +313,11 @@ class ParentlessCardError(RuntimeError):
     under, so nothing was read further or written."""
 
 
+class ClosedCardError(ValueError):
+    """A card run was asked for a card the board shows `merged`, `canceled` or `archived`; nothing was run or written.
+    The message names the card and its status and says how to run it again."""
+
+
 class CardBranchError(ValueError):
     """A card run was asked for a card whose existing branch does not fit the base the run names; nothing was run or
     written. The message names both and says what to run instead."""

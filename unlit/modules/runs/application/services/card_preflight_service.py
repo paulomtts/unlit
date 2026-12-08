@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.card_status import is_landed
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.task_branch import task_branch
@@ -9,7 +10,7 @@ from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
-from unlit.modules.runs.domain.errors import ClaimedError, ParentlessCardError
+from unlit.modules.runs.domain.errors import ClaimedError, ClosedCardError, ParentlessCardError
 from unlit.modules.runs.domain.models import Launcher, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
@@ -45,8 +46,9 @@ class CardPreflightService:
 
         In this order, an earlier refusal winning and each leaving nothing written and the clock unread: `ValueError`
         for a relative `root`, the board not asked; `BoardError` for a card the board does not show;
-        `ParentlessCardError` for a card with no parent card, the parent not read; `BoardError` for a parent the board
-        does not show; then `ClaimedError`, the clock read once, when any run's live lease claims the card; then what
+        `ParentlessCardError` for a card with no parent card, the parent not read; `ClosedCardError` for a card the board
+        shows `merged`, `canceled` or `archived` (a `done` card runs again), the parent not read; `BoardError` for a
+        parent the board does not show; then `ClaimedError`, the clock read once, when any run's live lease claims the card; then what
         `CardBranchService.refuse_misfit` raises for the card's task branch and `base_branch`.
 
         It then reads the clock once for the run's id, minted from the card's id, and answers the card's task branch
@@ -62,6 +64,11 @@ class CardPreflightService:
             raise ParentlessCardError(
                 f"card {card.id} ({card.title!r}) has no parent card; `run --card` drives a subtask of a story, and the"
                 " story is what every run record is keyed by"
+            )
+        if is_landed(card.status):
+            raise ClosedCardError(
+                f"card {card.id} is {card.status}, so `run --card` does not run it; set its status to todo to run it"
+                " again"
             )
         parent = self._board.show(card.parent_id, repo_dir=root)
         branch = task_branch(branch_prefix, card)

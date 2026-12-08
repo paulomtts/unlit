@@ -24,7 +24,13 @@ from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.domain.claims import ClaimHolder
-from unlit.modules.runs.domain.errors import BoardError, CardBranchError, ClaimedError, ParentlessCardError
+from unlit.modules.runs.domain.errors import (
+    BoardError,
+    CardBranchError,
+    ClaimedError,
+    ClosedCardError,
+    ParentlessCardError,
+)
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
@@ -251,3 +257,23 @@ def test_a_card_whose_branch_does_not_fit_the_base_is_refused_before_the_clock_i
     assert (str(raised.value), rig.behind()) == (
         lacks_base(branch, base, worktree_for(ROOT, branch)), ([], [], 0),
     )
+
+@pytest.mark.parametrize("status", ["merged", "canceled", "archived", "Merged"])
+def test_a_card_a_person_has_closed_is_refused_before_its_parent_or_the_clock_is_read(status):
+    rig = a_rig()
+    rig.board.board.cards[SUBTASK].status = status
+
+    with pytest.raises(ClosedCardError) as raised:
+        rig.run()
+
+    assert (str(raised.value), rig.behind(), rig.shown()) == (
+        f"card {SUBTASK} is {status}, so `run --card` does not run it; set its status to todo to run it again",
+        ([], [], 0), ["show"],
+    )
+
+
+def test_a_done_card_can_be_run_again():
+    rig = a_rig()
+    rig.board.board.cards[SUBTASK].status = "done"
+
+    assert rig.run().card.id == SUBTASK
