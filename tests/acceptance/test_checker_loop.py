@@ -12,10 +12,13 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.acceptance.checker_stand_ins import (
+    FINDING,
     FIXER_MODE_ENV,
     FOURTEEN,
+    IDLE,
     MARK,
     MARKER,
+    PROFILE,
     install_claude,
     seed_repository,
 )
@@ -24,6 +27,12 @@ from unlit.bootstrap.settings import Settings
 
 CHECKED = (*FOURTEEN[:12], "check", "fix", "recheck", "verify", "mark_done")
 """The phases of a checked card whose first check finds something and whose first fix clears it."""
+
+PROTECTED_DETAIL = (
+    "the fixer changed protected path(s): unlit.toml. Nothing it did is accepted; put those paths back as they were,"
+    " then resume."
+)
+"""The escalation detail of a fix that changed the profile."""
 
 
 def git(repo: Path, *args: str) -> str:
@@ -105,3 +114,53 @@ def test_a_finding_is_fixed_in_one_loop_and_the_card_is_done(
     added = git(trial.repo, "log", branch, "--format=%H", "--", MARKER)
     assert added != "", envelope
     git(trial.repo, "merge-base", "--is-ancestor", added.splitlines()[-1], branch)
+
+
+def test_a_finding_that_stays_escalates_with_the_finding_in_the_envelope(
+    bench: Callable[[int | None], Bench], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, IDLE)
+    trial = bench(2)
+
+    code, envelope = trial.run_card()
+
+    assert (code, envelope["data"]["status"], envelope["data"]["failed_phase"]) == (1, "escalated", "recheck"), envelope
+    run_id = envelope["data"]["run_id"]
+    assert FINDING in envelope["data"]["detail"], envelope
+    assert envelope["data"]["detail"].endswith(f"All of them: {trial.folder(run_id) / 'recheck.2'}/findings.json"), envelope
+    attempts = trial.attempts(run_id)
+    assert {"fix.1", "fix.2", "recheck.1", "recheck.2"} <= attempts, envelope
+    assert "fix.3" not in attempts, envelope
+    rows = trial.findings(run_id, "recheck.2")
+    assert isinstance(rows, list), rows
+    assert FINDING in [row["message"] for row in rows], envelope
+    assert "verify" not in trial.phases(run_id), envelope
+
+
+def test_a_fixer_that_edits_the_profile_escalates_at_fix(
+    bench: Callable[[int | None], Bench], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, PROFILE)
+    trial = bench(2)
+
+    code, envelope = trial.run_card()
+
+    assert (code, envelope["data"]["status"], envelope["data"]["failed_phase"]) == (1, "escalated", "fix"), envelope
+    assert envelope["data"]["detail"].endswith(PROTECTED_DETAIL), envelope
+    phases = trial.phases(envelope["data"]["run_id"])
+    assert ("recheck" in phases, "verify" in phases) == (False, False), envelope
+
+
+def test_a_repository_with_no_checker_runs_the_fourteen_phases(
+    bench: Callable[[int | None], Bench], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, MARK)
+    trial = bench(None)
+
+    code, envelope = trial.run_card()
+
+    assert (code, envelope["data"]["status"]) == (0, "done"), envelope
+    run_id = envelope["data"]["run_id"]
+    assert tuple(trial.phases(run_id)) == FOURTEEN, envelope
+    checked = {name for name in trial.attempts(run_id) if name.split(".")[0] in ("check", "fix", "recheck")}
+    assert checked == set(), envelope
