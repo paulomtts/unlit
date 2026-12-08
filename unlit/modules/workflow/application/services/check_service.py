@@ -136,12 +136,11 @@ class CheckService:
     def fix_committed_gate(self, worktree: object) -> dict[str, str] | None:
         """`None` when `git status --porcelain --untracked-files=all` in `worktree` lists nothing and no index entry is
         hidden from it (`git ls-files -v`, `hidden_paths`), both asked with replace refs ignored; otherwise a verdict
-        blocked on `fix`. Its detail is
-        `the fix is not committed, so the branch would not hold it: <each status line as dirty_paths shows it, joined
-        by "; ">` when the status lists any, then, after `. ` when both, `git status cannot see <each hidden entry,
-        joined by ", ">, so the branch may not hold what the tree does` when any is hidden. A `GitError` propagates:
+        blocked on `fix` whose detail is `uncommitted_detail`'s, led by `the fix is not committed, so the branch would
+        not hold it: `, over each status line as `dirty_paths` shows it and each hidden entry. A `GitError` propagates:
         never a pass, never a verdict."""
-        detail = uncommitted_detail("the fix is not committed, so the branch would not hold it: ", *self._uncommitted(str(worktree)))
+        lead = "the fix is not committed, so the branch would not hold it: "
+        detail = uncommitted_detail(lead, *self._uncommitted(str(worktree)))
         return None if detail is None else {"blocked": "fix", "detail": detail}
 
     def _uncommitted(self, worktree: str) -> tuple[list[str], list[str]]:
