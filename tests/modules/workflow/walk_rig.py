@@ -54,6 +54,7 @@ from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.step_journal import StepJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -88,6 +89,7 @@ from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, Re
 from unlit.modules.workflow.domain.results import (
     CriticResult,
     ExploreResult,
+    FixResult,
     ImplementResult,
     PlanResult,
     ResolveResult,
@@ -122,6 +124,22 @@ SPEC_BODY = docs_commit_answers.SPEC_BODY
 PLAN_BODY = docs_commit_answers.PLAN_BODY
 PLAN_HASH = plan_hash(PLAN_BODY.encode("utf-8"))
 GREEN = CommandResult(0, "1 passed\n", "")
+CHECKER = ("chk --format findings",)
+"""The checker commands of a checked walk; their argv shares no token with `COMMANDS`."""
+CHECKER_TOKEN = "chk"
+"""The token by which the rig's runner tells a checker command from any other."""
+ATTEMPT_PHASES = ("verify", "check", "recheck")
+"""The steps that write logs into attempt folders `<phase>.1` to `<phase>.9` of the card in `RUN` and `OTHER_RUN`."""
+
+
+def clean_check() -> str:
+    """A findings document holding no finding, as a checker prints it."""
+    return json.dumps({"findings": []}) + "\n"
+
+
+def found(message: str) -> str:
+    """A findings document holding one finding whose message is `message`, as a checker prints it."""
+    return json.dumps({"findings": [{"message": message}]}) + "\n"
 
 
 class Crash(BaseException):
@@ -140,6 +158,7 @@ def declared_over(
         RollupService(board),
         VerifyService(runner, logs),
         MergeGateService(git, files),
+        CheckService(runner, logs, files, git),
         role_files(),
     )
 
@@ -190,6 +209,7 @@ CLEAN: Mapping[str, str] = {
     "coder": implemented(),
     "reviewer": reviewed(),
     "resolver": resolved(),
+    "fixer": FixResult(fixed=True, summary=SUMMARY).model_dump_json(),
 }
 """Per role, a result text that validates against its phase's result model and passes its phase's gates."""
 
@@ -213,6 +233,30 @@ def clean_git() -> dict[tuple[str, ...], object]:
          "--", SPEC_PATH, PLAN_PATH): "",
         **finished(),
     }
+
+
+class CheckingRunner(FakeCommandRunner):
+    """A `FakeCommandRunner` answering every argv that holds `CHECKER_TOKEN` with the next of `checker` (the last
+    repeats), recorded in `calls` as the fake records it; any other argv is answered as the fake answers it."""
+
+    def __init__(
+        self,
+        checker: Sequence[CommandResult],
+        answers: Sequence[tuple[Sequence[str], CommandResult | BaseException]],
+        *,
+        directories: Sequence[str],
+    ) -> None:
+        super().__init__(answers, directories=directories)
+        self.checker = list(checker)
+        self.checked = 0
+
+    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None) -> CommandResult:
+        if CHECKER_TOKEN not in argv:
+            return super().run(argv, cwd, env)
+        self.calls.append((list(argv), cwd, None if env is None else dict(env)))
+        answer = self.checker[min(self.checked, len(self.checker) - 1)]
+        self.checked += 1
+        return answer
 
 
 class ScriptedLauncher(FakeAgentLauncher):
@@ -382,7 +426,9 @@ class Rig:
 
     By default every phase of `task` and `integrate` passes: git adds `WT` on the existing branch, commits the spec and
     the plan and finds the merge finished; the files hold `WT`, and the spec author's and the planner's launches write the
-    spec and the validated plan; the board holds `CARD`; every command answers `suite`; every role answers `CLEAN`.
+    spec and the validated plan; the board holds `CARD`; every command answers `suite`, but a checker command, which
+    answers the next of `checker` (the last repeats; by default one clean findings document); every role answers
+    `CLEAN`. The attempt folders of `ATTEMPT_PHASES` exist for the suite logs and the files.
     `results`, `ends` and `on_launch` script the launcher by role (see `ScriptedLauncher`);
     `git` overrides git's answers by argv; `worktree_files` adds files under `WT` by relative name;
     `board` and `sleeper` replace those fakes.
@@ -400,14 +446,18 @@ class Rig:
         sleeper: FakeSleeper | None = None,
         suite: CommandResult = GREEN,
         worktree_files: Mapping[str, str] | None = None,
+        checker: Sequence[CommandResult] = (CommandResult(0, clean_check(), ""),),
     ) -> None:
+        attempt_folders = [run.folder / CARD_ID / f"{phase}.{n}" for run in (RUN, OTHER_RUN) for phase in ATTEMPT_PHASES
+                           for n in range(1, 10)]
         self.clock = FakeClock(NOW)
         self.git = FakeGitPort({**clean_git(), **(git or {})})
-        self.files = FakeFiles(files={Path(WT) / name: body for name, body in (worktree_files or {}).items()}, folders=[Path(WT)])
+        self.files = FakeFiles(files={Path(WT) / name: body for name, body in (worktree_files or {}).items()},
+                               folders=[Path(WT), *attempt_folders])
         self.board = FakeBoardPort() if board is None else board
         self.board.add_card(CARD.title, card_id=CARD_ID, status="in_progress")
-        self.runner = FakeCommandRunner([(["uv"], suite)], directories=[WT])
-        self.logs = FakeSuiteLogs([run.folder / CARD_ID / f"verify.{n}" for run in (RUN, OTHER_RUN) for n in range(1, 10)])
+        self.runner = CheckingRunner(checker, [(["uv"], suite)], directories=[WT])
+        self.logs = FakeSuiteLogs(attempt_folders)
         self.sleeper = FakeSleeper() if sleeper is None else sleeper
         self.dispatch_files = FakeDispatchFiles()
         self.launcher = ScriptedLauncher(self.dispatch_files, results, ends, on_launch, self.authoring())
@@ -486,6 +536,7 @@ class Rig:
             merge_gate=MergeGateService(self.git, self.files),
             repository=RepositoryGitService(self.git, lock),
             suite=SuiteVerdictService(VerifyService(self.runner, self.logs)),
+            checks=CheckService(self.runner, self.logs, self.files, self.git),
             rollup=RollupService(self.board),
             workflows=workflows,
         )

@@ -7,7 +7,7 @@ from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFile
 from unlit.modules.workflow.domain.roles import RoleBundle
 
 PHASE_LINE = re.compile(r"^# phase: ", re.M)
-SHIPPED = ["coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
+SHIPPED = ["coder", "explorer", "fixer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
 
 
 def shipped(role: str) -> RoleBundle:

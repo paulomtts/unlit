@@ -11,6 +11,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.contract import (
     AgentSettings,
     CheckRef,
+    CheckSettings,
     EnsureWorktree,
     MeasureMerge,
     MergeTip,
@@ -22,7 +23,7 @@ from unlit.modules.workflow.contract import (
 )
 
 FIELDS = ["workflow", "story_id", "subtask", "repo_dir", "run", "agents", "commands", "card", "parent_story",
-          "extra_context", "stop", "resume_from"]
+          "extra_context", "stop", "resume_from", "checks"]
 
 
 @dataclass(frozen=True)
@@ -97,3 +98,27 @@ def test_step_commands_differ_by_any_field():
             EnsureWorktree("b", "main", Path("/w"), Path("/r")) != EnsureWorktree("b", "main", Path("/w"), Path("/r"), True),
             MergeTip(Path("/r"), Path("/w"), "i", "main", "t") != MergeTip(Path("/r"), Path("/w"), "i", "main", "u"),
             MeasureMerge(Path("/w")) != MeasureMerge(Path("/v"))) == (True, True, True, True, True)
+
+
+def test_a_walk_has_no_checker_by_default():
+    assert a_command().checks is None
+
+
+def test_a_walk_names_three_workflows():
+    assert typing.get_args(typing.get_type_hints(WalkSubtask)["workflow"]) == ("task", "integrate", "repair")
+
+
+def test_check_settings_hold_the_commands_a_cap_of_two_and_no_protected_path_by_default():
+    settings = CheckSettings(("chk",))
+
+    assert [each.name for each in dataclasses.fields(CheckSettings)] == ["commands", "max_fixes", "protected"]
+    assert (settings.commands, settings.max_fixes, settings.protected) == (("chk",), 2, ())
+    assert typing.get_type_hints(WalkSubtask)["checks"] == CheckSettings | None
+
+
+def test_check_settings_validate_nothing_and_compare_by_value():
+    settings = CheckSettings(("chk",), max_fixes=0, protected=("../out",))
+
+    assert settings == CheckSettings(("chk",), 0, ("../out",))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        settings.max_fixes = 3  # type: ignore[misc]

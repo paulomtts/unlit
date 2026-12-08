@@ -18,6 +18,7 @@ from tests.modules.workflow.application.helpers import (
     a_saved,
     walk_parts,
 )
+from tests.modules.workflow.application.services.declared_workflows import declared
 from tests.modules.workflow.application.services.worktree_answers import (
     BASE,
     BRANCH,
@@ -44,6 +45,7 @@ from unlit.modules.workflow.contract import (
     Adoption,
     AgentSettings,
     CheckpointMismatched,
+    CheckSettings,
     HarnessAssignment,
     SubtaskSummary,
     SubtaskWalked,
@@ -259,3 +261,82 @@ def test_the_integrate_workflow_is_walked_by_name():
     plan = first_plan(workflow="integrate", card=None)
 
     assert (plan.deps.workflow.name, "spec_path" in plan.binding) == ("integrate", False)
+
+
+UNCHECKED_KEYS = ["card", "card_details", "parent_story_details", "branch", "base", "base_branch", "worktree", "repo_dir",
+                  "commands", "merge_tip", "plan_path", "spec_path", "repo_documents"]
+
+
+def test_a_walk_without_a_checker_binds_what_it_bound():
+    plan = first_plan(extra_context={"merge_tip": "abc"})
+
+    assert list(plan.binding) == UNCHECKED_KEYS
+    assert ("checks" in plan.binding, "protected" in plan.binding) == (False, False)
+
+
+REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
+SUBTASK_KEYS = UNCHECKED_KEYS[:9]
+
+
+def test_a_checked_walk_binds_the_checker_commands_and_the_protected_paths_last():
+    plan = first_plan(extra_context={"merge_tip": "abc"},
+                      checks=CheckSettings(("chk a",), protected=("architecture/", "unlit.toml")))
+
+    assert list(plan.binding) == [*UNCHECKED_KEYS, "checks", "protected"]
+    assert (plan.binding["checks"], plan.binding["protected"]) == (["chk a"], ["unlit.toml", "architecture"])
+
+
+def test_the_checker_wins_over_extra_context_keys_of_its_names():
+    plan = first_plan(extra_context={"checks": "x", "protected": "y"}, checks=CheckSettings(("chk a",)))
+
+    assert list(plan.binding) == [*SUBTASK_KEYS, "plan_path", "spec_path", "repo_documents", "checks", "protected"]
+    assert (plan.binding["checks"], plan.binding["protected"]) == (["chk a"], ["unlit.toml"])
+
+
+def test_without_a_checker_extra_keys_named_checks_and_protected_stay_as_given():
+    plan = first_plan(extra_context={"checks": "x", "protected": "y"})
+
+    assert list(plan.binding) == [*SUBTASK_KEYS, "checks", "protected", "plan_path", "spec_path", "repo_documents"]
+    assert (plan.binding["checks"], plan.binding["protected"]) == ("x", "y")
+
+
+def test_a_checked_task_walks_the_capped_workflow():
+    workflows = declared().service
+
+    capped = first_plan(checks=CheckSettings(("chk",), max_fixes=3)).deps.workflow
+    unchecked = first_plan().deps.workflow
+
+    assert (capped.name, capped.digest()) == ("task", workflows.task(3).digest())
+    assert (unchecked.name, unchecked.digest()) == ("task", workflows.task().digest())
+    assert capped.digest() != unchecked.digest()
+
+
+def test_an_integrate_walk_with_a_checker_is_still_integrate():
+    plan = first_plan(workflow="integrate", card=None, checks=CheckSettings(("chk a",)))
+
+    assert (plan.deps.workflow.name, plan.deps.workflow.digest()) == ("integrate", declared().service.integrate().digest())
+    assert list(plan.binding)[-2:] == ["checks", "protected"]
+    assert (plan.binding["checks"], plan.binding["protected"]) == (["chk a"], ["unlit.toml"])
+
+
+def test_a_checked_repair_walks_the_capped_repair_workflow():
+    plan = first_plan(workflow="repair", checks=CheckSettings(("chk",), max_fixes=3))
+
+    assert (plan.deps.workflow.name, plan.deps.workflow.digest()) == ("repair", declared().service.repair(3).digest())
+
+
+def test_repair_without_a_checker_is_refused_before_anything_runs():
+    walk = walk_parts()
+
+    result = walk.controller.walk_subtask(a_command(workflow="repair", extra_context={"worktree": "/x"}))
+
+    assert (result, walk.engine.plans, walk.git.calls, walk.built) == (WalkRefused(None, REPAIR_REFUSED), [], [], [])
+
+
+def test_a_refused_protected_entry_raises_before_the_engine():
+    walk = walk_parts()
+
+    with pytest.raises(ValueError, match="a protected path must be a relative path inside the repository"):
+        walk.controller.walk_subtask(a_command(checks=CheckSettings(("chk",), protected=("../out",))))
+
+    assert (walk.engine.plans, walk.built) == ([], [])

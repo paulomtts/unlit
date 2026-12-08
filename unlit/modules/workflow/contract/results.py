@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from unlit.modules.workflow.domain.published import SubtaskSummary
@@ -199,6 +200,26 @@ class BoardFailed:
 
 VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable | StepRefused
 """What judging a verification suite answers."""
+
+
+@dataclass(frozen=True)
+class WorktreeChecked:
+    """Every checker command ran; `report` is the check's report (`clean`, `count`, `findings`, `detail`, `protected`),
+    clean or not. Findings are not a failure: `report["clean"]` says whether there were any."""
+
+    report: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class CheckUnrunnable:
+    """A checker command could not be started, printed no findings document, or exited non-zero with no finding, and no
+    later command ran; `message` names it and its arguments."""
+
+    message: str
+
+
+CheckWorktreeResult = WorktreeChecked | CheckUnrunnable | StepRefused
+"""What checking a worktree answers."""
 
 
 SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused

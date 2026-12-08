@@ -20,7 +20,7 @@ DEFAULT_AGENT_TIMEOUT = timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN
 
 @dataclass(frozen=True)
 class Goto:
-    """Send a failed agent phase back to an earlier phase, at most `max_loops` times."""
+    """Send a failed agent phase, or a step a gate failed, back to an earlier phase, at most `max_loops` times."""
 
     phase: str
     max_loops: int = 1
@@ -36,7 +36,12 @@ class Retry:
 
 @dataclass(frozen=True)
 class Step:
-    """A step may run more than once for one walk (a resume re-runs a step whose completion was not checkpointed); it must be idempotent."""
+    """A deterministic phase of a workflow.
+
+    A step may run more than once for one walk (a resume re-runs a step whose completion was not checkpointed); it must
+    be idempotent. When a gate fails it, the walk goes back to `on_fail` while its `max_loops` lasts; only a gate's
+    verdict loops, a step that raises never does.
+    """
 
     name: str
     run: Callable[..., Any]
@@ -45,6 +50,13 @@ class Step:
     best_effort: bool = False
     when: Callable[..., bool] | None = None
     skip_to: str | None = None
+    on_fail: Goto | None = None
+
+    def loop_back(self, loop: int) -> Goto | None:
+        """Where a gate failure at `loop` goes: `on_fail` while `loop` is below its `max_loops`, else `None`."""
+        if self.on_fail is not None and loop < self.on_fail.max_loops:
+            return self.on_fail
+        return None
 
 
 @dataclass(frozen=True)
@@ -81,6 +93,14 @@ def _qual(fn: object) -> str:
     return f"{getattr(fn, '__module__', '?')}.{getattr(fn, '__qualname__', repr(fn))}"
 
 
+def _refuse_a_goto_that_cannot_loop(goto: Goto, phase: str, index: int, order: Mapping[str, int]) -> None:
+    """Raise a `WorkflowError` at `phase` when `goto` loops less than once or names no phase declared before `index`."""
+    if goto.max_loops < 1:
+        raise WorkflowError("Goto max_loops must be at least 1", phase=phase)
+    if order.get(goto.phase, index) >= index:
+        raise WorkflowError(f"Goto {goto.phase!r} must name an earlier phase", phase=phase)
+
+
 @dataclass(frozen=True)
 class Workflow:
     """A named sequence of phases, walked in declared order."""
@@ -107,21 +127,18 @@ class Workflow:
         return names[names.index(phase) + 1:names.index(skip_to)]
 
     def fresh_loop_after(self) -> frozenset[str]:
-        """The names of the agent phases with an `on_fail` whose pass resets the loop count of what follows.
+        """The names of the looping phases whose pass resets the loop count of what follows.
 
-        An agent phase with an `on_fail` is in the set unless a later agent phase's `on_fail` names it or a phase before
-        it. Steps, and agent phases without an `on_fail`, never are. A later agent phase's `on_fail` naming no phase of
-        the workflow raises `ValueError`.
+        A looping phase is a step or an agent phase with an `on_fail`. It is in the set unless a later looping phase's
+        `on_fail` names it or a phase before it. A phase without an `on_fail` never is. A later looping phase's
+        `on_fail` naming no phase of the workflow raises `ValueError`.
         """
         names = self.phase_names
         fresh: set[str] = set()
         for index, p in enumerate(self.phases):
-            if not isinstance(p, AgentPhase) or p.on_fail is None:
+            if p.on_fail is None:
                 continue
-            if not any(
-                isinstance(q, AgentPhase) and q.on_fail is not None and names.index(q.on_fail.phase) <= index
-                for q in self.phases[index + 1:]
-            ):
+            if not any(q.on_fail is not None and names.index(q.on_fail.phase) <= index for q in self.phases[index + 1:]):
                 fresh.add(p.name)
         return frozenset(fresh)
 
@@ -134,10 +151,11 @@ class Workflow:
     ) -> None:
         """Refuse a workflow that must not run, with a `WorkflowError` naming the first phase at fault.
 
-        Phase names must be unique. A step's `when` and `skip_to` go together, and `skip_to` names a later phase. An
-        agent phase's role must not be a key of `role_errors`, whose value is the error that role's loader raised and
-        becomes the refusal's cause. Each of its inputs is in `input_names` or names an earlier phase, its `timeout`
-        exceeds `launcher_timeout`, and its `on_fail` loops at least once back to an earlier phase.
+        Phase names must be unique. A step's `when` and `skip_to` go together, and `skip_to` names a later phase; its
+        `on_fail` loops at least once back to an earlier phase and is not given with `best_effort`. An agent phase's role
+        must not be a key of `role_errors`, whose value is the error that role's loader raised and becomes the refusal's
+        cause. Each of its inputs is in `input_names` or names an earlier phase, its `timeout` exceeds
+        `launcher_timeout`, and its `on_fail` loops at least once back to an earlier phase.
         """
         order: dict[str, int] = {}
         for index, p in enumerate(self.phases):
@@ -152,6 +170,10 @@ class Workflow:
                     raise WorkflowError("`when` and `skip_to` must be given together", phase=p.name)
                 if p.skip_to is not None and order.get(p.skip_to, -1) <= index:
                     raise WorkflowError(f"skip_to {p.skip_to!r} must name a later phase", phase=p.name)
+                if p.on_fail is not None:
+                    _refuse_a_goto_that_cannot_loop(p.on_fail, p.name, index, order)
+                    if p.best_effort:
+                        raise WorkflowError("`best_effort` and `on_fail` do not go together", phase=p.name)
             else:
                 error = role_errors.get(p.role)
                 if error is not None:
@@ -165,17 +187,15 @@ class Workflow:
                         phase=p.name,
                     )
                 if p.on_fail is not None:
-                    if p.on_fail.max_loops < 1:
-                        raise WorkflowError("Goto max_loops must be at least 1", phase=p.name)
-                    if order.get(p.on_fail.phase, index) >= index:
-                        raise WorkflowError(f"Goto {p.on_fail.phase!r} must name an earlier phase", phase=p.name)
+                    _refuse_a_goto_that_cannot_loop(p.on_fail, p.name, index, order)
             seen.append(p.name)
 
     def digest(self) -> str:
         """The sha256 hex digest of the name and one record per phase, in declared order.
 
         Fields are joined by `\\x1f` and each record ends with `\\x1e`, so no two different workflows can concatenate to
-        the same bytes by shifting a value across a field boundary.
+        the same bytes by shifting a value across a field boundary. A step's record ends with its `on_fail` only when it
+        has one.
         """
         h = hashlib.sha256(self.name.encode())
         for p in self.phases:
@@ -183,6 +203,8 @@ class Workflow:
                 parts = ["step", p.name, _qual(p.run), repr(sorted(p.args.items())),
                          *map(_qual, p.gates), str(p.best_effort),
                          _qual(p.when) if p.when else "-", p.skip_to or "-"]
+                if p.on_fail is not None:
+                    parts.append(repr(p.on_fail))
             else:
                 parts = ["agent", p.name, p.role, ",".join(p.inputs),
                          _qual(p.result) if p.result else "-", *map(_qual, p.gates),

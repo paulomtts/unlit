@@ -28,6 +28,7 @@ from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.step_journal import StepJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
@@ -116,9 +117,9 @@ def walk_parts(
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
     command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree; `lock` by default
     journals into a list of its own and is never busy. `runner` by default answers nothing (any command is a test bug)
-    and knows no folder; the suite's logs are never written. `board` by default is an empty board. `built` holds, in
-    order, what each per-walk service was built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and
-    `("steps", settings)`."""
+    and knows no folder; the suite's logs are never written. The check service shares `runner`, `files` and `git`, and
+    never writes its logs. `board` by default is an empty board. `built` holds, in order, what each per-walk service was
+    built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
@@ -172,6 +173,7 @@ def walk_parts(
         merge_gate=MergeGateService(git, files),
         repository=RepositoryGitService(git, lock),
         suite=SuiteVerdictService(VerifyService(runner, FakeSuiteLogs())),
+        checks=CheckService(runner, FakeSuiteLogs(), files, git),
         rollup=RollupService(board),
         workflows=workflows,
     )
