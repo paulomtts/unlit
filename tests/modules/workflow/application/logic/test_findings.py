@@ -124,6 +124,16 @@ def test_what_is_not_a_document_is_refused(stdout, reason):
         read_findings(stdout)
 
 
+@pytest.mark.parametrize("stdout", [
+    pytest.param("[" * 100_000, id="nesting too deep to parse is refused as not JSON"),
+    pytest.param('{"findings": [{"message": "m", "line": ' + "1" * 5000 + "}]}",
+                 id="an integer too long to parse is refused as not JSON"),
+])
+def test_what_the_parser_cannot_read_is_refused_as_not_json(stdout):
+    with pytest.raises(ValueError, match=r"\Athe output is not JSON: \S"):
+        read_findings(stdout)
+
+
 def test_finding_rows_puts_the_command_first():
     findings = [expected_row("first", file="a.py", line=3), {"message": "second", "rule": "F401"}]
     rows = finding_rows(COMMAND, findings)

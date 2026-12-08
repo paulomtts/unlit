@@ -77,7 +77,7 @@ type: `object`, `array`, `string`, `number`, `boolean`, `null`.
 | Case | Reason |
 |---|---|
 | `stdout` is empty or only whitespace | `the output is empty` |
-| `stdout` is not JSON | `the output is not JSON: <msg>` where `<msg>` is `str()` of the `json.JSONDecodeError` |
+| `stdout` is not JSON, or JSON the parser cannot read (nesting too deep, an integer too long) | `the output is not JSON: <msg>` where `<msg>` is `str()` of the parser's error |
 | the value is not an object | `the output is <a/an> <type>, not an object` |
 | no `findings` key | `it has no "findings" key` |
 | `findings` is not a list (`null` included) | `"findings" is <a/an> <type>, not a list` |

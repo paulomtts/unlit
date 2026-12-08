@@ -86,7 +86,7 @@ def read_findings(stdout: str) -> list[dict[str, object]]:
         raise ValueError("the output is empty")
     try:
         document = json.loads(stdout)
-    except json.JSONDecodeError as error:
+    except (ValueError, RecursionError) as error:
         raise ValueError(f"the output is not JSON: {error}") from None
     if not isinstance(document, dict):
         raise ValueError(f"the output is {_described(document)}, not an object")
