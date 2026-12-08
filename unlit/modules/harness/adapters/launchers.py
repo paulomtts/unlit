@@ -1,5 +1,5 @@
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -12,7 +12,8 @@ from unlit.modules.harness.domain.outcome import Outcome
 
 class SpawningLauncherFn(Protocol):
     """A launcher that also takes `on_spawn`: when given, it is called once with the live process before any wait; if it
-    raises, the process and everything it started are killed and the error propagates."""
+    raises, the process and everything it started are killed and the error propagates. The process's environment is
+    exactly `env`, or the caller's own when `env` is `None`; it also inherits the descriptors `pass_fds`."""
 
     def __call__(
         self,
@@ -22,6 +23,8 @@ class SpawningLauncherFn(Protocol):
         timeout: float,
         stdout_path: Path,
         on_spawn: Callable[[subprocess.Popen[bytes]], None] | None = None,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
     ) -> Outcome: ...
 
 

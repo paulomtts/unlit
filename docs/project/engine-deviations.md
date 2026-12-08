@@ -1369,3 +1369,16 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `472c7f3`.
 - **Milestone 5.** The replay need expect nothing.
 
+## A harness process works in a temp folder of its own
+
+- **`am`.** A harness process inherits the engine's temp folder, and nothing removes what an agent writes there. Where
+  `/tmp` is held in memory, the repositories and virtualenvs agents build there fill it until the kernel kills the run.
+- **`unlit`.** Each launch makes a folder `<data folder>/tmp/<8 characters>` and hands it to the harness process as both
+  `TMPDIR` and `CLAUDE_CODE_TMPDIR`. The folder is removed when the launch ends, however it ends. The launch holds a
+  `flock` on the file `<name>.lock` beside it, and the harness process inherits the descriptor: a later launch removes
+  every folder whose lock is free, so what a killed engine left goes once its agents are gone too. A folder that cannot
+  be removed stays for a later launch and fails nothing; one that cannot be made refuses the launch. Verification
+  commands keep the engine's temp folder.
+- **Differs from.** No recording: no recorded output carries an agent's temp folder. The pins are
+  `tests/acceptance/test_agent_temp.py` and
+  `tests/modules/harness/adapters/test_local_process_launcher.py`.
