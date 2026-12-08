@@ -1,7 +1,6 @@
 from unlit.modules.workflow.contract.commands import (
     AgentSettings,
     CheckRef,
-    CheckSettings,
     CheckWorktree,
     DescribeWorkflows,
     EnsureWorktree,
@@ -66,7 +65,6 @@ __all__ = [
     "WorkflowDescription",
     "WorkflowsDescribed",
     "AgentSettings",
-    "CheckSettings",
     "WalkSubtask",
     "SubtaskWalked",
     "WalkRefused",

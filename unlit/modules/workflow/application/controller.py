@@ -246,17 +246,17 @@ class WorkflowController:
             return SuiteUnrunnable(str(error))
 
     def check_worktree(self, cmd: CheckWorktree) -> CheckWorktreeResult:
-        """Run the checker `checks.commands` once, in order, in `worktree`, as `CheckService.run` does with
-        `checks.protected` and no attempt folder, run id or card id: nothing is written.
+        """Run the checker `commands` once, in order, in `worktree`, as `CheckService.run` does with `protected` and no
+        attempt folder, run id or card id: nothing is written.
 
         `WorktreeChecked` with the check's report when every command ran, clean or with findings; its `protected` holds
-        the sha256 of `unlit.toml` and of each file at or under an entry of `checks.protected`. `CheckUnrunnable` with
+        the sha256 of `unlit.toml` and of each file at or under an entry of `protected`. `CheckUnrunnable` with
         the message naming the command and its arguments when one could not start, printed no findings document, or
         exited non-zero with no finding: no later command ran. `StepRefused` with the message when `worktree` is not an
-        existing absolute folder, no command is left once blank ones are dropped, or the commands or `checks.protected`
+        existing absolute folder, no command is left once blank ones are dropped, or the commands or `protected`
         are malformed: nothing ran. Any other exception propagates."""
         try:
-            return WorktreeChecked(self._checks.run(cmd.checks.commands, cmd.worktree, cmd.checks.protected))
+            return WorktreeChecked(self._checks.run(cmd.commands, cmd.worktree, cmd.protected))
         except ValueError as error:
             return StepRefused(str(error))
         except CheckError as error:

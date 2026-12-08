@@ -26,11 +26,10 @@ from tests.modules.workflow.walk_rig import (
     found,
 )
 from unlit.modules.workflow.application.logic.resume import mismatch_message
-from unlit.modules.workflow.contract import CheckpointMismatched, CheckSettings, WalkRefused
+from unlit.modules.workflow.contract import CheckpointMismatched, WalkRefused
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.command_result import CommandResult
 
-SETTINGS = CheckSettings(CHECKER)
 MESSAGE = "the shim is untested"
 FINDINGS = CommandResult(1, found(MESSAGE), "")
 CLEAN_CHECK = CommandResult(0, '{"findings": []}\n', "")
@@ -69,7 +68,7 @@ def test_the_checker_shares_no_token_with_the_suite():
 def test_a_clean_check_skips_the_fixer():
     rig = Rig()
 
-    walked = rig.walk(checks=SETTINGS)
+    walked = rig.walk(check_commands=CHECKER)
 
     summary = walked.summary
     assert (summary.status, summary.failed_phase, summary.skipped) == ("done", None, ["fix", "recheck"])
@@ -79,7 +78,7 @@ def test_a_clean_check_skips_the_fixer():
 def test_one_fix_then_the_subtask_is_done():
     rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
 
-    walked = rig.walk(checks=SETTINGS)
+    walked = rig.walk(check_commands=CHECKER)
 
     assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
     assert (rig.launcher.count("fixer"), walked.step_names()[-4:]) == (1, ["check", "recheck", "verify", "mark_done"])
@@ -88,7 +87,7 @@ def test_one_fix_then_the_subtask_is_done():
 def test_the_fixer_reads_the_findings_and_then_the_feedback():
     rig = Rig(checker=[FINDINGS, FINDINGS, CLEAN_CHECK])
 
-    walked = rig.walk(checks=SETTINGS)
+    walked = rig.walk(check_commands=CHECKER)
 
     first, second = fixer_prompts(rig)
     assert (walked.summary.status, rig.launcher.count("fixer")) == ("done", 2)
@@ -99,7 +98,7 @@ def test_the_fixer_reads_the_findings_and_then_the_feedback():
 def test_the_cap_escalates_at_recheck_with_the_findings():
     rig = Rig(checker=[FINDINGS])
 
-    walked = rig.walk(checks=CheckSettings(CHECKER, max_fixes=2))
+    walked = rig.walk(check_commands=CHECKER, max_fixes=2)
 
     summary = walked.summary
     assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "recheck", CAPPED)
@@ -110,7 +109,7 @@ def test_a_changed_protected_path_escalates_at_fix():
     rig = Rig(checker=[FINDINGS], worktree_files={"unlit.toml": "max_fixes = 2\n"})
     rig.launcher.on_launch["fixer"] = lambda: rig.files.write(Path(WT) / "unlit.toml", "max_fixes = 5\n")
 
-    walked = rig.walk(checks=SETTINGS)
+    walked = rig.walk(check_commands=CHECKER)
 
     summary = walked.summary
     assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "fix", PROTECTED_CHANGED)
@@ -121,7 +120,7 @@ def test_a_fix_left_uncommitted_escalates_at_fix():
     rig = Rig(checker=[FINDINGS])
     rig.launcher.on_launch["fixer"] = lambda: rig.git.answers.__setitem__(status(WT), " M a.py\n")
 
-    walked = rig.walk(checks=SETTINGS)
+    walked = rig.walk(check_commands=CHECKER)
 
     summary = walked.summary
     assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "fix", UNCOMMITTED)
@@ -131,7 +130,7 @@ def test_a_fix_left_uncommitted_escalates_at_fix():
 def test_a_broken_checker_escalates_at_check():
     rig = Rig(checker=[CommandResult(1, "not json\n", "")])
 
-    walked = rig.walk(checks=SETTINGS)
+    walked = rig.walk(check_commands=CHECKER)
 
     summary = walked.summary
     assert (summary.status, summary.failed_phase, summary.detail.startswith("CheckError: ")) == ("escalated", "check", True)
@@ -142,10 +141,10 @@ def test_a_broken_checker_escalates_at_check():
 def test_a_resume_keeps_the_loop_count():
     rig = Rig(checker=[FINDINGS], ends={"fixer": [CLEAN_END, Crash(), CLEAN_END]})
     with pytest.raises(Crash):
-        rig.walk(checks=SETTINGS)
+        rig.walk(check_commands=CHECKER)
     killed = rig.last
 
-    resumed = rig.walk(checks=SETTINGS, resume_from=killed.latest())
+    resumed = rig.walk(check_commands=CHECKER, resume_from=killed.latest())
 
     assert NextTurn.of(killed.latest().checkpoint.agent) == NextTurn("fix", 1)
     assert (resumed.summary.status, resumed.summary.failed_phase, resumed.summary.resumed_at) == (
@@ -156,11 +155,11 @@ def test_a_resume_keeps_the_loop_count():
 def test_a_resume_under_another_cap_is_mismatched():
     rig = Rig(checker=[FINDINGS], ends={"fixer": [Crash()]})
     with pytest.raises(Crash):
-        rig.walk(checks=CheckSettings(CHECKER, max_fixes=2))
+        rig.walk(check_commands=CHECKER, max_fixes=2)
     saved = rig.last.latest()
     other_cap = declared_over(FakeGitPort(), FakeFiles(), FakeBoardPort(), FakeCommandRunner(), FakeSuiteLogs()).task(3)
 
-    resumed = rig.walk(checks=CheckSettings(CHECKER, max_fixes=3), resume_from=saved)
+    resumed = rig.walk(check_commands=CHECKER, max_fixes=3, resume_from=saved)
 
     assert resumed.result == CheckpointMismatched(mismatch_message(saved, "task", other_cap.digest()))
     assert (rig.launcher.count("fixer"), resumed.steps, resumed.checkpoints) == (1, [], [])
@@ -169,7 +168,7 @@ def test_a_resume_under_another_cap_is_mismatched():
 def test_repair_walks_from_a_seeded_report():
     rig = Rig(checker=[CLEAN_CHECK])
 
-    walked = rig.walk(workflow="repair", checks=SETTINGS, extra_context={**GATE_CONTEXT, "check": REPORT})
+    walked = rig.walk(workflow="repair", check_commands=CHECKER, extra_context={**GATE_CONTEXT, "check": REPORT})
 
     assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
     assert (rig.launcher.launched(), walked.step_names()) == (["fixer"], ["recheck"])
