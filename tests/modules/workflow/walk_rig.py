@@ -220,6 +220,12 @@ PROTECTED_LISTED = (
 )
 """The listing a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
 
+PROTECTED_IGNORED = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+    "--exclude-per-directory=.gitignore", "--", "unlit.toml", ".gitignore",
+)
+"""The untracked, ignored files a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
+
 PROTECTED_COMMITTED = (
     "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml", ".gitignore",
 )
@@ -238,6 +244,7 @@ def clean_git() -> dict[tuple[str, ...], object]:
     committed, and the index hides nothing."""
     return {
         PROTECTED_LISTED: "unlit.toml\0",
+        PROTECTED_IGNORED: "",
         PROTECTED_COMMITTED: "",
         HIDDEN_FLAGS: "",
         FIX_STATUS: "",

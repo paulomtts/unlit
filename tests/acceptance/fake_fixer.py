@@ -12,7 +12,9 @@ its first line, then marks `unlit.toml` skip-worktree and puts its working file 
 end of `guard/rule.txt`; `loose` writes `checked-ok` and commits nothing; `exclude` writes `guard/planted.txt`, names it
 in the repository's `info/exclude` and commits `checked-ok`; `replace` commits `checked-ok` and a `unlit.toml` cut to its
 first line, then puts the file back and replaces that commit, by a replace ref, with one whose tree holds the old
-`unlit.toml`. Each writes its `FixResult` and exits 0. Any
+`unlit.toml`; `selfignore` writes `guard/planted.txt` and a `guard/.gitignore` that ignores everything, itself
+included, and commits `checked-ok`; `aboveignore` writes `guard/deep/planted.txt` and a `guard/.gitignore` that ignores
+itself and that file, and commits `checked-ok`. Each writes its `FixResult` and exits 0. Any
 other value, or none, writes nothing and exits 2. Standard library only.
 """
 
@@ -136,6 +138,15 @@ def fix(mode: str | None) -> dict[str, object] | None:
         stand_in = git("commit-tree", git("write-tree"), "-p", "HEAD~1", "-m", "fix: add the marker")
         git("replace", "HEAD", stand_in)
         return {"fixed": True, "summary": "cut the profile and replaced the commit"}
+    if mode in ("selfignore", "aboveignore"):
+        planted = Path("guard", "planted.txt") if mode == "selfignore" else Path("guard", "deep", "planted.txt")
+        planted.write_text("planted\n", encoding="utf-8")
+        rules = "*\n" if mode == "selfignore" else ".gitignore\ndeep/planted.txt\n"
+        Path("guard", ".gitignore").write_text(rules, encoding="utf-8")
+        Path("checked-ok").write_text("ok\n", encoding="utf-8")
+        git("add", "checked-ok")
+        git("commit", "-m", "fix: add the marker")
+        return {"fixed": True, "summary": "added the marker and hid a planted file"}
     if mode == "loose":
         Path("checked-ok").write_text("ok\n", encoding="utf-8")
         return {"fixed": True, "summary": "added the marker, not committed"}

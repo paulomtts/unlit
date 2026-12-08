@@ -58,6 +58,15 @@ def ignore_files(entries: Iterable[str]) -> list[str]:
     return found
 
 
+def counted_ignored(ignored: Iterable[str], listed: Iterable[str], committed: Mapping[str, str]) -> list[str]:
+    """Each of `ignored`, in order, that a `.gitignore` not held at `HEAD` could hide: one named in `ignored` or
+    `listed` but not in `committed`, in the path's own folder or a folder above it. A path that only `.gitignore` files
+    held at `HEAD` ignore is left out, so a rule the work itself added hides nothing."""
+    names = [*ignored, *listed]
+    loose = {PurePosixPath(path).parent for path in names if PurePosixPath(path).name == ".gitignore" and path not in committed}
+    return [path for path in ignored if loose & {*PurePosixPath(path).parents}]
+
+
 def listed_paths(listing: str) -> list[str]:
     """Each path of `listing`, the output of `git ls-files -z`, once, in the order git printed it; an empty entry is
     dropped."""

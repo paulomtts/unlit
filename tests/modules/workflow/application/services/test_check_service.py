@@ -60,6 +60,13 @@ def ls_files(*entries: str, ignores: tuple[str, ...] = (".gitignore",)) -> tuple
     )
 
 
+def ls_ignored(*entries: str, ignores: tuple[str, ...] = (".gitignore",)) -> tuple[str, ...]:
+    return (
+        "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+        "--exclude-per-directory=.gitignore", "--", "unlit.toml", *entries, *ignores,
+    )
+
+
 def ls_tree(*entries: str, ignores: tuple[str, ...] = (".gitignore",)) -> tuple[str, ...]:
     return (
         "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml",
@@ -77,12 +84,14 @@ def a_git(
     entries: tuple[str, ...] = (),
     more: dict[tuple[str, ...], str] | None = None,
     ignores: tuple[str, ...] = (".gitignore",),
+    ignored: tuple[str, ...] = (),
 ) -> FakeGitPort:
-    """A git that lists `listed` as tracked or not ignored, and holds `committed` at `HEAD`, for the protected `entries`
-    after `unlit.toml` and the `ignores` above them; `more` adds answers by argv."""
+    """A git that lists `listed` as tracked or not ignored, `ignored` as untracked and ignored, and holds `committed` at
+    `HEAD`, for the protected `entries` after `unlit.toml` and the `ignores` above them; `more` adds answers by argv."""
     held_at_head = {"unlit.toml": PROFILE_BLOB} if committed is None else committed
     return FakeGitPort({
         ls_files(*entries, ignores=ignores): "".join(f"{path}\0" for path in listed),
+        ls_ignored(*entries, ignores=ignores): "".join(f"{path}\0" for path in ignored),
         ls_tree(*entries, ignores=ignores): tree(held_at_head),
         **(more or {}),
     })
@@ -116,6 +125,10 @@ TREE_LISTED = (
     "architecture/sub/deep.md", "linked", "pyproject.toml",
 )
 """What git lists of `a_tree`'s protected entries: tracked, or untracked and not ignored."""
+
+TREE_IGNORED = ("architecture/__pycache__/rules.cpython-313.pyc",)
+"""What git lists of `a_tree`'s protected entries as untracked and ignored: the cache file, which the committed root
+`.gitignore` ignores."""
 
 TREE_COMMITTED = {
     "unlit.toml": PROFILE_BLOB,
@@ -151,9 +164,9 @@ def a_tree() -> FakeFiles:
     )
 
 
-def tree_git() -> FakeGitPort:
-    """The git of `a_tree`."""
-    return a_git(TREE_LISTED, TREE_COMMITTED, TREE_ENTRIES, ignores=TREE_IGNORES)
+def tree_git(ignored: tuple[str, ...] = TREE_IGNORED) -> FakeGitPort:
+    """The git of `a_tree`, listing `ignored` as untracked and ignored."""
+    return a_git(TREE_LISTED, TREE_COMMITTED, TREE_ENTRIES, ignores=TREE_IGNORES, ignored=ignored)
 
 
 TREE_PRINT = {
@@ -349,7 +362,8 @@ def test_the_fingerprint_holds_each_listed_path_s_kind_and_what_head_holds_there
     assert report["protected"] == TREE_PRINT
     assert list(report["protected"]) == sorted(report["protected"])
     assert git.calls == [
-        list(ls_files(*TREE_ENTRIES, ignores=TREE_IGNORES)), list(ls_tree(*TREE_ENTRIES, ignores=TREE_IGNORES)),
+        list(ls_files(*TREE_ENTRIES, ignores=TREE_IGNORES)), list(ls_ignored(*TREE_ENTRIES, ignores=TREE_IGNORES)),
+        list(ls_tree(*TREE_ENTRIES, ignores=TREE_IGNORES)),
     ]
     assert sorted(files.read) == [
         ROOT / ".gitignore", ROOT / "architecture" / "new.md", ROOT / "architecture" / "rules.md",
@@ -434,8 +448,30 @@ def test_an_ignored_file_that_appears_under_a_protected_folder_does_not_fail_the
     files = a_tree()
     check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
     files.write(ROOT / "architecture" / "sub" / "__pycache__" / "deep.cpython-313.pyc", b"new cache")
+    later = tree_git((*TREE_IGNORED, "architecture/sub/__pycache__/deep.cpython-313.pyc"))
 
-    assert a_service(files=files, git=tree_git()).protected_untouched_gate(check, WT, PROTECTED) is None
+    assert a_service(files=files, git=later).protected_untouched_gate(check, WT, PROTECTED) is None
+
+
+@pytest.mark.parametrize("planted", [
+    pytest.param(("architecture/.gitignore", "architecture/planted.md"), id="a gitignore inside the entry"),
+    pytest.param((".gitignore",), id="a change to the committed gitignore above"),
+    pytest.param(("architecture/sub/.gitignore", "architecture/sub/conftest.py"), id="a gitignore in a deeper folder"),
+])
+def test_a_file_hidden_by_a_gitignore_head_does_not_hold_fails_the_fix(planted):
+    files = a_tree()
+    check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
+    for path in planted:
+        files.write(ROOT / path, b"*\n")
+    hidden = tuple(path for path in planted if path != ".gitignore")
+
+    verdict = a_service(files=files, git=tree_git((*TREE_IGNORED, *hidden))).protected_untouched_gate(
+        check, WT, PROTECTED,
+    )
+
+    assert verdict is not None, planted
+    named = verdict["detail"].removeprefix("the fixer changed protected path(s): ").split(". Nothing")[0].split(", ")
+    assert set(planted) <= set(named), verdict
 
 
 def test_untouched_protected_paths_pass():

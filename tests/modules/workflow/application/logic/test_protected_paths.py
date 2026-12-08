@@ -5,6 +5,7 @@ import pytest
 from unlit.modules.workflow.application.logic.protected_paths import (
     PROFILE_FILE,
     changed_paths,
+    counted_ignored,
     ignore_files,
     listed_paths,
     pathspecs,
@@ -123,3 +124,19 @@ def test_a_tree_entry_of_another_shape_is_refused(listing):
 def test_the_ignore_files_are_the_gitignore_of_every_folder_above_each_entry_once_root_first():
     assert ignore_files(["unlit.toml", "./a/b/c", "a//d", "e/"]) == [".gitignore", "a/.gitignore", "a/b/.gitignore"]
     assert ignore_files([]) == []
+
+
+def test_an_ignored_path_counts_when_a_gitignore_at_or_above_its_folder_is_not_held_at_head():
+    ignored = [
+        "guard/.gitignore", "guard/planted.txt", "guard/__pycache__/x.pyc", "tests/.gitignore",
+        "tests/architecture/conftest.py", "tests/architecture/__pycache__/t.pyc", "other/__pycache__/o.pyc",
+    ]
+    listed = ["unlit.toml", "staged/.gitignore", "staged/a/b.txt"]
+    committed = {".gitignore": "100644 a", "unlit.toml": "100644 b"}
+
+    assert counted_ignored(ignored, listed, committed) == [
+        "guard/.gitignore", "guard/planted.txt", "guard/__pycache__/x.pyc", "tests/.gitignore",
+        "tests/architecture/conftest.py", "tests/architecture/__pycache__/t.pyc",
+    ]
+    assert counted_ignored(["staged/a/c.pyc"], listed, committed) == ["staged/a/c.pyc"]
+    assert counted_ignored(["other/__pycache__/o.pyc"], [".gitignore"], committed) == []

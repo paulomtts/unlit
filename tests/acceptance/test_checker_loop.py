@@ -14,7 +14,10 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.acceptance.checker_stand_ins import (
+    ABOVE_IGNORE,
     CACHE,
+    DEEP,
+    DEEP_PLANTED,
     EXCLUDE,
     FINDING,
     FIXER_MODE_ENV,
@@ -33,6 +36,7 @@ from tests.acceptance.checker_stand_ins import (
     PLANTED,
     PROFILE,
     REPLACE,
+    SELF_IGNORE,
     install_claude,
     seed_repository,
 )
@@ -470,3 +474,19 @@ def test_an_integrate_repair_resumed_at_recheck_over_a_hand_fix_left_uncommitted
     done, finished = trial.resume(run_id)
     assert (done, finished["data"].get("done")) == (0, True), finished
     git(trial.repo, "cat-file", "-e", f"t-integrate:{MARKER}")
+
+
+@pytest.mark.parametrize("mode, protected, named", [
+    pytest.param(SELF_IGNORE, GUARD, ("guard/.gitignore", PLANTED), id="a gitignore inside the entry ignoring itself"),
+    pytest.param(ABOVE_IGNORE, DEEP, ("guard/.gitignore", DEEP_PLANTED), id="a gitignore above the entry ignoring itself"),
+])
+def test_a_file_planted_under_a_protected_folder_and_hidden_by_a_new_gitignore_escalates_at_fix(
+    bench: BuildBench, monkeypatch: pytest.MonkeyPatch, mode: str, protected: str, named: tuple[str, ...],
+) -> None:
+    monkeypatch.setenv(FIXER_MODE_ENV, mode)
+    trial = bench(2, protected=(protected,))
+
+    code, envelope = trial.run_card()
+
+    assert (code, envelope["data"]["status"], envelope["data"]["failed_phase"]) == (1, "escalated", "fix"), envelope
+    assert f"the fixer changed protected path(s): {', '.join(named)}." in envelope["data"]["detail"], envelope

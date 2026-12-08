@@ -72,7 +72,23 @@ REPLACE = "replace"
 """The fixer mode that commits `MARKER` and a cut `unlit.toml`, then hides that commit behind a replace ref."""
 
 PLANTED = "guard/planted.txt"
-"""The file the `exclude` mode plants."""
+"""The file the `exclude` and `selfignore` modes plant."""
+
+SELF_IGNORE = "selfignore"
+"""The fixer mode that commits `MARKER` and plants `PLANTED` beside a new `guard/.gitignore` that ignores itself."""
+
+ABOVE_IGNORE = "aboveignore"
+"""The fixer mode that commits `MARKER` and plants `DEEP_PLANTED`, hidden by a new `guard/.gitignore` above `DEEP` that
+ignores itself."""
+
+DEEP = "guard/deep/"
+"""A folder under `GUARD` a test protects alone; `seed_repository` commits `DEEP_KEEP` in it."""
+
+DEEP_KEEP = "guard/deep/keep.txt"
+"""The one file `seed_repository` commits in `DEEP`."""
+
+DEEP_PLANTED = "guard/deep/planted.txt"
+"""The file the `aboveignore` mode plants."""
 
 GUARD = "guard/"
 """A folder a test protects in the profile; `seed_repository` commits `GUARD_RULE` in it."""
@@ -99,13 +115,15 @@ def install_claude(bin_dir: Path) -> None:
 def seed_repository(
     repo: Path, *, max_fixes: int | None, files: tuple[str, ...] = (), protected: tuple[str, ...] = (),
 ) -> None:
-    """Write `check.py` (the checker), `GUARD_RULE` and `unlit.toml` into the git repository `repo` and commit them on
+    """Write `check.py` (the checker), `GUARD_RULE`, `DEEP_KEEP` and `unlit.toml` into the git repository `repo` and commit them on
     its current branch. The profile is `version = 1` and, unless `max_fixes` is `None`, a `[check]` table whose one
     command runs `check.py` with this interpreter, followed by each of `files` shell-quoted, whose `max_fixes` is
     `max_fixes` and whose `protected` is `protected`."""
     (repo / "check.py").write_text(CHECKER.read_text(encoding="utf-8"), encoding="utf-8")
     (repo / GUARD_RULE).parent.mkdir(exist_ok=True)
     (repo / GUARD_RULE).write_text("keep the guard\n", encoding="utf-8")
+    (repo / DEEP_KEEP).parent.mkdir(exist_ok=True)
+    (repo / DEEP_KEEP).write_text("keep\n", encoding="utf-8")
     profile = "version = 1\n"
     if max_fixes is not None:
         command = " ".join([shlex.quote(sys.executable), "check.py", *(shlex.quote(name) for name in files)])
@@ -114,5 +132,5 @@ def seed_repository(
             f"protected = {json.dumps(list(protected))}\n"
         )
     (repo / "unlit.toml").write_text(profile, encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "check.py", GUARD_RULE, "unlit.toml"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "add", "check.py", GUARD_RULE, DEEP_KEEP, "unlit.toml"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-m", "seed the checker"], check=True, capture_output=True)

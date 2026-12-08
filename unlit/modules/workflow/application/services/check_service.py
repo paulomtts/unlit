@@ -9,6 +9,7 @@ from unlit.modules.workflow.application.logic.findings import check_report, find
 from unlit.modules.workflow.application.logic.merge_gate import dirty_paths
 from unlit.modules.workflow.application.logic.protected_paths import (
     changed_paths,
+    counted_ignored,
     ignore_files,
     listed_paths,
     pathspecs,
@@ -64,14 +65,16 @@ class CheckService:
         no finding adds nothing. A command that cannot be started, prints no findings document, or exits non-zero with no
         finding raises `CheckError` naming it and its argv, and no later command runs. `protected` holds, once every
         command ran, the fingerprint of `unlit.toml`, each entry of `protected` and the `.gitignore` of every folder
-        above them (`ignore_files`): one key per path git lists at or under them, tracked or untracked but not ignored
-        by the repository's own `.gitignore` files (`.git/info/exclude` and a global excludes file are not read), or
-        holds there at `HEAD`, as its posix path relative to the worktree, sorted. Its value is
+        above them (`ignore_files`): one key per path git lists at or under them, tracked or untracked, or holds there
+        at `HEAD`, as its posix path relative to the worktree, sorted. An untracked path is left out only when the
+        `.gitignore` files held at `HEAD` ignore it: one that `.git/info/exclude` or a global excludes file ignores
+        counts, and so does one that a `.gitignore` not held at `HEAD`, in its folder or above, could hide
+        (`counted_ignored`), that `.gitignore` itself included. Its value is
         `<working> | <committed>`: `<working>` is `file <sha256 of the bytes>`, `link <target>` (never followed),
         `folder`, `missing`, or `beyond a link` when a folder on the way is a link (nothing past it is read);
         `<committed>` is `<mode> <object>` as `HEAD` holds the path, else `uncommitted`. Git is asked with replace refs
-        ignored, so a replaced object never stands in for what the branch holds. A file those `.gitignore` files ignore
-        adds no key; a missing entry adds nothing. A `GitError` listing them propagates.
+        ignored, so a replaced object never stands in for what the branch holds. A missing entry adds nothing. A
+        `GitError` listing them propagates.
 
         With `committed`, after those refusals and before the logs or any command, a worktree that `fix_committed_gate`
         would block raises `UncommittedError`, its text that verdict's detail with `the worktree holds work no commit
@@ -177,14 +180,19 @@ class CheckService:
             "-C", worktree, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
             "--exclude-per-directory=.gitignore", *spec,
         ]))
+        ignored = listed_paths(self._git.run([
+            "-C", worktree, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+            "--exclude-per-directory=.gitignore", *spec,
+        ]))
         committed = tree_entries(self._git.run([
             "-C", worktree, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", *spec,
         ]))
+        counted = counted_ignored(ignored, listed, committed)
         base = Path(worktree)
         root = self._files.real_path(base)
         return {
             key: f"{self._working(base, root, key)} | {committed.get(key, 'uncommitted')}"
-            for key in sorted({*listed, *committed})
+            for key in sorted({*listed, *counted, *committed})
         }
 
     def _working(self, base: Path, root: Path, key: str) -> str:

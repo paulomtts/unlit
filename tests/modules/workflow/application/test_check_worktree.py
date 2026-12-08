@@ -38,6 +38,10 @@ LISTING = (
     "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
     "--exclude-per-directory=.gitignore", "--",
 )
+IGNORED = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+    "--exclude-per-directory=.gitignore", "--",
+)
 TREE = ("-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--")
 ONLY_PROFILE = {"unlit.toml": f"file {sha(PROFILE)} | {BLOB}"}
 FINGERPRINT = {"pyproject.toml": f"file {sha(b'project')} | uncommitted", "unlit.toml": f"file {sha(PROFILE)} | {BLOB}"}
@@ -110,6 +114,8 @@ def a_git(changes: dict) -> FakeGitPort:
         HIDDEN: "H unlit.toml\0",
         (*LISTING, "unlit.toml", ".gitignore"): "unlit.toml\0",
         (*LISTING, "unlit.toml", "pyproject.toml", ".gitignore"): "unlit.toml\0pyproject.toml\0",
+        (*IGNORED, "unlit.toml", ".gitignore"): "",
+        (*IGNORED, "unlit.toml", "pyproject.toml", ".gitignore"): "",
         (*TREE, "unlit.toml", ".gitignore"): f"100644 blob {BLOB.split()[1]}\tunlit.toml\0",
         (*TREE, "unlit.toml", "pyproject.toml", ".gitignore"): f"100644 blob {BLOB.split()[1]}\tunlit.toml\0",
         **changes,
