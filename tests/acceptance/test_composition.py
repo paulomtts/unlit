@@ -1,9 +1,11 @@
 import json
 import os
+import shlex
 import subprocess
 import sys
 import textwrap
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -335,6 +337,31 @@ _CHECKED_WALKS = textwrap.dedent(
 )
 
 
+_CHECKER = textwrap.dedent(
+    """
+    import json
+    import sys
+    mode = sys.argv[1]
+    if mode == "clean":
+        print(json.dumps({"findings": []}))
+    elif mode == "findings":
+        print(json.dumps({"findings": [{"message": "the shim is untested", "file": "shim.py", "line": 3}]}))
+        sys.exit(1)
+    else:
+        print("not json")
+    """
+)
+
+
+@dataclass(frozen=True)
+class Checker:
+    """A run's checker as `CheckConfig` holds it: `commands` and `protected` lists, `max_fixes` an int."""
+
+    commands: list[str]
+    max_fixes: int = 2
+    protected: list[str] = field(default_factory=list)
+
+
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
 
@@ -364,6 +391,12 @@ def a_stand_in_path(tmp_path: Path) -> str:
     stand_in.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     stand_in.chmod(0o755)
     return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
+def a_checker(tmp_path: Path, mode: str) -> str:
+    script = tmp_path / "checker.py"
+    script.write_text(_CHECKER, encoding="utf-8")
+    return f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {mode}"
 
 
 def child(script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
@@ -501,3 +534,49 @@ def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tm
 
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
         WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
+
+
+def test_the_runs_steps_adapter_checks_a_clean_worktree(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+
+    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[a_checker(tmp_path, "clean")]))
+
+    assert verdict.report is not None
+    assert (verdict.kind, verdict.detail, verdict.report["clean"], verdict.report["count"], verdict.report["protected"]) == (
+        "clean", "", True, 0, {},
+    )
+
+
+def test_the_runs_steps_adapter_answers_findings_with_the_report(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+
+    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[a_checker(tmp_path, "findings")]))
+
+    assert verdict.report is not None
+    findings = verdict.report["findings"]
+    assert isinstance(findings, list)
+    assert (verdict.kind, verdict.detail, verdict.report["clean"], verdict.report["count"], findings[0]["message"]) == (
+        "findings", "", False, 1, "the shim is untested",
+    )
+    assert list(verdict.report) == ["clean", "count", "findings", "detail", "protected"]
+
+
+def test_the_runs_steps_adapter_answers_a_broken_checker_with_its_message(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+    command = a_checker(tmp_path, "broken")
+
+    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[command]))
+
+    assert (verdict.kind, verdict.report, verdict.detail.startswith(f"{command} printed no findings document")) == (
+        "broken", None, True,
+    ), verdict.detail
+
+
+def test_the_runs_steps_adapter_refuses_a_worktree_that_is_not_there_as_a_value_error(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(ValueError, match="check.run needs an existing absolute worktree directory"):
+        WorkflowControllerSteps(app.workflow).check(tmp_path / "nowhere", Checker(commands=[a_checker(tmp_path, "clean")]))

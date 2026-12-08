@@ -1,7 +1,8 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from unlit.modules.runs.domain.steps import SuiteVerdict, TipMerge
+from unlit.modules.runs.domain.models import CheckConfig
+from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
 
 class FakeWorkflowSteps:
@@ -13,9 +14,9 @@ class FakeWorkflowSteps:
     tuple led by the method's name and followed by its arguments in order, then answers: `ref_exists` from `refs` and
     `resolve_ref` from `resolved`, each keyed by the ref (a ref absent from `refs` that has a scripted merge exists);
     `merge_tip` from `merges`, keyed by the tip; `ensure_worktree` with `None`, or by raising `ensured` when it is set;
-    `verify_suite` with `verdict`; `refresh_repository` with `refreshed`; `set_card_status` by raising
-    `status_failures[card_id]` when the card has one, else with `None`. A scripted exception is raised instead of
-    answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git failure, except
+    `verify_suite` with `verdict`; `check` with `checked`; `refresh_repository` with `refreshed`; `set_card_status` by
+    raising `status_failures[card_id]` when the card has one, else with `None`. A scripted exception is raised instead
+    of answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git failure, except
     that with `no_other_refs` an unscripted ref is answered as absent.
     """
 
@@ -28,6 +29,7 @@ class FakeWorkflowSteps:
         ensured: BaseException | None = None,
         merges: Mapping[str, TipMerge | Exception] | None = None,
         verdict: SuiteVerdict | Exception = SuiteVerdict("verified"),
+        checked: CheckVerdict | Exception = CheckVerdict("clean"),
         refreshed: bool | Exception = False,
         status_failures: Mapping[str, Exception] | None = None,
         journal: list[tuple] | None = None,
@@ -40,6 +42,7 @@ class FakeWorkflowSteps:
         self.ensured = ensured
         self.merges: dict[str, TipMerge | Exception] = dict(merges or {})
         self.verdict = verdict
+        self.checked = checked
         self.refreshed = refreshed
         self.status_failures: dict[str, Exception] = dict(status_failures or {})
         self.journal: list[tuple] = journal if journal is not None else []
@@ -81,6 +84,10 @@ class FakeWorkflowSteps:
     def verify_suite(self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool) -> SuiteVerdict:
         self.journal.append(("verify_suite", worktree, commands, allow_no_verification))
         return _answer(self.verdict)
+
+    def check(self, worktree: Path, checks: CheckConfig) -> CheckVerdict:
+        self.journal.append(("check", worktree, checks))
+        return _answer(self.checked)
 
     def refresh_repository(self, repo: Path) -> bool:
         self.journal.append(("refresh_repository", repo))
