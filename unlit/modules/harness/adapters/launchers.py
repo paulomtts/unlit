@@ -5,9 +5,8 @@ from typing import Protocol
 
 from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
 from unlit.modules.harness.adapters.isolating_launcher import IsolatingLauncher
-from unlit.modules.harness.domain.errors import UnsupportedLauncherError
 from unlit.modules.harness.domain.launcher import LauncherFn
-from unlit.modules.harness.domain.launcher_form import SEAM_REASON, UNKNOWN_REASON
+from unlit.modules.harness.domain.launcher_form import LauncherForm
 from unlit.modules.harness.domain.outcome import Outcome
 
 
@@ -43,12 +42,8 @@ class Launchers:
     def spawning(self, kind: str) -> SpawningLauncherFn:
         """The launcher `get(kind)` gives, typed with its `on_spawn` keyword; the same errors, raised before anything is
         probed or started."""
-        if kind == "direct":
-            return self._direct.run_direct
-        if kind == "bwrap":
-            return self._bwrap.run
-        if kind == "unshare":
-            return self._unshare.run
-        if kind == "container":
-            raise UnsupportedLauncherError(kind, reason=SEAM_REASON)
-        raise UnsupportedLauncherError(kind, reason=UNKNOWN_REASON)
+        LauncherForm.of(kind)
+        launchers: dict[str, SpawningLauncherFn] = {
+            "direct": self._direct.run_direct, "bwrap": self._bwrap.run, "unshare": self._unshare.run,
+        }
+        return launchers[kind]

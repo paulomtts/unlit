@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 from pydantic import BaseModel
 
+from unlit.modules.workflow.domain.dispatch import DEFAULT_TIMEOUT
 from unlit.modules.workflow.domain.errors import WorkflowError
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Goto, Retry, Step, Workflow
 
@@ -50,7 +51,7 @@ def test_defaults_match_the_declared_shape():
     assert Step("a", step_fn).args is not Step("b", step_fn).args
     phase = agent("b")
     assert phase.gates == () and phase.retry is None and phase.writes is None
-    assert phase.timeout == timedelta(minutes=30) and phase.on_fail is None
+    assert phase.timeout == timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN and phase.on_fail is None
     assert Goto("b").max_loops == 1
     assert Retry(2, ("gate_failed",)).on == ("gate_failed",)
 
@@ -166,6 +167,10 @@ def test_the_first_fault_in_declared_order_is_reported(phases, needle, at):
     assert info.value.phase == at
 
 
+def test_a_phase_declared_without_a_timeout_passes_against_the_default_launcher_timeout():
+    wf(agent("a")).validate(launcher_timeout=timedelta(seconds=DEFAULT_TIMEOUT), input_names=INPUTS, role_errors={})
+
+
 def test_timeout_just_above_the_launcher_passes():
     check(wf(agent("a", timeout=LAUNCHER + timedelta(seconds=1))))
     with pytest.raises(WorkflowError, match="timeout .* must exceed the launcher timeout"):
@@ -265,3 +270,36 @@ def test_fresh_loop_after_refuses_a_later_goto_to_no_phase():
 
     with pytest.raises(ValueError, match="not in tuple"):
         workflow.fresh_loop_after()
+
+
+@pytest.mark.parametrize("declared, launcher, allowance, expected", [
+    pytest.param(timedelta(minutes=40), None, 0.0, 2400.0, id="no launcher keeps the declared timeout"),
+    pytest.param(timedelta(minutes=40), 1800.0, 0.0, 2400.0, id="a declared timeout above launcher plus margin wins"),
+    pytest.param(timedelta(minutes=40), 2100.0, 0.0, 2400.0, id="launcher plus margin equal to the declared"),
+    pytest.param(timedelta(minutes=40), 7200.0, 0.0, 7500.0, id="launcher plus margin above the declared wins"),
+    pytest.param(timedelta(minutes=40), 7200.0, 3600.0, 11100.0, id="the allowance is added last"),
+    pytest.param(timedelta(minutes=40), None, 60.0, 2460.0, id="the allowance with no launcher"),
+])
+def test_a_turn_timeout_is_the_declared_or_launcher_plus_margin_then_the_allowance(declared, launcher, allowance,
+                                                                                  expected):
+    assert agent("a", timeout=declared).turn_timeout(launcher, allowance) == expected
+
+
+@pytest.mark.parametrize("on_fail, loop, loops", [
+    pytest.param(None, 0, False, id="no on_fail never loops"),
+    pytest.param(Goto("a", max_loops=2), 0, True, id="first loop"),
+    pytest.param(Goto("a", max_loops=2), 1, True, id="last loop of the budget"),
+    pytest.param(Goto("a", max_loops=2), 2, False, id="budget spent"),
+])
+def test_an_agent_phase_loops_back_while_its_on_fail_budget_lasts(on_fail, loop, loops):
+    assert agent("b", on_fail=on_fail).loop_back(loop) is (on_fail if loops else None)
+
+
+@pytest.mark.parametrize("phase, skip_to, expected", [
+    pytest.param("a", "d", ("b", "c"), id="every phase between"),
+    pytest.param("a", "b", (), id="the next phase skips nothing"),
+    pytest.param("b", "d", ("c",), id="from the middle"),
+])
+def test_skipped_between_names_the_phases_strictly_between(phase, skip_to, expected):
+    workflow = wf(Step("a", step_fn), agent("b"), agent("c"), Step("d", step_fn))
+    assert workflow.skipped_between(phase, skip_to) == expected

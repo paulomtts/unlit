@@ -218,7 +218,8 @@ class RefusedValueError(ValueError):
 
 
 class CliError(RuntimeError):
-    """A command's arguments were refused before anything was read."""
+    """A command was refused because of what the caller asked: an argument, or a run, card, phase or attempt it names
+    that is not in the state the command needs. The message says what was refused; nothing was changed."""
 
 
 class UnknownCardError(CliError):

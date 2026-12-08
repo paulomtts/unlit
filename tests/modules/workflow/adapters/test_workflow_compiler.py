@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 import pytest
 from pygents import Agent, ContextPool, ContextQueue, ToolRegistry
 
+from unlit.modules.workflow.adapters.current_run import current_run
 from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT
 from unlit.modules.workflow.adapters.workflow_compiler import STEP_COMMANDS, STEP_MARGIN, STEP_TIMEOUT, Compiled, WorkflowCompiler
@@ -27,7 +28,7 @@ from unlit.modules.workflow.domain.errors import (
 )
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
-from unlit.modules.workflow.domain.run_state import RunDeps, current_run
+from unlit.modules.workflow.domain.run_state import RunDeps
 from unlit.modules.workflow.domain.step_run import StepOutcome
 
 NAMES = itertools.count()

@@ -39,6 +39,15 @@ was never dispatched."""
 HarnessSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 """A recorded harness timeout in seconds: finite and positive, nothing more."""
 
+DEFAULT_HARNESS_TIMEOUT = 1800.0
+"""The harness timeout in seconds when a dispatch or a run sets none."""
+
+DEFAULT_MAX_LIMIT_WAIT_HOURS = 0.0
+"""The longest wait for a usage-limit reset when no flag sets it: 0, never wait."""
+
+DEFAULT_MAX_CONCURRENT = 4
+"""How many stories run at once when neither a flag nor the profile sets it."""
+
 
 class _Model(BaseModel):
     """Shared config for every run-state record: an unknown key is a validation error, never a silent drop."""
@@ -55,7 +64,7 @@ class Dispatch(_Model):
     cwd: Path
     prompt_path: Path
     result_path: Path
-    timeout: float = Field(default=1800.0, gt=0, allow_inf_nan=False)
+    timeout: HarnessSeconds = DEFAULT_HARNESS_TIMEOUT
     """Wall-clock seconds the harness gets before it is killed. A payload without this key loads with the default."""
 
 
@@ -120,7 +129,7 @@ class RunConfig(_Model):
     """The knobs a run was started with, recorded so resume reuses them. A payload without any one key loads with that
     key's default."""
 
-    max_concurrent_stories: int = Field(default=4, gt=0)
+    max_concurrent_stories: int = Field(default=DEFAULT_MAX_CONCURRENT, gt=0)
     dry_run: bool = False
     launcher: Launcher = "direct"
     harness_map: dict[str, HarnessAssignment] = Field(default_factory=dict)
@@ -136,14 +145,14 @@ class RunConfig(_Model):
     show it, so a detached run whose envelope is gone still says it is un-isolated."""
 
     harness_timeout: HarnessSeconds | None = None
-    """The run's default harness timeout in seconds, as `--harness-timeout` gave it. `None` means the 1800 s default. It
+    """The run's default harness timeout in seconds, as `--harness-timeout` gave it. `None` means `DEFAULT_HARNESS_TIMEOUT`. It
     is stored as `None` and never resolved here."""
 
     harness_timeouts: dict[Annotated[str, Field(min_length=1)], HarnessSeconds] = Field(default_factory=dict)
     """Per-agent-phase overrides of `harness_timeout`, keyed by phase name. The keys are not checked against any
     workflow."""
 
-    max_limit_wait_hours: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    max_limit_wait_hours: float = Field(default=DEFAULT_MAX_LIMIT_WAIT_HOURS, ge=0, allow_inf_nan=False)
     """The longest wait for a usage-limit reset before the phase escalates; 0 never waits."""
 
 

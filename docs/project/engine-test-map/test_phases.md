@@ -23,7 +23,7 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_phases.py`, which tests `src/age
 
 | `am` name | `unlit` place |
 |---|---|
-| `LAUNCHER_MARGIN`, `Goto`, `Retry`, `Step`, `AgentPhase`, `Workflow`, `_qual` | `unlit/modules/workflow/domain/phases.py` |
+| `LAUNCHER_MARGIN`, `DEFAULT_AGENT_TIMEOUT` (new), `Goto`, `Retry`, `Step`, `AgentPhase`, `Workflow`, `_qual` | `unlit/modules/workflow/domain/phases.py` |
 | `WorkflowError` | `unlit/modules/workflow/domain/errors.py` |
 
 ## Tests
@@ -31,7 +31,7 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_phases.py`, which tests `src/age
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
 | `test_phases_module_never_imports_pygents:40` | left | — | the profile gives `domain/` only the `pydantic` library; `xarch check --strict`, which the guard test `tests/architecture/test_rules.py` runs, refuses a `pygents` import there. The docstring sentence it also asserts is not carried, because docstrings state the contract only |
-| `test_defaults_match_the_declared_shape:52` | moved | `tests/modules/workflow/domain/test_phases.py::test_defaults_match_the_declared_shape` | adds that two `Step`s do not share one `args` dict |
+| `test_defaults_match_the_declared_shape:52` | moved | `tests/modules/workflow/domain/test_phases.py::test_defaults_match_the_declared_shape` | adds that two `Step`s do not share one `args` dict; the agent phase's default timeout is `DEFAULT_TIMEOUT` plus `LAUNCHER_MARGIN`, not 30 minutes ([engine-deviations.md](../engine-deviations.md)) |
 | `test_phase_model_is_frozen:62` | reshaped | `tests/modules/workflow/domain/test_phases.py::test_each_record_is_frozen` | a table; `setattr` instead of `# type: ignore`; adds the `Goto` and `Retry` rows |
 | `test_phase_names_and_lookup:71` | moved | `tests/modules/workflow/domain/test_phases.py::test_phase_names_and_lookup` | |
 | `test_unknown_phase_lookup_lists_known_names:78` | moved | `tests/modules/workflow/domain/test_phases.py::test_unknown_phase_lookup_lists_known_names` | |

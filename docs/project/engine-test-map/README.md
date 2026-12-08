@@ -39,8 +39,8 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_phases.md](test_phases.md) | `tests/workflow/test_phases.py` | `a7d41c09` | 21 | 20 | 1 | 3 |
 | [test_declared.md](test_declared.md) | `tests/workflow/test_declared.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 8 | 2 | 5 |
 | [test_integrate.md](test_integrate.md) | `tests/workflow/test_integrate.py` | `a7d41c09`, `6eaf7a21`, `b71967cd` | 10 | 7 | 3 | 0 |
-| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 29 | 1 | 0 |
-| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 55 | 0 | 4 |
+| [test_task.md](test_task.md) | `tests/workflow/test_task.py` | `a7d41c09`, `6eaf7a21` | 30 | 28 | 2 | 0 |
+| [test_results.md](test_results.md) | `tests/test_results.py` | `c21cfc5c` | 55 | 47 | 8 | 3 |
 | [test_reducers.md](test_reducers.md) | `tests/steps/test_reducers.py` | `c386b8bf` | 100 | 98 | 2 | 9 |
 | [test_loader.md](test_loader.md) | `tests/roles/test_loader.py` | `364e862b` | 37 | 37 | 0 | 0 |
 | [test_critic_briefs.md](test_critic_briefs.md) | `tests/roles/test_critic_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
@@ -48,7 +48,7 @@ five rows of `test_reducers.md`'s `## Carried from test_results.py` count once, 
 | [test_one_shot_briefs.md](test_one_shot_briefs.md) | `tests/roles/test_one_shot_briefs.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_reviewer_brief.md](test_reviewer_brief.md) | `tests/roles/test_reviewer_brief.py` | `999747c8` | 6 | 6 | 0 | 0 |
 | [test_prompt.md](test_prompt.md) | `tests/test_prompt.py` | `d461183c`, `6eaf7a21` | 87 | 86 | 1 | 0 |
-| **Total** | | | 652 | 636 | 16 | 47 |
+| **Total** | | | 652 | 627 | 25 | 46 |
 
 `test_declared.md`, `test_integrate.md` and `test_task.md` are mapped by card `6eaf7a21`, which builds the declared
 workflows in `DeclaredWorkflowsService`; card `b71967cd` maps two more of their rows, the launcher timeout and the
@@ -115,8 +115,8 @@ by design" means the finding records a choice and leaves nothing to close.
 8. The class docstrings were rewritten to state the contract, so each model's JSON Schema `description` differs from
    `am`'s, and no test pins the class descriptions. None, by design.
    [test_results.md, Finding 2](test_results.md#findings)
-9. `resolve_result_model` lives in `application/logic/` with a type parameter, because `domain/` holds classes only.
-   None, by design. [test_results.md, Finding 3](test_results.md#findings)
+9. `RESULT_MODELS` and `resolve_result_model` are not carried: a phase names its result model as a class, so nothing
+   resolves a name (phase 03 review, item 7). None, by design. [test_results.md, Finding 3](test_results.md#findings)
 
 **test_reducers.md**
 
@@ -930,9 +930,8 @@ nothing to close.
 
 **test_claude_limits.md**
 
-9. `ClaudeAdapter.limit_hit` is the `claude` adapter's `limit_hit(text, now)`, proved by
-   `tests/modules/harness/application/logic/test_claude.py`, and a missing log by `test_read_limit`'s `unreadable-log`
-   row. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
+9. `ClaudeAdapter.limit_hit` is not carried (phase 03 review, item 8): `LimitService.read_limit` parses with
+   `parse_limit`, and `test_read_limit`'s rows prove a hit, a clean log and a missing log. Closed by card `07d3f60d`. [test_claude_limits.md, Finding 1](test_claude_limits.md#findings)
 
 **test_launcher.md**
 
@@ -1206,8 +1205,8 @@ a fact that leaves nothing to close.
 
 40. That `Adoption`'s fields are `runstore`'s `TurnFloor`'s is proved through `runstore`'s published `FloorEntry`,
     pinned on both sides. Closed by card `3a6bd80f`. [test_state.md, Finding 1](test_state.md#findings)
-41. `RunDeps` and `current_run` are in `domain/`, not `adapters/`: they import no outside package, and
-    `take_adoption` is a state transition. None, by design. [test_state.md, Finding 2](test_state.md#findings)
+41. `RunDeps` is in `domain/`, `take_adoption` being a state transition; `current_run` is in `adapters/`, the only
+    part that reads it (phase 03 review, item 6). None, by design. [test_state.md, Finding 2](test_state.md#findings)
 
 **test_context.md**
 
@@ -1603,8 +1602,8 @@ Milestone 4 brought over, into `workflow` unless named:
   [test_integrate_workflow.md](test_integrate_workflow.md)): `DeclaredWorkflowsService.task()` and `.integrate()`,
   and the timeouts in `application/logic/agent_timeout.py`.
 - `runtime/state.py` and `runtime/context.py` in full ([test_state.md](test_state.md), [test_context.md](test_context.md)):
-  `Adoption`, `RunDeps` and `current_run` in `domain/`, `ContextCodec` in `domain/context_codec.py`, `PoolCodec` in
-  `adapters/pool_codec.py`.
+  `Adoption` and `RunDeps` in `domain/`, `current_run` in `adapters/current_run.py`, `ContextCodec` in
+  `domain/context_codec.py`, `PoolCodec` in `adapters/pool_codec.py`.
 - `runtime/bridge.py` in full ([test_bridge.md](test_bridge.md), [test_stop_bridge.md](test_stop_bridge.md),
   [test_cancellation.md](test_cancellation.md)): `ThreadBridge`, killing through `harness`'s `LaunchHandle`.
 - `runtime/checkpoint.py` in full ([test_checkpoint.md](test_checkpoint.md)): `CheckpointHooks` and
@@ -1722,7 +1721,6 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
-- The 9 changes of [phase-03-review.md](../phase-03-review.md#to-change).
 
 The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6) are not open: the maintainer accepted them
 on 2026-12-07.

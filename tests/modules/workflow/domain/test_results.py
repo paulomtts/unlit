@@ -4,7 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from unlit.modules.workflow.domain.results import (
-    RESULT_MODELS,
     CriticResult,
     ExploreResult,
     ImplementResult,
@@ -194,14 +193,3 @@ def test_the_verification_schema_keeps_its_two_descriptions():
     )
 
 
-def test_the_table_holds_exactly_the_seven_declared_names():
-    assert set(RESULT_MODELS) == {
-        "ExploreResult",
-        "CriticResult",
-        "SpecResult",
-        "PlanResult",
-        "ImplementResult",
-        "ReviewResult",
-        "ResolveResult",
-    }
-    assert "Verification" not in RESULT_MODELS

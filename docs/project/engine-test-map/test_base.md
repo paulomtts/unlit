@@ -11,7 +11,8 @@ a type `unlit` never had.
 
 | `am` name | `unlit` place |
 |---|---|
-| `harness/base.py`: `HarnessAdapter`, `LimitReporting` | `unlit/modules/harness/domain/adapter.py`; `LimitReporting.limit_hit` takes the log's end as text, not the log's path: the read is the port `LogTail` and `LimitService.read_limit` |
+| `harness/base.py`: `HarnessAdapter` | `unlit/modules/harness/domain/adapter.py` |
+| `harness/base.py`: `LimitReporting` | not carried: no caller names it, and `LimitService.read_limit` reads a limit with `claude`'s parser directly (item 8 of [phase-03-review.md](../phase-03-review.md#to-change)) |
 | `harness/base.py`: `Outcome` | `unlit/modules/harness/domain/outcome.py` |
 | `models.py`: `Dispatch`, as `build_command` reads it | `HarnessDispatch` in `unlit/modules/harness/domain/adapter.py`: a read-only `Protocol` of the five fields an adapter reads (`harness`, `model`, `cwd`, `prompt_path`, `result_path`), which `runs`' `Dispatch` satisfies as it is |
 | `tests/harness/test_base.py`: `StubAdapter` | `StubAdapter` in `tests/modules/harness/domain/test_adapter.py` |
@@ -36,5 +37,4 @@ Abbreviations: `D` is `tests/modules/harness/domain/test_adapter.py`; `O` is
 
 ## Added
 
-- `D::test_limit_reporting_and_the_dispatch_declare_exactly_their_members`: `LimitReporting`'s one member `limit_hit`,
-  its parameters and types, and `HarnessDispatch`'s five fields; untested in `am`.
+- `D::test_the_dispatch_declares_exactly_its_five_fields`: `HarnessDispatch`'s five fields; untested in `am`.

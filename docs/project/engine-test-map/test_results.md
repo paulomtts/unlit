@@ -18,32 +18,30 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
    (`unlit/modules/workflow/application/logic/brief.py`, card `d461183c`; `test_prompt.md` row 63). The field names,
    types, `required` and the two `Verification` field descriptions are unchanged and tested; the class descriptions are
    not pinned by a test. None, by design.
-3. `resolve_result_model` lives in `unlit/modules/workflow/application/logic/result_model.py`, not beside the models.
-   The profile's `domain/` part holds classes only, and `uv run xarch check --strict` fails on a top-level function
-   there (`parts.domain.holds`). `application/logic/` may use no library, so the function is typed with a type
-   parameter, `resolve_result_model[M](name: str, table: Mapping[str, M], *, phase: str) -> M`, instead of
-   `type[BaseModel]`. What it returns and raises, and its message, are unchanged. None, by design.
+3. `RESULT_MODELS` and `resolve_result_model` are not carried. A declared phase names its result model as a class
+   (`AgentPhase.result`), so no code resolves a name to a model, and both were deleted by item 7 of
+   [phase-03-review.md](../phase-03-review.md#to-change); the eight rows below that proved them are `left`. None, by
+   design.
 
 ## Where each class went
 
 | `am` name | `unlit` place |
 |---|---|
-| `_Result`, `Verification`, `ExploreResult`, `CriticResult`, `SpecResult`, `PlanResult`, `ImplementResult`, `ReviewResult`, `ResolveResult`, `RESULT_MODELS` | `unlit/modules/workflow/domain/results.py` |
-| `resolve_result_model` | `unlit/modules/workflow/application/logic/result_model.py` (Finding 3) |
+| `_Result`, `Verification`, `ExploreResult`, `CriticResult`, `SpecResult`, `PlanResult`, `ImplementResult`, `ReviewResult`, `ResolveResult` | `unlit/modules/workflow/domain/results.py` |
+| `RESULT_MODELS`, `resolve_result_model` | not carried (Finding 3) |
 
 ## Tests
 
-`R` is `tests/modules/workflow/domain/test_results.py`; `L` is
-`tests/modules/workflow/application/logic/test_result_model.py`.
+`R` is `tests/modules/workflow/domain/test_results.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_a_named_model_resolves_to_the_class:20` | moved | `L::test_a_name_in_any_table_resolves_to_that_class` | `Canned` is a plain class: `application/logic/` tests may not import `pydantic` |
-| `test_an_unknown_result_name_is_a_named_engine_error:26` | reshaped | `L::test_an_unknown_name_is_an_engine_error_naming_the_phase_and_the_registered_names[a name outside a canned table lists the canned name]` | asserts the whole message, not substrings |
-| `test_the_shipped_table_holds_exactly_the_seven_declared_names:36` | moved | `R::test_the_table_holds_exactly_the_seven_declared_names` | |
-| `test_every_entry_is_the_class_its_key_names:50` | reshaped | `L::test_each_registered_name_resolves_to_its_own_class[explore resolves to its class, critic resolves to its class, spec resolves to its class, plan resolves to its class, implement resolves to its class, review resolves to its class, resolve resolves to its class]` | the loop is a table |
-| `test_verification_is_not_registered:60` | reshaped | `R::test_the_table_holds_exactly_the_seven_declared_names` | folded into the table test |
-| `test_an_unknown_name_now_lists_the_seven_registered_names:66` | reshaped | `L::test_an_unknown_name_is_an_engine_error_naming_the_phase_and_the_registered_names[a name outside the shipped table lists the seven names sorted]` | asserts the whole message; the `registered: nothing` case is its own row |
+| `test_a_named_model_resolves_to_the_class:20` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
+| `test_an_unknown_result_name_is_a_named_engine_error:26` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
+| `test_the_shipped_table_holds_exactly_the_seven_declared_names:36` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
+| `test_every_entry_is_the_class_its_key_names:50` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
+| `test_verification_is_not_registered:60` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
+| `test_an_unknown_name_now_lists_the_seven_registered_names:66` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
 | `test_explore_result_accepts_a_full_payload:87` | reshaped | `R::test_a_valid_payload_is_accepted_as_given[an explore result is accepted]` | |
 | `test_explore_result_rejects_a_missing_summary:103` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[an explore result without a summary is refused]` | asserts the error's `loc`, not a substring |
 | `test_explore_result_does_not_coerce_one_into_refused:114` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[one is not read as refused]` | |
@@ -62,7 +60,7 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
 | `test_spec_result_rejects_a_missing_path:265` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a spec result without a path is refused]` | |
 | `test_spec_result_does_not_coerce_a_non_string_path:272` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a list is not a spec path]` | |
 | `test_spec_result_rejects_an_unknown_key:279` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a spec result refuses self_reviewed]` and `R::test_a_model_has_no_field_for_a_retired_key[a spec result has no self_reviewed field]` | its two assertions are two tests |
-| `test_the_spec_phases_result_name_resolves_to_the_spec_result_class:291` | reshaped | `L::test_each_registered_name_resolves_to_its_own_class[spec resolves to its class]` | |
+| `test_the_spec_phases_result_name_resolves_to_the_spec_result_class:291` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
 | `test_plan_result_accepts_a_full_payload:299` | reshaped | `R::test_a_valid_payload_is_accepted_as_given[a self-reviewed plan is accepted]` | |
 | `test_plan_result_rejects_a_missing_path:311` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a plan result without a path is refused]` | |
 | `test_plan_result_does_not_coerce_a_path_object_into_str:318` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a list is not a plan path]` | |
@@ -85,7 +83,7 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
 | `test_resolve_result_does_not_coerce_a_non_bool_into_resolved:549` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[the string yes is not read as resolved, the string true is not read as resolved, one is not read as resolved, none is not read as resolved]` | its four values are four rows |
 | `test_resolve_result_rejects_an_unknown_key:558` | reshaped | `R::test_a_bad_payload_is_refused_at_the_field[a resolve result refuses an unknown key]` | |
 | `test_resolve_result_schema_requires_both_fields_and_forbids_extras:567` | reshaped | `R::test_the_schema_requires_every_field_and_forbids_extras[resolve]` | |
-| `test_the_resolve_result_name_resolves_to_its_class:575` | reshaped | `L::test_each_registered_name_resolves_to_its_own_class[resolve resolves to its class]` | |
+| `test_the_resolve_result_name_resolves_to_its_class:575` | left | — | not carried: no code resolves a result name or holds a table of result models (Finding 3) |
 | `test_a_dumped_clean_review_passes_the_real_review_gate:599` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate[a clean review dumped by alias passes]` | carried by 03.1.4.3 (`c386b8bf`) |
 | `test_a_dump_without_by_alias_is_judged_by_the_real_review_gate_too:605` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate[a clean review dumped plain passes]` | carried by 03.1.4.3 (`c386b8bf`) |
 | `test_a_dumped_review_with_no_commits_blocks_on_implement:615` | reshaped | `tests/modules/workflow/application/logic/test_gates.py::test_a_dumped_review_result_is_judged_by_the_review_gate[a dumped review with no commits stops at implement]` | carried by 03.1.4.3 (`c386b8bf`) |
@@ -96,4 +94,3 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
 | — | added | `R::test_a_valid_payload_is_accepted_as_given[a verification is accepted, an empty summary is left for the gate to judge, a refusal with its reason is accepted, a plan result is accepted, a critic result is accepted, a review result is accepted]` | the dump equals the payload: no hidden default, no transformation |
 | — | added | `R::test_a_bad_payload_is_refused_at_the_field[a float is not a commit count, none is not a lint list, a verification refuses an unknown key at its nested path]` | Review Focus of the plan |
 | — | added | `R::test_a_result_file_read_as_json_text_is_held_to_the_same_rules` | a result file arrives as JSON text; strict mode holds there too |
-| — | added | `L::test_an_unknown_name_is_an_engine_error_naming_the_phase_and_the_registered_names[a name against an empty table says nothing is registered, a lower-case name is unknown because names match with their case]` | |

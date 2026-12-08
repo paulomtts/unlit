@@ -1,13 +1,8 @@
 """The `claude` harness adapter: one dispatch in, one `claude -p` argv out.
 
-The module itself is the adapter: its `name`, `capabilities`, `build_command` and `limit_hit` satisfy `HarnessAdapter`
-and `LimitReporting`.
+The module itself is the adapter: its `name`, `capabilities` and `build_command` satisfy `HarnessAdapter`.
 """
 
-from datetime import datetime
-
-from unlit.kernel.limits import LimitHit
-from unlit.modules.harness.application.logic.claude_limits import parse_limit
 from unlit.modules.harness.domain.adapter import HarnessDispatch
 
 COMMAND = "claude"
@@ -46,10 +41,3 @@ def build_command(d: HarnessDispatch) -> list[str]:
             )
     return [COMMAND, "--model", d.model, "--dangerously-skip-permissions", "-p", PROMPT_INSTRUCTION.format(path=d.prompt_path)]
 
-
-def limit_hit(text: str, now: datetime) -> LimitHit | None:
-    """The usage-limit hit `text`, the end of a `claude` log, reports; `None` when it reports none.
-
-    `now` must be aware; it anchors a reset time stated without a date.
-    """
-    return parse_limit(text, now)
