@@ -15,7 +15,7 @@ uv run xarch check --strict
 ```
 
 - `uv run pytest -q` does not collect `tests/scenario/` or `tests/soak/`; the scenarios run as their own CI job,
-  `scenario`.
+  `scenario`, only on pull requests into `main` and when the `ci` workflow is started by hand.
 - Every card leaves all three green.
 
 ## Rules for every card
