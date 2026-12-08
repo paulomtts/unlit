@@ -58,6 +58,7 @@ class WalkSubtask:
     resume_from: SavedCheckpoint | None = None
     checks: CheckSettings | None = None
 
+
 @dataclass(frozen=True)
 class RunGit:
     """Run git once in the repository at `repo`, an absolute path, with `argv`: the arguments after `-C <repo>`, each one
