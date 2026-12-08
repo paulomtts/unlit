@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError, asdict
 import pytest
 from pydantic import ValidationError
 
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import (
     DEFAULT_ISOLATION,
     DEFAULT_MAX_CONCURRENT,
@@ -26,6 +27,7 @@ EVERY_FIELD = RecordedSettings(
     specs_dir="specs",
     plans_dir="plans",
     max_limit_wait_hours=2.5,
+    check=CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/architecture/test_rules.py"]),
 )
 
 
@@ -46,6 +48,7 @@ def test_an_empty_payload_loads_as_the_built_in_defaults():
         "specs_dir": "docs/superpowers/specs",
         "plans_dir": "docs/superpowers/plans",
         "max_limit_wait_hours": 0.0,
+        "check": None,
     }
 
 
@@ -81,6 +84,29 @@ def test_an_unknown_key_is_refused():
         RecordedSettings.model_validate({"max_concurrent_stories": 4})
 
 
+def test_a_payload_without_a_check_loads_with_no_checker():
+    stored = EVERY_FIELD.model_dump(mode="json")
+    del stored["check"]
+
+    assert RecordedSettings.model_validate(stored).check is None
+
+
+def test_a_stored_check_loads_as_a_check_config():
+    loaded = RecordedSettings.model_validate({"check": {"commands": ["make check"], "protected": ["a.py"]}})
+
+    assert loaded.check == CheckConfig(commands=["make check"], max_fixes=2, protected=["a.py"])
+
+
+@pytest.mark.parametrize("check", [
+    pytest.param({"commands": []}, id="no-command"),
+    pytest.param({"commands": ["c"], "max_fixes": 6}, id="max-fixes-six"),
+    pytest.param({"commands": ["c"], "patterns": []}, id="an-unknown-key"),
+])
+def test_a_recorded_check_out_of_bounds_is_refused(check):
+    with pytest.raises(ValidationError):
+        RecordedSettings.model_validate({"check": check})
+
+
 @pytest.mark.parametrize("record, field, refusal", [
     pytest.param(EVERY_FIELD, "max_concurrent", ValidationError, id="recorded-settings"),
     pytest.param(ProfileValues(), "max_concurrent", FrozenInstanceError, id="profile-values"),
@@ -99,7 +125,7 @@ def test_no_flag_and_a_silent_profile_are_all_none():
         )),
         dict.fromkeys((
             "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
-            "specs_dir", "plans_dir",
+            "specs_dir", "plans_dir", "check",
         )),
     )
 
