@@ -146,3 +146,22 @@ def test_an_escalated_card_run_is_resumed_by_the_command_its_comment_names(trial
 
     assert code == 0, envelope
     assert (envelope["data"]["status"], envelope["data"]["run_id"]) == ("done", run_id), envelope
+
+
+def test_a_card_run_with_no_suite_is_told_a_command_that_works(trial: Trial) -> None:
+    trial.gate.touch()
+    code, envelope = trial.invoke(
+        "run", "--card", trial.ids["A"], "--branch-prefix", PREFIX, "--base-branch", "main", "--isolation", "none",
+        "--repo-dir", str(trial.repo),
+    )
+    run_id = envelope["data"]["run_id"]
+    relaunch = f"unlit run --card {trial.ids['A']} --branch-prefix {PREFIX} --base-branch main --verify <command>"
+    assert (code, f"next: `{relaunch}`" in trial.comments("A")[-1]) == (1, True), envelope
+
+    for flags in ((), ("--verify", "git rev-parse --verify HEAD")):
+        code, envelope = trial.invoke("resume", run_id, *flags, "--repo-dir", str(trial.repo))
+        assert (code, envelope["error"]["type"], f"`{relaunch}`" in envelope["error"]["message"]) == (
+            3, "NotResumableError", True,
+        ), envelope
+
+    assert trial.run_card("A")[1]["data"]["status"] == "done"

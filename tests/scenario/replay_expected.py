@@ -358,16 +358,36 @@ def _relaunch_flags(value: object) -> object:
     return _in_strings(lambda text: RUN_END_RELAUNCH.sub(flags, text))(rewritten)
 
 
-ESCALATED_REFUSAL = re.compile(r"=escalated\); `unlit status (?P<run><run:\d+>)` shows the run as it stands$")
+ESCALATED_REFUSAL = re.compile(
+    r"\(found: (?P<card><uuid:\d+>)=escalated\); `unlit status <run:\d+>` shows the run as it stands$"
+)
 """The end of the refusal to resume a run whose card escalated."""
 
+ESCALATED_NEXT = re.compile(
+    r"next: `unlit resume <run:\d+>`(?P<why>\nwhy: `unlit logs <run:\d+> (?P<card><uuid:\d+>) --phase explore`)"
+)
+"""The next command of an escalation comment of a card that stopped at `explore`."""
 
-def _escalated_resume(text: str) -> str:
-    return ESCALATED_REFUSAL.sub(
-        lambda found: f"{found[0]}; an escalated card is continued once it has a verification suite:"
-        f" `unlit resume {found['run']} --verify <command>`",
-        text,
-    )
+
+def _with_a_suite(card: str) -> str:
+    return f"`unlit run --card {card} --branch-prefix c1 --base-branch main --verify <command>`"
+
+
+def _escalated_resume(value: object) -> object:
+    def refusal(text: str) -> str:
+        return ESCALATED_REFUSAL.sub(
+            lambda found: f"{found[0]}; it has no verification suite, and a resume cannot add one to the walk it"
+            f" continues: start it again with {_with_a_suite(found['card'])}",
+            text,
+        )
+
+    rewritten = _in_strings(refusal)(value)
+    if not isinstance(value, dict) or value.get("scenario") != "contract_run":
+        return rewritten
+    comment = _in_strings(lambda text: ESCALATED_NEXT.sub(
+        lambda found: f"next: {_with_a_suite(found['card'])}{found['why']}", text,
+    ))
+    return comment(rewritten)
 
 
 EXPECTATIONS: tuple[Expectation, ...] = (
@@ -389,7 +409,7 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("task-relaunch", "a-run-that-cannot-be-resumed-is-told-its-own-relaunch", _task_relaunch),
     Expectation("resumed-card-comment", "a-resumed-card-run-leaves-its-outcome-comment", _resumed_card_comment),
     Expectation("relaunch-flags", "a-relaunch-comment-carries-the-branch-prefix-and-the-base", _relaunch_flags),
-    Expectation("escalated-resume", "an-escalated-card-run-is-resumed", _in_strings(_escalated_resume)),
+    Expectation("escalated-resume", "an-escalated-card-run-is-resumed", _escalated_resume),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

@@ -1312,10 +1312,11 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`am`.** `resume` of a `task` run picks up only a subtask recorded `started` or `stopped`, so an escalated card run
   is refused, although its card comment says `next: ... resume <run>`.
 - **`unlit`.** An escalated subtask is picked up too, from the card's newest turn, so the failed phase runs again, as a
-  milestone resume does. It is refused when the card is `done` since, and when the run has neither a verification suite
-  nor the opt-out, which would escalate at the same gate again; that refusal ends with the `resume` that passes one.
-- **Differs from.** `contract_run`, whose `no-verify-resume` is refused with the longer message (the `escalated-resume`
-  expectation). The pins are `tests/acceptance/test_card_recovery.py` and
+  milestone resume does. It is refused when the card is `done` since, and when the walk has neither a verification
+  suite nor the opt-out: a continued walk keeps the suite it was saved with, so it would escalate at the same gate. That
+  refusal, and such a run's escalation comment, name the `run --card` that passes a suite.
+- **Differs from.** `contract_run`, whose `no-verify-resume` is refused with the longer message and whose escalation
+  comment names the relaunch (the `escalated-resume` expectation). The pins are `tests/acceptance/test_card_recovery.py` and
   `tests/modules/runs/application/services/test_task_resume_service.py::test_an_escalated_card_is_continued_from_its_newest_turn`.
 
 ## A relaunch comment carries the branch prefix and the base

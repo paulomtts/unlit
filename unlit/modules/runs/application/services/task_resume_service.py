@@ -10,7 +10,8 @@ from unlit.modules.runs.application.logic.card_run_status import card_run_status
 from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpoint_resume_phase
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
-from unlit.modules.runs.application.logic.kept_suite import kept_suite
+from unlit.modules.runs.application.logic.kept_suite import keeps_no_gate, kept_suite
+from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice
 from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
 from unlit.modules.runs.application.logic.suite_warnings import kept_suite_warnings
@@ -67,7 +68,9 @@ class TaskResumeService:
         checkpoint that an escalation ended, holding no turn, gives way to the card's newest `turn` checkpoint of this
         run, when there is one, so the failed phase runs again. Then the
         card's checkpoint is judged (`checkpoint_resume_phase`): its refusal propagates with nothing written.
-        Otherwise the run's leftover comments
+        An escalated
+        subtask whose checkpoint keeps neither suite nor opt-out is then `NotResumableError` (`no_suite_advice`), nothing
+        written. Otherwise the run's leftover comments
         are posted (a board refusal is a warning), each attempt left `started` is recorded `harness_error`, the run,
         story and subtask rows are recorded `started`, the driver is built from the `started` run row, and the card is
         driven once from the checkpoint under live control. The run row then ends `canceled` on a cancel, else with
@@ -107,6 +110,10 @@ class TaskResumeService:
             if checkpoint is not None and checkpoint.reason == "escalated" and pending_phase(checkpoint.agent) is None:
                 checkpoint = self._records.run_checkpoint(run.id, subtask.card_id, turn_only=True) or checkpoint
             checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=self._task_digest)
+            ungated = keeps_no_gate(checkpoint.agent)
+            if subtask.status == "escalated" and ungated:
+                advice = no_suite_advice(subtask.card_id, run.branch_prefix, subtask.base_branch)
+                raise NotResumableError(f"run {run.id} cannot continue card {subtask.card_id}: {advice}")
             kept = kept_suite_warnings(commands, kept_suite(checkpoint.agent))
             flushed = self._comments.flush(root, run_id=run.id)
             for phase, attempt in discarded:
@@ -139,7 +146,7 @@ class TaskResumeService:
             self._records.record_subtask(story.card_id, resumed.model_copy(update={"status": drive.status}))
             comment = card_outcome_comment(
                 run_id=run.id, card=card, drive=drive, stop=stop, branch=subtask.branch, token=token,
-                branch_prefix=run.branch_prefix, base_branch=subtask.base_branch,
+                branch_prefix=run.branch_prefix, base_branch=subtask.base_branch, gated=not ungated,
             )
             posted: list[str] = []
             if comment is not None:

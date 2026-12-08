@@ -1,3 +1,4 @@
+from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice
 from unlit.modules.runs.domain.errors import NotResumableError
 from unlit.modules.runs.domain.models import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 
@@ -12,7 +13,7 @@ def select_resumable(run: Run) -> tuple[StoryRun, SubtaskRun]:
     No such subtask, or more than one, raises `NotResumableError`. The first message lists every subtask as
     `<card_id>=<status>` in tree order (`no subtask at all` when there is none); the second names the subtasks found in
     tree order. Both point at `unlit status <run id>`. When a subtask escalated and the run has neither suite nor
-    opt-out, the first ends with the `unlit resume` that passes one.
+    opt-out, the first ends with `no_suite_advice` for the first such subtask.
     """
     judged = bool(run.config.verify) or run.config.allow_no_verification
     picked = (*IN_FLIGHT, "escalated") if judged else IN_FLIGHT
@@ -23,14 +24,13 @@ def select_resumable(run: Run) -> tuple[StoryRun, SubtaskRun]:
         found = ", ".join(
             f"{subtask.card_id}={subtask.status}" for story in run.stories for subtask in story.subtasks
         ) or "no subtask at all"
-        escalated = any(subtask.status == "escalated" for story in run.stories for subtask in story.subtasks)
-        advice = (
-            f"; an escalated card is continued once it has a verification suite: `unlit resume {run.id} --verify"
-            " <command>`"
-        )
+        advice = next((
+            f"; {no_suite_advice(subtask.card_id, run.branch_prefix, subtask.base_branch)}"
+            for story in run.stories for subtask in story.subtasks if subtask.status == "escalated"
+        ), "")
         raise NotResumableError(
             f"run {run.id!r} has no subtask recorded 'started' or 'stopped', so there is no work in flight to pick up"
-            f" (found: {found}); `unlit status {run.id}` shows the run as it stands{advice if escalated else ''}"
+            f" (found: {found}); `unlit status {run.id}` shows the run as it stands{advice}"
         )
     cards = ", ".join(subtask.card_id for _story, subtask in in_flight)
     raise NotResumableError(

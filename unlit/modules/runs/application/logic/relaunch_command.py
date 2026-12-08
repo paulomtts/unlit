@@ -17,3 +17,16 @@ def with_run_flags(command: str, branch_prefix: str | None, base_branch: str | N
     no value is left out."""
     flags = (("--branch-prefix", branch_prefix), ("--base-branch", base_branch))
     return " ".join([command, *(f"{flag} {shlex.quote(value)}" for flag, value in flags if value)])
+
+
+def relaunch_with_a_suite(card_id: str, branch_prefix: str | None, base_branch: str | None) -> str:
+    """The `unlit run --card` of `card_id` with its run flags and a `--verify <command>` for the reader to fill in."""
+    return f"{with_run_flags(f'unlit run --card {card_id}', branch_prefix, base_branch)} --verify <command>"
+
+
+def no_suite_advice(card_id: str, branch_prefix: str | None, base_branch: str | None) -> str:
+    """What to do about an escalated card whose walk has no verification suite."""
+    return (
+        "it has no verification suite, and a resume cannot add one to the walk it continues: start it again with"
+        f" `{relaunch_with_a_suite(card_id, branch_prefix, base_branch)}`"
+    )

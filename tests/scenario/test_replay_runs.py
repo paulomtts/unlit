@@ -350,9 +350,17 @@ def dry_run_body(scenario: str, dry_run: dict, label: str = CARD_SHAPE_LABEL) ->
         pytest.param("relaunch-flags", "start new work with `unlit run --card`", "start new work with `unlit run --card`",
                      id="relaunch-flags-leaves-a-refusal"),
         pytest.param("escalated-resume", "(found: <uuid:3>=escalated); `unlit status <run:2>` shows the run as it stands",
-                     "(found: <uuid:3>=escalated); `unlit status <run:2>` shows the run as it stands; an escalated card is"
-                     " continued once it has a verification suite: `unlit resume <run:2> --verify <command>`",
+                     "(found: <uuid:3>=escalated); `unlit status <run:2>` shows the run as it stands; it has no verification"
+                     " suite, and a resume cannot add one to the walk it continues: start it again with `unlit run --card"
+                     " <uuid:3> --branch-prefix c1 --base-branch main --verify <command>`",
                      id="escalated-resume-adds-the-advice"),
+        pytest.param("escalated-resume",
+                     {"scenario": "contract_run",
+                      "body": "next: `unlit resume <run:2>`\nwhy: `unlit logs <run:2> <uuid:3> --phase explore`"},
+                     {"scenario": "contract_run",
+                      "body": "next: `unlit run --card <uuid:3> --branch-prefix c1 --base-branch main --verify <command>`"
+                      "\nwhy: `unlit logs <run:2> <uuid:3> --phase explore`"},
+                     id="escalated-resume-gives-the-comment-the-relaunch"),
         pytest.param("escalated-resume", "(found: <uuid:3>=done); `unlit status <run:2>` shows the run as it stands",
                      "(found: <uuid:3>=done); `unlit status <run:2>` shows the run as it stands",
                      id="escalated-resume-leaves-a-done-run"),

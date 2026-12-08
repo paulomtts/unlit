@@ -148,6 +148,7 @@ class CardRunService:
         comment = card_outcome_comment(
             run_id=pre.run_id, card=pre.card, drive=drive, stop=stop, branch=pre.branch, token=token,
             branch_prefix=pre.run_record.branch_prefix, base_branch=pre.base_branch,
+            gated=bool(commands) or allow_no_verification,
         )
         if comment is not None:
             self._comments.enqueue(comment, run_id=pre.run_id, now=self._clock.now())

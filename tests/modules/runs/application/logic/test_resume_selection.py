@@ -16,8 +16,8 @@ MANY = (
 
 
 ADVICE = (
-    "; an escalated card is continued once it has a verification suite: `unlit resume 20261006T120000Z-eee43099"
-    " --verify <command>`"
+    "; it has no verification suite, and a resume cannot add one to the walk it continues: start it again with"
+    " `unlit run --card {card} --branch-prefix m1 --base-branch main --verify <command>`"
 )
 
 
@@ -65,7 +65,8 @@ def test_select_resumable_refuses_a_run_with_nothing_in_flight(stories, found):
     with pytest.raises(NotResumableError) as caught:
         select_resumable(a_run_of(*stories))
     message = str(caught.value)
-    expected = NOTHING.format(found=found) + (ADVICE if "=escalated" in found else "")
+    escalated = [entry.removesuffix("=escalated") for entry in found.split(", ") if entry.endswith("=escalated")]
+    expected = NOTHING.format(found=found) + "".join(ADVICE.format(card=card) for card in escalated)
     assert (message, "agent-manager" in message, "run --milestone" in message) == (expected, False, False)
 
 

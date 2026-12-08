@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -40,6 +41,7 @@ from unlit.modules.runs.domain.errors import (
     SubtaskWalkError,
 )
 from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
 CLAIM = f"card:{A1}"
@@ -224,8 +226,9 @@ def test_a_refused_checkpoint_writes_nothing_under_the_released_hold(checkpoints
     pytest.param(
         [an_in_flight_subtask("escalated")], (), (), NotResumableError,
         f"run {TASK_RUN_ID!r} has no subtask recorded 'started' or 'stopped', so there is no work in flight to pick up"
-        f" (found: {A1}=escalated); `unlit status {TASK_RUN_ID}` shows the run as it stands; an escalated card is"
-        f" continued once it has a verification suite: `unlit resume {TASK_RUN_ID} --verify <command>`",
+        f" (found: {A1}=escalated); `unlit status {TASK_RUN_ID}` shows the run as it stands; it has no verification"
+        " suite, and a resume cannot add one to the walk it continues: start it again with"
+        f" `unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --verify <command>`",
         id="nothing-in-flight-escalated",
     ),
     pytest.param(
@@ -412,3 +415,27 @@ def test_an_escalated_card_that_is_done_since_is_not_run_again():
     assert (str(caught.value), rig.journal) == (
         f"run {TASK_RUN_ID} escalated, but card {A1} is done since, so there is nothing left to continue", [],
     )
+
+
+def keeping(commands: list[str], allow_no_verification: bool) -> RunCheckpoint:
+    content = {"commands": commands, "allow_no_verification": allow_no_verification}
+    return replace(TURN, agent={**TURN.agent, "context_pool": {"items": [{"id": "subtask", "content": content}]}})
+
+
+def test_an_escalated_card_whose_walk_has_no_suite_is_refused_with_the_relaunch():
+    rig = a_resume_rig((keeping([], False), ENDED))
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, an_escalated_run(), commands=("uv run pytest",))
+
+    assert (f"`unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --verify <command>`" in str(caught.value),
+            rig.driven(), rig.runs()) == (True, [], [])
+
+
+def test_an_escalated_card_run_with_the_opt_out_is_continued():
+    turn = keeping([], True)
+    rig = a_resume_rig((turn, ENDED))
+
+    resume(rig, an_escalated_run())
+
+    assert [entry[-1] for entry in rig.driven()] == [turn]

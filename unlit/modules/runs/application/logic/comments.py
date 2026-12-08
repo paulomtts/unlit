@@ -108,8 +108,10 @@ def compose_escalated(
     failed_phase: str,
     detail: str | None,
     reason: str | None,
+    following: str | None = None,
 ) -> Comment:
-    """A subtask's escalation: its phase, the escaped detail, the agent's quoted reason, and what to run next.
+    """A subtask's escalation: its phase, the escaped detail, the agent's quoted reason, and what to run next:
+    `following`, else the resume of the run.
 
     The key is scoped to the lease `token`, so each lease of one run makes its own comment.
     """
@@ -124,7 +126,7 @@ def compose_escalated(
         f"unlit-key: {comment_key}",
         see=logs,
         quote=("reason", reason) if reason else None,
-        after=[f"next: {_cmd(f'unlit resume {run_id}')}", f"why: {_cmd(logs)}"],
+        after=[f"next: {_cmd(following or f'unlit resume {run_id}')}", f"why: {_cmd(logs)}"],
     )
     return Comment(card_id=card_id, key=comment_key, body=body)
 
