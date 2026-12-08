@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -423,3 +424,11 @@ def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tm
 
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
         WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
+
+
+def test_the_root_help_lists_check(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    shown = CliRunner().invoke(app.cli, ["--help"], obj=app)
+    rows = [line.strip("│ ") for line in re.sub(r"\x1b\[[0-9;]*m", "", shown.stdout).splitlines()]
+    listed = [row for row in rows if row.startswith("check ") and "Check that the board has the shape a run accepts" in row]
+    assert (shown.exit_code, len(listed)) == (0, 1)
