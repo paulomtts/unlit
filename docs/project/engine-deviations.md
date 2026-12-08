@@ -1270,3 +1270,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   on it` and `a base only origin holds is stamped against it` of
   `tests/modules/workflow/application/services/test_docs_backfill_service.py`, and
   `tests/scenario/test_bootstrap_stale_base_review.py`.
+
+## An agent phase declared without a timeout passes the launcher check
+
+- **`am`.** `AgentPhase.timeout` defaults to 30 minutes, the launcher's own default timeout, and `validate` refuses a
+  turn timeout that does not exceed the launcher timeout, so an agent phase declared without `timeout=` is always
+  refused.
+- **`unlit`.** The default is `DEFAULT_AGENT_TIMEOUT` (`unlit/modules/workflow/domain/phases.py`): dispatch's
+  `DEFAULT_TIMEOUT` plus `LAUNCHER_MARGIN`, 35 minutes, which passes against the default launcher timeout.
+- **Differs from.** No recording: every declared phase passes its own `timeout=`, so no digest or printed value changes.
+  `am`'s pin of the 30 minutes became
+  `tests/modules/workflow/domain/test_phases.py::test_defaults_match_the_declared_shape`; the new pin is
+  `test_a_phase_declared_without_a_timeout_passes_against_the_default_launcher_timeout` there.

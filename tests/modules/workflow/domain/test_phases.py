@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 from pydantic import BaseModel
 
+from unlit.modules.workflow.domain.dispatch import DEFAULT_TIMEOUT
 from unlit.modules.workflow.domain.errors import WorkflowError
 from unlit.modules.workflow.domain.phases import LAUNCHER_MARGIN, AgentPhase, Goto, Retry, Step, Workflow
 
@@ -50,7 +51,7 @@ def test_defaults_match_the_declared_shape():
     assert Step("a", step_fn).args is not Step("b", step_fn).args
     phase = agent("b")
     assert phase.gates == () and phase.retry is None and phase.writes is None
-    assert phase.timeout == timedelta(minutes=30) and phase.on_fail is None
+    assert phase.timeout == timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN and phase.on_fail is None
     assert Goto("b").max_loops == 1
     assert Retry(2, ("gate_failed",)).on == ("gate_failed",)
 
@@ -164,6 +165,10 @@ def test_the_first_fault_in_declared_order_is_reported(phases, needle, at):
     with pytest.raises(WorkflowError, match=needle) as info:
         check(wf(*phases), role_errors={"broken": LookupError("no bundle")})
     assert info.value.phase == at
+
+
+def test_a_phase_declared_without_a_timeout_passes_against_the_default_launcher_timeout():
+    wf(agent("a")).validate(launcher_timeout=timedelta(seconds=DEFAULT_TIMEOUT), input_names=INPUTS, role_errors={})
 
 
 def test_timeout_just_above_the_launcher_passes():

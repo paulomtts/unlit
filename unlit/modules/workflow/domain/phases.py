@@ -8,10 +8,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from unlit.modules.workflow.domain.dispatch import DEFAULT_TIMEOUT
 from unlit.modules.workflow.domain.errors import WorkflowError
 
 LAUNCHER_MARGIN = timedelta(minutes=5)
 """How far an agent phase's turn timeout must stay above its launcher timeout."""
+
+DEFAULT_AGENT_TIMEOUT = timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN
+"""An agent phase's timeout when it declares none: the default launcher timeout plus `LAUNCHER_MARGIN`."""
 
 
 @dataclass(frozen=True)
@@ -54,7 +58,7 @@ class AgentPhase:
     gates: tuple[Callable[..., Any], ...] = ()
     retry: Retry | None = None
     writes: str | None = None
-    timeout: timedelta = timedelta(minutes=30)
+    timeout: timedelta = DEFAULT_AGENT_TIMEOUT
     on_fail: Goto | None = None
 
 
