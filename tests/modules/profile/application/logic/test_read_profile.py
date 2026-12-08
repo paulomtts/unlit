@@ -1,3 +1,5 @@
+import datetime
+
 import pytest
 
 from unlit.modules.profile.application.logic.read_profile import read_profile
@@ -9,6 +11,7 @@ from unlit.modules.profile.domain.settings import (
     RelativePath,
     RelativePathList,
     Setting,
+    TableList,
     Text,
     TextList,
     Whole,
@@ -54,6 +57,44 @@ def test_the_check_table_is_read(document, commands, max_fixes, protected):
     assert (profile.check_commands, profile.check_max_fixes, profile.check_protected) == (commands, max_fixes, protected)
 
 
+def test_the_workflow_table_is_read_as_given():
+    add = {"name": "x", "after": "verify", "step": "run_suite"}
+    profile = read_profile({"workflow": {"task": {"remove": ["validate_plan"], "add": [add]}}})
+    assert (profile.task_remove, profile.task_add) == (("validate_plan",), (add,))
+    assert profile.task_edits == {"remove": ["validate_plan"], "add": [add]}
+    assert profile.as_document()["workflow"] == {"task": profile.task_edits}
+
+
+@pytest.mark.parametrize("document", [
+    pytest.param({}, id="no workflow table"),
+    pytest.param({"workflow": {}}, id="an empty workflow table"),
+    pytest.param({"workflow": {"task": {}}}, id="an empty task table"),
+    pytest.param({"workflow": {"task": {"remove": [], "add": []}}}, id="two empty lists"),
+])
+def test_a_profile_with_no_edits_has_no_workflow_in_its_document(document):
+    profile = read_profile(document)
+    assert (profile.task_edits, "workflow" in profile.as_document()) == (None, False)
+
+
+def test_only_a_removal_has_an_empty_add():
+    assert read_profile({"workflow": {"task": {"remove": ["a"]}}}).task_edits == {"remove": ["a"], "add": []}
+
+
+def test_only_an_addition_has_an_empty_remove():
+    assert read_profile({"workflow": {"task": {"add": [{"name": "x"}]}}}).task_edits == {"remove": [], "add": [{"name": "x"}]}
+
+
+def test_an_add_table_is_not_judged():
+    empty, odd = {}, {"colour": 1, "when": datetime.date(2026, 1, 1)}
+    profile = read_profile({"workflow": {"task": {"add": [empty, odd]}}})
+    assert (len(profile.task_add), profile.task_add[0] is empty, profile.task_add[1] is odd) == (2, True, True)
+
+
+def test_remove_is_not_judged_against_the_phases():
+    profile = read_profile({"workflow": {"task": {"remove": ["validate_plan", "validate_plan", "nope"]}}})
+    assert profile.task_remove == ("validate_plan", "validate_plan", "nope")
+
+
 @pytest.mark.parametrize("document, refused", [
     pytest.param({"version": 2}, ["version"], id="another version is refused"),
     pytest.param({"colour": "red"}, ["colour"], id="an unknown top-level key is refused"),
@@ -94,6 +135,12 @@ def test_the_check_table_is_read(document, commands, max_fixes, protected):
     pytest.param({"harness": {"timeouts": {"implment": 5400}}, "run": {"max_concurrent": 0}},
                  ["harness.timeouts.implment", "run.max_concurrent"],
                  id="a misspelled phase and another mistake are both reported"),
+    pytest.param({"workflow": 3}, ["workflow"], id="a number where the workflow table belongs is refused"),
+    pytest.param({"workflow": {"integrate": {}}}, ["workflow.integrate"], id="a workflow other than task is refused"),
+    pytest.param({"workflow": {"task": 1}}, ["workflow.task"], id="a number where the task table belongs is refused"),
+    pytest.param({"workflow": {"task": {"colour": 1}}}, ["workflow.task.colour"], id="an unknown key of task is refused"),
+    pytest.param({"workflow": {"task": {"remove": "x"}}}, ["workflow.task.remove"], id="one removal not in a list is refused"),
+    pytest.param({"workflow": {"task": {"add": {"name": "x"}}}}, ["workflow.task.add"], id="one addition not in a list is refused"),
 ])
 def test_read_profile_refuses(document, refused):
     with pytest.raises(ProfileInvalid) as caught:
@@ -138,6 +185,7 @@ _NOT_A_PHASE = f"is not a phase; the phases are {_PHASES_SAID}"
 _BAD_PHASE_TIMEOUT = f"must be an integer from 60 to 86400, under one of the phases {_PHASES_SAID}"
 
 _MANY_MISTAKES = {
+    "workflow": {"zz": 1, "task": {"yy": 1, "remove": "x", "add": "x"}},
     "check": {"protected": ["../x"], "max_fixes": 0, "commands": [""], "yy": 1},
     "docs": {"plans": "", "specs": "/x", "zzz": 1},
     "harness": {"timeouts": {"bad": 1, "review": 5, "also": 2, "plan": 0, "implement": 60}, "timeout": 3, "q": 1},
@@ -187,6 +235,58 @@ def test_check_not_a_table_comes_after_docs():
     assert [(p.key, p.message) for p in caught.value.problems] == [("docs", "must be a table"), ("check", "must be a table")]
 
 
+_NOT_A_KEY = "is not a key of the profile"
+_NOT_A_TEXT_LIST = "must be a list of non-empty strings"
+_NOT_A_TABLE_LIST = "must be a list of tables"
+
+
+@pytest.mark.parametrize("document, problems", [
+    pytest.param({"workflow": 3}, [("workflow", "must be a table")], id="a number is not the workflow table"),
+    pytest.param({"workflow": []}, [("workflow", "must be a table")], id="a list is not the workflow table"),
+    pytest.param({"workflow": [{"task": {"remove": "x"}}]}, [("workflow", "must be a table")],
+                 id="nothing under a workflow that is not a table is reported"),
+    pytest.param({"workflow": {"integrate": {}}}, [("workflow.integrate", _NOT_A_KEY)], id="a workflow other than task"),
+    pytest.param({"workflow": {"b": 1, "task": {}, "a": 2}}, [("workflow.b", _NOT_A_KEY), ("workflow.a", _NOT_A_KEY)],
+                 id="unknown workflow keys in the document's order"),
+    pytest.param({"workflow": {"task": 1}}, [("workflow.task", "must be a table")], id="a number is not the task table"),
+    pytest.param({"workflow": {"task": [{"remove": "x", "add": "x"}]}}, [("workflow.task", "must be a table")],
+                 id="neither value under a task that is not a table is reported"),
+    pytest.param({"workflow": {"task": {"colour": 1}}}, [("workflow.task.colour", _NOT_A_KEY)], id="an unknown key of task"),
+    pytest.param({"workflow": {"task": {"zz": 1, "remove": [], "yy": 2}}},
+                 [("workflow.task.zz", _NOT_A_KEY), ("workflow.task.yy", _NOT_A_KEY)],
+                 id="unknown task keys in the document's order"),
+    pytest.param({"workflow": {"task": {"remove": "x"}}}, [("workflow.task.remove", _NOT_A_TEXT_LIST)],
+                 id="one removal not in a list"),
+    pytest.param({"workflow": {"task": {"remove": ["a", ""]}}}, [("workflow.task.remove", _NOT_A_TEXT_LIST)],
+                 id="an empty removal"),
+    pytest.param({"workflow": {"task": {"remove": [1]}}}, [("workflow.task.remove", _NOT_A_TEXT_LIST)],
+                 id="a number among the removals"),
+    pytest.param({"workflow": {"task": {"remove": ["", 1, ["a"]]}}}, [("workflow.task.remove", _NOT_A_TEXT_LIST)],
+                 id="many bad removals give one problem"),
+    pytest.param({"workflow": {"task": {"add": {"name": "x"}}}}, [("workflow.task.add", _NOT_A_TABLE_LIST)],
+                 id="one addition written as a single table"),
+    pytest.param({"workflow": {"task": {"add": ["x"]}}}, [("workflow.task.add", _NOT_A_TABLE_LIST)],
+                 id="a string among the additions"),
+    pytest.param({"workflow": {"task": {"add": [{}, 1]}}}, [("workflow.task.add", _NOT_A_TABLE_LIST)],
+                 id="a number among the additions"),
+    pytest.param({"workflow": {"task": {"add": "x"}}}, [("workflow.task.add", _NOT_A_TABLE_LIST)],
+                 id="one addition written as a string"),
+    pytest.param({"workflow": {"task": {"add": {}, "remove": [""]}}},
+                 [("workflow.task.remove", _NOT_A_TEXT_LIST), ("workflow.task.add", _NOT_A_TABLE_LIST)],
+                 id="both bad values are reported, remove first"),
+])
+def test_a_workflow_refusal_says_what_is_accepted(document, problems):
+    with pytest.raises(ProfileInvalid) as caught:
+        read_profile(document)
+    assert [(p.key, p.message) for p in caught.value.problems] == problems
+
+
+def test_workflow_not_a_table_comes_after_check():
+    with pytest.raises(ProfileInvalid) as caught:
+        read_profile({"workflow": 1, "check": 2})
+    assert [(p.key, p.message) for p in caught.value.problems] == [("check", "must be a table"), ("workflow", "must be a table")]
+
+
 def test_the_problems_come_in_the_order_of_the_document_walk():
     with pytest.raises(ProfileInvalid) as caught:
         read_profile(_MANY_MISTAKES)
@@ -198,6 +298,8 @@ def test_the_problems_come_in_the_order_of_the_document_walk():
         ("harness.q", "is not a key of the profile"),
         ("docs.zzz", "is not a key of the profile"),
         ("check.yy", "is not a key of the profile"),
+        ("workflow.zz", "is not a key of the profile"),
+        ("workflow.task.yy", "is not a key of the profile"),
         ("version", "must be exactly 1"),
         ("run.base_branch", "must be a non-empty string"),
         ("run.max_concurrent", "must be 1 or more"),
@@ -213,11 +315,15 @@ def test_the_problems_come_in_the_order_of_the_document_walk():
         ("check.commands", "must be a list of non-empty strings"),
         ("check.max_fixes", "must be an integer from 1 to 5"),
         ("check.protected", "must be a list of non-empty relative paths with no `..` part"),
+        ("workflow.task.remove", "must be a list of non-empty strings"),
+        ("workflow.task.add", "must be a list of tables"),
     ]
 
 
 def _refused(setting: Setting) -> object:
-    return {Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs", RelativePathList: ["/abs"]}[type(setting.rule)]
+    return {
+        Whole: "x", Text: 5, OneOf: 5, TextList: "x", RelativePath: "/abs", RelativePathList: ["/abs"], TableList: "x",
+    }[type(setting.rule)]
 
 
 def _document(setting: Setting, value: object) -> dict[str, object]:

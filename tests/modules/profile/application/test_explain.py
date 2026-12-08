@@ -6,7 +6,8 @@ from unlit.modules.profile.contract import Explained, ExplainProfile, Unknown
 from unlit.modules.profile.domain.published import KEYS
 
 ALL = ("version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
-       "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected")
+       "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
+       "workflow.task.remove", "workflow.task.add")
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -27,6 +28,7 @@ def test_explain(given, when, then):
     pytest.param("run.isolation", ["run.isolation"], id="a key explains itself"),
     pytest.param("harness.timeouts", ["harness.timeouts.<phase>"], id="the per-phase table explains its one key"),
     pytest.param("check", ["check.commands", "check.max_fixes", "check.protected"], id="the check table explains its keys"),
+    pytest.param("workflow", ["workflow.task.remove", "workflow.task.add"], id="the workflow table explains its two keys"),
 ])
 def test_the_keys_asked_for_are_explained(key, names):
     result = controller().explain(ExplainProfile(key))

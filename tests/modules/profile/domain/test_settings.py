@@ -7,6 +7,7 @@ from unlit.modules.profile.domain.settings import (
     RelativePath,
     RelativePathList,
     Setting,
+    TableList,
     Text,
     TextList,
     Whole,
@@ -54,6 +55,7 @@ def test_whole_without_a_high_end_holds_any_larger_value(value, held):
     pytest.param(RelativePath(), "string", "a non-empty relative path", id="a path"),
     pytest.param(RelativePathList(), "list of strings", "a list of non-empty relative paths with no `..` part",
                  id="a list of paths"),
+    pytest.param(TableList(), "list of tables", "a list of tables", id="a list of tables"),
 ])
 def test_a_rule_says_its_type_and_what_it_accepts(rule, type_, accepts):
     assert (rule.type, rule.accepts) == (type_, accepts)
@@ -119,10 +121,26 @@ def test_relative_path_list(value, held):
     assert RelativePathList().holds(value) is held
 
 
-def test_the_settings_are_these_twelve_in_order():
+@pytest.mark.parametrize("value, held", [
+    pytest.param([], True, id="an empty list is held"),
+    pytest.param([{}], True, id="one empty table is held"),
+    pytest.param([{"a": 1}, {}], True, id="tables with anything in them are held"),
+    pytest.param(({},), False, id="a tuple is not a list"),
+    pytest.param({}, False, id="one table not in a list is refused"),
+    pytest.param("x", False, id="a string is refused"),
+    pytest.param(["x"], False, id="a list holding a string is refused"),
+    pytest.param([{}, 1], False, id="a number among the tables is refused"),
+    pytest.param([[]], False, id="a list among the tables is refused"),
+])
+def test_table_list(value, held):
+    assert TableList().holds(value) is held
+
+
+def test_the_settings_are_these_fourteen_in_order():
     assert [s.name for s in SETTINGS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
+        "workflow.task.remove", "workflow.task.add",
     ]
 
 

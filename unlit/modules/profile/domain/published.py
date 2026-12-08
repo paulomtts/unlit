@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from unlit.modules.profile.domain.settings import PHASES as PHASES
@@ -40,9 +41,21 @@ class Profile:
     check_commands: tuple[str, ...] = ()
     check_max_fixes: int = 2
     check_protected: tuple[str, ...] = ()
+    task_remove: tuple[str, ...] = ()
+    task_add: tuple[Mapping[str, object], ...] = ()
+
+    @property
+    def task_edits(self) -> dict[str, object] | None:
+        """The edits of the task workflow this profile declares, as `{"remove": [...], "add": [...]}`, both keys always
+        present and the `add` entries the very mappings the profile holds; `None` when it declares none."""
+        if not self.task_remove and not self.task_add:
+            return None
+        return {"remove": list(self.task_remove), "add": list(self.task_add)}
 
     def as_document(self) -> dict[str, object]:
-        return {
+        """The profile as a new document, one table per table of the profile; a `workflow` table, `{"task":
+        task_edits}`, comes after `check` only when `task_edits` is not `None`."""
+        document: dict[str, object] = {
             "version": self.version,
             "run": {"base_branch": self.base_branch, "max_concurrent": self.max_concurrent, "isolation": self.isolation},
             "verify": {"commands": list(self.verify_commands)},
@@ -54,3 +67,7 @@ class Profile:
                 "protected": list(self.check_protected),
             },
         }
+        edits = self.task_edits
+        if edits is not None:
+            document["workflow"] = {"task": edits}
+        return document

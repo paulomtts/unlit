@@ -29,10 +29,46 @@ def test_as_document_shows_the_check_table():
     assert list(document) == ["version", "run", "verify", "harness", "docs", "check"]
 
 
+def _profile(**edits) -> Profile:
+    return Profile(
+        version=1, base_branch=None, max_concurrent=4, isolation="auto", verify_commands=(), harness_timeout=None,
+        harness_timeouts=(), specs_dir="docs/superpowers/specs", plans_dir="docs/superpowers/plans", **edits,
+    )
+
+
+def test_as_document_shows_the_workflow_table():
+    document = _profile(task_remove=("a",), task_add=({"name": "x"},)).as_document()
+    assert document["workflow"] == {"task": {"remove": ["a"], "add": [{"name": "x"}]}}
+    assert list(document) == ["version", "run", "verify", "harness", "docs", "check", "workflow"]
+
+
+def test_a_profile_without_edits_has_no_task_edits():
+    profile = _profile()
+    assert (profile.task_remove, profile.task_add, profile.task_edits) == ((), (), None)
+    assert list(profile.as_document()) == ["version", "run", "verify", "harness", "docs", "check"]
+
+
+def test_task_edits_always_has_both_keys():
+    assert (_profile(task_remove=("a",)).task_edits, _profile(task_add=({},)).task_edits) == (
+        {"remove": ["a"], "add": []}, {"remove": [], "add": [{}]},
+    )
+
+
+def test_as_document_hands_on_the_tables_and_fresh_lists():
+    table = {"name": "x"}
+    profile = _profile(task_add=(table,))
+    first = profile.as_document()["workflow"]["task"]
+    first["add"].append({"name": "y"})
+    first["remove"].append("z")
+    again = profile.as_document()["workflow"]["task"]
+    assert (again, again["add"][0] is table) == ({"remove": [], "add": [{"name": "x"}]}, True)
+
+
 def test_every_key_is_listed_once():
     assert [k.name for k in KEYS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
+        "workflow.task.remove", "workflow.task.add",
     ]
 
 
@@ -58,4 +94,7 @@ def test_the_key_catalogue_is_this_table():
             "how many times the fixer may run for one subtask"),
         Key("check.protected", "list of strings", "[]", "a list of non-empty relative paths with no `..` part",
             "what the fixer may not change"),
+        Key("workflow.task.remove", "list of strings", "[]", "a list of non-empty strings",
+            "the phases of task this repository does not run"),
+        Key("workflow.task.add", "list of tables", "[]", "a list of tables", "the phases this repository adds to task"),
     )
