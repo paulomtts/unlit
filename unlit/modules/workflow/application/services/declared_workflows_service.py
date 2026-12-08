@@ -167,6 +167,12 @@ class DeclaredWorkflowsService:
             self._verify_phase(),
         ))
 
+    def repair(self, max_fixes: int) -> Workflow:
+        """The `repair` workflow: the checked `task`'s `fix` then `recheck` for a `max_fixes` of at least 1, equal to
+        those of `task(max_fixes)`; its caller seeds the context key `check`. Two calls with the same `max_fixes` give
+        equal workflows."""
+        return Workflow("repair", self._fix_and_recheck(max_fixes))
+
     def check(self, workflow: Workflow) -> None:
         """Refuse `workflow` with a `WorkflowError` naming the first phase at fault, or return `None`.
 

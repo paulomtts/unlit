@@ -95,3 +95,39 @@ def test_each_cap_has_its_own_digest():
     assert len(set(digests)) == 4
     assert BUILT.service.task(2) == CHECKED
     assert BUILT.service.task(2).digest() == CHECKED.digest()
+
+
+def test_repair_is_fix_then_recheck():
+    repair = BUILT.service.repair(3)
+    task = BUILT.service.task(3)
+    assert repair.name == "repair"
+    assert repair.phases == (task.phase("fix"), task.phase("recheck"))
+
+
+def test_a_cap_of_one_gives_repair_s_recheck_no_loop():
+    assert BUILT.service.repair(1).phase("recheck").on_fail is None
+    assert BUILT.service.repair(2).phase("recheck").on_fail == Goto("fix", 1)
+
+
+@pytest.mark.parametrize("cap", [
+    pytest.param(1, id="repair with cap 1"),
+    pytest.param(2, id="repair with cap 2"),
+])
+def test_the_repair_workflow_passes_the_check(cap):
+    assert BUILT.service.check(BUILT.service.repair(cap)) is None
+
+
+def test_a_missing_fixer_bundle_refuses_repair_at_fix():
+    service = declared(role_files(fixer=None)).service
+    with pytest.raises(WorkflowError) as refused:
+        service.check(service.repair(2))
+    assert refused.value.phase == "fix"
+
+
+def test_each_repair_cap_has_its_own_digest_apart_from_the_task_s():
+    task_digests = {BUILT.service.task(cap).digest() for cap in (None, 1, 2, 3)}
+    repair_digests = {BUILT.service.repair(cap).digest() for cap in (1, 2)}
+    assert len(repair_digests) == 2
+    assert repair_digests.isdisjoint(task_digests)
+    assert BUILT.service.repair(2) == BUILT.service.repair(2)
+    assert BUILT.service.repair(2).digest() == BUILT.service.repair(2).digest()
