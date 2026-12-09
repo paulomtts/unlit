@@ -327,3 +327,29 @@ def test_a_spec_without_a_plan_lands_on_the_branch(trial: Trial) -> None:
     hashes = {line for message in messages for line in message.splitlines() if line.startswith("Plan-Hash: ")}
     assert len(hashes) == 1 and all(next(iter(hashes)) in message.splitlines() for message in messages), messages
     assert git(Path(envelope["data"]["worktree"]), "status", "--porcelain") == ""
+
+
+def test_advice_reaches_the_card(trial: Trial) -> None:
+    trial.seed(
+        'version = 1\n\n[workflow.task.step.changelog]\nafter = "review"\nprompt = ".unlit/prompts/changelog.md"\n'
+        "blocks = false\n",
+        {".unlit/prompts/changelog.md": "Say whether CHANGELOG.md names this change.\n"},
+    )
+    trial.answers({"changelog": [{"ok": False, "feedback": "add a line to CHANGELOG.md"}]})
+
+    code, envelope = trial.run_card()
+
+    done(code, envelope)
+    assert "advice (changelog): add a line to CHANGELOG.md" in trial.comments()[-1]
+
+
+def test_a_flow_without_verify_says_so(trial: Trial) -> None:
+    trial.seed("version = 1\n\n[workflow.task]\nverify = false\n")
+
+    code, envelope = trial.run_card(verify=False)
+
+    run_id = done(code, envelope)
+    assert "verify" not in trial.status(run_id)
+    warning = f"no verification: this flow has no verify step, so no suite ran on {envelope['data']['branch']}"
+    assert warning in envelope["data"]["warnings"], envelope
+    assert "verified: nothing (this flow has no verify step)" in trial.comments()[-1]
