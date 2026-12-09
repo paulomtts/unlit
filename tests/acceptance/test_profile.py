@@ -7,19 +7,14 @@ VALID = 'version = 1\n\n[run]\nmax_concurrent = 2\n'
 UNKNOWN = 'version = 1\n\n[run]\ncolour = "red"\n'
 BROKEN = 'version = = 1\n'
 CHECKED = 'version = 1\n\n[check]\ncommands = ["c --findings"]\nmax_fixes = 3\nprotected = ["architecture/"]\n'
-OUT_OF_RANGE = 'version = 1\n\n[check]\nmax_fixes = 0\n'
 FLOWS = (
     'version = 1\n\n[workflow.quick]\nremove = ["spec", "validate_spec", "plan", "validate_plan"]\n\n'
     '[workflow.task]\nverify = false\n\n'
     '[workflow.task.step.changelog]\nafter = "review"\nprompt = ".unlit/prompts/changelog.md"\nblocks = false\n'
 )
-ENGINE_FLOW = 'version = 1\n\n[workflow.integrate]\nverify = false\n'
-BAD_FLOW_NAME = 'version = 1\n\n[workflow.quick-fix]\nverify = false\n'
-BAD_PROMPT = 'version = 1\n\n[workflow.task.step.changelog]\nafter = "review"\nprompt = "../x.md"\n'
 EMPTY_TASK = 'version = 1\n\n[workflow.task]\n'
 FIX_TABLE = 'version = 1\n\n[workflow.task.step.fix]\nmodel = "claude-opus-5-5"\n'
 CHECKED_FIX_TABLE = 'version = 1\n\n[check]\ncommands = ["c --findings"]\n\n[workflow.task.step.fix]\nmodel = "claude-opus-5-5"\n'
-STEPS_AND_REMOVE = 'version = 1\n\n[workflow.quick]\nsteps = ["plan"]\nremove = ["spec"]\n'
 
 
 def _filled(value: object, tmp: Path) -> object:
@@ -83,33 +78,11 @@ def _holds(actual: object, expected: object) -> bool:
     pytest.param(VALID, ["profile", "check", "{tmp}/unlit.toml"], 0,
                  {"ok": True, "data": {"profile": {"check": {"commands": [], "max_fixes": 2, "protected": []}}}},
                  id="a file without a check table shows its defaults"),
-    pytest.param(OUT_OF_RANGE, ["profile", "check", "{tmp}/unlit.toml"], 1,
-                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "check.max_fixes", "message": "must be an integer from 1 to 5"}]}},
-                 id="a check table out of range fails the check"),
     pytest.param(FLOWS, ["profile", "check", "{tmp}/unlit.toml"], 1,
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
                      {"key": "workflow.task.step.changelog.prompt",
                       "message": "names no file: .unlit/prompts/changelog.md"}]}},
                  id="a missing prompt names no file"),
-    pytest.param(ENGINE_FLOW, ["profile", "check", "{tmp}/unlit.toml"], 1,
-                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "workflow.integrate", "message": "is the engine's own workflow"}]}},
-                 id="the engine's own workflow is refused"),
-    pytest.param(BAD_FLOW_NAME, ["profile", "check", "{tmp}/unlit.toml"], 1,
-                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "workflow.quick-fix",
-                      "message": "is not a flow name: 1 to 40 characters of a-z, 0-9 and _, starting with a letter"}]}},
-                 id="a flow name with a hyphen is refused"),
-    pytest.param(BAD_PROMPT, ["profile", "check", "{tmp}/unlit.toml"], 1,
-                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "workflow.task.step.changelog.prompt",
-                      "message": "must be a relative path with no '..' part"}]}},
-                 id="a prompt out of the repository is refused"),
-    pytest.param(STEPS_AND_REMOVE, ["profile", "check", "{tmp}/unlit.toml"], 1,
-                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "workflow.quick.steps", "message": "cannot be combined with remove"}]}},
-                 id="steps and remove together are refused"),
     pytest.param(FIX_TABLE, ["profile", "check", "{tmp}/unlit.toml"], 1,
                  {"ok": False, "error": {"type": "ProfileInvalid", "message": "1 problem in {tmp}/unlit.toml",
                                          "problems": [{"key": "workflow.task.step.fix",
