@@ -6,6 +6,8 @@ TASK_NAMES = ["worktree", "explore", "mark_in_progress", "plan_check", "spec", "
               "mark_validated", "docs_commit", "implement", "review", "verify", "mark_done"]
 QUICK_NAMES = "worktree, explore, mark_in_progress, spec, validate_spec, docs_commit, implement, review, verify, mark_done"
 QUICK = 'version = 1\n\n[workflow.quick]\nremove = ["plan"]\n'
+FIX_TABLE = 'version = 1\n\n[workflow.task.step.fix]\nmodel = "claude-opus-5-5"\n'
+CHECKED_FIX_TABLE = 'version = 1\n\n[check]\ncommands = ["c --findings"]\n\n[workflow.task.step.fix]\nmodel = "claude-opus-5-5"\n'
 BAD_TASK = 'version = 1\n\n[workflow.quick]\nremove = ["plan"]\n\n[workflow.task]\nremove = ["nope"]\n'
 
 
@@ -66,4 +68,24 @@ def test_show_judges_only_the_flow_it_shows(client, tmp_path: Path):
             "key": "workflow.task.remove[0]",
             "message": "names no built-in step; they are: explore, spec, validate_spec, plan, validate_plan, implement, review",
         }],
+    }})
+
+
+def test_show_of_a_checked_profile_judges_its_flow_with_the_fix_cap(client, tmp_path: Path):
+    repo = _repo(tmp_path, CHECKED_FIX_TABLE)
+
+    result = client(["workflow", "show", "--path", str(repo)])
+    fix = [line for line in json.loads(result.stdout)["data"]["flow"] if line["name"] == "fix"]
+
+    assert (result.exit_code, [line["model"] for line in fix]) == (0, ["claude-opus-5-5"])
+
+
+def test_show_of_a_fix_table_with_no_checker_is_refused(client, tmp_path: Path):
+    repo = _repo(tmp_path, FIX_TABLE)
+
+    result = client(["workflow", "show", "--path", str(repo)])
+
+    assert (result.exit_code, json.loads(result.stdout)) == (1, {"ok": False, "error": {
+        "type": "ProfileInvalid", "message": f"1 problem in {repo / 'unlit.toml'}",
+        "problems": [{"key": "workflow.task.step.fix", "message": "is not a step of this flow"}],
     }})
