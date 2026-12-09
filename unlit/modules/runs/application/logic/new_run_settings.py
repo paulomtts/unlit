@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
+from unlit.modules.runs.domain.errors import UnknownFlowError
 from unlit.modules.runs.domain.settings import (
     DEFAULT_ISOLATION,
     DEFAULT_MAX_CONCURRENT,
@@ -31,15 +32,30 @@ def given_timeouts(seconds: float | None, per_phase: Mapping[str, float] | None)
     return seconds, dict(per_phase or {})
 
 
+def _chosen_flow(name: str | None, profile: ProfileValues) -> dict[str, object] | None:
+    if name is None:
+        return None if profile.task_edits is None else dict(profile.task_edits)
+    flows = profile.flows or {}
+    if name in flows:
+        return dict(flows[name])
+    if name == "task":
+        return None
+    raise UnknownFlowError(name, tuple(sorted(flows)))
+
+
 def new_run_settings(flags: SettingFlags, profile: ProfileValues) -> RecordedSettings:
     """The settings a new run starts with: for each value the flag when given, else the profile's when it sets it,
     else the built-in default.
 
     `None` is not given, an empty `verify` is not given, and the two harness timeouts are one pair, given when either
-    half is and taken whole from one source, never merged. The docs folders, the checker and the task edits have no
-    flag; the limit wait has no profile key. The per-phase map and the task edits are copied, the edits as a `dict`.
-    Raises `ValueError` when a chosen value breaks a `RecordedSettings` rule.
+    half is and taken whole from one source, never merged. The docs folders and the checker have no flag; the limit
+    wait has no profile key. The task edits are chosen first, before any other value: with no `flags.workflow` the
+    profile's `task_edits`; with a name `profile.flows` holds, that flow's document; with `"task"` otherwise, `None`
+    (the bundled `task`); any other name raises `UnknownFlowError` with the names `profile.flows` holds, sorted. The
+    per-phase map and the task edits are copied, the edits as a `dict`. Raises `ValueError` when a chosen value breaks
+    a `RecordedSettings` rule.
     """
+    task_edits = _chosen_flow(flags.workflow, profile)
     seconds, per_phase = first_given(
         given_timeouts(flags.harness_timeout, flags.harness_timeouts),
         given_timeouts(profile.harness_timeout, profile.harness_timeouts),
@@ -55,5 +71,5 @@ def new_run_settings(flags: SettingFlags, profile: ProfileValues) -> RecordedSet
         plans_dir=first_given(profile.plans_dir, DEFAULT_PLANS_DIR),
         max_limit_wait_hours=first_given(flags.max_limit_wait_hours, DEFAULT_MAX_LIMIT_WAIT_HOURS),
         check=profile.check,
-        task_edits=None if profile.task_edits is None else dict(profile.task_edits),
+        task_edits=task_edits,
     )

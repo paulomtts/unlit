@@ -79,6 +79,8 @@ POSTING_WARNINGS = [
     f"board comment {TASK_RUN_ID}/{A1}/done on card {A1} not posted (attempt 1 of 3), will retry: the board lock is busy",
 ]
 FRESH = "start a fresh run with `unlit run --card`"
+FAST = {"name": "fast", "remove": ["validate_plan"]}
+
 ORDER = frozenset({
     "hold", "pending_comments", "record_attempt", "record_run", "record_story", "record_subtask", "drivers",
     "controlled", "drive", "closed", "release",
@@ -549,3 +551,36 @@ def test_recorded_edits_that_no_longer_resolve_refuse_the_resume():
     assert (rig.journal, rig.posts(), rig.outbox.rows["k1"].state, rig.driven_from) == (
         [("hold", TASK_RUN_ID, (CLAIM,)), ("release", TOKEN)], [], "pending", [],
     )
+
+
+@pytest.mark.parametrize("task_edits, digest, relaunch", [
+    pytest.param(FAST, edited_task_digest(None, FAST),
+                 f"unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --workflow fast", id="a-named-flow"),
+    pytest.param(None, TASK_DIGEST, f"unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main", id="no-flow"),
+])
+def test_a_canceled_resume_relaunches_its_own_flow(task_edits, digest, relaunch):
+    rig = a_resume_rig([a_task_checkpoint(digest=digest)], drive=canceled_mid_walk)
+
+    resume(rig, a_recorded_task_run(config=RunConfig(task_edits=task_edits)))
+
+    assert rig.posts() == [post(compose_canceled(
+        run_id=TASK_RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=relaunch,
+    ))]
+
+
+def test_an_escalated_card_of_a_named_flow_with_no_suite_is_refused_with_its_own_flow():
+    turn = replace(keeping([], False), digest=edited_task_digest(None, FAST))
+    ended = replace(ENDED, digest=edited_task_digest(None, FAST))
+    rig = a_resume_rig((turn, ended))
+    run = a_recorded_task_run(
+        [an_in_flight_subtask("escalated")], status="escalated",
+        config=RunConfig(verify=["uv run pytest"], task_edits=FAST),
+    )
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, run, commands=("uv run pytest",))
+
+    assert (
+        f"`unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --workflow fast --verify <command>`"
+        in str(caught.value), rig.driven(),
+    ) == (True, [])

@@ -20,12 +20,11 @@ from unlit.modules.profile.contract import (
     Unreadable,
     Written,
 )
-from unlit.modules.workflow.contract import DescribeWorkflows, DescribeWorkflowsResult, TaskEditsRefused
+from unlit.modules.workflow.contract import DescribeWorkflows, TaskEditsRefused
 
 app = typer.Typer(help="The repository profile, unlit.toml.")
 
 _FILE = "unlit.toml"
-_FLOW_KEY = "workflow.task"
 _Path = typer.Argument(Path(_FILE), readable=False, help="The profile file, or the folder holding it.")
 _Folder = typer.Argument(Path("."), readable=False, help="The folder to write unlit.toml in.")
 _Pretty = typer.Option(False, "--pretty", help="Print indented JSON.")
@@ -44,12 +43,19 @@ def _invalid(path: Path, problems: list[tuple[str, str]], pretty: bool) -> NoRet
     )
 
 
-def _judged(ctx: typer.Context, profile: Profile) -> DescribeWorkflowsResult | None:
-    edits = profile.task_edits
-    if edits is None:
-        return None
+def _refused(ctx: typer.Context, profile: Profile) -> list[tuple[str, str]]:
+    documents = profile.flow_documents
+    if not documents:
+        return []
     cap = profile.check_max_fixes if profile.check_commands else None
-    return workflow_controller(ctx).describe_workflows(DescribeWorkflows(max_fixes=cap, task_edits=edits))
+    workflows = workflow_controller(ctx)
+    problems: list[tuple[str, str]] = []
+    for name, document in documents.items():
+        judged = workflows.describe_workflows(DescribeWorkflows(max_fixes=cap, task_edits=document))
+        if isinstance(judged, TaskEditsRefused):
+            prefix = f"workflow.{name}"
+            problems.extend((f"{prefix}.{p.key}" if p.key else prefix, p.message) for p in judged.problems)
+    return problems
 
 
 @app.command()
@@ -58,11 +64,9 @@ def check(ctx: typer.Context, path: Path = _Path, pretty: bool = _Pretty) -> Non
     path = _file(path)
     match profile_controller(ctx).check(CheckProfile(path)):
         case Checked(profile, found):
-            judged = _judged(ctx, profile)
-            if isinstance(judged, TaskEditsRefused):
-                _invalid(path, [
-                    (f"{_FLOW_KEY}.{p.key}" if p.key else _FLOW_KEY, p.message) for p in judged.problems
-                ], pretty)
+            refused = _refused(ctx, profile)
+            if refused:
+                _invalid(path, refused, pretty)
             show({"path": str(path), "found": found, "profile": profile.as_document()}, pretty=pretty)
         case Invalid(problems):
             _invalid(path, [(p.key, p.message) for p in problems], pretty)

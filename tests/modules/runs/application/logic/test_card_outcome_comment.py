@@ -74,3 +74,19 @@ def test_an_escalation_of_a_walk_with_no_suite_names_the_relaunch_not_a_resume()
 
     lines = comment.body.splitlines()
     assert "next: `unlit run --card c1 --branch-prefix m9 --base-branch main --verify <command>`" in lines
+
+
+@pytest.mark.parametrize("drive, stop, gated, line", [
+    pytest.param(STOPPED, requested("cancel"), True,
+                 "relaunch: `unlit run --card c1 --branch-prefix m9 --base-branch main --workflow fast`", id="canceled"),
+    pytest.param(SubtaskDrive("escalated", "explore", "no suite"), StopSignal(), False,
+                 "next: `unlit run --card c1 --branch-prefix m9 --base-branch main --workflow fast --verify <command>`",
+                 id="escalated-with-no-suite"),
+])
+def test_a_card_of_a_named_flow_relaunches_the_same_flow(drive, stop, gated, line):
+    comment = card_outcome_comment(
+        run_id=RUN, card=CARD, drive=drive, stop=stop, branch=BRANCH, token=TOKEN, branch_prefix="m9",
+        base_branch="main", gated=gated, workflow="fast",
+    )
+
+    assert line in comment.body.splitlines()

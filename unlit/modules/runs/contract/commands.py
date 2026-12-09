@@ -82,7 +82,7 @@ class SettleRun:
 
     `harness_timeouts` are the `--harness-timeout` values as typed (each `SECONDS` or `PHASE=SECONDS`); with
     `verify_from_env` the suite is the JSON list `verify_json` holds and `verify` must be empty. `verify_json` is not in
-    the command's `repr`.
+    the command's `repr`. `workflow` is the flow `--workflow` named; `None` is the flow `task`.
     """
 
     repo_dir: Path
@@ -101,6 +101,7 @@ class SettleRun:
     verify_json: str | None = field(default=None, repr=False)
     harness_timeouts: tuple[str, ...] = ()
     max_limit_wait_hours: float | None = None
+    workflow: str | None = None
 
 
 @dataclass(frozen=True)

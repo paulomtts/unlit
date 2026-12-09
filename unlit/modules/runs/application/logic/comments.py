@@ -255,10 +255,11 @@ def compose_run_end(
     story_id: str | None = None,
     branch_prefix: str | None = None,
     base_branch: str | None = None,
+    workflow: str | None = None,
 ) -> Comment:
     """The milestone card's run-end comment, read from the milestone run's outcome `payload`. `story_id` is the story
     of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`, each followed by
-    `--branch-prefix` and `--base-branch` as given.
+    `--branch-prefix`, `--base-branch` and `--workflow` as given (`with_run_flags`).
 
     The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
     `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
@@ -295,7 +296,7 @@ def compose_run_end(
         outcome, integrate_failed=integrate_failed, run_id=run_id, integrated=integrated,
         relaunch=with_run_flags(
             f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
-            branch_prefix, base_branch,
+            branch_prefix, base_branch, workflow,
         ),
     )
     if following:

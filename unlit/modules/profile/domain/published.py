@@ -83,6 +83,13 @@ class Profile:
         that flow wrote no key."""
         return next((_fresh(flow) for name, flow in self.flows if name == "task" and _wrote(flow)), None)
 
+    @property
+    def flow_documents(self) -> dict[str, dict[str, object]]:
+        """Every flow that wrote a key, by its name, in the order of `flows`, each the document `task_edits` gives for
+        the flow `task`: `{"name": <name>}` followed by the keys the file wrote, with new `steps` and `remove` lists.
+        A new dict on every read; empty when no flow wrote a key."""
+        return {name: _fresh(flow) for name, flow in self.flows if _wrote(flow)}
+
     def as_document(self) -> dict[str, object]:
         """The profile as a new document, one table per table of the profile; a `workflow` table comes after `check`
         only when a flow wrote a key, holding `{<flow>: <the keys it wrote>}` for each such flow in the order of

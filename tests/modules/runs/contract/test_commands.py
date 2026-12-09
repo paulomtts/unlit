@@ -137,6 +137,7 @@ def test_the_verify_json_never_shows_in_the_resume_command_s_repr():
 SETTLE_FIELDS = [
     "repo_dir", "card", "milestone", "story", "board", "branch_prefix", "dry_run", "detach", "max_concurrent",
     "base_branch", "isolation", "verify", "verify_from_env", "verify_json", "harness_timeouts", "max_limit_wait_hours",
+    "workflow",
 ]
 
 
@@ -148,7 +149,7 @@ def test_the_settle_command_defaults_and_field_order():
 
     assert ([each.name for each in dataclasses.fields(SettleRun)], dataclasses.astuple(settle)) == (
         SETTLE_FIELDS,
-        (Path("rel/repo"), None, None, None, False, None, False, False, None, None, None, (), False, None, (), None),
+        (Path("rel/repo"), None, None, None, False, None, False, False, None, None, None, (), False, None, (), None, None),
     )
 
 

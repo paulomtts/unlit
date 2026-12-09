@@ -711,3 +711,12 @@ def test_a_canceled_story_run_ends_naming_the_story_relaunch():
     )
 
     assert "next: `unlit run --story story-1`" in comment.body.split("\n")
+
+
+def test_a_run_of_a_named_flow_ends_naming_the_same_flow():
+    comment = compose_run_end(
+        run_id=RUN, milestone_id=MILESTONE, token=TOKEN, payload={"canceled": True}, story_id="story-1",
+        branch_prefix="m9", workflow="fast",
+    )
+
+    assert "next: `unlit run --story story-1 --branch-prefix m9 --workflow fast`" in comment.body.split("\n")

@@ -7,6 +7,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.card_outcome_comment import card_outcome_comment
 from unlit.modules.runs.application.logic.card_run_status import card_run_status
+from unlit.modules.runs.application.logic.relaunch_command import flow_name
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
@@ -152,7 +153,7 @@ class CardRunService:
         comment = card_outcome_comment(
             run_id=pre.run_id, card=pre.card, drive=drive, stop=stop, branch=pre.branch, token=token,
             branch_prefix=pre.run_record.branch_prefix, base_branch=pre.base_branch,
-            gated=bool(commands) or allow_no_verification,
+            gated=bool(commands) or allow_no_verification, workflow=flow_name(pre.run_record.config.task_edits),
         )
         if comment is not None:
             self._comments.enqueue(comment, run_id=pre.run_id, now=self._clock.now())

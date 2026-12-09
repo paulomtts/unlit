@@ -13,7 +13,7 @@ from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpo
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
 from unlit.modules.runs.application.logic.kept_suite import keeps_no_gate, kept_suite
-from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice
+from unlit.modules.runs.application.logic.relaunch_command import flow_name, no_suite_advice
 from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run, unresolved_workflow
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
 from unlit.modules.runs.application.logic.suite_warnings import kept_suite_warnings
@@ -124,7 +124,9 @@ class TaskResumeService:
             checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=task_digest)
             ungated = keeps_no_gate(checkpoint.agent)
             if subtask.status == "escalated" and ungated:
-                advice = no_suite_advice(subtask.card_id, run.branch_prefix, subtask.base_branch)
+                advice = no_suite_advice(
+                    subtask.card_id, run.branch_prefix, subtask.base_branch, flow_name(run.config.task_edits),
+                )
                 raise NotResumableError(f"run {run.id} cannot continue card {subtask.card_id}: {advice}")
             kept = kept_suite_warnings(commands, kept_suite(checkpoint.agent))
             flushed = self._comments.flush(root, run_id=run.id)
@@ -159,6 +161,7 @@ class TaskResumeService:
             comment = card_outcome_comment(
                 run_id=run.id, card=card, drive=drive, stop=stop, branch=subtask.branch, token=token,
                 branch_prefix=run.branch_prefix, base_branch=subtask.base_branch, gated=not ungated,
+                workflow=flow_name(run.config.task_edits),
             )
             posted: list[str] = []
             if comment is not None:

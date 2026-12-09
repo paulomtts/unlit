@@ -16,8 +16,9 @@ class RunSettingsService:
         given, else the profile's when it sets it, else the built-in default.
 
         The profile is read exactly once, even when every flag is given. `InvalidProfileError` and
-        `UnreadableProfileError` from the read propagate unchanged; a flag that breaks a `RecordedSettings` rule raises
-        `ValueError` after the read. A relative `repo_dir` raises `ValueError` and reads nothing.
+        `UnreadableProfileError` from the read propagate unchanged; after the read, a `flags.workflow` the profile does
+        not hold raises `UnknownFlowError`, and then a flag that breaks a `RecordedSettings` rule raises `ValueError`.
+        A relative `repo_dir` raises `ValueError` and reads nothing.
         """
         if not repo_dir.is_absolute():
             raise ValueError(f"resolve needs an absolute repo_dir, got {repo_dir!r}")

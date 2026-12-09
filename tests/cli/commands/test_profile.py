@@ -175,3 +175,45 @@ def test_an_invalid_or_unreadable_profile_does_not_ask_the_workflow(client, resu
 
     workflow.describe_workflows.assert_not_called()
     assert (json.loads(shown.output), shown.exit_code) == (printed, 1)
+
+
+_FLOWED = replace(_DEFAULTS, flows=(
+    ("task", {"name": "task", "remove": ["validate_plan"]}),
+    ("quick", {"name": "quick"}),
+    ("fast", {"name": "fast", "remove": ["spec"]}),
+))
+_TASK_REFUSED = TaskEditsRefused((DeclarationProblem("remove[0]", "names no step"),))
+_FAST_REFUSED = TaskEditsRefused((DeclarationProblem("", "bad"), DeclarationProblem("remove[0]", "names no step")))
+_ACCEPTED = WorkflowsDescribed(())
+
+
+@pytest.mark.parametrize("answers, printed, code", [
+    pytest.param({"task": _TASK_REFUSED, "fast": _FAST_REFUSED}, {"ok": False, "error": {
+        "type": "ProfileInvalid",
+        "message": "3 problems in unlit.toml",
+        "problems": [
+            {"key": "workflow.task.remove[0]", "message": "names no step"},
+            {"key": "workflow.fast", "message": "bad"},
+            {"key": "workflow.fast.remove[0]", "message": "names no step"},
+        ],
+    }}, 1, id="both refused, task's problems first"),
+    pytest.param({"task": _ACCEPTED, "fast": _FAST_REFUSED}, {"ok": False, "error": {
+        "type": "ProfileInvalid",
+        "message": "2 problems in unlit.toml",
+        "problems": [
+            {"key": "workflow.fast", "message": "bad"},
+            {"key": "workflow.fast.remove[0]", "message": "names no step"},
+        ],
+    }}, 1, id="task accepted, fast refused"),
+    pytest.param({"task": _ACCEPTED, "fast": _ACCEPTED}, _printed(_FLOWED), 0, id="both accepted"),
+])
+def test_check_judges_every_flow(client, answers, printed, code):
+    workflow = Mock(describe_workflows=Mock(side_effect=lambda cmd: answers[cmd.task_edits["name"]]))
+
+    result = client(_checked(_FLOWED), workflow=workflow)(["profile", "check"])
+
+    assert [each.args for each in workflow.describe_workflows.call_args_list] == [
+        (DescribeWorkflows(task_edits={"name": "task", "remove": ["validate_plan"]}),),
+        (DescribeWorkflows(task_edits={"name": "fast", "remove": ["spec"]}),),
+    ]
+    assert (json.loads(result.output), result.exit_code) == (printed, code)

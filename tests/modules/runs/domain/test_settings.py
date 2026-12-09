@@ -123,11 +123,11 @@ def test_no_flag_and_a_silent_profile_are_all_none():
     assert (asdict(SettingFlags()), asdict(ProfileValues())) == (
         dict.fromkeys((
             "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
-            "max_limit_wait_hours",
+            "max_limit_wait_hours", "workflow",
         )),
         dict.fromkeys((
             "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
-            "specs_dir", "plans_dir", "check", "task_edits",
+            "specs_dir", "plans_dir", "check", "task_edits", "flows",
         )),
     )
 

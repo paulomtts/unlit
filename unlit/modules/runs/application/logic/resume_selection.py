@@ -1,4 +1,4 @@
-from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice
+from unlit.modules.runs.application.logic.relaunch_command import flow_name, no_suite_advice
 from unlit.modules.runs.domain.errors import NotResumableError
 from unlit.modules.runs.domain.models import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 
@@ -24,8 +24,9 @@ def select_resumable(run: Run) -> tuple[StoryRun, SubtaskRun]:
         found = ", ".join(
             f"{subtask.card_id}={subtask.status}" for story in run.stories for subtask in story.subtasks
         ) or "no subtask at all"
+        workflow = flow_name(run.config.task_edits)
         advice = next((
-            f"; {no_suite_advice(subtask.card_id, run.branch_prefix, subtask.base_branch)}"
+            f"; {no_suite_advice(subtask.card_id, run.branch_prefix, subtask.base_branch, workflow)}"
             for story in run.stories for subtask in story.subtasks if subtask.status == "escalated"
         ), "")
         raise NotResumableError(

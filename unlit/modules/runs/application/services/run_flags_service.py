@@ -2,6 +2,7 @@ from collections.abc import Sequence
 
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.logic.harness_timeouts import parse_harness_timeouts
+from unlit.modules.runs.application.logic.relaunch_command import flow_name
 from unlit.modules.runs.application.logic.run_targets import check_run_targets
 from unlit.modules.runs.application.logic.verify_commands import verify_commands
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
@@ -10,7 +11,7 @@ from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
 from unlit.modules.runs.contract import RunSettled, SettleRun
-from unlit.modules.runs.domain.errors import InvalidProfileError, InvalidWorkflowError
+from unlit.modules.runs.domain.errors import InvalidProfileError, InvalidWorkflowError, RunFlagError, UnknownFlowError
 from unlit.modules.runs.domain.models import Launcher
 from unlit.modules.runs.domain.settings import AgentPhases, SettingFlags
 
@@ -58,15 +59,18 @@ class RunFlagsService:
         the milestone phases otherwise), all three reading nothing and refusing with `RunFlagError`; then
         `cmd.repo_dir` located (`RecordsRefusedError` propagates, no profile read); then the settings resolved at the
         located root with one profile read, each the flag's when given, else the profile's, else the default, an empty
-        suite not given (`InvalidProfileError`, `UnreadableProfileError` and `ValueError` propagate); then, only when
-        the settings carry a flow (`task_edits`), the flow checked once through `WorkflowSteps.workflow_digests` with
-        the checker's `max_fixes` (`None` with no checker), a refused flow raising `InvalidProfileError` at
-        `<root>/unlit.toml` with each problem's key under `workflow.task` (the key `""` as `workflow.task` alone), in
-        the workflow's order, and any other failure propagating; then, unless `cmd.dry_run`, the settled isolation
-        resolved through `IsolationProbe` (`IsolationUnavailableError` propagates and no git runs), a dry run probing
-        nothing and answering no launcher and no warning; last, the settled base branch resolved at the located root
-        through `BaseBranchService`, reading git only (`BaseBranchError` propagates). `RunSettled.settings.base_branch`
-        stays what was asked; `RunSettled.base_branch` is the branch that exists.
+        suite not given, the flow the one `cmd.workflow` names (`InvalidProfileError` and `UnreadableProfileError`
+        propagate; a `cmd.workflow` the profile does not hold raises `RunFlagError` with the option `'--workflow'` and
+        the text `names no workflow of <root>/unlit.toml; it has: <the profile's flows, sorted, joined by ", ", or
+        none>`; then a settings rule's `ValueError` propagates); then, only when the settings carry a flow
+        (`task_edits`), the flow checked once through `WorkflowSteps.workflow_digests` with the checker's `max_fixes`
+        (`None` with no checker), a refused flow raising `InvalidProfileError` at `<root>/unlit.toml` with each
+        problem's key under `workflow.<the flow's name>` (`workflow.task` for a document with no name; the key `""` as
+        that prefix alone), in the workflow's order, and any other failure propagating; then, unless `cmd.dry_run`, the
+        settled isolation resolved through `IsolationProbe` (`IsolationUnavailableError` propagates and no git runs), a
+        dry run probing nothing and answering no launcher and no warning; last, the settled base branch resolved at the
+        located root through `BaseBranchService`, reading git only (`BaseBranchError` propagates).
+        `RunSettled.settings.base_branch` stays what was asked; `RunSettled.base_branch` is the branch that exists.
         """
         commands = verify_commands(cmd.verify, from_env=cmd.verify_from_env, raw=cmd.verify_json)
         check_run_targets(
@@ -76,21 +80,28 @@ class RunFlagsService:
         scoped = self._phases.task if cmd.card is not None or cmd.story is not None else self._phases.milestone
         default, per_phase = parse_harness_timeouts(cmd.harness_timeouts, phases=scoped)
         root = self._records.locate(cmd.repo_dir)
-        resolved = self._settings.resolve(root, SettingFlags(
-            base_branch=cmd.base_branch,
-            max_concurrent=cmd.max_concurrent,
-            isolation=cmd.isolation,
-            verify=commands,
-            harness_timeout=default,
-            harness_timeouts=per_phase or None,
-            max_limit_wait_hours=cmd.max_limit_wait_hours,
-        ))
+        try:
+            resolved = self._settings.resolve(root, SettingFlags(
+                base_branch=cmd.base_branch,
+                max_concurrent=cmd.max_concurrent,
+                isolation=cmd.isolation,
+                verify=commands,
+                harness_timeout=default,
+                harness_timeouts=per_phase or None,
+                max_limit_wait_hours=cmd.max_limit_wait_hours,
+                workflow=cmd.workflow,
+            ))
+        except UnknownFlowError as unknown:
+            names = ", ".join(unknown.names) or "none"
+            raise RunFlagError(
+                "'--workflow'", f"names no workflow of {root / 'unlit.toml'}; it has: {names}",
+            ) from unknown
         if resolved.task_edits is not None:
             cap = resolved.check.max_fixes if resolved.check is not None else None
             try:
                 self._workflows.workflow_digests(cap, resolved.task_edits)
             except InvalidWorkflowError as refused:
-                prefix = "workflow.task"
+                prefix = f"workflow.{flow_name(resolved.task_edits) or 'task'}"
                 raise InvalidProfileError(root / "unlit.toml", [
                     (f"{prefix}.{key}" if key else prefix, message) for key, message in refused.problems
                 ]) from refused

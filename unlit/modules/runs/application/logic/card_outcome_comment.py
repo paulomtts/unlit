@@ -22,6 +22,7 @@ def card_outcome_comment(
     branch_prefix: str | None = None,
     base_branch: str | None = None,
     gated: bool = True,
+    workflow: str | None = None,
 ) -> Comment | None:
     """The one comment a card run leaves on `card`, chosen by `drive.status` first.
 
@@ -30,7 +31,7 @@ def card_outcome_comment(
     the agent's reason; at `explore` when not `gated` (the walk has neither suite nor opt-out), its next command is the
     card's `relaunch_with_a_suite` instead of a resume. `stopped` under a cancel request on `stop`: the cancel comment
     naming the phase it stopped before, `branch` and the relaunch `unlit run --card <card id>` followed by
-    `--branch-prefix` and `--base-branch` as given. `stopped` otherwise: `None`.
+    `--branch-prefix`, `--base-branch` and `--workflow` as given (`with_run_flags`). `stopped` otherwise: `None`.
     """
     if drive.status == "done":
         return compose_done(run_id=run_id, card_id=card.id, results=drive.results, branch=branch, resumed_at=drive.resumed_at)
@@ -44,7 +45,7 @@ def card_outcome_comment(
             failed_phase=failed_phase,
             detail=drive.detail,
             reason=agent_reason(drive.results, failed_phase),
-            following=relaunch_with_a_suite(card.id, branch_prefix, base_branch) if suiteless else None,
+            following=relaunch_with_a_suite(card.id, branch_prefix, base_branch, workflow) if suiteless else None,
         )
     if stop.requested == "cancel":
         return compose_canceled(
@@ -52,6 +53,6 @@ def card_outcome_comment(
             card_id=card.id,
             before_phase=drive.before_phase,
             branch=branch,
-            relaunch=with_run_flags(f"unlit run --card {card.id}", branch_prefix, base_branch),
+            relaunch=with_run_flags(f"unlit run --card {card.id}", branch_prefix, base_branch, workflow),
         )
     return None

@@ -50,7 +50,12 @@ from tests.modules.runs.application.services.story_rig import (
 from tests.modules.runs.builders import a_checkpoint, a_plan_id, an_attempt
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command, StopSignal
-from unlit.modules.runs.application.logic.comments import compose_canceled, compose_done, compose_escalated
+from unlit.modules.runs.application.logic.comments import (
+    compose_canceled,
+    compose_done,
+    compose_escalated,
+    compose_run_end,
+)
 from unlit.modules.runs.application.logic.milestone_integration import (
     final_verification_failure,
     integrate_resolver_detail,
@@ -1010,3 +1015,28 @@ def test_a_fresh_run_whose_edits_no_longer_resolve_drives_nothing():
     assert (rig.driven(), [run.status for run in rig.runs()], rig.posts(), rig.journal[-1]) == (
         [], ["started"], [], ("release", TOKEN),
     )
+
+
+FAST = {"name": "fast", "remove": ["validate_plan"]}
+
+
+@pytest.mark.parametrize("task_edits, workflow, flag", [
+    pytest.param(FAST, "fast", " --workflow fast", id="a-named-flow"),
+    pytest.param({"name": "task", "remove": ["validate_plan"]}, None, "", id="the-flow-task"),
+    pytest.param(None, None, "", id="no-flow"),
+])
+def test_a_canceled_story_run_relaunches_its_own_flow(task_edits, workflow, flag):
+    rig = a_rig()
+    rig.driver.drives[A1] = requesting("cancel", STOPPED_AT_IMPLEMENT)
+
+    rig.run_engine(rig.preflight(task_edits=task_edits))
+
+    assert rig.posts() == [
+        post(compose_canceled(
+            run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=f"{RELAUNCH}{flag}",
+        )),
+        post(compose_run_end(
+            run_id=RUN_ID, milestone_id=MILESTONE, token=TOKEN, payload={**CANCELED, "total": 2}, story_id=A,
+            branch_prefix=PREFIX, base_branch="main", workflow=workflow,
+        )),
+    ]

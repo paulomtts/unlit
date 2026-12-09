@@ -55,6 +55,7 @@ CLAIM = f"card:{SUBTASK}"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
+FAST = {"name": "fast", "remove": ["validate_plan"]}
 BEAT = NOW - timedelta(seconds=12.9)
 
 DONE_RESULTS = {"spec": {"path": "docs/specs/card.md"}}
@@ -419,3 +420,19 @@ def test_engine_inside_recorded_answers_what_run_answers():
     assert [entry for entry in split_journal if entry[0] != "drive"] == [
         entry for entry in run_journal if entry[0] != "drive"
     ]
+
+
+@pytest.mark.parametrize("task_edits, relaunch", [
+    pytest.param(FAST, f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main --workflow fast",
+                 id="a-named-flow"),
+    pytest.param(EDITS, f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main", id="the-flow-task"),
+    pytest.param(None, f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main", id="no-flow"),
+])
+def test_a_canceled_card_run_relaunches_its_own_flow(task_edits, relaunch):
+    rig = a_rig(stopped_when_requested, controls=("cancel",))
+
+    rig.run(task_edits=task_edits)
+
+    assert rig.posts() == [post(compose_canceled(
+        run_id=RUN_ID, card_id=SUBTASK, before_phase="review", branch=rig.branch(), relaunch=relaunch,
+    ))]

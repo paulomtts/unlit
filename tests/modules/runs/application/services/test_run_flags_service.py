@@ -12,6 +12,7 @@ from unlit.modules.runs.domain.errors import (
     IsolationUnavailableError,
     RecordsRefusedError,
     RunFlagError,
+    UnknownFlowError,
     UnreadableProfileError,
 )
 from unlit.modules.runs.domain.models import CheckConfig
@@ -293,3 +294,107 @@ def test_any_other_failure_of_the_flow_check_propagates():
         rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p"))
 
     assert (caught.value is broke, rig.isolation.asked, rig.steps.calls) == (True, [], [])
+
+
+TASK_FLOW = {"name": "task", "remove": ["validate_plan"]}
+FAST_FLOW = {"name": "fast", "remove": ["spec"]}
+FLOWED = ProfileValues(task_edits=TASK_FLOW, flows={"task": TASK_FLOW, "fast": FAST_FLOW})
+FAST_ONLY = ProfileValues(flows={"fast": FAST_FLOW})
+DIGESTS = {"task": "t", "integrate": "i"}
+
+
+def digests_asked(rig) -> list[tuple]:
+    return [entry for entry in rig.journal if entry[0] == "workflow_digests"]
+
+
+def test_a_named_flow_is_the_runs_task_edits():
+    rig = a_settle_rig(FLOWED)
+    rig.steps.digests = DIGESTS
+
+    settled = rig.flags().settle(SettleRun(FOLDER, board=True, workflow="fast"))
+
+    assert (settled.settings.task_edits, digests_asked(rig)) == (FAST_FLOW, [("workflow_digests", None, FAST_FLOW)])
+
+
+@pytest.mark.parametrize("profile, when, names", [
+    pytest.param(FLOWED, SettleRun(FOLDER, board=True, workflow="quick"), "fast, task", id="names-there-are"),
+    pytest.param(None, SettleRun(FOLDER, board=True, workflow="quick"), "none", id="silent-profile"),
+    pytest.param(FLOWED, SettleRun(FOLDER, board=True, workflow=""), "fast, task", id="empty-name"),
+    pytest.param(FLOWED, SettleRun(FOLDER, milestone="m", branch_prefix="p", dry_run=True, workflow="quick"),
+                 "fast, task", id="dry-run"),
+    pytest.param(FLOWED, SettleRun(FOLDER, card="c1", branch_prefix="p", workflow="quick"), "fast, task", id="card"),
+])
+def test_an_unknown_workflow_is_refused_with_the_names_there_are(profile, when, names):
+    rig = a_settle_rig(profile)
+    rig.steps.digests = DIGESTS
+
+    with pytest.raises(RunFlagError) as caught:
+        rig.flags().settle(when)
+
+    assert (
+        caught.value.option, caught.value.message, type(caught.value.__cause__), rig.profiles.calls,
+        rig.isolation.asked, rig.steps.calls, digests_asked(rig),
+    ) == (
+        "'--workflow'", f"names no workflow of /w/repo/unlit.toml; it has: {names}", UnknownFlowError, [ROOT],
+        [], [], [],
+    )
+
+
+def test_a_profile_refusal_wins_over_an_unknown_workflow():
+    refusal = InvalidProfileError(ROOT / "unlit.toml", [("run.max_concurrent", "must be at least 1")])
+
+    with pytest.raises(InvalidProfileError) as caught:
+        a_settle_rig(refusal).flags().settle(SettleRun(FOLDER, board=True, workflow="quick"))
+
+    assert caught.value is refusal
+
+
+def test_a_flag_refusal_wins_over_an_unknown_workflow():
+    rig = a_settle_rig(FLOWED)
+
+    with pytest.raises(RunFlagError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, card="c1", milestone="m", branch_prefix="p", workflow="quick"))
+
+    assert (caught.value.option, rig.profiles.calls) == ("'--card' / '--milestone'", [])
+
+
+@pytest.mark.parametrize("profile, edits, asked", [
+    pytest.param(FLOWED, TASK_FLOW, [("workflow_digests", None, TASK_FLOW)], id="the-flow-task"),
+    pytest.param(FAST_ONLY, None, [], id="no-task-flow-asks-nothing"),
+])
+def test_no_flag_is_the_flow_named_task(profile, edits, asked):
+    rig = a_settle_rig(profile)
+    rig.steps.digests = DIGESTS
+
+    settled = rig.flags().settle(SettleRun(FOLDER, board=True))
+
+    assert (settled.settings.task_edits, digests_asked(rig)) == (edits, asked)
+
+
+def test_a_refused_named_flow_is_keyed_by_its_name():
+    rig = a_settle_rig(FLOWED)
+    rig.steps.digests = InvalidWorkflowError([("steps[0]", "x"), ("", "y")])
+
+    with pytest.raises(InvalidProfileError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, board=True, workflow="fast"))
+
+    assert (caught.value.path, caught.value.problems) == (
+        ROOT / "unlit.toml", (("workflow.fast.steps[0]", "x"), ("workflow.fast", "y")),
+    )
+
+
+@pytest.mark.parametrize("profile", [
+    pytest.param(FLOWED, id="with-a-task-flow"),
+    pytest.param(FAST_ONLY, id="without-a-task-flow"),
+    pytest.param(None, id="silent-profile"),
+])
+def test_workflow_task_is_the_run_without_the_flag(profile):
+    named = a_settle_rig(profile)
+    named.steps.digests = DIGESTS
+    plain = a_settle_rig(profile)
+    plain.steps.digests = DIGESTS
+
+    with_flag = named.flags().settle(SettleRun(FOLDER, board=True, workflow="task"))
+    without = plain.flags().settle(SettleRun(FOLDER, board=True))
+
+    assert (with_flag, digests_asked(named)) == (without, digests_asked(plain))
