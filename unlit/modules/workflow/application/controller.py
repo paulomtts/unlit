@@ -20,8 +20,11 @@ from unlit.modules.workflow.contract import (
     CheckWorktree,
     CheckWorktreeResult,
     DescribeWorkflows,
+    DescribeWorkflowsResult,
     EnsureWorktree,
     EnsureWorktreeResult,
+    ExplainTask,
+    ExplainTaskResult,
     GitFailed,
     GitRan,
     MeasureMerge,
@@ -42,6 +45,7 @@ from unlit.modules.workflow.contract import (
     StepRefused,
     SubtaskWalked,
     SuiteUnrunnable,
+    TaskEditsRefused,
     TipMerged,
     VerifySuite,
     VerifySuiteResult,
@@ -63,6 +67,7 @@ from unlit.modules.workflow.domain.errors import (
     MergeInProgressError,
     RepositoryLockTimeoutError,
     VerifyError,
+    WorkflowDeclarationError,
 )
 
 
@@ -92,11 +97,32 @@ class WorkflowController:
         self._rollup = rollup
         self._workflows = workflows
 
-    def describe_workflows(self, cmd: DescribeWorkflows) -> WorkflowsDescribed:
+    def describe_workflows(self, cmd: DescribeWorkflows) -> DescribeWorkflowsResult:
         """Every declared workflow with its name, current digest and agent phase names: with no `cmd.max_fixes`, `task`
         then `integrate`; with a `cmd.max_fixes` of at least 1, the checked `task` for that cap, `integrate`, then
-        `repair` for that cap. Reads no file and compiles nothing."""
-        return WorkflowsDescribed(self._workflows.describe(cmd.max_fixes))
+        `repair` for that cap. With `cmd.task_edits`, `task` and `repair` are those the flow composes into. Compiles
+        nothing.
+
+        `WorkflowsDescribed` with the workflows; with no `cmd.task_edits`, the same for equal `max_fixes`.
+        `TaskEditsRefused` with every problem of the flow's first failing stage when it does not resolve. Any other
+        exception propagates."""
+        try:
+            return WorkflowsDescribed(self._workflows.describe(cmd.max_fixes, cmd.task_edits))
+        except WorkflowDeclarationError as error:
+            return TaskEditsRefused(error.problems)
+
+    def explain_task(self, cmd: ExplainTask) -> ExplainTaskResult:
+        """The run's `task` phase by phase: the checked `task` for `cmd.max_fixes` when given, composed from
+        `cmd.task_edits` when given.
+
+        `TaskExplained` with one line per phase, what the flow leaves out, its warnings and the workflow's digest; with
+        no `cmd.task_edits`, the bundled `task`, nothing left out and no warning. `TaskEditsRefused` with every problem
+        of the flow's first failing stage when it does not resolve. A role bundle that does not load, and any other
+        exception, propagates."""
+        try:
+            return self._workflows.explain_task(cmd.max_fixes, cmd.task_edits)
+        except WorkflowDeclarationError as error:
+            return TaskEditsRefused(error.problems)
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.

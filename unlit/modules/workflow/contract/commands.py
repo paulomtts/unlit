@@ -143,6 +143,17 @@ class SetCardStatus:
 class DescribeWorkflows:
     """Describe each declared workflow: its name, its current digest and the agent phases it dispatches. With no
     `max_fixes`, `task` then `integrate`; with a `max_fixes` of at least 1, the checked `task` for that cap, `integrate`,
-    then `repair` for that cap."""
+    then `repair` for that cap. With `task_edits`, the run's flow, `task` and `repair` are those the flow composes into;
+    `integrate` is the same either way."""
 
     max_fixes: int | None = None
+    task_edits: Mapping[str, object] | None = None
+
+
+@dataclass(frozen=True)
+class ExplainTask:
+    """Explain the run's `task` phase by phase: the checked `task` for `max_fixes` when it is given, composed from the
+    flow `task_edits` when it is given, else the bundled one."""
+
+    max_fixes: int | None = None
+    task_edits: Mapping[str, object] | None = None

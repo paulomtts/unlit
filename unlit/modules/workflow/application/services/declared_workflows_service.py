@@ -9,6 +9,8 @@ from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIME
 from unlit.modules.workflow.application.logic.bundled_workflows import CHECK_PHASES, INTEGRATE, TASK, read_bundled
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
 from unlit.modules.workflow.application.logic.compose_flow import compose_flow
+from unlit.modules.workflow.application.logic.flow_lines import flow_line
+from unlit.modules.workflow.application.logic.phase_role import base_role, phase_role
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.application.logic.read_flow import read_flow
 from unlit.modules.workflow.application.logic.read_phase import read_phase
@@ -21,11 +23,12 @@ from unlit.modules.workflow.application.services.plan_check_service import PlanC
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
-from unlit.modules.workflow.contract import WorkflowDescription
+from unlit.modules.workflow.contract import TaskExplained, WorkflowDescription
 from unlit.modules.workflow.domain.declaration import DeclarationProblem, Flow, FlowPlan, Registry, StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowDeclarationError, WorkflowError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.results import FixResult
+from unlit.modules.workflow.domain.roles import RoleBundle
 
 
 class DeclaredWorkflowsService:
@@ -99,6 +102,29 @@ class DeclaredWorkflowsService:
         if edits is not None:
             return self._compose(max_fixes, edits)
         return self.task(max_fixes), self._plan(max_fixes, Flow(None, None, (), True, {}))
+
+    def explain_task(self, max_fixes: int | None, edits: Mapping[str, object] | None) -> TaskExplained:
+        """`explain(max_fixes, edits)` line by line: one `flow_line` per phase of the workflow, in order, each built
+        from the phase, the plan's table of the same name and, for an agent phase, the bundle it runs on, `phase_role`
+        of the bundle `base_role` names, with no harness; then the plan's `left_out` and `warnings`, and the workflow's
+        digest. Each bundle is loaded once and `names()` asked at most once. It raises what `explain` raises; a role
+        whose load fails raises that error."""
+        workflow, plan = self.explain(max_fixes, edits)
+        tables = {str(table["name"]): table for table in plan.tables}
+        bundles: list[str] | None = None
+        loaded: dict[str, RoleBundle] = {}
+        lines = []
+        for phase in workflow.phases:
+            role: RoleBundle | None = None
+            if isinstance(phase, AgentPhase):
+                if bundles is None:
+                    bundles = self._roles.names()
+                name = base_role(phase, bundles)
+                if name not in loaded:
+                    loaded[name] = self._roles.load(name)
+                role = phase_role(phase, loaded[name], "")
+            lines.append(flow_line(phase, tables[phase.name], role))
+        return TaskExplained(tuple(lines), plan.left_out, plan.warnings, workflow.digest())
 
     def integrate(self) -> Workflow:
         """The `integrate` workflow: `resolve`, judged by the held merge gate, then the `task` workflow's `verify`; two

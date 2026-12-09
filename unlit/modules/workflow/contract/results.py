@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from unlit.modules.workflow.domain.published import SubtaskSummary
+from unlit.modules.workflow.domain.published import DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
 
 
 @dataclass(frozen=True)
@@ -237,6 +237,32 @@ class WorkflowDescription:
 
 @dataclass(frozen=True)
 class WorkflowsDescribed:
-    """Every declared workflow, `task` then `integrate`."""
+    """Every declared workflow, in the order the command describes."""
 
     workflows: tuple[WorkflowDescription, ...]
+
+
+@dataclass(frozen=True)
+class TaskEditsRefused:
+    """The run's flow does not resolve: `problems` holds every problem of the first stage that found any, in order."""
+
+    problems: tuple[DeclarationProblem, ...]
+
+
+DescribeWorkflowsResult = WorkflowsDescribed | TaskEditsRefused
+"""What describing the declared workflows answers."""
+
+
+@dataclass(frozen=True)
+class TaskExplained:
+    """The run's `task`: one line per phase, in order; the built-in steps the flow leaves out; the flow's warnings; the
+    workflow's digest."""
+
+    flow: tuple[FlowLine, ...]
+    left_out: tuple[LeftOut, ...]
+    warnings: tuple[str, ...]
+    digest: str
+
+
+ExplainTaskResult = TaskExplained | TaskEditsRefused
+"""What explaining the run's `task` answers."""
