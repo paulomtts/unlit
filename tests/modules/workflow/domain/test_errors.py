@@ -132,6 +132,29 @@ def test_untagged_documents_carry_the_hash_and_both_paths():
         UntaggedDocumentsError("28140e8b", SPEC_DOC, PLAN_DOC)
 
 
+@pytest.mark.parametrize("paths, document", [
+    pytest.param(dict(spec_path=SPEC_DOC, plan_path=None), SPEC_DOC, id="the spec alone"),
+    pytest.param(dict(spec_path=None, plan_path=PLAN_DOC), PLAN_DOC, id="the plan alone"),
+])
+def test_untagged_documents_names_the_one_document(paths, document):
+    error = UntaggedDocumentsError(plan_hash="569a1c8b", **paths)
+
+    assert (error.plan_hash, error.spec_path, error.plan_path) == ("569a1c8b", paths["spec_path"], paths["plan_path"])
+    assert str(error) == (
+        f"{document} has nothing to commit, but no commit on this branch carries the trailer Plan-Hash: 569a1c8b. The "
+        "document is tracked and untagged, so a resumed run would read it as debris. Commit it with the trailer, or remove "
+        "it, by hand."
+    )
+    assert isinstance(error, RuntimeError)
+
+
+def test_untagged_documents_refuses_neither_document():
+    with pytest.raises(ValueError, match="got neither") as raised:
+        UntaggedDocumentsError(plan_hash="569a1c8b", spec_path=None, plan_path=None)
+
+    assert str(raised.value) == "UntaggedDocumentsError needs a spec_path, a plan_path or both, got neither"
+
+
 def test_partly_ignored_documents_name_both_paths():
     error = PartlyIgnoredDocumentsError(ignored=SPEC_DOC, tracked=PLAN_DOC)
 

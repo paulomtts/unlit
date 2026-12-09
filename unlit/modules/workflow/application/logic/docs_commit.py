@@ -17,6 +17,12 @@ _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
 SUBJECT_TEMPLATE = "docs: add spec and plan for {title}"
 """The subject of the commit that adds the spec and the plan; `{title}` is the card's title as given."""
 
+PLAN_SUBJECT_TEMPLATE = "docs: add plan for {title}"
+"""The subject of the commit that adds a plan with no spec; `{title}` is the card's title as given."""
+
+SPEC_SUBJECT_TEMPLATE = "docs: add spec for {title}"
+"""The subject of the commit that adds a spec with no plan; `{title}` is the card's title as given."""
+
 TRAILER_PREFIX = "Plan-Hash: "
 """The trailer that tags a commit with a plan, its trailing space included: a line `Plan-Hash: <hash>`."""
 
@@ -51,72 +57,77 @@ def with_trailer(message: str, digest: str) -> str:
     return f"{body}{separator}{TRAILER_PREFIX}{digest}\n"
 
 
-def required_relative_path(value: object, field: str) -> str:
+def required_relative_path(value: object, field: str, *, step: str = "commit_documents") -> str:
     """`value` as stripped text when it is a `str` or `Path` naming a non-empty relative path; otherwise a `ValueError`
-    naming `field` and the value."""
+    starting `docs_commit.<step>` and naming `field` and the value."""
     if not isinstance(value, (str, Path)):
-        raise ValueError(f"docs_commit.commit_documents needs a path string for {field}, got {value!r}")
+        raise ValueError(f"docs_commit.{step} needs a path string for {field}, got {value!r}")
     text = str(value).strip()
     if text == "":
-        raise ValueError(f"docs_commit.commit_documents needs a non-empty {field}, got {value!r}")
+        raise ValueError(f"docs_commit.{step} needs a non-empty {field}, got {value!r}")
     if Path(text).is_absolute():
         raise ValueError(
-            f"docs_commit.commit_documents needs a worktree-relative {field}, but {text!r} is absolute; "
+            f"docs_commit.{step} needs a worktree-relative {field}, but {text!r} is absolute; "
             "`git add --` would stage a file outside the run"
         )
     return text
 
 
-def not_a_worktree(value: object) -> ValueError:
-    """The error that refuses `value` as the worktree: not an existing absolute directory."""
-    return ValueError(f"docs_commit.commit_documents needs an existing absolute worktree directory, got {value!r}")
+def not_a_worktree(value: object, *, step: str = "commit_documents") -> ValueError:
+    """The error, starting `docs_commit.<step>`, that refuses `value` as the worktree: not an existing absolute
+    directory."""
+    return ValueError(f"docs_commit.{step} needs an existing absolute worktree directory, got {value!r}")
 
 
-def required_worktree(value: object) -> str:
-    """`value` as stripped text when it is a `str` or `Path` naming an absolute path; otherwise a `ValueError`. Whether
-    the folder exists is the caller's question."""
+def required_worktree(value: object, *, step: str = "commit_documents") -> str:
+    """`value` as stripped text when it is a `str` or `Path` naming an absolute path; otherwise a `ValueError` starting
+    `docs_commit.<step>`. Whether the folder exists is the caller's question."""
     if not isinstance(value, (str, Path)):
-        raise ValueError(f"docs_commit.commit_documents needs an absolute worktree path, got {value!r}")
+        raise ValueError(f"docs_commit.{step} needs an absolute worktree path, got {value!r}")
     text = str(value).strip()
     if text == "" or not Path(text).is_absolute():
-        raise not_a_worktree(value)
+        raise not_a_worktree(value, step=step)
     return text
 
 
-def required_title(card_details: object) -> str:
+def required_title(card_details: object, *, step: str = "commit_documents") -> str:
     """The `title` attribute of `card_details`, as given and not stripped, when it is a non-blank `str`; otherwise a
-    `ValueError`. `None`, a mapping or an object with no `title` is refused, never an `AttributeError`."""
+    `ValueError` starting `docs_commit.<step>`. `None`, a mapping or an object with no `title` is refused, never an
+    `AttributeError`."""
     title = getattr(card_details, "title", None)
     if not isinstance(title, str) or title.strip() == "":
         raise ValueError(
-            "docs_commit.commit_documents needs card_details carrying a non-blank title for the commit subject, "
+            f"docs_commit.{step} needs card_details carrying a non-blank title for the commit subject, "
             f"got {card_details!r}"
         )
     return title
 
 
-def required_base_branch(value: object) -> str:
-    """`value` stripped when it is a non-blank `str`; otherwise a `ValueError`."""
+def required_base_branch(value: object, *, step: str = "commit_documents") -> str:
+    """`value` stripped when it is a non-blank `str`; otherwise a `ValueError` starting `docs_commit.<step>`."""
     if not isinstance(value, str) or value.strip() == "":
-        raise ValueError(f"docs_commit.commit_documents needs a non-empty base_branch, got {value!r}")
+        raise ValueError(f"docs_commit.{step} needs a non-empty base_branch, got {value!r}")
     return value.strip()
 
 
-def required_inside(root: str, candidate: Path, real_root: Path, real_candidate: Path, field: str) -> Path:
-    """`real_candidate` when it is `real_root` or lies under it; otherwise a `ValueError` naming `field`, `candidate`,
-    `real_candidate` and `root`. The real paths are the caller's."""
+def required_inside(
+    root: str, candidate: Path, real_root: Path, real_candidate: Path, field: str, *, step: str = "commit_documents",
+) -> Path:
+    """`real_candidate` when it is `real_root` or lies under it; otherwise a `ValueError` starting `docs_commit.<step>`
+    and naming `field`, `candidate`, `real_candidate` and `root`. The real paths are the caller's."""
     if real_root != real_candidate and real_root not in real_candidate.parents:
         raise ValueError(
-            f"docs_commit.commit_documents refuses {field} {str(candidate)!r}: it resolves to {str(real_candidate)!r}, "
+            f"docs_commit.{step} refuses {field} {str(candidate)!r}: it resolves to {str(real_candidate)!r}, "
             f"which is outside the worktree {root!r}"
         )
     return real_candidate
 
 
-def missing_document(field: str, path: Path) -> ValueError:
-    """The error that says no document named by `field` is at `path`, and which phase should have written it."""
+def missing_document(field: str, path: Path, *, step: str = "commit_documents") -> ValueError:
+    """The error, starting `docs_commit.<step>`, that says no document named by `field` is at `path`, and which phase
+    should have written it."""
     return ValueError(
-        f"docs_commit.commit_documents cannot find the {field} document at {str(path)!r}; "
+        f"docs_commit.{step} cannot find the {field} document at {str(path)!r}; "
         f"the `{field.removesuffix('_path')}` phase was supposed to write it"
     )
 

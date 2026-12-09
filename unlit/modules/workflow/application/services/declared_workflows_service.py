@@ -81,17 +81,22 @@ class DeclaredWorkflowsService:
         return Workflow("repair", self._check_phases(max_fixes)[1:])
 
     def registry(self, checked: bool = False) -> Registry:
-        """The words a declaration may use and the code each stands for, the very code `task()` and `integrate()` use;
-        with `checked`, also the step `run_check`, the gates `no_findings`, `protected_untouched`, `fix_committed`, the
-        predicate `check_is_clean` and the result `fix` of `task(max_fixes)`. Each call returns a new `Registry` with
-        new tables; two calls with the same `checked` compare equal."""
+        """The words a declaration may use and the code each stands for, bound to the held services: every word `task()`
+        and `integrate()` use, with the very code they use, and the steps `commit_plan`, `commit_spec` and
+        `run_commands` (whose `step_commands` a declaration sets as a list of texts) and the gate `review_commits`, which
+        no bundled workflow uses; with `checked`, also the step `run_check`, the gates `no_findings`,
+        `protected_untouched`, `fix_committed`, the predicate `check_is_clean` and the result `fix` of `task(max_fixes)`.
+        Each call returns a new `Registry` with new tables; two calls with the same `checked` compare equal."""
         steps = {
             "ensure_worktree": StepEntry(self._worktree.ensure, {"fast_forward": (True, False)}),
             "set_card_status": StepEntry(self._rollup.set_status, {"status": ("in_progress", "done")}),
             "find_validated_plan": StepEntry(self._plan_check.find_validated_plan),
             "mark_validated": StepEntry(self._plan_check.mark_validated),
             "commit_documents": StepEntry(self._docs_commit.commit_documents),
+            "commit_plan": StepEntry(self._docs_commit.commit_plan),
+            "commit_spec": StepEntry(self._docs_commit.commit_spec),
             "run_suite": StepEntry(self._verify.run_suite),
+            "run_commands": StepEntry(self._verify.run_commands, texts=("step_commands",)),
         }
         gates = {**GATES, "merge_completed": self._merge_gate.merge_completed_gate}
         predicates = dict(PREDICATES)

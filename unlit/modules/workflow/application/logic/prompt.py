@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from unlit.modules.workflow.domain.errors import EngineError
+from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
 from unlit.modules.workflow.domain.prompt import REPO_DOC_LINES, REPO_DOC_NAMES, PromptPhase, RenderedPrompt, RepoDocuments
 
 _MISSING = object()
@@ -175,8 +176,12 @@ INPUT_PRODUCERS: dict[str, str] = {name: entry.producer for name, entry in _TABL
 def render_prompt(phase: PromptPhase, context: Mapping[str, Any]) -> RenderedPrompt:
     """Resolve each name of `phase.inputs` from `context`, in declared order and once each, and assemble the prompt.
 
-    A name the table does not carry, or a context that cannot supply a declared name, raises `EngineError` naming
-    the phase and the input. A `feedback` input with no items gives no section.
+    A name the table carries is resolved by the table, even when `context` also has a key of that name; a context that
+    cannot supply it raises `EngineError` naming the phase and the input, and a `feedback` input with no items gives no
+    section. Any other name that is a key of `context` and not one of `RESERVED_CONTEXT_KEYS` (an earlier phase's
+    result) renders that key's value as JSON indented by 2, non-ASCII kept, a model as its JSON dump, a value JSON
+    cannot encode as its string; `None`, `{}` and `""` render too. Any other name raises `EngineError` naming the
+    phase, the input and the table.
     """
     sections: list[tuple[str, str]] = []
     seen: set[str] = set()
@@ -185,14 +190,17 @@ def render_prompt(phase: PromptPhase, context: Mapping[str, Any]) -> RenderedPro
             continue
         seen.add(name)
         entry = _TABLE.get(name)
-        if entry is None:
+        if entry is not None:
+            body = entry.resolve(phase.name, name, context)
+        elif name in context and name not in RESERVED_CONTEXT_KEYS:
+            body = json.dumps(_jsonable(context[name]), indent=2, ensure_ascii=False, default=str)
+        else:
             raise EngineError(
                 f"{name!r} is not an input this engine knows how to resolve; the fixed "
                 f"§7 table is: {', '.join(sorted(_TABLE))}",
                 phase=phase.name,
                 parameter=name,
             )
-        body = entry.resolve(phase.name, name, context)
         if body is None:
             continue
         sections.append((name, body))

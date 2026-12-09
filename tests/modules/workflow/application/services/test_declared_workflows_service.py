@@ -13,7 +13,7 @@ from tests.modules.workflow.application.services.declared_workflows import (
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
-from unlit.modules.workflow.application.logic.gates import plan_hash_gate_adapter
+from unlit.modules.workflow.application.logic.gates import plan_hash_gate_adapter, review_commits_gate
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.domain.declaration import StepEntry
@@ -194,10 +194,11 @@ def test_the_agent_phase_names_are_the_declared_workflows_agent_phases():
 def test_the_registry_names_exactly_these():
     registry = declared().service.registry()
     assert sorted(registry.steps) == [
-        "commit_documents", "ensure_worktree", "find_validated_plan", "mark_validated", "run_suite", "set_card_status"]
+        "commit_documents", "commit_plan", "commit_spec", "ensure_worktree", "find_validated_plan", "mark_validated",
+        "run_commands", "run_suite", "set_card_status"]
     assert sorted(registry.gates) == [
         "critic_blockers", "exploration_output", "implement_blocked", "merge_completed", "plan_hash", "review",
-        "review_blockers", "stale_branch", "step_ok", "verification", "verification_passed"]
+        "review_blockers", "review_commits", "stale_branch", "step_ok", "verification", "verification_passed"]
     assert sorted(registry.predicates) == ["has_validated_plan"]
     assert sorted(registry.results) == ["critic", "explore", "implement", "plan", "resolve", "review", "spec", "step"]
 
@@ -253,6 +254,20 @@ def test_with_a_checker_the_registry_also_names_the_check_phases():
         set(checked.steps) | set(checked.gates) | set(checked.predicates) | set(checked.results)
     ) - (set(unchecked.steps) | set(unchecked.gates) | set(unchecked.predicates) | set(unchecked.results)) == CHECK_NAMES
     assert CHECK_NAMES & (set(unchecked.steps) | set(unchecked.gates) | set(unchecked.predicates) | set(unchecked.results)) == set()
+
+
+def test_the_registry_names_the_words_a_shortened_flow_needs_and_no_bundled_workflow_uses_them():
+    built = declared()
+    for registry in (built.service.registry(), built.service.registry(checked=True)):
+        assert registry.steps["commit_plan"] == StepEntry(built.docs_commit.commit_plan)
+        assert registry.steps["commit_spec"] == StepEntry(built.docs_commit.commit_spec)
+        assert registry.steps["run_commands"] == StepEntry(built.verify.run_commands, texts=("step_commands",))
+        assert registry.gates["review_commits"] is review_commits_gate
+        assert {name: entry.texts for name, entry in registry.steps.items() if entry.texts} == {"run_commands": ("step_commands",)}
+    new_runs = (built.docs_commit.commit_plan, built.docs_commit.commit_spec, built.verify.run_commands)
+    phases = built.service.task(1).phases + built.service.integrate().phases + built.service.task().phases
+    assert [phase.name for phase in phases if isinstance(phase, Step) and phase.run in new_runs] == []
+    assert [phase.name for phase in phases if review_commits_gate in phase.gates] == []
 
 
 def test_each_call_builds_a_new_equal_registry():

@@ -1,4 +1,4 @@
-"""What `DocsCommitService.commit_documents` is given and what git answers it, as `FakeGitPort` scripts: the usual
+"""What the steps of `DocsCommitService` are given and what git answers them, as `FakeGitPort` scripts: the usual
 arguments, the documents' bodies and their hash, a `FakeFiles` holding them, and the argv of each command the step runs.
 Every builder takes the worktree as `worktree`, `/abs/wt` unless given; the branch builders script a task branch's
 commits as 40-character fake shas."""
@@ -19,6 +19,11 @@ SPEC_BODY = "# spec\n\nthe design.\n"
 PLAN_BODY = "# plan\n\nthe steps.\n<!-- task-pipeline: validated -->\n"
 DIGEST = "28140e8b"
 STAGED_BOTH = f"{PLAN}\n{SPEC}\n"
+PLAN_SUBJECT = f"docs: add plan for {TITLE}"
+SPEC_SUBJECT = f"docs: add spec for {TITLE}"
+SPEC_DIGEST = "569a1c8b"
+EDITED_SPEC_BODY = "# spec\n\nthe design, revised.\n"
+EDITED_SPEC_DIGEST = "44610932"
 
 
 def files(plan: bytes | str = PLAN_BODY, worktree: str = WT) -> FakeFiles:
@@ -60,6 +65,32 @@ def log(worktree: str = WT) -> tuple[str, ...]:
 def commit(digest: str = DIGEST, subject: str = SUBJECT, worktree: str = WT) -> tuple[str, ...]:
     """The argv that commits only the two documents under `subject` and the trailer of `digest`."""
     return ("-C", worktree, "commit", "-m", subject, "-m", f"Plan-Hash: {digest}", "--", SPEC, PLAN)
+
+
+def one_file(path: str, body: str, worktree: str = WT) -> FakeFiles:
+    """A `FakeFiles` with the folder `worktree` and the one document `path` (`body` its text) under it."""
+    root = Path(worktree)
+    return FakeFiles(files={root / path: body}, folders=[root])
+
+
+def add_one(path: str, worktree: str = WT) -> tuple[str, ...]:
+    """The argv that stages the one document `path`."""
+    return ("-C", worktree, "add", "--", path)
+
+
+def staged_one(path: str, worktree: str = WT) -> tuple[str, ...]:
+    """The argv that asks whether the index changes the one document `path`."""
+    return ("-C", worktree, "diff", "--cached", "--name-only", "--", path)
+
+
+def commit_one(path: str, digest: str, subject: str, worktree: str = WT) -> tuple[str, ...]:
+    """The argv that commits only `path` under `subject` and the trailer of `digest`."""
+    return ("-C", worktree, "commit", "-m", subject, "-m", f"Plan-Hash: {digest}", "--", path)
+
+
+def dirty_one(path: str, worktree: str = WT) -> tuple[str, ...]:
+    """The argv that prints what is dirty in the worktree, the one document `path` left out."""
+    return ("-C", worktree, "status", "--porcelain", "--", ".", f":(exclude){path}")
 
 
 BASE = "1" * 40
@@ -233,28 +264,30 @@ def rebuilt_raws(shas: Mapping[str, str] = SHAS) -> dict[str, str]:
     return {key: raw(TREES[key], parents[key], AUTHORS[key], COMMITTERS[key], STAMPED[key]) for key in "abc"}
 
 
-def drafted(worktree: str = WT, shas: Mapping[str, str] = SHAS) -> dict[tuple[str, ...], object]:
-    """The answers of a branch `task` holding drafts A, B and C on `main` with no origin, rewritten to A2, B2 and C2."""
+def drafted(worktree: str = WT, shas: Mapping[str, str] = SHAS, digest: str = DIGEST) -> dict[tuple[str, ...], object]:
+    """The answers of a branch `task` holding drafts A, B and C on `main` with no origin, rewritten to A2, B2 and C2
+    under `digest`."""
     s = shas
     raws = draft_raws(shas)
     return {**on_task(s["c"], f"{s['c']} {s['b']}\n{s['b']} {s['a']}\n{s['a']} {s['base']}\n",
                       f"{s['a']} {s['base']}\n{s['b']} {s['a']}\n{s['c']} {s['b']}\n",
                       {s[key]: raws[key] for key in "abc"}, worktree=worktree),
             hashed(SCRATCH, worktree): [f"{s['a2']}\n", f"{s['b2']}\n", f"{s['c2']}\n"],
-            moved(TASK, s["c2"], s["c"], worktree=worktree): ""}
+            moved(TASK, s["c2"], s["c"], digest=digest, worktree=worktree): ""}
 
 
-def backfilled_calls(worktree: str = WT, shas: Mapping[str, str] = SHAS) -> list[tuple[str, ...]]:
-    """The backfill's calls on `drafted`'s branch: probes, three `cat-file`s, three `hash-object`s, one `update-ref`."""
+def backfilled_calls(worktree: str = WT, shas: Mapping[str, str] = SHAS, digest: str = DIGEST) -> list[tuple[str, ...]]:
+    """The backfill's calls on `drafted`'s branch: probes, three `cat-file`s, three `hash-object`s, one `update-ref`
+    under `digest`."""
     s = shas
     return [*backfill_probes(s["c"], worktree=worktree), cat(s["a"], worktree), cat(s["b"], worktree),
             cat(s["c"], worktree), hashed(SCRATCH, worktree), hashed(SCRATCH, worktree), hashed(SCRATCH, worktree),
-            moved(TASK, s["c2"], s["c"], worktree=worktree)]
+            moved(TASK, s["c2"], s["c"], digest=digest, worktree=worktree)]
 
 
-def drafted_calls(worktree: str = WT, shas: Mapping[str, str] = SHAS) -> list[tuple[str, ...]]:
-    """The step's calls on `drafted`'s branch after the two `check-ignore`s: the retirement stops at C, then the backfill."""
-    return [*retire_probes(worktree=worktree), cat(shas["c"], worktree), *backfilled_calls(worktree, shas)]
+def drafted_calls(worktree: str = WT, shas: Mapping[str, str] = SHAS, digest: str = DIGEST) -> list[tuple[str, ...]]:
+    """The step's calls on `drafted`'s branch after the `check-ignore`s: the retirement stops at C, then the backfill."""
+    return [*retire_probes(worktree=worktree), cat(shas["c"], worktree), *backfilled_calls(worktree, shas, digest)]
 
 
 def old(message: str = OLD_MESSAGE) -> str:

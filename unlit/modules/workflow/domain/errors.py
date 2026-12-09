@@ -104,21 +104,33 @@ class RepositoryLockTimeoutError(RuntimeError):
 
 
 class UntaggedDocumentsError(RuntimeError):
-    """The spec and the plan are committed, but no commit on the branch carries this plan's hash.
+    """The documents are committed, but no commit on the branch carries their hash.
 
-    `plan_hash`, `spec_path` and `plan_path` are as given; `str()` names all three and says the documents must be committed
-    with the trailer, or removed, by hand.
+    `plan_hash`, `spec_path` and `plan_path` are as given; at least one path is a `str`, and both `None` is a
+    `ValueError`. `str()` names the hash and the one or two documents, and says they must be committed with the trailer,
+    or removed, by hand.
     """
 
-    def __init__(self, *, plan_hash: str, spec_path: str, plan_path: str) -> None:
+    def __init__(self, *, plan_hash: str, spec_path: str | None, plan_path: str | None) -> None:
+        if spec_path is None and plan_path is None:
+            raise ValueError("UntaggedDocumentsError needs a spec_path, a plan_path or both, got neither")
         self.plan_hash = plan_hash
         self.spec_path = spec_path
         self.plan_path = plan_path
-        super().__init__(
-            f"{spec_path} and {plan_path} have nothing to commit, but no commit on this branch carries the trailer "
-            f"Plan-Hash: {plan_hash}. The documents are tracked and untagged, so a resumed run would read them as debris. "
-            "Commit them with the trailer, or remove them, by hand."
-        )
+        if spec_path is not None and plan_path is not None:
+            message = (
+                f"{spec_path} and {plan_path} have nothing to commit, but no commit on this branch carries the trailer "
+                f"Plan-Hash: {plan_hash}. The documents are tracked and untagged, so a resumed run would read them as debris. "
+                "Commit them with the trailer, or remove them, by hand."
+            )
+        else:
+            document = plan_path if spec_path is None else spec_path
+            message = (
+                f"{document} has nothing to commit, but no commit on this branch carries the trailer "
+                f"Plan-Hash: {plan_hash}. The document is tracked and untagged, so a resumed run would read it as debris. "
+                "Commit it with the trailer, or remove it, by hand."
+            )
+        super().__init__(message)
 
 
 class SharedStaleBranchError(RuntimeError):

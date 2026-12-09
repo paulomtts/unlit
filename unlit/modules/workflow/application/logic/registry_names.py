@@ -1,5 +1,5 @@
-"""The plain functions and result classes a workflow declaration may name, by name: read-only, and only those an
-unchecked workflow uses; bound methods and the check names are not here."""
+"""The plain functions and result classes a workflow declaration may name, by name, read-only; bound methods and the
+names only a checked workflow may use are not here."""
 
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
@@ -11,6 +11,7 @@ from unlit.modules.workflow.application.logic.gates import (
     implement_blocked_gate,
     plan_hash_gate_adapter,
     review_blockers_gate,
+    review_commits_gate,
     review_gate,
     stale_branch_gate,
     step_ok_gate,
@@ -37,6 +38,7 @@ GATES: Mapping[str, Callable[..., Any]] = MappingProxyType({
     "implement_blocked": implement_blocked_gate,
     "review_blockers": review_blockers_gate,
     "review": review_gate,
+    "review_commits": review_commits_gate,
     "verification_passed": verification_passed_gate,
     "plan_hash": plan_hash_gate_adapter,
     "step_ok": step_ok_gate,

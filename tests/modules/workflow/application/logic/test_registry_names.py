@@ -7,6 +7,7 @@ from unlit.modules.workflow.application.logic.gates import (
     plan_hash_gate,
     plan_hash_gate_adapter,
     review_blockers_gate,
+    review_commits_gate,
     review_gate,
     stale_branch_gate,
     step_ok_gate,
@@ -34,6 +35,7 @@ NAMED_GATES = {
     "implement_blocked": implement_blocked_gate,
     "review_blockers": review_blockers_gate,
     "review": review_gate,
+    "review_commits": review_commits_gate,
     "verification_passed": verification_passed_gate,
     "step_ok": step_ok_gate,
 }
