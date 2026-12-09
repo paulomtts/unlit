@@ -178,3 +178,52 @@ def test_a_missing_profile_has_no_checker():
     values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
 
     assert (values, values.check) == (ProfileValues(), None)
+
+
+TASK_EDITS = {"name": "task", "remove": ["validate_plan"]}
+
+
+def test_a_profile_with_a_task_flow_reports_its_edits():
+    profile = replace(FULL, flows=(("task", TASK_EDITS),))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.task_edits == {"name": "task", "remove": ["validate_plan"]}
+
+
+@pytest.mark.parametrize("flows", [
+    pytest.param((), id="no-flow"),
+    pytest.param((("milestone", {"name": "milestone", "remove": ["validate_plan"]}),), id="a-flow-other-than-task"),
+    pytest.param((("task", {"name": "task"}),), id="a-task-flow-that-wrote-no-key"),
+])
+def test_a_profile_with_no_task_flow_reports_no_edits(flows):
+    profile = replace(FULL, flows=flows)
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.task_edits is None
+
+
+def test_a_missing_profile_has_no_edits():
+    profile = replace(FULL, flows=(("task", TASK_EDITS),))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
+
+    assert (values, values.task_edits) == (ProfileValues(), None)
+
+
+FAST_EDITS = {"name": "fast", "remove": ["spec"]}
+
+
+@pytest.mark.parametrize("flows, reported", [
+    pytest.param((("task", TASK_EDITS), ("fast", FAST_EDITS), ("quick", {"name": "quick"})),
+                 {"task": TASK_EDITS, "fast": FAST_EDITS}, id="the-flows-that-wrote-a-key"),
+    pytest.param((("fast", FAST_EDITS), ("task", TASK_EDITS)), {"fast": FAST_EDITS, "task": TASK_EDITS},
+                 id="in-file-order"),
+    pytest.param((), None, id="no-flow"),
+    pytest.param((("quick", {"name": "quick"}),), None, id="only-a-flow-that-wrote-no-key"),
+])
+def test_the_flows_that_wrote_a_key_are_reported_by_name(flows, reported):
+    values = ProfileRunSettings(StubProfile(Checked(replace(FULL, flows=flows), found=True))).profile_values(REPO)
+
+    assert (values.flows, list(values.flows or ())) == (reported, list(reported or ()))

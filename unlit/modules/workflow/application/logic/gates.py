@@ -113,20 +113,37 @@ def count_of(value: object) -> float | int:
     return math.nan
 
 
+def _dirty_tree(review: object) -> dict[str, str] | None:
+    """The blocked verdict of a review whose ``porcelain``, as JS text and stripped, is not empty; else ``None``."""
+    raw_porcelain = _field(review, "porcelain")
+    porcelain = ("" if not raw_porcelain else _js_text(raw_porcelain)).strip()
+    if len(porcelain) == 0:
+        return None
+    return {
+        "blocked": "tests",
+        "detail": "worktree still dirty after review, so this subtask's commit "
+        "would not contain this work (nothing was pushed):\n" + porcelain,
+    }
+
+
+def _no_commits(branch: object, base_branch: object) -> dict[str, str]:
+    """The blocked verdict of a branch with no commits on top of its base."""
+    return {
+        "blocked": "implement",
+        "detail": f"branch {branch} has no commits on top of {base_branch} — "
+        "implementation produced nothing to ship.",
+    }
+
+
 def review_gate(
     review: object,
     branch: object,
     base_branch: object,
 ) -> dict[str, str] | None:
     """``None`` to proceed, a blocked verdict to stop, or a ``warn`` dict when the counts are unusable."""
-    raw_porcelain = _field(review, "porcelain")
-    porcelain = ("" if not raw_porcelain else _js_text(raw_porcelain)).strip()
-    if len(porcelain) > 0:
-        return {
-            "blocked": "tests",
-            "detail": "worktree still dirty after review, so this subtask's commit "
-            "would not contain this work (nothing was pushed):\n" + porcelain,
-        }
+    dirty = _dirty_tree(review)
+    if dirty is not None:
+        return dirty
 
     raw_commit = _either_field(review, "commit_count", "commitCount")
     raw_tagged = _either_field(review, "tagged_count", "taggedCount")
@@ -138,11 +155,7 @@ def review_gate(
             f"({_js_text(raw_commit)}/{_js_text(raw_tagged)}) — Plan-Hash gate skipped"
         }
     if commit_count == 0:
-        return {
-            "blocked": "implement",
-            "detail": f"branch {branch} has no commits on top of {base_branch} — "
-            "implementation produced nothing to ship.",
-        }
+        return _no_commits(branch, base_branch)
     if tagged_count < commit_count:
         return {
             "blocked": "implement",
@@ -152,6 +165,31 @@ def review_gate(
             "Do NOT re-run this subtask until the trailers are added "
             "(interactively, by a human) or the work is otherwise preserved.",
         }
+    return None
+
+
+def review_commits_gate(
+    review: object,
+    branch: object,
+    base_branch: object,
+) -> dict[str, str] | None:
+    """``None`` to proceed, a blocked verdict to stop, or a ``warn`` dict when the commit count is unusable; the trailer
+    count is never read.
+
+    A ``porcelain`` that is not empty once read as text and stripped is ``review_gate``'s dirty-tree verdict, whatever the
+    count. Else a ``commit_count`` (or, when that is missing or ``None``, ``commitCount``) that is not a whole number is
+    ``{"warn": "review did not report a usable commit count (<value>)"}``, ``<value>`` the raw field as JS text; a count
+    of 0 is ``review_gate``'s no-commit verdict naming ``branch`` and ``base_branch``; any other count is ``None``. A
+    ``review`` that is not a mapping has no porcelain and no count. It never raises."""
+    dirty = _dirty_tree(review)
+    if dirty is not None:
+        return dirty
+    raw_commit = _either_field(review, "commit_count", "commitCount")
+    commit_count = count_of(raw_commit)
+    if not _is_integer(commit_count):
+        return {"warn": f"review did not report a usable commit count ({_js_text(raw_commit)})"}
+    if commit_count == 0:
+        return _no_commits(branch, base_branch)
     return None
 
 
@@ -316,3 +354,21 @@ def plan_hash_gate_adapter(
 ) -> dict[str, str] | None:
     """``plan_hash_gate`` over the ``plan_hash`` of the docs-commit and review results; a missing result passes."""
     return plan_hash_gate(_plan_hash_of(docs_commit), _plan_hash_of(review))
+
+
+def step_ok_gate(result: object) -> dict[str, str] | None:
+    """``None`` when ``result`` is a mapping whose ``ok`` is exactly ``True``, whatever its ``feedback``; else a blocked
+    verdict at ``step``.
+
+    A mapping whose ``ok`` is anything else is blocked with its ``feedback`` as text, stripped, as the detail, or with
+    "the step answered ok: false and gave no feedback" when that is empty or the feedback is missing or ``None``. A
+    ``result`` that is not a mapping is blocked with "the step returned nothing". It reads nothing but ``result`` and
+    never raises.
+    """
+    if not isinstance(result, Mapping):
+        return {"blocked": "step", "detail": "the step returned nothing"}
+    if result.get("ok") is True:
+        return None
+    feedback = result.get("feedback")
+    detail = "" if feedback is None else str(feedback).strip()
+    return {"blocked": "step", "detail": detail or "the step answered ok: false and gave no feedback"}

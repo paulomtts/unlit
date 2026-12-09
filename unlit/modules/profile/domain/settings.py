@@ -1,6 +1,9 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
+PROMPT_BYTES = 32768
 
 
 def _is_text(value: object) -> bool:
@@ -62,6 +65,24 @@ class TextList:
 
 
 @dataclass(frozen=True)
+class Flag:
+    type = "boolean"
+    accepts = "a boolean"
+
+    def holds(self, value: object) -> bool:
+        return isinstance(value, bool)
+
+
+@dataclass(frozen=True)
+class TableOfTables:
+    type = "table of tables"
+    accepts = "a table of tables"
+
+    def holds(self, value: object) -> bool:
+        return isinstance(value, Mapping) and all(isinstance(item, Mapping) for item in value.values())
+
+
+@dataclass(frozen=True)
 class RelativePath:
     type = "string"
     accepts = "a non-empty relative path"
@@ -83,7 +104,7 @@ class RelativePathList:
         return isinstance(value, list) and all(_is_relative_path(item) for item in value)
 
 
-Rule = Whole | Text | OneOf | TextList | RelativePath | RelativePathList
+Rule = Whole | Text | OneOf | TextList | Flag | TableOfTables | RelativePath | RelativePathList
 
 
 @dataclass(frozen=True)
@@ -107,12 +128,17 @@ class Setting:
     def shown_default(self) -> str:
         if self.default is None:
             return self.unset
+        if isinstance(self.default, bool):
+            return "true" if self.default else "false"
         if isinstance(self.default, tuple):
             return "[" + ", ".join(self.default) + "]"
+        if isinstance(self.default, Mapping):
+            return "{}"
         return str(self.default)
 
 
 _TIMEOUT = Whole(60, 86400)
+_BUILT_IN_STEPS = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
 
 
 SETTINGS: tuple[Setting, ...] = (
@@ -131,4 +157,10 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("check.commands", TextList(), "the checker commands; none means no checker", default=()),
     Setting("check.max_fixes", Whole(1, 5), "how many times the fixer may run for one subtask", default=2),
     Setting("check.protected", RelativePathList(), "what the fixer may not change", default=()),
+    Setting("workflow.<flow>.steps", TextList(), "the steps that do the work of a flow, in order",
+            default=_BUILT_IN_STEPS),
+    Setting("workflow.<flow>.remove", TextList(), "the built-in steps a flow does not run", default=()),
+    Setting("workflow.<flow>.verify", Flag(), "whether the verification suite runs on a flow's subtasks", default=True),
+    Setting("workflow.<flow>.step", TableOfTables(), "what a flow's own steps are, and what changes of its built-in ones",
+            default=MappingProxyType({})),
 )

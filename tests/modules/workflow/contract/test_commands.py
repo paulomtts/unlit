@@ -24,7 +24,7 @@ from unlit.modules.workflow.contract import (
 
 FIELDS = ["workflow", "story_id", "subtask", "repo_dir", "run", "agents", "commands", "card", "parent_story",
           "extra_context", "stop", "resume_from",
-          "check_commands", "max_fixes", "protected"]
+          "check_commands", "max_fixes", "protected", "task_edits"]
 
 
 @dataclass(frozen=True)
@@ -128,3 +128,8 @@ def test_a_walk_validates_no_checker_value_and_compares_them_by_value():
 
 def test_a_check_protects_no_path_by_default():
     assert CheckWorktree(Path("/abs/wt"), ("chk",)).protected == ()
+
+
+def test_a_walk_carries_no_flow_by_default():
+    assert a_command().task_edits is None
+    assert a_command(task_edits={"verify": False}) != a_command()

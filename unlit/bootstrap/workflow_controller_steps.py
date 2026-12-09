@@ -1,9 +1,11 @@
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
 from unlit.modules.runs.contract import CheckConfig
 from unlit.modules.runs.domain.errors import (
     CardStatusError,
+    InvalidWorkflowError,
     RepositoryBusyError,
     UnfinishedMergeError,
     WorkflowStepError,
@@ -17,6 +19,8 @@ from unlit.modules.workflow.contract import (
     CheckUnrunnable,
     CheckWorktree,
     CheckWorktreeResult,
+    DescribeWorkflows,
+    DescribeWorkflowsResult,
     EnsureWorktree,
     EnsureWorktreeResult,
     GitFailed,
@@ -38,9 +42,11 @@ from unlit.modules.workflow.contract import (
     SuiteMissing,
     SuiteUnrunnable,
     SuiteVerified,
+    TaskEditsRefused,
     TipMerged,
     VerifySuite,
     VerifySuiteResult,
+    WorkflowsDescribed,
     WorktreeChecked,
     WorktreeEnsured,
 )
@@ -62,6 +68,8 @@ class _Workflow(Protocol):
     def refresh_repository(self, cmd: RefreshRepository) -> RefreshRepositoryResult: ...
 
     def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult: ...
+
+    def describe_workflows(self, cmd: DescribeWorkflows) -> DescribeWorkflowsResult: ...
 
 
 class WorkflowControllerSteps:
@@ -166,3 +174,10 @@ class WorkflowControllerSteps:
                 raise CardStatusError(message)
             case StepRefused(message):
                 raise ValueError(message)
+
+    def workflow_digests(self, max_fixes: int | None, task_edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        match self._workflow.describe_workflows(DescribeWorkflows(max_fixes, task_edits)):
+            case WorkflowsDescribed(workflows):
+                return {each.name: each.digest for each in workflows}
+            case TaskEditsRefused(problems):
+                raise InvalidWorkflowError([(each.key, each.message) for each in problems])

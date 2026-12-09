@@ -40,6 +40,7 @@ from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
+from unlit.cli.commands import workflow as workflow_commands
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.clock import SystemClock
 from unlit.infra.file_lock import FlockFiles
@@ -672,12 +673,6 @@ def _runs(
         milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
     )
 
-    def digests(cap: int | None) -> dict[str, str]:
-        return {each.name: each.digest for each in workflow.describe_workflows(DescribeWorkflows(cap)).workflows}
-
-    def task_digest(cap: int | None) -> str:
-        return digests(cap)["task"]
-
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
 
@@ -703,7 +698,7 @@ def _runs(
     milestone_resume = MilestoneResumeService(records)
     engine = MilestoneEngineService(
         records, PlanRecordService(records), upkeep, milestone_resume, comments, posters, supervisors, integrations,
-        clock, digests,
+        clock, steps.workflow_digests,
     )
     story_preflights = StoryPreflightService(records, board_port, clock, upkeep, census)
     milestone_preflights = MilestonePreflightService(records, board_port, clock, milestone_resume, upkeep, census)
@@ -712,7 +707,7 @@ def _runs(
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, records, drivers, comments, clock)
     board_runs = BoardRunService(board_preflights, milestones.run_async, graph)
-    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, task_digest)
+    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, steps.workflow_digests)
 
     return RunsController(
         cards,
@@ -730,7 +725,7 @@ def _runs(
         resume=ResumeService(records, clock, isolation, task_resumes, milestones, phases=phases),
         flags=RunFlagsService(
             records, RunSettingsService(ProfileRunSettings(profile)), phases, isolation=isolation,
-            base=BaseBranchService(steps),
+            base=BaseBranchService(steps), workflows=steps,
         ),
         check=ShapeCheckService(records, board_port),
     )
@@ -742,6 +737,7 @@ def _cli() -> Typer:
 
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
+    cli.add_typer(workflow_commands.app, name="workflow")
     prompt_commands.register(cli)
     projects_commands.register(cli)
     board_commands.register(cli)

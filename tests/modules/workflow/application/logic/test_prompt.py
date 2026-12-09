@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 
 from unlit.modules.workflow.application.logic.prompt import FEEDBACK_TITLE, INPUT_NAMES, INPUT_PRODUCERS, render_prompt
-from unlit.modules.workflow.domain.errors import EngineError
+from unlit.modules.workflow.domain.errors import AnswerMissing, EngineError
+from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt, RepoDocument, RepoDocuments
 from unlit.modules.workflow.domain.results import ExploreResult, Verification
@@ -245,6 +246,27 @@ def test_a_context_that_cannot_supply_a_declared_input_is_refused(declared, give
     error = refusal(declared, given)
 
     assert (error.phase, error.parameter, error.reason) == (declared.name, parameter, reason)
+
+
+@pytest.mark.parametrize("declared, given, missing", [
+    pytest.param(phase(["lint"]), context(), True, id="a step's answer the context lacks is missing"),
+    pytest.param(phase(["plan_hash"], name="fix", role="fixer"), without("docs_commit"), True,
+                 id="plan_hash with no docs_commit result is missing"),
+    pytest.param(phase(["findings"], name="fix", role="fixer"), context(), True,
+                 id="findings with no check result is missing"),
+    pytest.param(phase(["explore"], name="spec"), without("explore"), False,
+                 id="explore the context lacks is a plain refusal"),
+    pytest.param(phase(["merge_tip"], name="resolve", role="resolver"), context(), False,
+                 id="merge_tip the caller did not give is a plain refusal"),
+    pytest.param(phase(["findings"], name="fix", role="fixer"), context(check="red"), False,
+                 id="a check result that is not a mapping is a plain refusal"),
+    pytest.param(phase(["findings"], name="fix", role="fixer"), context(check={"clean": False}), False,
+                 id="a check result with no findings list is a plain refusal"),
+    pytest.param(phase(["plan_hash"], name="fix", role="fixer"), context(docs_commit={"committed": True}), False,
+                 id="a docs_commit result with no plan_hash is a plain refusal"),
+])
+def test_an_answer_no_step_pooled_is_refused_as_missing(declared, given, missing):
+    assert isinstance(refusal(declared, given), AnswerMissing) is missing
 
 
 def test_spec_path_and_plan_path_render_as_the_path_alone():
@@ -597,3 +619,60 @@ def test_a_phase_that_does_not_declare_the_fix_inputs_needs_none_of_their_keys()
 
     assert rendered.inputs == ("branch", "plan_hash")
     assert not {"check", "checks", "protected"} & set(context())
+
+
+TABLE_REFUSAL = (
+    "is not an input this engine knows how to resolve; the fixed §7 table is: "
+    "base_branch, branch, card, checks, conflict_files, explore, feedback, findings, merge_tip, parent_story, "
+    "plan_hash, plan_path, protected, repo_docs, spec_path, verification"
+)
+
+
+def test_an_input_naming_an_earlier_phase_renders_its_result():
+    lint = {"ok": False, "feedback": "verification failed: uv run lint — exit 1 — café"}
+    survey = ExploreResult(
+        refused=False,
+        reason=None,
+        summary="read engine.py",
+        verification=Verification(full_suite=["uv run pytest"], typecheck="", lint=["uv run ruff check"]),
+    )
+
+    rendered = render_prompt(phase(["branch", "lint", "survey"]), context(lint=lint, survey=survey))
+
+    assert rendered.inputs == ("branch", "lint", "survey")
+    assert section(rendered, "lint") == json.dumps(lint, indent=2, ensure_ascii=False)
+    assert "café" in section(rendered, "lint")
+    assert section(rendered, "survey") == json.dumps(survey.model_dump(mode="json"), indent=2, ensure_ascii=False)
+    assert rendered.text.endswith(f"\n## lint\n{section(rendered, 'lint')}\n\n## survey\n{section(rendered, 'survey')}\n")
+
+
+@pytest.mark.parametrize("value, body", [
+    pytest.param(None, "null", id="none"),
+    pytest.param({}, "{}", id="an empty mapping"),
+    pytest.param("", '""', id="an empty string"),
+    pytest.param([Path("/repo/a.md")], '[\n  "/repo/a.md"\n]', id="a value json cannot encode renders as its string"),
+])
+def test_an_earlier_phase_result_renders_even_when_empty(value, body):
+    assert section(render_prompt(phase(["lint"]), context(lint=value)), "lint") == body
+
+
+def test_a_table_name_keeps_its_table_meaning_when_the_context_has_the_key():
+    rendered = render_prompt(phase(["plan_hash"]), context(plan_hash="not-this"))
+
+    assert section(rendered, "plan_hash") == PLAN_HASH
+
+
+@pytest.mark.parametrize("name", sorted(set(RESERVED_CONTEXT_KEYS) - INPUT_NAMES))
+def test_a_reserved_key_is_never_an_input(name):
+    given = context(worktree="/wt", repo_dir="/repo")
+
+    error = refusal(phase([name]), given)
+
+    assert name in given
+    assert (error.phase, error.parameter, error.reason) == ("implement", name, f"{name!r} {TABLE_REFUSAL}")
+
+
+def test_an_unknown_name_absent_from_the_context_is_still_refused():
+    error = refusal(phase(["lint"]), context())
+
+    assert (error.phase, error.parameter, error.reason) == ("implement", "lint", f"'lint' {TABLE_REFUSAL}")

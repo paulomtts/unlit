@@ -26,7 +26,7 @@ class DocsBackfillService:
         self._scratch = scratch
         self._clock = clock
 
-    def retire_stale_branch(self, worktree: str, base_branch: str, digest: str, documents: tuple[str, str]) -> str | None:
+    def retire_stale_branch(self, worktree: str, base_branch: str, digest: str, documents: tuple[str, ...]) -> str | None:
         """Preserve and recreate the branch at `HEAD` when every commit of `HEAD` on neither `<base>` nor `origin/<base>`
         carries some plan hash, none carries `digest`, and the worktree is clean apart from `documents`; returns the ref
         that keeps the old tip (`refs/unlit/stale/<branch>/<sha8>-<UTC stamp>`), or `None` when nothing was done. The
@@ -68,7 +68,7 @@ class DocsBackfillService:
         self._restore(worktree, saved)
         return preserved
 
-    def _saved(self, worktree: str, documents: tuple[str, str]) -> list[tuple[str, str]]:
+    def _saved(self, worktree: str, documents: tuple[str, ...]) -> list[tuple[str, str]]:
         saved = []
         for path in documents:
             try:

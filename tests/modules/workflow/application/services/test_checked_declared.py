@@ -132,3 +132,11 @@ def test_each_repair_cap_has_its_own_digest_apart_from_the_task_s():
     assert repair_digests.isdisjoint(task_digests)
     assert BUILT.service.repair(2) == BUILT.service.repair(2)
     assert BUILT.service.repair(2).digest() == BUILT.service.repair(2).digest()
+
+
+def test_the_checked_digests_are_pinned():
+    service = BUILT.service
+    assert service.task(1).digest() == "a44ba900f077e2b2171be5a802fbbf30bec791b3e0e7e0c2af01d21df3a8725b"
+    assert service.task(2).digest() == "cb1cd3fdab5f155740e4a183a6fa59c103647f6699e8cfbd418fe613bc40cefc"
+    assert service.repair(1).digest() == "1c15a10dd1f45ce8ffcc4cbb45e011f8e3fb148242bb4be0963e5c4c6eac2cbc"
+    assert service.repair(2).digest() == "17e83a271bc2d69e3be1dd4fec0df044c32dde92517448fb2742bceabe41c82c"

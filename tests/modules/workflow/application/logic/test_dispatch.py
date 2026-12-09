@@ -145,14 +145,18 @@ def test_broken_gate_message(detail, then):
     assert broken_gate_message("explore", detail) == then
 
 
-@pytest.mark.parametrize("phase, overrides, run_default, then", [
-    pytest.param("explore", {"explore": 120.0}, 600.0, 120.0, id="the phase override wins"),
-    pytest.param("spec", {"explore": 120.0}, 600.0, 600.0, id="the run default is next"),
-    pytest.param("explore", {}, None, 1800.0, id="neither is 1800"),
-    pytest.param("spec", {"explore": 120.0}, None, 1800.0, id="only another phase's override is 1800"),
-    pytest.param("explore", {"integrate": 300.0}, 600.0, 600.0, id="an override for another phase is not read"),
-    pytest.param("explore", {"explore": 2.0}, 2.5, 2.0, id="a sub-floor override passes through"),
-    pytest.param("spec", {"explore": 2.0}, 2.5, 2.5, id="a sub-floor run default passes through"),
+@pytest.mark.parametrize("phase, overrides, run_default, declared, then", [
+    pytest.param("explore", {"explore": 120.0}, 600.0, None, 120.0, id="the phase override wins"),
+    pytest.param("spec", {"explore": 120.0}, 600.0, None, 600.0, id="the run default is next"),
+    pytest.param("explore", {}, None, None, 1800.0, id="neither is 1800"),
+    pytest.param("spec", {"explore": 120.0}, None, None, 1800.0, id="only another phase's override is 1800"),
+    pytest.param("explore", {"integrate": 300.0}, 600.0, None, 600.0, id="an override for another phase is not read"),
+    pytest.param("explore", {"explore": 2.0}, 2.5, None, 2.0, id="a sub-floor override passes through"),
+    pytest.param("spec", {"explore": 2.0}, 2.5, None, 2.5, id="a sub-floor run default passes through"),
+    pytest.param("implement", {"implement": 120.0}, None, 3600.0, 120.0, id="an override beats the declared limit"),
+    pytest.param("implement", {}, 600.0, 3600.0, 3600.0, id="the declared limit beats the run default"),
+    pytest.param("implement", {}, None, 60.0, 60.0, id="the declared limit beats 1800"),
+    pytest.param("implement", {"explore": 5.0}, None, 90.0, 90.0, id="another phase's override does not beat it"),
 ])
-def test_timeout_for(phase, overrides, run_default, then):
-    assert timeout_for(phase, overrides, run_default) == then
+def test_timeout_for(phase, overrides, run_default, declared, then):
+    assert timeout_for(phase, overrides, run_default, declared) == then

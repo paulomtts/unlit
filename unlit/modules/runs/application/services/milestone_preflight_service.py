@@ -64,6 +64,7 @@ class MilestonePreflightService:
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
         checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
@@ -84,11 +85,12 @@ class MilestonePreflightService:
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
         `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit
-        wait and checker (`None` when `checks` is not given); `harness_override` is not read. A resume runs no git and
-        reads no clock: its record is the loaded run with
-        `harness_override` applied, `started`, stamped with its milestone's id, the given suite and opt-out, and the
-        given launcher and warning only when `launcher` is not `None`; `max_limit_wait_hours` and `checks` are not read
-        on a resume, the loaded run's limit wait and checker are kept. `resumed` is the loaded run, unchanged.
+        wait, checker (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when
+        it is not given); `harness_override` is not read. A resume runs no git and reads no clock: its record is the
+        loaded run with `harness_override` applied, `started`, stamped with its milestone's id, the given suite and
+        opt-out, and the given launcher and warning only when `launcher` is not `None`; `max_limit_wait_hours`,
+        `checks` and `task_edits` are not read on a resume, the loaded run's limit wait, checker and task edits are
+        kept. `resumed` is the loaded run, unchanged.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
@@ -134,6 +136,7 @@ class MilestonePreflightService:
                     harness_timeouts=dict(harness_timeouts or {}),
                     max_limit_wait_hours=max_limit_wait_hours,
                     check=checks,
+                    task_edits=None if task_edits is None else dict(task_edits),
                 ),
                 milestone_id=milestone_card.id,
             )

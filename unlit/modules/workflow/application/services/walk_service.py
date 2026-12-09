@@ -8,7 +8,7 @@ from unlit.modules.workflow.application.logic.dispatch import timeout_for
 from unlit.modules.workflow.application.logic.document_paths import document_paths
 from unlit.modules.workflow.application.logic.limit_wait import turn_allowance
 from unlit.modules.workflow.application.logic.prompt import render_prompt
-from unlit.modules.workflow.application.logic.protected_paths import protected_entries
+from unlit.modules.workflow.application.logic.protected_paths import prompt_paths, protected_entries
 from unlit.modules.workflow.application.logic.resume import (
     checkpoint_label,
     mismatch_message,
@@ -26,18 +26,21 @@ from unlit.modules.workflow.application.services.checkpoint_service import Check
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
-from unlit.modules.workflow.contract import WalkSubtask
+from unlit.modules.workflow.contract import AgentSettings, WalkSubtask
 from unlit.modules.workflow.domain.adoption import Adoption
 from unlit.modules.workflow.domain.checkpoint import NextTurn, SavedCheckpoint
+from unlit.modules.workflow.domain.declaration import FlowPlan
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError
-from unlit.modules.workflow.domain.phases import Workflow
+from unlit.modules.workflow.domain.phases import AgentPhase, Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
 from unlit.modules.workflow.domain.walk_plan import WalkPlan
 
 REPAIR_NEEDS_CHECKER = "the repair workflow needs a checker, and the walk was given none"
+NO_VERIFICATION = "no verification: this flow has no verify step, so no suite ran on {branch}"
+"""The warning a `task` walk with a flow that has no `verify` step ends with."""
 
 
 class WalkService:
@@ -70,23 +73,30 @@ class WalkService:
         """Walk the subtask `cmd` names through its workflow and return the engine's summary, `resumed_at` set.
 
         The workflow is `repair` for `cmd.max_fixes`; `integrate`; or `task`, the checked `task` for `cmd.max_fixes`
-        when `cmd.check_commands` is not empty. A `repair` walk with no `cmd.check_commands` raises `EngineError` (no
-        phase) before anything else. Nothing is recorded, run or asked of git before the engine is called, but a resume's
+        when `cmd.check_commands` is not empty. With `cmd.task_edits`, `task` and `repair` are those the flow composes
+        into (`integrate` does not read it), and a flow that does not resolve raises `WorkflowDeclarationError` before
+        anything is recorded, run or asked of git. A `repair` walk with no `cmd.check_commands` raises `EngineError`
+        (no phase) before the flow is read. Nothing is recorded, run or asked of git before the engine is called, but a resume's
         worktree check. The binding is the subtask's context, then `cmd.extra_context`, then the workflow's document
         paths, then `repo_documents`, the conventions documents read through the `RepoDocReader` (the subtask's worktree
         when its folder exists, else the repository); with `cmd.check_commands`, `checks` (those commands, as a list) and
-        `protected` (`protected_entries` of `cmd.protected`) follow last, over any extra key of those names, and a
-        protected path `protected_entries` refuses raises its `ValueError`. An extra key the engine owns raises
+        `protected` (`protected_entries` of `cmd.protected`, followed, with `cmd.task_edits` and for a `task` or `repair`
+        walk, by the prompt path of every table of the flow's plan, each normalized and once) follow last,
+        over any extra key of those names,
+        and a protected path `protected_entries` refuses raises its `ValueError`. An extra key the engine owns raises
         `EngineError` (no phase), and so does an unresolvable document path. A resume saved under another digest of the
         workflow raises `CheckpointMismatch`. A resume whose worktree folder is missing asks git to add it again: a
         branch that survived keeps the resume, with one warning; a gone branch or an error declines it, with one warning,
         and the walk starts over; the check never raises. A kept resume continues from the saved agent with its floor
-        and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk.
-        Either way the saved agent's name is freed before the walk. The summary's warnings are the engine's, then every
-        warning the walk's agent runner collected. The engine's `EngineError` and `JournalBusy` propagate.
+        and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk. An
+        agent phase's launcher timeout is the run's `harness_timeouts` entry for it, else its `limit`, else the run's
+        `harness_timeout`, else the default. Either way the saved agent's name is freed before the walk. The summary's
+        warnings are the engine's, then every warning the walk's agent runner collected, then, for a `task` walk with `cmd.task_edits` whose
+        workflow has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. The engine's `EngineError` and
+        `JournalBusy` propagate.
         """
-        workflow = self._workflow(cmd)
-        binding = self._binding(cmd, workflow)
+        workflow, flow_plan = self._workflow(cmd)
+        binding = self._binding(cmd, workflow, flow_plan)
         warnings: list[str] = []
         saved_agent: Mapping[str, Any] | None = None
         adopt: Adoption | None = None
@@ -103,9 +113,7 @@ class WalkService:
                 adopt = saved.checkpoint.floor
                 head = NextTurn.of(saved.checkpoint.agent)
                 resumed_at = None if head is None else head.phase
-        launcher_timeout = partial(
-            timeout_for, overrides=cmd.agents.harness_timeouts, run_default=cmd.agents.harness_timeout
-        )
+        launcher_timeout = partial(self._launcher_timeout, workflow, cmd.agents)
         plan = WalkPlan(
             self._deps(cmd, workflow, warnings, adopt),
             binding,
@@ -115,20 +123,26 @@ class WalkService:
             launcher_timeout,
         )
         summary = self._engine.walk(plan)
-        summary.warnings = [*summary.warnings, *plan.deps.agent_runner.warnings]
+        summary.warnings = [*summary.warnings, *plan.deps.agent_runner.warnings, *self._unverified(cmd, workflow)]
         summary.resumed_at = resumed_at
         return summary
 
-    def _workflow(self, cmd: WalkSubtask) -> Workflow:
+    def _workflow(self, cmd: WalkSubtask) -> tuple[Workflow, FlowPlan | None]:
         if cmd.workflow == "repair":
             if not cmd.check_commands:
                 raise EngineError(REPAIR_NEEDS_CHECKER)
-            return self._workflows.repair(cmd.max_fixes)
+            repair = self._workflows.repair(cmd.max_fixes, cmd.task_edits)
+            if cmd.task_edits is None:
+                return repair, None
+            return repair, self._workflows.explain(cmd.max_fixes, cmd.task_edits)[1]
         if cmd.workflow == "integrate":
-            return self._workflows.integrate()
-        return self._workflows.task(cmd.max_fixes if cmd.check_commands else None)
+            return self._workflows.integrate(), None
+        max_fixes = cmd.max_fixes if cmd.check_commands else None
+        if cmd.task_edits is None:
+            return self._workflows.task(max_fixes), None
+        return self._workflows.explain(max_fixes, cmd.task_edits)
 
-    def _binding(self, cmd: WalkSubtask, workflow: Workflow) -> dict[str, Any]:
+    def _binding(self, cmd: WalkSubtask, workflow: Workflow, flow_plan: FlowPlan | None) -> dict[str, Any]:
         binding = subtask_context(cmd.subtask, cmd.repo_dir, cmd.commands, card=cmd.card, parent_story=cmd.parent_story)
         refused = reserved_keys_error(cmd.extra_context)
         if refused is not None:
@@ -138,11 +152,26 @@ class WalkService:
         binding["repo_documents"] = self._repo_docs.read(cmd.subtask.worktree_path, cmd.repo_dir)
         if cmd.check_commands:
             protected = protected_entries(cmd.protected)
+            if flow_plan is not None:
+                protected = protected_entries([*protected, *prompt_paths(flow_plan)])
             binding.pop("checks", None)
             binding.pop("protected", None)
             binding["checks"] = list(cmd.check_commands)
             binding["protected"] = protected
         return binding
+
+    @staticmethod
+    def _unverified(cmd: WalkSubtask, workflow: Workflow) -> list[str]:
+        if cmd.workflow != "task" or cmd.task_edits is None or "verify" in workflow.phase_names:
+            return []
+        return [NO_VERIFICATION.format(branch=cmd.subtask.branch)]
+
+    @staticmethod
+    def _launcher_timeout(workflow: Workflow, agents: AgentSettings, name: str) -> float:
+        phase = workflow.phase(name)
+        limit = phase.limit if isinstance(phase, AgentPhase) else None
+        declared = None if limit is None else limit.total_seconds()
+        return timeout_for(name, agents.harness_timeouts, agents.harness_timeout, declared)
 
     def _worktree_kept(self, cmd: WalkSubtask, saved: SavedCheckpoint, warnings: list[str]) -> bool:
         subtask = cmd.subtask

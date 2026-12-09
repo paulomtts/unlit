@@ -456,9 +456,10 @@ class Rig:
 
     By default every phase of `task` and `integrate` passes: git adds `WT` on the existing branch, commits the spec and
     the plan and finds the merge finished; the files hold `WT`, and the spec author's and the planner's launches write the
-    spec and the validated plan; the board holds `CARD`; every command answers `suite`, but a checker command, which
-    answers the next of `checker` (the last repeats; by default one clean findings document); every role answers
-    `CLEAN`. The attempt folders of `ATTEMPT_PHASES` exist for the suite logs and the files.
+    spec and the validated plan; the board holds `CARD`; every command answers `suite`, but a command matched by
+    `answers` (each `(when, answer)` as `FakeCommandRunner` takes it, tried first) and a checker command, which answers
+    the next of `checker` (the last repeats; by default one clean findings document); every role answers `CLEAN`. The
+    attempt folders of `ATTEMPT_PHASES` and of `step_phases` exist for the suite logs and the files.
     `results`, `ends` and `on_launch` script the launcher by role (see `ScriptedLauncher`);
     `git` overrides git's answers by argv; `worktree_files` adds files under `WT` by relative name;
     `board` and `sleeper` replace those fakes.
@@ -477,16 +478,18 @@ class Rig:
         suite: CommandResult = GREEN,
         worktree_files: Mapping[str, str] | None = None,
         checker: Sequence[CommandResult] = (CommandResult(0, clean_check(), ""),),
+        answers: Sequence[tuple[Sequence[str], CommandResult | BaseException]] = (),
+        step_phases: Sequence[str] = (),
     ) -> None:
-        attempt_folders = [run.folder / CARD_ID / f"{phase}.{n}" for run in (RUN, OTHER_RUN) for phase in ATTEMPT_PHASES
-                           for n in range(1, 10)]
+        attempt_folders = [run.folder / CARD_ID / f"{phase}.{n}" for run in (RUN, OTHER_RUN)
+                           for phase in (*ATTEMPT_PHASES, *step_phases) for n in range(1, 10)]
         self.clock = FakeClock(NOW)
         self.git = FakeGitPort({**clean_git(), **(git or {})})
         self.files = FakeFiles(files={Path(WT) / name: body for name, body in (worktree_files or {}).items()},
                                folders=[Path(WT), *attempt_folders])
         self.board = FakeBoardPort() if board is None else board
         self.board.add_card(CARD.title, card_id=CARD_ID, status="in_progress")
-        self.runner = CheckingRunner(checker, [(["uv"], suite)], directories=[WT])
+        self.runner = CheckingRunner(checker, [*answers, (["uv"], suite)], directories=[WT])
         self.logs = FakeSuiteLogs(attempt_folders)
         self.sleeper = FakeSleeper() if sleeper is None else sleeper
         self.dispatch_files = FakeDispatchFiles()

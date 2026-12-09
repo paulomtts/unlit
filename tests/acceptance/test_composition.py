@@ -270,6 +270,73 @@ _BUSY_WALK = _APP + textwrap.dedent(
 )
 
 
+_EDITED_WALKS = textwrap.dedent(
+    """
+    import json
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
+    from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
+    from unlit.modules.runs.domain.errors import SubtaskWalkError
+    from unlit.modules.workflow.contract import WalkRefused
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo = Path(sys.argv[1])
+    subtask = SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt")
+
+
+    class Recording:
+        def __init__(self):
+            self.commands = []
+
+        def walk_subtask(self, cmd):
+            self.commands.append(cmd)
+            return WalkRefused(None, "recorded")
+
+
+    def walked(task_edits):
+        run = Run(
+            id="20261208T090000Z-c3c3c3c3", workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m6",
+            status="started", started_at="2026-12-08T09:00:00Z",
+            config=RunConfig(check=CheckConfig(commands=["chk --all"], max_fixes=3, protected=[]), task_edits=task_edits),
+        )
+        workflow = Recording()
+        walker = WorkflowSubtaskWalker(workflow, run, repo.parent / "run")
+        walks = {
+            "task": lambda: walker.walk_task(
+                story_id=STORY, subtask=subtask, repo_dir=repo, commands=(),
+                card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+                parent_story=Card(id=STORY, title="Story", status="in_progress"),
+                extra_context={}, stop=StopSignal(), resume_from=None,
+            ),
+            "integrate": lambda: walker.walk_integrate(
+                story_id=STORY, subtask=subtask, repo_dir=repo, commands=(), extra_context={}, stop=None,
+                resume_from=None,
+            ),
+            "repair": lambda: walker.walk_repair(
+                story_id=STORY, subtask=subtask, repo_dir=repo, commands=(), extra_context={}, stop=None,
+                resume_from=None,
+            ),
+        }
+        sent = {}
+        for name, walk in walks.items():
+            try:
+                walk()
+            except SubtaskWalkError:
+                pass
+            cmd = workflow.commands[-1]
+            sent[name] = [cmd.workflow, cmd.task_edits]
+        return sent
+
+
+    print(json.dumps({
+        "edited": walked({"name": "task", "remove": ["validate_plan"]}),
+        "plain": walked(None),
+    }), flush=True)
+    """
+)
+
+
 _CHECKER = textwrap.dedent(
     """
     import json
@@ -492,6 +559,16 @@ def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path)
     assert raised == ["RecordsRefusedError", "StoreBusyError", True]
 
 
+def test_the_walker_hands_the_runs_edits_to_the_walk(tmp_path: Path) -> None:
+    walks = json.loads(finished(child(_EDITED_WALKS, str(tmp_path / "repo"))))
+
+    flow = {"name": "task", "remove": ["validate_plan"]}
+    assert walks == {
+        "edited": {"task": ["task", flow], "integrate": ["integrate", None], "repair": ["repair", flow]},
+        "plain": {"task": ["task", None], "integrate": ["integrate", None], "repair": ["repair", None]},
+    }
+
+
 def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes(tmp_path: Path) -> None:
     repo = a_repository(tmp_path)
     app, data = an_app(tmp_path)
@@ -521,6 +598,38 @@ def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tm
 
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
         WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
+
+
+def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    assert WorkflowControllerSteps(app.workflow).workflow_digests(None, None) == {
+        "task": "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
+        "integrate": "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1",
+    }
+
+
+@pytest.mark.parametrize("max_fixes, task_edits, names", [
+    pytest.param(None, None, ["task", "integrate"], id="no cap and no flow: task and integrate"),
+    pytest.param(2, None, ["task", "integrate", "repair"], id="a cap adds repair"),
+    pytest.param(None, {"remove": ["spec"]}, ["task", "integrate"], id="a flow with no cap: task and integrate"),
+    pytest.param(1, {"remove": ["spec"]}, ["task", "integrate", "repair"], id="a flow with a cap adds repair"),
+])
+def test_the_steps_adapter_answers_the_workflows_its_fake_answers(tmp_path: Path, max_fixes, task_edits, names) -> None:
+    app, _ = an_app(tmp_path)
+
+    assert list(WorkflowControllerSteps(app.workflow).workflow_digests(max_fixes, task_edits)) == names
+
+
+def test_the_steps_adapter_raises_what_workflow_refuses_of_a_declaration(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(RuntimeError) as caught:
+        WorkflowControllerSteps(app.workflow).workflow_digests(None, {"steps": ["worktree"]})
+
+    assert (type(caught.value).__name__, caught.value.problems) == (
+        "InvalidWorkflowError", (("steps[0]", "'worktree' is placed by the engine and is not written"),),
+    )
 
 
 def test_the_runs_steps_adapter_checks_a_clean_worktree(tmp_path: Path) -> None:

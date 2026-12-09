@@ -1,6 +1,9 @@
+from types import MappingProxyType
+
 import pytest
 
 from unlit.modules.runs.application.logic.new_run_settings import new_run_settings
+from unlit.modules.runs.domain.errors import UnknownFlowError
 from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import ProfileValues, RecordedSettings, SettingFlags
 
@@ -14,6 +17,7 @@ PROFILE = ProfileValues(
     specs_dir="p/specs",
     plans_dir="p/plans",
     check=CheckConfig(commands=["make lint"], max_fixes=3, protected=["tests/a.py"]),
+    task_edits={"name": "task", "remove": ["validate_plan"]},
 )
 """A profile that sets every value it can, each differently from the flags and the built-in defaults."""
 
@@ -140,3 +144,79 @@ def test_a_new_run_takes_the_profile_checker(flags):
 ])
 def test_a_silent_profile_gives_no_checker(flags):
     assert new_run_settings(flags, ProfileValues()).check is None
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_new_run_takes_the_profile_edits(flags):
+    edits = new_run_settings(flags, PROFILE).task_edits
+
+    assert (edits, type(edits)) == ({"name": "task", "remove": ["validate_plan"]}, dict)
+
+
+def test_edits_given_as_a_read_only_mapping_are_recorded_as_a_dict():
+    profile = ProfileValues(task_edits=MappingProxyType({"name": "task", "remove": ["validate_plan"]}))
+
+    edits = new_run_settings(SettingFlags(), profile).task_edits
+
+    assert (edits, type(edits)) == ({"name": "task", "remove": ["validate_plan"]}, dict)
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_silent_profile_gives_no_edits(flags):
+    assert new_run_settings(flags, ProfileValues()).task_edits is None
+
+
+TASK_FLOW = {"name": "task", "remove": ["validate_plan"]}
+FAST_FLOW = {"name": "fast", "remove": ["spec"], "verify": False}
+FLOWED = ProfileValues(task_edits=TASK_FLOW, flows={"task": TASK_FLOW, "fast": FAST_FLOW})
+"""A profile whose flows `task` and `fast` both wrote a key."""
+
+FAST_ONLY = ProfileValues(flows={"fast": FAST_FLOW})
+"""A profile whose only flow that wrote a key is `fast`."""
+
+
+@pytest.mark.parametrize("workflow, profile, edits", [
+    pytest.param(None, FLOWED, TASK_FLOW, id="no-flag-is-the-profile-task-edits"),
+    pytest.param(None, FAST_ONLY, None, id="no-flag-and-no-task-flow"),
+    pytest.param("fast", FLOWED, FAST_FLOW, id="named"),
+    pytest.param("fast", FAST_ONLY, FAST_FLOW, id="named-without-a-task-flow"),
+    pytest.param("task", FLOWED, TASK_FLOW, id="task-written"),
+    pytest.param("task", FAST_ONLY, None, id="task-not-written-is-the-bundled-task"),
+    pytest.param("task", ProfileValues(), None, id="task-with-a-silent-profile"),
+])
+def test_the_named_flow_is_the_task_edits(workflow, profile, edits):
+    assert new_run_settings(SettingFlags(workflow=workflow), profile).task_edits == edits
+
+
+def test_the_named_flow_is_recorded_as_a_new_dict():
+    flow = MappingProxyType({"name": "fast", "remove": ["spec"]})
+
+    edits = new_run_settings(SettingFlags(workflow="fast"), ProfileValues(flows={"fast": flow})).task_edits
+
+    assert (edits, type(edits)) == ({"name": "fast", "remove": ["spec"]}, dict)
+
+
+@pytest.mark.parametrize("name, profile, names, message", [
+    pytest.param("quick", FLOWED, ("fast", "task"), "'quick' names no flow of the profile; it has: fast, task",
+                 id="sorted-names"),
+    pytest.param("quick", ProfileValues(), (), "'quick' names no flow of the profile; it has: none", id="no-flows"),
+    pytest.param("", FLOWED, ("fast", "task"), "'' names no flow of the profile; it has: fast, task", id="empty-name"),
+])
+def test_an_unknown_flow_raises_with_the_names_sorted(name, profile, names, message):
+    with pytest.raises(UnknownFlowError) as caught:
+        new_run_settings(SettingFlags(workflow=name), profile)
+
+    assert (caught.value.name, caught.value.names, str(caught.value), isinstance(caught.value, ValueError)) == (
+        name, names, message, True,
+    )
+
+
+def test_the_flow_is_chosen_before_a_settings_rule():
+    with pytest.raises(UnknownFlowError):
+        new_run_settings(SettingFlags(max_concurrent=0, workflow="quick"), FLOWED)

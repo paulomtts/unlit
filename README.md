@@ -103,6 +103,261 @@ protected = ["architecture/", "tests/architecture/"]
 
 What a run does with a checker is under [The checker loop](#the-checker-loop).
 
+### A workflow
+
+The `[workflow]` table is optional. Without it, a run does a card the built-in way: the fourteen phases of `task`
+(seventeen with a checker). Every table under `[workflow]` is a **flow**, one way of doing a card. `task` is the flow a
+run uses unless you choose another with `--workflow` (see [Choosing a flow](#choosing-a-flow)).
+
+**A flow.**
+
+| Key | Accepts | Default | Meaning |
+|---|---|---|---|
+| `workflow.<flow>.steps` | a list of 1 to 20 step names, each once | the seven built-in ones | the steps that do the work, in order |
+| `workflow.<flow>.remove` | a list of built-in step names, each once | `[]` | the built-in steps this flow does not run |
+| `workflow.<flow>.verify` | `true` or `false` | `true` | `false`: no suite runs on a subtask |
+| `workflow.<flow>.step` | a table of step tables | none | what an own step is; what changes of a built-in one |
+
+- The seven built-in steps are `explore`, `spec`, `validate_spec`, `plan`, `validate_plan`, `implement` and `review`,
+  in that order. `remove` takes only these.
+- You write `steps` or `remove`, never both: the flow's `steps` is refused with `cannot be combined with remove`. List
+  the steps, or remove from the built-in ones.
+- A name of `steps` is a built-in step, or the name of an own step that has a table under `step`.
+- A flow's name is 1 to 40 characters of `a-z`, `0-9` and `_`, starting with a letter. `integrate` and `repair` are
+  refused: they are the engine's own workflows.
+- A flow stands alone: `[workflow.quick]` takes nothing from `[workflow.task]`.
+- The engine's steps (`worktree`, `mark_in_progress`, `plan_check`, `mark_validated`, `docs_commit`, `check`,
+  `recheck`, `verify`, `mark_done`) are not yours to write, in `steps`, in `remove` or as a step's name: the engine
+  places them (see [What the engine places for you](#what-the-engine-places-for-you)).
+
+**A step.** A table `[workflow.<flow>.step.<name>]` changes a built-in step, or describes an own step: an **own agent
+step** has a `prompt`, an **own command step** has `run`.
+
+| Key | A built-in step | An own agent step | An own command step |
+|---|---|---|---|
+| `prompt`: a path of a file inside the repository | replaces the built-in prompt | **required** | refused |
+| `run`: a list of 1 to 8 commands | refused | refused | **required** |
+| `instructions`: at most 2000 characters | appended to the built-in prompt; refused with `prompt` | refused | refused |
+| `model`: a non-empty string | the model on the default harness | the same; default: the built-in reviewer's | refused |
+| `inputs`: a list of input names | replaces the built-in list | default below | refused |
+| `blocks`: `true` or `false` | refused: a built-in step has its own gates | default `true` | default `true` |
+| `on_fail`: a step name | where a failure sends the work | the same, only with `blocks = true` | the same, only with `blocks = true` |
+| `max_loops`: 1 to 5, default 1 | how often `on_fail` may send it back | the same, only with `on_fail` | the same, only with `on_fail` |
+| `timeout_minutes`: 1 to 1440 | the step's time limit | the same | refused |
+| `after`: a step name | refused | where it goes, in a flow with no `steps` | the same |
+
+- The built-in steps a table may name are the seven, and `fix` when the repository has a [checker](#a-checker).
+- An own step's name follows a flow's name rule. An own step needs `after` in a flow with no `steps`, and refuses
+  it in a flow with `steps` (list it in `steps` instead).
+- An own agent step that writes no `inputs` reads `card`, `parent_story`, `branch`, `base_branch`, then `spec_path` and
+  `plan_path` when `spec` and `plan` come before it, then `feedback`.
+- An input is a name of the engine's inputs (`card`, `parent_story`, `branch`, `base_branch`, `explore`, `spec_path`,
+  `plan_path`, `plan_hash`, `feedback`, `repo_docs`, `verification`, …; an unknown one is refused with the full list),
+  or the name of an earlier step, which gives that step's answer. An input that no step before it produces is refused:
+  `'<input>' is produced by no step before '<step>'`.
+- An earlier step may be an input only when it always leaves an answer. A step between `plan_check` and `docs_commit`
+  is skipped when the card already has a validated plan, and a step that does not block (`blocks = false`) leaves none
+  when it fails, so naming either is refused: `'<input>' may leave '<step>' no answer: plan_check skips it when the card
+  has a validated plan`, or `'<input>' may leave '<step>' no answer: it does not block, so a failure gives none`.
+- `fix` runs again after Integrate, in the `repair` walk, where no other step runs, no document is written and no
+  card is given, so its `inputs` take only `repo_docs`, `verification`, `branch`, `base_branch`, `feedback`,
+  `findings`, `checks` and `protected`; any other is refused: `'<input>' is not given to fix when it runs again after
+  Integrate; fix may read: …`. A `fix` with its own `prompt` reads `plan_hash` and is told to add the `Plan-Hash`
+  trailer in `task`; in `repair`, after no `docs_commit`, it reads neither. An `on_fail` of `fix` that names a step
+  other than `fix` and `recheck` holds in `task` only: in `repair`, which runs no other step, a failing `fix` stops
+  the card, as the built-in `fix` does.
+- `on_fail` names a step that comes before this one (any step of the flow, for `fix`).
+- `after` places one step directly after the named step of the flow, without listing the flow. Two own steps with the
+  same `after` go in the order of their tables.
+- `result`, `gates`, `role`, `writes`, `retry`, `args`, `when`, `skip_to` and `best_effort` are not keys you write:
+  they are the engine's own grammar.
+
+**Three flows you might write first.** Each table is independent of the others; the prompt file must exist.
+
+```toml
+[workflow.quick]                                   # a quick fix: no spec, no plan
+remove = ["spec", "validate_spec", "plan", "validate_plan"]
+
+[workflow.task.step.review]                        # one more rule for the built-in reviewer
+instructions = "Reject any new dependency that is not in pyproject.toml already."
+
+[workflow.task.step.build]                         # a command, after the coder, that must pass
+after   = "implement"
+run     = ["cargo build --locked"]
+on_fail = "implement"
+
+[workflow.task.step.changelog]                     # advice that never stops the card
+after  = "review"
+prompt = ".unlit/prompts/changelog.md"
+blocks = false
+```
+
+#### What the engine places for you
+
+You write the steps that do the work; the engine places its own steps around them:
+
+- `worktree` first, always: every step runs in the folder it makes.
+- `mark_in_progress` directly after `explore`; with no `explore`, directly after `worktree`.
+- `plan_check` directly before the first of `spec`, `validate_spec` and `plan`, and `mark_validated` directly after
+  `validate_plan`: both only when the flow has `validate_plan`, so a plan nobody validated is never stamped.
+- `docs_commit` whenever the flow has `spec` or `plan`: directly before `implement` when that comes after the last
+  document step, else directly after the last of `spec`, `validate_spec`, `plan` and `validate_plan` (after
+  `mark_validated` when that follows it).
+- `check`, `fix` and `recheck` after the last work step, when the repository has a checker.
+- `verify` after them, unless the flow has `verify = false`.
+- `mark_done` last, always: it closes the card on the board.
+
+`validate_spec` needs `spec` before it, and `validate_plan` needs `plan`. With `remove`, a validator whose subject you
+removed is left out with it, and `unlit workflow show` lists it under `left_out`. With `steps`, such a list is refused:
+`'validate_plan' needs the step 'plan' before it`.
+
+#### What a step reads when another is taken off
+
+For each built-in step whose `inputs` you did not write, an input whose step is not in the flow before it is left
+out, and the step reads this in its place:
+
+| Input | Comes from | In its place |
+|---|---|---|
+| `explore` | `explore` | nothing |
+| `spec_path` | `spec` | `card`, `parent_story` |
+| `plan_path` | `plan` | `spec_path` when `spec` comes earlier, else `card`, `parent_story` |
+| `plan_hash` | `docs_commit` | nothing |
+
+The replacement stands where the input stood, and no name is read twice. The step is told what it lost by an
+[engine note](#the-engine-notes). In the `quick` flow above, `implement` reads `card`, `parent_story`, `branch`,
+`base_branch`, and `review` reads `branch`, `base_branch`, `card`, `parent_story`.
+
+Three gates read what another step produces:
+
+| Gate | On | While the flow has | Otherwise |
+|---|---|---|---|
+| `plan_hash` | `review` | `docs_commit` | does not apply |
+| `review` | `review` | `docs_commit` | `review_commits`: a dirty tree or no commits stops the card; tagged commits are not counted |
+| `verification` | `explore` | `verify` | does not apply |
+
+While the flow has `verify`, the `verification` gate is never lost: with no `explore`, `worktree` carries it, so a run
+with no suite stops before any agent runs. No other gate changes.
+
+`docs_commit` commits the documents the flow writes: a spec and a plan; a plan alone; or a spec alone. Its hash is the
+plan's, or the spec's when there is no plan, and the trailer is `Plan-Hash` either way, so a flow with a spec and no
+plan still tags every code commit. A flow with neither `spec` nor `plan` has no `docs_commit` and writes no document.
+
+#### An own step's answer, and `blocks`
+
+An own agent step answers `{ok, feedback}`: `ok` is false when something must change before the card can go on;
+`feedback` says what, for whoever will change it, or, with `ok` true, gives advice or is empty. An own command step
+answers the same: `ok` is whether every command exited 0, `feedback` the failing command, its exit code and the end of
+its output. Its commands run in the worktree as the suite's do: split into words, no shell.
+
+| `blocks` | `ok` is false | the step itself fails (a bad answer, a harness error) |
+|---|---|---|
+| `true` | the step stops with `feedback`: with `on_fail`, the named step runs again with that text as its `feedback`, at most `max_loops` times; without it, the card escalates | the card escalates |
+| `false` | nothing stops | a warning, and the card goes on |
+
+- A step that another step's `on_fail` names always reads `feedback`: `on_fail = "implement"` reaches the built-in
+  coder.
+- Advice reaches the card: the card's done comment gains one line `advice (<step>): <feedback>` for each own step whose
+  `feedback` is not blank, on one line.
+
+#### A prompt, a model, a time limit
+
+- A prompt is a relative path from the folder of `unlit.toml`, inside the repository. It is read once, when the run
+  starts, and the run records its text: editing the file later changes nothing for that run. `unlit resume` keeps the
+  run's flow, prompts included, and reads no profile.
+- A prompt that cannot be read refuses the run before any git call, from `unlit profile check` and `unlit run` alike,
+  as a problem under `workflow.<flow>.step.<step>.prompt`:
+
+  | Case | Message |
+  |---|---|
+  | not a string, or blank | `must be a path` |
+  | starts with `/`, or a part is `..` | `must be a relative path with no '..' part` |
+  | no such file, or a folder | `names no file: <path>` |
+  | resolves outside the repository | `resolves outside the repository: <path>` |
+  | more than 32768 bytes | `is <n> bytes; a prompt is at most 32768` |
+  | not UTF-8 | `is not valid UTF-8: <path>` |
+  | the file holds only whitespace | `is empty: <path>` |
+
+- `unlit profile check` shows each prompt as `{path, sha256, bytes}`, never its text.
+- `prompt` replaces the built-in prompt and its method. `instructions` keeps both and adds your text after them; use it
+  for a rule or two.
+- `model` is the model on the run's default harness. An own agent step with none runs on the built-in reviewer's.
+- `timeout_minutes` is the step's real time limit. The first that is set wins: `--harness-timeout PHASE=SECONDS` or
+  `harness.timeouts.<phase>` (built-in step names only), then `timeout_minutes`, then the run's
+  `--harness-timeout SECONDS` or `harness.timeout`, then 1800 seconds.
+- The [checker](#a-checker)'s fixer cannot change a prompt file of the run's flow, as it cannot change `unlit.toml`.
+
+#### The engine notes
+
+A step whose prompt is yours may lose an instruction a gate or a later step depends on, and a built-in prompt may
+speak of a plan the flow does not have. So the engine adds a section `## Engine notes` to such a step's brief, after
+its inputs, opening with `The engine that runs you adds these. Where they differ from the instructions above, these
+win.` A step of the built-in flow with its built-in prompt gets none. You cannot switch a note off.
+
+- `one_shot`: your prompt; run every command in the foreground to its end.
+- `no_commit`: your prompt, and `docs_commit` comes later; never run `git commit`.
+- `writes_spec`, `writes_plan`: your prompt on `spec` or `plan`; write the document to the path in `## spec_path`
+  (`## plan_path`).
+- `trailer`: your prompt, and `docs_commit` comes earlier; end every commit message with `Plan-Hash: <hash>` from
+  `## plan_hash`. Such a step always reads `plan_hash`.
+- `answer_explore`, `answer_spec`, `answer_plan`, `answer_critic` (both validators), `answer_implement`: your prompt on
+  that built-in step; what each field of its answer means and what the gate reads of it.
+- `review_facts_tagged`: your prompt on `review`, and `docs_commit` comes earlier; commit every change, run three git
+  commands and report `porcelain`, `commit_count`, `tagged_count` and `plan_hash`.
+- `review_facts`: your prompt on `review`, in a flow with no `docs_commit`; the same with two commands, `tagged_count`
+  0 and `plan_hash` `""`.
+- `fix_rules`: your prompt on `fix`; change no path of `## protected`, commit the work, leave the tree clean.
+- `no_explore`, `no_spec`, `no_plan`, `no_plan_hash`: a built-in prompt whose input was left out; work from the
+  sections the brief has.
+
+#### Choosing a flow
+
+```bash
+unlit run --story <id> --branch-prefix <prefix> --workflow quick
+```
+
+- `--workflow NAME` names a flow of `unlit.toml`, on a card, a story, a milestone or the board; it is not listed in
+  `unlit run --help`. Without it the run uses `task`. Another name is refused before anything is read but the profile:
+  `Invalid value for '--workflow': names no workflow of <root>/unlit.toml; it has: <the flows, sorted>` (exit 2).
+- A run has one flow. It is recorded with the run, `unlit resume` keeps it, and every relaunch command the run prints
+  carries `--workflow NAME` (none for `task`).
+- A milestone whose cards need different flows is run as more than one run. The cards of one story share a flow: run
+  the story that needs another flow first, on its own (`unlit run --story <id> --workflow quick`), then the milestone,
+  which does the rest with `task`.
+
+#### Seeing a flow: `unlit workflow show`
+
+```bash
+unlit workflow show [NAME] [--path PATH] [--step STEP] [--pretty]
+```
+
+It reads the profile at `PATH` (default the current folder) and prints the flow `NAME` (default `task`; the built-in
+flow when the file has no `[workflow]` table) phase by phase, as JSON: `workflow`, `digest`, `flow` (one entry per
+phase: `name`, `kind`, `does`, `prompt`, `model`, `minutes`, `inputs`, `blocks`, `on_fail`, `notes`), `left_out` (each
+`{step, needs}`) and `warnings`. `kind` is `agent`, `command` or `engine`; `prompt` is `built-in` or your path.
+
+- `--step STEP` prints that one phase, with `text`: what its brief holds before the inputs (the built-in role's text
+  and method, or your file), then its instructions and engine notes.
+- To change one sentence of a built-in prompt, read it with `--step`, then add `instructions`, or copy the text into a
+  file and name it as `prompt`.
+- A flow with `verify = false` shows the warning `no verification: this flow has no verify step, so no suite runs on a
+  subtask`. Each subtask of such a run carries a like warning in the run's report, and its done comment says
+  `verified: nothing (this flow has no verify step)`. Merged bases and Integrate still verify with `verify.commands`.
+  `unlit profile check` validates the flow but prints no warning.
+- A name the profile does not hold: `UnknownWorkflow`, `'<name>' names no workflow of <path>; it has: <flows>`. A
+  step the flow does not have: `UnknownStep`, `'<step>' names no step of the workflow <name>; it has: <steps>`.
+
+#### What you cannot do
+
+| You cannot | Why |
+|---|---|
+| give each card of one milestone run its own flow | a run has one flow; run the odd story first, on its own |
+| change the prompt of `resolve`, the agent step of `integrate` | a flow is a flow of `task` |
+| give a step its own answer shape or its own gate | `{ok, feedback}` covers stop, loop and advise |
+| give a step a list of tools | no harness enforces one |
+| give a model per harness, or `harness.timeouts` for an own step's name | `model` is the default harness's; use `timeout_minutes` |
+| run steps in parallel, or a step under a condition | a run takes one step after another |
+| remove `mark_in_progress`, `mark_done` or the checker's steps | they are the engine's; remove the `[check]` table to have no checker |
+
 ## Board
 
 unlit keeps a local board for each project: cards (units of work), issues (bugs, questions, findings), comments,
@@ -280,6 +535,8 @@ unlit import board.json           # add --yes to replace projects that are not e
 the usage guide: cards and containers, issues, blocking, documents, links, comments and output.
 
 ## Runs
+
+A run does each card with the flow `task`, or the flow `--workflow NAME` names; see [A workflow](#a-workflow).
 
 ```bash
 unlit run --milestone M --branch-prefix p            # every remaining subtask, then the integrate branch

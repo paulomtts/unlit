@@ -1,8 +1,10 @@
-"""Which paths a check protects from its fixer, how git's listings of them read, and which of them differ between two
-fingerprints."""
+"""Which paths a check protects from its fixer, the prompt files of a flow's plan, how git's listings of them read, and
+which of them differ between two fingerprints."""
 
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
+
+from unlit.modules.workflow.domain.declaration import FlowPlan
 
 PROFILE_FILE = "unlit.toml"
 """The repository's profile, protected by every check."""
@@ -38,6 +40,13 @@ def changed_paths(before: Mapping[str, str], after: Mapping[str, str]) -> list[s
     """Every key of `before` or `after` that the other lacks or holds with another value, sorted, each once."""
     keys = {*before, *after}
     return sorted(key for key in keys if key not in before or key not in after or before[key] != after[key])
+
+
+def prompt_paths(plan: FlowPlan) -> tuple[str, ...]:
+    """The `path` of the `prompt` of every table of `plan` that holds one, in the plan's order, as written."""
+    return tuple(
+        str(table["prompt"]["path"]) for table in plan.tables if isinstance(table.get("prompt"), Mapping)
+    )
 
 
 def pathspecs(entries: Iterable[str]) -> list[str]:

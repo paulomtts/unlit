@@ -19,7 +19,7 @@ from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.adapters.workflow_compiler import Compiled, WorkflowCompiler
 from unlit.modules.workflow.domain.checkpoint import NextTurn
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy
+from unlit.modules.workflow.domain.errors import AgentPhaseFailed, AnswerMissing, EngineError, JournalBusy
 from unlit.modules.workflow.domain.phases import AgentPhase, Step, Workflow
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.run_state import RunDeps
@@ -152,6 +152,16 @@ def render(phase, table) -> RenderedPrompt:
     return RenderedPrompt(phase=phase.name, text=f"# phase: {phase.name}", sections=())
 
 
+def render_from_table(phase, table) -> RenderedPrompt:
+    """`render`, refusing each input of `phase` that is not a key of `table` as the prompt renderer refuses a step's
+    answer it is not given."""
+    for name in phase.inputs:
+        if name not in table:
+            raise AnswerMissing(f"{name!r} is not an input this engine knows how to resolve", phase=phase.name,
+                                parameter=name)
+    return render(phase, table)
+
+
 def stopping(stop: StopSignal, story: str = STORY) -> Callable[[dict], StepOutcome]:
     """A step answer that triggers `stop` for `story`, then succeeds."""
 
@@ -176,13 +186,13 @@ class Scene:
 
 def a_scene(workflow: Workflow, **given: Any) -> Scene:
     """A plan to walk `workflow` with fresh stubs, seeded with `BINDING`. `given` may name `steps`, `runner` (`None`
-    leaves the run with no agent runner), `checkpoints`, `stop`, `turn_allowance`, `agent_name`, `saved_agent`,
+    leaves the run with no agent runner), `render`, `checkpoints`, `stop`, `turn_allowance`, `agent_name`, `saved_agent`,
     `stale_name` and `launcher_timeout`."""
     steps = given.get("steps", StubSteps())
     runner = given.get("runner", StubRunner())
     checkpoints = given.get("checkpoints", StubCheckpoints())
     deps = RunDeps(workflow, None, STORY, None, runner, lambda: None, stop=given.get("stop"), checkpoints=checkpoints,
-                   steps=steps, render=render, turn_allowance=given.get("turn_allowance", 0.0))
+                   steps=steps, render=given.get("render", render), turn_allowance=given.get("turn_allowance", 0.0))
     plan = WalkPlan(deps, BINDING, given.get("agent_name", f"run-1:card-{next(NAMES)}"), given.get("saved_agent"),
                     given.get("stale_name"), given.get("launcher_timeout"))
     return Scene(plan, steps, runner, checkpoints)
@@ -283,6 +293,32 @@ def test_an_error_after_a_phase_ran_escalates_at_the_running_phase():
     assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "a", "RuntimeError: x")
     assert (summary.results, scene.steps.ran) == ({"a": {"from": "a"}}, ["a"])
     assert scene.checkpoints.reasons == ["turn", "turn", "escalated"]
+
+
+def test_reading_the_answer_of_a_step_that_left_none_escalates_with_a_checkpoint():
+    reads_lint = Workflow(a_name(), (Step("lint", noop, best_effort=True),
+                                     AgentPhase("b", "explorer", ("lint",), None, timeout=DECLARED)))
+    steps = StubSteps(answers={"lint": StepOutcome(ok=False, detail="red")})
+    scene = a_scene(reads_lint, steps=steps, render=render_from_table)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.failed_phase) == ("escalated", "b")
+    assert "'lint' is not an input this engine knows how to resolve" in summary.detail
+    assert (scene.runner.contexts, scene.steps.calls) == ([], [("escalate", "b", summary.detail)])
+    assert (scene.checkpoints.reasons, scene.checkpoints.turn_phases()) == (["turn", "turn", "escalated"], ["lint", "b"])
+
+
+def test_a_repair_fix_reading_a_step_the_repair_walk_never_ran_escalates_with_a_checkpoint():
+    repair = Workflow(a_name(), (AgentPhase("fix", "fixer", ("card", "lint"), None, timeout=DECLARED),
+                                 Step("recheck", noop)))
+    scene = a_scene(repair, render=render_from_table)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.failed_phase, scene.runner.contexts) == ("escalated", "fix", [])
+    assert "parameter 'lint'" in summary.detail
+    assert (scene.checkpoints.reasons, scene.steps.calls) == (["turn", "escalated"], [("escalate", "fix", summary.detail)])
 
 
 def test_an_engine_error_propagates_and_writes_no_after_run_row():

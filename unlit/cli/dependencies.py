@@ -5,6 +5,7 @@ from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.workflow.application.controller import WorkflowController
 
 
 def profile_controller(ctx: typer.Context) -> ProfileController:
@@ -25,6 +26,10 @@ def runstore_controller(ctx: typer.Context) -> RunstoreController:
 
 def runs_controller(ctx: typer.Context) -> RunsController:
     return ctx.obj.runs
+
+
+def workflow_controller(ctx: typer.Context) -> WorkflowController:
+    return ctx.obj.workflow
 
 
 def verify_json(ctx: typer.Context) -> str | None:

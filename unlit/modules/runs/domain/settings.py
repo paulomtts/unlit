@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,7 +24,9 @@ class ProfileValues:
     """What a repository's profile sets for a run; a field is `None` when the profile is silent about it.
 
     `harness_timeout` and `harness_timeouts` are in seconds; `harness_timeouts` is keyed by phase name. `check` is the
-    profile's checker, `None` when the profile names no checker command.
+    profile's checker, `None` when the profile names no checker command. `task_edits` is the document of the
+    profile's flow `task`, `None` when the profile declares none. `flows` is every flow of the profile that wrote a
+    key, its document by its name; `None` when none did.
     """
 
     base_branch: str | None = None
@@ -36,13 +38,16 @@ class ProfileValues:
     specs_dir: str | None = None
     plans_dir: str | None = None
     check: CheckConfig | None = None
+    task_edits: Mapping[str, object] | None = None
+    flows: Mapping[str, Mapping[str, object]] | None = None
 
 
 @dataclass(frozen=True)
 class SettingFlags:
     """What the caller's flags set for a run; a field is `None` when its flag was not given.
 
-    `harness_timeout` and `harness_timeouts` are in seconds; `harness_timeouts` is keyed by phase name.
+    `harness_timeout` and `harness_timeouts` are in seconds; `harness_timeouts` is keyed by phase name. `workflow` is
+    the name `--workflow` gave.
     """
 
     base_branch: str | None = None
@@ -52,6 +57,7 @@ class SettingFlags:
     harness_timeout: float | None = None
     harness_timeouts: Mapping[str, float] | None = None
     max_limit_wait_hours: float | None = None
+    workflow: str | None = None
 
 
 class RecordedSettings(BaseModel):
@@ -93,6 +99,9 @@ class RecordedSettings(BaseModel):
 
     check: CheckConfig | None = None
     """The checker the run runs with; `None` means the run has no checker."""
+
+    task_edits: dict[str, Any] | None = None
+    """The document of the flow the run walks; `None` means the bundled workflow."""
 
 
 @dataclass(frozen=True)

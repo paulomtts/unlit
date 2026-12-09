@@ -27,17 +27,20 @@ from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
+from unlit.cli.commands import workflow as workflow_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.workflow.application.controller import WorkflowController
 
 
 class _Obj:
     def __init__(self, version: str, profile: ProfileController | None, projects: ProjectsController | None,
                  board: BoardController | None, runstore: RunstoreController | None, runs: RunsController | None,
-                 verify_json: str | None = None, argv_warnings: tuple[str, ...] = ()) -> None:
+                 verify_json: str | None = None, argv_warnings: tuple[str, ...] = (),
+                 workflow: WorkflowController | None = None) -> None:
         self.version = version
         self.profile = profile
         self.projects = projects
@@ -46,6 +49,7 @@ class _Obj:
         self.runs = runs
         self.verify_json = verify_json
         self.argv_warnings = argv_warnings
+        self.workflow = workflow
 
 
 @pytest.fixture
@@ -53,10 +57,11 @@ def client():
     def build(profile: ProfileController | None = None, version: str = "0.0.0", projects: ProjectsController | None = None,
               board: BoardController | None = None, runstore: RunstoreController | None = None,
               runs: RunsController | None = None, verify_json: str | None = None,
-              argv_warnings: tuple[str, ...] = ()):
+              argv_warnings: tuple[str, ...] = (), workflow: WorkflowController | None = None):
         cli = Typer()
         root.register(cli)
         cli.add_typer(profile_commands.app, name="profile")
+        cli.add_typer(workflow_commands.app, name="workflow")
         prompt_commands.register(cli)
         projects_commands.register(cli)
         board_commands.register(cli)
@@ -80,6 +85,6 @@ def client():
         run_commands.register(cli)
         return partial(
             CliRunner().invoke, cli,
-            obj=_Obj(version, profile, projects, board, runstore, runs, verify_json, argv_warnings),
+            obj=_Obj(version, profile, projects, board, runstore, runs, verify_json, argv_warnings, workflow),
         )
     return build

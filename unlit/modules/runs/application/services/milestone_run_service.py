@@ -38,6 +38,7 @@ class MilestoneRunService:
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
         checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
     ) -> dict[str, Any]:
         """Run the milestone `milestone` of the repository at `root` in one event loop of its own, and answer the report.
@@ -68,6 +69,7 @@ class MilestoneRunService:
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
             checks=checks,
+            task_edits=task_edits,
             harness_override=harness_override,
         ))
 
@@ -88,6 +90,7 @@ class MilestoneRunService:
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
         checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
         slots: asyncio.Semaphore | None = None,
     ) -> dict[str, Any]:
@@ -120,6 +123,7 @@ class MilestoneRunService:
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
             checks=checks,
+            task_edits=task_edits,
             harness_override=harness_override,
         )
         with ExitStack() as stack:

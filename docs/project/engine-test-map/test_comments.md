@@ -80,7 +80,7 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 | `test_an_over_cap_detail_with_no_reason_is_cut_and_keeps_the_commands:202` | moved | `C::test_an_over_cap_detail_with_no_reason_is_cut_and_keeps_the_commands` | |
 | `test_done_fresh_golden_body:242` | reshaped | `C::test_done_fresh_golden_body` | `results` dict for `SubtaskSummary` |
 | `test_done_resumed_golden_body:261` | reshaped | `C::test_done_resumed_golden_body` | `results` dict for `SubtaskSummary` |
-| `test_done_carries_no_agent_text:280` | reshaped | `C::test_done_carries_no_agent_text` | `report`, `fix_summary`, `tail` in the input dicts |
+| `test_done_carries_no_agent_text:280` | reshaped | `C::test_done_carries_no_agent_text` | `report`, `fix_summary`, `tail` in the input dicts; holds for a card with no own step: an own step's advice reaches the done comment (engine-deviations.md, "A card's done comment carries the advice of its own steps") |
 | `test_done_after_a_skipped_planning_reads_the_found_plan_and_docs_commit_hash:286` | reshaped | `C::test_done_after_a_skipped_planning_reads_the_found_plan_and_docs_commit_hash` | `results` dict for `SubtaskSummary` |
 | `test_canceled_golden_body:309` | moved | `C::test_canceled_golden_body` | |
 | `test_cancel_comment_header_is_canceled:330` | moved | `C::test_cancel_comment_header_is_canceled` | |

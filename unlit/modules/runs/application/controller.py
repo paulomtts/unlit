@@ -269,7 +269,8 @@ class RunsController:
         repository, the settings (each the flag's when given, else the profile's, else the default), the existing
         branch it starts from, and the launcher and warning its isolation gives (both `None` for a dry run);
         `RunFlagRefused` with the option and text of a flag that is malformed or does not fit, decided before anything
-        is located or read; or `SettleRefused` with the store's kind and message for a repository it cannot locate (no
+        is located or read, or of a `--workflow` the profile does not hold, decided after the profile is read and
+        before anything is probed; or `SettleRefused` with the store's kind and message for a repository it cannot locate (no
         profile read), or with the error's class name and text for an invalid or unreadable profile, a value that
         breaks a settings rule, an isolation this host cannot start (`IsolationUnavailableError`, no git run) or a base
         branch that does not exist (`BaseBranchError`). Writes nothing and starts no event loop; any other exception
@@ -371,4 +372,5 @@ def _arguments(cmd: StartRun) -> dict[str, Any]:
         "harness_timeouts": cmd.harness_timeouts,
         "max_limit_wait_hours": cmd.max_limit_wait_hours,
         "checks": cmd.checks,
+        "task_edits": cmd.task_edits,
     }
