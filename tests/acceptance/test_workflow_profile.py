@@ -353,3 +353,31 @@ def test_a_flow_without_verify_says_so(trial: Trial) -> None:
     warning = f"no verification: this flow has no verify step, so no suite ran on {envelope['data']['branch']}"
     assert warning in envelope["data"]["warnings"], envelope
     assert "verified: nothing (this flow has no verify step)" in trial.comments()[-1]
+
+
+FIRST_REVIEW = "Review this card's branch: first edition of the repository's review prompt.\n"
+"""The review prompt the run starts with."""
+
+SECOND_REVIEW = "Review this card's branch: second edition, written after the run started.\n"
+"""The review prompt written into the checkout after the run escalated."""
+
+
+def test_a_prompt_edited_after_the_run_started_does_not_change_its_resume(trial: Trial) -> None:
+    trial.seed(
+        'version = 1\n\n[workflow.task.step.review]\nprompt = ".unlit/prompts/review.md"\n',
+        {".unlit/prompts/review.md": FIRST_REVIEW},
+    )
+    trial.fail_review(branch_of(trial))
+    code, envelope = trial.run_card()
+    run_id = escalated_at(code, envelope, "review")
+    before = trial.attempts(run_id)
+    trial.pass_review()
+    (trial.repo / ".unlit" / "prompts" / "review.md").write_text(SECOND_REVIEW, encoding="utf-8")
+
+    code, envelope = trial.resume(run_id)
+
+    assert done(code, envelope) == run_id
+    made = sorted(name for name in trial.attempts(run_id) - before if name.startswith("review."))
+    assert made, trial.attempts(run_id)
+    brief = trial.brief(run_id, made[-1])
+    assert (brief.startswith(FIRST_REVIEW), SECOND_REVIEW.strip() in brief) == (True, False), brief
