@@ -1580,13 +1580,19 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `EngineError` for any other name, so a phase cannot read another phase's result unless the table has an entry for
   it.
 - **`unlit`.** An input that names an earlier phase of the walk renders that phase's result; a flow's step may name
-  any step before it as an input, and an own step's answer reaches a later step that way.
+  a step before it that always leaves an answer as an input, and an own step's answer reaches a later step that way.
+  A step that may leave none is refused as an input: one between `plan_check` and `docs_commit`, which `plan_check`
+  skips when the card has a validated plan (`'<input>' may leave '<step>' no answer: plan_check skips it when the card
+  has a validated plan`), and one that does not block, either an own step with `blocks = false` or a best-effort
+  built-in step such as `mark_in_progress` (`'<input>' may leave '<step>' no answer: it does not block, so a failure
+  gives none`).
 - **Differs from.** No `am` test and no recording: no built-in phase names another phase as an input, so the built-in
   briefs are unchanged. The pins are
   `tests/modules/workflow/application/logic/test_prompt.py::test_an_input_naming_an_earlier_phase_renders_its_result`,
   `tests/modules/workflow/application/logic/test_prompt.py::test_an_earlier_phase_result_renders_even_when_empty` and
   `tests/modules/workflow/application/logic/test_compose_flow.py::test_written_inputs_are_judged_as_written`.
-- **Commit.** `07d174c3` (a phase as an input), `7f31c962` (an own step's answer).
+- **Commit.** `07d174c3` (a phase as an input), `7f31c962` (an own step's answer), `8f0713c9` (an input that may
+  leave no answer is refused).
 - **Milestone 5.** The replay need expect nothing.
 
 ## A card's done comment carries the advice of its own steps
