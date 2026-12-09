@@ -133,3 +133,91 @@ def test_check_skips_to_mark_done_without_verify():
     assert table_of(plan, "check") == {**CHECKED["check"], "skip_to": "mark_done"}
     assert table_of(plan, "plan_check") == BUNDLED["plan_check"]
     assert plan.warnings == (NO_VERIFY,)
+
+
+SECURITY = {"prompt": PROMPT, "after": "implement"}
+EVERY_INPUT = ["card", "parent_story", "branch", "base_branch", "spec_path", "plan_path", "feedback"]
+AGENT = {"name": "security", "role": "security", "prompt": PROMPT, "result": "step", "blocks": True, "timeout_minutes": 30,
+         "retry": {"max_attempts": 2, "on": ["schema_invalid"]}}
+
+
+@pytest.mark.parametrize("flow, table", [
+    pytest.param(a_flow(tables={"security": SECURITY}), {**AGENT, "inputs": EVERY_INPUT, "gates": ["step_ok"]},
+                 id="blocking, after spec and plan"),
+    pytest.param(a_flow(remove=["spec", "validate_spec", "plan", "validate_plan"], tables={"security": SECURITY}),
+                 {**AGENT, "inputs": ["card", "parent_story", "branch", "base_branch", "feedback"], "gates": ["step_ok"]},
+                 id="blocking, with no spec and no plan"),
+    pytest.param(a_flow(steps=("explore", "plan", "security", "implement", "spec"), tables={"security": {"prompt": PROMPT}}),
+                 {**AGENT, "inputs": ["card", "parent_story", "branch", "base_branch", "plan_path", "feedback"],
+                  "gates": ["step_ok"]}, id="blocking, after plan and before spec"),
+    pytest.param(a_flow(tables={"security": {**SECURITY, "blocks": False}}), {**AGENT, "blocks": False, "inputs": EVERY_INPUT},
+                 id="advisory"),
+    pytest.param(a_flow(tables={"security": {**SECURITY, "model": "claude-opus-5-5", "inputs": ["branch", "base_branch"],
+                                             "on_fail": "implement", "max_loops": 2, "timeout_minutes": 45}}),
+                 {**AGENT, "model": "claude-opus-5-5", "inputs": ["branch", "base_branch"], "gates": ["step_ok"],
+                  "on_fail": {"phase": "implement", "max_loops": 2}, "timeout_minutes": 45, "limit_minutes": 45},
+                 id="every optional key written"),
+])
+def test_an_own_agent_step_becomes_a_phase_table(flow, table):
+    assert table_of(composed(flow), "security") == table
+
+
+BUILD = {"name": "build", "step": "run_commands", "args": {"step_commands": ["cargo build --locked"]}}
+
+
+@pytest.mark.parametrize("written, table", [
+    pytest.param({"run": ["cargo build --locked"], "after": "implement", "on_fail": "implement"},
+                 {**BUILD, "gates": ["step_ok"], "on_fail": {"phase": "implement"}}, id="blocking, with on_fail"),
+    pytest.param({"run": ["cargo build --locked"], "after": "implement", "on_fail": "implement", "max_loops": 3},
+                 {**BUILD, "gates": ["step_ok"], "on_fail": {"phase": "implement", "max_loops": 3}},
+                 id="blocking, with on_fail and max_loops"),
+    pytest.param({"run": ["cargo build --locked"], "after": "implement"}, {**BUILD, "gates": ["step_ok"]}, id="blocking"),
+    pytest.param({"run": ["cargo build --locked"], "after": "review", "blocks": False}, {**BUILD, "best_effort": True},
+                 id="advisory"),
+])
+def test_a_command_step_becomes_a_step_table(written, table):
+    assert table_of(composed(a_flow(tables={"build": written})), "build") == table
+
+
+@pytest.mark.parametrize("checks, name, written, table", [
+    pytest.param((), "implement", {"model": "claude-opus-5-5", "timeout_minutes": 120},
+                 {**BUNDLED["implement"], "model": "claude-opus-5-5", "timeout_minutes": 120, "limit_minutes": 120,
+                  "_written": ("model", "timeout_minutes")}, id="implement with model and timeout_minutes"),
+    pytest.param((), "validate_plan", {"max_loops": 3},
+                 {**BUNDLED["validate_plan"], "on_fail": {"phase": "plan", "max_loops": 3}, "_written": ("max_loops",)},
+                 id="max_loops alone on validate_plan"),
+    pytest.param((), "review", {"instructions": "Reject any new dependency.", "inputs": ["branch", "base_branch"],
+                                "on_fail": "implement", "max_loops": 2},
+                 {**BUNDLED["review"], "instructions": "Reject any new dependency.", "inputs": ["branch", "base_branch"],
+                  "on_fail": {"phase": "implement", "max_loops": 2}, "_written": ("instructions", "inputs", "on_fail", "max_loops")},
+                 id="review with instructions, inputs and on_fail"),
+    pytest.param((), "spec", {"prompt": PROMPT}, {**BUNDLED["spec"], "prompt": PROMPT, "_written": ("prompt",)},
+                 id="spec with its own prompt"),
+    pytest.param(CHECK_PHASES, "fix", {"instructions": "Keep each fix to one file."},
+                 {**CHECKED["fix"], "instructions": "Keep each fix to one file.", "_written": ("instructions",)},
+                 id="fix with instructions and a checker"),
+    pytest.param(CHECK_PHASES, "fix", {"on_fail": "review"},
+                 {**CHECKED["fix"], "on_fail": {"phase": "review"}, "_written": ("on_fail",)},
+                 id="fix may send a failure to any work step"),
+])
+def test_a_built_in_table_is_laid_over_its_bundled_one(checks, name, written, table):
+    plan = composed(a_flow(tables={name: written}), checks)
+    assert table_of(plan, name) == table
+    assert [other["name"] for other in plan.tables if "_written" in other] == [name]
+
+
+def test_compose_flow_changes_no_argument():
+    tables = {
+        "implement": {"model": "claude-opus-5-5", "inputs": ["plan_path"]},
+        "security": {"prompt": {"path": ".unlit/prompts/security.md", "text": "Look for secrets."}, "after": "implement",
+                     "inputs": ["branch"]},
+        "build": {"run": ["make"], "after": "security"},
+    }
+    before = copy.deepcopy((TASK, CHECK_PHASES, tables))
+    plan = composed(a_flow(tables=tables), CHECK_PHASES)
+    table_of(plan, "implement")["inputs"].append("extra")
+    table_of(plan, "security")["prompt"]["text"] = "changed"
+    table_of(plan, "security")["inputs"].append("extra")
+    table_of(plan, "build")["args"]["step_commands"].append("extra")
+    table_of(plan, "recheck")["on_fail"]["max_loops"] = 5
+    assert (TASK, CHECK_PHASES, tables) == before
