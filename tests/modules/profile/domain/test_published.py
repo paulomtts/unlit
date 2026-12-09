@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from unlit.modules.profile.domain.published import KEYS, PHASES, Key, Profile
@@ -127,3 +129,27 @@ def test_the_key_catalogue_is_this_table():
         Key("workflow.<flow>.step", "table of tables", "{}", "a table of tables",
             "what a flow's own steps are, and what changes of its built-in ones"),
     )
+
+
+def test_a_loaded_prompt_is_shown_by_its_hash_and_size():
+    loaded = {"after": "review", "prompt": {"path": "p.md", "text": "Be brief.\n"}, "blocks": False}
+    plain = {"after": "plan"}
+    wide = {"prompt": {"path": "e.md", "text": "é\n"}}
+    step = {"a": loaded, "b": plain, "c": wide}
+    profile = _profile(flows=(("task", {"name": "task", "step": step}),))
+    document = profile.as_document()
+    shown = document["workflow"]["task"]["step"]
+    assert shown == {
+        "a": {"after": "review", "prompt": {
+            "path": "p.md", "sha256": "96fb1c7f068c5ce63e2b45fc4aea602d48d5302be6ca033f3e1f0c7148558a49", "bytes": 10,
+        }, "blocks": False},
+        "b": {"after": "plan"},
+        "c": {"prompt": {
+            "path": "e.md", "sha256": "edd3a863872a04239eb29ad4bc12fc892b3d4ae57cc7e786a3697816f8e141c2", "bytes": 3,
+        }},
+    }
+    assert (list(shown["a"]), shown["b"] is plain) == (["after", "prompt", "blocks"], True)
+    assert '"text"' not in json.dumps(document)
+    assert loaded["prompt"] == {"path": "p.md", "text": "Be brief.\n"}
+    assert profile.task_edits["step"] is step
+    assert profile.task_edits["step"]["a"]["prompt"]["text"] == "Be brief.\n"

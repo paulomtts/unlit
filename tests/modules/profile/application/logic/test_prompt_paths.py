@@ -1,6 +1,12 @@
+import copy
+
 import pytest
 
-from unlit.modules.profile.application.logic.prompt_paths import prompt_keys, prompt_path_problem
+from unlit.modules.profile.application.logic.prompt_paths import (
+    prompt_keys,
+    prompt_path_problem,
+    with_prompt_texts,
+)
 
 _NOT_A_PATH = "must be a path"
 _OUT_OF_REPOSITORY = "must be a relative path with no '..' part"
@@ -49,3 +55,34 @@ def test_prompt_keys_lists_every_prompt_in_order():
 ])
 def test_a_document_without_a_prompt_has_no_prompt_keys(document):
     assert prompt_keys(document) == ()
+
+
+def test_with_prompt_texts_loads_every_named_prompt():
+    quick_a = {"prompt": "q.md", "after": "plan"}
+    quick_b = {"after": "review"}
+    quick = {"name": "quick", "step": {"a": quick_a, "b": quick_b}}
+    idle = {"name": "idle", "verify": False}
+    task_z = {"after": "review", "prompt": "z.md", "blocks": False}
+    task = {"name": "task", "verify": False, "step": {"z": task_z}}
+    flows = (("quick", quick), ("idle", idle), ("task", task))
+    before = copy.deepcopy(flows)
+    texts = {"workflow.quick.step.a.prompt": "Q\n", "workflow.task.step.z.prompt": "Z\r\n"}
+    result = with_prompt_texts(flows, texts)
+    assert result == (
+        ("quick", {"name": "quick", "step": {
+            "a": {"prompt": {"path": "q.md", "text": "Q\n"}, "after": "plan"}, "b": {"after": "review"}}}),
+        ("idle", {"name": "idle", "verify": False}),
+        ("task", {"name": "task", "verify": False, "step": {
+            "z": {"after": "review", "prompt": {"path": "z.md", "text": "Z\r\n"}, "blocks": False}}}),
+    )
+    assert flows == before
+    assert (result[1][1] is idle, result[0][1]["step"]["b"] is quick_b) == (True, True)
+    assert (list(result[2][1]), list(result[2][1]["step"]["z"])) == (
+        ["name", "verify", "step"], ["after", "prompt", "blocks"])
+
+
+def test_with_no_text_every_flow_is_the_one_given():
+    quick = {"name": "quick", "step": {"a": {"prompt": "q.md"}}}
+    task = {"name": "task", "verify": False}
+    result = with_prompt_texts((("quick", quick), ("task", task)), {})
+    assert (result[0][1] is quick, result[1][1] is task) == (True, True)

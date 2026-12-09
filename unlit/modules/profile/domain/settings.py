@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review", "resolve")
+PROMPT_BYTES = 32768
 
 
 def _is_text(value: object) -> bool:

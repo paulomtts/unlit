@@ -84,12 +84,11 @@ def _holds(actual: object, expected: object) -> bool:
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
                      {"key": "check.max_fixes", "message": "must be an integer from 1 to 5"}]}},
                  id="a check table out of range fails the check"),
-    pytest.param(FLOWS, ["profile", "check", "{tmp}/unlit.toml"], 0,
-                 {"ok": True, "data": {"profile": {"workflow": {
-                     "quick": {"remove": ["spec", "validate_spec", "plan", "validate_plan"]},
-                     "task": {"verify": False, "step": {"changelog": {
-                         "after": "review", "prompt": ".unlit/prompts/changelog.md", "blocks": False}}}}}}},
-                 id="two flows are printed under the workflow table"),
+    pytest.param(FLOWS, ["profile", "check", "{tmp}/unlit.toml"], 1,
+                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
+                     {"key": "workflow.task.step.changelog.prompt",
+                      "message": "names no file: .unlit/prompts/changelog.md"}]}},
+                 id="a missing prompt names no file"),
     pytest.param(ENGINE_FLOW, ["profile", "check", "{tmp}/unlit.toml"], 1,
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
                      {"key": "workflow.integrate", "message": "is the engine's own workflow"}]}},
@@ -123,6 +122,25 @@ def test_profile(client, tmp_path: Path, text, args, code, expected):
     (tmp_path / "unlit.toml").write_text(text, encoding="utf-8")
     result = client(_filled(args, tmp_path))
     assert (result.exit_code, _holds(json.loads(result.stdout), _filled(expected, tmp_path))) == (code, True)
+
+
+def test_two_flows_are_printed_with_the_prompt_hash(client, tmp_path: Path):
+    (tmp_path / "unlit.toml").write_text(FLOWS, encoding="utf-8")
+    (tmp_path / ".unlit" / "prompts").mkdir(parents=True)
+    (tmp_path / ".unlit" / "prompts" / "changelog.md").write_bytes(b"Add a line to CHANGELOG.md.\n")
+    result = client(["profile", "check", str(tmp_path / "unlit.toml")])
+    assert (result.exit_code, json.loads(result.stdout)["data"]["profile"]["workflow"]) == (0, {
+        "quick": {"remove": ["spec", "validate_spec", "plan", "validate_plan"]},
+        "task": {"verify": False, "step": {"changelog": {
+            "after": "review",
+            "prompt": {
+                "path": ".unlit/prompts/changelog.md",
+                "sha256": "dbe9232747f587ca5c4bcb10196d11307b00b8bc7982832a12144bdab570c1cc",
+                "bytes": 28,
+            },
+            "blocks": False,
+        }}},
+    })
 
 
 def test_explaining_every_key_lists_the_keys(client):
