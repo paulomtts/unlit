@@ -258,6 +258,12 @@ def test_a_context_that_cannot_supply_a_declared_input_is_refused(declared, give
                  id="explore the context lacks is a plain refusal"),
     pytest.param(phase(["merge_tip"], name="resolve", role="resolver"), context(), False,
                  id="merge_tip the caller did not give is a plain refusal"),
+    pytest.param(phase(["findings"], name="fix", role="fixer"), context(check="red"), False,
+                 id="a check result that is not a mapping is a plain refusal"),
+    pytest.param(phase(["findings"], name="fix", role="fixer"), context(check={"clean": False}), False,
+                 id="a check result with no findings list is a plain refusal"),
+    pytest.param(phase(["plan_hash"], name="fix", role="fixer"), context(docs_commit={"committed": True}), False,
+                 id="a docs_commit result with no plan_hash is a plain refusal"),
 ])
 def test_an_answer_no_step_pooled_is_refused_as_missing(declared, given, missing):
     assert isinstance(refusal(declared, given), AnswerMissing) is missing
