@@ -3,19 +3,8 @@ that a workflow may run."""
 
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
+from unlit.modules.workflow.application.logic.bundled_workflows import INTEGRATE, TASK, read_bundled
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
-from unlit.modules.workflow.application.logic.gates import (
-    critic_blockers_gate,
-    exploration_output_gate,
-    implement_blocked_gate,
-    plan_hash_gate_adapter,
-    review_blockers_gate,
-    review_gate,
-    stale_branch_gate,
-    verification_gate,
-    verification_passed_gate,
-)
-from unlit.modules.workflow.application.logic.plan_check import has_validated_plan
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
@@ -30,16 +19,7 @@ from unlit.modules.workflow.contract import WorkflowDescription
 from unlit.modules.workflow.domain.declaration import Registry, StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, Workflow
-from unlit.modules.workflow.domain.results import (
-    CriticResult,
-    ExploreResult,
-    FixResult,
-    ImplementResult,
-    PlanResult,
-    ResolveResult,
-    ReviewResult,
-    SpecResult,
-)
+from unlit.modules.workflow.domain.results import FixResult
 
 
 class DeclaredWorkflowsService:
@@ -81,95 +61,20 @@ class DeclaredWorkflowsService:
         With no `max_fixes`, the fourteen phases from `worktree` to `mark_done`. With a `max_fixes` of at least 1,
         seventeen: `check`, `fix` and `recheck` between `review` and `verify`, `check` skipping to `verify` on a clean
         report, and the fixer running at most `max_fixes` times."""
-        checked = () if max_fixes is None else (
+        workflow = read_bundled(TASK, self.registry()).workflow
+        if max_fixes is None:
+            return workflow
+        at = workflow.phase_names.index("verify")
+        checked = (
             Step("check", self._checks.run, when=check_is_clean, skip_to="verify"),
             *self._fix_and_recheck(max_fixes),
         )
-        return Workflow("task", (
-            Step("worktree", self._worktree.ensure, args={"fast_forward": True}),
-            AgentPhase(
-                "explore",
-                role="explorer",
-                inputs=("card", "parent_story", "repo_docs", "verification"),
-                result=ExploreResult,
-                gates=(exploration_output_gate, verification_gate),
-                retry=Retry(2, ("schema_invalid", "gate_failed")),
-                timeout=agent_timeout(20),
-            ),
-            Step("mark_in_progress", self._rollup.set_status, args={"status": "in_progress"}, best_effort=True),
-            Step("plan_check", self._plan_check.find_validated_plan, when=has_validated_plan, skip_to="docs_commit"),
-            AgentPhase(
-                "spec",
-                role="spec_author",
-                inputs=("card", "explore", "spec_path", "feedback"),
-                result=SpecResult,
-                writes="docs/superpowers/specs/{stem}.md",
-                timeout=agent_timeout(30),
-            ),
-            AgentPhase(
-                "validate_spec",
-                role="spec_critic",
-                inputs=("card", "spec_path"),
-                result=CriticResult,
-                gates=(critic_blockers_gate,),
-                timeout=agent_timeout(20),
-                on_fail=Goto("spec"),
-            ),
-            AgentPhase(
-                "plan",
-                role="planner",
-                inputs=("spec_path", "plan_path", "feedback"),
-                result=PlanResult,
-                writes="docs/superpowers/plans/{stem}.md",
-                timeout=agent_timeout(30),
-            ),
-            AgentPhase(
-                "validate_plan",
-                role="plan_critic",
-                inputs=("spec_path", "plan_path"),
-                result=CriticResult,
-                gates=(critic_blockers_gate,),
-                timeout=agent_timeout(20),
-                on_fail=Goto("plan"),
-            ),
-            Step("mark_validated", self._plan_check.mark_validated),
-            Step("docs_commit", self._docs_commit.commit_documents, gates=(stale_branch_gate,)),
-            AgentPhase(
-                "implement",
-                role="coder",
-                inputs=("plan_path", "spec_path", "branch", "base_branch", "plan_hash"),
-                result=ImplementResult,
-                gates=(implement_blocked_gate,),
-                timeout=agent_timeout(90),
-            ),
-            AgentPhase(
-                "review",
-                role="reviewer",
-                inputs=("branch", "base_branch", "plan_path", "plan_hash"),
-                result=ReviewResult,
-                gates=(review_blockers_gate, review_gate, plan_hash_gate_adapter),
-                timeout=agent_timeout(45),
-            ),
-            *checked,
-            self._verify_phase(),
-            Step("mark_done", self._rollup.set_status, args={"status": "done"}, best_effort=True),
-        ))
+        return Workflow(workflow.name, workflow.phases[:at] + checked + workflow.phases[at:])
 
     def integrate(self) -> Workflow:
         """The `integrate` workflow: `resolve`, judged by the held merge gate, then the `task` workflow's `verify`; two
         calls give equal workflows."""
-        return Workflow("integrate", (
-            AgentPhase(
-                "resolve",
-                role="resolver",
-                inputs=("branch", "base_branch", "merge_tip", "conflict_files", "verification"),
-                result=ResolveResult,
-                gates=(self._merge_gate.merge_completed_gate,),
-                retry=Retry(2, ("gate_failed", "schema_invalid")),
-                timeout=agent_timeout(30),
-            ),
-            self._verify_phase(),
-        ))
+        return read_bundled(INTEGRATE, self.registry()).workflow
 
     def repair(self, max_fixes: int) -> Workflow:
         """The `repair` workflow: the checked `task`'s `fix` then `recheck` for a `max_fixes` of at least 1, equal to
@@ -218,9 +123,6 @@ class DeclaredWorkflowsService:
             except RoleBundleError as error:
                 role_errors[role] = error
         workflow.validate(launcher_timeout=LAUNCHER_TIMEOUT, input_names=INPUT_NAMES, role_errors=role_errors)
-
-    def _verify_phase(self) -> Step:
-        return Step("verify", self._verify.run_suite, gates=(verification_passed_gate,))
 
     def _fix_and_recheck(self, max_fixes: int) -> tuple[AgentPhase, Step]:
         fix = AgentPhase(
