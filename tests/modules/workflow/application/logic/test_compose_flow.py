@@ -221,3 +221,72 @@ def test_compose_flow_changes_no_argument():
     table_of(plan, "build")["args"]["step_commands"].append("extra")
     table_of(plan, "recheck")["on_fail"]["max_loops"] = 5
     assert (TASK, CHECK_PHASES, tables) == before
+
+
+UNKNOWN = ("names no built-in step and has no [step.{name}] table; the built-in steps are: explore, spec, validate_spec, "
+           "plan, validate_plan, implement, review")
+NOT_IN_FLOW = "is not a step of this flow"
+NO_ANCHOR = "names no step of this flow; the steps are: {names}"
+NOT_BEFORE = "must name a step that comes before '{name}'"
+NO_ON_FAIL = "needs on_fail: say which step a failure goes back to"
+ADVISORY_ON_FAIL = "does nothing on a step with blocks = false"
+SEVEN = "explore, spec, validate_spec, plan, validate_plan, implement, review"
+
+
+def pairs(problems):
+    return [(problem.key, problem.message) for problem in problems]
+
+
+@pytest.mark.parametrize("steps, problems", [
+    pytest.param(("validate_plan", "plan"), [("steps[0]", "'validate_plan' needs the step 'plan' before it")],
+                 id="validate_plan before plan"),
+    pytest.param(("implement", "validate_spec"), [("steps[1]", "'validate_spec' needs the step 'spec' before it")],
+                 id="validate_spec with no spec"),
+    pytest.param(("plan", "validate_plan"), [], id="plan then validate_plan"),
+])
+def test_a_listed_validator_needs_its_subject_before_it(steps, problems):
+    plan, found = compose_flow(TASK["phases"], (), a_flow(steps=steps))
+    assert pairs(found) == problems
+    assert (plan is None) == bool(problems)
+
+
+@pytest.mark.parametrize("checks, flow, problems", [
+    pytest.param((), a_flow(steps=("implement", "lint")), [("steps[1]", UNKNOWN.format(name="lint"))],
+                 id="a name of steps with no table"),
+    pytest.param(CHECK_PHASES, a_flow(steps=("implement", "fix")), [("steps[1]", UNKNOWN.format(name="fix"))],
+                 id="fix in steps"),
+    pytest.param((), a_flow(steps=("validate_plan", "plan")), [("steps[0]", "'validate_plan' needs the step 'plan' before it")],
+                 id="a validator before its subject"),
+    pytest.param((), a_flow(remove=["review"], tables={"review": {"instructions": "Be strict."}}),
+                 [("step.review", NOT_IN_FLOW)], id="a table of a removed step"),
+    pytest.param((), a_flow(remove=["plan"], tables={"validate_plan": {"model": "claude-opus-5-5"}}),
+                 [("step.validate_plan", NOT_IN_FLOW)], id="a table of a left-out validator"),
+    pytest.param((), a_flow(steps=("implement",), tables={"lint": LINT}), [("step.lint", NOT_IN_FLOW)],
+                 id="a table of an own step not listed"),
+    pytest.param((), a_flow(tables={"fix": {"instructions": "Keep it small."}}), [("step.fix", NOT_IN_FLOW)],
+                 id="a table of fix with no checker"),
+    pytest.param((), a_flow(remove=["review"], tables={"lint": {**LINT, "after": "review"}}),
+                 [("step.lint.after", NO_ANCHOR.format(names="explore, spec, validate_spec, plan, validate_plan, implement"))],
+                 id="after on a removed step"),
+    pytest.param((), a_flow(tables={"a": {**LINT, "after": "b"}, "b": {**LINT, "after": "implement"}}),
+                 [("step.a.after", NO_ANCHOR.format(names=SEVEN))], id="after on an own step written later"),
+    pytest.param((), a_flow(tables={"implement": {"on_fail": "review"}}), [("step.implement.on_fail", NOT_BEFORE.format(name="implement"))],
+                 id="on_fail naming a later step"),
+    pytest.param((), a_flow(tables={"lint": {**LINT, "after": "implement", "on_fail": "lint"}}),
+                 [("step.lint.on_fail", NOT_BEFORE.format(name="lint"))], id="on_fail naming the step itself"),
+    pytest.param((), a_flow(tables={"implement": {"max_loops": 2}}), [("step.implement.max_loops", NO_ON_FAIL)],
+                 id="max_loops alone on implement"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"fix": {"max_loops": 2}}), [("step.fix.max_loops", NO_ON_FAIL)],
+                 id="max_loops alone on fix"),
+    pytest.param((), a_flow(tables={"lint": {**LINT, "after": "implement", "blocks": False, "on_fail": "review"}}),
+                 [("step.lint.on_fail", ADVISORY_ON_FAIL)], id="on_fail on an advisory command step"),
+    pytest.param((), a_flow(tables={"security": {**SECURITY, "blocks": False, "on_fail": "implement", "max_loops": 2}}),
+                 [("step.security.on_fail", ADVISORY_ON_FAIL)], id="on_fail on an advisory agent step"),
+    pytest.param((), a_flow(steps=("lint", "implement"), tables={"review": {"model": "claude-opus-5-5"},
+                                                                "implement": {"on_fail": "review"}}),
+                 [("steps[0]", UNKNOWN.format(name="lint")), ("step.review", NOT_IN_FLOW),
+                  ("step.implement.on_fail", NOT_BEFORE.format(name="implement"))], id="problems in their order"),
+])
+def test_compose_flow_refuses(checks, flow, problems):
+    plan, found = compose_flow(TASK["phases"], checks, flow)
+    assert (plan, pairs(found)) == (None, problems)

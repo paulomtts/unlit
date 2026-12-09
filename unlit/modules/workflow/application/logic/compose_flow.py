@@ -15,6 +15,13 @@ _OWN_MINUTES = 30
 _OWN_RETRY = {"max_attempts": 2, "on": ["schema_invalid"]}
 _STEP_OK = "step_ok"
 _NO_VERIFY = "no verification: this flow has no verify step, so no suite runs on a subtask"
+_UNKNOWN = "names no built-in step and has no [step.{name}] table; the built-in steps are: " + ", ".join(WORK_STEPS)
+_NEEDS = "{step!r} needs the step {need!r} before it"
+_NOT_IN_FLOW = "is not a step of this flow"
+_NO_ANCHOR = "names no step of this flow; the steps are: {names}"
+_NOT_BEFORE = "must name a step that comes before {name!r}"
+_NO_ON_FAIL = "needs on_fail: say which step a failure goes back to"
+_ADVISORY_ON_FAIL = "does nothing on a step with blocks = false"
 
 
 def compose_flow(
@@ -22,11 +29,13 @@ def compose_flow(
     checks: Sequence[Mapping[str, object]],
     flow: Flow,
 ) -> tuple[FlowPlan | None, tuple[DeclarationProblem, ...]]:
-    """The phase tables of the run's `task` for `flow`, the built-in steps it leaves out and its warnings, with `()`.
+    """The phase tables of the run's `task` for `flow`, the built-in steps it leaves out and its warnings; or `None`
+    with every problem of the flow's composition.
 
     `bundled` is the `task` declaration's phase tables, `checks` the check phases' or `()` for a run with no checker.
-    It reads no file, clock or environment and changes no argument: every returned table is a new dict that shares no
-    list or dict with `bundled`, `checks` or `flow.tables`.
+    The plan is `None` exactly when the problem tuple is not empty. It never raises for a `Flow` that `read_flow`
+    returns, reads no file, clock or environment and changes no argument: every returned table is a new dict that shares
+    no list or dict with `bundled`, `checks` or `flow.tables`.
 
     The work steps are `flow.steps`, or `WORK_STEPS` less `flow.remove` and less each step of `STEP_NEEDS` whose subject
     is not kept (each a `LeftOut`, in `WORK_STEPS` order); then each own step's `after` is placed directly after its
@@ -47,10 +56,21 @@ def compose_flow(
     (`timeout_minutes` also as `limit_minutes`, `on_fail` as `{phase, max_loops?}`, a `max_loops` alone set in the
     bundled `on_fail`) and `_written`, the written keys in the document's order. An empty flow gives `bundled`, with
     `checks` before `verify`, table for table.
+
+    The problems, each a `DeclarationProblem`: first, by index, a name of `steps` that is neither built-in nor an own
+    step with a table, or a step of `STEP_NEEDS` listed with no subject before it; then, table by table in the order of
+    `flow.tables`, a table of a step not in the flow, or else an `after` whose anchor is no work step at its turn, or
+    else an `on_fail` on an own step that does not block, or one naming no work step before the step (any work step for
+    `fix`), and a `max_loops` with no `on_fail` written or bundled. None is reported twice.
     """
-    work, left_out = _kept(flow) if flow.steps is None else (list(flow.steps), ())
-    _place(flow, work)
+    found: list[DeclarationProblem] = []
+    work, left_out = _kept(flow) if flow.steps is None else _listed(flow, flow.steps, found)
+    unplaced = _place(flow, work)
     by_name = {str(table["name"]): table for table in (*bundled, *checks)}
+    for name, written in flow.tables.items():
+        found.extend(_table_problems(name, written, work, unplaced, bool(checks), by_name))
+    if found:
+        return None, tuple(found)
     names = _bookkept(work, [str(table["name"]) for table in checks], flow.verify)
     tables = tuple(_table(name, flow, work, by_name) for name in names)
     return FlowPlan(tables, left_out, () if flow.verify else (_NO_VERIFY,)), ()
@@ -65,21 +85,71 @@ def _kept(flow: Flow) -> tuple[list[str], tuple[LeftOut, ...]]:
     return [name for name in kept if name not in dropped], left_out
 
 
-def _place(flow: Flow, work: list[str]) -> None:
+def _listed(flow: Flow, steps: tuple[str, ...], found: list[DeclarationProblem]) -> tuple[list[str], tuple[LeftOut, ...]]:
+    """The work steps of a flow with `steps`: each listed name that is built-in or an own step with a table, in order,
+    and no step left out; a name that is neither, and a step of `STEP_NEEDS` whose subject is not listed before it,
+    added to `found` by index."""
+    work: list[str] = []
+    for index, name in enumerate(steps):
+        if name not in WORK_STEPS and (name in BUILT_IN_STEPS or name not in flow.tables):
+            found.append(DeclarationProblem(f"steps[{index}]", _UNKNOWN.format(name=name)))
+            continue
+        need = STEP_NEEDS.get(name)
+        if need is not None and need not in steps[:index]:
+            found.append(DeclarationProblem(f"steps[{index}]", _NEEDS.format(step=name, need=need)))
+        work.append(name)
+    return work, ()
+
+
+def _place(flow: Flow, work: list[str]) -> dict[str, str]:
     """Insert into `work`, for a flow with no `steps`, each own step whose `after` names a step of `work` at its turn, in
-    the order of `flow.tables`: directly after that step and after the own steps placed on it earlier."""
+    the order of `flow.tables`: directly after that step and after the own steps placed on it earlier. The `after`
+    problem of each own step not placed, by its name."""
+    unplaced: dict[str, str] = {}
     if flow.steps is not None:
-        return
+        return unplaced
     anchors: dict[str, str] = {}
     for name, written in flow.tables.items():
         anchor = written.get("after")
-        if name in BUILT_IN_STEPS or not isinstance(anchor, str) or anchor not in work:
+        if name in BUILT_IN_STEPS or not isinstance(anchor, str):
+            continue
+        if anchor not in work:
+            unplaced[name] = _NO_ANCHOR.format(names=", ".join(work))
             continue
         at = work.index(anchor) + 1
         while at < len(work) and anchors.get(work[at]) == anchor:
             at += 1
         work.insert(at, name)
         anchors[name] = anchor
+    return unplaced
+
+
+def _table_problems(
+    name: str,
+    written: Mapping[str, Any],
+    work: list[str],
+    unplaced: Mapping[str, str],
+    checked: bool,
+    by_name: Mapping[str, Mapping[str, object]],
+) -> list[DeclarationProblem]:
+    """The problems of the flow's table of the step `name`, given the final `work` steps: its unplaced `after` alone, or
+    else its not being a step of the flow alone (`fix` is one when `checked`), or else its `on_fail` problem and then
+    its `max_loops` problem."""
+    path = f"step.{name}"
+    if name in unplaced:
+        return [DeclarationProblem(f"{path}.after", unplaced[name])]
+    if name not in work and not (name == "fix" and checked):
+        return [DeclarationProblem(path, _NOT_IN_FLOW)]
+    problems: list[DeclarationProblem] = []
+    if "on_fail" in written:
+        before = work[:work.index(name)] if name in work else work
+        if name not in BUILT_IN_STEPS and written.get("blocks", True) is False:
+            problems.append(DeclarationProblem(f"{path}.on_fail", _ADVISORY_ON_FAIL))
+        elif written["on_fail"] not in before:
+            problems.append(DeclarationProblem(f"{path}.on_fail", _NOT_BEFORE.format(name=name)))
+    if "max_loops" in written and "on_fail" not in written and "on_fail" not in by_name.get(name, {}):
+        problems.append(DeclarationProblem(f"{path}.max_loops", _NO_ON_FAIL))
+    return problems
 
 
 def _bookkept(work: list[str], checked: list[str], verify: bool) -> list[str]:
