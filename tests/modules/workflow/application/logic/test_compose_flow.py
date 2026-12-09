@@ -303,6 +303,8 @@ def test_compose_flow_refuses(checks, flow, problems):
 
 QUICK = ["spec", "validate_spec", "plan", "validate_plan"]
 NOT_PRODUCED = "'{input}' is produced by no step before '{name}'"
+SKIPPED = "'{input}' may leave '{name}' no answer: plan_check skips it when the card has a validated plan"
+ADVISORY = "'{input}' may leave '{name}' no answer: it does not block, so a failure gives none"
 NO_INPUT = ("is no input; the inputs are: base_branch, branch, card, checks, conflict_files, explore, feedback, findings, "
             "merge_tip, parent_story, plan_hash, plan_path, protected, repo_docs, spec_path, verification")
 
@@ -323,6 +325,24 @@ NO_INPUT = ("is no input; the inputs are: base_branch, branch, card, checks, con
     pytest.param((), a_flow(tables={"security": {**SECURITY, "inputs": ["findings"]}}),
                  [("step.security.inputs[0]", NOT_PRODUCED.format(input="findings", name="security"))],
                  id="an own step reading findings with no checker"),
+    pytest.param((), a_flow(tables={"lint": {"prompt": PROMPT, "after": "plan"},
+                                    "implement": {"inputs": ["card", "lint"]}}),
+                 [("step.implement.inputs[1]", SKIPPED.format(input="lint", name="implement"))],
+                 id="an own step plan_check can skip"),
+    pytest.param((), a_flow(tables={"implement": {"inputs": ["card", "validate_plan"]}}),
+                 [("step.implement.inputs[1]", SKIPPED.format(input="validate_plan", name="implement"))],
+                 id="a built-in step plan_check can skip"),
+    pytest.param((), a_flow(tables={"security": {**SECURITY, "blocks": False},
+                                    "review": {"inputs": ["card", "security"]}}),
+                 [("step.review.inputs[1]", ADVISORY.format(input="security", name="review"))],
+                 id="an own agent step that does not block"),
+    pytest.param((), a_flow(tables={"lint": {**LINT, "after": "implement", "blocks": False},
+                                    "review": {"inputs": ["lint"]}}),
+                 [("step.review.inputs[0]", ADVISORY.format(input="lint", name="review"))],
+                 id="an own command step that does not block"),
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["card", "mark_in_progress"]}}),
+                 [("step.implement.inputs[1]", ADVISORY.format(input="mark_in_progress", name="implement"))],
+                 id="a best-effort built-in step"),
 ])
 def test_written_inputs_are_judged_as_written(checks, flow, problems):
     plan, found = compose_flow(TASK["phases"], checks, flow)

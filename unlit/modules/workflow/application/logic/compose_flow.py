@@ -34,6 +34,8 @@ _NO_ON_FAIL = "needs on_fail: say which step a failure goes back to"
 _ADVISORY_ON_FAIL = "does nothing on a step with blocks = false"
 _NOT_PRODUCED = "{input!r} is produced by no step before {name!r}"
 _NO_INPUT = "is no input; the inputs are: " + ", ".join(sorted(INPUT_NAMES))
+_SKIPPED = "{input!r} may leave {name!r} no answer: plan_check skips it when the card has a validated plan"
+_ADVISORY = "{input!r} may leave {name!r} no answer: it does not block, so a failure gives none"
 _DOCS_COMMIT = "docs_commit"
 _ANSWER_NOTES = {"explore": "answer_explore", "spec": "answer_spec", "plan": "answer_plan", "validate_spec": "answer_critic",
                  "validate_plan": "answer_critic", "implement": "answer_implement"}
@@ -99,8 +101,9 @@ def compose_flow(
     unplaced = _place(flow, work)
     by_name = {str(table["name"]): table for table in (*bundled, *checks)}
     names = _bookkept(work, [str(table["name"]) for table in checks], flow.verify)
+    silent = _silent(flow, names, by_name)
     for name, written in flow.tables.items():
-        found.extend(_table_problems(name, written, work, names, unplaced, bool(checks), by_name))
+        found.extend(_table_problems(name, written, work, names, unplaced, bool(checks), by_name, silent))
     if found:
         return None, tuple(found)
     tables = [_table(name, flow, names, by_name) for name in names]
@@ -166,6 +169,7 @@ def _table_problems(
     unplaced: Mapping[str, str],
     checked: bool,
     by_name: Mapping[str, Mapping[str, object]],
+    silent: Mapping[str, str],
 ) -> list[DeclarationProblem]:
     """The problems of the flow's table of the step `name`, given the final `work` steps and the composed `names`: its
     unplaced `after` alone, or else its not being a step of the flow alone (`fix` is one when `checked`), or else its
@@ -184,21 +188,43 @@ def _table_problems(
             problems.append(DeclarationProblem(f"{path}.on_fail", _NOT_BEFORE.format(name=name)))
     if "max_loops" in written and "on_fail" not in written and "on_fail" not in by_name.get(name, {}):
         problems.append(DeclarationProblem(f"{path}.max_loops", _NO_ON_FAIL))
-    problems.extend(_input_problems(name, written, names))
+    problems.extend(_input_problems(name, written, names, silent))
     return problems
 
 
-def _input_problems(name: str, written: Mapping[str, Any], names: list[str]) -> list[DeclarationProblem]:
+def _silent(flow: Flow, names: list[str], by_name: Mapping[str, Mapping[str, object]]) -> dict[str, str]:
+    """The steps of `names` that may leave no answer, each with the message that says why: those between `plan_check`
+    and `docs_commit`, then those that do not block (an own step with `blocks = false`, a best-effort bundled step)."""
+    silent: dict[str, str] = {}
+    if "plan_check" in names:
+        for step in names[names.index("plan_check") + 1:names.index(_DOCS_COMMIT)]:
+            silent[step] = _SKIPPED
+    for step in names:
+        own = flow.tables.get(step, {}) if step not in by_name else {}
+        if step not in silent and (own.get("blocks", True) is False or by_name.get(step, {}).get("best_effort")):
+            silent[step] = _ADVISORY
+    return silent
+
+
+def _input_problems(
+    name: str, written: Mapping[str, Any], names: list[str], silent: Mapping[str, str],
+) -> list[DeclarationProblem]:
     """A problem for each written input of the step `name`, by index, that is neither available to it (see
-    `_produced`) nor a name before it in `names`: not produced before it when the input is a name of `INPUT_NAMES` or
-    of `names`, else no input at all."""
+    `_produced`) nor a name before it in `names`, or that is a name before it in `silent`: not produced before it when
+    the input is a name of `INPUT_NAMES` or of `names`, else no input at all; the `silent` message of a step that may
+    leave no answer."""
     before = names[:names.index(name)]
     problems: list[DeclarationProblem] = []
     for index, entry in enumerate(written.get("inputs", ())):
-        if (entry in INPUT_NAMES and _produced(entry, name, before)) or entry in before:
+        if entry in INPUT_NAMES and _produced(entry, name, before):
             continue
-        known = entry in INPUT_NAMES or entry in names
-        message = _NOT_PRODUCED.format(input=entry, name=name) if known else _NO_INPUT
+        if entry in before:
+            if entry not in silent:
+                continue
+            message = silent[entry].format(input=entry, name=name)
+        else:
+            known = entry in INPUT_NAMES or entry in names
+            message = _NOT_PRODUCED.format(input=entry, name=name) if known else _NO_INPUT
         problems.append(DeclarationProblem(f"step.{name}.inputs[{index}]", message))
     return problems
 

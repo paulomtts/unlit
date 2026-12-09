@@ -113,6 +113,18 @@ class WorkflowCompiler:
         return deps.render(phase, await WorkflowCompiler._against_cut_ref(deps, phase, table))
 
     @staticmethod
+    async def _rendered_or_escalated(deps: RunDeps, phase: Any, table: dict[str, Any]) -> Any:
+        """The prompt of the agent phase `phase`, as `_rendered` gives it; an `EngineError` of an input that names a
+        phase of the run's workflow, whose answer is not in `table`, raises `Escalated` at `phase` with the detail
+        `EngineError: <message>` instead."""
+        try:
+            return await WorkflowCompiler._rendered(deps, phase, table)
+        except EngineError as error:
+            if error.parameter is None or error.parameter not in deps.workflow.phase_names:
+                raise
+            raise Escalated(phase.name, f"{type(error).__name__}: {error}") from error
+
+    @staticmethod
     async def _result(deps: RunDeps, runner: Any, phase: Any, loop: int, table: dict[str, Any], rendered: Any) -> Any:
         """The result of the agent phase `phase` at `loop`: the adopted result when the run carries an adoption of it and
         `runner` adopts it, else what `runner` runs from `table` and `rendered`."""
@@ -146,7 +158,9 @@ class WorkflowCompiler:
             `advisory step '<phase>' failed: <detail>` (an `AgentPhaseFailed`'s detail, else `<class>: <text>`) is
             appended to the run's warnings, nothing is pooled, no loop back is taken and the next turn is queued. For
             every phase a busy journal propagates, an interrupted limit wait queues the same turn again and a
-            `BaseException` that is not an `Exception` propagates.
+            `BaseException` that is not an `Exception` propagates. A phase that blocks escalates when it reads the
+            answer of a phase of the workflow that left none (one skipped, or one that does not block and failed); any
+            other error of its render propagates.
             """
             deps = WorkflowCompiler._enter(phase)
             compiled = deps.compiled or own["compiled"]
@@ -180,7 +194,7 @@ class WorkflowCompiler:
                 if nxt is not None:
                     yield nxt
                 return
-            rendered = await WorkflowCompiler._rendered(deps, p, table)
+            rendered = await WorkflowCompiler._rendered_or_escalated(deps, p, table)
             try:
                 result = await WorkflowCompiler._result(deps, runner, p, loop, table, rendered)
             except JournalBusy:

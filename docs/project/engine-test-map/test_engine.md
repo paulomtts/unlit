@@ -150,6 +150,8 @@ busy-store matrix are card `6215a331`'s.
   `T::test_a_parked_agent_resumed_under_a_fired_stop_parks_again_at_the_same_phase`,
   `T::test_a_saved_agent_with_no_turn_ends_done_at_once`, `T::test_a_resumed_agent_keeps_its_saved_name_and_frees_it`,
   `T::test_a_stale_registration_of_the_saved_name_is_freed`: a walk continued from a saved agent.
+- `T::test_reading_the_answer_of_a_step_that_left_none_escalates_with_a_checkpoint`: a blocking agent phase whose input
+  names a phase that pooled no answer escalates at that phase, with the escalated checkpoint saved.
 - `U::test_walk_subtask` (one row per result and per resume outcome), `U::test_the_plan_names_the_agent_after_the_run_and_the_card`,
   `U::test_the_deps_carry_the_runs_runners_and_its_one_stop`, `U::test_a_walk_with_no_stop_hands_the_deps_none`,
   `U::test_the_launcher_timeout_is_the_runs_per_phase_seconds`, `U::test_a_kept_resume_hands_the_saved_agent_and_its_floor`,

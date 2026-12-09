@@ -155,6 +155,10 @@ step** has a `prompt`, an **own command step** has `run`.
   `plan_path`, `plan_hash`, `feedback`, `repo_docs`, `verification`, …; an unknown one is refused with the full list),
   or the name of an earlier step, which gives that step's answer. An input that no step before it produces is refused:
   `'<input>' is produced by no step before '<step>'`.
+- An earlier step may be an input only when it always leaves an answer. A step between `plan_check` and `docs_commit`
+  is skipped when the card already has a validated plan, and a step that does not block (`blocks = false`) leaves none
+  when it fails, so naming either is refused: `'<input>' may leave '<step>' no answer: plan_check skips it when the card
+  has a validated plan`, or `'<input>' may leave '<step>' no answer: it does not block, so a failure gives none`.
 - `on_fail` names a step that comes before this one (any step of the flow, for `fix`).
 - `after` places one step directly after the named step of the flow, without listing the flow. Two own steps with the
   same `after` go in the order of their tables.
