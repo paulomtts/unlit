@@ -651,6 +651,7 @@ def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tm
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
         WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
 
+
 def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> None:
     app, _ = an_app(tmp_path)
 
