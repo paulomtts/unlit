@@ -2,6 +2,9 @@ from unlit.modules.workflow.domain.adoption import Adoption as Adoption
 from unlit.modules.workflow.domain.board import Card as Card
 from unlit.modules.workflow.domain.checkpoint import CheckpointRecord as CheckpointRecord
 from unlit.modules.workflow.domain.checkpoint import SavedCheckpoint as SavedCheckpoint
+from unlit.modules.workflow.domain.declaration import DeclarationProblem as DeclarationProblem
+from unlit.modules.workflow.domain.declaration import FlowLine as FlowLine
+from unlit.modules.workflow.domain.declaration import LeftOut as LeftOut
 from unlit.modules.workflow.domain.dispatch import HarnessAssignment as HarnessAssignment
 from unlit.modules.workflow.domain.step_run import RunPlace as RunPlace
 from unlit.modules.workflow.domain.subtask import SubtaskFacts as SubtaskFacts

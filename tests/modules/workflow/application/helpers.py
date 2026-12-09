@@ -30,6 +30,7 @@ from unlit.modules.workflow.application.services.agent_runner import AgentRunner
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
+from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
@@ -113,13 +114,15 @@ def walk_parts(
     lock: FakeRepositoryLock | None = None,
     runner: FakeCommandRunner | None = None,
     board: FakeBoardPort | None = None,
+    workflows: DeclaredWorkflowsService | None = None,
 ) -> Walk:
     """The controller over fakes: `engine` by default answers `echo_warnings`; `git` by default answers nothing (any
     command is a test bug); `files` by default holds the folder `WT`, so a resume keeps its worktree; `lock` by default
     journals into a list of its own and is never busy. `runner` by default answers nothing (any command is a test bug)
     and knows no folder; the suite's logs are never written. The check service shares `runner`, `files` and `git`, and
-    never writes its logs. `board` by default is an empty board. `built` holds, in order, what each per-walk service was
-    built for: `("agent_runner", settings, stop)`, `("checkpoints", run)` and `("steps", settings)`."""
+    never writes its logs. `board` by default is an empty board. `workflows` by default is `declared().service`. `built`
+    holds, in order, what each per-walk service was built for: `("agent_runner", settings, stop)`, `("checkpoints",
+    run)` and `("steps", settings)`."""
     engine = FakeSubtaskEngine(echo_warnings) if engine is None else engine
     git = FakeGitPort() if git is None else git
     files = FakeFiles(folders=[Path(WT)]) if files is None else files
@@ -154,7 +157,7 @@ def walk_parts(
         )
 
     worktree = WorktreeService(git, files, lock, StaleBaseService(git, lock))
-    workflows = declared().service
+    workflows = declared().service if workflows is None else workflows
     service = WalkService(
         engine=engine,
         workflows=workflows,

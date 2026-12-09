@@ -106,3 +106,11 @@ class FixResult(_Result):
 
     fixed: bool
     summary: str
+
+
+class StepResult(_Result):
+    """An own step's answer: whether the card may go on, and what must change."""
+
+    ok: bool = Field(description="false when something must change before this card can go on; true otherwise")
+    feedback: str = Field(description="what must change, written for whoever will change it; with ok true, "
+                                      "advice or an empty string")

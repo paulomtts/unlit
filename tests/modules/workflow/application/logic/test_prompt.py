@@ -8,6 +8,7 @@ import pytest
 
 from unlit.modules.workflow.application.logic.prompt import FEEDBACK_TITLE, INPUT_NAMES, INPUT_PRODUCERS, render_prompt
 from unlit.modules.workflow.domain.errors import EngineError
+from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt, RepoDocument, RepoDocuments
 from unlit.modules.workflow.domain.results import ExploreResult, Verification
@@ -602,3 +603,60 @@ def test_a_phase_that_does_not_declare_the_fix_inputs_needs_none_of_their_keys()
 def test_checks_and_protected_are_input_names_but_not_producer_inputs():
     assert {"checks", "protected"} <= INPUT_NAMES
     assert not {"checks", "protected"} & set(INPUT_PRODUCERS)
+
+
+TABLE_REFUSAL = (
+    "is not an input this engine knows how to resolve; the fixed §7 table is: "
+    "base_branch, branch, card, checks, conflict_files, explore, feedback, findings, merge_tip, parent_story, "
+    "plan_hash, plan_path, protected, repo_docs, spec_path, verification"
+)
+
+
+def test_an_input_naming_an_earlier_phase_renders_its_result():
+    lint = {"ok": False, "feedback": "verification failed: uv run lint — exit 1 — café"}
+    survey = ExploreResult(
+        refused=False,
+        reason=None,
+        summary="read engine.py",
+        verification=Verification(full_suite=["uv run pytest"], typecheck="", lint=["uv run ruff check"]),
+    )
+
+    rendered = render_prompt(phase(["branch", "lint", "survey"]), context(lint=lint, survey=survey))
+
+    assert rendered.inputs == ("branch", "lint", "survey")
+    assert section(rendered, "lint") == json.dumps(lint, indent=2, ensure_ascii=False)
+    assert "café" in section(rendered, "lint")
+    assert section(rendered, "survey") == json.dumps(survey.model_dump(mode="json"), indent=2, ensure_ascii=False)
+    assert rendered.text.endswith(f"\n## lint\n{section(rendered, 'lint')}\n\n## survey\n{section(rendered, 'survey')}\n")
+
+
+@pytest.mark.parametrize("value, body", [
+    pytest.param(None, "null", id="none"),
+    pytest.param({}, "{}", id="an empty mapping"),
+    pytest.param("", '""', id="an empty string"),
+    pytest.param([Path("/repo/a.md")], '[\n  "/repo/a.md"\n]', id="a value json cannot encode renders as its string"),
+])
+def test_an_earlier_phase_result_renders_even_when_empty(value, body):
+    assert section(render_prompt(phase(["lint"]), context(lint=value)), "lint") == body
+
+
+def test_a_table_name_keeps_its_table_meaning_when_the_context_has_the_key():
+    rendered = render_prompt(phase(["plan_hash"]), context(plan_hash="not-this"))
+
+    assert section(rendered, "plan_hash") == PLAN_HASH
+
+
+@pytest.mark.parametrize("name", sorted(set(RESERVED_CONTEXT_KEYS) - INPUT_NAMES))
+def test_a_reserved_key_is_never_an_input(name):
+    given = context(worktree="/wt", repo_dir="/repo")
+
+    error = refusal(phase([name]), given)
+
+    assert name in given
+    assert (error.phase, error.parameter, error.reason) == ("implement", name, f"{name!r} {TABLE_REFUSAL}")
+
+
+def test_an_unknown_name_absent_from_the_context_is_still_refused():
+    error = refusal(phase(["lint"]), context())
+
+    assert (error.phase, error.parameter, error.reason) == ("implement", "lint", f"'lint' {TABLE_REFUSAL}")

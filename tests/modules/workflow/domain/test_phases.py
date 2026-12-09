@@ -401,3 +401,72 @@ def test_a_later_looping_step_keeps_an_earlier_phase_out_of_the_fresh_set(phases
             workflow.fresh_loop_after()
     else:
         assert workflow.fresh_loop_after() == fresh
+
+
+def test_a_phase_with_none_of_the_six_keeps_its_digest():
+    workflow = wf(
+        agent("a"),
+        agent("b", retry=Retry(2, ("gate_failed",)), writes="docs/{stem}.md", timeout=timedelta(minutes=50),
+              on_fail=Goto("a")),
+    )
+    assert workflow.digest() == "16822632fff2c1f97906151a1019bf57143fc2479c390d73fb196224d47f3b49"
+
+
+SIX = {
+    "prompt": "Review the change.",
+    "instructions": "Keep it short.",
+    "model": "claude-sonnet-5-5",
+    "limit": timedelta(minutes=30),
+    "blocks": False,
+    "notes": ("suite",),
+}
+
+
+def test_an_agent_phase_defaults_the_six():
+    phase = AgentPhase("b", "explorer", ("card",), None)
+    assert (phase.prompt, phase.instructions, phase.model, phase.limit, phase.blocks, phase.notes) == (
+        None, None, None, None, True, ())
+    assert agent("b", on_fail=Goto("a")).notes == ()
+
+
+@pytest.mark.parametrize("field_name", [pytest.param(name, id=name) for name in SIX])
+def test_each_of_the_six_changes_the_digest(field_name):
+    assert wf(agent("a", **{field_name: SIX[field_name]})).digest() != wf(agent("a")).digest()
+
+
+def test_the_six_give_six_different_digests():
+    digests = {wf(agent("a", **{name: value})).digest() for name, value in SIX.items()}
+    assert len(digests) == 6
+
+
+def todays_record(name):
+    return ["agent", name, "explorer", "card", "-", "None", "-", str(timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN),
+            "None"]
+
+
+def digest_of(*records):
+    expected = hashlib.sha256(b"t")
+    for record in records:
+        expected.update("\x1f".join(record).encode() + b"\x1e")
+    return expected.hexdigest()
+
+
+def test_the_prompt_text_is_hashed_not_written():
+    assert wf(agent("a", prompt="a")).digest() != wf(agent("a", prompt="b")).digest()
+    record = [*todays_record("a"), f"prompt={hashlib.sha256(b'a').hexdigest()}", "instructions=-", "model=-", "limit=-",
+              "blocks=True", "notes="]
+    assert wf(agent("a", prompt="a")).digest() == digest_of(record)
+
+
+def test_the_six_are_written_after_todays_record():
+    phase = agent("a", prompt="p", instructions="i", model="claude-sonnet-5-5", limit=timedelta(minutes=30),
+                  blocks=False, notes=("suite", "diff"))
+    record = [*todays_record("a"), f"prompt={hashlib.sha256(b'p').hexdigest()}",
+              f"instructions={hashlib.sha256(b'i').hexdigest()}", "model=claude-sonnet-5-5", "limit=1800.0",
+              "blocks=False", "notes=suite,diff"]
+    assert wf(phase).digest() == digest_of(record)
+
+
+def test_a_phase_with_its_defaults_spelled_out_keeps_todays_record():
+    phase = agent("a", prompt=None, instructions=None, model=None, limit=None, blocks=True, notes=())
+    assert wf(phase).digest() == digest_of(todays_record("a"))

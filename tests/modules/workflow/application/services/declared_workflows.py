@@ -47,11 +47,17 @@ def role_files(**held: RoleBundle | RoleBundleError | None) -> FakeRoleFiles:
 
 
 class CountingRoleFiles(FakeRoleFiles):
-    """`role_files()`, recording in `loaded` every role name `load` was asked for, in order."""
+    """`role_files()`, recording in `loaded` every role name `load` was asked for, in order, and in `listed` how many
+    times `names` was asked."""
 
     def __init__(self) -> None:
         super().__init__(role_files().bundles)
         self.loaded: list[str] = []
+        self.listed = 0
+
+    def names(self) -> list[str]:
+        self.listed += 1
+        return super().names()
 
     def load(self, name: str) -> RoleBundle:
         self.loaded.append(name)

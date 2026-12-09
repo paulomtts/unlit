@@ -1,4 +1,5 @@
 import math
+from types import MappingProxyType
 
 import pytest
 
@@ -14,8 +15,10 @@ from unlit.modules.workflow.application.logic.gates import (
     plan_hash_gate_adapter,
     plan_hash_mismatch,
     review_blockers_gate,
+    review_commits_gate,
     review_gate,
     stale_branch_gate,
+    step_ok_gate,
     verification_gate,
     verification_passed_gate,
 )
@@ -622,3 +625,76 @@ def test_a_dumped_review_result_is_judged_by_the_review_gate(dumped, verdict):
 ])
 def test_a_dumped_explore_result_is_judged_by_the_exploration_output_gate(dumped, verdict):
     assert exploration_output_gate(dumped, None) == verdict
+
+
+NO_FEEDBACK = {"blocked": "step", "detail": "the step answered ok: false and gave no feedback"}
+NOTHING = {"blocked": "step", "detail": "the step returned nothing"}
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param({"ok": True, "feedback": "consider a smaller diff"}, None, id="ok with advice passes"),
+    pytest.param({"ok": True, "feedback": ""}, None, id="ok with no advice passes"),
+    pytest.param({"ok": True}, None, id="ok with feedback missing passes"),
+    pytest.param(MappingProxyType({"ok": True, "feedback": ""}), None, id="a read-only mapping passes"),
+    pytest.param({"ok": False, "feedback": "  add a test for the empty list\n"},
+                 {"blocked": "step", "detail": "add a test for the empty list"}, id="not ok gives the stripped feedback"),
+    pytest.param({"feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok missing"),
+    pytest.param({"ok": 1, "feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok is 1"),
+    pytest.param({"ok": "true", "feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok is the string true"),
+    pytest.param({"ok": None, "feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok is None"),
+    pytest.param({"ok": False, "feedback": 0}, {"blocked": "step", "detail": "0"}, id="feedback a falsy non-string"),
+    pytest.param({"ok": False}, NO_FEEDBACK, id="feedback missing"),
+    pytest.param({"ok": False, "feedback": None}, NO_FEEDBACK, id="feedback None"),
+    pytest.param({"ok": False, "feedback": ""}, NO_FEEDBACK, id="feedback empty"),
+    pytest.param({"ok": False, "feedback": " \n\t"}, NO_FEEDBACK, id="feedback whitespace only"),
+    pytest.param(None, NOTHING, id="None"),
+    pytest.param([{"ok": True}], NOTHING, id="a list"),
+    pytest.param("ok", NOTHING, id="a string"),
+])
+def test_step_ok_gate(result, verdict):
+    assert step_ok_gate(result) == verdict
+
+
+def unusable_count(text: str) -> dict[str, str]:
+    return {"warn": f"review did not report a usable commit count ({text})"}
+
+
+@pytest.mark.parametrize("review, verdict", [
+    pytest.param({"porcelain": " M src/a.js", "commit_count": 3}, dirty("M src/a.js"), id="a dirty tree stops with its evidence"),
+    pytest.param({"porcelain": "?? new.js", "commit_count": 0}, dirty("?? new.js"), id="the dirty tree is judged before the count"),
+    pytest.param({"porcelain": "?? new.js"}, dirty("?? new.js"), id="the dirty tree is judged with no count at all"),
+    pytest.param({"porcelain": "", "commit_count": None}, unusable_count("null"), id="a none count warns"),
+    pytest.param({"porcelain": ""}, unusable_count("null"), id="a missing count warns"),
+    pytest.param({"porcelain": "", "commit_count": "x"}, unusable_count("x"), id="a word count warns"),
+    pytest.param({"porcelain": "", "commit_count": 2.5}, unusable_count("2.5"), id="a fractional count warns"),
+    pytest.param({"porcelain": "", "commit_count": True}, unusable_count("true"), id="a true count warns"),
+    pytest.param({"porcelain": "", "commit_count": math.nan}, unusable_count("NaN"), id="a nan count warns"),
+    pytest.param({"porcelain": "", "commit_count": 0}, NO_COMMITS, id="zero commits stop at implement"),
+    pytest.param({"porcelain": "", "commit_count": "0"}, NO_COMMITS, id="a zero from numeric text stops at implement"),
+    pytest.param({"porcelain": "", "commit_count": 0.0}, NO_COMMITS, id="a whole float zero stops at implement"),
+    pytest.param({"porcelain": "", "commitCount": 0}, NO_COMMITS, id="the camel case count is read too"),
+    pytest.param({"porcelain": "", "commit_count": 3, "tagged_count": 0}, None, id="untagged commits pass"),
+    pytest.param({"porcelain": "", "commit_count": 3}, None, id="no tagged count passes"),
+    pytest.param({"porcelain": "", "commit_count": 3, "tagged_count": "x"}, None, id="an unusable tagged count passes"),
+    pytest.param({"porcelain": "", "commit_count": "3"}, None, id="numeric text passes"),
+    pytest.param({"porcelain": "", "commit_count": 3, "commitCount": 0}, None, id="the snake case count wins"),
+    pytest.param(None, unusable_count("null"), id="no review warns"),
+    pytest.param("x", unusable_count("null"), id="a text review warns"),
+    pytest.param(["x"], unusable_count("null"), id="a list review warns"),
+    pytest.param(MappingProxyType({"porcelain": "", "commit_count": 1}), None, id="a read-only mapping is read"),
+])
+def test_review_commits_gate(review, verdict):
+    assert review_commits_gate(review, BRANCH, BASE) == verdict
+
+
+@pytest.mark.parametrize("review", [
+    pytest.param({"porcelain": " M src/a.js", "commit_count": 3, "tagged_count": 3}, id="a dirty tree"),
+    pytest.param({"porcelain": "?? new.js", "commit_count": 0, "tagged_count": 0}, id="a dirty tree with no commits"),
+    pytest.param({"porcelain": "", "commit_count": 0, "tagged_count": 0}, id="no commits"),
+    pytest.param({"porcelain": "", "commitCount": "0", "taggedCount": "0"}, id="no commits as camel case text"),
+])
+def test_review_commits_and_review_agree_on_a_dirty_tree_and_on_no_commits(review):
+    verdict = review_gate(review, BRANCH, BASE)
+
+    assert review_commits_gate(review, BRANCH, BASE) == verdict
+    assert verdict is not None and "blocked" in verdict

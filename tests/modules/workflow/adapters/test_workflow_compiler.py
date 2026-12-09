@@ -1007,3 +1007,61 @@ def test_the_phase_after_a_passing_looping_step_starts_at_loop_0():
     assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("last", 0)]
     assert loops(deps.steps) == [("recheck", 0), ("recheck", 1)]
     assert deps.skipped == ["between"]
+
+
+def advisory_then_step(blocks: bool = False) -> Workflow:
+    return Workflow(a_name(), (AgentPhase("security", "security", (), None, blocks=blocks), Step("b", noop)))
+
+
+@pytest.mark.parametrize("given, warning", [
+    pytest.param(lambda: {"agent_runner": StubRunner(answers={"security": [failed("security", "bad answer")]})},
+                 "advisory step 'security' failed: bad answer", id="a bad answer"),
+    pytest.param(lambda: {"agent_runner": StubRunner(answers={"security": [RuntimeError("boom")]})},
+                 "advisory step 'security' failed: RuntimeError: boom", id="a runner error"),
+    pytest.param(lambda: {"render": StubRender(fail=RuntimeError("boom"))},
+                 "advisory step 'security' failed: RuntimeError: boom", id="a render that raises"),
+])
+def test_an_advisory_agent_phase_that_fails_queues_the_next_turn(given, warning):
+    deps = a_run(advisory_then_step(), **given())
+
+    agent = walk(deps)
+
+    assert (deps.steps.names, deps.warnings, "security" in pool_ids(agent)) == (["b"], [warning], False)
+
+
+def test_a_blocking_agent_phase_that_fails_still_escalates():
+    deps = a_run(advisory_then_step(blocks=True),
+                 agent_runner=StubRunner(answers={"security": [failed("security", "bad answer")]}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, deps.steps.names, deps.warnings) == ("security", "bad answer", [], [])
+
+
+def test_an_advisory_agent_phase_that_passes_is_pooled():
+    deps = a_run(advisory_then_step(), agent_runner=StubRunner(answers={"security": [{"findings": []}]}))
+
+    agent = walk(deps)
+
+    assert (agent.context_pool.get("security").content, deps.steps.names, deps.warnings) == ({"findings": []}, ["b"], [])
+
+
+def test_an_advisory_agent_phase_lets_a_busy_journal_through():
+    busy = JournalBusy("the journal gave up after 5 attempt(s)")
+    deps = a_run(advisory_then_step(), agent_runner=StubRunner(answers={"security": [busy]}))
+
+    with pytest.raises(JournalBusy) as caught:
+        walk(deps)
+
+    assert (caught.value is busy, deps.warnings, deps.steps.names) == (True, [], [])
+
+
+def test_an_advisory_agent_phase_runs_again_after_an_interrupted_limit_wait():
+    runner = StubRunner(answers={"security": [LimitWaitInterrupted("security"), {"findings": []}]})
+    deps = a_run(advisory_then_step(), agent_runner=runner)
+
+    agent = walk(deps)
+
+    assert (runner.names, deps.warnings, agent.context_pool.get("security").content) == (
+        ["security", "security"], [], {"findings": []})

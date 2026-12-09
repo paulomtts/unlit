@@ -2,13 +2,26 @@
 
 import pytest
 
-from unlit.modules.workflow.domain import adoption, board, checkpoint, dispatch, published, step_run, subtask, subtask_summary
+from unlit.modules.workflow.domain import (
+    adoption,
+    board,
+    checkpoint,
+    declaration,
+    dispatch,
+    published,
+    step_run,
+    subtask,
+    subtask_summary,
+)
 
 
 @pytest.mark.parametrize("exported, defined", [
     pytest.param(published.Adoption, adoption.Adoption, id="Adoption"),
     pytest.param(published.Card, board.Card, id="Card"),
     pytest.param(published.CheckpointRecord, checkpoint.CheckpointRecord, id="CheckpointRecord"),
+    pytest.param(published.DeclarationProblem, declaration.DeclarationProblem, id="DeclarationProblem"),
+    pytest.param(published.FlowLine, declaration.FlowLine, id="FlowLine"),
+    pytest.param(published.LeftOut, declaration.LeftOut, id="LeftOut"),
     pytest.param(published.SavedCheckpoint, checkpoint.SavedCheckpoint, id="SavedCheckpoint"),
     pytest.param(published.HarnessAssignment, dispatch.HarnessAssignment, id="HarnessAssignment"),
     pytest.param(published.RunPlace, step_run.RunPlace, id="RunPlace"),

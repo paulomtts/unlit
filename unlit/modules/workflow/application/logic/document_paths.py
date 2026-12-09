@@ -6,7 +6,7 @@ from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.errors import EngineError
 from unlit.modules.workflow.domain.phases import AgentPhase, Workflow
 
-_DOCUMENT_INPUTS = {"spec_path": "spec", "plan_path": "plan"}
+DOCUMENT_INPUTS = {"spec_path": "spec", "plan_path": "plan"}
 """The phase, by name, whose `writes:` template each document-path input is taken from."""
 
 
@@ -25,11 +25,11 @@ def document_paths(workflow: Workflow, card: Card | None) -> dict[str, str]:
         for phase in workflow.phases
         if isinstance(phase, AgentPhase)
         for name in phase.inputs
-        if name in _DOCUMENT_INPUTS
+        if name in DOCUMENT_INPUTS
     }
     paths: dict[str, str] = {}
     for name in sorted(declared):
-        phase_name, writes = _writing_phase(workflow, _DOCUMENT_INPUTS[name], name)
+        phase_name, writes = _writing_phase(workflow, DOCUMENT_INPUTS[name], name)
         if card is None:
             raise EngineError(
                 f"is declared as an input, but no card was supplied to expand {writes!r} "

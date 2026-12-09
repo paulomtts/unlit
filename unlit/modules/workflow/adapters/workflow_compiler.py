@@ -108,6 +108,25 @@ class WorkflowCompiler:
         return {**table, "base": await ThreadBridge.call_step(deps.cut_ref, {"base": table["base"]})}
 
     @staticmethod
+    async def _rendered(deps: RunDeps, phase: Any, table: dict[str, Any]) -> Any:
+        """The prompt of the agent phase `phase`, rendered by the run's renderer from `table` as `phase` reads it."""
+        return deps.render(phase, await WorkflowCompiler._against_cut_ref(deps, phase, table))
+
+    @staticmethod
+    async def _result(deps: RunDeps, runner: Any, phase: Any, loop: int, table: dict[str, Any], rendered: Any) -> Any:
+        """The result of the agent phase `phase` at `loop`: the adopted result when the run carries an adoption of it and
+        `runner` adopts it, else what `runner` runs from `table` and `rendered`."""
+        adoption = deps.take_adoption(phase.name, loop)
+        adopt = getattr(runner, "adopt", None)
+        adopted = None
+        if adoption is not None and adopt is not None:
+            adopted = await ThreadBridge.call_step(
+                adopt, {"phase": phase, "context": table, "source_run": adoption.source_run, "floor": adoption.floor})
+        if adopted is not None:
+            return adopted.result
+        return await ThreadBridge.call_agent(runner.run, phase, table, rendered)
+
+    @staticmethod
     def _rename(fn: Any, name: str) -> None:
         """Name `fn` `name`, as both `__name__` and `__qualname__`."""
         fn.__name__ = name
@@ -121,7 +140,14 @@ class WorkflowCompiler:
 
         async def agent_phase(phase: str, loop: int, pool: ContextPool, memory: ContextQueue):
             """Run the agent phase `phase` through the run's agent runner, or adopt its recorded result; pool the result
-            and queue the next turn, a loop back with feedback, or the same turn again."""
+            and queue the next turn, a loop back with feedback, or the same turn again.
+
+            A phase that does not block never stops the walk: when its render, run or adoption fails, the warning
+            `advisory step '<phase>' failed: <detail>` (an `AgentPhaseFailed`'s detail, else `<class>: <text>`) is
+            appended to the run's warnings, nothing is pooled, no loop back is taken and the next turn is queued. For
+            every phase a busy journal propagates, an interrupted limit wait queues the same turn again and a
+            `BaseException` that is not an `Exception` propagates.
+            """
             deps = WorkflowCompiler._enter(phase)
             compiled = deps.compiled or own["compiled"]
             p = deps.workflow.phase(phase)
@@ -131,18 +157,32 @@ class WorkflowCompiler:
             if deps.render is None:
                 raise EngineError("is an agent phase, but no prompt renderer was injected", phase=phase)
             table = PoolCodec.binding_table(pool, memory, phase)
-            rendered = deps.render(p, await WorkflowCompiler._against_cut_ref(deps, p, table))
-            adoption = deps.take_adoption(phase, loop)
-            adopt = getattr(runner, "adopt", None)
-            try:
-                adopted = None
-                if adoption is not None and adopt is not None:
-                    adopted = await ThreadBridge.call_step(
-                        adopt, {"phase": p, "context": table, "source_run": adoption.source_run, "floor": adoption.floor})
-                if adopted is not None:
-                    result = adopted.result
+            if not p.blocks:
+                warning: str | None = None
+                result: Any = None
+                try:
+                    rendered = await WorkflowCompiler._rendered(deps, p, table)
+                    result = await WorkflowCompiler._result(deps, runner, p, loop, table, rendered)
+                except JournalBusy:
+                    raise
+                except LimitWaitInterrupted:
+                    yield compiled.turn_for(phase, loop, deps.turn_allowance)
+                    return
+                except AgentPhaseFailed as failed:
+                    warning = failed.detail
+                except Exception as error:
+                    warning = f"{type(error).__name__}: {error}"
+                if warning is None:
+                    yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(result))
                 else:
-                    result = await ThreadBridge.call_agent(runner.run, p, table, rendered)
+                    deps.warnings.append(f"advisory step '{phase}' failed: {warning}")
+                nxt = compiled.after(phase, 0 if phase in fresh_loop_after else loop, deps.turn_allowance)
+                if nxt is not None:
+                    yield nxt
+                return
+            rendered = await WorkflowCompiler._rendered(deps, p, table)
+            try:
+                result = await WorkflowCompiler._result(deps, runner, p, loop, table, rendered)
             except JournalBusy:
                 raise
             except AgentPhaseFailed as failure:

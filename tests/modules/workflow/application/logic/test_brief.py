@@ -7,10 +7,12 @@ import pytest
 
 from unlit.modules.workflow.application.logic.brief import (
     FEEDBACK_HEADING,
+    INSTRUCTIONS_HEADING,
     METHODOLOGY_HEADING_PREFIX,
     PROCESS_SAFETY_BLOCK,
     RESULT_HEADING,
     compose_brief,
+    standing_text,
 )
 from unlit.modules.workflow.application.logic.prompt import render_prompt
 from unlit.modules.workflow.domain.errors import EngineError
@@ -433,3 +435,66 @@ def test_feedback_still_appends_after_the_process_safety_block():
     assert retry.startswith(base)
     assert retry.count(PROCESS_SAFETY_BLOCK) == 1
     assert retry.index(PROCESS_SAFETY_BLOCK) < retry.index(FEEDBACK_HEADING)
+
+
+NOTES = "## Engine notes\n\nThe engine that runs you adds these.\n\n- Never run `git commit`."
+
+
+@pytest.mark.parametrize("blank", [
+    pytest.param(None, id="both None"),
+    pytest.param("", id="both empty"),
+    pytest.param("\n  \n", id="both only whitespace"),
+])
+def test_a_brief_with_no_instructions_and_no_notes_is_unchanged(blank):
+    given = {"result_path": RESULT_PATH, "result_model": StandInResult, "feedback": FEEDBACK}
+    plain = compose_brief(role(methodology={"writing-plans.md": PLANS_BODY}), rendered(), **given)
+
+    brief = compose_brief(role(methodology={"writing-plans.md": PLANS_BODY}), rendered(), **given,
+                          instructions=blank, notes=blank)
+
+    assert brief == plain
+
+
+def test_the_instructions_follow_the_methodology_and_the_notes_precede_the_contract():
+    plain = compose_brief(role(), rendered(), result_path=RESULT_PATH, result_model=StandInResult)
+    contract = RESULT_HEADING + plain.split(RESULT_HEADING, 1)[1].rstrip("\n")
+
+    brief = compose_brief(role(methodology={"writing-plans.md": PLANS_BODY}), rendered(), result_path=RESULT_PATH,
+                          result_model=StandInResult, feedback=FEEDBACK, instructions="\nReject any new dependency.\n\n",
+                          notes=NOTES)
+
+    assert brief == "\n\n".join([
+        CODER_SYSTEM.strip("\n"),
+        PROCESS_SAFETY_BLOCK,
+        METHODOLOGY_HEADING_PREFIX + "writing-plans.md\n" + PLANS_BODY.strip("\n"),
+        "## Instructions of this repository\nReject any new dependency.",
+        rendered().text.strip("\n"),
+        NOTES,
+        contract,
+        FEEDBACK_HEADING + "\n" + FEEDBACK,
+    ]) + "\n"
+    assert INSTRUCTIONS_HEADING == "## Instructions of this repository"
+
+
+@pytest.mark.parametrize("methodology, instructions", [
+    pytest.param({}, None, id="no methodology"),
+    pytest.param({"tdd.md": "Red, then green.\n"}, None, id="one methodology file"),
+    pytest.param({"tdd.md": "Red.\n", "commits.md": "Commit.\n"}, "Run the linter.", id="instructions"),
+])
+def test_the_standing_text_is_the_start_of_every_brief(methodology, instructions):
+    role = RoleBundle(
+        name="coder",
+        system="You write the code.\n",
+        policy=Policy(allowed_tools=["Read"], default_model={"claude": "sonnet"}, max_attempts=1),
+        methodology=methodology,
+    )
+
+    brief = compose_brief(
+        role,
+        RenderedPrompt(phase="implement", text="# phase: implement\n"),
+        instructions=instructions,
+        feedback="fix the test",
+    )
+
+    assert brief.startswith(standing_text(role, instructions, None))
+    assert brief[len(standing_text(role, instructions, None)):].startswith("\n# phase: implement")

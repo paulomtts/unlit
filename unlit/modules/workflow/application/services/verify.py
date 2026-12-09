@@ -71,3 +71,23 @@ class VerifyService:
                 return {"passed": False, "verified": verified, "detail": failure_detail(shown, result)}
             verified.append(green_row(command, result))
         return {"passed": True, "verified": verified, "detail": ""}
+
+    def run_commands(
+        self,
+        step_commands: object,
+        worktree: object,
+        *,
+        log_dir: Path | None = None,
+        run_id: str | None = None,
+        card: str | None = None,
+    ) -> dict[str, object]:
+        """Run `step_commands` in `worktree` exactly as `run_suite` runs the card's commands, and never an Explore
+        command, then answer `{"ok", "feedback"}` (exactly those keys, in that order).
+
+        `ok` is whether every command exited 0, `True` when there was none to run; `feedback` is `""` then, else
+        `run_suite`'s `detail` for the command that failed, the commands after it not run. A list or a tuple of commands
+        is accepted. The logs under `log_dir`, the `UNLIT_RUN_ID` and `UNLIT_CARD_ID` overlay and the refusals are
+        `run_suite`'s: a bad `worktree` or a malformed `step_commands` is a `ValueError` before anything runs, and a
+        command that cannot be started is `VerifyError`."""
+        report = self.run_suite(step_commands, worktree, None, log_dir=log_dir, run_id=run_id, card=card)
+        return {"ok": report["passed"], "feedback": report["detail"]}

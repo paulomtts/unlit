@@ -20,12 +20,14 @@ from unlit.modules.workflow.application.logic.dispatch import (
     resolve_target,
     timeout_for,
 )
+from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import (
     INTERRUPTED_DETAIL,
     limit_deadline,
     waited_warning,
     waiting_detail,
 )
+from unlit.modules.workflow.application.logic.phase_role import base_role, phase_role
 from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
@@ -87,20 +89,26 @@ class AgentRunnerService:
     def run(self, phase: AgentPhase, context: Mapping[str, Any], rendered: RenderedPrompt) -> Any:
         """Run `phase` and return its result: the validated result's JSON dump, or `None` for a phase with no result.
 
-        Before anything is recorded or launched, the role is loaded (its `RoleBundleError` propagates), its harness and
-        model resolved, and `context["worktree"]` read; a resolution failure, or a worktree missing or `None`, raises
-        `EngineError` naming the phase. Then the phase is recorded `started` and attempts run, each recorded `started`
-        before its launch and again with how it ended. An attempt is retried within `phase.retry.max_attempts` (1 with
-        no retry block) on the outcomes `phase.retry.on` names, each failure's detail fed back to the next brief; the
-        first `harness_error` of a call that did not time out gets one more dispatch that spends no budget; a broken
-        gate ends the phase at once. A usage-limit hit spends neither: when `limit_deadline` gives a time, the phase is
-        recorded `started` with `waiting_detail`, the runner sleeps in slices of at most `settings.poll_interval`
-        seconds until then, asking the stop check before each slice, records the phase `started` with no detail,
-        appends `waited_warning` and dispatches again with the same feedback; when it gives none, the phase ends
-        `harness_error` with its refusal as the detail. A stop asked for during a wait records the phase `started`
-        with `INTERRUPTED_DETAIL` and raises `LimitWaitInterrupted`. On `ok` the phase is recorded `done`; otherwise
-        `failed` with the detail, and `AgentPhaseFailed` is raised carrying the outcome, the detail and any result the
-        attempt made.
+        Before anything is recorded or launched, the bundle `base_role` names is loaded once and laid over by
+        `phase_role` for the launcher's default harness (a repository's `prompt` replaces the role's system text and
+        methodology, a `model` is the default harness's, a role that is no bundle runs on the reviewer's bundle under
+        its own name; a `RoleBundleError` propagates), its harness and model resolved, and `context["worktree"]` read; a
+        resolution failure, or a worktree missing or `None`, raises `EngineError` naming the phase. Then the phase is
+        recorded `started` and attempts run, each recorded `started` before its launch and again with how it ended. An
+        attempt is retried within `phase.retry.max_attempts` (1 with no retry block) on the outcomes `phase.retry.on`
+        names, each failure's detail fed back to the next brief; the first `harness_error` of a call that did not time
+        out gets one more dispatch that spends no budget; a broken gate ends the phase at once. A usage-limit hit spends
+        neither: when `limit_deadline` gives a time, the phase is recorded `started` with `waiting_detail`, the runner
+        sleeps in slices of at most `settings.poll_interval` seconds until then, asking the stop check before each
+        slice, records the phase `started` with no detail, appends `waited_warning` and dispatches again with the same
+        feedback; when it gives none, the phase ends `harness_error` with its refusal as the detail. A stop asked for
+        during a wait records the phase `started` with `INTERRUPTED_DETAIL` and raises `LimitWaitInterrupted`. On `ok`
+        the phase is recorded `done`; otherwise `failed` with the detail, and `AgentPhaseFailed` is raised carrying the
+        outcome, the detail and any result the attempt made.
+
+        Each brief carries `phase.instructions` and the engine notes of `phase.notes`; each attempt's timeout is the
+        run's entry for the phase, else `phase.limit`, else the run's `harness_timeout`, else the default. A note name
+        that is no engine note fails the phase as any other exception after `started` does.
 
         After `started`: `JournalBusy` and `LimitWaitInterrupted` propagate with nothing more recorded; any other
         `Exception` records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a
@@ -109,8 +117,8 @@ class AgentRunnerService:
         Once `cancelled` (the constructor's) answers `True`, no attempt folder is opened, nothing is launched and
         nothing is recorded: `WalkCancelled` is raised instead, wherever the call is.
         """
-        role = self._roles.load(phase.role)
         names = self._launcher.harnesses()
+        role = phase_role(phase, self._roles.load(base_role(phase, self._roles.names())), names.default)
         target = resolve_target(
             role, self._settings.harness_map, names.names, default_harness=names.default, phase=phase.name
         )
@@ -227,9 +235,12 @@ class AgentRunnerService:
             rendered,
             result_path=None if phase.result is None else folder / RESULT_NAME,
             result_model=phase.result,
+            instructions=phase.instructions,
+            notes=engine_notes(phase.notes),
         )
         prompt_path = self._attempts.write_prompt(replace(rendered, text=append_feedback(brief, feedback)), folder)
-        timeout = timeout_for(phase.name, self._settings.harness_timeouts, self._settings.harness_timeout)
+        declared = None if phase.limit is None else phase.limit.total_seconds()
+        timeout = timeout_for(phase.name, self._settings.harness_timeouts, self._settings.harness_timeout, declared)
         dispatch = build_dispatch(
             target=target, role=role, cwd=cwd, prompt_path=prompt_path, attempt_dir=folder, timeout=timeout
         )
