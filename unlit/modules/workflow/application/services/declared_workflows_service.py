@@ -115,12 +115,21 @@ class DeclaredWorkflowsService:
     def check(self, workflow: Workflow) -> None:
         """Refuse `workflow` with a `WorkflowError` naming the first phase at fault, or return `None`.
 
-        Each distinct role of its agent phases is loaded once, in declared order; a role whose load raises
-        `RoleBundleError` is refused, that error the refusal's `__cause__`, and any other exception of the load
-        propagates as it is. The inputs are checked against `INPUT_NAMES` and every timeout against `LAUNCHER_TIMEOUT`.
+        Each distinct role of its agent phases is loaded once, in declared order, except a role that is not one of the
+        role files' `names()` and whose every phase has a `prompt`: such a step runs on the reviewer's bundle and is not
+        loaded. `names()` is asked at most once. A role whose load raises `RoleBundleError` is refused, that error the
+        refusal's `__cause__`, and any other exception of the load propagates as it is. The inputs are checked against
+        `INPUT_NAMES` and every timeout against `LAUNCHER_TIMEOUT`.
         """
+        agents = [phase for phase in workflow.phases if isinstance(phase, AgentPhase)]
+        bundles: list[str] | None = None
         role_errors: dict[str, Exception] = {}
-        for role in dict.fromkeys(phase.role for phase in workflow.phases if isinstance(phase, AgentPhase)):
+        for role in dict.fromkeys(phase.role for phase in agents):
+            if all(phase.prompt is not None for phase in agents if phase.role == role):
+                if bundles is None:
+                    bundles = self._roles.names()
+                if role not in bundles:
+                    continue
             try:
                 self._roles.load(role)
             except RoleBundleError as error:

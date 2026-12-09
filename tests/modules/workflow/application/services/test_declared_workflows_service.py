@@ -332,3 +332,42 @@ def test_the_bundled_task_and_integrate_have_the_digests_they_had_as_literals():
 def test_the_checked_task_keeps_its_digests():
     service = declared().service
     assert (service.task(1).digest(), service.task(2).digest()) == (TASK_1_DIGEST, TASK_2_DIGEST)
+
+
+OWN_PROMPT = "# Security\n\nLook for secrets in the diff.\n"
+
+
+def own_step(name: str = "security", role: str = "security", prompt: str | None = OWN_PROMPT) -> AgentPhase:
+    return AgentPhase(name, role=role, inputs=(), result=None, timeout=agent_timeout(20), prompt=prompt)
+
+
+def test_check_does_not_load_an_own_step_with_a_prompt():
+    roles = CountingRoleFiles()
+    service = declared(roles).service
+
+    assert service.check(Workflow("own", (own_step(), own_step("security_again")))) is None
+    assert (roles.loaded, roles.listed) == ([], 1)
+
+
+@pytest.mark.parametrize("phases", [
+    pytest.param((own_step(prompt=None),), id="an own step with no prompt"),
+    pytest.param((own_step(), own_step("security_again", prompt=None)), id="one of the role's phases has no prompt"),
+])
+def test_check_still_refuses_a_role_that_is_no_bundle_without_a_prompt(phases):
+    roles = CountingRoleFiles()
+    service = declared(roles).service
+
+    with pytest.raises(WorkflowError) as caught:
+        service.check(Workflow("own", phases))
+
+    cause = caught.value.__cause__
+    assert (caught.value.phase, type(cause), cause.role, cause.reason, roles.loaded) == (
+        "security", RoleBundleError, "security", "no such role bundle", ["security"])
+
+
+def test_check_loads_a_bundled_role_with_a_prompt():
+    roles = CountingRoleFiles()
+    service = declared(roles).service
+
+    assert service.check(Workflow("own", (own_step("implement", role="coder"),))) is None
+    assert (roles.loaded, roles.listed) == (["coder"], 1)
