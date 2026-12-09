@@ -1,6 +1,7 @@
 from unlit.modules.workflow.contract.commands import (
     AgentSettings,
     CheckRef,
+    CheckWorktree,
     DescribeWorkflows,
     EnsureWorktree,
     MeasureMerge,
@@ -16,6 +17,8 @@ from unlit.modules.workflow.contract.results import (
     CardStatusSet,
     CheckpointMismatched,
     CheckRefResult,
+    CheckUnrunnable,
+    CheckWorktreeResult,
     EnsureWorktreeResult,
     GitFailed,
     GitRan,
@@ -42,6 +45,7 @@ from unlit.modules.workflow.contract.results import (
     WalkSubtaskResult,
     WorkflowDescription,
     WorkflowsDescribed,
+    WorktreeChecked,
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.published import (
@@ -95,6 +99,10 @@ __all__ = [
     "SuiteFailed",
     "SuiteUnrunnable",
     "VerifySuiteResult",
+    "CheckWorktree",
+    "WorktreeChecked",
+    "CheckUnrunnable",
+    "CheckWorktreeResult",
     "SetCardStatus",
     "CardStatusSet",
     "BoardFailed",

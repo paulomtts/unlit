@@ -126,6 +126,26 @@ def _feedback(phase: str, name: str, context: Mapping[str, Any]) -> str | None:
     return "\n".join(lines)
 
 
+def _findings(phase: str, name: str, context: Mapping[str, Any]) -> str:
+    report = _required(phase, name, context, "check")
+    if not isinstance(report, Mapping):
+        raise EngineError(
+            f"is declared as an input, but the 'check' entry in the context is a "
+            f"{type(report).__name__}, not a mapping, so it can supply no 'findings'",
+            phase=phase,
+            parameter=name,
+        )
+    found = report.get("findings")
+    if not isinstance(found, list):
+        raise EngineError(
+            f"is declared as an input, but the 'check' result supplied no 'findings' list "
+            f"(that result carries: {', '.join(sorted(str(key) for key in report)) or 'nothing'})",
+            phase=phase,
+            parameter=name,
+        )
+    return json.dumps(found, indent=2, ensure_ascii=False, default=str)
+
+
 _TABLE: dict[str, _Entry] = {
     "card": _inline_json("card_details"),
     "parent_story": _inline_json("parent_story_details", allow_empty=True),
@@ -140,6 +160,9 @@ _TABLE: dict[str, _Entry] = {
     "merge_tip": _verbatim("merge_tip"),
     "conflict_files": _inline_json("conflict_files"),
     "feedback": _Entry(_feedback),
+    "findings": _Entry(_findings, producer="check"),
+    "checks": _inline_json("checks"),
+    "protected": _inline_json("protected"),
 }
 
 INPUT_NAMES: frozenset[str] = frozenset(_TABLE)

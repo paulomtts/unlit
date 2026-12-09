@@ -32,7 +32,11 @@ class _Workflow(Protocol):
 
 class WorkflowSubtaskWalker:
     """`SubtaskWalker` over the `workflow` module's controller, bound to the run `run` whose folder is `folder`: every
-    walk records into that run and runs its agents with `run.config`'s launcher, harness map, timeouts and limit wait."""
+    walk records into that run and runs its agents with `run.config`'s launcher, harness map, timeouts and limit wait.
+    Every `task` and `repair` walk carries `run.config.check` as its checker: its commands, its `max_fixes` and its
+    protected paths; with no checker, and on every `integrate` walk, the walk carries none, and the workflow refuses a
+    `repair` walk that carries none. A `repair` walk starts at its first phase, or continues the checkpoint it is
+    given."""
 
     def __init__(self, workflow: _Workflow, run: Run, folder: Path) -> None:
         self._workflow = workflow
@@ -45,6 +49,10 @@ class WorkflowSubtaskWalker:
             dict(config.harness_timeouts),
             config.max_limit_wait_hours,
         )
+        check = config.check
+        self._check_commands: tuple[str, ...] = () if check is None else tuple(check.commands)
+        self._max_fixes = 2 if check is None else check.max_fixes
+        self._protected: tuple[str, ...] = () if check is None else tuple(check.protected)
 
     def walk_integrate(
         self,
@@ -81,6 +89,7 @@ class WorkflowSubtaskWalker:
             workflow="task", story_id=story_id, subtask=subtask, repo_dir=repo_dir, run=self._place,
             agents=self._agents, commands=commands, card=_card(card), parent_story=_card(parent_story),
             extra_context=extra_context, stop=stop, resume_from=None if resume_from is None else _saved(resume_from),
+            check_commands=self._check_commands, max_fixes=self._max_fixes, protected=self._protected,
         ))
         return SubtaskDrive(
             status=summary.status,
@@ -92,6 +101,25 @@ class WorkflowSubtaskWalker:
             warnings=tuple(summary.warnings),
             skipped=tuple(summary.skipped),
         )
+
+    def walk_repair(
+        self,
+        *,
+        story_id: str,
+        subtask: SubtaskRun,
+        repo_dir: Path,
+        commands: tuple[str, ...],
+        extra_context: Mapping[str, object],
+        stop: StopSignal | None,
+        resume_from: RunCheckpoint | None,
+    ) -> WalkEnd:
+        summary = self._walked(WalkSubtask(
+            workflow="repair", story_id=story_id, subtask=subtask, repo_dir=repo_dir, run=self._place,
+            agents=self._agents, commands=commands, extra_context=extra_context, stop=stop,
+            resume_from=None if resume_from is None else _saved(resume_from),
+            check_commands=self._check_commands, max_fixes=self._max_fixes, protected=self._protected,
+        ))
+        return WalkEnd(summary.status, summary.failed_phase, summary.detail)
 
     def _walked(self, cmd: WalkSubtask) -> SubtaskSummary:
         match self._workflow.walk_subtask(cmd):

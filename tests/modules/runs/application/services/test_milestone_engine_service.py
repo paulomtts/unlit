@@ -1,6 +1,6 @@
 import asyncio
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import timedelta
@@ -36,7 +36,9 @@ from tests.modules.runs.application.services.story_rig import (
     a_milestone_rig,
     a_recorded_milestone_run,
     a_rig,
+    checked_task_digest,
     post,
+    repair_digest,
     run_end,
 )
 from tests.modules.runs.builders import a_checkpoint, a_plan_id, an_attempt
@@ -62,7 +64,8 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     WorkflowStepError,
 )
-from unlit.modules.runs.domain.models import PhaseRun, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
 
 OTHER_RUN = "20260930T075900Z-0000beef"
@@ -214,6 +217,12 @@ class HeldMerge(FakeWorkflowSteps):
 
 def done_on(card_id: str, branch: str, run_id: str = MILESTONE_RUN_ID) -> Comment:
     return compose_done(run_id=run_id, card_id=card_id, results={}, branch=branch, resumed_at=None)
+
+
+def a_capped_milestone_run(cap: int | None, stories: Sequence[StoryRun] = ()) -> Run:
+    run = a_recorded_milestone_run(stories)
+    check = None if cap is None else CheckConfig(commands=["c"], max_fixes=cap)
+    return run.model_copy(update={"config": run.config.model_copy(update={"check": check})})
 
 
 def rows_before_the_first_drive(rig: Rig) -> dict[str, str]:
@@ -487,6 +496,22 @@ def test_a_milestone_run_with_nothing_left_still_integrates_once():
         report["levels"], report["completed"], report["integrated"]["merged"], rig.driven(),
         rig.names(frozenset({"integrations", "verify_suite"})), rig.runs()[-1].status,
     ) == ([], [], [A], [], ["integrations", "verify_suite"], "done")
+
+
+def test_the_engine_hands_the_runs_checker_to_integrate():
+    checked = a_milestone_rig()
+    checked.run_engine(checked.milestone_preflight(checks=CheckConfig(commands=["c"])))
+    unchecked = a_milestone_rig()
+    unchecked.run_engine(unchecked.milestone_preflight())
+
+    kept = frozenset({"merge_tip", "check", "verify_suite"})
+    assert (
+        checked.names(kept), [entry for entry in checked.journal if entry[0] == "check"], checked.runs()[-1].status,
+        unchecked.names(kept), unchecked.runs()[-1].status,
+    ) == (
+        ["merge_tip", "merge_tip", "check", "verify_suite"], [("check", INTEGRATION_WORKTREE, CheckConfig(commands=["c"]))],
+        "done", ["merge_tip", "merge_tip", "verify_suite"], "done",
+    )
 
 
 @pytest.mark.parametrize("merges, ends, verdict, story, files, detail", [
@@ -834,3 +859,125 @@ def test_a_resumed_lane_is_handed_the_validated_checkpoint():
     rig.run_engine(rig.resumed_preflight(a_recorded_milestone_run()))
 
     assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, TURN_A1), (A2, None), (B1, None)]
+
+
+def test_construction_asks_the_digests_of_a_run_with_no_checker():
+    rig = a_rig()
+
+    def task_only_when_checked(digests: Mapping[str, str]) -> Callable[[int | None], Mapping[str, str]]:
+        return lambda cap: {"integrate": digests["integrate"]} if cap is None else dict(digests)
+
+    with pytest.raises(ValueError, match="no digest given for workflow") as caught:
+        rig.engine(by_cap=task_only_when_checked)
+
+    assert (str(caught.value), rig.journal, rig.outbox.calls) == ("no digest given for workflow 'task'", [], [])
+
+
+def test_a_checked_resume_reads_its_checkpoints_against_the_digests_of_its_cap():
+    rig = a_milestone_rig()
+    seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[A, B])
+    turn = a_checkpoint(A1, 4, "turn", phase="review", digest=checked_task_digest(3), run_id=MILESTONE_RUN_ID)
+    resolver = a_checkpoint(
+        f"base-{C}", 2, "turn", phase="resolve", workflow="integrate", digest=DIGESTS["integrate"],
+        run_id=MILESTONE_RUN_ID,
+    )
+    rig.records.checkpoints = (turn, resolver)
+    pre = rig.resumed_preflight(a_capped_milestone_run(3))
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+
+    assert recorded.checkpoints == {A1: turn, f"base-{C}": resolver}
+
+
+@pytest.mark.parametrize("cap, digest", [
+    pytest.param(3, TASK_DIGEST, id="a-checked-run-under-the-unchecked-digest"),
+    pytest.param(None, checked_task_digest(2), id="an-unchecked-run-under-a-checked-digest"),
+    pytest.param(3, checked_task_digest(2), id="a-checked-run-under-another-cap-s-digest"),
+])
+def test_a_checkpoint_of_another_cap_refuses_the_resume_before_the_hold(cap, digest):
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=MILESTONE_RUN_ID),)
+    pre = rig.resumed_preflight(a_capped_milestone_run(cap))
+    before = len(rig.journal)
+
+    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
+        pass
+
+    assert (rig.journal[before:], rig.outbox.calls, rig.built) == ([], [], [])
+
+
+@pytest.mark.parametrize("digest, continued", [
+    pytest.param(checked_task_digest(2), True, id="under-its-cap-s-digest"),
+    pytest.param(TASK_DIGEST, False, id="under-the-unchecked-digest"),
+])
+def test_a_fresh_checked_run_continues_only_an_open_checkpoint_of_its_cap(digest, continued):
+    rig = a_rig()
+    open_turn = a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=OTHER_RUN)
+    rig.records.open_checkpoints[(A1, "task")] = open_turn
+
+    rig.run_story(checks=CheckConfig(commands=["c"], max_fixes=2))
+
+    assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, open_turn if continued else None), (A2, None)]
+
+
+def a_saved_repair(digest: str, reason: str = "turn", run_id: str = MILESTONE_RUN_ID) -> RunCheckpoint:
+    return a_checkpoint("check", 5, reason, phase="fix", workflow="repair", digest=digest, run_id=run_id)
+
+
+def test_a_checked_resume_reads_the_repair_walk_s_checkpoint_and_integrate_resumes_it():
+    rig = a_milestone_rig()
+    saved = a_saved_repair(repair_digest(3))
+    rig.records.checkpoints = (saved,)
+    rig.integrate_repairs.append(WalkEnd("done"))
+    pre = rig.resumed_preflight(a_capped_milestone_run(3))
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+    rig.run_engine(pre)
+
+    repairs = [entry for entry in rig.journal if entry[0] == "walk_repair"]
+    assert (recorded.repair_from, recorded.checkpoints) == (saved, {})
+    assert ([entry[-1] for entry in repairs], "check" in rig.names(frozenset({"check"}))) == ([saved], False)
+    assert rig.runs()[-1].status == "done"
+
+
+@pytest.mark.parametrize("cap, saved, read", [
+    pytest.param(None, a_saved_repair("repair-digest-2"), None, id="a-run-with-no-checker-reads-no-repair"),
+    pytest.param(3, a_saved_repair(repair_digest(3), reason="done"), None, id="a-repair-saved-done-starts-fresh"),
+    pytest.param(3, a_saved_repair(repair_digest(3), run_id=OTHER_RUN), None, id="another-run-s-repair-is-not-read"),
+])
+def test_a_resume_continues_only_its_own_open_repair_walk(cap, saved, read):
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (saved,)
+    pre = rig.resumed_preflight(a_capped_milestone_run(cap))
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+
+    assert recorded.repair_from == read
+
+
+def test_a_repair_checkpoint_of_another_cap_refuses_the_resume_before_the_hold():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (a_saved_repair(repair_digest(2)),)
+    pre = rig.resumed_preflight(a_capped_milestone_run(3))
+    before = len(rig.journal)
+
+    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
+        pass
+
+    assert (rig.journal[before:], rig.built) == ([], [])
+
+
+def test_a_resumed_story_run_reads_no_repair_walk_even_one_of_its_own_under_another_cap():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (a_saved_repair(repair_digest(2)),)
+    run = a_capped_milestone_run(3)
+    story_run = run.model_copy(update={"config": run.config.model_copy(update={"story_id": A})})
+    pre = rig.resumed_preflight(story_run)
+
+    with rig.engine().recorded(pre) as recorded:
+        pass
+
+    assert (pre.run_record.config.story_id, recorded.repair_from) == (A, None)

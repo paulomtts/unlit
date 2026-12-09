@@ -163,7 +163,12 @@ class WorkflowCompiler:
                 yield nxt
 
         async def step_phase(phase: str, loop: int, pool: ContextPool):
-            """Run the step `phase` through the run's step runner; pool its result and queue the next turn."""
+            """Run the step `phase` through the run's step runner; pool its result and queue the next turn.
+
+            A gate failure with a loop left goes back to the step's `on_fail` with feedback; any other failure escalates,
+            or warns when the step is best effort. The turn after a passing step that is in `fresh_loop_after` starts at
+            loop 0.
+            """
             deps = WorkflowCompiler._enter(phase)
             compiled = deps.compiled or own["compiled"]
             if deps.steps is None:
@@ -173,17 +178,24 @@ class WorkflowCompiler:
             table = PoolCodec.binding_table(pool, ContextQueue(limit=1), phase)
             outcome = await ThreadBridge.call_step(deps.steps.run, {"phase": p, "table": table})
             deps.warnings.extend(outcome.warnings)
+            next_loop = loop
             if not outcome.ok:
+                goto = p.loop_back(loop) if outcome.gate_failed else None
+                if goto is not None:
+                    yield ContextItem(content={"for": goto.phase, "from": phase, "detail": outcome.detail})
+                    yield compiled.turn_for(goto.phase, loop + 1, deps.turn_allowance)
+                    return
                 if not p.best_effort:
                     raise Escalated(phase, outcome.detail)
                 deps.warnings.append(f"best-effort phase {phase!r} failed: {outcome.detail}")
             else:
                 yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(outcome.result))
+                next_loop = 0 if phase in fresh_loop_after else loop
                 if outcome.skip_to is not None:
                     deps.skipped.extend(compiled.workflow.skipped_between(phase, outcome.skip_to))
-                    yield compiled.turn_for(outcome.skip_to, loop, deps.turn_allowance)
+                    yield compiled.turn_for(outcome.skip_to, next_loop, deps.turn_allowance)
                     return
-            nxt = compiled.after(phase, loop, deps.turn_allowance)
+            nxt = compiled.after(phase, next_loop, deps.turn_allowance)
             if nxt is not None:
                 yield nxt
 

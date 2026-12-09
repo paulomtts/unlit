@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 from datetime import timedelta
 
 import pytest
@@ -303,3 +304,100 @@ def test_an_agent_phase_loops_back_while_its_on_fail_budget_lasts(on_fail, loop,
 def test_skipped_between_names_the_phases_strictly_between(phase, skip_to, expected):
     workflow = wf(Step("a", step_fn), agent("b"), agent("c"), Step("d", step_fn))
     assert workflow.skipped_between(phase, skip_to) == expected
+
+
+def test_the_digest_of_a_step_without_on_fail_is_what_it_was():
+    workflow = wf(
+        Step("a", step_fn, args={"x": 1}, gates=(gate_ok,), when=other_when, skip_to="b"),
+        Step("b", step_fn, best_effort=True),
+        agent("c", on_fail=Goto("a")),
+    )
+    records = [
+        ["step", "a", f"{__name__}.step_fn", "[('x', 1)]", f"{__name__}.gate_ok", "False", f"{__name__}.other_when", "b"],
+        ["step", "b", f"{__name__}.step_fn", "[]", "True", "-", "-"],
+        ["agent", "c", "explorer", "card", "-", "None", "-", str(timedelta(seconds=DEFAULT_TIMEOUT) + LAUNCHER_MARGIN),
+         "Goto(phase='a', max_loops=1)"],
+    ]
+    expected = hashlib.sha256(b"t")
+    for record in records:
+        expected.update("\x1f".join(record).encode() + b"\x1e")
+
+    assert workflow.digest() == expected.hexdigest()
+
+
+@pytest.mark.parametrize("on_fail, loop, loops", [
+    pytest.param(None, 0, False, id="no on_fail never loops"),
+    pytest.param(Goto("a", max_loops=2), 0, True, id="first loop"),
+    pytest.param(Goto("a", max_loops=2), 1, True, id="last loop of the budget"),
+    pytest.param(Goto("a", max_loops=2), 2, False, id="budget spent"),
+])
+def test_a_step_loops_back_while_its_loop_is_below_the_cap(on_fail, loop, loops):
+    assert Step("a", step_fn).on_fail is None
+    assert Step("b", step_fn, on_fail=on_fail).loop_back(loop) is (on_fail if loops else None)
+
+
+@pytest.mark.parametrize("phases, message", [
+    pytest.param((agent("fix"), Step("s", step_fn, on_fail=Goto("fix", 0))), "Goto max_loops must be at least 1",
+                 id="zero loops"),
+    pytest.param((Step("s", step_fn, on_fail=Goto("later")), agent("later")), "Goto 'later' must name an earlier phase",
+                 id="a later phase"),
+    pytest.param((agent("fix"), Step("s", step_fn, on_fail=Goto("s"))), "Goto 's' must name an earlier phase",
+                 id="itself"),
+    pytest.param((agent("fix"), Step("s", step_fn, on_fail=Goto("nowhere"))), "Goto 'nowhere' must name an earlier phase",
+                 id="an unknown phase"),
+    pytest.param((agent("fix"), Step("s", step_fn, best_effort=True, on_fail=Goto("fix"))),
+                 "`best_effort` and `on_fail` do not go together", id="best effort"),
+])
+def test_a_steps_on_fail_is_refused_when_it_cannot_loop(phases, message):
+    with pytest.raises(WorkflowError) as info:
+        check(wf(*phases))
+    assert (str(info.value), info.value.phase) == (f"phase 's': {message}", "s")
+
+
+@pytest.mark.parametrize("phases, message", [
+    pytest.param((Step("s", step_fn, best_effort=True, on_fail=Goto("later", 0)), agent("later")),
+                 "Goto max_loops must be at least 1", id="max_loops before earlier and best_effort"),
+    pytest.param((Step("s", step_fn, best_effort=True, on_fail=Goto("later", 1)), agent("later")),
+                 "Goto 'later' must name an earlier phase", id="earlier before best_effort"),
+    pytest.param((Step("s", step_fn, when=other_when, on_fail=Goto("nowhere", 0)), agent("later")),
+                 "`when` and `skip_to` must be given together", id="when and skip_to before on_fail"),
+])
+def test_a_steps_on_fail_refusals_come_in_order(phases, message):
+    with pytest.raises(WorkflowError) as info:
+        check(wf(*phases))
+    assert (str(info.value), info.value.phase) == (f"phase 's': {message}", "s")
+
+
+def test_a_step_that_loops_to_an_earlier_phase_passes():
+    check(wf(agent("fix"), Step("recheck", step_fn, on_fail=Goto("fix", 2))))
+
+
+def test_the_digest_changes_with_a_steps_on_fail():
+    def looping(on_fail):
+        return wf(agent("a"), agent("b"), Step("s", step_fn, on_fail=on_fail))
+
+    assert looping(None).digest() != looping(Goto("a")).digest()
+    assert looping(Goto("a")).digest() != looping(Goto("a", 2)).digest()
+    assert looping(Goto("a")).digest() != looping(Goto("b")).digest()
+
+
+def test_a_looping_step_resets_the_loop_of_what_follows():
+    workflow = wf(agent("fix"), Step("recheck", step_fn, on_fail=Goto("fix")), agent("after"))
+    assert workflow.fresh_loop_after() == {"recheck"}
+
+
+@pytest.mark.parametrize("phases, fresh", [
+    pytest.param((agent("spec"), critic("validate_spec", "spec"), agent("fix"), Step("recheck", step_fn, on_fail=Goto("spec"))),
+                 frozenset({"recheck"}), id="a later step loops back before an earlier critic"),
+    pytest.param((agent("fix"), Step("recheck", step_fn, on_fail=Goto("fix")), agent("plan"), critic("validate_plan", "fix")),
+                 frozenset({"validate_plan"}), id="a later critic loops back before an earlier looping step"),
+    pytest.param((agent("spec"), critic("validate_spec", "spec"), Step("recheck", step_fn, on_fail=Goto("nowhere"))),
+                 None, id="a later step loops to no phase"),
+])
+def test_a_later_looping_step_keeps_an_earlier_phase_out_of_the_fresh_set(phases, fresh):
+    workflow = wf(*phases)
+    if fresh is None:
+        with pytest.raises(ValueError, match="not in tuple"):
+            workflow.fresh_loop_after()
+    else:
+        assert workflow.fresh_loop_after() == fresh

@@ -96,3 +96,13 @@ class ResolveResult(_Result):
 
     resolved: bool
     summary: str
+
+
+class FixResult(_Result):
+    """The fix phase's result file.
+
+    fixed is the agent's claim; whether the check passes is judged by running the check again.
+    """
+
+    fixed: bool
+    summary: str

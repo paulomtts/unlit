@@ -1,6 +1,7 @@
 import pytest
 
 from unlit.modules.runs.application.logic.new_run_settings import new_run_settings
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import ProfileValues, RecordedSettings, SettingFlags
 
 PROFILE = ProfileValues(
@@ -12,8 +13,20 @@ PROFILE = ProfileValues(
     harness_timeouts={"implement": 3600.0},
     specs_dir="p/specs",
     plans_dir="p/plans",
+    check=CheckConfig(commands=["make lint"], max_fixes=3, protected=["tests/a.py"]),
 )
 """A profile that sets every value it can, each differently from the flags and the built-in defaults."""
+
+EVERY_FLAG = SettingFlags(
+    base_branch="main",
+    max_concurrent=2,
+    isolation="unshare",
+    verify=("uv run pytest -q",),
+    harness_timeout=600.0,
+    harness_timeouts={"plan": 120.0},
+    max_limit_wait_hours=1.5,
+)
+"""Every flag given."""
 
 
 def values(settings: RecordedSettings, fields: str) -> tuple[object, ...]:
@@ -42,6 +55,7 @@ def test_each_value_comes_from_the_flag_when_given(flags, fields, expected):
     pytest.param("harness_timeouts", {"implement": 3600.0}, id="harness-timeouts"),
     pytest.param("specs_dir", "p/specs", id="specs-dir"),
     pytest.param("plans_dir", "p/plans", id="plans-dir"),
+    pytest.param("check", CheckConfig(commands=["make lint"], max_fixes=3, protected=["tests/a.py"]), id="check"),
 ])
 def test_each_value_comes_from_the_profile_when_no_flag_is_given(field, expected):
     assert getattr(new_run_settings(SettingFlags(), PROFILE), field) == expected
@@ -108,3 +122,21 @@ def test_the_recorded_per_phase_map_is_a_copy():
 def test_a_value_out_of_bounds_is_refused_whichever_source_set_it(flags, profile):
     with pytest.raises(ValueError, match="RecordedSettings"):
         new_run_settings(flags, profile)
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_new_run_takes_the_profile_checker(flags):
+    assert new_run_settings(flags, PROFILE).check == CheckConfig(
+        commands=["make lint"], max_fixes=3, protected=["tests/a.py"],
+    )
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_silent_profile_gives_no_checker(flags):
+    assert new_run_settings(flags, ProfileValues()).check is None

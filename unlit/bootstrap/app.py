@@ -195,6 +195,7 @@ from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -591,7 +592,10 @@ def _workflow(
     gates = GateEvaluationService()
     launcher = HarnessLauncher(harness)
     sleeper = SystemSleeper()
-    verify = VerifyService(SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files), LocalSuiteLogs(files))
+    runner = SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files)
+    logs = LocalSuiteLogs(files)
+    verify = VerifyService(runner, logs)
+    checks = CheckService(runner, logs, disk, git)
     worktree = WorktreeService(git, disk, lock, StaleBaseService(git, lock))
     merge_gate = MergeGateService(git, disk)
     rollup = RollupService(board)
@@ -602,6 +606,7 @@ def _workflow(
         rollup,
         verify,
         merge_gate,
+        checks,
         roles,
     )
 
@@ -637,6 +642,7 @@ def _workflow(
         merge_gate=merge_gate,
         repository=RepositoryGitService(git, lock),
         suite=SuiteVerdictService(verify),
+        checks=checks,
         rollup=rollup,
         workflows=declared,
     )
@@ -661,11 +667,16 @@ def _runs(
     isolation = HarnessIsolationProbe(harness)
     graph = GrafoGraphRunner()
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
-    digests = {name: each.digest for name, each in described.items()}
     phases = AgentPhases(
         task=described["task"].agent_phases,
         milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
     )
+
+    def digests(cap: int | None) -> dict[str, str]:
+        return {each.name: each.digest for each in workflow.describe_workflows(DescribeWorkflows(cap)).workflows}
+
+    def task_digest(cap: int | None) -> str:
+        return digests(cap)["task"]
 
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
@@ -701,7 +712,7 @@ def _runs(
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, records, drivers, comments, clock)
     board_runs = BoardRunService(board_preflights, milestones.run_async, graph)
-    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, digests["task"])
+    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, task_digest)
 
     return RunsController(
         cards,

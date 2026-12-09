@@ -22,16 +22,20 @@ class AgentSettings:
 
 @dataclass(frozen=True)
 class WalkSubtask:
-    """Walk one subtask through the `task` or the `integrate` workflow to an end.
+    """Walk one subtask through the `task`, the `integrate` or the `repair` workflow to an end.
 
     `story_id` is the story the subtask belongs to; `subtask` its facts; `repo_dir` the repository; `run` the run it
     records into, whose id names the agent `<run_id>:<card_id>`; `agents` how its agent phases run; `commands` the
     verification commands; `card` and `parent_story` the cards its phases read, or `None`; `extra_context` more binding
     keys, none of them a key the engine owns. `stop` is the walk's only stop, or `None`. `resume_from` continues from a
-    saved checkpoint instead of the first phase, or is `None`. Each command has its own `extra_context`.
+    saved checkpoint instead of the first phase, or is `None`. `check_commands` are the checker commands, run in order;
+    `max_fixes` the most times its fixer runs; `protected` the paths relative to the repository that the fixer may not
+    change, besides `unlit.toml`, which is always protected. With `check_commands`, `task` is the checked `task` for that
+    cap and `repair` is walked for that cap; with none the walk has no checker, `max_fixes` and `protected` are not used,
+    and `repair` needs one. None of the three is validated here. Each command has its own `extra_context`.
     """
 
-    workflow: Literal["task", "integrate"]
+    workflow: Literal["task", "integrate", "repair"]
     story_id: str
     subtask: SubtaskFacts
     repo_dir: Path
@@ -43,6 +47,9 @@ class WalkSubtask:
     extra_context: Mapping[str, object] = field(default_factory=dict)
     stop: StopSignal | None = None
     resume_from: SavedCheckpoint | None = None
+    check_commands: tuple[str, ...] = ()
+    max_fixes: int = 2
+    protected: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -113,6 +120,16 @@ class VerifySuite:
 
 
 @dataclass(frozen=True)
+class CheckWorktree:
+    """Run the checker `commands` once, in order, in `worktree`, an existing absolute folder, and fingerprint
+    `unlit.toml` and `protected`, paths relative to the repository. Nothing is validated here."""
+
+    worktree: Path
+    commands: tuple[str, ...]
+    protected: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class SetCardStatus:
     """Write `status` on the card `card_id` of the board of the repository at `repo`, an absolute path, then roll it up
     the card's ancestors, under the board's write lock."""
@@ -124,4 +141,8 @@ class SetCardStatus:
 
 @dataclass(frozen=True)
 class DescribeWorkflows:
-    """Describe each declared workflow: its name, its current digest and the agent phases it dispatches."""
+    """Describe each declared workflow: its name, its current digest and the agent phases it dispatches. With no
+    `max_fixes`, `task` then `integrate`; with a `max_fixes` of at least 1, the checked `task` for that cap, `integrate`,
+    then `repair` for that cap."""
+
+    max_fixes: int | None = None

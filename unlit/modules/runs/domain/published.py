@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from unlit.modules.runs.domain.models import (
     Attempt,
+    CheckConfig,
     Dispatch,
     HarnessAssignment,
     Launcher,
@@ -18,6 +19,7 @@ __all__ = [
     "Attempt",
     "Card",
     "CardNode",
+    "CheckConfig",
     "Dispatch",
     "HarnessAssignment",
     "IsolationRequest",

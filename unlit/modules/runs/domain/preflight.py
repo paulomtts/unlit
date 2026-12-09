@@ -41,7 +41,8 @@ class RecordedMilestoneRun:
     `run_id` is the run, `token` the lease token its hold yielded, `rows` the plan rows recorded, keyed by story id and,
     within a story, by subtask id. `checkpoints` are what a resume continues, keyed by card id, and `None` on a fresh
     run. `took_over` is the lease of this run that the hold displaced on a resume, `None` when it displaced none and
-    always on a fresh run. Equal by value.
+    always on a fresh run. `repair_from` is the checkpoint a resume continues the repair walk of the integrated
+    branch's check from, `None` when there is none to continue and always on a fresh run. Equal by value.
     """
 
     run_id: str
@@ -49,6 +50,7 @@ class RecordedMilestoneRun:
     rows: dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
     checkpoints: dict[str, RunCheckpoint] | None
     took_over: LeaseHolder | None = None
+    repair_from: RunCheckpoint | None = None
 
 
 @dataclass(frozen=True)

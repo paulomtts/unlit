@@ -178,6 +178,23 @@ class VerifyError(RuntimeError):
         super().__init__(f"{message} (argv={self.argv!r})")
 
 
+class CheckError(RuntimeError):
+    """A checker command that could not be run, or that did not print a findings document a check can trust.
+
+    `message` says why; `argv` is a copy of the command's argument list. The text is `"<message> (argv=<argv repr>)"`.
+    """
+
+    def __init__(self, message: str, *, argv: list[str]) -> None:
+        self.message = message
+        self.argv = list(argv)
+        super().__init__(f"{message} (argv={self.argv!r})")
+
+
+class UncommittedError(RuntimeError):
+    """A worktree holds work that no commit holds, or hides some from `git status`, so a check of it would not judge what
+    its branch holds. `str(error)` is the detail that names that work."""
+
+
 class BoardError(RuntimeError):
     """A board operation failed.
 

@@ -40,7 +40,8 @@ class StepOutcome:
     """One deterministic phase's verdict, already recorded.
 
     `result` and `skip_to` are set only when `ok`; `detail` only when not `ok`. `warnings` are the gate warnings of
-    this run of the phase, kept on failure too; each outcome has its own list.
+    this run of the phase, kept on failure too; each outcome has its own list. `gate_failed` is `True` only when the
+    outcome is not `ok` because a gate returned a failing verdict.
     """
 
     ok: bool
@@ -48,3 +49,4 @@ class StepOutcome:
     detail: str | None = None
     warnings: list[str] = field(default_factory=list)
     skip_to: str | None = None
+    gate_failed: bool = False

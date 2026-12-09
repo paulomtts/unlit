@@ -499,3 +499,53 @@ def test_a_cancelled_step_writes_nothing_after_the_cancel(cancelled_before_the_s
         rig.runner.run(Step("verify", step), {})
 
     assert (phase_rows(rig.journal), ran == ["ran"]) == (rows, not cancelled_before_the_step)
+
+
+def test_a_failing_gate_marks_the_outcome_a_gate_failure():
+    def g(result):
+        return {"k": "v"}
+
+    rig = a_rig()
+    outcome = rig.runner.run(Step("a", lambda: {}, gates=(g,)), {})
+    assert (outcome.ok, outcome.gate_failed, outcome.detail) == (False, True, "phase 'a' gate 'g' failed: k=v")
+    assert phase_rows(rig.journal) == [("a", "started", None), ("a", "failed", "phase 'a' gate 'g' failed: k=v")]
+
+
+def raising_step():
+    raise RuntimeError("boom")
+
+
+def raising_gate(result):
+    raise ValueError("gate blew up")
+
+
+def chatty_gate(result):
+    return 3
+
+
+def unbindable_step(missing):
+    return {}
+
+
+def listing_step():
+    return []
+
+
+def raising_when(result):
+    raise RuntimeError("x")
+
+
+@pytest.mark.parametrize("phase, files, ok", [
+    pytest.param(Step("a", lambda: {}), None, True, id="a passing step"),
+    pytest.param(Step("a", raising_step), None, False, id="a raising step"),
+    pytest.param(Step("a", lambda: {}, gates=(raising_gate,)), None, False, id="a raising gate"),
+    pytest.param(Step("a", lambda: {}, gates=(chatty_gate,)), None, False, id="a gate returning a non-mapping"),
+    pytest.param(Step("a", unbindable_step), None, False, id="an unbindable step"),
+    pytest.param(Step("a", listing_step), None, False, id="a non-mapping result"),
+    pytest.param(Step("a", lambda: {}, when=raising_when, skip_to="c"), None, False, id="a raising predicate"),
+    pytest.param(Step("a", logging_step([])), {attempt(1, "a"): b"in the way"}, False,
+                 id="an attempt folder that cannot be made"),
+])
+def test_only_a_gate_verdict_marks_a_gate_failure(phase, files, ok):
+    outcome = a_rig(files=files).runner.run(phase, {})
+    assert (outcome.ok, outcome.gate_failed) == (ok, False)

@@ -54,6 +54,7 @@ from unlit.modules.runs.contract import (
     BlockerCycle,
     BoardFailed,
     CardNode,
+    CheckConfig,
     CheckpointMismatched,
     Claimed,
     MilestoneBlockers,
@@ -345,6 +346,7 @@ def start(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: objec
 
 
 MILESTONE_RUN = RunMilestone(MILESTONE, PREFIX)
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 STORY_3_BLOCKED = f'story "Story 3" ({C}) is blocked by "Story 1" ({A}) — run them first, or run the milestone'
 CARD_CLAIMED = (
     f"card {A1} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for it, or"
@@ -638,6 +640,48 @@ def test_the_limit_wait_reaches_a_detached_run_s_record(given, target):
     assert rig.runs()[0].config.max_limit_wait_hours == 6.0
 
 
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
+])
+def test_the_checker_reaches_the_recorded_run(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, checks=CHECK))
+
+    assert rig.runs()[0].config.check == CHECK
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+])
+def test_the_checker_reaches_a_detached_run_s_record(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, checks=CHECK, detach=True))
+
+    assert rig.runs()[0].config.check == CHECK
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
+])
+def test_a_run_without_a_checker_records_no_check_key(given, target):
+    rig = given()
+
+    controller(rig).run(start(target))
+
+    config = rig.runs()[0].config
+    assert (config.check, "check" in config.model_dump(mode="json")) == (None, False)
+
+
 RUN_ONLY = {
     "commands": ("pytest",),
     "allow_no_verification": True,
@@ -645,6 +689,7 @@ RUN_ONLY = {
     "isolation_warning": "weak",
     "harness_timeout": 60.0,
     "harness_timeouts": {"review": 90.0},
+    "checks": CHECK,
 }
 
 

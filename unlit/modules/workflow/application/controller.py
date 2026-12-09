@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from unlit.modules.workflow.application.logic.repository_git import required_repo
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
@@ -15,6 +16,9 @@ from unlit.modules.workflow.contract import (
     CheckpointMismatched,
     CheckRef,
     CheckRefResult,
+    CheckUnrunnable,
+    CheckWorktree,
+    CheckWorktreeResult,
     DescribeWorkflows,
     EnsureWorktree,
     EnsureWorktreeResult,
@@ -46,16 +50,19 @@ from unlit.modules.workflow.contract import (
     WalkSubtask,
     WalkSubtaskResult,
     WorkflowsDescribed,
+    WorktreeChecked,
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.errors import (
     BoardError,
+    CheckError,
     CheckpointMismatch,
     EngineError,
     GitError,
     JournalBusy,
     MergeInProgressError,
     RepositoryLockTimeoutError,
+    UncommittedError,
     VerifyError,
 )
 
@@ -72,6 +79,7 @@ class WorkflowController:
         merge_gate: MergeGateService,
         repository: RepositoryGitService,
         suite: SuiteVerdictService,
+        checks: CheckService,
         rollup: RollupService,
         workflows: DeclaredWorkflowsService,
     ) -> None:
@@ -81,20 +89,23 @@ class WorkflowController:
         self._merge_gate = merge_gate
         self._repository = repository
         self._suite = suite
+        self._checks = checks
         self._rollup = rollup
         self._workflows = workflows
 
     def describe_workflows(self, cmd: DescribeWorkflows) -> WorkflowsDescribed:
-        """Every declared workflow, `task` then `integrate`, with its name, current digest and agent phase names. Reads
-        no file and compiles nothing."""
-        return WorkflowsDescribed(self._workflows.describe())
+        """Every declared workflow with its name, current digest and agent phase names: with no `cmd.max_fixes`, `task`
+        then `integrate`; with a `cmd.max_fixes` of at least 1, the checked `task` for that cap, `integrate`, then
+        `repair` for that cap. Reads no file and compiles nothing."""
+        return WorkflowsDescribed(self._workflows.describe(cmd.max_fixes))
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.
 
         `SubtaskWalked` with the summary when the walk ended `done`, `escalated` or `stopped`. `WalkRefused` with the
         phase at fault (or `None`) and the message for a wiring or workflow fault (an extra key the engine owns, a
-        document path that cannot be resolved, a missing runner, an unresolvable input): nothing more recorded.
+        document path that cannot be resolved, a missing runner, an unresolvable input, a `repair` walk with no
+        checker): nothing more recorded.
         `CheckpointMismatched` when `cmd.resume_from` was saved under another digest of the workflow: nothing run or
         recorded. `WalkBusy` when a journal write gave up: the walk's stop triggered when it has one, nothing more
         written. A `BaseException` that is not an `Exception` propagates.
@@ -234,6 +245,25 @@ class WorkflowController:
             return StepRefused(str(error))
         except VerifyError as error:
             return SuiteUnrunnable(str(error))
+
+    def check_worktree(self, cmd: CheckWorktree) -> CheckWorktreeResult:
+        """Run the checker `commands` once, in order, in `worktree`, as `CheckService.run` does with `protected`,
+        `committed` and no attempt folder, run id or card id: nothing is written.
+
+        `WorktreeChecked` with the check's report when every command ran, clean or with findings; its `protected` holds
+        the fingerprint of `unlit.toml` and of each path at or under an entry of `protected`. `CheckUnrunnable` with
+        the message naming the command and its arguments when one could not start, printed no findings document, or
+        exited non-zero with no finding: no later command ran. `CheckUnrunnable` with the uncommitted work's detail
+        when the worktree holds work no commit holds or hides some from `git status`, and with git's error when git
+        fails: no command ran, or none after the failure. `StepRefused` with the message when `worktree` is not an
+        existing absolute folder, no command is left once blank ones are dropped, or the commands or `protected`
+        are malformed: nothing ran. Any other exception propagates."""
+        try:
+            return WorktreeChecked(self._checks.run(cmd.commands, cmd.worktree, cmd.protected, committed=True))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except (CheckError, UncommittedError, GitError) as error:
+            return CheckUnrunnable(str(error))
 
     def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult:
         """Write `status` on the card `card_id`, then roll it up the card's ancestors, as `RollupService.set_status`

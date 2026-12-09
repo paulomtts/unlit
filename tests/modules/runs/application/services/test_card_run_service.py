@@ -40,7 +40,7 @@ from unlit.modules.runs.domain.errors import (
     ParentlessCardError,
     RunIsLiveError,
 )
-from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
@@ -53,6 +53,7 @@ OTHER_RUN = "20260930T075900Z-0000beef"
 TOKEN = "lease-token"
 CLAIM = f"card:{SUBTASK}"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 BEAT = NOW - timedelta(seconds=12.9)
 
 DONE_RESULTS = {"spec": {"path": "docs/specs/card.md"}}
@@ -266,6 +267,7 @@ def test_the_drive_gets_the_card_the_started_row_and_the_stop_the_controls_reach
     pytest.param({"harness_timeouts": {"implement": 1200.0}}, RunConfig(harness_timeouts={"implement": 1200.0}),
                  id="per-phase-alone"),
     pytest.param({"max_limit_wait_hours": 6.0}, RunConfig(max_limit_wait_hours=6.0), id="max-limit-wait"),
+    pytest.param({"checks": CHECK}, RunConfig(check=CHECK), id="checker"),
 ])
 def test_the_driver_is_built_once_from_the_recorded_started_run(overrides, config):
     rig = a_rig()

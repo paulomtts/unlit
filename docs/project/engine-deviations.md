@@ -572,10 +572,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`am`.** `run_subtask` and `run_subtask_async` take a store and raise `EngineError`, `CheckpointMismatch` and
   `StoreBusyError`; a store with no `run_id` names the agent `run:<card_id>`; a caller running an event loop awaits
   `run_subtask_async`.
-- **`unlit`.** `WalkSubtask` names the workflow (`task` or `integrate`) and carries a required `RunPlace`, so the agent
-  is always `<run_id>:<card_id>`; `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`,
-  `CheckpointMismatched` or `WalkBusy`. There is no async entry: `PygentsEngine.walk` runs its own `asyncio.run`, and a
-  caller with a running loop calls it on a worker thread.
+- **`unlit`.** `WalkSubtask` names the workflow (`task`, `integrate`, or `repair`, the walk of section "A configured
+  checker adds a check and fix loop") and carries a required `RunPlace`, so the agent is always `<run_id>:<card_id>`;
+  `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`, `CheckpointMismatched` or `WalkBusy`. There is no async entry:
+  `PygentsEngine.walk` runs its own `asyncio.run`, and a caller with a running loop calls it on a worker thread.
 - **Differs from.** `am`'s `runtime/engine.py:79-256`. The `unlit` pins are the rows of
   `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
 - **Commit.** `df93a57`.
@@ -1420,4 +1420,74 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_detach_run_service.py::test_a_card_preflight_refusal_opens_and_detaches_nothing`,
   and `tests/acceptance/test_engine_commands.py::test_a_card_run_of_a_story_is_refused_and_creates_nothing`.
 - **Commit.** `8938a5f4`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A configured checker adds a check and fix loop
+
+- **`am`.** A step's failure cannot be sent back to an earlier phase, and there is no checker: a run has no check and no
+  fixer, and the first failing gate escalates.
+- **`unlit`.** A repository whose `unlit.toml` names `check.commands` gets `check`, `fix` and `recheck` between `review`
+  and `verify`. The fixer runs at most `check.max_fixes` times for one subtask, then the subtask escalates at `recheck`;
+  a changed protected path or an uncommitted fix escalates at `fix`. After Integrate, a milestone run checks the
+  integrated branch and walks its findings through the fixer before the final verification.
+  The fingerprint of the protected paths holds, per path at or under an entry that the `.gitignore` files held at
+  `HEAD` do not ignore (a rule of `.git/info/exclude`, a global excludes file, or a `.gitignore` `HEAD` does not hold,
+  self-ignoring ones included, hides nothing, so a tool's self-ignoring cache folder there counts even when `HEAD`'s
+  rules name it), the working file's hash or a link's target and the mode and object
+  `HEAD` holds; the `.gitignore` of every folder above an entry is protected with it, and git is asked with replace
+  refs ignored. The recheck step also runs the commit gate, so a resume at `recheck` refuses a hand fix left
+  uncommitted, and the repair escalation tells a person to commit the fix. The
+  commit gate also refuses an index entry marked `skip-worktree` or `assume-unchanged`. The spec's fingerprint (section
+  6.2: the hash of every regular file, links followed) let a link swap, a change hidden by the index, and a planted
+  file under a protected folder through, and escalated for ever on a `__pycache__` file a fixer's test run left.
+  The check of the integrated branch refuses a worktree holding uncommitted work, and a resume of a milestone run
+  continues the repair walk from its checkpoint (the spec's section 8 never resumed it, so a resume re-fingerprinted
+  the fixer's change and accepted it, and accepted an uncommitted fix), so its escalation now says to commit the fix
+  and resume, not to relaunch.
+- **Differs from.** No recording: a run with no checker is unchanged and no recorded run has one. The pins are
+  `tests/acceptance/test_checker_loop.py`, `tests/modules/workflow/application/test_walk_checked.py`,
+  `tests/modules/workflow/application/services/test_check_service.py`,
+  `tests/modules/workflow/application/test_check_worktree.py`,
+  `tests/modules/workflow/application/services/test_checked_declared.py`,
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_checked_resume_reads_the_repair_walk_s_checkpoint_and_integrate_resumes_it`,
+  `tests/modules/runs/application/services/test_integration_service.py::test_a_saved_repair_walk_is_resumed_and_no_new_check_is_made`
+  and
+  `tests/modules/runs/application/services/test_integration_service.py::test_without_a_checker_integrate_makes_the_calls_it_made`.
+- **Commit.** `13bbb79` (a step loops back), `3f8025f` (the checked task), `f80cbc7` (the check after Integrate),
+  `a51fccb` (the fingerprint through git, the hidden index entries, the committed Integrate check and its resumed
+  repair), `0f3bd68` (the in-tree ignore rules, the `.gitignore` files above an entry, replace refs), `c035a24` (the
+  commit gate on `recheck`), `123ae4d` (only the `.gitignore` files `HEAD` holds hide a file).
+- **Milestone 5.** The replay need expect nothing.
+
+## A new run after an escalation at `fix` takes a new fingerprint
+
+- **`am`.** There is no checker and no fingerprint.
+- **`unlit`.** Only `unlit resume` holds a run to the fingerprint its first check took. A fresh `unlit run --card` or
+  `unlit run --milestone` after a protected path changed is a new run: it reads no checkpoint of another run, and its
+  `check` (or the check of the integrated branch) fingerprints the branch as it stands, the fixer's committed change
+  included, so that change is accepted unless a person put it back first. It is not closed because a new run has no
+  sound baseline to compare with: the store reads checkpoints run by run, and git marks no commit as the fixer's, so
+  the branch cannot tell a fixer's change from the coder's. The README says so under "A new run takes a new
+  fingerprint", and the escalation tells a person to put the paths back and resume.
+- **Differs from.** Spec section 6.3's guarantee holds within a run and across its resumes, not across a new run. No
+  recording; the resume half is pinned by `tests/acceptance/test_checker_loop.py`, both
+  `test_a_resume_after_the_integrated_branch_s_...` tests.
+- **Commit.** None: a limit, recorded.
+- **Milestone 5.** The replay need expect nothing.
+
+## The check and repair after Integrate cannot be paused or canceled
+
+- **`am`.** Integrate runs after the control window closes: "Integrate itself cannot be paused or canceled" (`am`'s
+  README; `tests/test_orchestrate.py:5275` pins the closed window).
+- **`unlit`.** The same window now also spans the check of the integrated branch and its repair walk, up to
+  `check.max_fixes` fixer agents: `unlit pause` and `unlit cancel` are refused with `run <id> is finishing and no longer
+  accepts pause or cancel`, and the run goes on. Stopping the process still aborts the run's stop and kills the fixer's
+  agent, and `unlit resume` continues the repair walk from its checkpoint. Opening the window again around the repair is
+  not a contained change: a lease's window only closes (`DbRunStore.close_window`, no write reopens it), Integrate has no
+  outcome for a parked walk to end the run `stopped` or `canceled`, and
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`
+  pins the window closed before the first merge.
+- **Differs from.** `am` had no fixer after Integrate, so its closed window covered the merges and one verification.
+  The README says so under "After Integrate". No recording.
+- **Commit.** None: a limit, recorded.
 - **Milestone 5.** The replay need expect nothing.

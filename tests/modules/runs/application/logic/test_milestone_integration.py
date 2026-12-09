@@ -3,6 +3,9 @@ from pathlib import Path
 import pytest
 
 from unlit.modules.runs.application.logic.milestone_integration import (
+    check_broken_detail,
+    check_repair_detail,
+    check_subtask,
     final_verification_failure,
     integrate_resolver_detail,
     integrate_story,
@@ -65,3 +68,38 @@ def test_the_integrate_resolver_detail_is_whole(end, whole):
 ])
 def test_final_verification_failure(verdict, then):
     assert final_verification_failure(WT, verdict) == then
+
+
+def test_the_check_subtask_is_card_check_on_the_integration_branch():
+    assert check_subtask(BRANCH, "main", WT) == SubtaskRun(
+        card_id="check", branch=BRANCH, base_branch="main", status="started", worktree_path=WT,
+    )
+
+
+def test_the_check_broken_detail_is_whole():
+    assert check_broken_detail(WT, "checker: command not found") == (
+        "the check of the integrated branch could not run in /w/repo/.claude/worktrees/m7-integrate:"
+        " checker: command not found"
+    )
+
+
+@pytest.mark.parametrize("end, whole", [
+    pytest.param(WalkEnd("escalated", "recheck", "1 finding(s) from the check"),
+                 "the fixer did not clear the check of m7-integrate: phase 'recheck' ended escalated"
+                 " (1 finding(s) from the check). The branch and worktree are left as they are in"
+                 " /w/repo/.claude/worktrees/m7-integrate; a human must fix what the check reports there and commit the"
+                 " fix, then resume the run.",
+                 id="an escalated repair"),
+    pytest.param(WalkEnd("stopped", "fix", "stopped before fix"),
+                 "the fixer did not clear the check of m7-integrate: phase 'fix' ended stopped (stopped before fix)."
+                 " The branch and worktree are left as they are in /w/repo/.claude/worktrees/m7-integrate; a human must"
+                 " fix what the check reports there and commit the fix, then resume the run.",
+                 id="a stopped repair"),
+    pytest.param(WalkEnd("stopped"),
+                 "the fixer did not clear the check of m7-integrate: phase None ended stopped (None). The branch and"
+                 " worktree are left as they are in /w/repo/.claude/worktrees/m7-integrate; a human must fix what the"
+                 " check reports there and commit the fix, then resume the run.",
+                 id="a bare stopped end"),
+])
+def test_the_check_repair_detail_is_whole(end, whole):
+    assert check_repair_detail(BRANCH, WT, end) == whole

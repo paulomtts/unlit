@@ -20,3 +20,17 @@ def test_the_task_then_the_integrate_workflow_with_their_digests_and_agent_phase
 def test_the_integrate_workflow_dispatches_the_resolver() -> None:
     described = walk_parts().controller.describe_workflows(DescribeWorkflows())
     assert described.workflows[1].agent_phases == ("resolve",)
+
+
+def test_with_a_cap_the_checked_task_integrate_then_repair() -> None:
+    service = declared().service
+    described = walk_parts().controller.describe_workflows(DescribeWorkflows(max_fixes=2))
+    assert described == WorkflowsDescribed((
+        WorkflowDescription("task", service.task(2).digest(), TASK_AGENTS + ("fix",)),
+        WorkflowDescription("integrate", service.integrate().digest(), ("resolve",)),
+        WorkflowDescription("repair", service.repair(2).digest(), ("fix",)),
+    ))
+
+
+def test_without_a_cap_the_command_is_today_s() -> None:
+    assert DescribeWorkflows() == DescribeWorkflows(max_fixes=None)

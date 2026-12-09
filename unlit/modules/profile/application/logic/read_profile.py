@@ -16,14 +16,15 @@ def read_profile(document: Mapping[str, object]) -> Profile:
     """The profile `document` states, every key it leaves out taking its default. Refuses with `ProfileInvalid`, naming
     every problem at once, when the document holds a key the profile does not have, a table that is not one, a value its
     setting does not accept, or a time limit under a name that is not a phase. The problems come in this order: the
-    unknown top-level keys, in the document's order; then, for each of the tables run, verify, harness and docs in that
-    order, that it is not a table or its unknown keys, in the document's order; then the values, in the order of the
-    keys of the profile, those of harness.timeouts being first the names that are not phases and then the values of
-    the phases, both in the document's order."""
+    unknown top-level keys, in the document's order; then, for each of the tables run, verify, harness, docs and check
+    in that order, that it is not a table or its unknown keys, in the document's order; then the values, in the order
+    of the keys of the profile, those of harness.timeouts being first the names that are not phases and then the values
+    of the phases, both in the document's order."""
     run, run_table = _table(document, "run")
     verify, verify_table = _table(document, "verify")
     harness, harness_table = _table(document, "harness")
     docs, docs_table = _table(document, "docs")
+    check, check_table = _table(document, "check")
     version, version_problems = _value(document, "version")
     base_branch, base_branch_problems = _value(run, "run.base_branch")
     max_concurrent, max_concurrent_problems = _value(run, "run.max_concurrent")
@@ -33,16 +34,21 @@ def read_profile(document: Mapping[str, object]) -> Profile:
     timeouts, timeouts_problems = _timeouts(harness)
     specs, specs_problems = _value(docs, "docs.specs")
     plans, plans_problems = _value(docs, "docs.plans")
+    checkers, checkers_problems = _value(check, "check.commands")
+    max_fixes, max_fixes_problems = _value(check, "check.max_fixes")
+    protected, protected_problems = _value(check, "check.protected")
     problems = (
-        *_unknown(document, _TOP, ""), *run_table, *verify_table, *harness_table, *docs_table, *version_problems,
-        *base_branch_problems, *max_concurrent_problems, *isolation_problems, *commands_problems, *timeout_problems,
-        *timeouts_problems, *specs_problems, *plans_problems,
+        *_unknown(document, _TOP, ""), *run_table, *verify_table, *harness_table, *docs_table, *check_table,
+        *version_problems, *base_branch_problems, *max_concurrent_problems, *isolation_problems, *commands_problems,
+        *timeout_problems, *timeouts_problems, *specs_problems, *plans_problems, *checkers_problems,
+        *max_fixes_problems, *protected_problems,
     )
     if problems:
         raise ProfileInvalid(problems)
     return Profile(
         version=version, base_branch=base_branch, max_concurrent=max_concurrent, isolation=isolation,
         verify_commands=tuple(commands), harness_timeout=timeout, harness_timeouts=timeouts, specs_dir=specs, plans_dir=plans,
+        check_commands=tuple(checkers), check_max_fixes=max_fixes, check_protected=tuple(protected),
     )
 
 

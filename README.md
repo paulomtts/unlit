@@ -66,6 +66,43 @@ unlit profile new [FOLDER]     # write unlit.toml in FOLDER (default .), never r
 The `profile` commands print JSON (`--pretty` indents it) and exit 1 on failure.
 A flag beats the profile, and the profile beats the built-in default.
 
+### A checker
+
+The `[check]` table is optional. This is an example for a repository whose checker is a command `my-checker` that
+prints findings; it is not this repository's profile:
+
+```toml
+[check]
+commands = ["my-checker --format findings"]
+max_fixes = 2
+protected = ["architecture/", "tests/architecture/"]
+```
+
+| Key | Accepts | Default | Meaning |
+|---|---|---|---|
+| `check.commands` | a list of non-empty strings | `[]` | the checker commands; none means no checker |
+| `check.max_fixes` | an integer from 1 to 5 | `2` | how many times the fixer may run for one subtask |
+| `check.protected` | a list of non-empty relative paths with no `..` part | `[]` | what the fixer may not change |
+
+- An entry of `check.protected` is a file, or a whole folder, relative to the repository root. In an entry,
+  a trailing `/` changes nothing, and there are no patterns: `architecture/` and `architecture` protect the same folder
+  and everything in it.
+- `unlit.toml` itself is always protected, listed or not, and so is the `.gitignore` of every folder above an entry
+  (for `unlit.toml`, the root `.gitignore`).
+- A protected path is every file at or under an entry, but one that the `.gitignore` files of the branch's last commit
+  ignore, such as `__pycache__/`. A rule from anywhere else hides nothing: a file that `.git/info/exclude`, a global
+  excludes file, or a `.gitignore` the last commit does not hold ignores still counts, and so does that `.gitignore`
+  itself. So a `.gitignore` written during a fix, even one that ignores itself, cannot hide a file under a protected
+  folder. A tool that writes its own self-ignoring folder (such as `.pytest_cache/`) inside a protected folder makes
+  that folder's files count too, even when the repository's `.gitignore` names the folder. Keep such tools' caches out
+  of protected folders; after an escalation caused by one, delete the folder, then resume.
+- `check.max_fixes` and `check.protected` are validated even when `check.commands` is empty or missing, and take
+  effect only when `check.commands` names at least one command.
+- The profile is the only way to set a checker: there is no `--check` flag. A new run takes the checker of the
+  profile, and `unlit resume` keeps the one the run recorded.
+
+What a run does with a checker is under [The checker loop](#the-checker-loop).
+
 ## Board
 
 unlit keeps a local board for each project: cards (units of work), issues (bugs, questions, findings), comments,
@@ -435,3 +472,169 @@ and 2 for a usage error.
 To fix a refusal, put the board right as "Putting the board right" shows (`unlit block <id> --by <before>`, `unlit
 update <card-id> --parent <story-id>`, `unlit add --title T --parent <story-id>`), then run `unlit check` again until
 it exits 0.
+
+### The checker loop
+
+A repository whose `unlit.toml` names `check.commands` (see [A checker](#a-checker)) has each subtask checked, and its
+findings fixed, before the suite verifies it. A repository with no `check.commands` runs exactly as before: the
+fourteen phases of `task`, no new record and no new event.
+
+**What a checker is.** A command of `check.commands`, split into words like a `verify` command (no shell), run in the
+subtask's worktree with `UNLIT_RUN_ID` and `UNLIT_CARD_ID` set, under the same time limit as a `verify` command
+(3600 seconds). Several commands run in order, all of them even after one reports findings; the first broken one stops
+the step.
+
+**The findings document.** A checker prints one JSON object on stdout with a `findings` list. Each entry is an object
+with a non-blank `message`, and optionally `file` (relative to the folder the command ran in), `line` (an integer of 1
+or more), `rule`, `fix` and `hint` (strings). `null` means absent; every other key is ignored. One finding:
+
+```text
+{"findings": [{"message": "unused import", "file": "a.py", "line": 3, "rule": "F401"}]}
+```
+
+and a clean check:
+
+```text
+{"findings": []}
+```
+
+What an exit code and an output mean:
+
+| Exit | Stdout | Meaning |
+|---|---|---|
+| 0 | a document with no finding | clean |
+| any | a document with at least one finding | findings, also on exit 0 |
+| not 0 | a document with no finding | broken |
+| any | not a findings document | broken |
+| cannot start | | broken |
+
+A broken checker is reported with one of these messages:
+
+```text
+<command> exited <code> but reported no finding
+<command> printed no findings document (one JSON object with a "findings" list): <reason>
+could not run <command>: <error>
+```
+
+A command killed at its time limit is read by the same rows. A broken checker is never sent to the fixer: the phase
+escalates.
+
+Two rules for a checker's author:
+
+- Print the document also when there is nothing to report. A checker that prints nothing is broken, not clean.
+- Write nothing into the tree that the repository does not ignore. The fixer's commit gate reads
+  `git status --porcelain --untracked-files=all`, and any line there escalates the subtask.
+
+**What a run does at a subtask.** With a checker, `task` gains `check`, `fix` and `recheck`
+between `review` and `verify`:
+
+- `check` clean: `fix` and `recheck` are skipped, and `verify` runs.
+- `check` with findings: `fix` runs the `fixer` role with the findings, the checker commands, the protected paths and
+  the suite; then `recheck` runs the checkers again.
+- `recheck` clean, with nothing uncommitted in the worktree: `verify` runs, so every fix is followed by the whole
+  suite.
+- `recheck` with findings, or over work no commit holds: back to `fix`, with the new findings, or the uncommitted
+  paths, as feedback.
+
+The fixer runs at most `check.max_fixes` times for one subtask; then the subtask escalates at `recheck`. With
+`max_fixes = 1` there is no second fix. A resume keeps the loop count and the cap the run recorded. To put an
+escalation at `recheck` right by hand, fix what the check reports in the worktree and commit it, then
+`unlit resume`: the resumed `recheck` refuses a fix left uncommitted, so the branch holds what was checked. A resume
+at `recheck` does not compare the protected paths: that rule holds the fixer, and no fixer runs there.
+
+**The brief.** The findings reach the fixer, and a person, as a brief:
+
+```text
+3 finding(s) from the check:
+- a.py:3: unused import [F401]
+- b.py: too long
+- no docstring Fix: add one
+All of them: <attempt folder>/findings.json
+```
+
+It shows at most 20 findings, then a line:
+
+```text
+... and <n> more.
+```
+
+**The protected paths.** `check` records a fingerprint of the protected paths before any fix: for each path, what the
+working tree holds there (a file's hash, or a link's target, never followed) and what the branch's last commit holds
+there. After each `fix` two gates run; either failure escalates the subtask at `fix` at once, and nothing after it
+runs:
+
+```text
+the fixer changed protected path(s): unlit.toml. Nothing it did is accepted; put those paths back as they were, then resume.
+the fix is not committed, so the branch would not hold it: M a.py
+git status cannot see unlit.toml (skip-worktree), so the branch may not hold what the tree does
+```
+
+So an edit, a file replaced by a link, a committed change the working file no longer shows, and a change hidden from
+`git status` by the index (`skip-worktree`, `assume-unchanged`) or behind a `git replace` ref each escalate.
+
+`unlit resume` compares against the same first fingerprint: it runs `fix` again, and escalates again while a protected
+path still differs or the fix is still not committed. A person who wants the change kept starts a new run instead.
+
+**A new run takes a new fingerprint.** A fresh `unlit run --card` or `unlit run --milestone` after an escalation at
+`fix` is a new run: it reads no checkpoint of the run before it, so its `check` fingerprints the branch as it stands,
+the fixer's change included. Put the protected paths back (or decide to keep the change) before you start one; only
+`unlit resume` holds the run to its first fingerprint.
+
+**Where the findings are when a run escalates.** An escalation's detail is in the run's report, in the `escalated`
+event and in the card's outcome comment. When the cap is reached (escalated at `recheck`) with findings left, the detail
+holds the brief; with a clean report over work no commit holds, it holds the commit gate's message instead. The brief:
+
+```text
+phase 'recheck' gate 'no_findings_gate' failed: blocked=check, detail=1 finding(s) from the check:
+- <message>
+All of them: <run folder>/<card>/recheck.2/findings.json
+```
+
+An escalation at `fix` carries its gate's message instead, not the findings; they are in the `findings.json` of the
+last `check` or `recheck` attempt folder. Every `check` and `recheck` attempt writes all its findings to
+`findings.json` in its attempt folder (`[]` when clean; nothing for a broken checker):
+
+```text
+<data dir>/runs/<run id>/<card id>/<phase>.<n>/findings.json
+```
+
+**After Integrate.** A milestone run, after merging the last story tip and before the final verification, checks the
+integrated branch once. That first check has no attempt folder (so no `findings.json` and no `All of them` line) and
+no `UNLIT_RUN_ID` or `UNLIT_CARD_ID`.
+
+- Clean: nothing is recorded, and the final verification runs.
+- Broken: the run escalates with
+
+  ```text
+  the check of the integrated branch could not run in <worktree>: <message>
+  ```
+
+- Findings: a subtask `check` under the story `integrate` walks `fix`, then `recheck`, under the same cap; its
+  `recheck` writes `findings.json`. When it ends done, the final verification runs. Otherwise the run escalates with
+
+  ```text
+  the fixer did not clear the check of <branch>: phase '<phase>' ended <status> (<detail>). The branch and worktree are left as they are in <worktree>; a human must fix what the check reports there and commit the fix, then resume the run.
+  ```
+
+- Uncommitted work in the integrated branch's worktree, or a file the index hides from `git status`, makes that first
+  check broken, so the run escalates before any checker runs:
+
+  ```text
+  the check of the integrated branch could not run in <worktree>: the worktree holds work no commit holds, so the check would not judge what the branch holds: ?? checked-ok
+  ```
+
+`unlit resume` of a milestone run whose repair walk began continues that walk from its last saved turn, with the first
+check's findings and fingerprint, instead of checking again: a fixer's change to a protected path, and a fix left
+uncommitted by the fixer or a person, escalate again until a person puts it right, and commits it, in the worktree. A
+repair walk that ended done is not continued; the resume checks the branch afresh.
+
+While Integrate runs (the merges, the check, the fixer and the final verification), `unlit pause` and `unlit cancel` are
+refused, as they are for the resolver:
+
+```text
+run <id> is finishing and no longer accepts pause or cancel; `unlit status <id>` shows how it ends
+```
+
+Stopping the process (Ctrl-C) still kills the fixer's agent; `unlit resume` then continues the repair walk.
+
+A story run or a card run has no Integrate, so no second check; the walks of the `integrate` resolver are not checked.

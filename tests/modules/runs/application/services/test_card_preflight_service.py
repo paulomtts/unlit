@@ -32,7 +32,7 @@ from unlit.modules.runs.domain.errors import (
     ClosedCardError,
     ParentlessCardError,
 )
-from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
 
@@ -42,6 +42,7 @@ OTHER_RUN = "20260930T075900Z-0000beef"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 STORY = a_plan_id(1)
 SUBTASK = a_plan_id(11)
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 DEEP = a_plan_id(111)
 DEEPER = a_plan_id(1111)
 
@@ -223,6 +224,15 @@ def test_a_card_run_records_its_limit_wait():
     default = rig.run()
 
     assert (pre.run_record.config.max_limit_wait_hours, default.run_record.config.max_limit_wait_hours) == (6.0, 0.0)
+
+
+def test_a_card_run_records_its_checker():
+    rig = a_rig()
+
+    pre = rig.run(checks=CHECK)
+    default = rig.run()
+
+    assert (pre.run_record.config.check, default.run_record.config.check) == (CHECK, None)
 
 
 @pytest.mark.parametrize("arrange, card_id, message, shown", [

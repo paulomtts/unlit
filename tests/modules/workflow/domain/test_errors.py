@@ -6,6 +6,7 @@ from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
     BoardError,
     BoardLockError,
+    CheckError,
     CheckpointMismatch,
     EngineError,
     Escalated,
@@ -159,6 +160,15 @@ def test_a_verify_error_names_its_argv():
     argv.append("-z")
     assert (error.message, error.argv) == ("could not run x", ["x", "-y"])
     assert str(error) == "could not run x (argv=['x', '-y'])"
+    assert isinstance(error, RuntimeError)
+
+
+def test_check_error_keeps_message_and_a_copy_of_argv():
+    argv = ["lint", "--json"]
+    error = CheckError("lint exited 2 but reported no finding", argv=argv)
+    argv.append("--later")
+    assert (error.message, error.argv) == ("lint exited 2 but reported no finding", ["lint", "--json"])
+    assert str(error) == "lint exited 2 but reported no finding (argv=['lint', '--json'])"
     assert isinstance(error, RuntimeError)
 
 

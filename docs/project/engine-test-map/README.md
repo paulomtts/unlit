@@ -59,8 +59,8 @@ construction.
 The brief maps (`test_critic_briefs.md`, `test_document_briefs.md`, `test_one_shot_briefs.md` and
 `test_reviewer_brief.md`) prove text that the role files carry.
 
-`test_loader.md` and `test_prompt.md` list their new tests as prose, with no `added` verdict, so the `Added` column
-does not count them.
+`test_loader.md`, `test_one_shot_briefs.md` and `test_prompt.md` list their new tests as prose, with no `added` verdict,
+so the `Added` column does not count them.
 
 ## Findings
 

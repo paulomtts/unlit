@@ -37,7 +37,7 @@ PARENT = StandInCard(id="2143808b-b236-4cf9-b172-53809bdbc1a1", title="The workf
 PLAN_HASH = "9f3a12bc"
 REPO = Path("/repo")
 
-THIRTEEN_INPUTS = [
+SIXTEEN_INPUTS = [
     "card",
     "parent_story",
     "repo_docs",
@@ -51,12 +51,26 @@ THIRTEEN_INPUTS = [
     "merge_tip",
     "conflict_files",
     "feedback",
+    "findings",
+    "checks",
+    "protected",
 ]
 
 MERGE_TIP = "m5/story-the-resolver-5216cbee"
 CONFLICT_FILES = ["src/unlit/prompt.py", "tests/test_prompt.py"]
 FEEDBACK_ITEM = {"for": "spec", "from": "validate_spec", "detail": "no error path"}
 FEEDBACK_PHASE = SimpleNamespace(name="spec", role="spec_author", inputs=("feedback",))
+FINDING = {
+    "command": "uv run lint",
+    "message": "unused import 'os'",
+    "file": "unlit/modules/runs/application/service.py",
+    "line": 3,
+    "rule": "F401",
+    "fix": "remove the import",
+    "hint": None,
+}
+CHECKS = ["uv run lint --json", "uv run typecheck"]
+PROTECTED = ["unlit.toml", "tests/scenario/"]
 
 
 def phase(inputs, *, name="implement", role="coder") -> AgentPhase:
@@ -147,8 +161,8 @@ def test_an_unknown_input_name_names_the_phase_the_input_and_the_table():
     assert (error.phase, error.parameter) == ("implement", "the_whole_repo")
     assert error.reason == (
         "'the_whole_repo' is not an input this engine knows how to resolve; the fixed §7 table is: "
-        "base_branch, branch, card, conflict_files, explore, feedback, merge_tip, parent_story, plan_hash, plan_path, "
-        "repo_docs, spec_path, verification"
+        "base_branch, branch, card, checks, conflict_files, explore, feedback, findings, merge_tip, parent_story, "
+        "plan_hash, plan_path, protected, repo_docs, spec_path, verification"
     )
 
 
@@ -347,13 +361,20 @@ def test_a_docs_commit_result_that_cannot_supply_the_plan_hash_is_refused(given,
     assert (error.phase, error.parameter, error.reason) == ("implement", "plan_hash", reason)
 
 
-def test_the_table_carries_exactly_the_thirteen_names():
+def test_the_table_carries_exactly_the_sixteen_names():
     rendered = render_prompt(
-        phase(THIRTEEN_INPUTS),
-        context(merge_tip=MERGE_TIP, conflict_files=list(CONFLICT_FILES), feedback=[dict(FEEDBACK_ITEM)]),
+        phase(SIXTEEN_INPUTS),
+        context(
+            merge_tip=MERGE_TIP,
+            conflict_files=list(CONFLICT_FILES),
+            feedback=[dict(FEEDBACK_ITEM)],
+            check={"findings": [dict(FINDING)]},
+            checks=list(CHECKS),
+            protected=list(PROTECTED),
+        ),
     )
 
-    assert rendered.inputs == tuple(THIRTEEN_INPUTS)
+    assert rendered.inputs == tuple(SIXTEEN_INPUTS)
     assert INPUT_NAMES == frozenset(rendered.inputs)
 
 
@@ -381,13 +402,13 @@ def test_conflict_file_names_with_spaces_quotes_and_non_ascii_round_trip_exactly
 
 
 def test_the_producer_map_is_derived_from_the_table_it_describes():
-    assert INPUT_PRODUCERS == {"plan_hash": "docs_commit"}
+    assert INPUT_PRODUCERS == {"plan_hash": "docs_commit", "findings": "check"}
     assert set(INPUT_PRODUCERS) <= INPUT_NAMES
 
 
-def test_input_names_are_exactly_the_thirteen_names_of_the_table():
+def test_input_names_are_exactly_the_sixteen_names_of_the_table():
     assert isinstance(INPUT_NAMES, frozenset)
-    assert INPUT_NAMES == frozenset(THIRTEEN_INPUTS)
+    assert INPUT_NAMES == frozenset(SIXTEEN_INPUTS)
 
 
 def test_render_prompt_reads_an_agent_phase_and_a_namespace_alike():
@@ -451,3 +472,128 @@ def test_a_feedback_item_without_from_or_detail_is_refused(item):
 def test_feedback_is_an_input_name_but_not_a_producer_input():
     assert "feedback" in INPUT_NAMES
     assert "feedback" not in INPUT_PRODUCERS
+
+
+def fix_phase(inputs) -> AgentPhase:
+    return phase(inputs, name="fix", role="fixer")
+
+
+@pytest.mark.parametrize("checks, expected", [
+    pytest.param(list(CHECKS), CHECKS, id="the check commands inline as a json list"),
+    pytest.param([], [], id="an empty check command list inlines as an empty json array"),
+])
+def test_checks_inlines_the_commands_as_json(checks, expected):
+    body = section(render_prompt(fix_phase(["checks"]), context(checks=checks)), "checks")
+
+    assert body == json.dumps(expected, indent=2, ensure_ascii=False)
+    assert json.loads(body) == expected
+
+
+@pytest.mark.parametrize("protected, expected", [
+    pytest.param(list(PROTECTED), PROTECTED, id="the protected entries inline as a json list"),
+    pytest.param([], [], id="an empty protected list inlines as an empty json array"),
+    pytest.param(tuple(PROTECTED), PROTECTED, id="a tuple of protected entries inlines as a json list"),
+])
+def test_protected_inlines_the_entries_as_json(protected, expected):
+    body = section(render_prompt(fix_phase(["protected"]), context(protected=protected)), "protected")
+
+    assert body == json.dumps(expected, indent=2, ensure_ascii=False)
+    assert json.loads(body) == expected
+
+
+@pytest.mark.parametrize("key, given, reason", [
+    pytest.param("checks", context(),
+                 "is declared as an input, but nothing in the context supplies it (it reads the context key 'checks'; "
+                 "the context has: base, branch, card, card_details, commands, docs_commit, explore, parent_story_details, "
+                 "plan_path, repo_documents, spec_path)",
+                 id="a context without checks names the key it reads"),
+    pytest.param("checks", context(checks=None),
+                 "is declared as an input, but its context key 'checks' was never populated",
+                 id="checks that were never populated are named as such"),
+    pytest.param("protected", context(),
+                 "is declared as an input, but nothing in the context supplies it (it reads the context key 'protected'; "
+                 "the context has: base, branch, card, card_details, commands, docs_commit, explore, parent_story_details, "
+                 "plan_path, repo_documents, spec_path)",
+                 id="a context without protected names the key it reads"),
+    pytest.param("protected", context(protected=None),
+                 "is declared as an input, but its context key 'protected' was never populated",
+                 id="protected entries that were never populated are named as such"),
+])
+def test_checks_or_protected_missing_or_none_is_refused(key, given, reason):
+    error = refusal(fix_phase([key]), given)
+
+    assert (error.phase, error.parameter, error.reason) == ("fix", key, reason)
+
+
+@pytest.mark.parametrize("findings", [
+    pytest.param([dict(FINDING), {**FINDING, "message": "ligne trop longue: café", "line": None, "rule": None}],
+                 id="two rows inline in order with non ascii kept"),
+    pytest.param([], id="a report with no finding inlines as an empty json array"),
+])
+def test_findings_inlines_the_checks_findings_list_as_json(findings):
+    report = {"clean": not findings, "count": len(findings), "findings": findings, "detail": "", "protected": {"unlit.toml": "ab12"}}
+
+    body = section(render_prompt(fix_phase(["findings"]), context(check=report)), "findings")
+
+    assert body == json.dumps(findings, indent=2, ensure_ascii=False)
+    assert json.loads(body) == findings
+
+
+def test_a_finding_value_json_cannot_encode_inlines_as_its_string():
+    row = {**FINDING, "file": Path("unlit/modules/runs/application/service.py")}
+
+    body = section(render_prompt(fix_phase(["findings"]), context(check={"findings": [row]})), "findings")
+
+    assert json.loads(body) == [{**FINDING, "file": "unlit/modules/runs/application/service.py"}]
+
+
+def test_findings_renders_the_findings_alone_not_the_whole_report():
+    report = {"clean": False, "count": 1, "findings": [dict(FINDING)], "detail": "1 finding", "protected": {"unlit.toml": "ab12"}}
+
+    body = section(render_prompt(fix_phase(["findings"]), context(check=report)), "findings")
+
+    assert json.loads(body) == [FINDING]
+    assert "ab12" not in body
+
+
+@pytest.mark.parametrize("given, reason", [
+    pytest.param(context(),
+                 "is declared as an input, but nothing in the context supplies it (it reads the context key 'check'; "
+                 "the context has: base, branch, card, card_details, commands, docs_commit, explore, parent_story_details, "
+                 "plan_path, repo_documents, spec_path)",
+                 id="no check result names the context key"),
+    pytest.param(context(check=None),
+                 "is declared as an input, but its context key 'check' was never populated",
+                 id="a check result of None is named as never populated"),
+    pytest.param(context(check=[dict(FINDING)]),
+                 "is declared as an input, but the 'check' entry in the context is a list, not a mapping, so it can "
+                 "supply no 'findings'",
+                 id="a check result that is not a mapping is refused as not a mapping"),
+    pytest.param(context(check={"clean": True, "count": 0, "detail": ""}),
+                 "is declared as an input, but the 'check' result supplied no 'findings' list (that result carries: "
+                 "clean, count, detail)",
+                 id="a check result without findings supplied no findings list"),
+    pytest.param(context(check={}),
+                 "is declared as an input, but the 'check' result supplied no 'findings' list (that result carries: nothing)",
+                 id="an empty check result supplied no findings list"),
+    pytest.param(context(check={"findings": None}),
+                 "is declared as an input, but the 'check' result supplied no 'findings' list (that result carries: findings)",
+                 id="findings of None are not a findings list"),
+    pytest.param(context(check={"findings": "unused import 'os'"}),
+                 "is declared as an input, but the 'check' result supplied no 'findings' list (that result carries: findings)",
+                 id="a string is not a findings list"),
+    pytest.param(context(check={"findings": dict(FINDING)}),
+                 "is declared as an input, but the 'check' result supplied no 'findings' list (that result carries: findings)",
+                 id="a single mapping is not a findings list"),
+])
+def test_a_check_that_cannot_supply_the_findings_is_refused(given, reason):
+    error = refusal(fix_phase(["findings"]), given)
+
+    assert (error.phase, error.parameter, error.reason) == ("fix", "findings", reason)
+
+
+def test_a_phase_that_does_not_declare_the_fix_inputs_needs_none_of_their_keys():
+    rendered = render_prompt(phase(["branch", "plan_hash"]), context())
+
+    assert rendered.inputs == ("branch", "plan_hash")
+    assert not {"check", "checks", "protected"} & set(context())

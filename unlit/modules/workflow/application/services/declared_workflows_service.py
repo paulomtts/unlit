@@ -1,8 +1,9 @@
-"""The `task` and `integrate` workflows, built from the steps of the services they are given, and the check that a
-workflow may run."""
+"""The `task`, `integrate` and `repair` workflows, built from the steps of the services they are given, and the check
+that a workflow may run."""
 
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
+from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
 from unlit.modules.workflow.application.logic.gates import (
     critic_blockers_gate,
     exploration_output_gate,
@@ -17,6 +18,7 @@ from unlit.modules.workflow.application.logic.gates import (
 from unlit.modules.workflow.application.logic.plan_check import has_validated_plan
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
@@ -29,6 +31,7 @@ from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, 
 from unlit.modules.workflow.domain.results import (
     CriticResult,
     ExploreResult,
+    FixResult,
     ImplementResult,
     PlanResult,
     ResolveResult,
@@ -48,6 +51,7 @@ class DeclaredWorkflowsService:
         rollup: RollupService,
         verify: VerifyService,
         merge_gate: MergeGateService,
+        checks: CheckService,
         roles: RoleFiles,
     ) -> None:
         self._worktree = worktree
@@ -56,18 +60,30 @@ class DeclaredWorkflowsService:
         self._rollup = rollup
         self._verify = verify
         self._merge_gate = merge_gate
+        self._checks = checks
         self._roles = roles
 
-    def describe(self) -> tuple[WorkflowDescription, ...]:
-        """`task` then `integrate`, each with its name, its digest and its agent phase names; builds the two workflows
-        and nothing else."""
-        return tuple(
-            WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in (self.task(), self.integrate())
+    def describe(self, max_fixes: int | None = None) -> tuple[WorkflowDescription, ...]:
+        """Each declared workflow with its name, its digest and its agent phase names: with no `max_fixes`, `task` then
+        `integrate`; with a `max_fixes` of at least 1, `task(max_fixes)`, `integrate`, then `repair(max_fixes)`. Builds
+        the workflows and nothing else."""
+        workflows = (self.task(), self.integrate()) if max_fixes is None else (
+            self.task(max_fixes), self.integrate(), self.repair(max_fixes)
         )
+        return tuple(WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in workflows)
 
-    def task(self) -> Workflow:
-        """The fourteen-phase `task` workflow, its steps the bound methods of the held services; two calls give equal
-        workflows."""
+    def task(self, max_fixes: int | None = None) -> Workflow:
+        """The `task` workflow, its steps the bound methods of the held services; two calls with the same `max_fixes`
+        give equal workflows.
+
+        With no `max_fixes`, the fourteen phases from `worktree` to `mark_done`. With a `max_fixes` of at least 1,
+        seventeen: `check`, `fix` and `recheck` between `review` and `verify`, `check` skipping to `verify` on a clean
+        report, `recheck` passing only on a clean report over a worktree that holds nothing uncommitted, and the fixer
+        running at most `max_fixes` times."""
+        checked = () if max_fixes is None else (
+            Step("check", self._checks.run, when=check_is_clean, skip_to="verify"),
+            *self._fix_and_recheck(max_fixes),
+        )
         return Workflow("task", (
             Step("worktree", self._worktree.ensure, args={"fast_forward": True}),
             AgentPhase(
@@ -133,6 +149,7 @@ class DeclaredWorkflowsService:
                 gates=(review_blockers_gate, review_gate, plan_hash_gate_adapter),
                 timeout=agent_timeout(45),
             ),
+            *checked,
             self._verify_phase(),
             Step("mark_done", self._rollup.set_status, args={"status": "done"}, best_effort=True),
         ))
@@ -153,6 +170,12 @@ class DeclaredWorkflowsService:
             self._verify_phase(),
         ))
 
+    def repair(self, max_fixes: int) -> Workflow:
+        """The `repair` workflow: the checked `task`'s `fix` then `recheck` for a `max_fixes` of at least 1, equal to
+        those of `task(max_fixes)`; its caller seeds the context key `check`. Two calls with the same `max_fixes` give
+        equal workflows."""
+        return Workflow("repair", self._fix_and_recheck(max_fixes))
+
     def check(self, workflow: Workflow) -> None:
         """Refuse `workflow` with a `WorkflowError` naming the first phase at fault, or return `None`.
 
@@ -170,3 +193,21 @@ class DeclaredWorkflowsService:
 
     def _verify_phase(self) -> Step:
         return Step("verify", self._verify.run_suite, gates=(verification_passed_gate,))
+
+    def _fix_and_recheck(self, max_fixes: int) -> tuple[AgentPhase, Step]:
+        fix = AgentPhase(
+            "fix",
+            role="fixer",
+            inputs=("branch", "base_branch", "findings", "checks", "protected", "verification", "feedback"),
+            result=FixResult,
+            gates=(self._checks.protected_untouched_gate, self._checks.fix_committed_gate),
+            retry=Retry(2, ("schema_invalid",)),
+            timeout=agent_timeout(30),
+        )
+        recheck = Step(
+            "recheck",
+            self._checks.run,
+            gates=(no_findings_gate, self._checks.fix_committed_gate),
+            on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None,
+        )
+        return fix, recheck
