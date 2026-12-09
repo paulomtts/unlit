@@ -153,3 +153,47 @@ def test_a_loaded_prompt_is_shown_by_its_hash_and_size():
     assert loaded["prompt"] == {"path": "p.md", "text": "Be brief.\n"}
     assert profile.task_edits["step"] is step
     assert profile.task_edits["step"]["a"]["prompt"]["text"] == "Be brief.\n"
+
+
+TASK_FLOW = {"name": "task", "steps": ["plan"]}
+FAST_FLOW = {"name": "fast", "remove": ["spec"], "verify": False}
+
+
+@pytest.mark.parametrize("flows, documents", [
+    pytest.param((), {}, id="no flow"),
+    pytest.param((("task", {"name": "task"}),), {}, id="task wrote no key"),
+    pytest.param((("task", TASK_FLOW), ("quick", {"name": "quick"}), ("fast", FAST_FLOW)),
+                 {"task": TASK_FLOW, "fast": FAST_FLOW}, id="task and fast wrote keys, quick did not"),
+])
+def test_flow_documents_are_the_flows_that_wrote_a_key(flows, documents):
+    shown = _profile(flows=flows).flow_documents
+
+    assert (shown, list(shown)) == (documents, list(documents))
+
+
+def test_flow_documents_are_fresh_and_task_edits_is_the_flow_task():
+    steps = ["plan"]
+    remove = ["spec"]
+    profile = _profile(flows=(("task", {"name": "task", "steps": steps}), ("fast", {"name": "fast", "remove": remove})))
+    first = profile.flow_documents
+    first["task"]["steps"].append("x")
+    first["fast"]["remove"].append("y")
+    first["fast"]["verify"] = False
+    first.pop("task")
+
+    assert (profile.flow_documents, steps, remove) == (
+        {"task": {"name": "task", "steps": ["plan"]}, "fast": {"name": "fast", "remove": ["spec"]}}, ["plan"], ["spec"],
+    )
+    assert profile.flow_documents is not profile.flow_documents
+
+
+@pytest.mark.parametrize("flows", [
+    pytest.param((), id="no flow"),
+    pytest.param((("task", {"name": "task"}),), id="task wrote no key"),
+    pytest.param((("fast", FAST_FLOW),), id="only fast"),
+    pytest.param((("task", TASK_FLOW), ("quick", {"name": "quick"}), ("fast", FAST_FLOW)), id="task and fast"),
+])
+def test_task_edits_is_the_flow_task_of_flow_documents(flows):
+    profile = _profile(flows=flows)
+
+    assert profile.task_edits == profile.flow_documents.get("task")

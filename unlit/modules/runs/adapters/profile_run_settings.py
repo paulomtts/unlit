@@ -34,6 +34,7 @@ def _values(profile: Profile) -> ProfileValues:
         plans_dir=profile.plans_dir,
         check=_check(profile),
         task_edits=profile.task_edits,
+        flows=profile.flow_documents or None,
     )
 
 
@@ -44,7 +45,8 @@ class ProfileRunSettings(RunSettings):
     `verify.commands` and an empty `harness.timeouts` are reported as silent (`None`), and an empty `check.commands`
     as no checker (`None`), whatever `check.max_fixes` and `check.protected` say. Timeouts are reported as float
     seconds. The task edits are the document of the profile's flow `task` as the `profile` module answers it, `None`
-    when the profile has no flow `task` or it wrote no key. A repository with no `unlit.toml` reports nothing
+    when the profile has no flow `task` or it wrote no key; the flows are every flow that wrote a key, its document by
+    its name in the file's order, `None` when none did. A repository with no `unlit.toml` reports nothing
     (`ProfileValues()`).
     """
 

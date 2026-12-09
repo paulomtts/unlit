@@ -35,7 +35,8 @@ class WorkflowSubtaskWalker:
     walk records into that run and runs its agents with `run.config`'s launcher, harness map, timeouts and limit wait.
     Every `task` and `repair` walk carries `run.config.check` as its checker: its commands, its `max_fixes` and its
     protected paths; with no checker, and on every `integrate` walk, the walk carries none, and the workflow refuses a
-    `repair` walk that carries none. A `repair` walk always starts at its first phase."""
+    `repair` walk that carries none. A `repair` walk always starts at its first phase. Every `task` and `repair` walk
+    carries `run.config.task_edits` as its flow; an `integrate` walk carries none."""
 
     def __init__(self, workflow: _Workflow, run: Run, folder: Path) -> None:
         self._workflow = workflow
@@ -52,6 +53,7 @@ class WorkflowSubtaskWalker:
         self._check_commands: tuple[str, ...] = () if check is None else tuple(check.commands)
         self._max_fixes = 2 if check is None else check.max_fixes
         self._protected: tuple[str, ...] = () if check is None else tuple(check.protected)
+        self._task_edits = config.task_edits
 
     def walk_integrate(
         self,
@@ -89,6 +91,7 @@ class WorkflowSubtaskWalker:
             agents=self._agents, commands=commands, card=_card(card), parent_story=_card(parent_story),
             extra_context=extra_context, stop=stop, resume_from=None if resume_from is None else _saved(resume_from),
             check_commands=self._check_commands, max_fixes=self._max_fixes, protected=self._protected,
+            task_edits=self._task_edits,
         ))
         return SubtaskDrive(
             status=summary.status,
@@ -115,6 +118,7 @@ class WorkflowSubtaskWalker:
             workflow="repair", story_id=story_id, subtask=subtask, repo_dir=repo_dir, run=self._place,
             agents=self._agents, commands=commands, extra_context=extra_context, stop=stop, resume_from=None,
             check_commands=self._check_commands, max_fixes=self._max_fixes, protected=self._protected,
+            task_edits=self._task_edits,
         ))
         return WalkEnd(summary.status, summary.failed_phase, summary.detail)
 

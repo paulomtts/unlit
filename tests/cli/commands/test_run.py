@@ -423,3 +423,37 @@ def test_a_non_integer_max_concurrent_is_a_usage_error_in_ams_words(client):
         result.exit_code, runs.settle.called, "Input should be" in _plain(result.output),
         "Invalid value for '--max-concurrent': 'two' is not a valid int." in _plain(result.output),
     ) == (2, False, False, True)
+
+
+@pytest.mark.parametrize("args, sent", [
+    pytest.param([*CARD_ARGS, "--workflow", "fast"], SettleRun(Path("."), card="c1", branch_prefix="m9", workflow="fast"),
+                 id="named"),
+    pytest.param(CARD_ARGS, SettleRun(Path("."), card="c1", branch_prefix="m9", workflow=None), id="not-given"),
+    pytest.param([*MILESTONE_ARGS, "--dry-run", "--workflow", "fast"],
+                 SettleRun(Path("."), milestone="M9", branch_prefix="m9", dry_run=True, workflow="fast"),
+                 id="with-dry-run"),
+    pytest.param([*BOARD_ARGS, "--workflow", "task"], SettleRun(Path("."), board=True, workflow="task"), id="board-task"),
+])
+def test_run_passes_the_workflow_flag(client, args, sent):
+    runs = a_controller()
+
+    result = client(runs=runs)(args)
+
+    assert (result.exit_code, runs.settle.call_args.args) == (0, (sent,))
+
+
+def test_an_unknown_workflow_is_a_usage_error_and_run_is_not_called(client):
+    refusal = RunFlagRefused("'--workflow'", "names no workflow of /r/unlit.toml; it has: none")
+    runs = a_controller(settled=refusal)
+
+    result = client(runs=runs)([*CARD_ARGS, "--workflow", "quick"])
+
+    assert (
+        result.exit_code, result.stdout,
+        "Invalid value for '--workflow': names no workflow of /r/unlit.toml; it has: none" in _plain(result.output),
+        runs.run.called,
+    ) == (2, "", True, False)
+
+
+def test_the_workflow_option_is_not_in_the_help(client):
+    assert "--workflow" not in _plain(client()(["run", "--help"]).output)

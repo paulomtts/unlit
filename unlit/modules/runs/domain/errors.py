@@ -152,6 +152,33 @@ class InvalidProfileError(RuntimeError):
         super().__init__(f"{path} is not a valid profile: {listing}")
 
 
+class InvalidWorkflowError(RuntimeError):
+    """The workflow refuses a run's flow.
+
+    `problems` are the workflow's `(key, message)` pairs, kept as a tuple in the order given; a key of `""` is a
+    problem of the whole workflow. The message is each pair as `<key>: <message>`, or `<message>` alone when the key is
+    `""`, joined by `; `.
+    """
+
+    def __init__(self, problems: Sequence[tuple[str, str]]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("; ".join(f"{key}: {message}" if key else message for key, message in self.problems))
+
+
+class UnknownFlowError(ValueError):
+    """A run asked for a flow its profile does not hold; nothing was written.
+
+    `name` is the flow asked for and `names` the flows the profile holds, kept as given (`names` as a tuple). The
+    message is `<name!r> names no flow of the profile; it has: ` followed by `names` joined by `, `, or `none` when
+    there are none.
+    """
+
+    def __init__(self, name: str, names: Sequence[str]) -> None:
+        self.name = name
+        self.names = tuple(names)
+        super().__init__(f"{name!r} names no flow of the profile; it has: {', '.join(self.names) or 'none'}")
+
+
 class UnreadableProfileError(RuntimeError):
     """The repository's profile file exists and cannot be read or parsed.
 
@@ -347,10 +374,12 @@ class DetachRefusedError(RuntimeError):
 
 
 class RunFlagError(ValueError):
-    """A flag of `run` or `resume` is malformed or does not fit the run; nothing was read or written.
+    """A flag of `run` or `resume` is malformed or does not fit the run; nothing was written, and nothing was read but,
+    for a `--workflow` the profile does not hold, the profile.
 
     `option` is the option hint a usage error names (`'--harness-timeout'`, `--verify-from-env`, `'--card' /
-    '--milestone'`, ...) and `message` the text; both are kept as given, and `str(error)` is exactly `message`.
+    '--milestone'`, `'--workflow'`, ...) and `message` the text; both are kept as given, and `str(error)` is exactly
+    `message`.
     """
 
     def __init__(self, option: str, message: str) -> None:

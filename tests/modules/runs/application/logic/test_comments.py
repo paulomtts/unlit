@@ -323,9 +323,167 @@ def test_agent_reason_and_done_read_attributes_as_well_as_keys():
         "commits: 3",
         "Plan-Hash: abcd1234",
         "spec: docs/superpowers/specs/s.md",
+        "verified: nothing (this flow has no verify step)",
         "review findings fixed: 2",
         "unlit-key: r1/card-476f1040/done",
     ])
+
+
+def golden_done_lines():
+    return [
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: abcd1234",
+        "spec: docs/superpowers/specs/s.md",
+        "plan: docs/superpowers/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ]
+
+
+@dataclass(frozen=True)
+class AnAnswer:
+    ok: bool
+    feedback: str
+
+
+def test_a_done_comment_carries_the_advice_of_its_own_steps():
+    results = {
+        **done_results(),
+        "security_review": {"ok": True, "feedback": "rotate the key\nbefore release"},
+        "changelog": {"ok": True, "feedback": "  "},
+    }
+    expected = golden_done_lines()
+    expected.insert(-1, "advice (security_review): rotate the key before release")
+    body = done(results=results).body
+    assert body == "\n".join(expected)
+    assert "changelog" not in body
+
+
+def test_advice_cannot_open_a_board_link():
+    results = {**done_results(), "step": {"ok": True, "feedback": "see [[4f31e025-aaaa]] and [[[x]]]"}}
+    body = done(results=results).body
+    advice = [line for line in body.split("\n") if line.startswith("advice (step): ")]
+    assert len(advice) == 1
+    assert "[ [4f31e025-aaaa]]" in advice[0]
+    assert "[[" not in body
+
+
+def test_advice_breaks_no_link_split_by_a_line_break():
+    results = {**done_results(), "step": {"ok": True, "feedback": "[\n[x]]"}}
+    body = done(results=results).body
+    assert "advice (step): [ [x]]" in body.split("\n")
+    assert "[[" not in body
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"ok": True, "feedback": ""},
+        {"ok": True, "feedback": "   \n "},
+        {"ok": True, "feedback": "\n\r\n"},
+        {"ok": True, "feedback": None},
+        {"ok": True, "feedback": 7},
+        {"ok": True, "feedback": "x", "extra": 1},
+        {"feedback": "x"},
+        AnAnswer(ok=True, feedback="x"),
+        ["x"],
+        "x",
+        None,
+    ],
+    ids=["empty", "blank", "only-breaks", "none", "int", "extra-key", "no-ok", "attributes", "list", "str", "null"],
+)
+def test_only_an_ok_and_feedback_mapping_is_advice(value):
+    results = {**done_results(), "step": value}
+    assert done(results=results).body == "\n".join(golden_done_lines())
+
+
+def test_advice_follows_the_order_of_the_results():
+    results = {
+        **done_results(),
+        "b": {"ok": True, "feedback": "from b"},
+        "a": {"ok": True, "feedback": "from a"},
+    }
+    lines = done(results=results).body.split("\n")
+    findings = lines.index("review findings fixed: 2")
+    b = lines.index("advice (b): from b")
+    a = lines.index("advice (a): from a")
+    assert findings < b < a
+    assert lines[-1] == "unlit-key: r1/card-476f1040/done"
+
+
+def test_an_over_cap_advice_is_cut_and_the_key_line_survives():
+    results = {**done_results(), "step": {"ok": True, "feedback": "y" * 5000}}
+    body = done(results=results).body
+    lines = body.split("\n")
+    assert len(body) <= CAP
+    assert lines[0] == "unlit · done · run r1"
+    assert lines[-2] == "… (truncated; see `unlit status r1`)"
+    assert lines[-1] == "unlit-key: r1/card-476f1040/done"
+
+
+def test_advice_of_a_failed_advisory_step_still_reaches_the_card():
+    results = {**done_results(), "step": {"ok": False, "feedback": "x"}}
+    assert "advice (step): x" in done(results=results).body.split("\n")
+
+
+def test_a_done_comment_of_the_built_in_flow_is_unchanged():
+    assert done().body == "\n".join(golden_done_lines())
+    found_plan = {
+        "plan_check": {"found": True, "path": ".claude/plans/p.md", "validated": True},
+        "docs_commit": {"plan_hash": "feedbeef"},
+        "review": a_review(),
+        "verify": VERIFY,
+    }
+    assert done(results=found_plan).body == "\n".join([
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: feedbeef",
+        "plan: .claude/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ])
+
+
+def test_a_done_comment_says_when_nothing_was_verified():
+    results = done_results()
+    del results["verify"]
+    expected = golden_done_lines()
+    expected[expected.index("verified: `uv run pytest`")] = "verified: nothing (this flow has no verify step)"
+    assert done(results=results).body == "\n".join(expected)
+
+
+def test_a_verify_that_passed_nothing_is_not_called_missing():
+    results = {
+        **done_results(),
+        "verify": {
+            "passed": False,
+            "verified": [
+                {"command": "uv run pytest", "ok": False, "tail": ""},
+                {"command": "uv run ruff check", "ok": False, "tail": ""},
+            ],
+            "detail": "",
+        },
+    }
+    lines = done(results=results).body.split("\n")
+    assert not [line for line in lines if line.startswith("verified:")]
+
+
+def test_the_no_verify_line_comes_before_the_advice():
+    results = done_results()
+    del results["verify"]
+    results["step"] = {"ok": True, "feedback": "x"}
+    lines = done(results=results).body.split("\n")
+    assert lines[-4:] == [
+        "verified: nothing (this flow has no verify step)",
+        "review findings fixed: 2",
+        "advice (step): x",
+        "unlit-key: r1/card-476f1040/done",
+    ]
 
 
 def canceled(*, before_phase="implement"):
@@ -711,3 +869,12 @@ def test_a_canceled_story_run_ends_naming_the_story_relaunch():
     )
 
     assert "next: `unlit run --story story-1`" in comment.body.split("\n")
+
+
+def test_a_run_of_a_named_flow_ends_naming_the_same_flow():
+    comment = compose_run_end(
+        run_id=RUN, milestone_id=MILESTONE, token=TOKEN, payload={"canceled": True}, story_id="story-1",
+        branch_prefix="m9", workflow="fast",
+    )
+
+    assert "next: `unlit run --story story-1 --branch-prefix m9 --workflow fast`" in comment.body.split("\n")

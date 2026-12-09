@@ -102,3 +102,21 @@ def test_orphan_attempts_are_exactly_the_attempts_recorded_started(phases, expec
     assert [(id(phase), id(attempt)) for phase, attempt in found] == [
         (id(subtask.phases[p]), id(subtask.phases[p].attempts[a])) for p, a in expected
     ]
+
+
+FAST_ADVICE = (
+    "; it has no verification suite, and a resume cannot add one to the walk it continues: start it again with"
+    " `unlit run --card card-1 --branch-prefix m1 --base-branch main --workflow fast --verify <command>`"
+)
+
+
+def test_the_advice_for_a_run_of_a_named_flow_relaunches_the_same_flow():
+    run = a_run(
+        [a_story_run("story-1", [a_subtask_run("card-1", "escalated")])],
+        config=RunConfig(task_edits={"name": "fast", "remove": ["spec"]}),
+    )
+
+    with pytest.raises(NotResumableError) as caught:
+        select_resumable(run)
+
+    assert str(caught.value) == NOTHING.format(found="card-1=escalated") + FAST_ADVICE

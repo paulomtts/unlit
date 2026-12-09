@@ -210,3 +210,20 @@ def test_a_missing_profile_has_no_edits():
     values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
 
     assert (values, values.task_edits) == (ProfileValues(), None)
+
+
+FAST_EDITS = {"name": "fast", "remove": ["spec"]}
+
+
+@pytest.mark.parametrize("flows, reported", [
+    pytest.param((("task", TASK_EDITS), ("fast", FAST_EDITS), ("quick", {"name": "quick"})),
+                 {"task": TASK_EDITS, "fast": FAST_EDITS}, id="the-flows-that-wrote-a-key"),
+    pytest.param((("fast", FAST_EDITS), ("task", TASK_EDITS)), {"fast": FAST_EDITS, "task": TASK_EDITS},
+                 id="in-file-order"),
+    pytest.param((), None, id="no-flow"),
+    pytest.param((("quick", {"name": "quick"}),), None, id="only-a-flow-that-wrote-no-key"),
+])
+def test_the_flows_that_wrote_a_key_are_reported_by_name(flows, reported):
+    values = ProfileRunSettings(StubProfile(Checked(replace(FULL, flows=flows), found=True))).profile_values(REPO)
+
+    assert (values.flows, list(values.flows or ())) == (reported, list(reported or ()))

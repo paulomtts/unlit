@@ -7,8 +7,9 @@ from unlit.modules.runs.application.logic.resume_refusals import (
     refuse_canceled,
     refuse_ended_task_run,
     refuse_unresumable_workflow,
+    unresolved_workflow,
 )
-from unlit.modules.runs.domain.errors import NotResumableError
+from unlit.modules.runs.domain.errors import CheckpointMismatchError, InvalidWorkflowError, NotResumableError
 from unlit.modules.runs.domain.models import Run, RunConfig
 
 CANCELED = "run r1 was canceled; start new work with `unlit run --milestone`"
@@ -61,3 +62,21 @@ def test_refuse_unresumable_workflow(workflow, answer):
 def test_refuse_ended_task_run(run, answer):
     assert refusal(refuse_ended_task_run, run) == answer
 
+
+
+@pytest.mark.parametrize("workflow, story_id, command", [
+    pytest.param("task", None, "unlit run --card", id="task"),
+    pytest.param("milestone", None, "unlit run --milestone", id="milestone"),
+    pytest.param("milestone", "s1", "unlit run --story", id="story"),
+])
+def test_unresolved_workflow(workflow, story_id, command):
+    run = a_milestone_run("r1", workflow=workflow).model_copy(update={"config": RunConfig(story_id=story_id)})
+    error = InvalidWorkflowError((("add[0].step", "names no step"), ("", "phase 'x': bad")))
+
+    refusal = unresolved_workflow(run, error)
+
+    assert (type(refusal), str(refusal)) == (
+        CheckpointMismatchError,
+        "the workflow run 'r1' recorded no longer resolves (add[0].step: names no step; phase 'x': bad); start new"
+        f" work with {command}",
+    )

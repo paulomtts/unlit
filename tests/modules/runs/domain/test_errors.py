@@ -20,6 +20,7 @@ from unlit.modules.runs.domain.errors import (
     DependencyCycleError,
     DetachRefusedError,
     InvalidProfileError,
+    InvalidWorkflowError,
     IsolationUnavailableError,
     LeaseHeldError,
     MilestoneBlockersError,
@@ -174,6 +175,20 @@ def test_an_invalid_profile_lists_every_problem_in_order(problems, message):
         str(error), error.path, error.problems, type(error).__name__,
         isinstance(error, RuntimeError), isinstance(error, ValueError),
     ) == (message, PROFILE_FILE, tuple(problems), "InvalidProfileError", True, False)
+
+
+@pytest.mark.parametrize("problems, message", [
+    pytest.param([("steps[0]", "names no step"), ("", "phase 'x': bad")], "steps[0]: names no step; phase 'x': bad",
+                 id="a-keyed-problem-then-a-whole-workflow-problem"),
+    pytest.param([("step.audit.after", "names no step 'nope'")], "step.audit.after: names no step 'nope'",
+                 id="one-keyed-problem"),
+])
+def test_an_invalid_workflow_lists_each_problem_and_a_whole_workflow_problem_alone(problems, message):
+    error = InvalidWorkflowError(problems)
+
+    assert (str(error), error.problems, isinstance(error, RuntimeError), isinstance(error, ValueError)) == (
+        message, tuple(problems), True, False,
+    )
 
 
 def test_an_unreadable_profile_names_its_reason():

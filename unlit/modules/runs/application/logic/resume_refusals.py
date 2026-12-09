@@ -1,6 +1,6 @@
 from unlit.kernel.logic.canceled import is_canceled
 from unlit.modules.runs.application.logic.relaunch_command import relaunch_command
-from unlit.modules.runs.domain.errors import NotResumableError
+from unlit.modules.runs.domain.errors import CheckpointMismatchError, InvalidWorkflowError, NotResumableError
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW
 
@@ -28,3 +28,11 @@ def refuse_unresumable_workflow(run: Run) -> None:
             f"run {run.id!r} records workflow {run.workflow!r}, and `resume` continues only {CARD_WORKFLOW!r} and"
             f" {MILESTONE_WORKFLOW!r} runs"
         )
+
+
+def unresolved_workflow(run: Run, error: InvalidWorkflowError) -> CheckpointMismatchError:
+    """The refusal of a resume of `run` whose recorded workflow `error` refuses: `the workflow run <id> recorded no
+    longer resolves (<error>); start new work with <relaunch_command>`."""
+    return CheckpointMismatchError(
+        f"the workflow run {run.id!r} recorded no longer resolves ({error}); start new work with {relaunch_command(run)}"
+    )
