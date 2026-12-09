@@ -1,6 +1,6 @@
 """The vocabulary a workflow declaration is written in: the registry of named steps, gates, predicates and result
-records, one problem found in a declaration, the phase names a declaration may not use, and a bundled workflow as
-read."""
+records, one problem found in a declaration, the phase names a declaration may not use, a bundled workflow as read, and
+a flow as read."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -63,3 +63,52 @@ class Bundled:
 
     workflow: Workflow
     fixed: frozenset[str]
+
+
+MAX_STEPS = 20
+"""The most steps a flow's `steps` list holds."""
+
+MAX_COMMANDS = 8
+"""The most commands an own command step's `run` list holds."""
+
+MAX_INSTRUCTIONS = 2000
+"""The most characters a step's `instructions` holds."""
+
+WORK_STEPS: tuple[str, ...] = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
+"""The seven built-in agent steps a flow is made of, in their order: the only names a flow's `remove` takes."""
+
+BUILT_IN_STEPS: frozenset[str] = frozenset(WORK_STEPS) | frozenset({"fix"})
+"""The names whose step table changes a built-in step: the seven of `WORK_STEPS`, and `fix`."""
+
+BOOKKEEPING: tuple[str, ...] = (
+    "worktree",
+    "mark_in_progress",
+    "plan_check",
+    "mark_validated",
+    "docs_commit",
+    "check",
+    "recheck",
+    "verify",
+    "mark_done",
+)
+"""The steps the engine places in every flow: a flow names none of them, in `steps`, in `remove` or as a step."""
+
+
+@dataclass(frozen=True)
+class FlowStep:
+    """One step table of a flow, by the step's name."""
+
+    name: str
+    table: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class Flow:
+    """One flow as read: its `name` or `None`; its `steps` in order, or `None` when it lists none; the built-in steps it
+    `remove`s, in order; whether it `verify`s; and each step table by the step's name, in the document's order."""
+
+    name: str | None
+    steps: tuple[str, ...] | None
+    remove: tuple[str, ...]
+    verify: bool
+    tables: Mapping[str, Mapping[str, object]]
