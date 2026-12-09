@@ -234,13 +234,37 @@ def test_check_raises_a_scripted_refusal_after_journaling_it():
     assert (raised.value is refused, fake.journal) == (True, [("check", Path("/nowhere"), CHECKS)])
 
 
+SCRIPTED_DIGESTS = {"repair": "r", "integrate": "i", "task": "t"}
+
+
 def test_a_digest_lookup_is_journalled_and_answers_its_script():
     journal: list[tuple] = []
-    port: WorkflowSteps = FakeWorkflowSteps(digests={"task": "a"}, journal=journal)
+    port: WorkflowSteps = FakeWorkflowSteps(digests=SCRIPTED_DIGESTS, journal=journal)
 
     assert (port.workflow_digests(3, {"steps": []}), journal) == (
-        {"task": "a"}, [("workflow_digests", 3, {"steps": []})],
+        {"task": "t", "integrate": "i", "repair": "r"}, [("workflow_digests", 3, {"steps": []})],
     )
+
+
+@pytest.mark.parametrize("max_fixes, task_edits, names", [
+    pytest.param(None, None, ["task", "integrate"], id="no cap and no flow: task and integrate"),
+    pytest.param(2, None, ["task", "integrate", "repair"], id="a cap adds repair"),
+    pytest.param(None, {"remove": ["spec"]}, ["task", "integrate"], id="a flow with no cap: task and integrate"),
+    pytest.param(1, {"remove": ["spec"]}, ["task", "integrate", "repair"], id="a flow with a cap adds repair"),
+])
+def test_the_fake_answers_the_workflows_the_adapter_answers(max_fixes, task_edits, names):
+    port: WorkflowSteps = FakeWorkflowSteps(digests=SCRIPTED_DIGESTS)
+
+    assert list(port.workflow_digests(max_fixes, task_edits)) == names
+
+
+def test_a_digest_the_port_answers_but_the_test_did_not_script_is_a_bug_of_the_test():
+    fake = FakeWorkflowSteps(digests={"task": "t", "integrate": "i"})
+
+    with pytest.raises(LookupError) as raised:
+        fake.workflow_digests(2, None)
+
+    assert str(raised.value) == "no digest scripted for repair"
 
 
 def test_a_scripted_digest_refusal_is_raised_after_the_call_is_journalled():

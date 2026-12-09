@@ -4,6 +4,8 @@ from pathlib import Path
 from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
+_DIGESTED = ("task", "integrate")
+
 CLEAN_CHECK = CheckVerdict("clean", {"clean": True, "count": 0, "findings": [], "detail": "", "protected": {}})
 """A `clean` verdict as the port gives one: with the check's report, which has no finding and an empty fingerprint."""
 
@@ -19,9 +21,10 @@ class FakeWorkflowSteps:
     `merge_tip` from `merges`, keyed by the tip; `ensure_worktree` with `None`, or by raising `ensured` when it is set;
     `verify_suite` with `verdict`; `check` with `checked` (`CLEAN_CHECK` unless given); `refresh_repository` with
     `refreshed`; `set_card_status` by raising `status_failures[card_id]` when the card has one, else with `None`;
-    `workflow_digests` with `digests`, whatever its arguments. A scripted exception is raised instead of answered. An
-    unscripted `argv`, ref, tip or `digests` raises `LookupError`, a bug of the test and never a git failure or a
-    refusal, except that with `no_other_refs` an unscripted ref is answered as absent.
+    `workflow_digests` with the digests of `digests` the port names for its `max_fixes`, in this order: `task`,
+    `integrate`, then `repair` when `max_fixes` is not `None`. A scripted exception is raised instead of answered. An
+    unscripted `argv`, ref, tip, `digests` or digest of a name the port answers raises `LookupError`, a bug of the test
+    and never a git failure or a refusal, except that with `no_other_refs` an unscripted ref is answered as absent.
     """
 
     def __init__(
@@ -108,7 +111,12 @@ class FakeWorkflowSteps:
         self.journal.append(("workflow_digests", max_fixes, task_edits))
         if self.digests is None:
             raise LookupError("no digests scripted")
-        return _answer(self.digests)
+        scripted = _answer(self.digests)
+        names = _DIGESTED if max_fixes is None else (*_DIGESTED, "repair")
+        missing = [name for name in names if name not in scripted]
+        if missing:
+            raise LookupError(f"no digest scripted for {', '.join(missing)}")
+        return {name: scripted[name] for name in names}
 
 
 def _answer[T](answer: T | Exception) -> T:

@@ -609,6 +609,18 @@ def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> No
     }
 
 
+@pytest.mark.parametrize("max_fixes, task_edits, names", [
+    pytest.param(None, None, ["task", "integrate"], id="no cap and no flow: task and integrate"),
+    pytest.param(2, None, ["task", "integrate", "repair"], id="a cap adds repair"),
+    pytest.param(None, {"remove": ["spec"]}, ["task", "integrate"], id="a flow with no cap: task and integrate"),
+    pytest.param(1, {"remove": ["spec"]}, ["task", "integrate", "repair"], id="a flow with a cap adds repair"),
+])
+def test_the_steps_adapter_answers_the_workflows_its_fake_answers(tmp_path: Path, max_fixes, task_edits, names) -> None:
+    app, _ = an_app(tmp_path)
+
+    assert list(WorkflowControllerSteps(app.workflow).workflow_digests(max_fixes, task_edits)) == names
+
+
 def test_the_steps_adapter_raises_what_workflow_refuses_of_a_declaration(tmp_path: Path) -> None:
     app, _ = an_app(tmp_path)
 

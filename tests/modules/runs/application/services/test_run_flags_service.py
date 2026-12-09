@@ -265,7 +265,7 @@ def test_a_profile_with_no_edits_asks_the_workflow_nothing(profile):
 ])
 def test_accepted_edits_settle_as_before_and_are_asked_once_with_the_cap(profile, asked, settings):
     rig = a_settle_rig(profile)
-    rig.steps.digests = {"task": "t", "integrate": "i"}
+    rig.steps.digests = {"task": "t", "integrate": "i", "repair": "r"}
 
     settled = rig.flags().settle(SettleRun(FOLDER, board=True))
 
