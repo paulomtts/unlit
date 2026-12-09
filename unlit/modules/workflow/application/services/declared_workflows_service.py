@@ -134,12 +134,13 @@ class DeclaredWorkflowsService:
 
     def repair(self, max_fixes: int, edits: Mapping[str, object] | None = None) -> Workflow:
         """The `repair` workflow: the checked `task`'s `fix` then `recheck` for a `max_fixes` of at least 1, equal to
-        those of `task(max_fixes, edits)`; its caller seeds the context key `check`. With `edits`, it raises what
+        those of `task(max_fixes, edits)` but that `fix` reads no `plan_hash` and has no `trailer` note, since no
+        `docs_commit` runs before it; its caller seeds the context key `check`. With `edits`, it raises what
         `task(max_fixes, edits)` raises. Two calls with equal `max_fixes` and equal `edits` give equal workflows."""
         if edits is not None:
             phases = {phase.name: phase for phase in self.task(max_fixes, edits).phases}
             if "fix" in phases and "recheck" in phases:
-                return Workflow("repair", (phases["fix"], phases["recheck"]))
+                return Workflow("repair", (_uncommitted(phases["fix"]), phases["recheck"]))
         return Workflow("repair", self._check_phases(max_fixes)[1:])
 
     def registry(self, checked: bool = False) -> Registry:
@@ -239,3 +240,12 @@ class DeclaredWorkflowsService:
 def _capped(phase: Step | AgentPhase, max_fixes: int) -> Step | AgentPhase:
     """`phase` going back to `fix` at most `max_fixes - 1` times on a failure, or not at all for a `max_fixes` of 1."""
     return replace(phase, on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None)
+
+
+def _uncommitted(fix: Step | AgentPhase) -> Step | AgentPhase:
+    """`fix` as the `repair` walk runs it, after no `docs_commit`: an agent phase without the input `plan_hash` and the
+    note `trailer`; any other phase as it is."""
+    if not isinstance(fix, AgentPhase):
+        return fix
+    return replace(fix, inputs=tuple(name for name in fix.inputs if name != "plan_hash"),
+                    notes=tuple(note for note in fix.notes if note != "trailer"))

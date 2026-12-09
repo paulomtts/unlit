@@ -16,6 +16,9 @@ from tests.modules.workflow.walk_rig import (
     CLEAN_END,
     FIX_STATUS,
     GATE_CONTEXT,
+    PROTECTED_COMMITTED,
+    PROTECTED_IGNORED,
+    PROTECTED_LISTED,
     RUN,
     WT,
     Crash,
@@ -41,6 +44,7 @@ UNCOMMITTED = ("phase 'fix' gate 'fix_committed_gate' failed: blocked=fix, detai
                "would not hold it: M a.py")
 RECHECK_UNCOMMITTED = ("phase 'recheck' gate 'fix_committed_gate' failed: blocked=fix, detail=the fix is not committed, so "
                        "the branch would not hold it: ?? checked-ok")
+OWN_FIX_PROTECTED = ("unlit.toml", ".unlit/prompts/fix.md", ".gitignore", ".unlit/.gitignore", ".unlit/prompts/.gitignore")
 REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
 REPORT = {
     "clean": False,
@@ -167,17 +171,19 @@ def test_repair_walks_from_a_seeded_report():
     assert MESSAGE in fixer_prompts(rig)[0]
 
 
-def test_a_repair_fix_reading_an_answer_only_the_task_walk_gives_escalates_with_a_checkpoint():
+def test_a_repair_fix_with_its_own_prompt_runs_to_the_launcher_with_no_card():
     own_fix = {"step": {"fix": {"prompt": {"path": ".unlit/prompts/fix.md", "text": "Fix what the check found."}}}}
     rig = Rig(checker=[CLEAN_CHECK])
+    for listing, answer in ((PROTECTED_LISTED, "unlit.toml\0"), (PROTECTED_IGNORED, ""), (PROTECTED_COMMITTED, "")):
+        rig.git.answers[(*listing[:-2], *OWN_FIX_PROTECTED)] = answer
 
-    walked = rig.walk(workflow="repair", check_commands=CHECKER, task_edits=own_fix,
+    walked = rig.walk(workflow="repair", check_commands=CHECKER, task_edits=own_fix, card=None,
                       extra_context={**GATE_CONTEXT, "check": REPORT})
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, rig.launcher.launched()) == ("escalated", "fix", [])
-    assert "parameter 'plan_hash'" in summary.detail
-    assert walked.reasons() == ["turn", "escalated"]
+    assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
+    assert (rig.launcher.launched(), walked.step_names()) == (["fixer"], ["recheck"])
+    assert "Fix what the check found." in fixer_prompts(rig)[0]
+    assert "## plan_hash" not in fixer_prompts(rig)[0]
 
 
 def test_a_recheck_over_work_no_commit_holds_escalates_at_recheck_at_the_cap():

@@ -1,4 +1,5 @@
 import copy
+from dataclasses import replace
 from datetime import timedelta
 from operator import methodcaller
 from pathlib import Path
@@ -502,6 +503,18 @@ def test_repair_takes_the_runs_fixer():
     assert repaired == Workflow("repair", (phase_of(task, "fix"), phase_of(task, "recheck")))
     assert phase_of(repaired, "fix").model == "opus"
     assert phase_of(repaired, "recheck").on_fail == Goto("fix", 1)
+
+
+def test_repair_cuts_the_plan_hash_an_own_fix_prompt_reads_in_task():
+    service = declared().service
+    edits = {"step": {"fix": {"prompt": {"path": ".unlit/prompts/fix.md", "text": "Fix what the check found."}}}}
+
+    task_fix = phase_of(service.task(2, edits), "fix")
+    repair_fix = phase_of(service.repair(2, edits), "fix")
+
+    assert ("plan_hash" in task_fix.inputs, "trailer" in task_fix.notes) == (True, True)
+    assert repair_fix == replace(task_fix, inputs=tuple(each for each in task_fix.inputs if each != "plan_hash"),
+                                 notes=tuple(each for each in task_fix.notes if each != "trailer"))
 
 
 @pytest.mark.parametrize("max_fixes", [1, 2])

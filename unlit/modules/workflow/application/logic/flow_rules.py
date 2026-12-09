@@ -11,9 +11,10 @@ STEP_NEEDS: Mapping[str, str] = {"validate_spec": "spec", "validate_plan": "plan
 INPUT_SOURCES: Mapping[str, str] = {"explore": "explore", **DOCUMENT_INPUTS, **INPUT_PRODUCERS}
 """The inputs a step of the flow produces, and that step."""
 
-REPAIR_INPUTS: frozenset[str] = frozenset({"card", "parent_story", "repo_docs", "verification", "branch", "base_branch",
-                                           "feedback", "findings", "checks", "protected"})
-"""The inputs the `repair` walk gives `fix` when it runs again after Integrate: no step's answer, no document path."""
+REPAIR_INPUTS: frozenset[str] = frozenset({"repo_docs", "verification", "branch", "base_branch", "feedback", "findings",
+                                           "checks", "protected"})
+"""The inputs the `repair` walk gives `fix` when it runs again after Integrate: no card, no step's answer, no document
+path."""
 
 INPUT_FALLBACKS: Mapping[str, tuple[str, ...]] = {"plan_path": ("spec_path",), "spec_path": ("card", "parent_story")}
 """The inputs a built-in step reads in place of an input whose producer does not come before it."""
