@@ -96,7 +96,7 @@ step** has a `prompt`, an **own command step** has `run`.
 | `inputs`: a list of input names | replaces the built-in list | default below | refused |
 | `blocks`: `true` or `false` | refused: a built-in step has its own gates | default `true` | default `true` |
 | `on_fail`: a step name | where a failure sends the work | the same, only with `blocks = true` | the same, only with `blocks = true` |
-| `max_loops`: 1 to 5, default 1 | how often `on_fail` may send it back | the same | the same |
+| `max_loops`: 1 to 5, default 1 | how often `on_fail` may send it back | the same, only with `on_fail` | the same, only with `on_fail` |
 | `timeout_minutes`: 1 to 1440 | the step's time limit | the same | refused |
 | `after`: a step name | refused | where it goes, in a flow with no `steps` | the same |
 
@@ -218,7 +218,7 @@ its output. Its commands run in the worktree as the suite's do: split into words
   | resolves outside the repository | `resolves outside the repository: <path>` |
   | more than 32768 bytes | `is <n> bytes; a prompt is at most 32768` |
   | not UTF-8 | `is not valid UTF-8: <path>` |
-  | blank | `is empty: <path>` |
+  | the file holds only whitespace | `is empty: <path>` |
 
 - `unlit profile check` shows each prompt as `{path, sha256, bytes}`, never its text.
 - `prompt` replaces the built-in prompt and its method. `instructions` keeps both and adds your text after them; use it
