@@ -1520,10 +1520,12 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   is nothing to show.
 - **`unlit`.** The root `--help` lists `workflow` (`The flows of the repository profile, phase by phase.`) between
   `profile` and `issue`; its one command, `unlit workflow show`, prints a flow phase by phase.
-- **Differs from.** The recording `contract_am`: its root `--help` (`contract_am.json:141`) has `profile` followed
-  directly by `issue`. The pin is `tests/scenario/replay_help.py`, whose root help holds the row
-  `│ workflow  The flows of the repository profile, phase by phase.`, checked by
-  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]`.
+- **Differs from.** The recording `contract_am`, whose root `--help` (`contract_am.json:141`) is `am`'s own, listing
+  `am`'s commands (ending `backup`, `export`) with no `profile`, `issue` or `workflow` row. The replay already expects
+  `unlit`'s root help in its place, pinned whole by `tests/scenario/replay_help.py` (see "Help and usage text is
+  `unlit`'s own"); the `workflow` row, `│ workflow  The flows of the repository profile, phase by phase.`, is one more
+  row of that pinned text, between `profile` and `issue`, checked by
+  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]`. No `am` test pins it.
 - **Commit.** `15765e1b` (`unlit workflow show`, which adds the command).
 - **Milestone 5.** The replay expects the pinned root help of `tests/scenario/replay_help.py` (`help-text`), with the
   `workflow` row.
