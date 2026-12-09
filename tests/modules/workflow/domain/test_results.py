@@ -12,6 +12,7 @@ from unlit.modules.workflow.domain.results import (
     ResolveResult,
     ReviewResult,
     SpecResult,
+    StepResult,
     Verification,
 )
 
@@ -213,3 +214,30 @@ def test_the_verification_schema_keeps_its_two_descriptions():
     )
 
 
+OK_DESCRIPTION = "false when something must change before this card can go on; true otherwise"
+FEEDBACK_DESCRIPTION = "what must change, written for whoever will change it; with ok true, advice or an empty string"
+
+
+def test_step_result_describes_both_fields():
+    schema = StepResult.model_json_schema()
+    assert (schema["properties"]["ok"]["description"], schema["properties"]["feedback"]["description"]) == (
+        OK_DESCRIPTION, FEEDBACK_DESCRIPTION)
+    assert (set(schema["required"]), set(schema["properties"]), schema["additionalProperties"]) == (
+        {"ok", "feedback"}, {"ok", "feedback"}, False)
+
+
+def test_step_result_holds_an_answer():
+    assert StepResult.model_validate({"ok": False, "feedback": "add a test"}) == StepResult(ok=False, feedback="add a test")
+    assert StepResult.model_validate_json('{"ok": true, "feedback": ""}') == StepResult(ok=True, feedback="")
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"ok": True, "feedback": "", "extra": 1}, id="an unknown key"),
+    pytest.param({"ok": "true", "feedback": ""}, id="ok as a string"),
+    pytest.param({"ok": 1, "feedback": ""}, id="ok as an integer"),
+    pytest.param({"ok": False}, id="feedback missing"),
+    pytest.param({"feedback": "x"}, id="ok missing"),
+])
+def test_step_result_refuses_what_it_does_not_hold(payload):
+    with pytest.raises(ValidationError):
+        StepResult.model_validate(payload)

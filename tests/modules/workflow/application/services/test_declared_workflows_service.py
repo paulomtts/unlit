@@ -197,9 +197,9 @@ def test_the_registry_names_exactly_these():
         "commit_documents", "ensure_worktree", "find_validated_plan", "mark_validated", "run_suite", "set_card_status"]
     assert sorted(registry.gates) == [
         "critic_blockers", "exploration_output", "implement_blocked", "merge_completed", "plan_hash", "review",
-        "review_blockers", "stale_branch", "verification", "verification_passed"]
+        "review_blockers", "stale_branch", "step_ok", "verification", "verification_passed"]
     assert sorted(registry.predicates) == ["has_validated_plan"]
-    assert sorted(registry.results) == ["critic", "explore", "implement", "plan", "resolve", "review", "spec"]
+    assert sorted(registry.results) == ["critic", "explore", "implement", "plan", "resolve", "review", "spec", "step"]
 
 
 def test_a_step_may_be_given_only_these_arguments():

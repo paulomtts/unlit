@@ -1,4 +1,5 @@
-from datetime import date
+import dataclasses
+from datetime import date, timedelta
 from types import MappingProxyType
 
 import pytest
@@ -45,6 +46,15 @@ REGISTRY = Registry(
     results={"explore": ExploreResult},
 )
 
+
+def run(*args, **kwargs):
+    return None
+
+
+TEXTS_REGISTRY = dataclasses.replace(
+    REGISTRY, steps={**REGISTRY.steps, "run": StepEntry(run, {"shell": ("bash", "sh")}, texts=("commands",))})
+RUN = {"name": "lint", "step": "run"}
+
 STEP = {"name": "plan_check", "step": "find"}
 AGENT = {"name": "explore", "role": "explorer", "inputs": ["card"]}
 
@@ -58,6 +68,8 @@ MINUTES = "must be an integer from 1 to 1440"
 OUTCOMES = "schema_invalid, gate_failed, harness_error"
 WRITES = "must be a relative path with no .. and no placeholder but {stem}"
 NO_GATE = "names no gate; the gates are: gate, other_gate"
+PROMPT = "must be a table with path and text"
+BOOLEAN = "must be true or false"
 
 
 def pairs(problems):
@@ -390,3 +402,106 @@ def test_a_bundled_table_may_take_a_name_the_binding_owns():
 def test_a_bundled_table_still_has_its_name_judged(table, expected):
     phase, problems = read_phase(table, REGISTRY, key="", bundled=True)
     assert (phase, pairs(problems)) == (None, expected)
+
+
+SIX = {
+    "prompt": {"path": ".unlit/prompts/review.md", "text": "Review the change.\n"},
+    "instructions": "Keep it short.",
+    "model": "claude-sonnet-5-5",
+    "limit_minutes": 45,
+    "blocks": False,
+    "notes": ["suite", "diff"],
+}
+
+
+def test_read_phase_reads_what_a_repository_gave_a_step():
+    phase, problems = read_phase({**AGENT, **SIX}, REGISTRY, key="")
+    assert problems == ()
+    assert phase == AgentPhase("explore", "explorer", ("card",), None, prompt="Review the change.\n",
+                               instructions="Keep it short.", model="claude-sonnet-5-5", limit=timedelta(minutes=45),
+                               blocks=False, notes=("suite", "diff"))
+    assert phase.timeout == DEFAULT_AGENT_TIMEOUT
+
+
+def test_read_phase_accepts_the_edges_of_the_six():
+    shortest, _ = read_phase({**AGENT, "limit_minutes": 1, "notes": [], "blocks": True}, REGISTRY, key="")
+    longest, _ = read_phase({**AGENT, "limit_minutes": 1440, "timeout_minutes": 50,
+                             "instructions": "  padded  "}, REGISTRY, key="")
+    assert (shortest.limit, shortest.notes, shortest.blocks, shortest.timeout) == (
+        timedelta(minutes=1), (), True, DEFAULT_AGENT_TIMEOUT)
+    assert (longest.limit, longest.timeout, longest.instructions) == (
+        timedelta(minutes=1440), agent_timeout(50), "  padded  ")
+
+
+@pytest.mark.parametrize("key, value, message", [
+    pytest.param("prompt", ".unlit/prompts/review.md", PROMPT, id="prompt not a table"),
+    pytest.param("prompt", {"path": "p.md"}, PROMPT, id="prompt missing text"),
+    pytest.param("prompt", {"text": "t"}, PROMPT, id="prompt missing path"),
+    pytest.param("prompt", {"path": "p.md", "text": "t", "role": "x"}, PROMPT, id="prompt with a third key"),
+    pytest.param("prompt", {"path": "  ", "text": "t"}, PROMPT, id="prompt with a blank path"),
+    pytest.param("prompt", {"path": "p.md", "text": "\n"}, PROMPT, id="prompt with a blank text"),
+    pytest.param("prompt", {"path": "p.md", "text": 3}, PROMPT, id="prompt text not a string"),
+    pytest.param("instructions", "   ", TEXT, id="instructions blank"),
+    pytest.param("instructions", ["a"], TEXT, id="instructions not a string"),
+    pytest.param("model", 3, TEXT, id="model not a string"),
+    pytest.param("model", "", TEXT, id="model empty"),
+    pytest.param("limit_minutes", 0, MINUTES, id="limit_minutes 0"),
+    pytest.param("limit_minutes", 1441, MINUTES, id="limit_minutes 1441"),
+    pytest.param("limit_minutes", True, MINUTES, id="limit_minutes True"),
+    pytest.param("limit_minutes", 1.5, MINUTES, id="limit_minutes a float"),
+    pytest.param("blocks", "yes", BOOLEAN, id="blocks yes"),
+    pytest.param("blocks", 1, BOOLEAN, id="blocks 1"),
+    pytest.param("notes", "suite", TEXTS, id="notes not a list"),
+    pytest.param("notes", ["suite", ""], TEXTS, id="notes with an empty-string entry"),
+    pytest.param("notes", ["suite", 3, ""], TEXTS, id="notes with two bad entries is one problem"),
+])
+def test_read_phase_refuses_a_bad_repository_key(key, value, message):
+    phase, problems = read_phase({**AGENT, key: value}, REGISTRY, key="add[0]")
+    assert (phase, pairs(problems)) == (None, ((f"add[0].{key}", message),))
+
+
+@pytest.mark.parametrize("key", [pytest.param(key, id=key) for key in SIX])
+def test_the_six_keys_are_not_keys_of_a_step(key):
+    phase, problems = read_phase({**STEP, key: SIX[key]}, REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, ((key, "is not a key of a step"),))
+
+
+def test_the_six_keys_come_after_on_fail():
+    phase, problems = read_phase(
+        {**AGENT, "colour": "red", "notes": "suite", "prompt": 3, "on_fail": "spec"}, REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, (
+        ("on_fail", "must be a table"),
+        ("prompt", PROMPT),
+        ("notes", TEXTS),
+        ("colour", "is not a key of an agent phase"),
+    ))
+
+
+def test_a_texts_argument_takes_a_list_of_strings():
+    phase, problems = read_phase(
+        {**RUN, "args": {"shell": "bash", "commands": ["uv run ruff check", "uv run pytest -q"]}}, TEXTS_REGISTRY, key="")
+    assert problems == ()
+    assert phase == Step("lint", run, args={"shell": "bash", "commands": ("uv run ruff check", "uv run pytest -q")})
+    assert type(phase.args["commands"]) is tuple
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param("uv run pytest -q", id="not a list"),
+    pytest.param([], id="an empty list"),
+    pytest.param(["uv run pytest -q", "  "], id="a blank entry"),
+    pytest.param(["uv run pytest -q", 3], id="an entry not a string"),
+])
+def test_a_bad_texts_argument_is_one_problem(value):
+    phase, problems = read_phase({**RUN, "args": {"commands": value}}, TEXTS_REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, (("args.commands", TEXTS),))
+
+
+def test_an_unknown_argument_lists_the_texts_too():
+    phase, problems = read_phase({**RUN, "args": {"speed": 1}}, TEXTS_REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, (
+        ("args.speed", "is not an argument a declaration may set for this step (it may set: shell, commands)"),))
+
+
+def test_an_args_argument_beside_texts_is_judged_as_today():
+    phase, problems = read_phase({**RUN, "args": {"shell": ["bash"]}}, TEXTS_REGISTRY, key="")
+    assert (phase, pairs(problems)) == (None, (("args.shell", 'must be one of "bash", "sh"'),))

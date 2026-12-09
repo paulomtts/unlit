@@ -61,7 +61,13 @@ class Step:
 
 @dataclass(frozen=True)
 class AgentPhase:
-    """A phase an agent of `role` carries out, from the named `inputs`, answering with a `result` record or nothing."""
+    """A phase an agent of `role` carries out, from the named `inputs`, answering with a `result` record or nothing.
+
+    What a phase carries of a repository: `prompt`, the text of a repository's prompt that replaces the role's;
+    `instructions`, a text added to the role's prompt; `model`, the model the step runs on; `limit`, the step's launcher
+    time limit; `blocks`, whether a failed answer stops the card; `notes`, the names of the engine notes the step's
+    brief gets.
+    """
 
     name: str
     role: str
@@ -72,6 +78,12 @@ class AgentPhase:
     writes: str | None = None
     timeout: timedelta = DEFAULT_AGENT_TIMEOUT
     on_fail: Goto | None = None
+    prompt: str | None = None
+    instructions: str | None = None
+    model: str | None = None
+    limit: timedelta | None = None
+    blocks: bool = True
+    notes: tuple[str, ...] = ()
 
     def turn_timeout(self, launcher_timeout: float | None, allowance: float = 0.0) -> float:
         """The seconds a turn of this phase gets: `timeout`, raised to `launcher_timeout` plus `LAUNCHER_MARGIN` when
@@ -91,6 +103,27 @@ class AgentPhase:
 def _qual(fn: object) -> str:
     """A callable's stable identity for the digest: `module.qualname`."""
     return f"{getattr(fn, '__module__', '?')}.{getattr(fn, '__qualname__', repr(fn))}"
+
+
+def _sha256(text: str | None) -> str:
+    """The sha256 hex digest of `text` as UTF-8, or `-` for `None`."""
+    return "-" if text is None else hashlib.sha256(text.encode()).hexdigest()
+
+
+def _repository_fields(phase: AgentPhase) -> list[str]:
+    """The six fields of what `phase` carries of a repository, as digest fields; none when all six hold their
+    defaults."""
+    carried = (phase.prompt, phase.instructions, phase.model, phase.limit, phase.blocks, phase.notes)
+    if carried == (None, None, None, None, True, ()):
+        return []
+    return [
+        f"prompt={_sha256(phase.prompt)}",
+        f"instructions={_sha256(phase.instructions)}",
+        f"model={'-' if phase.model is None else phase.model}",
+        f"limit={'-' if phase.limit is None else str(phase.limit.total_seconds())}",
+        f"blocks={phase.blocks}",
+        f"notes={','.join(phase.notes)}",
+    ]
 
 
 def _refuse_a_goto_that_cannot_loop(goto: Goto, phase: str, index: int, order: Mapping[str, int]) -> None:
@@ -195,7 +228,11 @@ class Workflow:
 
         Fields are joined by `\\x1f` and each record ends with `\\x1e`, so no two different workflows can concatenate to
         the same bytes by shifting a value across a field boundary. A step's record ends with its `on_fail` only when it
-        has one.
+        has one. An agent phase's record ends with six more fields only when one of `prompt`, `instructions`, `model`,
+        `limit`, `blocks`, `notes` is not its default, then all six, in that order: `prompt=` and `instructions=` with
+        the sha256 hex digest of the UTF-8 text, `model=` with the model, `limit=` with the limit's total seconds as a
+        float (`1800.0`), each of these three `-` when `None`; `blocks=True` or `blocks=False`; `notes=` with the names
+        joined by `,`. The prompt and instruction texts themselves are never hashed.
         """
         h = hashlib.sha256(self.name.encode())
         for p in self.phases:
@@ -208,6 +245,7 @@ class Workflow:
             else:
                 parts = ["agent", p.name, p.role, ",".join(p.inputs),
                          _qual(p.result) if p.result else "-", *map(_qual, p.gates),
-                         repr(p.retry), p.writes or "-", str(p.timeout), repr(p.on_fail)]
+                         repr(p.retry), p.writes or "-", str(p.timeout), repr(p.on_fail),
+                         *_repository_fields(p)]
             h.update("\x1f".join(parts).encode() + b"\x1e")
         return h.hexdigest()

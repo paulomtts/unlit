@@ -39,10 +39,12 @@ class DeclarationProblem:
 @dataclass(frozen=True)
 class StepEntry:
     """The code of a named step, and for each argument a declaration may set, the values it may take; with no `args`, a
-    fresh empty mapping."""
+    fresh empty mapping. `texts` names the arguments a declaration may set to a list of one or more strings, none blank;
+    `()` when none."""
 
     run: Callable[..., Any]
     args: Mapping[str, tuple[object, ...]] = field(default_factory=dict)
+    texts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

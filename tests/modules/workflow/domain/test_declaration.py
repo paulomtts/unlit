@@ -59,6 +59,12 @@ def test_a_step_entry_defaults_to_no_arguments():
     assert (first.args, first.args is second.args) == ({}, False)
 
 
+def test_step_entry_has_no_texts_by_default():
+    assert StepEntry(run_a).texts == ()
+    assert StepEntry(run_a, {"shell": ("bash",)}).texts == ()
+    assert StepEntry(run_a, texts=("commands",)).texts == ("commands",)
+
+
 def test_a_step_entry_is_frozen_and_compares_by_value():
     entry = StepEntry(run_a, {"status": ("in_progress", "done")})
     with pytest.raises(dataclasses.FrozenInstanceError):

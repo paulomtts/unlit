@@ -316,3 +316,21 @@ def plan_hash_gate_adapter(
 ) -> dict[str, str] | None:
     """``plan_hash_gate`` over the ``plan_hash`` of the docs-commit and review results; a missing result passes."""
     return plan_hash_gate(_plan_hash_of(docs_commit), _plan_hash_of(review))
+
+
+def step_ok_gate(result: object) -> dict[str, str] | None:
+    """``None`` when ``result`` is a mapping whose ``ok`` is exactly ``True``, whatever its ``feedback``; else a blocked
+    verdict at ``step``.
+
+    A mapping whose ``ok`` is anything else is blocked with its ``feedback`` as text, stripped, as the detail, or with
+    "the step answered ok: false and gave no feedback" when that is empty or the feedback is missing or ``None``. A
+    ``result`` that is not a mapping is blocked with "the step returned nothing". It reads nothing but ``result`` and
+    never raises.
+    """
+    if not isinstance(result, Mapping):
+        return {"blocked": "step", "detail": "the step returned nothing"}
+    if result.get("ok") is True:
+        return None
+    feedback = result.get("feedback")
+    detail = "" if feedback is None else str(feedback).strip()
+    return {"blocked": "step", "detail": detail or "the step answered ok: false and gave no feedback"}

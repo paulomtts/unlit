@@ -13,6 +13,7 @@ from unlit.modules.workflow.application.logic.gates import (
     review_blockers_gate,
     review_gate,
     stale_branch_gate,
+    step_ok_gate,
     verification_gate,
     verification_passed_gate,
 )
@@ -25,6 +26,7 @@ from unlit.modules.workflow.domain.results import (
     ResolveResult,
     ReviewResult,
     SpecResult,
+    StepResult,
 )
 
 GATES: Mapping[str, Callable[..., Any]] = MappingProxyType({
@@ -37,6 +39,7 @@ GATES: Mapping[str, Callable[..., Any]] = MappingProxyType({
     "review": review_gate,
     "verification_passed": verification_passed_gate,
     "plan_hash": plan_hash_gate_adapter,
+    "step_ok": step_ok_gate,
 })
 """The plain gate functions, by the name a declaration gives them."""
 
@@ -53,5 +56,6 @@ RESULTS: Mapping[str, type] = MappingProxyType({
     "implement": ImplementResult,
     "review": ReviewResult,
     "resolve": ResolveResult,
+    "step": StepResult,
 })
 """The agent phases' result records, by the name a declaration gives them."""

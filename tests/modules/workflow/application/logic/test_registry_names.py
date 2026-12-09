@@ -9,6 +9,7 @@ from unlit.modules.workflow.application.logic.gates import (
     review_blockers_gate,
     review_gate,
     stale_branch_gate,
+    step_ok_gate,
     verification_gate,
     verification_passed_gate,
 )
@@ -22,6 +23,7 @@ from unlit.modules.workflow.domain.results import (
     ResolveResult,
     ReviewResult,
     SpecResult,
+    StepResult,
 )
 
 NAMED_GATES = {
@@ -33,6 +35,7 @@ NAMED_GATES = {
     "review_blockers": review_blockers_gate,
     "review": review_gate,
     "verification_passed": verification_passed_gate,
+    "step_ok": step_ok_gate,
 }
 NOT_PLAIN = ("merge_completed", "no_findings", "protected_untouched", "fix_committed", "check_is_clean", "fix")
 
@@ -55,6 +58,7 @@ def test_the_predicates_and_results_are_these():
         "implement": ImplementResult,
         "review": ReviewResult,
         "resolve": ResolveResult,
+        "step": StepResult,
     }
 
 

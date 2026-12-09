@@ -1,4 +1,5 @@
 import math
+from types import MappingProxyType
 
 import pytest
 
@@ -16,6 +17,7 @@ from unlit.modules.workflow.application.logic.gates import (
     review_blockers_gate,
     review_gate,
     stale_branch_gate,
+    step_ok_gate,
     verification_gate,
     verification_passed_gate,
 )
@@ -622,3 +624,31 @@ def test_a_dumped_review_result_is_judged_by_the_review_gate(dumped, verdict):
 ])
 def test_a_dumped_explore_result_is_judged_by_the_exploration_output_gate(dumped, verdict):
     assert exploration_output_gate(dumped, None) == verdict
+
+
+NO_FEEDBACK = {"blocked": "step", "detail": "the step answered ok: false and gave no feedback"}
+NOTHING = {"blocked": "step", "detail": "the step returned nothing"}
+
+
+@pytest.mark.parametrize("result, verdict", [
+    pytest.param({"ok": True, "feedback": "consider a smaller diff"}, None, id="ok with advice passes"),
+    pytest.param({"ok": True, "feedback": ""}, None, id="ok with no advice passes"),
+    pytest.param({"ok": True}, None, id="ok with feedback missing passes"),
+    pytest.param(MappingProxyType({"ok": True, "feedback": ""}), None, id="a read-only mapping passes"),
+    pytest.param({"ok": False, "feedback": "  add a test for the empty list\n"},
+                 {"blocked": "step", "detail": "add a test for the empty list"}, id="not ok gives the stripped feedback"),
+    pytest.param({"feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok missing"),
+    pytest.param({"ok": 1, "feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok is 1"),
+    pytest.param({"ok": "true", "feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok is the string true"),
+    pytest.param({"ok": None, "feedback": "x"}, {"blocked": "step", "detail": "x"}, id="ok is None"),
+    pytest.param({"ok": False, "feedback": 0}, {"blocked": "step", "detail": "0"}, id="feedback a falsy non-string"),
+    pytest.param({"ok": False}, NO_FEEDBACK, id="feedback missing"),
+    pytest.param({"ok": False, "feedback": None}, NO_FEEDBACK, id="feedback None"),
+    pytest.param({"ok": False, "feedback": ""}, NO_FEEDBACK, id="feedback empty"),
+    pytest.param({"ok": False, "feedback": " \n\t"}, NO_FEEDBACK, id="feedback whitespace only"),
+    pytest.param(None, NOTHING, id="None"),
+    pytest.param([{"ok": True}], NOTHING, id="a list"),
+    pytest.param("ok", NOTHING, id="a string"),
+])
+def test_step_ok_gate(result, verdict):
+    assert step_ok_gate(result) == verdict
