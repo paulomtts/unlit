@@ -20,6 +20,7 @@ from unlit.modules.runs.application.logic.milestone_card_ids import milestone_ca
 from unlit.modules.runs.application.logic.open_cards import open_cards
 from unlit.modules.runs.application.logic.relaunch_command import relaunch_command, with_run_flags
 from unlit.modules.runs.application.logic.resumable_run import resumable_run
+from unlit.modules.runs.application.logic.resume_refusals import unresolved_workflow
 from unlit.modules.runs.application.logic.resume_report import with_resume
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -31,7 +32,6 @@ from unlit.modules.runs.application.services.repository_upkeep_service import Re
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.errors import (
-    CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
     InvalidWorkflowError,
@@ -265,10 +265,7 @@ def _run_digests(
     try:
         return workflow_digests(check_cap(run.config), run.config.task_edits)
     except InvalidWorkflowError as error:
-        raise CheckpointMismatchError(
-            f"the workflow run {run.id!r} recorded no longer resolves ({error}); start new work with"
-            f" {relaunch_command(run)}"
-        ) from error
+        raise unresolved_workflow(run, error) from error
 
 
 def _comment_cancels(

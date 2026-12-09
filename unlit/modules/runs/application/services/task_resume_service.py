@@ -13,8 +13,8 @@ from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpo
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
 from unlit.modules.runs.application.logic.kept_suite import keeps_no_gate, kept_suite
-from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice, relaunch_command
-from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run
+from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice
+from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run, unresolved_workflow
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
 from unlit.modules.runs.application.logic.suite_warnings import kept_suite_warnings
 from unlit.modules.runs.application.logic.task_resume_payload import task_resume_payload
@@ -23,7 +23,6 @@ from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.card_run_service import DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.domain.errors import (
-    CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
     InvalidWorkflowError,
@@ -183,7 +182,4 @@ def _run_digests(
     try:
         return workflow_digests(check_cap(run.config), run.config.task_edits)
     except InvalidWorkflowError as error:
-        raise CheckpointMismatchError(
-            f"the workflow run {run.id!r} recorded no longer resolves ({error}); start new work with"
-            f" {relaunch_command(run)}"
-        ) from error
+        raise unresolved_workflow(run, error) from error
