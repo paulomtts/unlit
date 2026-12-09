@@ -1,5 +1,6 @@
-"""Composing one dispatch's brief: the role's instructions, the process-safety rule, the methodology, the repository's
-instructions, the rendered prompt, the engine notes, the result contract and the feedback, in that order."""
+"""Composing one dispatch's brief, and the standing text every brief of a phase starts with: the role's instructions,
+the process-safety rule, the methodology, the repository's instructions, the rendered prompt, the engine notes, the
+result contract and the feedback, in that order."""
 
 import json
 from pathlib import Path
@@ -32,6 +33,30 @@ or by the PID you recorded for it."""
 """The rule against broad process kills that every brief carries."""
 
 
+def standing_text(role: RoleBundle, instructions: str | None, notes: str | None) -> str:
+    """What every brief of a phase holds before its rendered prompt, then `notes`, as `compose_brief` joins them.
+
+    The parts are those `compose_brief` starts with (the role's system text, left out when it is only newlines;
+    `PROCESS_SAFETY_BLOCK`; one part per methodology file; `INSTRUCTIONS_HEADING` and `instructions` when
+    `instructions` is not blank), then `notes` when it is not blank; each stripped of leading and trailing newlines,
+    joined by one blank line, ending in one newline. With `notes` `None` or blank, every brief `compose_brief` gives for
+    `role` and `instructions` starts with it, directly followed by a newline."""
+    parts = _standing_parts(role, instructions)
+    if notes is not None and notes.strip():
+        parts.append(notes)
+    return "\n\n".join(part.strip("\n") for part in parts) + "\n"
+
+
+def _standing_parts(role: RoleBundle, instructions: str | None) -> list[str]:
+    parts: list[str] = [role.system] if role.system.strip("\n") else []
+    parts.append(PROCESS_SAFETY_BLOCK)
+    for filename, body in role.methodology.items():
+        parts.append(METHODOLOGY_HEADING_PREFIX + filename + "\n" + body.strip("\n"))
+    if instructions is not None and instructions.strip():
+        parts.append(INSTRUCTIONS_HEADING + "\n" + instructions.strip("\n"))
+    return parts
+
+
 def compose_brief(
     role: RoleBundle,
     rendered: RenderedPrompt,
@@ -51,12 +76,7 @@ def compose_brief(
     brief is the one composed without them. Half a contract, or a result path that is not absolute, raises
     `EngineError` naming the rendered phase.
     """
-    parts: list[str] = [role.system] if role.system.strip("\n") else []
-    parts.append(PROCESS_SAFETY_BLOCK)
-    for filename, body in role.methodology.items():
-        parts.append(METHODOLOGY_HEADING_PREFIX + filename + "\n" + body.strip("\n"))
-    if instructions is not None and instructions.strip():
-        parts.append(INSTRUCTIONS_HEADING + "\n" + instructions.strip("\n"))
+    parts = _standing_parts(role, instructions)
     parts.append(rendered.text)
     if notes is not None and notes.strip():
         parts.append(notes)

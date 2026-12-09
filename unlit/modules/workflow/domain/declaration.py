@@ -1,6 +1,6 @@
 """The vocabulary a workflow declaration is written in: the registry of named steps, gates, predicates and result
 records, one problem found in a declaration, the phase names a declaration may not use, a bundled workflow as read, a
-flow as read, and a flow's plan."""
+flow as read, a flow's plan, and one line of a composed `task`."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -120,6 +120,30 @@ class LeftOut:
 
     step: str
     needs: str
+
+
+@dataclass(frozen=True)
+class FlowLine:
+    """One phase of a composed `task`, as it is shown to a person.
+
+    `name` is the phase's name and `kind` is `agent`, `command` (an own command step) or `engine` (any other step).
+    `does` is the role an agent phase runs, the commands of a command step joined by `" && "`, or the step word of an
+    engine step. `prompt` is the path of the repository's prompt or `built-in` for an agent phase, else `None`; `model`,
+    `minutes` (its time limit) and `text` (what each of its briefs holds before the rendered inputs, then its engine
+    notes) are an agent phase's, else `None`; `inputs` and `notes` are an agent phase's, else empty. `blocks` is whether
+    a failure stops the card, and `on_fail` the phase a failure goes back to, or `None`."""
+
+    name: str
+    kind: str
+    does: str
+    prompt: str | None
+    model: str | None
+    minutes: float | None
+    inputs: tuple[str, ...]
+    blocks: bool
+    on_fail: str | None
+    notes: tuple[str, ...]
+    text: str | None
 
 
 @dataclass(frozen=True)

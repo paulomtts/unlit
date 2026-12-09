@@ -12,6 +12,7 @@ from unlit.modules.workflow.application.logic.brief import (
     PROCESS_SAFETY_BLOCK,
     RESULT_HEADING,
     compose_brief,
+    standing_text,
 )
 from unlit.modules.workflow.application.logic.prompt import render_prompt
 from unlit.modules.workflow.domain.errors import EngineError
@@ -473,3 +474,27 @@ def test_the_instructions_follow_the_methodology_and_the_notes_precede_the_contr
         FEEDBACK_HEADING + "\n" + FEEDBACK,
     ]) + "\n"
     assert INSTRUCTIONS_HEADING == "## Instructions of this repository"
+
+
+@pytest.mark.parametrize("methodology, instructions", [
+    pytest.param({}, None, id="no methodology"),
+    pytest.param({"tdd.md": "Red, then green.\n"}, None, id="one methodology file"),
+    pytest.param({"tdd.md": "Red.\n", "commits.md": "Commit.\n"}, "Run the linter.", id="instructions"),
+])
+def test_the_standing_text_is_the_start_of_every_brief(methodology, instructions):
+    role = RoleBundle(
+        name="coder",
+        system="You write the code.\n",
+        policy=Policy(allowed_tools=["Read"], default_model={"claude": "sonnet"}, max_attempts=1),
+        methodology=methodology,
+    )
+
+    brief = compose_brief(
+        role,
+        RenderedPrompt(phase="implement", text="# phase: implement\n"),
+        instructions=instructions,
+        feedback="fix the test",
+    )
+
+    assert brief.startswith(standing_text(role, instructions, None))
+    assert brief[len(standing_text(role, instructions, None)):].startswith("\n# phase: implement")
