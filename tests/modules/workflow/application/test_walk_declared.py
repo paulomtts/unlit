@@ -4,9 +4,31 @@ binds and refuses, and over the real engine for how a flow's walk ends."""
 import pytest
 
 from tests.modules.workflow.application.helpers import SAVED_NAME, a_command, a_saved, walk_parts
+from tests.modules.workflow.application.services import docs_commit_answers
 from tests.modules.workflow.application.services.declared_workflows import declared
+from tests.modules.workflow.application.services.worktree_answers import BRANCH
+from tests.modules.workflow.walk_rig import (
+    CARD,
+    CARD_ID,
+    GATE_CONTEXT,
+    OTHER_RUN,
+    RUN,
+    SPEC_BODY,
+    SPEC_PATH,
+    WT,
+    Faults,
+    Journals,
+    Rig,
+    Walked,
+    implemented,
+)
+from unlit.modules.workflow.application.logic.docs_commit import SPEC_SUBJECT_TEMPLATE, plan_hash
 from unlit.modules.workflow.application.logic.resume import mismatch_message
+from unlit.modules.workflow.application.logic.suite_report import log_section
+from unlit.modules.workflow.application.services.walk_service import NO_VERIFICATION
 from unlit.modules.workflow.contract import CheckpointMismatched, SubtaskWalked, WalkRefused
+from unlit.modules.workflow.domain.command_result import CommandResult
+from unlit.modules.workflow.domain.results import ReviewResult, StepResult
 from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
 
 QUICK = {"remove": ["spec", "validate_spec", "plan", "validate_plan"]}
@@ -140,3 +162,160 @@ def test_the_no_verification_warning_is_never_for_repair_or_with_verify(changes)
     answer = walk_parts().controller.walk_subtask(a_command(**changes))
 
     assert answer == SubtaskWalked(SubtaskSummary(warnings=[]))
+
+
+FEEDBACK = "the diff logs the API token; remove it"
+SPEC_HASH = plan_hash(SPEC_BODY.encode("utf-8"))
+GUARDED = {**QUICK, "step": {"audit": {"prompt": AUDIT_PROMPT, "blocks": True, "on_fail": "implement",
+                                       "after": "implement"}}}
+ADVISORY = {**QUICK, "step": {"audit": {"prompt": AUDIT_PROMPT, "blocks": False, "after": "implement"}}}
+LINTED = {**QUICK, "step": {"lint": {"run": ["lint-x --all"], "after": "implement"}}}
+ADVISORY_LINT = {**QUICK, "step": {"lint": {"run": ["lint-x --all"], "blocks": False, "after": "implement"}}}
+QUICK_STEPS = ["worktree", "mark_in_progress", "verify", "mark_done"]
+
+
+def answered(ok: bool, feedback: str = "") -> str:
+    """An own agent step's answer."""
+    return StepResult(ok=ok, feedback=feedback).model_dump_json()
+
+
+def briefs(rig: Rig, phase: str) -> list[str]:
+    """Every brief the phase `phase` dispatched, in order."""
+    return [text for _, text in rig.dispatch_files.writes if f"# phase: {phase}\n" in text]
+
+
+def test_the_quick_flow_walks_to_done():
+    rig = Rig()
+
+    walked = rig.walk(task_edits=QUICK)
+
+    assert (walked.summary.status, walked.summary.warnings) == ("done", [])
+    assert walked.step_names() == QUICK_STEPS
+    assert rig.launcher.launched() == ["explorer", "coder", "reviewer"]
+    assert [name for name, status in walked.agent_phases if status == "done"] == ["explore", "implement", "review"]
+
+
+def test_a_blocking_step_sends_its_feedback_back_and_then_passes():
+    rig = Rig(results={"audit": [answered(False, FEEDBACK), answered(True)]})
+
+    walked = rig.walk(task_edits=GUARDED)
+
+    implement = briefs(rig, "implement")
+    assert walked.summary.status == "done"
+    assert rig.launcher.launched() == ["explorer", "coder", "audit", "coder", "audit", "reviewer"]
+    assert (len(implement), FEEDBACK in implement[0], FEEDBACK in implement[1]) == (2, False, True)
+
+
+def test_a_blocking_step_out_of_loops_escalates_with_its_feedback():
+    rig = Rig(results={"audit": [answered(False, FEEDBACK)]})
+
+    walked = rig.walk(task_edits=GUARDED)
+
+    assert (walked.summary.status, walked.summary.failed_phase) == ("escalated", "audit")
+    assert FEEDBACK in walked.summary.detail
+    assert rig.launcher.launched() == ["explorer", "coder", "audit", "coder", "audit"]
+
+
+@pytest.mark.parametrize("edits, rig_changes, warned", [
+    pytest.param(ADVISORY, {"results": {"audit": [answered(False, "advice only")]}}, None, id="ok_false"),
+    pytest.param(ADVISORY, {"results": {"audit": ["not json"]}}, "advisory step 'audit' failed: ", id="bad_answer"),
+    pytest.param(ADVISORY, {"ends": {"audit": [RuntimeError("the harness broke")]}},
+                 "advisory step 'audit' failed: RuntimeError: the harness broke", id="harness_error"),
+    pytest.param(ADVISORY_LINT, {"answers": [(["lint-x"], CommandResult(1, "", "lint says no\n"))],
+                                 "step_phases": ["lint"]}, None, id="command_exits_1"),
+    pytest.param(ADVISORY_LINT, {"answers": [(["lint-x"], FileNotFoundError(2, "No such file or directory", "lint-x"))],
+                                 "step_phases": ["lint"]}, "best-effort phase 'lint' failed: VerifyError: could not run",
+                 id="command_cannot_start"),
+])
+def test_an_advisory_step_that_fails_every_way_lets_the_walk_go_on(edits, rig_changes, warned):
+    rig = Rig(**rig_changes)
+
+    walked = rig.walk(task_edits=edits)
+
+    assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
+    assert rig.launcher.count("reviewer") == 1
+    if warned is None:
+        assert walked.summary.warnings == []
+    else:
+        assert len(walked.summary.warnings) == 1
+        assert walked.summary.warnings[0].startswith(warned)
+
+
+def test_a_command_step_runs_in_the_worktree_and_logs():
+    rig = Rig(answers=[(["lint-x"], CommandResult(0, "All good\n", ""))], step_phases=["lint"])
+
+    walked = rig.walk(task_edits=LINTED)
+
+    log = RUN.folder / CARD_ID / "lint.1" / "stdout.log"
+    assert walked.summary.status == "done"
+    assert walked.step_names() == ["worktree", "mark_in_progress", "lint", "verify", "mark_done"]
+    assert [(argv, cwd) for argv, cwd, _ in rig.runner.calls] == [
+        (["lint-x", "--all"], WT), (["uv", "run", "pytest", "-q"], WT)]
+    assert rig.logs.files[log] == log_section("lint-x --all", 0, "All good\n")
+
+
+def test_a_spec_without_a_plan_is_committed_and_the_review_counts_its_tags():
+    committed = docs_commit_answers.commit_one(SPEC_PATH, SPEC_HASH, SPEC_SUBJECT_TEMPLATE.format(title=CARD.title), WT)
+    git = {
+        docs_commit_answers.add_one(SPEC_PATH, WT): "",
+        docs_commit_answers.staged_one(SPEC_PATH, WT): f"{SPEC_PATH}\n",
+        committed: "",
+    }
+    review = ReviewResult(findings=[], unresolved_blockers=[], fix_summary="nothing needed fixing", porcelain="",
+                          commit_count=1, tagged_count=1, plan_hash=SPEC_HASH).model_dump_json()
+    rig = Rig(git=git, results={"reviewer": [review]})
+
+    walked = rig.walk(task_edits={"steps": ["explore", "spec", "implement", "review"]})
+
+    assert (walked.summary.status, walked.summary.warnings) == ("done", [])
+    assert walked.step_names() == ["worktree", "mark_in_progress", "docs_commit", "verify", "mark_done"]
+    assert rig.launcher.launched() == ["explorer", "spec_author", "coder", "reviewer"]
+    assert list(committed) in rig.git.calls
+
+
+@pytest.mark.parametrize("rig_changes, status", [
+    pytest.param({}, "done", id="done"),
+    pytest.param({"results": {"coder": [implemented(blocked=True)]}}, "escalated", id="escalated"),
+])
+def test_a_flow_without_verify_warns_once_per_subtask(rig_changes, status):
+    flowed = Rig(**rig_changes)
+    unflowed = Rig(**rig_changes)
+
+    walked = flowed.walk(task_edits=UNVERIFIED)
+    plain = unflowed.walk()
+
+    warning = NO_VERIFICATION.format(branch=BRANCH)
+    assert walked.summary.status == status
+    assert walked.summary.warnings.count(warning) == 1
+    assert walked.summary.warnings[-1] == warning
+    assert not any(each.startswith("no verification") for each in plain.summary.warnings)
+
+
+def test_a_suiteless_flow_without_explore_stops_at_worktree():
+    rig = Rig()
+
+    walked = rig.walk(task_edits={"remove": ["explore"]}, commands=(),
+                      extra_context={**GATE_CONTEXT, "suite_cmds": []})
+
+    assert (walked.summary.status, walked.summary.failed_phase) == ("escalated", "worktree")
+    assert walked.step_names() == ["worktree"]
+    assert rig.launcher.launched() == []
+
+
+def test_two_flows_walk_apart_in_one_process():
+    first_flow = {**QUICK, "step": {"lint_a": {"run": ["lint-a"], "after": "implement"}}}
+    second_flow = {**QUICK, "step": {"lint_b": {"run": ["lint-b"], "after": "implement"}}}
+    rig = Rig(answers=[(["lint-a"], CommandResult(0, "", "")), (["lint-b"], CommandResult(0, "", ""))],
+              step_phases=["lint_a", "lint_b"])
+    walked = Walked(RUN)
+    controller = rig.controller(Journals(walked, Faults()))
+
+    first = controller.walk_subtask(rig.command(RUN, task_edits=first_flow))
+    second = controller.walk_subtask(rig.command(OTHER_RUN, task_edits=second_flow))
+
+    assert (first.summary.status, second.summary.status) == ("done", "done")
+    assert walked.step_names() == [
+        "worktree", "mark_in_progress", "lint_a", "verify", "mark_done",
+        "worktree", "mark_in_progress", "lint_b", "verify", "mark_done",
+    ]
+    assert [argv for argv, _, _ in rig.runner.calls if argv[0].startswith("lint")] == [["lint-a"], ["lint-b"]]
