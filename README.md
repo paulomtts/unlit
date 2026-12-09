@@ -163,7 +163,9 @@ step** has a `prompt`, an **own command step** has `run`.
   card is given, so its `inputs` take only `repo_docs`, `verification`, `branch`, `base_branch`, `feedback`,
   `findings`, `checks` and `protected`; any other is refused: `'<input>' is not given to fix when it runs again after
   Integrate; fix may read: …`. A `fix` with its own `prompt` reads `plan_hash` and is told to add the `Plan-Hash`
-  trailer in `task`; in `repair`, after no `docs_commit`, it reads neither.
+  trailer in `task`; in `repair`, after no `docs_commit`, it reads neither. An `on_fail` of `fix` that names a step
+  other than `fix` and `recheck` holds in `task` only: in `repair`, which runs no other step, a failing `fix` stops
+  the card, as the built-in `fix` does.
 - `on_fail` names a step that comes before this one (any step of the flow, for `fix`).
 - `after` places one step directly after the named step of the flow, without listing the flow. Two own steps with the
   same `after` go in the order of their tables.

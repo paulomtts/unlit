@@ -517,6 +517,17 @@ def test_repair_cuts_the_plan_hash_an_own_fix_prompt_reads_in_task():
                                  notes=tuple(each for each in task_fix.notes if each != "trailer"))
 
 
+def test_repair_drops_an_on_fail_of_fix_that_names_no_phase_of_repair():
+    service = declared().service
+    edits = {"step": {"fix": {"on_fail": "review"}}}
+
+    task_fix = phase_of(service.task(2, edits), "fix")
+    repaired = service.repair(2, edits)
+
+    assert (task_fix.on_fail, phase_of(repaired, "fix")) == (Goto("review"), replace(task_fix, on_fail=None))
+    assert service.check(repaired) is None
+
+
 @pytest.mark.parametrize("max_fixes", [1, 2])
 def test_repair_of_the_empty_flow_is_the_bundled_repair(max_fixes):
     service = declared().service

@@ -186,6 +186,18 @@ def test_a_repair_fix_with_its_own_prompt_runs_to_the_launcher_with_no_card():
     assert "## plan_hash" not in fixer_prompts(rig)[0]
 
 
+def test_a_repair_fix_whose_on_fail_names_a_task_step_escalates_at_fix():
+    rig = Rig(checker=[CLEAN_CHECK], results={"fixer": ["not json", "not json"]})
+
+    walked = rig.walk(workflow="repair", check_commands=CHECKER, task_edits={"step": {"fix": {"on_fail": "review"}}},
+                      extra_context={**GATE_CONTEXT, "check": REPORT})
+
+    assert (walked.summary.status, walked.summary.failed_phase, rig.launcher.launched()) == (
+        "escalated", "fix", ["fixer", "fixer"])
+    assert walked.summary.detail == f"{ATTEMPTS}/fix.2/result.json is not valid JSON: Expecting value: line 1 column 1 (char 0)"
+    assert walked.reasons()[-1] == "escalated"
+
+
 def test_a_recheck_over_work_no_commit_holds_escalates_at_recheck_at_the_cap():
     rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
     rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n"]
