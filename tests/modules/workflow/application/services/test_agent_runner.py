@@ -16,11 +16,13 @@ from unlit.kernel.limits import LimitHit
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
 from unlit.modules.workflow.application.logic.brief import (
     FEEDBACK_HEADING,
+    INSTRUCTIONS_HEADING,
     METHODOLOGY_HEADING_PREFIX,
     RESULT_HEADING,
     compose_brief,
 )
 from unlit.modules.workflow.application.logic.dispatch import append_feedback, build_dispatch
+from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
@@ -219,7 +221,7 @@ class Rig:
 
 def a_rig(results=(VALID,), ends=(CLEAN,), *, role=EXPLORER, folders=(), files=None, names=None, settings=SETTINGS,
           phase_error=None, attempt_error=None, clock=None, sleeper=None, stop=None, recorded=None,
-          cancelled=None) -> Rig:
+          cancelled=None, roles=None) -> Rig:
     disk = FakeDispatchFiles(folders, files)
     launcher = FakeAgentLauncher(disk, results, ends, names)
     journal = Mock(spec=PhaseJournal)
@@ -229,7 +231,7 @@ def a_rig(results=(VALID,), ends=(CLEAN,), *, role=EXPLORER, folders=(), files=N
     sleeper = FakeSleeper(clock) if sleeper is None else sleeper
     stop = FakeStopCheck() if stop is None else stop
     recorded = FakeRecordedRuns({}) if recorded is None else recorded
-    agent = AgentRunnerService(roles=FakeRoleFiles({"explorer": role}), launcher=launcher, journal=journal,
+    agent = AgentRunnerService(roles=FakeRoleFiles({"explorer": role} if roles is None else roles), launcher=launcher, journal=journal,
                                attempts=AttemptService(disk), gates=GateEvaluationService(), clock=clock,
                                settings=settings, sleeper=sleeper, stop=stop, recorded=recorded, cancelled=cancelled)
     return Rig(agent, launcher, journal, disk, clock, sleeper, stop, recorded)
@@ -968,3 +970,79 @@ def test_a_cancelled_call_stops_the_runner(cancel_at, phases, attempts, launches
 
     assert (phases_of(rig.journal), attempts_of(rig.journal), len(rig.launcher.calls), rig.agent.warnings) == (
         phases, attempts, launches, [])
+
+
+OWN_PROMPT = "# Security\n\nLook for secrets in the diff.\n"
+INSTRUCTIONS = "Report every finding, however small."
+REVIEWER = RoleBundle(name="reviewer", system="Standing instructions for reviewer.\n",
+                      policy=Policy(allowed_tools=["Read"], default_model={"fake": "reviewer-model"}, max_attempts=1),
+                      methodology={"reviewing.md": "# Reviewing\n"})
+WITH_REVIEWER = {"explorer": EXPLORER, "reviewer": REVIEWER}
+
+
+def security(**fields) -> AgentPhase:
+    return AgentPhase(**{"name": "security", "role": "security", "inputs": (), "result": CriticResult,
+                         "prompt": OWN_PROMPT, **fields})
+
+
+def test_an_own_prompt_is_the_briefs_first_part_and_its_notes_follow():
+    rig = a_rig(roles=WITH_REVIEWER)
+    notes = engine_notes(("one_shot", "trailer"))
+
+    rig.agent.run(security(instructions=INSTRUCTIONS, notes=("one_shot", "trailer")), CONTEXT, RENDERED)
+
+    own = RoleBundle(name="security", system=OWN_PROMPT, policy=REVIEWER.policy)
+    prompt = rig.launcher.prompts[0]
+    assert prompt == append_feedback(compose_brief(own, RENDERED, result_path=result_path(1, "security"),
+                                                   result_model=CriticResult, instructions=INSTRUCTIONS, notes=notes), ())
+    assert (prompt.startswith(OWN_PROMPT), METHODOLOGY_HEADING_PREFIX in prompt,
+            INSTRUCTIONS_HEADING + "\n" + INSTRUCTIONS in prompt) == (True, False, True)
+    assert prompt.index(RENDERED.text.strip("\n")) < prompt.index(notes) < prompt.index(RESULT_HEADING)
+    dispatch = rig.launcher.calls[0][0]
+    assert (dispatch.role, dispatch.model) == ("security", "reviewer-model")
+
+
+@pytest.mark.parametrize("settings, model", [
+    pytest.param(SETTINGS, "claude-opus-5-5", id="the step's model on the default harness"),
+    pytest.param(replace(SETTINGS, harness_map={"security": HarnessAssignment(harness="fake", model="mapped-model")}),
+                 "mapped-model", id="a harness_map entry for the role still wins"),
+])
+def test_an_own_step_with_a_model_is_dispatched_on_it(settings, model):
+    rig = a_rig(roles=WITH_REVIEWER, settings=settings)
+
+    rig.agent.run(security(model="claude-opus-5-5"), CONTEXT, RENDERED)
+
+    assert rig.launcher.calls[0][0].model == model
+
+
+@pytest.mark.parametrize("limit, overrides, timeout", [
+    pytest.param(timedelta(minutes=90), {}, 5400.0, id="the step's limit is its launcher timeout"),
+    pytest.param(timedelta(minutes=90), {"explore": 300.0}, 300.0, id="the run's entry for the phase wins"),
+    pytest.param(None, {}, 45.0, id="with neither, the run default"),
+])
+def test_a_steps_limit_is_its_launcher_timeout_unless_the_run_names_the_phase(limit, overrides, timeout):
+    rig = a_rig(settings=replace(SETTINGS, harness_timeouts=overrides))
+
+    rig.agent.run(explore(passing, limit=limit), CONTEXT, RENDERED)
+
+    assert [dispatch.timeout for dispatch, _mode, _log in rig.launcher.calls] == [timeout]
+
+
+def test_an_unknown_note_fails_the_phase():
+    rig = a_rig()
+
+    with pytest.raises(EngineError) as caught:
+        rig.agent.run(explore(passing, notes=("nonsense",)), CONTEXT, RENDERED)
+
+    assert caught.value.reason.startswith("names no engine note: 'nonsense'; the notes are: one_shot, ")
+    assert (phases_of(rig.journal), last_detail(rig.journal), rig.launcher.calls) == (
+        [("explore", S), ("explore", "failed")], f"EngineError: {caught.value}", [])
+
+
+def test_an_own_step_without_a_reviewer_bundle_records_nothing():
+    rig = a_rig()
+
+    with pytest.raises(RoleBundleError) as caught:
+        rig.agent.run(security(), CONTEXT, RENDERED)
+
+    assert (caught.value.role, rig.journal.mock_calls, rig.launcher.calls) == ("reviewer", [], [])
