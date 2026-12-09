@@ -272,6 +272,37 @@ def test_a_resumed_quick_flow_run_keeps_its_flow(trial: Trial) -> None:
     assert trial.config(run_id)["task_edits"]["name"] == "quick"
 
 
+ORDERED_FLOW = (
+    'version = 1\n\n[workflow.task.step.zed]\nafter = "implement"\nrun = ["true"]\n\n'
+    '[workflow.task.step.alpha]\nafter = "implement"\nrun = ["true"]\n\n'
+    '[workflow.task.step.lint]\nafter = "alpha"\nrun = ["true"]\n\n'
+    '[workflow.task.step.build]\nafter = "lint"\nrun = ["true"]\n'
+)
+"""A flow whose own steps are written out of their names' order: two on one anchor, and a chain whose later step sorts
+first."""
+
+ORDERED = [
+    "worktree", "explore", "mark_in_progress", "plan_check", "spec", "validate_spec", "plan", "validate_plan",
+    "mark_validated", "docs_commit", "implement", "zed", "alpha", "lint", "build", "review", "verify", "mark_done",
+]
+"""The phases of a card run of `ORDERED_FLOW`, its own steps in the file's order."""
+
+
+def test_a_resumed_run_keeps_the_order_of_its_own_steps(trial: Trial) -> None:
+    trial.seed(ORDERED_FLOW)
+    trial.fail_review(branch_of(trial))
+    code, envelope = trial.run_card()
+    run_id = escalated_at(code, envelope, "review")
+    assert trial.status(run_id) == ORDERED[: ORDERED.index("review") + 1]
+    trial.pass_review()
+
+    code, envelope = trial.resume(run_id)
+
+    assert done(code, envelope) == run_id
+    assert trial.status(run_id) == ORDERED
+    assert len(set(trial.checkpoints(run_id, "task"))) == 1
+
+
 BUILD_FAILED = "build: the first build always fails"
 """The line `build.py` prints when it fails."""
 

@@ -1132,6 +1132,49 @@ def test_a_config_with_edits_round_trips(edits):
     assert through_json.task_edits == edits
 
 
+OWN_STEPS_OUT_OF_NAME_ORDER = {
+    "name": "task",
+    "step": {
+        "zed": {"after": "implement", "run": ["true"]},
+        "alpha": {"after": "implement", "run": ["true"]},
+        "lint": {"after": "review", "run": ["true"]},
+        "build": {"after": "lint", "run": ["true"]},
+    },
+}
+"""A flow whose own steps are written out of their names' order: two on one anchor, and a chain whose later step sorts
+first."""
+
+
+def test_the_step_order_survives_a_store_that_sorts_keys():
+    config = RunConfig(task_edits=OWN_STEPS_OUT_OF_NAME_ORDER)
+    stored = json.dumps(config.model_dump(mode="json"), sort_keys=True)
+
+    loaded = RunConfig.model_validate_json(stored)
+
+    assert list(loaded.task_edits["step"]) == ["zed", "alpha", "lint", "build"]
+    assert loaded == config
+    assert config.model_dump(mode="json")["task_step_order"] == ["zed", "alpha", "lint", "build"]
+
+
+@pytest.mark.parametrize("edits", [
+    pytest.param(AN_EDITS, id="no-step-table"),
+    pytest.param(A_LOADED_PROMPT_EDITS, id="one-step-table"),
+])
+def test_a_flow_with_fewer_than_two_step_tables_dumps_no_order(edits):
+    assert "task_step_order" not in RunConfig(task_edits=edits).model_dump(mode="json")
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"task_step_order": ["zed"], "task_edits": OWN_STEPS_OUT_OF_NAME_ORDER}, id="missing-a-name"),
+    pytest.param({"task_step_order": ["zed", "alpha", "lint", "build", "x"], "task_edits": OWN_STEPS_OUT_OF_NAME_ORDER}, id="extra-name"),
+    pytest.param({"task_step_order": ["zed"]}, id="no-edits"),
+    pytest.param({"task_step_order": "zed", "task_edits": OWN_STEPS_OUT_OF_NAME_ORDER}, id="not-a-list"),
+])
+def test_a_step_order_that_does_not_name_the_step_tables_is_refused(payload):
+    with pytest.raises(ValidationError, match="task_step_order must name exactly the tables of task_edits.step"):
+        RunConfig.model_validate(payload)
+
+
 def test_a_loaded_prompt_keeps_its_text_byte_for_byte():
     config = RunConfig(task_edits=A_LOADED_PROMPT_EDITS)
 
