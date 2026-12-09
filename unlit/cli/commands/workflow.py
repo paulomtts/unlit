@@ -2,16 +2,15 @@ from pathlib import Path
 
 import typer
 
-from unlit.cli.commands.profile import fix_cap, flow_problems, invalid_profile, profile_file
+from unlit.cli.commands.profile import flow_problems, invalid_profile, profile_file
 from unlit.cli.dependencies import profile_controller, workflow_controller
 from unlit.cli.terminal import fail, show
 from unlit.modules.profile.contract import CheckProfile, Invalid, Unreadable
-from unlit.modules.workflow.contract import ExplainTask, FlowLine, TaskEditsRefused, TaskExplained
+from unlit.modules.workflow.contract import ExplainFlow, FlowLine, FlowsRefused, TaskExplained, UnknownFlow
 
 app = typer.Typer(help="The flows of the repository profile, phase by phase.")
 
-_BUILT_IN = "task"
-_Name = typer.Argument(_BUILT_IN, help="The flow to show.")
+_Name = typer.Argument("task", help="The flow to show.")
 _Path = typer.Option(Path("."), "--path", readable=False, help="The profile file, or the folder holding it.")
 _Step = typer.Option(None, "--step", help="Show only this phase, with the text its brief holds.")
 _Pretty = typer.Option(False, "--pretty", help="Print indented JSON.")
@@ -48,15 +47,13 @@ def _explained(ctx: typer.Context, name: str, path: Path, pretty: bool) -> TaskE
         invalid_profile(path, [(p.key, p.message) for p in checked.problems], pretty)
     if isinstance(checked, Unreadable):
         fail("ProfileUnreadable", checked.reason, pretty=pretty)
-    documents = checked.profile.flow_documents
-    if name not in documents and name != _BUILT_IN:
-        known = ", ".join(sorted(documents)) or "none"
-        fail("UnknownWorkflow", f"'{name}' names no workflow of {path}; it has: {known}", pretty=pretty)
-    explained = workflow_controller(ctx).explain_task(
-        ExplainTask(max_fixes=fix_cap(checked.profile), task_edits=documents.get(name)),
-    )
-    if isinstance(explained, TaskEditsRefused):
-        invalid_profile(path, flow_problems(name, explained.problems), pretty)
+    profile = checked.profile
+    explained = workflow_controller(ctx).explain_flow(ExplainFlow(name, profile.flow_documents, profile.fix_cap))
+    if isinstance(explained, UnknownFlow):
+        known = ", ".join(explained.known) or "none"
+        fail("UnknownWorkflow", f"'{explained.name}' names no workflow of {path}; it has: {known}", pretty=pretty)
+    if isinstance(explained, FlowsRefused):
+        invalid_profile(path, flow_problems(explained.problems), pretty)
     return explained
 
 

@@ -160,3 +160,23 @@ class ExplainTask:
 
     max_fixes: int | None = None
     task_edits: Mapping[str, object] | None = None
+
+
+@dataclass(frozen=True)
+class CheckFlows:
+    """Judge every flow of a repository profile, `flows` by name in the profile's order, each composed as the run's
+    `task` would be: checked for `max_fixes` when it is given."""
+
+    flows: Mapping[str, Mapping[str, object]]
+    max_fixes: int | None = None
+
+
+@dataclass(frozen=True)
+class ExplainFlow:
+    """Explain the flow `name` of a repository profile phase by phase, `flows` holding the profile's flows by name: the
+    checked flow for `max_fixes` when it is given. `task` is a flow even when `flows` does not hold it: the bundled
+    `task`."""
+
+    name: str
+    flows: Mapping[str, Mapping[str, object]]
+    max_fixes: int | None = None

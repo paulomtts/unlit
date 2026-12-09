@@ -266,3 +266,33 @@ class TaskExplained:
 
 ExplainTaskResult = TaskExplained | TaskEditsRefused
 """What explaining the run's `task` answers."""
+
+
+@dataclass(frozen=True)
+class FlowsChecked:
+    """Every flow of the profile resolves."""
+
+
+@dataclass(frozen=True)
+class FlowsRefused:
+    """A flow of the profile does not resolve: `problems` holds, flow by flow in the profile's order, every problem of
+    each refused flow's first failing stage, each keyed as the profile names it: `workflow.<flow>.<key>`, or
+    `workflow.<flow>` for a problem of the whole flow."""
+
+    problems: tuple[DeclarationProblem, ...]
+
+
+CheckFlowsResult = FlowsChecked | FlowsRefused
+"""What judging a profile's flows answers."""
+
+
+@dataclass(frozen=True)
+class UnknownFlow:
+    """The flow asked for is not a flow of the profile: `name` as asked, `known` the profile's flows by name, sorted."""
+
+    name: str
+    known: tuple[str, ...]
+
+
+ExplainFlowResult = TaskExplained | UnknownFlow | FlowsRefused
+"""What explaining a flow of a profile answers."""

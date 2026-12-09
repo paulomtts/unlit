@@ -21,7 +21,7 @@ from unlit.modules.profile.contract import (
     Unreadable,
     Written,
 )
-from unlit.modules.workflow.contract import DeclarationProblem, DescribeWorkflows, TaskEditsRefused
+from unlit.modules.workflow.contract import CheckFlows, DeclarationProblem, FlowsRefused
 
 app = typer.Typer(help="The repository profile, unlit.toml.")
 
@@ -47,30 +47,17 @@ def invalid_profile(path: Path, problems: list[tuple[str, str]], pretty: bool) -
     )
 
 
-def fix_cap(profile: Profile) -> int | None:
-    """The fix cap a flow of `profile` is judged with: `check_max_fixes` when the profile names a checker, else `None`."""
-    return profile.check_max_fixes if profile.check_commands else None
-
-
-def flow_problems(name: str, problems: Iterable[DeclarationProblem]) -> list[tuple[str, str]]:
-    """The problems of the refused flow `name` as `(key, message)`, in order, each keyed `workflow.<name>.<key>`, or
-    `workflow.<name>` for the key `""`."""
-    prefix = f"workflow.{name}"
-    return [(f"{prefix}.{problem.key}" if problem.key else prefix, problem.message) for problem in problems]
+def flow_problems(problems: Iterable[DeclarationProblem]) -> list[tuple[str, str]]:
+    """`problems` as `(key, message)`, in order."""
+    return [(problem.key, problem.message) for problem in problems]
 
 
 def _refused(ctx: typer.Context, profile: Profile) -> list[tuple[str, str]]:
     documents = profile.flow_documents
     if not documents:
         return []
-    cap = fix_cap(profile)
-    workflows = workflow_controller(ctx)
-    problems: list[tuple[str, str]] = []
-    for name, document in documents.items():
-        judged = workflows.describe_workflows(DescribeWorkflows(max_fixes=cap, task_edits=document))
-        if isinstance(judged, TaskEditsRefused):
-            problems.extend(flow_problems(name, judged.problems))
-    return problems
+    judged = workflow_controller(ctx).check_flows(CheckFlows(documents, profile.fix_cap))
+    return flow_problems(judged.problems) if isinstance(judged, FlowsRefused) else []
 
 
 @app.command()

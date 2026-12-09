@@ -76,6 +76,12 @@ class Profile:
     flows: tuple[tuple[str, Mapping[str, object]], ...] = ()
 
     @property
+    def fix_cap(self) -> int | None:
+        """The fix cap a flow of the profile is judged with: `check_max_fixes` when the profile names a checker
+        (`check_commands` is not empty), else `None`."""
+        return self.check_max_fixes if self.check_commands else None
+
+    @property
     def task_edits(self) -> dict[str, object] | None:
         """The document of the flow `task`, `{"name": "task"}` followed by the keys the file wrote, as a new dict whose
         `steps` and `remove` lists are new lists and whose `step` table is the one the profile holds, a loaded prompt

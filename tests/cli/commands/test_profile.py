@@ -18,12 +18,7 @@ from unlit.modules.profile.contract import (
     Unreadable,
     Written,
 )
-from unlit.modules.workflow.contract import (
-    DeclarationProblem,
-    DescribeWorkflows,
-    TaskEditsRefused,
-    WorkflowsDescribed,
-)
+from unlit.modules.workflow.contract import DeclarationProblem, FlowsChecked, FlowsRefused
 
 A_KEY = Key("run.isolation", "string", "auto", "auto, bwrap, unshare, none", "how a harness is fenced in")
 
@@ -106,25 +101,26 @@ def _printed(profile: Profile) -> dict[str, object]:
     return {"ok": True, "data": {"path": "unlit.toml", "found": True, "profile": profile.as_document()}}
 
 
-def test_check_prints_a_refused_declaration_as_an_invalid_profile(client):
-    refused = TaskEditsRefused((DeclarationProblem("remove[0]", "names no step"), DeclarationProblem("", "bad")))
-    result = client(_checked(_EDITED), workflow=Mock(describe_workflows=lambda cmd: refused))(["profile", "check"])
+def test_check_prints_a_refused_flow_as_an_invalid_profile(client):
+    refused = FlowsRefused((DeclarationProblem("workflow.task.remove[0]", "names no step"),
+                            DeclarationProblem("workflow.task", "bad")))
+    result = client(_checked(_EDITED), workflow=Mock(check_flows=lambda cmd: refused))(["profile", "check"])
 
-    assert (json.loads(result.output), result.exit_code) == ({"ok": False, "error": {
+    assert json.loads(result.output) == {"ok": False, "error": {
         "type": "ProfileInvalid",
         "message": "2 problems in unlit.toml",
         "problems": [
             {"key": "workflow.task.remove[0]", "message": "names no step"},
             {"key": "workflow.task", "message": "bad"},
         ],
-    }}, 1)
+    }}
 
 
 def test_check_prints_one_refused_problem_in_the_singular(client):
-    refused = TaskEditsRefused((DeclarationProblem("remove[0]", "names no step"),))
-    result = client(_checked(_EDITED), workflow=Mock(describe_workflows=lambda cmd: refused))(["profile", "check"])
+    refused = FlowsRefused((DeclarationProblem("workflow.task.remove[0]", "names no step"),))
+    result = client(_checked(_EDITED), workflow=Mock(check_flows=lambda cmd: refused))(["profile", "check"])
 
-    assert (json.loads(result.output)["error"]["message"], result.exit_code) == ("1 problem in unlit.toml", 1)
+    assert json.loads(result.output)["error"]["message"] == "1 problem in unlit.toml"
 
 
 def test_check_of_a_profile_with_no_edits_does_not_ask_the_workflow(client):
@@ -132,28 +128,14 @@ def test_check_of_a_profile_with_no_edits_does_not_ask_the_workflow(client):
     asked = client(_checked(_DEFAULTS), workflow=workflow)(["profile", "check"])
     unbuilt = client(_checked(_DEFAULTS))(["profile", "check"])
 
-    workflow.describe_workflows.assert_not_called()
-    assert [(json.loads(each.output), each.exit_code) for each in (asked, unbuilt)] == [(_printed(_DEFAULTS), 0)] * 2
+    workflow.check_flows.assert_not_called()
+    assert [json.loads(each.output) for each in (asked, unbuilt)] == [_printed(_DEFAULTS)] * 2
 
 
-def test_check_prints_an_accepted_declaration_with_the_profile(client):
-    workflow = Mock(describe_workflows=Mock(return_value=WorkflowsDescribed(())))
-    result = client(_checked(_EDITED), workflow=workflow)(["profile", "check"])
+def test_check_prints_accepted_flows_with_the_profile(client):
+    result = client(_checked(_EDITED), workflow=Mock(check_flows=lambda cmd: FlowsChecked()))(["profile", "check"])
 
-    assert (json.loads(result.output), result.exit_code) == (_printed(_EDITED), 0)
-    assert workflow.describe_workflows.call_count == 1
-
-
-@pytest.mark.parametrize("commands, cap", [
-    pytest.param(("chk",), 3, id="a profile that names a checker is judged with its fix cap"),
-    pytest.param((), None, id="a profile with no checker is judged with no cap"),
-])
-def test_check_asks_with_the_profiles_fix_cap_when_it_names_a_checker(client, commands, cap):
-    profile = replace(_EDITED, check_commands=commands, check_max_fixes=3)
-    workflow = Mock(describe_workflows=Mock(return_value=WorkflowsDescribed(())))
-    client(_checked(profile), workflow=workflow)(["profile", "check"])
-
-    workflow.describe_workflows.assert_called_once_with(DescribeWorkflows(max_fixes=cap, task_edits=profile.task_edits))
+    assert json.loads(result.output) == _printed(_EDITED)
 
 
 @pytest.mark.parametrize("result, printed", [
@@ -173,47 +155,5 @@ def test_an_invalid_or_unreadable_profile_does_not_ask_the_workflow(client, resu
     workflow = Mock()
     shown = client(Mock(check=lambda cmd: result), workflow=workflow)(["profile", "check"])
 
-    workflow.describe_workflows.assert_not_called()
-    assert (json.loads(shown.output), shown.exit_code) == (printed, 1)
-
-
-_FLOWED = replace(_DEFAULTS, flows=(
-    ("task", {"name": "task", "remove": ["validate_plan"]}),
-    ("quick", {"name": "quick"}),
-    ("fast", {"name": "fast", "remove": ["spec"]}),
-))
-_TASK_REFUSED = TaskEditsRefused((DeclarationProblem("remove[0]", "names no step"),))
-_FAST_REFUSED = TaskEditsRefused((DeclarationProblem("", "bad"), DeclarationProblem("remove[0]", "names no step")))
-_ACCEPTED = WorkflowsDescribed(())
-
-
-@pytest.mark.parametrize("answers, printed, code", [
-    pytest.param({"task": _TASK_REFUSED, "fast": _FAST_REFUSED}, {"ok": False, "error": {
-        "type": "ProfileInvalid",
-        "message": "3 problems in unlit.toml",
-        "problems": [
-            {"key": "workflow.task.remove[0]", "message": "names no step"},
-            {"key": "workflow.fast", "message": "bad"},
-            {"key": "workflow.fast.remove[0]", "message": "names no step"},
-        ],
-    }}, 1, id="both refused, task's problems first"),
-    pytest.param({"task": _ACCEPTED, "fast": _FAST_REFUSED}, {"ok": False, "error": {
-        "type": "ProfileInvalid",
-        "message": "2 problems in unlit.toml",
-        "problems": [
-            {"key": "workflow.fast", "message": "bad"},
-            {"key": "workflow.fast.remove[0]", "message": "names no step"},
-        ],
-    }}, 1, id="task accepted, fast refused"),
-    pytest.param({"task": _ACCEPTED, "fast": _ACCEPTED}, _printed(_FLOWED), 0, id="both accepted"),
-])
-def test_check_judges_every_flow(client, answers, printed, code):
-    workflow = Mock(describe_workflows=Mock(side_effect=lambda cmd: answers[cmd.task_edits["name"]]))
-
-    result = client(_checked(_FLOWED), workflow=workflow)(["profile", "check"])
-
-    assert [each.args for each in workflow.describe_workflows.call_args_list] == [
-        (DescribeWorkflows(task_edits={"name": "task", "remove": ["validate_plan"]}),),
-        (DescribeWorkflows(task_edits={"name": "fast", "remove": ["spec"]}),),
-    ]
-    assert (json.loads(result.output), result.exit_code) == (printed, code)
+    workflow.check_flows.assert_not_called()
+    assert json.loads(shown.output) == printed

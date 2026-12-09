@@ -17,6 +17,8 @@ ENGINE_FLOW = 'version = 1\n\n[workflow.integrate]\nverify = false\n'
 BAD_FLOW_NAME = 'version = 1\n\n[workflow.quick-fix]\nverify = false\n'
 BAD_PROMPT = 'version = 1\n\n[workflow.task.step.changelog]\nafter = "review"\nprompt = "../x.md"\n'
 EMPTY_TASK = 'version = 1\n\n[workflow.task]\n'
+FIX_TABLE = 'version = 1\n\n[workflow.task.step.fix]\nmodel = "claude-opus-5-5"\n'
+CHECKED_FIX_TABLE = 'version = 1\n\n[check]\ncommands = ["c --findings"]\n\n[workflow.task.step.fix]\nmodel = "claude-opus-5-5"\n'
 STEPS_AND_REMOVE = 'version = 1\n\n[workflow.quick]\nsteps = ["plan"]\nremove = ["spec"]\n'
 
 
@@ -108,6 +110,14 @@ def _holds(actual: object, expected: object) -> bool:
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
                      {"key": "workflow.quick.steps", "message": "cannot be combined with remove"}]}},
                  id="steps and remove together are refused"),
+    pytest.param(FIX_TABLE, ["profile", "check", "{tmp}/unlit.toml"], 1,
+                 {"ok": False, "error": {"type": "ProfileInvalid", "message": "1 problem in {tmp}/unlit.toml",
+                                         "problems": [{"key": "workflow.task.step.fix",
+                                                       "message": "is not a step of this flow"}]}},
+                 id="a flow the workflow refuses fails the check"),
+    pytest.param(CHECKED_FIX_TABLE, ["profile", "check", "{tmp}/unlit.toml"], 0,
+                 {"ok": True, "data": {"profile": {"workflow": {"task": {"step": {"fix": {"model": "claude-opus-5-5"}}}}}}},
+                 id="a flow is judged with the profile's checker"),
     pytest.param(VALID, ["profile", "explain", "workflow"], 0,
                  {"ok": True, "data": {"keys": [
                      {"name": "workflow.<flow>.steps", "type": "list of strings",

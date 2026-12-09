@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from unlit.modules.workflow.application.logic.profile_flows import profile_problems, unknown_flow
 from unlit.modules.workflow.application.logic.repository_git import required_repo
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
@@ -13,18 +14,25 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import (
     BoardFailed,
     CardStatusSet,
+    CheckFlows,
+    CheckFlowsResult,
     CheckpointMismatched,
     CheckRef,
     CheckRefResult,
     CheckUnrunnable,
     CheckWorktree,
     CheckWorktreeResult,
+    DeclarationProblem,
     DescribeWorkflows,
     DescribeWorkflowsResult,
     EnsureWorktree,
     EnsureWorktreeResult,
+    ExplainFlow,
+    ExplainFlowResult,
     ExplainTask,
     ExplainTaskResult,
+    FlowsChecked,
+    FlowsRefused,
     GitFailed,
     GitRan,
     MeasureMerge,
@@ -47,6 +55,7 @@ from unlit.modules.workflow.contract import (
     SuiteUnrunnable,
     TaskEditsRefused,
     TipMerged,
+    UnknownFlow,
     VerifySuite,
     VerifySuiteResult,
     WalkBusy,
@@ -127,6 +136,36 @@ class WorkflowController:
             return self._workflows.explain_task(cmd.max_fixes, cmd.task_edits)
         except WorkflowDeclarationError as error:
             return TaskEditsRefused(error.problems)
+
+    def check_flows(self, cmd: CheckFlows) -> CheckFlowsResult:
+        """Every flow of `cmd.flows`, in order, described as `describe_workflows` describes it with `cmd.max_fixes`.
+
+        `FlowsChecked` when each resolves. `FlowsRefused` with the problems of every refused flow, flow by flow in the
+        order of `cmd.flows`, each keyed `workflow.<flow>.<key>`, or `workflow.<flow>` for a problem of the whole flow.
+        Any other exception propagates."""
+        problems: list[DeclarationProblem] = []
+        for name, document in cmd.flows.items():
+            try:
+                self._workflows.describe(cmd.max_fixes, document)
+            except WorkflowDeclarationError as error:
+                problems.extend(profile_problems(name, error.problems))
+        return FlowsRefused(tuple(problems)) if problems else FlowsChecked()
+
+    def explain_flow(self, cmd: ExplainFlow) -> ExplainFlowResult:
+        """The flow `cmd.name` of `cmd.flows` phase by phase, as `explain_task` explains it with `cmd.max_fixes`: `task`
+        not in `cmd.flows` is the bundled `task`.
+
+        `UnknownFlow` with `cmd.name` and the names of `cmd.flows`, sorted, when `cmd.name` is neither one of them nor
+        `task`; nothing is composed. `TaskExplained` as `explain_task` gives it. `FlowsRefused` with the flow's problems
+        keyed as `check_flows` keys them when it does not resolve. A role bundle that does not load, and any other
+        exception, propagates."""
+        known = unknown_flow(cmd.name, cmd.flows)
+        if known is not None:
+            return UnknownFlow(cmd.name, known)
+        try:
+            return self._workflows.explain_task(cmd.max_fixes, cmd.flows.get(cmd.name))
+        except WorkflowDeclarationError as error:
+            return FlowsRefused(profile_problems(cmd.name, error.problems))
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.

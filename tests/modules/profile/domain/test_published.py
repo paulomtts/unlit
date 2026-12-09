@@ -40,6 +40,14 @@ def _profile(**edits) -> Profile:
     )
 
 
+@pytest.mark.parametrize("commands, cap", [
+    pytest.param(("chk",), 3, id="a profile that names a checker gives its fix cap"),
+    pytest.param((), None, id="a profile with no checker gives none"),
+])
+def test_fix_cap(commands, cap):
+    assert _profile(check_commands=commands, check_max_fixes=3).fix_cap == cap
+
+
 def test_as_document_shows_the_flows_that_wrote_a_key():
     step = {"changelog": {"after": "review"}}
     document = _profile(flows=(
