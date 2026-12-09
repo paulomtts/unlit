@@ -27,6 +27,7 @@ from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
+from unlit.cli.commands import workflow as workflow_commands
 from unlit.modules.board.application.controller import BoardController
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.projects.application.controller import ProjectsController
@@ -60,6 +61,7 @@ def client():
         cli = Typer()
         root.register(cli)
         cli.add_typer(profile_commands.app, name="profile")
+        cli.add_typer(workflow_commands.app, name="workflow")
         prompt_commands.register(cli)
         projects_commands.register(cli)
         board_commands.register(cli)
