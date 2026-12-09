@@ -235,3 +235,38 @@ def test_a_blocking_step_that_keeps_saying_no_escalates_with_its_feedback(trial:
 
     escalated_at(code, envelope, "security_review")
     assert FEEDBACK in envelope["data"]["detail"], envelope
+
+
+QUICK_FLOW = 'version = 1\n\n[workflow.quick]\nremove = ["spec", "validate_spec", "plan", "validate_plan"]\n'
+"""A profile whose one flow, `quick`, leaves out the documents."""
+
+QUICK = ["worktree", "explore", "mark_in_progress", "implement", "review", "verify", "mark_done"]
+"""The phases of a card run of the flow `quick`."""
+
+
+def test_the_quick_flow_is_chosen_by_the_flag(trial: Trial) -> None:
+    trial.seed(QUICK_FLOW)
+
+    code, envelope = trial.run_card("--workflow", "quick")
+
+    run_id = done(code, envelope)
+    assert trial.status(run_id) == QUICK
+    brief = trial.brief(run_id, "implement.1")
+    assert ("\n## card\n" in brief, "\n## plan_path\n" in brief) == (True, False), brief
+    assert trial.config(run_id)["task_edits"]["name"] == "quick"
+
+
+def test_a_resumed_quick_flow_run_keeps_its_flow(trial: Trial) -> None:
+    trial.seed(QUICK_FLOW)
+    trial.fail_review(branch_of(trial))
+    code, envelope = trial.run_card("--workflow", "quick")
+    run_id = escalated_at(code, envelope, "review")
+    assert f"next: `unlit resume {run_id}`" in trial.comments()[-1]
+    trial.pass_review()
+
+    code, envelope = trial.resume(run_id)
+
+    assert done(code, envelope) == run_id
+    assert trial.status(run_id) == QUICK
+    assert {"review.1", "review.2"} <= trial.attempts(run_id)
+    assert trial.config(run_id)["task_edits"]["name"] == "quick"
