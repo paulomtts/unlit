@@ -34,6 +34,9 @@ _NO_ON_FAIL = "needs on_fail: say which step a failure goes back to"
 _ADVISORY_ON_FAIL = "does nothing on a step with blocks = false"
 _NOT_PRODUCED = "{input!r} is produced by no step before {name!r}"
 _NO_INPUT = "is no input; the inputs are: " + ", ".join(sorted(INPUT_NAMES))
+_DOCS_COMMIT = "docs_commit"
+_ANSWER_NOTES = {"explore": "answer_explore", "spec": "answer_spec", "plan": "answer_plan", "validate_spec": "answer_critic",
+                 "validate_plan": "answer_critic", "implement": "answer_implement"}
 
 
 def compose_flow(
@@ -73,9 +76,15 @@ def compose_flow(
     same way in its place, none repeated and none the step reads later itself; `notes` lists the `ABSENT_NOTES` name of
     each input left out, in the bundled order, set only when not empty and the repository wrote no `prompt`. Each gate of
     `GATE_NEEDS` whose step is not in the flow becomes its `GATE_FALLBACKS` gate or is dropped; a `STEP_FALLBACKS` step
-    word becomes the word of the first missing work step. Then every agent step an `on_fail` names reads `feedback`,
-    appended when missing, and when the flow has `verify` and no table holds the gate `verification`, the
-    `VERIFICATION_HOME` table gets it. Written `inputs` are kept as written.
+    word becomes the word of the first missing work step. Then every agent step whose table holds a repository's
+    `prompt` gets `notes`, in this order: `one_shot`; `no_commit` when `docs_commit` comes after it; `writes_spec` for
+    `spec`, `writes_plan` for `plan`; `trailer` when `docs_commit` comes before it; the answer note of `explore`, `spec`,
+    `plan`, `validate_spec`, `validate_plan` (`answer_critic`) and `implement`; for `review`, `review_facts_tagged` when
+    `docs_commit` comes before it and `review_facts` when the flow has no `docs_commit`; `fix_rules` for `fix`. Such a
+    step after `docs_commit` reads `plan_hash`, appended when missing. Then every agent step an `on_fail` names reads
+    `feedback`, appended when missing, and when the flow has `verify` and no table holds the gate `verification`, the
+    `VERIFICATION_HOME` table gets it. Written `inputs` are kept as written, except that a step with a repository's
+    prompt after `docs_commit` always reads `plan_hash`.
 
     The problems, each a `DeclarationProblem`: first, by index, a name of `steps` that is neither built-in nor an own
     step with a table, or a step of `STEP_NEEDS` listed with no subject before it; then, table by table in the order of
@@ -95,6 +104,7 @@ def compose_flow(
     if found:
         return None, tuple(found)
     tables = [_table(name, flow, names, by_name) for name in names]
+    _tell_own_prompts(tables, names)
     _give_feedback(tables)
     _carry_verification(tables, names)
     return FlowPlan(tuple(tables), left_out, () if flow.verify else (_NO_VERIFY,)), ()
@@ -294,6 +304,42 @@ def _fitted_gate(gate: str, names: Sequence[str]) -> str | None:
     if gate not in GATE_NEEDS or GATE_NEEDS[gate] in names:
         return gate
     return GATE_FALLBACKS.get(gate)
+
+
+def _tell_own_prompts(tables: Sequence[dict[str, Any]], names: list[str]) -> None:
+    """Give each agent table (one with `role`) of `tables` that holds a repository's `prompt` its `_prompt_notes` as a
+    new list, and append `plan_hash` to its inputs when `docs_commit` comes before it in `names` and it does not read it
+    yet. `tables` and `names` are in the same order."""
+    for at, table in enumerate(tables):
+        if "role" not in table or "prompt" not in table:
+            continue
+        before, after = names[:at], names[at + 1:]
+        table["notes"] = _prompt_notes(str(table["name"]), before, after)
+        inputs = table.get("inputs", [])
+        if _DOCS_COMMIT in before and "plan_hash" not in inputs:
+            table["inputs"] = [*inputs, "plan_hash"]
+
+
+def _prompt_notes(name: str, before: Sequence[str], after: Sequence[str]) -> list[str]:
+    """The engine notes of the step `name` with a repository's prompt, given the composed names `before` and `after`
+    it."""
+    committed = _DOCS_COMMIT in before
+    notes = ["one_shot"]
+    if _DOCS_COMMIT in after:
+        notes.append("no_commit")
+    if name in ("spec", "plan"):
+        notes.append(f"writes_{name}")
+    if committed:
+        notes.append("trailer")
+    if name in _ANSWER_NOTES:
+        notes.append(_ANSWER_NOTES[name])
+    if name == "review" and committed:
+        notes.append("review_facts_tagged")
+    if name == "review" and _DOCS_COMMIT not in (*before, *after):
+        notes.append("review_facts")
+    if name == "fix":
+        notes.append("fix_rules")
+    return notes
 
 
 def _give_feedback(tables: Sequence[dict[str, Any]]) -> None:

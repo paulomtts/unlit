@@ -142,20 +142,24 @@ AGENT = {"name": "security", "role": "security", "prompt": PROMPT, "result": "st
 
 
 @pytest.mark.parametrize("flow, table", [
-    pytest.param(a_flow(tables={"security": SECURITY}), {**AGENT, "inputs": EVERY_INPUT, "gates": ["step_ok"]},
+    pytest.param(a_flow(tables={"security": SECURITY}),
+                 {**AGENT, "inputs": [*EVERY_INPUT, "plan_hash"], "gates": ["step_ok"], "notes": ["one_shot", "trailer"]},
                  id="blocking, after spec and plan"),
     pytest.param(a_flow(remove=["spec", "validate_spec", "plan", "validate_plan"], tables={"security": SECURITY}),
-                 {**AGENT, "inputs": ["card", "parent_story", "branch", "base_branch", "feedback"], "gates": ["step_ok"]},
+                 {**AGENT, "inputs": ["card", "parent_story", "branch", "base_branch", "feedback"], "gates": ["step_ok"],
+                  "notes": ["one_shot"]},
                  id="blocking, with no spec and no plan"),
     pytest.param(a_flow(steps=("explore", "plan", "security", "implement", "spec"), tables={"security": {"prompt": PROMPT}}),
                  {**AGENT, "inputs": ["card", "parent_story", "branch", "base_branch", "plan_path", "feedback"],
-                  "gates": ["step_ok"]}, id="blocking, after plan and before spec"),
-    pytest.param(a_flow(tables={"security": {**SECURITY, "blocks": False}}), {**AGENT, "blocks": False, "inputs": EVERY_INPUT},
+                  "gates": ["step_ok"], "notes": ["one_shot", "no_commit"]}, id="blocking, after plan and before spec"),
+    pytest.param(a_flow(tables={"security": {**SECURITY, "blocks": False}}),
+                 {**AGENT, "blocks": False, "inputs": [*EVERY_INPUT, "plan_hash"], "notes": ["one_shot", "trailer"]},
                  id="advisory"),
     pytest.param(a_flow(tables={"security": {**SECURITY, "model": "claude-opus-5-5", "inputs": ["branch", "base_branch"],
                                              "on_fail": "implement", "max_loops": 2, "timeout_minutes": 45}}),
-                 {**AGENT, "model": "claude-opus-5-5", "inputs": ["branch", "base_branch"], "gates": ["step_ok"],
-                  "on_fail": {"phase": "implement", "max_loops": 2}, "timeout_minutes": 45, "limit_minutes": 45},
+                 {**AGENT, "model": "claude-opus-5-5", "inputs": ["branch", "base_branch", "plan_hash"], "gates": ["step_ok"],
+                  "on_fail": {"phase": "implement", "max_loops": 2}, "timeout_minutes": 45, "limit_minutes": 45,
+                  "notes": ["one_shot", "trailer"]},
                  id="every optional key written"),
 ])
 def test_an_own_agent_step_becomes_a_phase_table(flow, table):
@@ -192,7 +196,8 @@ def test_a_command_step_becomes_a_step_table(written, table):
                   "on_fail": {"phase": "implement", "max_loops": 2}},
                  {"implement": {**BUNDLED["implement"], "inputs": [*BUNDLED["implement"]["inputs"], "feedback"]}},
                  id="review with instructions, inputs and on_fail"),
-    pytest.param((), "spec", {"prompt": PROMPT}, {**BUNDLED["spec"], "prompt": PROMPT}, {},
+    pytest.param((), "spec", {"prompt": PROMPT},
+                 {**BUNDLED["spec"], "prompt": PROMPT, "notes": ["one_shot", "no_commit", "writes_spec", "answer_spec"]}, {},
                  id="spec with its own prompt"),
     pytest.param(CHECK_PHASES, "fix", {"instructions": "Keep each fix to one file."},
                  {**CHECKED["fix"], "instructions": "Keep each fix to one file."}, {},
@@ -416,7 +421,8 @@ def test_a_spec_after_implement():
 
 def test_a_step_with_its_own_prompt_is_adapted_and_not_told():
     plan = composed(a_flow(remove=QUICK, tables={"implement": {"prompt": PROMPT}}))
-    assert table_of(plan, "implement") == {**BUNDLED["implement"], "prompt": PROMPT, "inputs": FIRST}
+    assert table_of(plan, "implement") == {**BUNDLED["implement"], "prompt": PROMPT, "inputs": FIRST,
+                                           "notes": ["one_shot", "answer_implement"]}
 
 
 def test_a_fitted_table_shares_nothing_with_the_bundled_one():
@@ -429,20 +435,20 @@ def test_a_fitted_table_shares_nothing_with_the_bundled_one():
     assert TASK == before
 
 
-@pytest.mark.parametrize("checks, flow, name, inputs", [
-    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["card"]}}), "implement", ["card"],
+@pytest.mark.parametrize("checks, flow, name, inputs, notes", [
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["card"]}}), "implement", ["card"], None,
                  id="a name no step produces"),
     pytest.param((), a_flow(tables={"implement": {"inputs": ["explore", "plan_hash"]}}), "implement",
-                 ["explore", "plan_hash"], id="inputs produced before the step"),
+                 ["explore", "plan_hash"], None, id="inputs produced before the step"),
     pytest.param((), a_flow(tables={"security": {**SECURITY, "inputs": ["implement", "spec_path"]}}), "security",
-                 ["implement", "spec_path"], id="an earlier step's answer"),
+                 ["implement", "spec_path", "plan_hash"], ["one_shot", "trailer"], id="an earlier step's answer"),
     pytest.param(CHECK_PHASES, a_flow(tables={"fix": {"inputs": ["findings", "branch"]}}), "fix",
-                 ["findings", "branch", "feedback"], id="findings after check, and the feedback recheck sends back"),
+                 ["findings", "branch", "feedback"], None, id="findings after check, and the feedback recheck sends back"),
 ])
-def test_written_inputs_are_kept_as_written(checks, flow, name, inputs):
+def test_written_inputs_are_kept_as_written(checks, flow, name, inputs, notes):
     table = table_of(composed(flow, checks), name)
     assert table["inputs"] == inputs
-    assert "notes" not in table
+    assert table.get("notes") == notes
 
 
 @pytest.mark.parametrize("checks", [pytest.param((), id="no checker"), pytest.param(CHECK_PHASES, id="a checker")])
@@ -471,3 +477,78 @@ def test_only_the_three_dependent_gates_ever_change(remove, verify, checks):
     plan = composed(a_flow(remove=remove, verify=verify), checks)
     names = names_of(plan)
     assert [table.get("gates", []) for table in plan.tables] == [expected_gates(name, names) for name in names]
+
+
+OWN = {"prompt": PROMPT}
+WRITTEN = {"instructions": "Be strict.", "model": "claude-opus-5-5", "timeout_minutes": 60}
+AGENT_STEPS = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
+
+
+@pytest.mark.parametrize("checks, flow, name, notes", [
+    pytest.param((), a_flow(remove=QUICK, tables={"security": SECURITY}), "security", ["one_shot"],
+                 id="one_shot: an own step in a flow with no documents"),
+    pytest.param((), a_flow(tables={"security": {"prompt": PROMPT, "after": "validate_plan"}}), "security",
+                 ["one_shot", "no_commit"], id="no_commit: an own step before docs_commit"),
+    pytest.param((), a_flow(tables={"spec": OWN}), "spec", ["one_shot", "no_commit", "writes_spec", "answer_spec"],
+                 id="writes_spec and answer_spec"),
+    pytest.param((), a_flow(tables={"plan": OWN}), "plan", ["one_shot", "no_commit", "writes_plan", "answer_plan"],
+                 id="writes_plan and answer_plan"),
+    pytest.param((), a_flow(tables={"security": SECURITY}), "security", ["one_shot", "trailer"],
+                 id="trailer: an own step after docs_commit"),
+    pytest.param((), a_flow(tables={"explore": OWN}), "explore", ["one_shot", "no_commit", "answer_explore"],
+                 id="answer_explore"),
+    pytest.param((), a_flow(tables={"validate_spec": OWN}), "validate_spec", ["one_shot", "no_commit", "answer_critic"],
+                 id="answer_critic on validate_spec"),
+    pytest.param((), a_flow(tables={"validate_plan": OWN}), "validate_plan", ["one_shot", "no_commit", "answer_critic"],
+                 id="answer_critic on validate_plan"),
+    pytest.param((), a_flow(tables={"implement": OWN}), "implement", ["one_shot", "trailer", "answer_implement"],
+                 id="answer_implement"),
+    pytest.param((), a_flow(tables={"review": OWN}), "review", ["one_shot", "trailer", "review_facts_tagged"],
+                 id="review_facts_tagged"),
+    pytest.param((), a_flow(remove=QUICK, tables={"review": OWN}), "review", ["one_shot", "review_facts"],
+                 id="review_facts: the quick flow"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"fix": OWN}), "fix", ["one_shot", "trailer", "fix_rules"],
+                 id="fix_rules: with a checker"),
+    pytest.param((), a_flow(steps=("implement", "review", "spec"), tables={"review": OWN}), "review",
+                 ["one_shot", "no_commit"], id="a review before docs_commit"),
+])
+def test_the_notes_of_an_own_prompt(checks, flow, name, notes):
+    assert table_of(composed(flow, checks), name)["notes"] == notes
+
+
+@pytest.mark.parametrize("checks, flow, name, inputs", [
+    pytest.param((), a_flow(tables={"security": {**SECURITY, "inputs": ["branch"]}}), "security", ["branch", "plan_hash"],
+                 id="written inputs of an own step after implement gain it"),
+    pytest.param((), a_flow(tables={"security": {"prompt": PROMPT, "after": "validate_plan", "inputs": ["branch"]}}),
+                 "security", ["branch"], id="written inputs of an own step before docs_commit stay"),
+    pytest.param((), a_flow(tables={"review": {"prompt": PROMPT, "inputs": ["branch", "plan_hash"]}}), "review",
+                 ["branch", "plan_hash"], id="a review that reads it already is not given a second one"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"fix": OWN}), "fix", [*CHECKED["fix"]["inputs"], "plan_hash"],
+                 id="fix with its own prompt reads it too"),
+])
+def test_an_own_prompt_after_docs_commit_always_reads_plan_hash(checks, flow, name, inputs):
+    assert table_of(composed(flow, checks), name)["inputs"] == inputs
+
+
+def test_plan_hash_comes_before_the_feedback_an_on_fail_adds():
+    plan = composed(a_flow(tables={"implement": {"prompt": PROMPT, "inputs": ["branch"]}, "review": {"on_fail": "implement"}}))
+    assert table_of(plan, "implement")["inputs"] == ["branch", "plan_hash", "feedback"]
+    assert table_of(plan, "implement")["notes"] == ["one_shot", "trailer", "answer_implement"]
+
+
+@pytest.mark.parametrize("checks, steps", [
+    pytest.param((), AGENT_STEPS, id="no checker"),
+    pytest.param(CHECK_PHASES, (*AGENT_STEPS, "fix"), id="a checker"),
+])
+def test_a_built_in_prompt_in_the_built_in_flow_gets_no_note(checks, steps):
+    plan = composed(a_flow(tables={name: dict(WRITTEN) for name in steps}), checks)
+    assert [table["name"] for table in plan.tables if "notes" in table] == []
+
+
+def test_the_notes_and_plan_hash_share_nothing_with_the_flow():
+    written = {"prompt": PROMPT, "after": "implement", "inputs": ["branch"]}
+    before = copy.deepcopy(written)
+    plan = composed(a_flow(tables={"security": written}))
+    table_of(plan, "security")["inputs"].append("extra")
+    table_of(plan, "security")["notes"].append("extra")
+    assert written == before
