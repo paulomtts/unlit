@@ -307,3 +307,23 @@ def test_a_command_step_fails_once_and_loops_back(trial: Trial, tmp_path: Path) 
     assert (BUILD_FAILED in trial.brief(run_id, "implement.1"), BUILD_FAILED in trial.brief(run_id, "implement.2")) == (
         False, True,
     )
+
+
+def test_a_spec_without_a_plan_lands_on_the_branch(trial: Trial) -> None:
+    trial.seed('version = 1\n\n[workflow.task]\nsteps = ["explore", "spec", "implement", "review"]\n')
+
+    code, envelope = trial.run_card()
+
+    run_id = done(code, envelope)
+    assert trial.status(run_id) == [
+        "worktree", "explore", "mark_in_progress", "spec", "docs_commit", "implement", "review", "verify", "mark_done",
+    ]
+    messages = [
+        git(trial.repo, "show", "-s", "--format=%B", commit)
+        for commit in git(trial.repo, "rev-list", f"main..{envelope['data']['branch']}").split()
+    ]
+    specs = [message for message in messages if message.startswith("docs: add spec for ")]
+    assert len(specs) == 1, messages
+    hashes = {line for message in messages for line in message.splitlines() if line.startswith("Plan-Hash: ")}
+    assert len(hashes) == 1 and all(next(iter(hashes)) in message.splitlines() for message in messages), messages
+    assert git(Path(envelope["data"]["worktree"]), "status", "--porcelain") == ""
