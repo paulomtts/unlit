@@ -7,7 +7,7 @@ You write the work as cards on a local board. `unlit` then drives Claude Code ag
 own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
 with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
 
-Status: 0.1.0, early. The board and the run engine work; commands and formats may still change between releases.
+Status: 0.2.0, early. The board and the run engine work; commands and formats may still change between releases.
 
 > **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
 > without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
