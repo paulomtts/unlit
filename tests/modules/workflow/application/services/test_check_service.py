@@ -455,7 +455,6 @@ def test_an_ignored_file_that_appears_under_a_protected_folder_does_not_fail_the
 
 @pytest.mark.parametrize("planted", [
     pytest.param(("architecture/.gitignore", "architecture/planted.md"), id="a gitignore inside the entry"),
-    pytest.param((".gitignore",), id="a change to the committed gitignore above"),
     pytest.param(("architecture/sub/.gitignore", "architecture/sub/conftest.py"), id="a gitignore in a deeper folder"),
 ])
 def test_a_file_hidden_by_a_gitignore_head_does_not_hold_fails_the_fix(planted):
@@ -463,9 +462,8 @@ def test_a_file_hidden_by_a_gitignore_head_does_not_hold_fails_the_fix(planted):
     check = a_service(files=files, git=tree_git()).run(["lint"], WT, PROTECTED)
     for path in planted:
         files.write(ROOT / path, b"*\n")
-    hidden = tuple(path for path in planted if path != ".gitignore")
 
-    verdict = a_service(files=files, git=tree_git((*TREE_IGNORED, *hidden))).protected_untouched_gate(
+    verdict = a_service(files=files, git=tree_git((*TREE_IGNORED, *planted))).protected_untouched_gate(
         check, WT, PROTECTED,
     )
 

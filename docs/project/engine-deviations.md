@@ -1432,7 +1432,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   integrated branch and walks its findings through the fixer before the final verification.
   The fingerprint of the protected paths holds, per path at or under an entry that the `.gitignore` files held at
   `HEAD` do not ignore (a rule of `.git/info/exclude`, a global excludes file, or a `.gitignore` `HEAD` does not hold,
-  self-ignoring ones included, hides nothing), the working file's hash or a link's target and the mode and object
+  self-ignoring ones included, hides nothing, so a tool's self-ignoring cache folder there counts even when `HEAD`'s
+  rules name it), the working file's hash or a link's target and the mode and object
   `HEAD` holds; the `.gitignore` of every folder above an entry is protected with it, and git is asked with replace
   refs ignored. The recheck step also runs the commit gate, so a resume at `recheck` refuses a hand fix left
   uncommitted, and the repair escalation tells a person to commit the fix. The

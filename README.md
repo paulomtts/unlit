@@ -94,7 +94,8 @@ protected = ["architecture/", "tests/architecture/"]
   excludes file, or a `.gitignore` the last commit does not hold ignores still counts, and so does that `.gitignore`
   itself. So a `.gitignore` written during a fix, even one that ignores itself, cannot hide a file under a protected
   folder. A tool that writes its own self-ignoring folder (such as `.pytest_cache/`) inside a protected folder makes
-  that folder's files count too, unless the repository's `.gitignore` names it.
+  that folder's files count too, even when the repository's `.gitignore` names the folder. Keep such tools' caches out
+  of protected folders; after an escalation caused by one, delete the folder, then resume.
 - `check.max_fixes` and `check.protected` are validated even when `check.commands` is empty or missing, and take
   effect only when `check.commands` names at least one command.
 - The profile is the only way to set a checker: there is no `--check` flag. A new run takes the checker of the
@@ -538,7 +539,8 @@ between `review` and `verify`:
 The fixer runs at most `check.max_fixes` times for one subtask; then the subtask escalates at `recheck`. With
 `max_fixes = 1` there is no second fix. A resume keeps the loop count and the cap the run recorded. To put an
 escalation at `recheck` right by hand, fix what the check reports in the worktree and commit it, then
-`unlit resume`: the resumed `recheck` refuses a fix left uncommitted, so the branch holds what was checked.
+`unlit resume`: the resumed `recheck` refuses a fix left uncommitted, so the branch holds what was checked. A resume
+at `recheck` does not compare the protected paths: that rule holds the fixer, and no fixer runs there.
 
 **The brief.** The findings reach the fixer, and a person, as a brief:
 
@@ -579,7 +581,8 @@ the fixer's change included. Put the protected paths back (or decide to keep the
 `unlit resume` holds the run to its first fingerprint.
 
 **Where the findings are when a run escalates.** An escalation's detail is in the run's report, in the `escalated`
-event and in the card's outcome comment. When the cap is reached (escalated at `recheck`) the detail holds the brief:
+event and in the card's outcome comment. When the cap is reached (escalated at `recheck`) with findings left, the detail
+holds the brief; with a clean report over work no commit holds, it holds the commit gate's message instead. The brief:
 
 ```text
 phase 'recheck' gate 'no_findings_gate' failed: blocked=check, detail=1 finding(s) from the check:
@@ -621,10 +624,9 @@ no `UNLIT_RUN_ID` or `UNLIT_CARD_ID`.
   ```
 
 `unlit resume` of a milestone run whose repair walk began continues that walk from its last saved turn, with the first
-check's findings and fingerprint, instead of checking again: a fix that changed a protected path or was left
-uncommitted, the fixer's or a person's, escalates again until a person puts it right, and commits it, in the
-worktree. A repair walk that ended done is not
-continued; the resume checks the branch afresh.
+check's findings and fingerprint, instead of checking again: a fixer's change to a protected path, and a fix left
+uncommitted by the fixer or a person, escalate again until a person puts it right, and commits it, in the worktree. A
+repair walk that ended done is not continued; the resume checks the branch afresh.
 
 While Integrate runs (the merges, the check, the fixer and the final verification), `unlit pause` and `unlit cancel` are
 refused, as they are for the resolver:
