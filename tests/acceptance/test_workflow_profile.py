@@ -270,3 +270,40 @@ def test_a_resumed_quick_flow_run_keeps_its_flow(trial: Trial) -> None:
     assert trial.status(run_id) == QUICK
     assert {"review.1", "review.2"} <= trial.attempts(run_id)
     assert trial.config(run_id)["task_edits"]["name"] == "quick"
+
+
+BUILD_FAILED = "build: the first build always fails"
+"""The line `build.py` prints when it fails."""
+
+BUILD_SCRIPT = (
+    "import pathlib\n"
+    "import sys\n"
+    "marker = pathlib.Path(sys.argv[1])\n"
+    "if not marker.exists():\n"
+    "    marker.touch()\n"
+    f"    print({BUILD_FAILED!r})\n"
+    "    sys.exit(1)\n"
+    "print('build ok')\n"
+)
+"""A build that fails the first time it runs and passes every time after: its argument is the file it leaves behind."""
+
+
+def test_a_command_step_fails_once_and_loops_back(trial: Trial, tmp_path: Path) -> None:
+    command = f"{sys.executable} build.py {tmp_path / 'built-once'}"
+    trial.seed(
+        'version = 1\n\n[workflow.task.step.build]\nafter = "implement"\n'
+        f'run = [{json.dumps(command)}]\non_fail = "implement"\n',
+        {"build.py": BUILD_SCRIPT},
+    )
+
+    code, envelope = trial.run_card()
+
+    run_id = done(code, envelope)
+    phases = trial.status(run_id)
+    assert phases[phases.index("implement") + 1] == "build", phases
+    attempts = trial.attempts(run_id)
+    assert {"implement.1", "implement.2", "build.1", "build.2"} <= attempts, attempts
+    assert BUILD_FAILED in (trial.folder(run_id) / "build.1" / "stdout.log").read_text(encoding="utf-8")
+    assert (BUILD_FAILED in trial.brief(run_id, "implement.1"), BUILD_FAILED in trial.brief(run_id, "implement.2")) == (
+        False, True,
+    )
