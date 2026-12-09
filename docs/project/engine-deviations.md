@@ -1514,6 +1514,20 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   flow), `c8bcc3f0` (profile check judges the table), `15765e1b` (`unlit workflow show`).
 - **Milestone 5.** The replay need expect nothing.
 
+## The root help lists `unlit workflow`
+
+- **`am`.** `am`'s root `--help` has no command for a repository's flows: `task` is one fixed tuple of phases, so there
+  is nothing to show.
+- **`unlit`.** The root `--help` lists `workflow` (`The flows of the repository profile, phase by phase.`) between
+  `profile` and `issue`; its one command, `unlit workflow show`, prints a flow phase by phase.
+- **Differs from.** The recording `contract_am`: its root `--help` (`contract_am.json:141`) has `profile` followed
+  directly by `issue`. The pin is `tests/scenario/replay_help.py`, whose root help holds the row
+  `│ workflow  The flows of the repository profile, phase by phase.`, checked by
+  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]`.
+- **Commit.** `15765e1b` (`unlit workflow show`, which adds the command).
+- **Milestone 5.** The replay expects the pinned root help of `tests/scenario/replay_help.py` (`help-text`), with the
+  `workflow` row.
+
 ## A built-in step adapts to the flow it is in
 
 - **`am`.** Every phase of `TASK` (`src/agent_manager/workflow/task.py`) reads a fixed input list and holds fixed

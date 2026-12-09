@@ -62,6 +62,7 @@ HELP_TEXTS: dict[tuple[str, ...], str] = {
         "│ backup    Copy `runs.db` to a new file through SQLite's online-backup API: safe                  │",
         "│           while runs are live, never overwriting an existing file.                               │",
         "│ profile   The repository profile, unlit.toml.                                                    │",
+        "│ workflow  The flows of the repository profile, phase by phase.                                   │",
         "│ issue     Track bugs, questions, and findings.                                                   │",
         "│ comment   Comment on cards and issues.                                                           │",
         "│ doc       Register and track markdown documents.                                                 │",
