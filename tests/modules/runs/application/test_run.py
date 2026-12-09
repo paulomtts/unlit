@@ -347,6 +347,7 @@ def start(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: objec
 
 MILESTONE_RUN = RunMilestone(MILESTONE, PREFIX)
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 STORY_3_BLOCKED = f'story "Story 3" ({C}) is blocked by "Story 1" ({A}) — run them first, or run the milestone'
 CARD_CLAIMED = (
     f"card {A1} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for it, or"
@@ -682,6 +683,48 @@ def test_a_run_without_a_checker_records_no_check_key(given, target):
     assert (config.check, "check" in config.model_dump(mode="json")) == (None, False)
 
 
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
+])
+def test_the_task_edits_reach_the_recorded_run(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, task_edits=EDITS))
+
+    assert rig.runs()[0].config.task_edits == EDITS
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+])
+def test_the_task_edits_reach_a_detached_run_s_record(given, target):
+    rig = given()
+
+    controller(rig).run(start(target, task_edits=EDITS, detach=True))
+
+    assert rig.runs()[0].config.task_edits == EDITS
+
+
+@pytest.mark.parametrize("given, target", [
+    pytest.param(a_rig, RunCard(A1, PREFIX), id="card"),
+    pytest.param(a_rig, RunStory(A, PREFIX), id="story"),
+    pytest.param(a_milestone_rig, MILESTONE_RUN, id="milestone"),
+    pytest.param(a_one_milestone_board, RunBoard(), id="board"),
+])
+def test_a_run_without_task_edits_records_no_task_edits_key(given, target):
+    rig = given()
+
+    controller(rig).run(start(target))
+
+    config = rig.runs()[0].config
+    assert (config.task_edits, "task_edits" in config.model_dump(mode="json")) == (None, False)
+
+
 RUN_ONLY = {
     "commands": ("pytest",),
     "allow_no_verification": True,
@@ -690,6 +733,7 @@ RUN_ONLY = {
     "harness_timeout": 60.0,
     "harness_timeouts": {"review": 90.0},
     "checks": CHECK,
+    "task_edits": EDITS,
 }
 
 
