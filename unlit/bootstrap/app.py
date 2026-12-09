@@ -703,7 +703,7 @@ def _runs(
     milestone_resume = MilestoneResumeService(records)
     engine = MilestoneEngineService(
         records, PlanRecordService(records), upkeep, milestone_resume, comments, posters, supervisors, integrations,
-        clock, digests,
+        clock, steps.workflow_digests,
     )
     story_preflights = StoryPreflightService(records, board_port, clock, upkeep, census)
     milestone_preflights = MilestonePreflightService(records, board_port, clock, milestone_resume, upkeep, census)

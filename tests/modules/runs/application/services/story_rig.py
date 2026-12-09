@@ -58,7 +58,7 @@ from unlit.modules.runs.application.services.supervise_service import SuperviseS
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import RecordsRefusedError
+from unlit.modules.runs.domain.errors import InvalidWorkflowError, RecordsRefusedError
 from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW, RunCheckpoint
@@ -112,18 +112,53 @@ def a_silent_profile() -> FakeRunSettings:
     return FakeRunSettings({ROOT: ProfileValues()})
 
 
+WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]]
+EDITS: dict[str, object] = {"remove": ["validate_plan"]}
+PROBLEMS = (("add[0].step", "names no step"), ("", "phase 'x': bad"))
+NO_LONGER_RESOLVES = "add[0].step: names no step; phase 'x': bad"
+
+
 def checked_task_digest(cap: int) -> str:
     return f"task-digest-checked-{cap}"
 
 
-def digests_by_cap(digests: Mapping[str, str]) -> Callable[[int | None], Mapping[str, str]]:
-    """The digests of a run by its cap: `digests` for a run with no checker, else `digests` with `task` answered by
-    `checked_task_digest(cap)`."""
+def edited_task_digest(cap: int | None, edits: Mapping[str, object]) -> str:
+    return f"task-digest-edited-{cap}-{edits!r}"
 
-    def by_cap(cap: int | None) -> Mapping[str, str]:
+
+def digests_by_run(digests: Mapping[str, str]) -> WorkflowDigests:
+    """The digests of a run's workflows by its cap and its task edits: `digests` for a run with neither; with no edits,
+    `task` answered by `checked_task_digest(cap)` for a checked run; with edits, `task` answered by
+    `edited_task_digest(cap, edits)`."""
+
+    def by_run(cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        if edits is not None:
+            return {**digests, "task": edited_task_digest(cap, edits)}
         return dict(digests) if cap is None else {**digests, "task": checked_task_digest(cap)}
 
-    return by_cap
+    return by_run
+
+
+RUN_DIGESTS = digests_by_run(DIGESTS)
+
+
+def refusing_edits(cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
+    """`RUN_DIGESTS`'s answer for a run with no edits; a run's edits refused with `PROBLEMS`."""
+    if edits is not None:
+        raise InvalidWorkflowError(PROBLEMS)
+    return RUN_DIGESTS(cap, None)
+
+
+@dataclass
+class AskedDigests:
+    """A digest seam answering as `answer`, keeping every `(cap, edits)` it is asked in `calls`, in order."""
+
+    answer: WorkflowDigests
+    calls: list[tuple[int | None, Mapping[str, object] | None]] = field(default_factory=list)
+
+    def __call__(self, cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        self.calls.append((cap, edits))
+        return self.answer(cap, edits)
 
 
 def task_digest_by_cap(cap: int | None) -> str:
@@ -150,6 +185,7 @@ class Rig:
     isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
     profiles: FakeRunSettings = field(default_factory=a_silent_profile)
     phases: AgentPhases = PHASES
+    workflow_digests: WorkflowDigests = RUN_DIGESTS
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         self.journal.append(("supervisors", run.id))
@@ -175,11 +211,7 @@ class Rig:
             self.records, self.board, self.clock, RepositoryUpkeepService(self.steps), StoryCensusService(self.steps),
         )
 
-    def engine(
-        self,
-        digests: Mapping[str, str] = DIGESTS,
-        by_cap: Callable[[Mapping[str, str]], Callable[[int | None], Mapping[str, str]]] = digests_by_cap,
-    ) -> MilestoneEngineService:
+    def engine(self, workflow_digests: WorkflowDigests | None = None) -> MilestoneEngineService:
         return MilestoneEngineService(
             self.records,
             PlanRecordService(self.records),
@@ -190,7 +222,7 @@ class Rig:
             self.supervisors,
             self.integrations,
             self.clock,
-            by_cap(digests),
+            self.workflow_digests if workflow_digests is None else workflow_digests,
         )
 
     def milestone_preflights(self) -> MilestonePreflightService:

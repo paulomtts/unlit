@@ -21,15 +21,19 @@ from tests.modules.runs.application.services.story_rig import (
     B1_BRANCH,
     CLEAN_MERGE,
     DIGESTS,
+    EDITS,
     INTEGRATION,
     INTEGRATION_WORKTREE,
     MILESTONE_RUN_ID,
+    NO_LONGER_RESOLVES,
     NOW,
+    PROBLEMS,
     ROOT,
     RUN_ID,
     TASK_DIGEST,
     TOKEN,
     A,
+    AskedDigests,
     B,
     Rig,
     a_bare_rig,
@@ -37,7 +41,10 @@ from tests.modules.runs.application.services.story_rig import (
     a_recorded_milestone_run,
     a_rig,
     checked_task_digest,
+    digests_by_run,
+    edited_task_digest,
     post,
+    refusing_edits,
     run_end,
 )
 from tests.modules.runs.builders import a_checkpoint, a_plan_id, an_attempt
@@ -58,6 +65,7 @@ from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
+    InvalidWorkflowError,
     LeaseHeldError,
     NotResumableError,
     RunIsLiveError,
@@ -463,7 +471,7 @@ def test_construction_refuses_digests_missing_a_workflow(missing):
     digests = {name: digest for name, digest in DIGESTS.items() if name != missing}
 
     with pytest.raises(ValueError, match="no digest given for workflow") as caught:
-        rig.engine(digests)
+        rig.engine(digests_by_run(digests))
 
     assert (str(caught.value), rig.journal, rig.outbox.calls) == (f"no digest given for workflow {missing!r}", [], [])
 
@@ -862,11 +870,11 @@ def test_a_resumed_lane_is_handed_the_validated_checkpoint():
 def test_construction_asks_the_digests_of_a_run_with_no_checker():
     rig = a_rig()
 
-    def task_only_when_checked(digests: Mapping[str, str]) -> Callable[[int | None], Mapping[str, str]]:
-        return lambda cap: {"integrate": digests["integrate"]} if cap is None else dict(digests)
+    def task_only_when_checked(cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        return {"integrate": DIGESTS["integrate"]} if (cap, edits) == (None, None) else dict(DIGESTS)
 
     with pytest.raises(ValueError, match="no digest given for workflow") as caught:
-        rig.engine(by_cap=task_only_when_checked)
+        rig.engine(task_only_when_checked)
 
     assert (str(caught.value), rig.journal, rig.outbox.calls) == ("no digest given for workflow 'task'", [], [])
 
@@ -917,3 +925,88 @@ def test_a_fresh_checked_run_continues_only_an_open_checkpoint_of_its_cap(digest
     rig.run_story(checks=CheckConfig(commands=["c"], max_fixes=2))
 
     assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, open_turn if continued else None), (A2, None)]
+
+
+CAPPED = CheckConfig(commands=["c"], max_fixes=3)
+
+
+def an_edited_milestone_run(cap: int | None = 3) -> Run:
+    run = a_capped_milestone_run(cap)
+    return run.model_copy(update={"config": run.config.model_copy(update={"task_edits": dict(EDITS)})})
+
+
+@pytest.mark.parametrize("digest, continued", [
+    pytest.param(edited_task_digest(3, EDITS), True, id="under-its-own-workflow-s-digest"),
+    pytest.param(checked_task_digest(3), False, id="under-the-unedited-digest-of-its-cap"),
+    pytest.param(TASK_DIGEST, False, id="under-the-digest-of-no-checker-and-no-edits"),
+])
+def test_the_lanes_get_the_digest_of_the_runs_own_workflow(digest, continued):
+    rig = a_rig()
+    asked = AskedDigests(rig.workflow_digests)
+    rig.workflow_digests = asked
+    open_turn = a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=OTHER_RUN)
+    rig.records.open_checkpoints[(A1, "task")] = open_turn
+
+    rig.run_engine(rig.preflight(checks=CAPPED, task_edits=EDITS))
+
+    assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, open_turn if continued else None), (A2, None)]
+    assert asked.calls == [(None, None), (3, EDITS)]
+
+
+@pytest.mark.parametrize("digest, continued", [
+    pytest.param(edited_task_digest(3, EDITS), True, id="under-its-own-workflow-s-digest"),
+    pytest.param(checked_task_digest(3), False, id="under-the-unedited-digest-of-its-cap"),
+])
+def test_a_resume_reads_its_checkpoints_by_the_runs_own_workflow(digest, continued):
+    rig = a_milestone_rig()
+    asked = AskedDigests(rig.workflow_digests)
+    turn = a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=MILESTONE_RUN_ID)
+    rig.records.checkpoints = (turn,)
+    pre = rig.resumed_preflight(an_edited_milestone_run())
+    engine = rig.engine(asked)
+    before = len(rig.journal)
+
+    expected = nullcontext() if continued else pytest.raises(CheckpointMismatchError)
+    with expected, engine.recorded(pre) as recorded:
+        pass
+
+    if continued:
+        assert recorded.checkpoints == {A1: turn}
+    else:
+        assert (rig.journal[before:], rig.outbox.calls, rig.built) == ([], [], [])
+    assert asked.calls == [(None, None), (3, EDITS)]
+
+
+def test_recorded_edits_that_no_longer_resolve_refuse_the_resume():
+    rig = a_milestone_rig()
+    rig.records.checkpoints = (TURN_A1,)
+    pre = rig.resumed_preflight(an_edited_milestone_run(None))
+    engine = rig.engine(refusing_edits)
+    before = len(rig.journal)
+
+    with pytest.raises(CheckpointMismatchError) as caught, engine.recorded(pre):
+        pass
+
+    assert str(caught.value) == (
+        f"the workflow run {MILESTONE_RUN_ID!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work"
+        " with unlit run --milestone"
+    )
+    assert (type(caught.value.__cause__), caught.value.__cause__.problems) == (InvalidWorkflowError, PROBLEMS)
+    assert (rig.journal[before:], rig.outbox.calls, rig.built, rig.driven()) == ([], [], [], [])
+
+
+def test_a_fresh_run_whose_edits_no_longer_resolve_drives_nothing():
+    rig = a_rig()
+    rig.workflow_digests = refusing_edits
+
+    with pytest.raises(CheckpointMismatchError) as caught:
+        rig.run_engine(rig.preflight(task_edits=EDITS))
+
+    assert str(caught.value) == (
+        f"the workflow run {RUN_ID!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work"
+        " with unlit run --story"
+    )
+    assert type(caught.value.__cause__) is InvalidWorkflowError
+    assert (rig.driven(), [run.status for run in rig.runs()], rig.posts(), rig.journal[-1]) == (
+        [], ["started"], [], ("release", TOKEN),
+    )
