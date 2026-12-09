@@ -42,6 +42,7 @@ class CardPreflightService:
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
         checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> CardPreflight:
         """What stage 1 of a run of the card `card_id` read and decided, in the repository at `root`, an absolute path.
 
@@ -60,9 +61,10 @@ class CardPreflightService:
         parent. It then reads the clock once for the run's id, minted from the card's id, and answers the card's task branch
         `<branch_prefix>/task-<stem>`, its worktree under `root`, the claim `card:<card_id>`, and three `started`
         records: the run (`workflow` `task`, no milestone, its config the given suite, opt-out, launcher (`direct`
-        when `None`), warning, harness timeouts, limit wait and checker (`None` when `checks` is not given), every other
-        knob its default), the parent's story row at level 0
-        whose tip is the card's branch, and the card's subtask row on that branch, from `base_branch`, in that worktree.
+        when `None`), warning, harness timeouts, limit wait, checker (`None` when `checks` is not given) and task edits
+        (a `dict` equal to `task_edits`, `None` when it is not given), every other knob its default), the parent's story
+        row at level 0 whose tip is the card's branch, and the card's subtask row on that branch, from `base_branch`, in
+        that worktree.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
@@ -125,6 +127,7 @@ class CardPreflightService:
                     harness_timeouts=dict(harness_timeouts or {}),
                     max_limit_wait_hours=max_limit_wait_hours,
                     check=checks,
+                    task_edits=None if task_edits is None else dict(task_edits),
                 ),
             ),
             story=StoryRun(card_id=parent.id, title=parent.title, level=0, status="started", tip_branch=branch),

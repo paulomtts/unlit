@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -43,6 +44,7 @@ FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 STORY = a_plan_id(1)
 SUBTASK = a_plan_id(11)
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 DEEP = a_plan_id(111)
 DEEPER = a_plan_id(1111)
 
@@ -233,6 +235,23 @@ def test_a_card_run_records_its_checker():
     default = rig.run()
 
     assert (pre.run_record.config.check, default.run_record.config.check) == (CHECK, None)
+
+
+def test_a_card_run_records_its_task_edits():
+    rig = a_rig()
+
+    pre = rig.run(task_edits=EDITS)
+    default = rig.run()
+
+    assert (pre.run_record.config.task_edits, default.run_record.config.task_edits) == (EDITS, None)
+    assert "task_edits" not in default.run_record.model_dump(mode="json")["config"]
+
+
+def test_a_card_run_records_a_plain_dict_of_a_read_only_mapping():
+    pre = a_rig().run(task_edits=MappingProxyType(EDITS))
+
+    edits = pre.run_record.config.task_edits
+    assert (type(edits), edits) == (dict, EDITS)
 
 
 @pytest.mark.parametrize("arrange, card_id, message, shown", [

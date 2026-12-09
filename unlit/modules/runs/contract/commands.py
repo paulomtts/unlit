@@ -52,10 +52,11 @@ class StartRun:
     when `None`), `isolation_warning` says why it is weaker than asked, or is `None`; `harness_timeout` is the default
     attempt timeout in seconds, or `None`, and `harness_timeouts` its overrides per phase name;
     `max_limit_wait_hours` is the longest wait for a usage-limit reset, in hours, that the run records, and 0 never
-    waits; `checks` is the checker the run records, or `None` for none. With `detach`, a fresh run's engine runs in a
-    detached child and the start answers at once. With `dry_run`, nothing runs and nothing is written: the answer is a
-    preview of the target's run, and every run-only value (`commands`, `allow_no_verification`, `launcher`,
-    `isolation_warning`, `harness_timeout`, `harness_timeouts`, `max_limit_wait_hours`, `checks`) is not read.
+    waits; `checks` is the checker the run records, or `None` for none; `task_edits` is the task edits the run
+    records, or `None` for none. With `detach`, a fresh run's engine runs in a detached child and the start answers
+    at once. With `dry_run`, nothing runs and nothing is written: the answer is a preview of the target's run, and
+    every run-only value (`commands`, `allow_no_verification`, `launcher`, `isolation_warning`, `harness_timeout`,
+    `harness_timeouts`, `max_limit_wait_hours`, `checks`, `task_edits`) is not read.
     """
 
     target: RunCard | RunStory | RunMilestone | RunBoard
@@ -71,6 +72,7 @@ class StartRun:
     dry_run: bool = False
     max_limit_wait_hours: float = 0.0
     checks: CheckConfig | None = None
+    task_edits: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)

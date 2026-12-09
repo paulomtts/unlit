@@ -178,3 +178,35 @@ def test_a_missing_profile_has_no_checker():
     values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
 
     assert (values, values.check) == (ProfileValues(), None)
+
+
+TASK_EDITS = {"name": "task", "remove": ["validate_plan"]}
+
+
+def test_a_profile_with_a_task_flow_reports_its_edits():
+    profile = replace(FULL, flows=(("task", TASK_EDITS),))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.task_edits == {"name": "task", "remove": ["validate_plan"]}
+
+
+@pytest.mark.parametrize("flows", [
+    pytest.param((), id="no-flow"),
+    pytest.param((("milestone", {"name": "milestone", "remove": ["validate_plan"]}),), id="a-flow-other-than-task"),
+    pytest.param((("task", {"name": "task"}),), id="a-task-flow-that-wrote-no-key"),
+])
+def test_a_profile_with_no_task_flow_reports_no_edits(flows):
+    profile = replace(FULL, flows=flows)
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.task_edits is None
+
+
+def test_a_missing_profile_has_no_edits():
+    profile = replace(FULL, flows=(("task", TASK_EDITS),))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
+
+    assert (values, values.task_edits) == (ProfileValues(), None)

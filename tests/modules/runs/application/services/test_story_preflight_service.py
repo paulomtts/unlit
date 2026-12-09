@@ -52,6 +52,7 @@ FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 REFRESHED = [("refresh_repository", ROOT)]
 STORY = a_plan_id(1)
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 
 
 @dataclass
@@ -237,6 +238,16 @@ def test_a_story_run_records_its_checker():
     default = rig.run()
 
     assert (pre.run_record.config.check, default.run_record.config.check) == (CHECK, None)
+
+
+def test_a_story_run_records_its_task_edits():
+    rig = a_seeded_rig()
+
+    pre = rig.run(task_edits=EDITS)
+    default = rig.run()
+
+    assert (pre.run_record.config.task_edits, default.run_record.config.task_edits) == (EDITS, None)
+    assert "task_edits" not in default.run_record.model_dump(mode="json", exclude={"stories"})["config"]
 
 
 def test_the_plan_levels_and_tips_are_cut_to_the_selected_story():

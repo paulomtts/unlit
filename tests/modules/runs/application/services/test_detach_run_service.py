@@ -46,6 +46,7 @@ OTHER_RUN = "20260930T075900Z-0000beef"
 REFUSED = DetachRefusedError("PermissionError", "[Errno 13] Permission denied")
 HELD = frozenset({"hold", "open_run_log", "detach", "go"})
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 EVERY_ARGUMENT: dict[str, Any] = {
     "commands": ["uv run pytest"],
     "allow_no_verification": True,
@@ -55,6 +56,7 @@ EVERY_ARGUMENT: dict[str, Any] = {
     "harness_timeouts": {"review": 900.0},
     "max_limit_wait_hours": 6.0,
     "checks": CHECK,
+    "task_edits": EDITS,
 }
 
 
@@ -199,8 +201,8 @@ def test_every_run_argument_reaches_the_card_preflight():
     recorded = rig.runs()[0]
     assert (
         recorded, recorded.config.launcher, recorded.config.verify, recorded.config.harness_timeouts,
-        recorded.config.max_limit_wait_hours, recorded.config.check,
-    ) == (foreground.runs()[0], "bwrap", ["uv run pytest"], {"review": 900.0}, 6.0, CHECK)
+        recorded.config.max_limit_wait_hours, recorded.config.check, recorded.config.task_edits,
+    ) == (foreground.runs()[0], "bwrap", ["uv run pytest"], {"review": 900.0}, 6.0, CHECK, EDITS)
 
 
 @pytest.mark.parametrize("detach", [
@@ -227,6 +229,33 @@ def test_a_detached_run_records_its_checker_in_the_parent(detach):
     detach(rig)
 
     assert rig.runs()[0].config.check == CHECK
+
+
+@pytest.mark.parametrize("detach", [
+    pytest.param(lambda rig: detach_card(rig, task_edits=EDITS), id="card"),
+    pytest.param(lambda rig: detach_story(rig, task_edits=EDITS), id="story"),
+    pytest.param(lambda rig: detach_milestone(rig, task_edits=EDITS), id="milestone"),
+])
+def test_a_detached_run_records_its_task_edits_in_the_parent(detach):
+    rig = a_milestone_rig()
+
+    detach(rig)
+
+    assert rig.runs()[0].config.task_edits == EDITS
+
+
+@pytest.mark.parametrize("detach", [
+    pytest.param(lambda rig: detach_card(rig), id="card"),
+    pytest.param(lambda rig: detach_story(rig), id="story"),
+    pytest.param(lambda rig: detach_milestone(rig), id="milestone"),
+])
+def test_a_detached_run_without_task_edits_records_no_task_edits_key(detach):
+    rig = a_milestone_rig()
+
+    detach(rig)
+
+    config = rig.runs()[0].config
+    assert (config.task_edits, "task_edits" in config.model_dump(mode="json")) == (None, False)
 
 
 def test_a_detached_story_run_records_the_plan_and_drives_nothing_here():

@@ -28,6 +28,7 @@ EVERY_FIELD = RecordedSettings(
     plans_dir="plans",
     max_limit_wait_hours=2.5,
     check=CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/architecture/test_rules.py"]),
+    task_edits={"name": "task", "remove": ["validate_plan"]},
 )
 
 
@@ -49,6 +50,7 @@ def test_an_empty_payload_loads_as_the_built_in_defaults():
         "plans_dir": "docs/superpowers/plans",
         "max_limit_wait_hours": 0.0,
         "check": None,
+        "task_edits": None,
     }
 
 
@@ -125,7 +127,7 @@ def test_no_flag_and_a_silent_profile_are_all_none():
         )),
         dict.fromkeys((
             "base_branch", "max_concurrent", "isolation", "verify", "harness_timeout", "harness_timeouts",
-            "specs_dir", "plans_dir", "check",
+            "specs_dir", "plans_dir", "check", "task_edits",
         )),
     )
 
@@ -139,3 +141,31 @@ def test_agent_phases_keep_their_tuples_and_are_frozen():
     assert (phases.task, phases.milestone, phases == AgentPhases(("plan",), ("plan", "resolve"))) == (
         ("plan",), ("plan", "resolve"), True,
     )
+
+
+def test_a_payload_without_edits_loads_with_none():
+    stored = EVERY_FIELD.model_dump(mode="json")
+    del stored["task_edits"]
+
+    assert (RecordedSettings.model_validate(stored).task_edits, RecordedSettings.model_validate({}).task_edits) == (
+        None, None,
+    )
+
+
+def test_recorded_edits_load_back_as_given():
+    stored = EVERY_FIELD.model_dump(mode="json")
+
+    assert (stored["task_edits"], RecordedSettings.model_validate(stored).task_edits) == (
+        {"name": "task", "remove": ["validate_plan"]}, {"name": "task", "remove": ["validate_plan"]},
+    )
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param(["x"], id="a-list"),
+    pytest.param("x", id="a-string"),
+])
+def test_recorded_edits_that_are_not_an_object_are_refused(value):
+    with pytest.raises(ValidationError) as raised:
+        RecordedSettings.model_validate({"task_edits": value})
+
+    assert [error["type"] for error in raised.value.errors()] == ["dict_type"]
