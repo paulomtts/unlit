@@ -10,13 +10,13 @@
 <script type="application/json" id="roadmap-data">
 {
   "title": "unlit roadmap",
-  "draft": 56,
+  "draft": 57,
   "updated": "2026-12-08",
   "tagline": "A software factory that runs with the lights off. `unlit` is a new project: the board and the run engine are ported into one package driven by a profile in each repository, with `xarch` plugged in as the first checker. It builds what it is given and proves it against the gates: a roadmap in the end, and one spec or one card from the start. How good the result is depends on how deep the input is.",
   "stopped": {
-    "date": "2026-12-08",
-    "note": "Phases 01 to 04 are done. Phase 05 is on `dev` but for item 5.2, which waits for a release. Phase 06 is done and on `dev`. Phase 07 is running on its revised design, with 5 of 25 cards done at this draft. 08 and 09 are deferred until the owner adds intermediate work.",
-    "resume": "`M07 workflow in the profile` is running (run `20261208T223103Z-dc033623`). It started from `m06-integrate`, before the audit fixes, so merge `dev` into it, audit it, then merge it into `dev`. After 07, the owner's next idea is to explore a more compact flow, their first pick being explore, spec, implement, review; it is not a numbered phase. `main` waits for the owner. The memory fix (pull request 50) is on `dev` and not installed: it puts agent temp files on disk, which slows test suites that write many databases, and the owner has not decided what to do. Do not run the `untangle` cards."
+    "date": "2026-12-09",
+    "note": "Phases 01 to 04 are done. Phases 05 to 07 are on `dev` but not on `main`, so `unlit` 0.1.0 on PyPI does not have them; item 5.2 waits for a release. Phase 07 is done: pull request 60 was merged on 12-09. 08 and 09 are deferred until the owner adds intermediate work.",
+    "resume": "Two pieces of work are queued behind phase 07 and not started. First, a run ergonomics milestone: higher default agent time limits with the `harness.timeout` profile keys documented, `unlit resume --max-concurrent`, a controller that exits when a run is stuck, healthy stories that keep going when an unrelated story stops, and a machine-wide concurrency setting (`--max-concurrent auto`, set in a user-level file, counted across the live runs of every project and sized from CPU, load, memory and pressure). Second, a trial of a compact flow (explore, spec, implement, review, a model per step) measured against the full flow. Neither is a numbered phase. `main` waits for the owner. The memory fix (pull request 50) is on `dev` and not installed: it puts agent temp files on disk, which slows test suites that write many databases, and the owner has not decided what to do. Do not run the `untangle` cards."
   },
   "stand": {
     "lead": "The switch was made on 12-07: `unlit` is now the board and the run engine. `brd` and `am` stay installed, and their data is no longer written. CI runs once per pull request (and on pushes to `main`); the `scenario` job runs only for pull requests into `main` or when started by hand (pull requests 54 and 55). Since 12-08 the repository `paulomtts/unlit` is public and `unlit` 0.1.0 is on PyPI, published by `publish.yml` from the GitHub release `v0.1.0` (pull requests 53 and 56). Its README was rewritten for the release (pull request 57, carried into `dev` by 58). 0.1.0 is built from `main`, so it has no `unlit check`, no checker loop and no memory fix.",
@@ -82,9 +82,9 @@
     {"id": "07", "name": "Workflow in the profile", "depends": ["04"], "critical": true, "sub": "phases declared",
      "done_when": "The bundled `task` profile gives today's phases, and without a code change a user can list only the agent steps in `unlit.toml`, write their own prompt for a step, take steps off, run a command as a step and choose a named flow for a run. Mixing flows inside one milestone run is not in this milestone.",
      "items": [
-       {"id": "7.1", "title": "Registry of named steps and gates", "size": "M", "state": "in_progress", "decision": "Q8", "source": "milestone `M07 workflow in the profile` was paused on 12-08 for the design update and resumed the same day with the revised cards, 25 in all. Card `07.1.1` (this registry) is done on its branch; nothing of the milestone is in `dev` yet", "link": "`docs/superpowers/specs/2026-12-08-phase-07-revised-design.md` on the local branch `docs/repository-roles-spec`"},
-       {"id": "7.2", "depends": ["7.1"], "title": "Resume digest covers the profile", "size": "M", "state": "not_started"},
-       {"id": "7.3", "depends": ["7.1"], "title": "`task` and `integrate` as bundled profiles", "size": "L", "state": "in_progress", "source": "card `07.1.3` (the bundled declarations) is done on its branch, not in `dev` yet"}
+       {"id": "7.1", "title": "Registry of named steps and gates", "size": "M", "state": "done", "decision": "Q8", "source": "milestone `M07 workflow in the profile`: paused on 12-08 for a design update, resumed with the revised cards and finished on 12-09, 25 of 25 cards run through `unlit` itself. On `dev` through pull request 60 after `xarch review` of 74 files and three audit rounds (11, 4 and 5 confirmed findings, all fixed and each pinned by a test). Final gates: 15969 unit tests and 2503 scenario tests", "link": "`docs/superpowers/specs/2026-12-08-phase-07-revised-design.md` on the local branch `docs/repository-roles-spec`"},
+       {"id": "7.2", "depends": ["7.1"], "title": "Resume digest covers the profile", "size": "M", "state": "done", "source": "a run's digests are its own flow's; built by `M07`, on `dev` through pull request 60"},
+       {"id": "7.3", "depends": ["7.1"], "title": "`task` and `integrate` as bundled profiles", "size": "L", "state": "done", "source": "built by `M07`, on `dev` through pull request 60"}
      ]},
     {"id": "08", "name": "Roadmap intake", "depends": ["05", "07"], "critical": true, "sub": "roadmap to board",
      "done_when": "Given an approved roadmap, `unlit` cuts the next phase into a milestone, blocks cards on open decisions and runs it.",
@@ -363,7 +363,7 @@ details.entry > summary b{flex:1}
 <div class="key"><span><i class="p"></i>an agent works</span><span><i class="t"></i>unlit does it itself</span><span><i></i>your gate commands</span></div>
 </figure>
 </section>
-<section id="fit"><h2>How the pieces fit</h2><p class="lead">The target, once phase 07 has landed. One package holds the board, the run engine and the card rules. Harnesses and checkers stay outside it and are reached through a command.</p>
+<section id="fit"><h2>How the pieces fit</h2><p class="lead">The target, now that phase 07 is on <code>dev</code>. One package holds the board, the run engine and the card rules. Harnesses and checkers stay outside it and are reached through a command.</p>
 <figure>
 <div class="fig">
 <svg viewBox="0 0 960 500" role="img" aria-label="unlit is one package holding the board, the milestone contract, the run engine, the profile loader and the checker slot. Skills in Claude Code create cards and start runs. The engine launches a harness per phase and runs checkers, which return findings that go back to a fixer.">
