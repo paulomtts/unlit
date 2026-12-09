@@ -41,6 +41,7 @@ class DetachBoardService:
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
         checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """Start a board run of the repository at `root` whose engine runs in a detached child, and answer
         `{"board": True, "detached": True, "pid", "log", "report", "levels"}`, `log` and `report` as text and `levels`
@@ -74,6 +75,7 @@ class DetachBoardService:
                     harness_timeouts=harness_timeouts,
                     max_limit_wait_hours=max_limit_wait_hours,
                     checks=checks,
+                    task_edits=task_edits,
                 )
             except REPORTED_ERRORS as error:
                 self._detacher.write_report(files.report, error_report(error))

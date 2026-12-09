@@ -54,6 +54,7 @@ TOKEN = "lease-token"
 CLAIM = f"card:{SUBTASK}"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 BEAT = NOW - timedelta(seconds=12.9)
 
 DONE_RESULTS = {"spec": {"path": "docs/specs/card.md"}}
@@ -268,6 +269,7 @@ def test_the_drive_gets_the_card_the_started_row_and_the_stop_the_controls_reach
                  id="per-phase-alone"),
     pytest.param({"max_limit_wait_hours": 6.0}, RunConfig(max_limit_wait_hours=6.0), id="max-limit-wait"),
     pytest.param({"checks": CHECK}, RunConfig(check=CHECK), id="checker"),
+    pytest.param({"task_edits": EDITS}, RunConfig(task_edits=EDITS), id="task-edits"),
 ])
 def test_the_driver_is_built_once_from_the_recorded_started_run(overrides, config):
     rig = a_rig()

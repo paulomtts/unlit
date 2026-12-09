@@ -51,6 +51,8 @@ FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 REFRESHED = [("refresh_repository", ROOT)]
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 OTHER = CheckConfig(commands=["uv run ruff check"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
+OTHER_EDITS = {"name": "task", "remove": ["review"]}
 
 
 @dataclass
@@ -234,6 +236,36 @@ def test_a_resume_of_a_run_without_a_checker_stays_without_one():
 
     assert pre.run_record.config.check is None
     assert "check" not in pre.run_record.model_dump(mode="json", exclude={"stories"})["config"]
+
+
+def test_a_fresh_run_records_its_task_edits():
+    rig = a_seeded_rig()
+
+    pre = rig.fresh(task_edits=EDITS)
+    default = rig.fresh()
+
+    assert (pre.run_record.config.task_edits, default.run_record.config.task_edits) == (EDITS, None)
+    assert "task_edits" not in default.run_record.model_dump(mode="json", exclude={"stories"})["config"]
+
+
+def test_a_resume_keeps_the_recorded_task_edits():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run(task_edits=EDITS))
+
+    given = rig.resume(task_edits=OTHER_EDITS)
+    omitted = rig.resume()
+
+    assert (given.run_record.config.task_edits, omitted.run_record.config.task_edits) == (EDITS, EDITS)
+
+
+def test_a_resume_of_a_run_without_task_edits_stays_without_them():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run())
+
+    pre = rig.resume(task_edits=EDITS)
+
+    assert pre.run_record.config.task_edits is None
+    assert "task_edits" not in pre.run_record.model_dump(mode="json", exclude={"stories"})["config"]
 
 
 def test_a_resume_with_a_launcher_and_a_harness_override_keeps_the_recorded_checker():

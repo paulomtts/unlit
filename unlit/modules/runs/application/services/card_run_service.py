@@ -53,6 +53,7 @@ class CardRunService:
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
         checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """Run the card `card_id` of the repository at `root` once, and answer its payload.
 
@@ -83,6 +84,7 @@ class CardRunService:
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
             checks=checks,
+            task_edits=task_edits,
         )
         with self.recorded(pre) as token:
             return self.engine(pre, token, commands=commands, allow_no_verification=allow_no_verification)

@@ -1090,3 +1090,93 @@ def test_a_config_with_a_checker_honours_the_dump_filters():
     assert "check" not in config.model_dump(mode="json", exclude={"check"})
     assert cleared.model_dump(mode="json") == TODAYS_CONFIG_DUMP
     assert config.model_copy(update={"verify": ["v"]}).check == A_CHECKER
+
+
+AN_EDITS = {"name": "task", "remove": ["validate_plan"]}
+A_LOADED_PROMPT_EDITS = {
+    "name": "task",
+    "steps": ["plan", "changelog"],
+    "step": {"changelog": {"after": "plan", "prompt": {"path": "p.md", "text": "Write the changelog.\n"}}},
+}
+
+
+def test_a_config_with_no_edits_dumps_as_it_did():
+    config = RunConfig()
+
+    assert (config.model_dump(mode="json"), config.model_dump(), json.loads(config.model_dump_json())) == (
+        TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP,
+    )
+    assert "task_edits" not in config.model_dump_json()
+    assert (
+        RunConfig.model_validate({}).task_edits,
+        RunConfig.model_validate(TODAYS_CONFIG_DUMP).task_edits,
+        RunConfig.model_validate_json(json.dumps(TODAYS_CONFIG_DUMP)).task_edits,
+        RunConfig.model_validate({"task_edits": None}).task_edits,
+    ) == (None, None, None, None)
+    assert RunConfig.model_validate({"task_edits": None}).model_dump(mode="json") == TODAYS_CONFIG_DUMP
+
+
+@pytest.mark.parametrize("edits", [
+    pytest.param(AN_EDITS, id="a-removal"),
+    pytest.param(A_LOADED_PROMPT_EDITS, id="a-loaded-prompt"),
+])
+def test_a_config_with_edits_round_trips(edits):
+    config = RunConfig(task_edits=edits)
+    dumped = config.model_dump(mode="json")
+    through_json = RunConfig.model_validate_json(config.model_dump_json())
+
+    assert dumped == {**TODAYS_CONFIG_DUMP, "task_edits": edits}
+    assert config.model_dump()["task_edits"] == edits
+    assert json.loads(config.model_dump_json())["task_edits"] == edits
+    assert (RunConfig.model_validate(dumped), through_json) == (config, config)
+    assert through_json.task_edits == edits
+
+
+def test_a_loaded_prompt_keeps_its_text_byte_for_byte():
+    config = RunConfig(task_edits=A_LOADED_PROMPT_EDITS)
+
+    loaded = RunConfig.model_validate_json(config.model_dump_json())
+
+    assert loaded.task_edits["step"]["changelog"]["prompt"]["text"] == "Write the changelog.\n"
+
+
+def test_a_run_without_edits_dumps_its_config_without_the_key():
+    run = a_bare_run()
+
+    assert "task_edits" not in run.model_dump(mode="json", exclude={"stories"})["config"]
+    assert "task_edits" not in run.model_dump()["config"]
+    assert "task_edits" not in json.loads(run.model_dump_json())["config"]
+
+    edited = a_bare_run(config=RunConfig(task_edits=AN_EDITS))
+    upsert = edited.model_dump(mode="json", exclude={"stories"})
+
+    assert upsert["config"]["task_edits"] == AN_EDITS
+    assert json.loads(edited.model_dump_json())["config"]["task_edits"] == AN_EDITS
+    assert Run.model_validate_json(edited.model_dump_json()) == edited
+    assert Run.model_validate({**upsert, "stories": []}) == edited
+
+
+@pytest.mark.parametrize("check, task_edits, expected", [
+    pytest.param(None, None, TODAYS_CONFIG_DUMP, id="neither"),
+    pytest.param(A_CHECKER, None, {**TODAYS_CONFIG_DUMP, "check": A_CHECKER_DUMP}, id="checker-only"),
+    pytest.param(None, AN_EDITS, {**TODAYS_CONFIG_DUMP, "task_edits": AN_EDITS}, id="edits-only"),
+    pytest.param(A_CHECKER, AN_EDITS, {**TODAYS_CONFIG_DUMP, "check": A_CHECKER_DUMP, "task_edits": AN_EDITS},
+                 id="both"),
+])
+def test_the_checker_and_the_edits_are_left_out_apart(check, task_edits, expected):
+    config = RunConfig(check=check, task_edits=task_edits)
+
+    assert (config.model_dump(mode="json"), config.model_dump(), json.loads(config.model_dump_json())) == (
+        expected, expected, expected,
+    )
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param(["x"], id="a-list"),
+    pytest.param("x", id="a-string"),
+])
+def test_a_stored_edits_value_that_is_not_an_object_is_refused(value):
+    with pytest.raises(ValidationError) as raised:
+        RunConfig.model_validate({"task_edits": value})
+
+    assert [error["type"] for error in raised.value.errors()] == ["dict_type"]

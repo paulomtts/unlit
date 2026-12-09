@@ -76,3 +76,15 @@ def test_a_resumed_card_run_keeps_its_checker():
     )
 
     assert answer.config.check == checker
+
+
+def test_a_resumed_card_run_keeps_its_edits():
+    edits = {"name": "task", "remove": ["validate_plan"]}
+    run = recorded_with(task_edits=edits)
+
+    answer = resumed(
+        run, commands=("new",), allow_no_verification=True, launcher="direct", isolation_warning="w",
+        harness_override=(None, {"review": 60.0}),
+    )
+
+    assert answer.config.task_edits == edits

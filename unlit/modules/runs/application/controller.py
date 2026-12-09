@@ -371,4 +371,5 @@ def _arguments(cmd: StartRun) -> dict[str, Any]:
         "harness_timeouts": cmd.harness_timeouts,
         "max_limit_wait_hours": cmd.max_limit_wait_hours,
         "checks": cmd.checks,
+        "task_edits": cmd.task_edits,
     }

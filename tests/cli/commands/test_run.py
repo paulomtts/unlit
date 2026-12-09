@@ -44,6 +44,7 @@ from unlit.modules.runstore.contract import LeaseLostError
 
 ROOT = Path("/w/repo")
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 SETTLED = RunSettled(ROOT, RecordedSettings(), "main")
 CARD_ARGS = ["run", "--card", "c1", "--branch-prefix", "m9"]
 MILESTONE_ARGS = ["run", "--milestone", "M9", "--branch-prefix", "m9"]
@@ -186,6 +187,8 @@ def test_the_flags_reach_settle_as_typed(client, args, verify_json, sent):
                  id="dry-run-keeps-the-settled-values"),
     pytest.param([*CARD_ARGS, "--detach"], RunSettled(ROOT, RecordedSettings(check=CHECK), "main"),
                  StartRun(RunCard("c1", "m9"), ROOT, "main", detach=True, checks=CHECK), id="checker-with-detach"),
+    pytest.param(CARD_ARGS, RunSettled(ROOT, RecordedSettings(task_edits=EDITS), "main"),
+                 StartRun(RunCard("c1", "m9"), ROOT, "main", task_edits=EDITS), id="task-edits"),
 ])
 def test_the_settled_values_reach_run(client, args, settled, sent):
     runs = a_controller(settled=settled)
