@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from unlit.modules.workflow.domain.declaration import DeclarationProblem
 from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
     BoardError,
@@ -22,6 +23,7 @@ from unlit.modules.workflow.domain.errors import (
     RoleBundleError,
     UntaggedDocumentsError,
     VerifyError,
+    WorkflowDeclarationError,
     WorkflowError,
 )
 
@@ -231,3 +233,12 @@ def test_checkpoint_mismatch_carries_its_message():
     error = CheckpointMismatch(message)
 
     assert (str(error), isinstance(error, Exception), isinstance(error, RuntimeError)) == (message, True, False)
+
+
+def test_a_declaration_error_holds_its_problems_and_joins_them():
+    given = [DeclarationProblem("gates[1]", "a"), DeclarationProblem("", "b")]
+
+    error = WorkflowDeclarationError(given)
+
+    assert (error.problems, str(error), isinstance(error, ValueError)) == (tuple(given), "gates[1]: a; b", True)
+    assert (WorkflowDeclarationError([]).problems, str(WorkflowDeclarationError([]))) == ((), "")

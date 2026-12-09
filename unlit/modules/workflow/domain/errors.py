@@ -1,6 +1,9 @@
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from unlit.modules.workflow.domain.declaration import DeclarationProblem
 
 
 class AgentPhaseFailed(RuntimeError):
@@ -270,3 +273,14 @@ class Escalated(Exception):
 class CheckpointMismatch(Exception):
     """A checkpoint saved under another digest of the workflow was asked to resume it; nothing was run or recorded. The
     text is the message it was given."""
+
+
+class WorkflowDeclarationError(ValueError):
+    """A workflow declaration with problems: `problems` holds every one, as a tuple in the order given. The text is each
+    problem as `<key>: <message>`, the message alone when the key is empty, joined by `"; "`."""
+
+    def __init__(self, problems: Sequence["DeclarationProblem"]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("; ".join(
+            f"{problem.key}: {problem.message}" if problem.key else problem.message for problem in self.problems
+        ))

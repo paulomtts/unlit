@@ -2,8 +2,15 @@ import dataclasses
 
 import pytest
 
-from unlit.modules.workflow.domain.declaration import UNDECLARABLE_PHASE_NAMES, DeclarationProblem, Registry, StepEntry
+from unlit.modules.workflow.domain.declaration import (
+    UNDECLARABLE_PHASE_NAMES,
+    Bundled,
+    DeclarationProblem,
+    Registry,
+    StepEntry,
+)
 from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
+from unlit.modules.workflow.domain.phases import Step, Workflow
 from unlit.modules.workflow.domain.results import CriticResult, ExploreResult
 
 OTHER_UNDECLARABLE = {
@@ -80,3 +87,15 @@ def test_a_registry_is_frozen_and_compares_by_value():
 def test_the_undeclarable_names_are_the_reserved_keys_and_these_eleven():
     assert UNDECLARABLE_PHASE_NAMES == frozenset(set(RESERVED_CONTEXT_KEYS) | OTHER_UNDECLARABLE)
     assert (len(UNDECLARABLE_PHASE_NAMES), isinstance(UNDECLARABLE_PHASE_NAMES, frozenset)) == (22, True)
+
+
+def test_a_bundled_record_compares_by_value():
+    workflow = Workflow("task", (Step("verify", run_a),))
+    bundled = Bundled(workflow, frozenset({"verify"}))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(bundled, "fixed", frozenset())
+    assert (
+        bundled == Bundled(Workflow("task", (Step("verify", run_a),)), frozenset({"verify"})),
+        bundled == Bundled(workflow, frozenset()),
+        bundled == Bundled(Workflow("integrate", workflow.phases), frozenset({"verify"})),
+    ) == (True, False, False)

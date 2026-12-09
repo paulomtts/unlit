@@ -1,5 +1,6 @@
 """The vocabulary a workflow declaration is written in: the registry of named steps, gates, predicates and result
-records, one problem found in a declaration, and the phase names a declaration may not use."""
+records, one problem found in a declaration, the phase names a declaration may not use, and a bundled workflow as
+read."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -8,6 +9,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
+from unlit.modules.workflow.domain.phases import Workflow
 
 UNDECLARABLE_PHASE_NAMES: frozenset[str] = frozenset(RESERVED_CONTEXT_KEYS) | frozenset({
     "result",
@@ -51,3 +53,11 @@ class Registry:
     gates: Mapping[str, Callable[..., Any]]
     predicates: Mapping[str, Callable[..., bool]]
     results: Mapping[str, type[BaseModel]]
+
+
+@dataclass(frozen=True)
+class Bundled:
+    """A bundled workflow as read: the `workflow`, and the names of its phases its declaration marks `fixed`."""
+
+    workflow: Workflow
+    fixed: frozenset[str]
