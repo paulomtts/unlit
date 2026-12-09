@@ -328,6 +328,106 @@ def test_agent_reason_and_done_read_attributes_as_well_as_keys():
     ])
 
 
+def golden_done_lines():
+    return [
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: abcd1234",
+        "spec: docs/superpowers/specs/s.md",
+        "plan: docs/superpowers/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ]
+
+
+@dataclass(frozen=True)
+class AnAnswer:
+    ok: bool
+    feedback: str
+
+
+def test_a_done_comment_carries_the_advice_of_its_own_steps():
+    results = {
+        **done_results(),
+        "security_review": {"ok": True, "feedback": "rotate the key\nbefore release"},
+        "changelog": {"ok": True, "feedback": "  "},
+    }
+    expected = golden_done_lines()
+    expected.insert(-1, "advice (security_review): rotate the key before release")
+    body = done(results=results).body
+    assert body == "\n".join(expected)
+    assert "changelog" not in body
+
+
+def test_advice_cannot_open_a_board_link():
+    results = {**done_results(), "step": {"ok": True, "feedback": "see [[4f31e025-aaaa]] and [[[x]]]"}}
+    body = done(results=results).body
+    advice = [line for line in body.split("\n") if line.startswith("advice (step): ")]
+    assert len(advice) == 1
+    assert "[ [4f31e025-aaaa]]" in advice[0]
+    assert "[[" not in body
+
+
+def test_advice_breaks_no_link_split_by_a_line_break():
+    results = {**done_results(), "step": {"ok": True, "feedback": "[\n[x]]"}}
+    body = done(results=results).body
+    assert "advice (step): [ [x]]" in body.split("\n")
+    assert "[[" not in body
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"ok": True, "feedback": ""},
+        {"ok": True, "feedback": "   \n "},
+        {"ok": True, "feedback": "\n\r\n"},
+        {"ok": True, "feedback": None},
+        {"ok": True, "feedback": 7},
+        {"ok": True, "feedback": "x", "extra": 1},
+        {"feedback": "x"},
+        AnAnswer(ok=True, feedback="x"),
+        ["x"],
+        "x",
+        None,
+    ],
+    ids=["empty", "blank", "only-breaks", "none", "int", "extra-key", "no-ok", "attributes", "list", "str", "null"],
+)
+def test_only_an_ok_and_feedback_mapping_is_advice(value):
+    results = {**done_results(), "step": value}
+    assert done(results=results).body == "\n".join(golden_done_lines())
+
+
+def test_advice_follows_the_order_of_the_results():
+    results = {
+        **done_results(),
+        "b": {"ok": True, "feedback": "from b"},
+        "a": {"ok": True, "feedback": "from a"},
+    }
+    lines = done(results=results).body.split("\n")
+    findings = lines.index("review findings fixed: 2")
+    b = lines.index("advice (b): from b")
+    a = lines.index("advice (a): from a")
+    assert findings < b < a
+    assert lines[-1] == "unlit-key: r1/card-476f1040/done"
+
+
+def test_an_over_cap_advice_is_cut_and_the_key_line_survives():
+    results = {**done_results(), "step": {"ok": True, "feedback": "y" * 5000}}
+    body = done(results=results).body
+    lines = body.split("\n")
+    assert len(body) <= CAP
+    assert lines[0] == "unlit · done · run r1"
+    assert lines[-2] == "… (truncated; see `unlit status r1`)"
+    assert lines[-1] == "unlit-key: r1/card-476f1040/done"
+
+
+def test_advice_of_a_failed_advisory_step_still_reaches_the_card():
+    results = {**done_results(), "step": {"ok": False, "feedback": "x"}}
+    assert "advice (step): x" in done(results=results).body.split("\n")
+
+
 def canceled(*, before_phase="implement"):
     return compose_canceled(run_id=RUN, card_id=CARD, before_phase=before_phase, branch=BRANCH, relaunch=RELAUNCH)
 
