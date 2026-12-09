@@ -1,6 +1,6 @@
 """The vocabulary a workflow declaration is written in: the registry of named steps, gates, predicates and result
-records, one problem found in a declaration, the phase names a declaration may not use, a bundled workflow as read, and
-a flow as read."""
+records, one problem found in a declaration, the phase names a declaration may not use, a bundled workflow as read, a
+flow as read, and a flow's plan."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -112,3 +112,21 @@ class Flow:
     remove: tuple[str, ...]
     verify: bool
     tables: Mapping[str, Mapping[str, object]]
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """A built-in `step` the flow does not run because the step it `needs` was removed."""
+
+    step: str
+    needs: str
+
+
+@dataclass(frozen=True)
+class FlowPlan:
+    """A flow composed: the phase `tables` of the run's `task` in order, the built-in steps `left_out`, in `WORK_STEPS`
+    order, and the flow's `warnings`, in a fixed order."""
+
+    tables: tuple[Mapping[str, object], ...]
+    left_out: tuple[LeftOut, ...]
+    warnings: tuple[str, ...]
