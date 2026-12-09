@@ -1,9 +1,11 @@
 """The `task`, `integrate` and `repair` workflows, built from the steps of the services they are given, and the check
 that a workflow may run."""
 
+from dataclasses import replace
+
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
-from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
-from unlit.modules.workflow.application.logic.bundled_workflows import INTEGRATE, TASK, read_bundled
+from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT
+from unlit.modules.workflow.application.logic.bundled_workflows import CHECK_PHASES, INTEGRATE, TASK, read_bundled
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
@@ -18,7 +20,7 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import WorkflowDescription
 from unlit.modules.workflow.domain.declaration import Registry, StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError
-from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Retry, Step, Workflow
+from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.results import FixResult
 
 
@@ -65,11 +67,7 @@ class DeclaredWorkflowsService:
         if max_fixes is None:
             return workflow
         at = workflow.phase_names.index("verify")
-        checked = (
-            Step("check", self._checks.run, when=check_is_clean, skip_to="verify"),
-            *self._fix_and_recheck(max_fixes),
-        )
-        return Workflow(workflow.name, workflow.phases[:at] + checked + workflow.phases[at:])
+        return Workflow(workflow.name, workflow.phases[:at] + self._check_phases(max_fixes) + workflow.phases[at:])
 
     def integrate(self) -> Workflow:
         """The `integrate` workflow: `resolve`, judged by the held merge gate, then the `task` workflow's `verify`; two
@@ -80,7 +78,7 @@ class DeclaredWorkflowsService:
         """The `repair` workflow: the checked `task`'s `fix` then `recheck` for a `max_fixes` of at least 1, equal to
         those of `task(max_fixes)`; its caller seeds the context key `check`. Two calls with the same `max_fixes` give
         equal workflows."""
-        return Workflow("repair", self._fix_and_recheck(max_fixes))
+        return Workflow("repair", self._check_phases(max_fixes)[1:])
 
     def registry(self, checked: bool = False) -> Registry:
         """The words a declaration may use and the code each stands for, the very code `task()` and `integrate()` use;
@@ -124,20 +122,8 @@ class DeclaredWorkflowsService:
                 role_errors[role] = error
         workflow.validate(launcher_timeout=LAUNCHER_TIMEOUT, input_names=INPUT_NAMES, role_errors=role_errors)
 
-    def _fix_and_recheck(self, max_fixes: int) -> tuple[AgentPhase, Step]:
-        fix = AgentPhase(
-            "fix",
-            role="fixer",
-            inputs=("branch", "base_branch", "findings", "checks", "protected", "verification", "feedback"),
-            result=FixResult,
-            gates=(self._checks.protected_untouched_gate, self._checks.fix_committed_gate),
-            retry=Retry(2, ("schema_invalid",)),
-            timeout=agent_timeout(30),
-        )
-        recheck = Step(
-            "recheck",
-            self._checks.run,
-            gates=(no_findings_gate,),
-            on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None,
-        )
-        return fix, recheck
+    def _check_phases(self, max_fixes: int) -> tuple[Step | AgentPhase, ...]:
+        check, fix, recheck = read_bundled(
+            {"name": "check", "phases": CHECK_PHASES}, self.registry(checked=True)
+        ).workflow.phases
+        return check, fix, replace(recheck, on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None)

@@ -2,13 +2,14 @@ import copy
 
 import pytest
 
-from unlit.modules.workflow.application.logic.bundled_workflows import INTEGRATE, TASK, read_bundled
+from unlit.modules.workflow.application.logic.bundled_workflows import CHECK_PHASES, INTEGRATE, TASK, read_bundled
 from unlit.modules.workflow.domain.declaration import Bundled, Registry, StepEntry
 from unlit.modules.workflow.domain.errors import WorkflowDeclarationError
-from unlit.modules.workflow.domain.phases import Step, Workflow
+from unlit.modules.workflow.domain.phases import Goto, Step, Workflow
 from unlit.modules.workflow.domain.results import (
     CriticResult,
     ExploreResult,
+    FixResult,
     ImplementResult,
     PlanResult,
     ResolveResult,
@@ -213,3 +214,29 @@ def test_reading_leaves_the_document_as_it_was():
     read_bundled(TASK, REGISTRY)
     read_bundled(INTEGRATE, REGISTRY)
     assert (TASK, INTEGRATE) == (task_before, integrate_before)
+
+
+def run_check(*args, **kwargs):
+    raise AssertionError("a reader called run_check")
+
+
+def check_is_clean(*args, **kwargs):
+    raise AssertionError("a reader called check_is_clean")
+
+
+CHECKED_REGISTRY = Registry(
+    steps={**REGISTRY.steps, "run_check": StepEntry(run_check)},
+    gates={**REGISTRY.gates, **dict.fromkeys(("no_findings", "protected_untouched", "fix_committed"), gate)},
+    predicates={**REGISTRY.predicates, "check_is_clean": check_is_clean},
+    results={**REGISTRY.results, "fix": FixResult},
+)
+
+
+def test_the_check_phases_are_check_fix_recheck():
+    check_before, task_before = copy.deepcopy(CHECK_PHASES), copy.deepcopy(TASK)
+    bundled = read_bundled({"name": "check", "phases": CHECK_PHASES}, CHECKED_REGISTRY)
+    assert bundled.workflow.phase_names == ("check", "fix", "recheck")
+    assert bundled.fixed == frozenset()
+    assert [table for table in CHECK_PHASES if "fixed" in table] == []
+    assert bundled.workflow.phase("recheck").on_fail == Goto("fix", 1)
+    assert (CHECK_PHASES, TASK) == (check_before, task_before)

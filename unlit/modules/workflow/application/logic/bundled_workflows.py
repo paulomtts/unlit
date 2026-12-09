@@ -1,5 +1,5 @@
-"""The bundled `task` and `integrate` workflows, written as declarations in the phase-table grammar, and the reading of
-one such declaration into its workflow and the names of its fixed phases."""
+"""The bundled `task` and `integrate` workflows and the check phases, written as declarations in the phase-table
+grammar, and the reading of one such declaration into its workflow and the names of its fixed phases."""
 
 from collections.abc import Mapping
 from typing import Any
@@ -105,6 +105,22 @@ INTEGRATE: Mapping[str, Any] = {
 }
 """The `integrate` workflow as a declaration: `resolve`, then the `task` declaration's `verify` table without `fixed`;
 it names only words of the unchecked registry."""
+
+CHECK_PHASES: list[Mapping[str, Any]] = [
+    {"name": "check", "step": "run_check", "when": "check_is_clean", "skip_to": "verify"},
+    {
+        "name": "fix",
+        "role": "fixer",
+        "inputs": ["branch", "base_branch", "findings", "checks", "protected", "verification", "feedback"],
+        "result": "fix",
+        "gates": ["protected_untouched", "fix_committed"],
+        "retry": {"max_attempts": 2, "on": ["schema_invalid"]},
+        "timeout_minutes": 30,
+    },
+    {"name": "recheck", "step": "run_check", "gates": ["no_findings"], "on_fail": {"phase": "fix", "max_loops": 1}},
+]
+"""The check phases as three phase tables, `check`, `fix` and `recheck`, none `fixed`; they name only words of the
+checked registry."""
 
 
 def read_bundled(document: object, registry: Registry) -> Bundled:
