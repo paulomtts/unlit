@@ -672,12 +672,6 @@ def _runs(
         milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
     )
 
-    def digests(cap: int | None) -> dict[str, str]:
-        return {each.name: each.digest for each in workflow.describe_workflows(DescribeWorkflows(cap)).workflows}
-
-    def task_digest(cap: int | None) -> str:
-        return digests(cap)["task"]
-
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
 
@@ -712,7 +706,7 @@ def _runs(
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, records, drivers, comments, clock)
     board_runs = BoardRunService(board_preflights, milestones.run_async, graph)
-    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, task_digest)
+    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, steps.workflow_digests)
 
     return RunsController(
         cards,

@@ -11,19 +11,25 @@ from tests.modules.runs.application.services.story_rig import (
     A1_BRANCH,
     A2,
     A2_BRANCH,
+    EDITS,
+    NO_LONGER_RESOLVES,
     NOW,
+    PROBLEMS,
     ROOT,
     TASK_DIGEST,
     TASK_RUN_ID,
     TOKEN,
     A,
+    AskedDigests,
     Rig,
     a_recorded_task_run,
     a_rig,
     a_task_checkpoint,
     an_in_flight_subtask,
     checked_task_digest,
+    edited_task_digest,
     post,
+    refusing_edits,
 )
 from tests.modules.runs.builders import a_checkpoint, an_attempt
 from unlit.kernel.stop import StopSignal
@@ -36,6 +42,7 @@ from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
+    InvalidWorkflowError,
     LeaseHeldError,
     NotResumableError,
     RunIsLiveError,
@@ -497,4 +504,48 @@ def test_a_checked_card_run_refuses_a_checkpoint_saved_with_no_checker():
         f"workflow changed since checkpoint: checkpoint #3 of card {A1} in run {TASK_RUN_ID!r} was saved under digest"
         f" {TASK_DIGEST}, but workflow 'task' now has digest {checked_task_digest(3)}; {FRESH}",
         [],
+    )
+
+
+@pytest.mark.parametrize("cap, check", [
+    pytest.param(3, CheckConfig(commands=["c"], max_fixes=3), id="checked"),
+    pytest.param(None, None, id="no-checker"),
+])
+@pytest.mark.parametrize("unedited, continued", [
+    pytest.param(False, True, id="under-its-own-workflow-s-digest"),
+    pytest.param(True, False, id="under-the-unedited-digest"),
+])
+def test_a_task_resume_judges_by_the_runs_own_workflow(cap, check, unedited, continued):
+    unedited_digest = TASK_DIGEST if cap is None else checked_task_digest(cap)
+    checkpoint = a_task_checkpoint(digest=unedited_digest if unedited else edited_task_digest(cap, EDITS))
+    rig = a_resume_rig([checkpoint])
+    asked = AskedDigests(rig.workflow_digests)
+    rig.workflow_digests = asked
+    run = a_recorded_task_run(config=RunConfig(check=check, task_edits=dict(EDITS)))
+
+    if continued:
+        resume(rig, run)
+    else:
+        with pytest.raises(CheckpointMismatchError):
+            resume(rig, run)
+
+    assert (asked.calls, [entry[8] for entry in rig.driven()]) == ([(cap, EDITS)], [checkpoint] if continued else [])
+
+
+def test_recorded_edits_that_no_longer_resolve_refuse_the_resume():
+    rig = a_resume_rig()
+    rig.workflow_digests = refusing_edits
+    queue_a_leftover(rig)
+    run = a_recorded_task_run([an_in_flight_subtask(phases=[PLAN])], config=RunConfig(task_edits=dict(EDITS)))
+
+    with pytest.raises(CheckpointMismatchError) as caught:
+        resume(rig, run)
+
+    assert str(caught.value) == (
+        f"the workflow run {TASK_RUN_ID!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work"
+        " with unlit run --card"
+    )
+    assert (type(caught.value.__cause__), caught.value.__cause__.problems) == (InvalidWorkflowError, PROBLEMS)
+    assert (rig.journal, rig.posts(), rig.outbox.rows["k1"].state, rig.driven_from) == (
+        [("hold", TASK_RUN_ID, (CLAIM,)), ("release", TOKEN)], [], "pending", [],
     )

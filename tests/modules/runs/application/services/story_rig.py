@@ -161,10 +161,6 @@ class AskedDigests:
         return self.answer(cap, edits)
 
 
-def task_digest_by_cap(cap: int | None) -> str:
-    return TASK_DIGEST if cap is None else checked_task_digest(cap)
-
-
 @dataclass
 class Rig:
     journal: list[tuple]
@@ -265,7 +261,7 @@ class Rig:
     def task_resumes(self) -> TaskResumeService:
         return TaskResumeService(
             self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
-            self.clock, task_digest_by_cap,
+            self.clock, self.workflow_digests,
         )
 
     def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:

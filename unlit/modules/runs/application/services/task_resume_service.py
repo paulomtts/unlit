@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
@@ -13,7 +13,7 @@ from unlit.modules.runs.application.logic.checkpoint_resume_phase import checkpo
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.continuable_checkpoint import pending_phase
 from unlit.modules.runs.application.logic.kept_suite import keeps_no_gate, kept_suite
-from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice
+from unlit.modules.runs.application.logic.relaunch_command import no_suite_advice, relaunch_command
 from unlit.modules.runs.application.logic.resume_refusals import refuse_ended_task_run
 from unlit.modules.runs.application.logic.resume_selection import orphan_attempts, select_resumable
 from unlit.modules.runs.application.logic.suite_warnings import kept_suite_warnings
@@ -23,19 +23,23 @@ from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.card_run_service import DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.domain.errors import (
+    CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
+    InvalidWorkflowError,
     LeaseHeldError,
     NotResumableError,
     RunIsLiveError,
 )
 from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.resume import CARD_WORKFLOW
 
 
 class TaskResumeService:
     """The resume of a `task` run: its one in-flight or escalated subtask continued from its checkpoint, under the
-    run's own lease. `task_digest` answers the walk's `task` digest for a cap (`None` for a run with no checker).
-    Construction does nothing."""
+    run's own lease. `workflow_digests` answers, for a cap (`None` for a run with no checker) and a run's task edits
+    (`None` for a run with no declaration), each workflow's digest by name, and raises `InvalidWorkflowError` for
+    edits the workflow refuses. Construction does nothing."""
 
     def __init__(
         self,
@@ -44,14 +48,14 @@ class TaskResumeService:
         drivers: DriverFactory,
         comments: CommentOutboxService,
         clock: Clock,
-        task_digest: Callable[[int | None], str],
+        workflow_digests: Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]],
     ) -> None:
         self._records = records
         self._board = board
         self._drivers = drivers
         self._comments = comments
         self._clock = clock
-        self._task_digest = task_digest
+        self._workflow_digests = workflow_digests
 
     def resume(self, run: Run, *, root: Path, commands: Sequence[str] = ()) -> dict[str, Any]:
         """Continue the one subtask of `run` that `select_resumable` picks, in the repository at `root`, and answer its
@@ -71,8 +75,10 @@ class TaskResumeService:
         meanwhile is `NotResumableError` with nothing written (a run the records no longer answer is not). A newest
         checkpoint that an escalation ended, holding no turn, gives way to the card's newest `turn` checkpoint of this
         run, when there is one, so the failed phase runs again. Then the
-        card's checkpoint is judged (`checkpoint_resume_phase`) against the `task` digest for the cap of `run`
-        (`check_cap`): its refusal propagates with nothing written.
+        card's checkpoint is judged (`checkpoint_resume_phase`) against the `task` digest of `workflow_digests` for the
+        cap (`check_cap`) and the task edits of `run`: edits the workflow refuses raise `CheckpointMismatchError`
+        naming the run, the workflow's problems and `unlit run --card`, chained from the refusal; that refusal and
+        the judgement's propagate with nothing written.
         An escalated
         subtask whose checkpoint keeps neither suite nor opt-out is then `NotResumableError` (`no_suite_advice`), nothing
         written. Otherwise the run's leftover comments
@@ -115,7 +121,7 @@ class TaskResumeService:
             checkpoint = self._records.latest_checkpoint(subtask.card_id)
             if checkpoint is not None and checkpoint.reason == "escalated" and pending_phase(checkpoint.agent) is None:
                 checkpoint = self._records.run_checkpoint(run.id, subtask.card_id, turn_only=True) or checkpoint
-            task_digest = self._task_digest(check_cap(run.config))
+            task_digest = _run_digests(self._workflow_digests, run)[CARD_WORKFLOW]
             checkpoint_resume_phase(checkpoint, card_id=subtask.card_id, run_id=run.id, task_digest=task_digest)
             ungated = keeps_no_gate(checkpoint.agent)
             if subtask.status == "escalated" and ungated:
@@ -169,3 +175,15 @@ class TaskResumeService:
             discarded=discarded,
             took_over=displaced,
         )
+
+
+def _run_digests(
+    workflow_digests: Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]], run: Run,
+) -> Mapping[str, str]:
+    try:
+        return workflow_digests(check_cap(run.config), run.config.task_edits)
+    except InvalidWorkflowError as error:
+        raise CheckpointMismatchError(
+            f"the workflow run {run.id!r} recorded no longer resolves ({error}); start new work with"
+            f" {relaunch_command(run)}"
+        ) from error
