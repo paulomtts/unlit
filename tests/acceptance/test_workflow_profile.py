@@ -381,3 +381,38 @@ def test_a_prompt_edited_after_the_run_started_does_not_change_its_resume(trial:
     assert made, trial.attempts(run_id)
     brief = trial.brief(run_id, made[-1])
     assert (brief.startswith(FIRST_REVIEW), SECOND_REVIEW.strip() in brief) == (True, False), brief
+
+
+MISSING_KEY = "workflow.task.step.security_review.prompt"
+"""The key of a security step whose prompt names no file."""
+
+MISSING_MESSAGE = "names no file: .unlit/prompts/missing.md"
+"""The problem of a security step whose prompt names no file."""
+
+
+def test_a_missing_prompt_refuses_the_run_and_the_check_alike(trial: Trial) -> None:
+    owners_flow(trial, ".unlit/prompts/missing.md")
+    before = trial.refs()
+
+    code, envelope = trial.run_card()
+    checked, report = trial.invoke("profile", "check", str(trial.repo))
+
+    assert (code, envelope["error"]["type"]) == (3, "InvalidProfileError"), envelope
+    assert f"{MISSING_KEY}: {MISSING_MESSAGE}" in envelope["error"]["message"], envelope
+    assert (checked, report["error"]["type"]) == (1, "ProfileInvalid"), report
+    assert {"key": MISSING_KEY, "message": MISSING_MESSAGE} in report["error"]["problems"], report
+    assert (trial.run_rows(), trial.refs()) == ([], before)
+
+
+def test_an_unknown_workflow_is_refused(trial: Trial) -> None:
+    trial.seed(QUICK_FLOW)
+    before = trial.refs()
+
+    result = CliRunner(env={"COLUMNS": "1000"}).invoke(
+        trial.app.cli, trial.run_args("--workflow", "nope"), obj=trial.app,
+    )
+
+    said = " ".join(result.output.replace("│", " ").split())
+    assert result.exit_code == 2, result.output
+    assert f"'--workflow': names no workflow of {trial.repo / 'unlit.toml'}; it has: quick" in said, said
+    assert (trial.run_rows(), trial.refs()) == ([], before)
