@@ -1437,3 +1437,117 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_integration_service.py::test_without_a_checker_integrate_makes_the_calls_it_made`.
 - **Commit.** `13bbb79` (a step loops back), `3f8025f` (the checked task), `f80cbc7` (the check after Integrate).
 - **Milestone 5.** The replay need expect nothing.
+
+## A repository's profile states the flows of `task`, with its own steps and prompts
+
+- **`am`.** `task` is one fixed tuple of phases (`TASK` in `src/agent_manager/workflow/task.py`), each with its role's
+  bundled prompt and model. A repository cannot remove a phase, add one, change a prompt, a model or an input list,
+  or name another flow for a run.
+- **`unlit`.** Every table under `[workflow]` of `unlit.toml` is a flow; `task` is the one a run uses unless
+  `unlit run --workflow NAME` names another, and the run records it, so a resume keeps it. A flow lists its work steps
+  (`steps`) or removes built-in ones (`remove`), and a step table changes a built-in step (`prompt`, `instructions`,
+  `model`, `inputs`, `on_fail`, `max_loops`, `timeout_minutes`) or describes an own step: an agent step with a prompt
+  file, or a command step with `run`, answering `{ok, feedback}` and blocking or advising. A prompt file is read once,
+  when the run starts, and its text is recorded with the run. `unlit workflow show` prints a flow phase by phase.
+  With no `[workflow]` table, a run is the fourteen phases of `task`, digests and briefs unchanged.
+- **Differs from.** No `am` test and no recording: no recorded run has a `[workflow]` table. The pins are
+  `tests/acceptance/test_workflow_profile.py`, `tests/modules/workflow/application/logic/test_read_flow.py`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_an_empty_flow_is_the_bundled_tables`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_an_own_agent_step_becomes_a_phase_table` and
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_a_command_step_becomes_a_step_table`.
+- **Commit.** `393371ee` (the workflow table), `cacf189e` (a table of flows), `3a50f322` (the prompt files),
+  `872fb020` (a flow's document is read), `fed981f6` (the run's task from a flow), `73c79f86` (a run chooses its
+  flow), `c8bcc3f0` (profile check judges the table), `15765e1b` (`unlit workflow show`).
+- **Milestone 5.** The replay need expect nothing.
+
+## A built-in step adapts to the flow it is in
+
+- **`am`.** Every phase of `TASK` (`src/agent_manager/workflow/task.py`) reads a fixed input list and holds fixed
+  gates. `plan_check` skips to `docs_commit` when a validated plan is found, `mark_validated` stamps the plan, and
+  `docs_commit` (`src/agent_manager/steps/docs_commit.py`) commits a spec and a plan, both required, tagged with the
+  plan's `Plan-Hash`.
+- **`unlit`.** The engine places its own steps around the work steps a flow keeps: `plan_check` and `mark_validated`
+  only when the flow has `validate_plan`, `docs_commit` whenever it has `spec` or `plan`. A built-in step whose input
+  comes from a step not before it reads a stand-in (`card` and `parent_story` for `spec_path`; `spec_path`, or those
+  two, for `plan_path`) or nothing, and is told so by an engine note (`no_explore`, `no_spec`, `no_plan`,
+  `no_plan_hash`). The `plan_hash` gate does not apply without `docs_commit`, the `review` gate becomes
+  `review_commits`, and `verification` moves to `worktree` without `explore`. `docs_commit` commits a plan alone
+  (`commit_plan`) or a spec alone (`commit_spec`), the spec's hash being the `Plan-Hash` when there is no plan. A
+  validator whose subject is removed is left out with it. A step with the repository's prompt gets the engine notes
+  its place in the flow needs.
+- **Differs from.** No `am` test and no recording: the built-in flow is unchanged and no recorded run has another. The
+  pins are `tests/modules/workflow/application/logic/test_compose_flow.py::test_the_quick_flow`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_without_explore_spec_loses_the_input_and_is_told`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_without_plan_the_spec_is_committed_and_the_tags_stay`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_a_removed_subject_takes_its_validator_with_it`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_the_notes_of_an_own_prompt`,
+  `tests/modules/workflow/application/logic/test_engine_notes.py` and
+  `tests/acceptance/test_workflow_profile.py::test_a_spec_without_a_plan_lands_on_the_branch`.
+- **Commit.** `07d174c3` (the steps and gates a shortened flow needs), `e3540460` (a built-in step adapts to its flow),
+  `6b8fbccf` (the work steps ordered, the bookkeeping placed), `8fc5d45c` (the engine notes).
+- **Milestone 5.** The replay need expect nothing.
+
+## `verify` can be left out of a flow
+
+- **`am`.** `Step("verify", verify.run_suite, …)` is a fixed phase of `TASK` (`src/agent_manager/workflow/task.py`):
+  every subtask runs the suite, and only `allow_no_verification` (`src/agent_manager/cli.py`) runs without one.
+- **`unlit`.** A flow with `verify = false` has no `verify` step: no suite runs on its subtasks, `check` skips to
+  `mark_done`, and the `verification` gate does not apply. It says so in `unlit workflow show`'s `warnings`, in each
+  subtask's `warnings` in the run's report, and in the done comment (`verified: nothing (this flow has no verify
+  step)`). Merged bases and Integrate still verify with `verify.commands`.
+- **Differs from.** No `am` test and no recording: no recorded run has a flow. The pins are
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_check_skips_to_mark_done_without_verify`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_without_verify_the_verification_gate_does_not_apply`,
+  `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_says_when_nothing_was_verified` and
+  `tests/acceptance/test_workflow_profile.py::test_a_flow_without_verify_says_so`.
+- **Commit.** `6b8fbccf` (`verify` placed only when the flow has it), `6fee5d58` (the done comment says what was not
+  verified).
+- **Milestone 5.** The replay need expect nothing.
+
+## An input that names an earlier phase renders its result
+
+- **`am`.** `render_prompt` (`src/agent_manager/prompt.py`) resolves an input only from its fixed `_TABLE` and raises
+  `EngineError` for any other name, so a phase cannot read another phase's result unless the table has an entry for
+  it.
+- **`unlit`.** An input that names an earlier phase of the walk renders that phase's result; a flow's step may name
+  any step before it as an input, and an own step's answer reaches a later step that way.
+- **Differs from.** No `am` test and no recording: no built-in phase names another phase as an input, so the built-in
+  briefs are unchanged. The pins are
+  `tests/modules/workflow/application/logic/test_prompt.py::test_an_input_naming_an_earlier_phase_renders_its_result`,
+  `tests/modules/workflow/application/logic/test_prompt.py::test_an_earlier_phase_result_renders_even_when_empty` and
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_written_inputs_are_judged_as_written`.
+- **Commit.** `07d174c3` (a phase as an input), `7f31c962` (an own step's answer).
+- **Milestone 5.** The replay need expect nothing.
+
+## A card's done comment carries the advice of its own steps
+
+- **`am`.** `compose_done` (`src/agent_manager/comments.py`) writes "facts only, no agent text": the branch, the
+  commit count, the `Plan-Hash`, the documents, the `verified:` commands and the review findings fixed.
+- **`unlit`.** The done comment also gains one `advice (<step>): <feedback>` line for each own step whose `feedback`
+  is not blank, in the order the steps ran, on one line with every `[[` broken; an advisory step that failed still
+  advises. These lines are the only agent text the comment holds.
+- **Differs from.** No recording: no recorded run has an own step, so no recorded done comment changes. The pins are
+  `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_carries_the_advice_of_its_own_steps`,
+  `tests/modules/runs/application/logic/test_comments.py::test_advice_of_a_failed_advisory_step_still_reaches_the_card`,
+  `tests/modules/runs/application/logic/test_comments.py::test_advice_cannot_open_a_board_link` and
+  `tests/acceptance/test_workflow_profile.py::test_advice_reaches_the_card`.
+- **Commit.** `7f31c962` (an own step's answer), `15971e4c` (the advice in the done comment), `6fee5d58` (the advice
+  and the no-verify line).
+- **Milestone 5.** The replay need expect nothing.
+
+## A step's time limit is the launcher's
+
+- **`am`.** The launcher's time for an attempt is `AgentRunner.timeout_for(phase_name)`
+  (`src/agent_manager/dispatch.py`): the phase's override, else the run's default, else `DEFAULT_TIMEOUT` (1800 s). A
+  phase's own `timeout` (`agent_timeout` in `src/agent_manager/workflow/task.py`) is the turn's, raised above the
+  launcher's floor; it never sets the launcher's time.
+- **`unlit`.** A step's `timeout_minutes` is its launcher time: `timeout_for` takes the run's entry for the phase,
+  else the step's declared limit, else the run's default, else 1800 s. A step with no declared limit gets what it got
+  before.
+- **Differs from.** No recording: no recorded phase declares a limit, so every recorded timeout stays 1800. The pin is
+  `tests/modules/workflow/application/logic/test_dispatch.py::test_timeout_for` (its rows `an override beats the
+  declared limit`, `the declared limit beats the run default`, `the declared limit beats 1800` and `another phase's
+  override does not beat it`).
+- **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
+  run's entry and the run's default), `8fc5d45c` (a step's time limit).
+- **Milestone 5.** The replay need expect nothing.
