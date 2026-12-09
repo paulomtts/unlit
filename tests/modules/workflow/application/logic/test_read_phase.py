@@ -375,3 +375,18 @@ def test_the_problems_of_an_agent_phase_come_in_the_order_of_its_keys():
         ("on_fail", "must be a table"),
         ("colour", "is not a key of an agent phase"),
     ))
+
+
+def test_a_bundled_table_may_take_a_name_the_binding_owns():
+    assert read_phase({**STEP, "name": "worktree"}, REGISTRY, key="", bundled=True) == (Step("worktree", find), ())
+
+
+@pytest.mark.parametrize("table, expected", [
+    pytest.param({**STEP, "name": "Worktree"}, (("name", NAME_FORM),), id="capital letter"),
+    pytest.param({**STEP, "name": "worktree!"}, (("name", NAME_FORM),), id="punctuation"),
+    pytest.param({**STEP, "name": 3}, (("name", NAME_FORM),), id="not a string"),
+    pytest.param({"step": "find"}, (("name", "is required"),), id="no name"),
+])
+def test_a_bundled_table_still_has_its_name_judged(table, expected):
+    phase, problems = read_phase(table, REGISTRY, key="", bundled=True)
+    assert (phase, pairs(problems)) == (None, expected)

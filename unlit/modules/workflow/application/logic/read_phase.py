@@ -59,8 +59,9 @@ def read_phase(
     problem about a name the registry lacks lists the names it holds, sorted.
 
     `after` and `before` are skipped, not judged; with `bundled`, `fixed` is too, and without it `fixed` is a key the
-    kind does not have. What only the whole workflow can judge (where `skip_to` and `on_fail.phase` point, the role,
-    the inputs, a duplicate name, `best_effort` beside `on_fail`) is accepted.
+    kind does not have. A name of `UNDECLARABLE_PHASE_NAMES` is a problem without `bundled` and accepted with it; the
+    name's presence and form are judged either way. What only the whole workflow can judge (where `skip_to` and
+    `on_fail.phase` point, the role, the inputs, a duplicate name, `best_effort` beside `on_fail`) is accepted.
     """
     found: _Found = []
     phase = _read(table, registry, bundled, found)
@@ -77,7 +78,7 @@ def _read(table: object, registry: Registry, bundled: bool, found: _Found) -> St
     if not isinstance(table, Mapping):
         found.append(("", _TABLE))
         return None
-    name = _read_name(table, found)
+    name = _read_name(table, bundled, found)
     if ("step" in table) == ("role" in table):
         found.append(("", _ONE_KIND))
         return None
@@ -122,8 +123,9 @@ def _lookup(value: object, names: Mapping[str, Any], path: str, noun: str, found
     return names[value]
 
 
-def _read_name(table: Mapping[Any, Any], found: _Found) -> str:
-    """The table's `name`, or `""` with its problem added to `found`."""
+def _read_name(table: Mapping[Any, Any], bundled: bool, found: _Found) -> str:
+    """The table's `name`, or `""` with its problem added to `found`; a name the engine's binding owns is a problem
+    only when not `bundled`."""
     if "name" not in table:
         found.append(("name", _REQUIRED))
         return ""
@@ -131,7 +133,7 @@ def _read_name(table: Mapping[Any, Any], found: _Found) -> str:
     if not isinstance(name, str) or _NAME.fullmatch(name) is None:
         found.append(("name", _NAME_FORM))
         return ""
-    if name in UNDECLARABLE_PHASE_NAMES:
+    if name in UNDECLARABLE_PHASE_NAMES and not bundled:
         found.append(("name", f"{name!r} is a name the engine's binding owns"))
     return name
 
