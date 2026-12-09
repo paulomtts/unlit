@@ -1,0 +1,208 @@
+"""A repository states its flow in `unlit.toml`: a card run walks the steps the flow names, with the repository's own
+prompts and commands, loops back where a blocking step says no, puts advice in the done comment, says so when it has no
+verification, keeps the flow and the prompts it started with across a resume, and refuses a prompt that names no file
+or a flow the profile does not hold before any git call. With no `[workflow]` table it walks the fourteen phases."""
+
+import json
+import os
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from unlit.bootstrap.app import App, build_app
+from unlit.bootstrap.settings import Settings
+
+STAND_IN = Path(__file__).parents[1] / "scenario" / "fake_claude.py"
+"""The scripted stand-in for `claude`, copied verbatim beside the flow stand-in."""
+
+FLOW_STAND_IN = Path(__file__).with_name("fake_flow_agent.py")
+"""The flow stand-in, installed as `claude`."""
+
+PREFIX = "t"
+
+TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
+"""The digest of the built-in `task` workflow."""
+
+FOURTEEN = [
+    "worktree", "explore", "mark_in_progress", "plan_check", "spec", "validate_spec", "plan", "validate_plan",
+    "mark_validated", "docs_commit", "implement", "review", "verify", "mark_done",
+]
+"""The phases of a card run over a repository with no `[workflow]` table."""
+
+SECURITY_PROMPT = "You are the security reviewer of this repository; read the diff and say whether it is safe.\n"
+"""The text of `.unlit/prompts/security.md`."""
+
+OWNERS_FLOW = (
+    'version = 1\n\n[workflow.task]\nsteps = ["explore", "implement", "security_review"]\n\n'
+    '[workflow.task.step.security_review]\nprompt = "{prompt}"\nblocks = true\non_fail = "implement"\n'
+)
+"""Section 1's flow, the security step's prompt left to fill."""
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@dataclass
+class Trial:
+    app: App
+    repo: Path
+    card: str
+    gate: Path
+
+    def invoke(self, *args: str) -> tuple[int, dict]:
+        result = CliRunner().invoke(self.app.cli, list(args), obj=self.app)
+        return result.exit_code, json.loads(result.stdout)
+
+    def seed(self, profile: str, files: dict[str, str] | None = None) -> None:
+        """Write `unlit.toml` and each `{path: text}` into the repository and commit them on `main`."""
+        (self.repo / "unlit.toml").write_text(profile, encoding="utf-8")
+        for relative, text in (files or {}).items():
+            path = self.repo / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-m", "seed the profile")
+
+    def run_args(self, *extra: str, verify: bool = True) -> list[str]:
+        suite = ["--verify", f"test -f {shlex.quote(str(self.gate))}"] if verify else []
+        return [
+            "run", "--card", self.card, "--branch-prefix", PREFIX, "--base-branch", "main", "--isolation", "none",
+            *suite, "--repo-dir", str(self.repo), *extra,
+        ]
+
+    def run_card(self, *extra: str, verify: bool = True) -> tuple[int, dict]:
+        return self.invoke(*self.run_args(*extra, verify=verify))
+
+    def resume(self, run_id: str) -> tuple[int, dict]:
+        return self.invoke("resume", run_id, "--repo-dir", str(self.repo))
+
+    def status(self, run_id: str) -> list[str]:
+        """The card's phase names, as `unlit status` shows them."""
+        data = self.invoke("status", run_id, "--repo-dir", str(self.repo))[1]["data"]
+        return [phase["name"] for story in data["stories"] for each in story["subtasks"] for phase in each["phases"]]
+
+    def folder(self, run_id: str) -> Path:
+        return self.app.settings.data_dir / "runs" / run_id / self.card
+
+    def attempts(self, run_id: str) -> set[str]:
+        return {entry.name for entry in self.folder(run_id).iterdir() if entry.is_dir()}
+
+    def brief(self, run_id: str, attempt: str) -> str:
+        return (self.folder(run_id) / attempt / "prompt.txt").read_text(encoding="utf-8")
+
+    def comments(self) -> list[str]:
+        return [each["body"] for each in self.invoke("show", self.card)[1]["data"]["comments"]]
+
+    def refs(self) -> str:
+        return git(self.repo, "for-each-ref", "--format=%(refname) %(objectname)")
+
+    def run_rows(self) -> list[tuple[str, str]]:
+        database = self.app.settings.data_dir / "runs.db"
+        if not database.exists():
+            return []
+        with sqlite3.connect(database) as db:
+            return db.execute("SELECT id, config FROM runs").fetchall()
+
+    def config(self, run_id: str) -> dict:
+        return json.loads(dict(self.run_rows())[run_id])
+
+    def checkpoints(self, run_id: str, workflow: str) -> list[str]:
+        with sqlite3.connect(self.app.settings.data_dir / "runs.db") as db:
+            rows = db.execute("SELECT digest FROM checkpoints WHERE run_id = ? AND workflow = ?", (run_id, workflow))
+            return [digest for (digest,) in rows.fetchall()]
+
+    def answers(self, table: dict[str, list[dict[str, object]]]) -> None:
+        (self.repo / ".git" / "fake-flow-answers").write_text(json.dumps(table), encoding="utf-8")
+
+    def fail_review(self, branch: str) -> None:
+        (self.repo / ".git" / "fake-claude-review-fail").write_text(branch + "\n", encoding="utf-8")
+
+    def pass_review(self) -> None:
+        (self.repo / ".git" / "fake-claude-review-fail").unlink()
+
+
+@pytest.fixture
+def trial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Trial:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    claude = bin_dir / "claude"
+    claude.write_text(f"#!{sys.executable}\n" + FLOW_STAND_IN.read_text(encoding="utf-8"), encoding="utf-8")
+    claude.chmod(0o755)
+    shutil.copyfile(STAND_IN, bin_dir / "fake_claude.py")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "Test")
+    (repo / ".gitignore").write_text(".claude/\n", encoding="utf-8")
+    (repo / "README.md").write_text("base\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "base")
+    monkeypatch.chdir(repo)
+    app = build_app(Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "data")}))
+    assert CliRunner().invoke(app.cli, ["init"], obj=app).exit_code == 0
+    trial = Trial(app, repo, "", tmp_path / "gate-ok")
+    milestone = trial.invoke("add", "--title", "Milestone")[1]["data"]["id"]
+    story = trial.invoke("add", "--title", "Story", "--parent", milestone)[1]["data"]["id"]
+    trial.card = trial.invoke("add", "--title", "A", "--parent", story)[1]["data"]["id"]
+    trial.gate.touch()
+    return trial
+
+
+def done(code: int, envelope: dict) -> str:
+    """The run id of a card run that is done; an `AssertionError` naming the envelope when it is not."""
+    assert (code, envelope.get("data", {}).get("status")) == (0, "done"), envelope
+    return envelope["data"]["run_id"]
+
+
+def escalated_at(code: int, envelope: dict, phase: str) -> str:
+    """The run id of a card run escalated at `phase`; an `AssertionError` naming the envelope when it is not."""
+    assert (code, envelope["data"]["status"], envelope["data"]["failed_phase"]) == (1, "escalated", phase), envelope
+    return envelope["data"]["run_id"]
+
+
+def owners_flow(trial: Trial, prompt: str = ".unlit/prompts/security.md") -> None:
+    """Seed section 1's flow, its security step's prompt `prompt`, with `.unlit/prompts/security.md` committed."""
+    trial.seed(OWNERS_FLOW.format(prompt=prompt), {".unlit/prompts/security.md": SECURITY_PROMPT})
+
+
+def branch_of(trial: Trial) -> str:
+    """The branch a card run of the bench's card works on."""
+    return f"{PREFIX}/task-a-{trial.card[:8]}"
+
+
+def test_the_owners_flow_runs_to_done(trial: Trial) -> None:
+    owners_flow(trial)
+    trial.answers({"security_review": [{"ok": True, "feedback": "consider a timeout"}]})
+
+    code, envelope = trial.run_card()
+
+    run_id = done(code, envelope)
+    assert trial.status(run_id) == [
+        "worktree", "explore", "mark_in_progress", "implement", "security_review", "verify", "mark_done",
+    ]
+    brief = trial.brief(run_id, "security_review.1")
+    assert (brief.startswith(SECURITY_PROMPT), "\n## Engine notes\n" in brief) == (True, True), brief
+    assert "advice (security_review): consider a timeout" in trial.comments()[-1]
+    assert git(Path(envelope["data"]["worktree"]), "status", "--porcelain") == ""
+
+
+def test_a_repository_with_no_workflow_table_runs_the_fourteen_phases(trial: Trial) -> None:
+    trial.seed("version = 1\n")
+
+    code, envelope = trial.run_card()
+
+    run_id = done(code, envelope)
+    assert trial.status(run_id) == FOURTEEN
+    assert trial.invoke("workflow", "show", "--path", str(trial.repo))[1]["data"]["digest"] == TASK_DIGEST
+    assert trial.checkpoints(run_id, "task") and set(trial.checkpoints(run_id, "task")) == {TASK_DIGEST}
+    assert "task_edits" not in trial.config(run_id)
