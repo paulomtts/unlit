@@ -120,8 +120,8 @@ run uses unless you choose another with `--workflow` (see [Choosing a flow](#cho
 
 - The seven built-in steps are `explore`, `spec`, `validate_spec`, `plan`, `validate_plan`, `implement` and `review`,
   in that order. `remove` takes only these.
-- You write `steps` or `remove`, never both: `cannot be combined with remove: list the steps, or remove from the
-  built-in ones`.
+- You write `steps` or `remove`, never both: the flow's `steps` is refused with `cannot be combined with remove`. List
+  the steps, or remove from the built-in ones.
 - A name of `steps` is a built-in step, or the name of an own step that has a table under `step`.
 - A flow's name is 1 to 40 characters of `a-z`, `0-9` and `_`, starting with a letter. `integrate` and `repair` are
   refused: they are the engine's own workflows.

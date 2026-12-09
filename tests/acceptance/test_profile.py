@@ -17,6 +17,7 @@ ENGINE_FLOW = 'version = 1\n\n[workflow.integrate]\nverify = false\n'
 BAD_FLOW_NAME = 'version = 1\n\n[workflow.quick-fix]\nverify = false\n'
 BAD_PROMPT = 'version = 1\n\n[workflow.task.step.changelog]\nafter = "review"\nprompt = "../x.md"\n'
 EMPTY_TASK = 'version = 1\n\n[workflow.task]\n'
+STEPS_AND_REMOVE = 'version = 1\n\n[workflow.quick]\nsteps = ["plan"]\nremove = ["spec"]\n'
 
 
 def _filled(value: object, tmp: Path) -> object:
@@ -103,6 +104,10 @@ def _holds(actual: object, expected: object) -> bool:
                      {"key": "workflow.task.step.changelog.prompt",
                       "message": "must be a relative path with no '..' part"}]}},
                  id="a prompt out of the repository is refused"),
+    pytest.param(STEPS_AND_REMOVE, ["profile", "check", "{tmp}/unlit.toml"], 1,
+                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
+                     {"key": "workflow.quick.steps", "message": "cannot be combined with remove"}]}},
+                 id="steps and remove together are refused"),
     pytest.param(VALID, ["profile", "explain", "workflow"], 0,
                  {"ok": True, "data": {"keys": [
                      {"name": "workflow.<flow>.steps", "type": "list of strings",
