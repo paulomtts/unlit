@@ -448,7 +448,7 @@ def test_a_fitted_table_shares_nothing_with_the_bundled_one():
 def test_written_inputs_are_kept_as_written(checks, flow, name, inputs, notes):
     table = table_of(composed(flow, checks), name)
     assert table["inputs"] == inputs
-    assert table.get("notes") == notes
+    assert ("notes" in table, table.get("notes")) == (notes is not None, notes)
 
 
 @pytest.mark.parametrize("checks", [pytest.param((), id="no checker"), pytest.param(CHECK_PHASES, id="a checker")])
