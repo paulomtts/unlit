@@ -26,12 +26,12 @@ from unlit.modules.workflow.application.services.checkpoint_service import Check
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
-from unlit.modules.workflow.contract import WalkSubtask
+from unlit.modules.workflow.contract import AgentSettings, WalkSubtask
 from unlit.modules.workflow.domain.adoption import Adoption
 from unlit.modules.workflow.domain.checkpoint import NextTurn, SavedCheckpoint
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError
-from unlit.modules.workflow.domain.phases import Workflow
+from unlit.modules.workflow.domain.phases import AgentPhase, Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 from unlit.modules.workflow.domain.subtask_summary import SubtaskSummary
@@ -81,9 +81,11 @@ class WalkService:
         workflow raises `CheckpointMismatch`. A resume whose worktree folder is missing asks git to add it again: a
         branch that survived keeps the resume, with one warning; a gone branch or an error declines it, with one warning,
         and the walk starts over; the check never raises. A kept resume continues from the saved agent with its floor
-        and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk.
-        Either way the saved agent's name is freed before the walk. The summary's warnings are the engine's, then every
-        warning the walk's agent runner collected. The engine's `EngineError` and `JournalBusy` propagate.
+        and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk. An
+        agent phase's launcher timeout is the run's `harness_timeouts` entry for it, else its `limit`, else the run's
+        `harness_timeout`, else the default. Either way the saved agent's name is freed before the walk. The summary's
+        warnings are the engine's, then every warning the walk's agent runner collected. The engine's `EngineError` and
+        `JournalBusy` propagate.
         """
         workflow = self._workflow(cmd)
         binding = self._binding(cmd, workflow)
@@ -103,9 +105,7 @@ class WalkService:
                 adopt = saved.checkpoint.floor
                 head = NextTurn.of(saved.checkpoint.agent)
                 resumed_at = None if head is None else head.phase
-        launcher_timeout = partial(
-            timeout_for, overrides=cmd.agents.harness_timeouts, run_default=cmd.agents.harness_timeout
-        )
+        launcher_timeout = partial(self._launcher_timeout, workflow, cmd.agents)
         plan = WalkPlan(
             self._deps(cmd, workflow, warnings, adopt),
             binding,
@@ -143,6 +143,13 @@ class WalkService:
             binding["checks"] = list(cmd.check_commands)
             binding["protected"] = protected
         return binding
+
+    @staticmethod
+    def _launcher_timeout(workflow: Workflow, agents: AgentSettings, name: str) -> float:
+        phase = workflow.phase(name)
+        limit = phase.limit if isinstance(phase, AgentPhase) else None
+        declared = None if limit is None else limit.total_seconds()
+        return timeout_for(name, agents.harness_timeouts, agents.harness_timeout, declared)
 
     def _worktree_kept(self, cmd: WalkSubtask, saved: SavedCheckpoint, warnings: list[str]) -> bool:
         subtask = cmd.subtask
