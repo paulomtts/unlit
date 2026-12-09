@@ -152,6 +152,19 @@ class InvalidProfileError(RuntimeError):
         super().__init__(f"{path} is not a valid profile: {listing}")
 
 
+class InvalidWorkflowError(RuntimeError):
+    """The workflow refuses a run's flow.
+
+    `problems` are the workflow's `(key, message)` pairs, kept as a tuple in the order given; a key of `""` is a
+    problem of the whole workflow. The message is each pair as `<key>: <message>`, or `<message>` alone when the key is
+    `""`, joined by `; `.
+    """
+
+    def __init__(self, problems: Sequence[tuple[str, str]]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("; ".join(f"{key}: {message}" if key else message for key, message in self.problems))
+
+
 class UnreadableProfileError(RuntimeError):
     """The repository's profile file exists and cannot be read or parsed.
 
