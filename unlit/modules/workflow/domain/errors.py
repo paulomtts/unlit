@@ -59,6 +59,11 @@ class EngineError(RuntimeError):
         super().__init__(f"{prefix}: {reason}" if prefix else reason)
 
 
+class AnswerMissing(EngineError):
+    """An input of a phase reads the answer of a step that the walk has not pooled: a step it skipped, one that failed
+    without blocking, or one that only another walk runs. `phase`, `parameter` and the message are an `EngineError`'s."""
+
+
 class WorkflowError(ValueError):
     """A declared workflow that must not run; `phase` names the phase at fault, or is `None`."""
 

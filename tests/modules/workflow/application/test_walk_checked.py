@@ -167,6 +167,19 @@ def test_repair_walks_from_a_seeded_report():
     assert MESSAGE in fixer_prompts(rig)[0]
 
 
+def test_a_repair_fix_reading_an_answer_only_the_task_walk_gives_escalates_with_a_checkpoint():
+    own_fix = {"step": {"fix": {"prompt": {"path": ".unlit/prompts/fix.md", "text": "Fix what the check found."}}}}
+    rig = Rig(checker=[CLEAN_CHECK])
+
+    walked = rig.walk(workflow="repair", check_commands=CHECKER, task_edits=own_fix,
+                      extra_context={**GATE_CONTEXT, "check": REPORT})
+
+    summary = walked.summary
+    assert (summary.status, summary.failed_phase, rig.launcher.launched()) == ("escalated", "fix", [])
+    assert "parameter 'plan_hash'" in summary.detail
+    assert walked.reasons() == ["turn", "escalated"]
+
+
 def test_a_recheck_over_work_no_commit_holds_escalates_at_recheck_at_the_cap():
     rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
     rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n"]

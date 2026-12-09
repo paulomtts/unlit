@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from unlit.modules.workflow.application.logic.prompt import FEEDBACK_TITLE, INPUT_NAMES, INPUT_PRODUCERS, render_prompt
-from unlit.modules.workflow.domain.errors import EngineError
+from unlit.modules.workflow.domain.errors import AnswerMissing, EngineError
 from unlit.modules.workflow.domain.gate_verdict import RESERVED_CONTEXT_KEYS
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt, RepoDocument, RepoDocuments
@@ -246,6 +246,21 @@ def test_a_context_that_cannot_supply_a_declared_input_is_refused(declared, give
     error = refusal(declared, given)
 
     assert (error.phase, error.parameter, error.reason) == (declared.name, parameter, reason)
+
+
+@pytest.mark.parametrize("declared, given, missing", [
+    pytest.param(phase(["lint"]), context(), True, id="a step's answer the context lacks is missing"),
+    pytest.param(phase(["plan_hash"], name="fix", role="fixer"), without("docs_commit"), True,
+                 id="plan_hash with no docs_commit result is missing"),
+    pytest.param(phase(["findings"], name="fix", role="fixer"), context(), True,
+                 id="findings with no check result is missing"),
+    pytest.param(phase(["explore"], name="spec"), without("explore"), False,
+                 id="explore the context lacks is a plain refusal"),
+    pytest.param(phase(["merge_tip"], name="resolve", role="resolver"), context(), False,
+                 id="merge_tip the caller did not give is a plain refusal"),
+])
+def test_an_answer_no_step_pooled_is_refused_as_missing(declared, given, missing):
+    assert isinstance(refusal(declared, given), AnswerMissing) is missing
 
 
 def test_spec_path_and_plan_path_render_as_the_path_alone():

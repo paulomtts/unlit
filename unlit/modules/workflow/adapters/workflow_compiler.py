@@ -17,7 +17,14 @@ from unlit.modules.workflow.adapters.pool_codec import PoolCodec
 from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.context_codec import ContextCodec
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, Escalated, JournalBusy, LimitWaitInterrupted
+from unlit.modules.workflow.domain.errors import (
+    AgentPhaseFailed,
+    AnswerMissing,
+    EngineError,
+    Escalated,
+    JournalBusy,
+    LimitWaitInterrupted,
+)
 from unlit.modules.workflow.domain.phases import AgentPhase, Workflow
 from unlit.modules.workflow.domain.run_state import RunDeps
 
@@ -114,14 +121,12 @@ class WorkflowCompiler:
 
     @staticmethod
     async def _rendered_or_escalated(deps: RunDeps, phase: Any, table: dict[str, Any]) -> Any:
-        """The prompt of the agent phase `phase`, as `_rendered` gives it; an `EngineError` of an input that names a
-        phase of the run's workflow, whose answer is not in `table`, raises `Escalated` at `phase` with the detail
-        `EngineError: <message>` instead."""
+        """The prompt of the agent phase `phase`, as `_rendered` gives it; an `AnswerMissing`, an input reading a step's
+        answer the walk has not pooled, raises `Escalated` at `phase` with the detail `AnswerMissing: <message>`
+        instead. Any other error propagates."""
         try:
             return await WorkflowCompiler._rendered(deps, phase, table)
-        except EngineError as error:
-            if error.parameter is None or error.parameter not in deps.workflow.phase_names:
-                raise
+        except AnswerMissing as error:
             raise Escalated(phase.name, f"{type(error).__name__}: {error}") from error
 
     @staticmethod
@@ -158,9 +163,9 @@ class WorkflowCompiler:
             `advisory step '<phase>' failed: <detail>` (an `AgentPhaseFailed`'s detail, else `<class>: <text>`) is
             appended to the run's warnings, nothing is pooled, no loop back is taken and the next turn is queued. For
             every phase a busy journal propagates, an interrupted limit wait queues the same turn again and a
-            `BaseException` that is not an `Exception` propagates. A phase that blocks escalates when it reads the
-            answer of a phase of the workflow that left none (one skipped, or one that does not block and failed); any
-            other error of its render propagates.
+            `BaseException` that is not an `Exception` propagates. A phase that blocks escalates when its render raises
+            `AnswerMissing`: it reads the answer of a step the walk has not pooled (one skipped, one that does not block
+            and failed, or one only another walk runs); any other error of its render propagates.
             """
             deps = WorkflowCompiler._enter(phase)
             compiled = deps.compiled or own["compiled"]

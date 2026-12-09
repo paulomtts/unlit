@@ -159,6 +159,10 @@ step** has a `prompt`, an **own command step** has `run`.
   is skipped when the card already has a validated plan, and a step that does not block (`blocks = false`) leaves none
   when it fails, so naming either is refused: `'<input>' may leave '<step>' no answer: plan_check skips it when the card
   has a validated plan`, or `'<input>' may leave '<step>' no answer: it does not block, so a failure gives none`.
+- `fix` runs again after Integrate, in the `repair` walk, where no other step runs and no document is written, so
+  its `inputs` take only `card`, `parent_story`, `repo_docs`, `verification`, `branch`, `base_branch`, `feedback`,
+  `findings`, `checks` and `protected`; any other is refused: `'<input>' is not given to fix when it runs again after
+  Integrate; fix may read: …`.
 - `on_fail` names a step that comes before this one (any step of the flow, for `fix`).
 - `after` places one step directly after the named step of the flow, without listing the flow. Two own steps with the
   same `after` go in the order of their tables.

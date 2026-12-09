@@ -19,7 +19,7 @@ from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.adapters.workflow_compiler import Compiled, WorkflowCompiler
 from unlit.modules.workflow.domain.checkpoint import NextTurn
-from unlit.modules.workflow.domain.errors import AgentPhaseFailed, EngineError, JournalBusy
+from unlit.modules.workflow.domain.errors import AgentPhaseFailed, AnswerMissing, EngineError, JournalBusy
 from unlit.modules.workflow.domain.phases import AgentPhase, Step, Workflow
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.run_state import RunDeps
@@ -153,11 +153,12 @@ def render(phase, table) -> RenderedPrompt:
 
 
 def render_from_table(phase, table) -> RenderedPrompt:
-    """`render`, refusing each input of `phase` that is not a key of `table` as the prompt renderer does."""
+    """`render`, refusing each input of `phase` that is not a key of `table` as the prompt renderer refuses a step's
+    answer it is not given."""
     for name in phase.inputs:
         if name not in table:
-            raise EngineError(f"{name!r} is not an input this engine knows how to resolve", phase=phase.name,
-                              parameter=name)
+            raise AnswerMissing(f"{name!r} is not an input this engine knows how to resolve", phase=phase.name,
+                                parameter=name)
     return render(phase, table)
 
 
@@ -306,6 +307,18 @@ def test_reading_the_answer_of_a_step_that_left_none_escalates_with_a_checkpoint
     assert "'lint' is not an input this engine knows how to resolve" in summary.detail
     assert (scene.runner.contexts, scene.steps.calls) == ([], [("escalate", "b", summary.detail)])
     assert (scene.checkpoints.reasons, scene.checkpoints.turn_phases()) == (["turn", "turn", "escalated"], ["lint", "b"])
+
+
+def test_a_repair_fix_reading_a_step_the_repair_walk_never_ran_escalates_with_a_checkpoint():
+    repair = Workflow(a_name(), (AgentPhase("fix", "fixer", ("card", "lint"), None, timeout=DECLARED),
+                                 Step("recheck", noop)))
+    scene = a_scene(repair, render=render_from_table)
+
+    summary = walk(scene)
+
+    assert (summary.status, summary.failed_phase, scene.runner.contexts) == ("escalated", "fix", [])
+    assert "parameter 'lint'" in summary.detail
+    assert (scene.checkpoints.reasons, scene.steps.calls) == (["turn", "escalated"], [("escalate", "fix", summary.detail)])
 
 
 def test_an_engine_error_propagates_and_writes_no_after_run_row():

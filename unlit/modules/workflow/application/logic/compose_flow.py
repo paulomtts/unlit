@@ -11,6 +11,7 @@ from unlit.modules.workflow.application.logic.flow_rules import (
     GATE_NEEDS,
     INPUT_FALLBACKS,
     INPUT_SOURCES,
+    REPAIR_INPUTS,
     STEP_FALLBACKS,
     STEP_NEEDS,
     VERIFICATION_HOME,
@@ -36,6 +37,9 @@ _NOT_PRODUCED = "{input!r} is produced by no step before {name!r}"
 _NO_INPUT = "is no input; the inputs are: " + ", ".join(sorted(INPUT_NAMES))
 _SKIPPED = "{input!r} may leave {name!r} no answer: plan_check skips it when the card has a validated plan"
 _ADVISORY = "{input!r} may leave {name!r} no answer: it does not block, so a failure gives none"
+_NOT_IN_REPAIR = ("{input!r} is not given to fix when it runs again after Integrate; fix may read: "
+                  + ", ".join(sorted(REPAIR_INPUTS)))
+_FIX = "fix"
 _DOCS_COMMIT = "docs_commit"
 _ANSWER_NOTES = {"explore": "answer_explore", "spec": "answer_spec", "plan": "answer_plan", "validate_spec": "answer_critic",
                  "validate_plan": "answer_critic", "implement": "answer_implement"}
@@ -93,8 +97,12 @@ def compose_flow(
     `flow.tables`, a table of a step not in the flow, or else an `after` whose anchor is no work step at its turn, or
     else an `on_fail` on an own step that does not block, or one naming no work step before the step (any work step for
     `fix`), and a `max_loops` with no `on_fail` written or bundled, then each written input, by index, that is neither
-    a name of `INPUT_NAMES` whose `INPUT_SOURCES` step is the step or one before it, nor a step before it. None is
-    reported twice.
+    a name of `INPUT_NAMES` whose `INPUT_SOURCES` step is the step or one before it, nor a step before it, or that is a
+    step before it which may leave no answer: one between `plan_check` and `docs_commit`, which `plan_check` skips when
+    the card has a validated plan, or one that does not block (an own step with `blocks = false`, a best-effort
+    bundled step), which leaves none when it fails; and each written input of `fix` that is not one of
+    `REPAIR_INPUTS`, which the `repair` walk does not give it when it runs `fix` again after Integrate. None is reported
+    twice.
     """
     found: list[DeclarationProblem] = []
     work, left_out = _kept(flow) if flow.steps is None else _listed(flow, flow.steps, found)
@@ -212,15 +220,16 @@ def _input_problems(
     """A problem for each written input of the step `name`, by index, that is neither available to it (see
     `_produced`) nor a name before it in `names`, or that is a name before it in `silent`: not produced before it when
     the input is a name of `INPUT_NAMES` or of `names`, else no input at all; the `silent` message of a step that may
-    leave no answer."""
+    leave no answer. An input of `fix` that is available to it but not one of `REPAIR_INPUTS` is refused as not given
+    to `fix` in the `repair` walk."""
     before = names[:names.index(name)]
     problems: list[DeclarationProblem] = []
     for index, entry in enumerate(written.get("inputs", ())):
-        if entry in INPUT_NAMES and _produced(entry, name, before):
-            continue
-        if entry in before:
-            if entry not in silent:
+        if entry in INPUT_NAMES and _produced(entry, name, before) or entry in before and entry not in silent:
+            if name != _FIX or entry in REPAIR_INPUTS:
                 continue
+            message = _NOT_IN_REPAIR.format(input=entry)
+        elif entry in before:
             message = silent[entry].format(input=entry, name=name)
         else:
             known = entry in INPUT_NAMES or entry in names

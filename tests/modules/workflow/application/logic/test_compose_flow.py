@@ -305,6 +305,8 @@ QUICK = ["spec", "validate_spec", "plan", "validate_plan"]
 NOT_PRODUCED = "'{input}' is produced by no step before '{name}'"
 SKIPPED = "'{input}' may leave '{name}' no answer: plan_check skips it when the card has a validated plan"
 ADVISORY = "'{input}' may leave '{name}' no answer: it does not block, so a failure gives none"
+NOT_IN_REPAIR = ("'{input}' is not given to fix when it runs again after Integrate; fix may read: base_branch, branch, "
+                 "card, checks, feedback, findings, parent_story, protected, repo_docs, verification")
 NO_INPUT = ("is no input; the inputs are: base_branch, branch, card, checks, conflict_files, explore, feedback, findings, "
             "merge_tip, parent_story, plan_hash, plan_path, protected, repo_docs, spec_path, verification")
 
@@ -343,6 +345,18 @@ NO_INPUT = ("is no input; the inputs are: base_branch, branch, card, checks, con
     pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["card", "mark_in_progress"]}}),
                  [("step.implement.inputs[1]", ADVISORY.format(input="mark_in_progress", name="implement"))],
                  id="a best-effort built-in step"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"lint": {"prompt": PROMPT, "after": "review"},
+                                              "fix": {"inputs": ["findings", "lint"]}}),
+                 [("step.fix.inputs[1]", NOT_IN_REPAIR.format(input="lint"))],
+                 id="fix reading a step the repair walk does not run"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"fix": {"inputs": ["findings", "explore", "plan_hash"]}}),
+                 [("step.fix.inputs[1]", NOT_IN_REPAIR.format(input="explore")),
+                  ("step.fix.inputs[2]", NOT_IN_REPAIR.format(input="plan_hash"))],
+                 id="fix reading what only the task walk gives"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"fix": {"inputs": ["spec_path", "review"]}}),
+                 [("step.fix.inputs[0]", NOT_IN_REPAIR.format(input="spec_path")),
+                  ("step.fix.inputs[1]", NOT_IN_REPAIR.format(input="review"))],
+                 id="fix reading a document path or a built-in step's answer"),
 ])
 def test_written_inputs_are_judged_as_written(checks, flow, problems):
     plan, found = compose_flow(TASK["phases"], checks, flow)
