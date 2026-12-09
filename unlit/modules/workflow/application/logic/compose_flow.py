@@ -5,7 +5,16 @@ import copy
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from unlit.modules.workflow.application.logic.flow_rules import INPUT_SOURCES, STEP_NEEDS
+from unlit.modules.workflow.application.logic.flow_rules import (
+    ABSENT_NOTES,
+    GATE_FALLBACKS,
+    GATE_NEEDS,
+    INPUT_FALLBACKS,
+    INPUT_SOURCES,
+    STEP_FALLBACKS,
+    STEP_NEEDS,
+    VERIFICATION_HOME,
+)
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.domain.declaration import BUILT_IN_STEPS, WORK_STEPS, DeclarationProblem, Flow, FlowPlan, LeftOut
 
@@ -57,8 +66,16 @@ def compose_flow(
     `run`, `best_effort` when it does not block. A step that blocks is held by `step_ok` and carries its `on_fail` as
     `{phase, max_loops?}`. A built-in step with a table is its bundled table with each written key laid over it
     (`timeout_minutes` also as `limit_minutes`, `on_fail` as `{phase, max_loops?}`, a `max_loops` alone set in the
-    bundled `on_fail`) and `_written`, the written keys in the document's order. An empty flow gives `bundled`, with
-    `checks` before `verify`, table for table.
+    bundled `on_fail`). An empty flow gives `bundled`, with `checks` before `verify`, table for table.
+
+    A built-in step then fits the flow. When the repository wrote no `inputs` for it, each bundled input whose
+    `INPUT_SOURCES` step is neither the step nor one before it is left out and its `INPUT_FALLBACKS` are resolved the
+    same way in its place, none repeated and none the step reads later itself; `notes` lists the `ABSENT_NOTES` name of
+    each input left out, in the bundled order, set only when not empty and the repository wrote no `prompt`. Each gate of
+    `GATE_NEEDS` whose step is not in the flow becomes its `GATE_FALLBACKS` gate or is dropped; a `STEP_FALLBACKS` step
+    word becomes the word of the first missing work step. Then every agent step an `on_fail` names reads `feedback`,
+    appended when missing, and when the flow has `verify` and no table holds the gate `verification`, the
+    `VERIFICATION_HOME` table gets it. Written `inputs` are kept as written.
 
     The problems, each a `DeclarationProblem`: first, by index, a name of `steps` that is neither built-in nor an own
     step with a table, or a step of `STEP_NEEDS` listed with no subject before it; then, table by table in the order of
@@ -77,8 +94,10 @@ def compose_flow(
         found.extend(_table_problems(name, written, work, names, unplaced, bool(checks), by_name))
     if found:
         return None, tuple(found)
-    tables = tuple(_table(name, flow, work, by_name) for name in names)
-    return FlowPlan(tables, left_out, () if flow.verify else (_NO_VERIFY,)), ()
+    tables = [_table(name, flow, names, by_name) for name in names]
+    _give_feedback(tables)
+    _carry_verification(tables, names)
+    return FlowPlan(tuple(tables), left_out, () if flow.verify else (_NO_VERIFY,)), ()
 
 
 def _kept(flow: Flow) -> tuple[list[str], tuple[LeftOut, ...]]:
@@ -211,20 +230,90 @@ def _docs_commit_at(names: list[str], last: str) -> int:
     return at + 1 if names[at:at + 1] == ["mark_validated"] else at
 
 
-def _table(name: str, flow: Flow, work: list[str], by_name: Mapping[str, Mapping[str, object]]) -> dict[str, Any]:
-    """The phase table of the step `name`: an own step's in the engine's grammar; any other its bundled table as a new
-    dict, `check` skipping to `mark_done` when the flow has no `verify`, with the flow's table of it laid over it."""
+def _table(name: str, flow: Flow, names: list[str], by_name: Mapping[str, Mapping[str, object]]) -> dict[str, Any]:
+    """The phase table of the step `name`, given the composed `names`: an own step's in the engine's grammar; any other
+    its bundled table as a new dict, `check` skipping to `mark_done` when the flow has no `verify`, with the flow's table
+    of it laid over it, fitted to the flow."""
     if name not in by_name:
-        return _own(name, flow.tables[name], work)
+        return _own(name, flow.tables[name], names)
     table = _fresh(by_name[name])
     if name == "check" and not flow.verify:
         table["skip_to"] = "mark_done"
-    if name in flow.tables:
-        _lay_over(table, flow.tables[name])
+    written = flow.tables.get(name, {})
+    _lay_over(table, written)
+    _fit(table, written, names)
     return table
 
 
-def _own(name: str, written: Mapping[str, Any], work: list[str]) -> dict[str, Any]:
+def _fit(table: dict[str, Any], written: Mapping[str, Any], names: list[str]) -> None:
+    """Fit a built-in `table` to the composed `names`: its inputs, unless `written` has `inputs`, with the `notes` of
+    the inputs it lost unless `written` has `prompt`; its gates; its step word."""
+    name = str(table["name"])
+    if "inputs" in table and "inputs" not in written:
+        inputs, notes = _fitted_inputs(name, table["inputs"], names[:names.index(name)])
+        table["inputs"] = inputs
+        if notes and "prompt" not in written:
+            table["notes"] = notes
+    if "gates" in table:
+        fitted = [_fitted_gate(gate, names) for gate in table["gates"]]
+        table["gates"] = [gate for gate in fitted if gate is not None]
+    words = STEP_FALLBACKS.get(str(table.get("step")), {})
+    missing = next((step for step in words if step not in names), None)
+    if missing is not None:
+        table["step"] = words[missing]
+
+
+def _fitted_inputs(name: str, inputs: Sequence[str], before: Sequence[str]) -> tuple[list[str], list[str]]:
+    """The bundled `inputs` of the step `name` fitted to the steps `before` it, and the `ABSENT_NOTES` names of those
+    left out, in the bundled order."""
+    kept: list[str] = []
+    notes: list[str] = []
+    for at, entry in enumerate(inputs):
+        if not _produced(entry, name, before) and entry in ABSENT_NOTES:
+            notes.append(ABSENT_NOTES[entry])
+        _resolve(entry, name, before, kept, inputs[at + 1:])
+    return kept, notes
+
+
+def _resolve(entry: str, name: str, before: Sequence[str], kept: list[str], later: Sequence[str]) -> None:
+    """Append `entry` to `kept` when the step `name` can read it and it is not there yet; else resolve each of its
+    `INPUT_FALLBACKS` the same way, in place, except one in `later`."""
+    if entry in kept:
+        return
+    if _produced(entry, name, before):
+        kept.append(entry)
+        return
+    for fallback in INPUT_FALLBACKS.get(entry, ()):
+        if fallback not in later:
+            _resolve(fallback, name, before, kept, later)
+
+
+def _fitted_gate(gate: str, names: Sequence[str]) -> str | None:
+    """`gate` when it reads no step of `GATE_NEEDS` or that step is in `names`; else its `GATE_FALLBACKS` gate, or
+    `None` for a gate with none."""
+    if gate not in GATE_NEEDS or GATE_NEEDS[gate] in names:
+        return gate
+    return GATE_FALLBACKS.get(gate)
+
+
+def _give_feedback(tables: Sequence[dict[str, Any]]) -> None:
+    """Append `feedback` to the inputs of each agent table (one with `role`) that an `on_fail` of `tables` names and
+    that does not read it yet."""
+    targets = {table["on_fail"]["phase"] for table in tables if "on_fail" in table}
+    for table in tables:
+        if "role" in table and table["name"] in targets and "feedback" not in table.get("inputs", ()):
+            table["inputs"] = [*table.get("inputs", ()), "feedback"]
+
+
+def _carry_verification(tables: Sequence[dict[str, Any]], names: Sequence[str]) -> None:
+    """Give the `VERIFICATION_HOME` table the gate `verification` when `verify` is in `names` and no table holds it."""
+    if "verify" not in names or any("verification" in table.get("gates", ()) for table in tables):
+        return
+    home = next(table for table in tables if table["name"] == VERIFICATION_HOME)
+    home["gates"] = [*home.get("gates", ()), "verification"]
+
+
+def _own(name: str, written: Mapping[str, Any], names: list[str]) -> dict[str, Any]:
     """An own step's table in the engine's grammar: a command step runs `run_commands`, an agent step runs the role
     `name` and answers `step`; a step that blocks is held by `step_ok` and carries its `on_fail`, one that does not never
     stops the card."""
@@ -235,7 +324,7 @@ def _own(name: str, written: Mapping[str, Any], work: list[str]) -> dict[str, An
             table["best_effort"] = True
     else:
         minutes = written.get("timeout_minutes", _OWN_MINUTES)
-        inputs = list(written["inputs"]) if "inputs" in written else _default_inputs(name, work)
+        inputs = list(written["inputs"]) if "inputs" in written else _default_inputs(name, names)
         table = {"name": name, "role": name, "prompt": dict(written["prompt"]), "inputs": inputs, "result": "step",
                  "blocks": blocks, "timeout_minutes": minutes, "retry": copy.deepcopy(_OWN_RETRY)}
         if "model" in written:
@@ -249,10 +338,10 @@ def _own(name: str, written: Mapping[str, Any], work: list[str]) -> dict[str, An
     return table
 
 
-def _default_inputs(name: str, work: list[str]) -> list[str]:
+def _default_inputs(name: str, names: list[str]) -> list[str]:
     """An own agent step's inputs when it writes none: `card`, `parent_story`, `branch`, `base_branch`, then `spec_path`
-    and `plan_path` when `spec` and `plan` come before it in `work`, then `feedback`."""
-    before = work[:work.index(name)]
+    and `plan_path` when `spec` and `plan` come before it in `names`, then `feedback`."""
+    before = names[:names.index(name)]
     return [*_FIRST_INPUTS, *(f"{step}_path" for step in ("spec", "plan") if step in before), "feedback"]
 
 
@@ -268,7 +357,7 @@ def _on_fail(written: Mapping[str, Any]) -> dict[str, Any]:
 def _lay_over(table: dict[str, Any], written: Mapping[str, Any]) -> None:
     """Lay each key `written` for a built-in step over its bundled `table`: `timeout_minutes` also as `limit_minutes`,
     `on_fail` in the engine's form, a `max_loops` written alone into the bundled `on_fail`, any other key as a copy of
-    the written value; then record the written keys, in order, as `_written`."""
+    the written value."""
     for key, value in written.items():
         if key == "timeout_minutes":
             table["timeout_minutes"] = table["limit_minutes"] = value
@@ -278,7 +367,6 @@ def _lay_over(table: dict[str, Any], written: Mapping[str, Any]) -> None:
         table["on_fail"] = _on_fail(written)
     elif "max_loops" in written:
         table["on_fail"] = {**table["on_fail"], "max_loops": written["max_loops"]}
-    table["_written"] = tuple(written)
 
 
 def _fresh(table: Mapping[str, object]) -> dict[str, Any]:

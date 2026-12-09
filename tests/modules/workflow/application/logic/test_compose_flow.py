@@ -179,31 +179,35 @@ def test_a_command_step_becomes_a_step_table(written, table):
     assert table_of(composed(a_flow(tables={"build": written})), "build") == table
 
 
-@pytest.mark.parametrize("checks, name, written, table", [
+@pytest.mark.parametrize("checks, name, written, table, others", [
     pytest.param((), "implement", {"model": "claude-opus-5-5", "timeout_minutes": 120},
-                 {**BUNDLED["implement"], "model": "claude-opus-5-5", "timeout_minutes": 120, "limit_minutes": 120,
-                  "_written": ("model", "timeout_minutes")}, id="implement with model and timeout_minutes"),
+                 {**BUNDLED["implement"], "model": "claude-opus-5-5", "timeout_minutes": 120, "limit_minutes": 120}, {},
+                 id="implement with model and timeout_minutes"),
     pytest.param((), "validate_plan", {"max_loops": 3},
-                 {**BUNDLED["validate_plan"], "on_fail": {"phase": "plan", "max_loops": 3}, "_written": ("max_loops",)},
+                 {**BUNDLED["validate_plan"], "on_fail": {"phase": "plan", "max_loops": 3}}, {},
                  id="max_loops alone on validate_plan"),
     pytest.param((), "review", {"instructions": "Reject any new dependency.", "inputs": ["branch", "base_branch"],
                                 "on_fail": "implement", "max_loops": 2},
                  {**BUNDLED["review"], "instructions": "Reject any new dependency.", "inputs": ["branch", "base_branch"],
-                  "on_fail": {"phase": "implement", "max_loops": 2}, "_written": ("instructions", "inputs", "on_fail", "max_loops")},
+                  "on_fail": {"phase": "implement", "max_loops": 2}},
+                 {"implement": {**BUNDLED["implement"], "inputs": [*BUNDLED["implement"]["inputs"], "feedback"]}},
                  id="review with instructions, inputs and on_fail"),
-    pytest.param((), "spec", {"prompt": PROMPT}, {**BUNDLED["spec"], "prompt": PROMPT, "_written": ("prompt",)},
+    pytest.param((), "spec", {"prompt": PROMPT}, {**BUNDLED["spec"], "prompt": PROMPT}, {},
                  id="spec with its own prompt"),
     pytest.param(CHECK_PHASES, "fix", {"instructions": "Keep each fix to one file."},
-                 {**CHECKED["fix"], "instructions": "Keep each fix to one file.", "_written": ("instructions",)},
+                 {**CHECKED["fix"], "instructions": "Keep each fix to one file."}, {},
                  id="fix with instructions and a checker"),
     pytest.param(CHECK_PHASES, "fix", {"on_fail": "review"},
-                 {**CHECKED["fix"], "on_fail": {"phase": "review"}, "_written": ("on_fail",)},
+                 {**CHECKED["fix"], "on_fail": {"phase": "review"}},
+                 {"review": {**BUNDLED["review"], "inputs": [*BUNDLED["review"]["inputs"], "feedback"]}},
                  id="fix may send a failure to any work step"),
 ])
-def test_a_built_in_table_is_laid_over_its_bundled_one(checks, name, written, table):
+def test_a_built_in_table_is_laid_over_its_bundled_one(checks, name, written, table, others):
     plan = composed(a_flow(tables={name: written}), checks)
     assert table_of(plan, name) == table
-    assert [other["name"] for other in plan.tables if "_written" in other] == [name]
+    empty = composed(a_flow(), checks)
+    assert [other for other in plan.tables if other["name"] != name] == [
+        others.get(other["name"], other) for other in empty.tables if other["name"] != name]
 
 
 def test_compose_flow_changes_no_argument():
@@ -334,3 +338,136 @@ def test_an_input_problem_follows_the_tables_other_problems():
 def test_the_inputs_of_a_table_not_in_the_flow_are_not_judged():
     plan, found = compose_flow(TASK["phases"], (), a_flow(remove=["review"], tables={"review": {"inputs": ["nonsense"]}}))
     assert (plan, pairs(found)) == (None, [("step.review", NOT_IN_FLOW)])
+
+
+FIRST = ["card", "parent_story", "branch", "base_branch"]
+EVERY_GATE = {**BUNDLED, **CHECKED}
+
+
+def test_the_quick_flow():
+    plan = composed(a_flow(remove=QUICK))
+    assert names_of(plan) == ["worktree", "explore", "mark_in_progress", "implement", "review", "verify", "mark_done"]
+    assert table_of(plan, "implement") == {**BUNDLED["implement"], "inputs": FIRST,
+                                           "notes": ["no_plan", "no_spec", "no_plan_hash"]}
+    assert table_of(plan, "review") == {**BUNDLED["review"], "inputs": ["branch", "base_branch", "card", "parent_story"],
+                                        "gates": ["review_blockers", "review_commits"], "notes": ["no_plan", "no_plan_hash"]}
+
+
+def test_without_explore_spec_loses_the_input_and_is_told():
+    plan = composed(a_flow(remove=["explore"]))
+    assert table_of(plan, "spec") == {**BUNDLED["spec"], "inputs": ["card", "spec_path", "feedback"], "notes": ["no_explore"]}
+    assert table_of(plan, "worktree") == {**BUNDLED["worktree"], "gates": ["verification"]}
+
+
+def test_without_spec_the_plan_is_made_from_the_card():
+    plan = composed(a_flow(remove=["spec"]))
+    assert table_of(plan, "plan") == {**BUNDLED["plan"], "inputs": ["card", "parent_story", "plan_path", "feedback"],
+                                      "notes": ["no_spec"]}
+    assert table_of(plan, "validate_plan") == {**BUNDLED["validate_plan"], "inputs": ["card", "parent_story", "plan_path"],
+                                               "notes": ["no_spec"]}
+    assert table_of(plan, "docs_commit") == {**BUNDLED["docs_commit"], "step": "commit_plan"}
+    assert table_of(plan, "implement") == {**BUNDLED["implement"], "notes": ["no_spec"],
+                                           "inputs": ["plan_path", "card", "parent_story", "branch", "base_branch", "plan_hash"]}
+    assert table_of(plan, "review") == BUNDLED["review"]
+
+
+def test_without_plan_the_spec_is_committed_and_the_tags_stay():
+    plan = composed(a_flow(remove=["plan"]))
+    names = names_of(plan)
+    assert names[names.index("docs_commit") + 1] == "implement"
+    assert table_of(plan, "docs_commit") == {**BUNDLED["docs_commit"], "step": "commit_spec"}
+    assert table_of(plan, "implement") == {**BUNDLED["implement"], "inputs": ["spec_path", "branch", "base_branch", "plan_hash"],
+                                           "notes": ["no_plan"]}
+    assert table_of(plan, "review") == {**BUNDLED["review"], "inputs": ["branch", "base_branch", "spec_path", "plan_hash"],
+                                        "notes": ["no_plan"]}
+    assert table_of(plan, "review")["gates"] == ["review_blockers", "review", "plan_hash"]
+
+
+def test_without_verify_the_verification_gate_does_not_apply():
+    plan = composed(a_flow(verify=False))
+    assert table_of(plan, "explore")["gates"] == ["exploration_output"]
+    assert not any("verification" in table.get("gates", ()) for table in plan.tables)
+
+
+@pytest.mark.parametrize("tables, inputs", [
+    pytest.param({}, [*FIRST, "feedback"], id="the bundled inputs"),
+    pytest.param({"implement": {"inputs": ["card"]}}, ["card", "feedback"], id="written inputs"),
+])
+def test_an_on_fail_target_reads_feedback(tables, inputs):
+    flow = a_flow(steps=("explore", "implement", "security_review"),
+                  tables={**tables, "security_review": {"prompt": PROMPT, "on_fail": "implement"}})
+    assert table_of(composed(flow), "implement")["inputs"] == inputs
+
+
+def test_a_step_table_an_on_fail_names_is_not_given_feedback():
+    flow = a_flow(tables={"lint": {**LINT, "after": "implement"}, "security": {**SECURITY, "on_fail": "lint"}})
+    assert table_of(composed(flow), "lint") == {"name": "lint", "step": "run_commands",
+                                                "args": {"step_commands": ["ruff check"]}, "gates": ["step_ok"]}
+
+
+def test_a_spec_after_implement():
+    plan = composed(a_flow(steps=("implement", "spec", "review")))
+    assert table_of(plan, "implement") == {**BUNDLED["implement"], "inputs": FIRST,
+                                           "notes": ["no_plan", "no_spec", "no_plan_hash"]}
+    assert table_of(plan, "docs_commit") == {**BUNDLED["docs_commit"], "step": "commit_spec"}
+    assert table_of(plan, "review") == {**BUNDLED["review"], "inputs": ["branch", "base_branch", "spec_path", "plan_hash"],
+                                        "notes": ["no_plan"]}
+
+
+def test_a_step_with_its_own_prompt_is_adapted_and_not_told():
+    plan = composed(a_flow(remove=QUICK, tables={"implement": {"prompt": PROMPT}}))
+    assert table_of(plan, "implement") == {**BUNDLED["implement"], "prompt": PROMPT, "inputs": FIRST}
+
+
+def test_a_fitted_table_shares_nothing_with_the_bundled_one():
+    before = copy.deepcopy(TASK)
+    plan = composed(a_flow(remove=["explore", *QUICK]))
+    table_of(plan, "review")["inputs"].append("extra")
+    table_of(plan, "review")["gates"].append("extra")
+    table_of(plan, "implement")["notes"].append("extra")
+    table_of(plan, "worktree")["gates"].append("extra")
+    assert TASK == before
+
+
+@pytest.mark.parametrize("checks, flow, name, inputs", [
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["card"]}}), "implement", ["card"],
+                 id="a name no step produces"),
+    pytest.param((), a_flow(tables={"implement": {"inputs": ["explore", "plan_hash"]}}), "implement",
+                 ["explore", "plan_hash"], id="inputs produced before the step"),
+    pytest.param((), a_flow(tables={"security": {**SECURITY, "inputs": ["implement", "spec_path"]}}), "security",
+                 ["implement", "spec_path"], id="an earlier step's answer"),
+    pytest.param(CHECK_PHASES, a_flow(tables={"fix": {"inputs": ["findings", "branch"]}}), "fix",
+                 ["findings", "branch", "feedback"], id="findings after check, and the feedback recheck sends back"),
+])
+def test_written_inputs_are_kept_as_written(checks, flow, name, inputs):
+    table = table_of(composed(flow, checks), name)
+    assert table["inputs"] == inputs
+    assert "notes" not in table
+
+
+@pytest.mark.parametrize("checks", [pytest.param((), id="no checker"), pytest.param(CHECK_PHASES, id="a checker")])
+@pytest.mark.parametrize("remove", SUBSETS, ids=lambda subset: "remove " + (", ".join(subset) or "nothing"))
+def test_verification_is_carried_while_verify_is_there(remove, checks):
+    plan = composed(a_flow(remove=remove), checks)
+    holders = [table["name"] for table in plan.tables if "verification" in table.get("gates", ())]
+    assert holders == ["explore" if "explore" in names_of(plan) else "worktree"]
+
+
+def expected_gates(name, names):
+    gates = list(EVERY_GATE[name].get("gates", []))
+    if name == "review" and "docs_commit" not in names:
+        gates = ["review_commits" if gate == "review" else gate for gate in gates if gate != "plan_hash"]
+    if name == "explore" and "verify" not in names:
+        gates.remove("verification")
+    if name == "worktree" and "explore" not in names and "verify" in names:
+        gates.append("verification")
+    return gates
+
+
+@pytest.mark.parametrize("checks", [pytest.param((), id="no checker"), pytest.param(CHECK_PHASES, id="a checker")])
+@pytest.mark.parametrize("verify", [pytest.param(True, id="verify"), pytest.param(False, id="no verify")])
+@pytest.mark.parametrize("remove", SUBSETS, ids=lambda subset: "remove " + (", ".join(subset) or "nothing"))
+def test_only_the_three_dependent_gates_ever_change(remove, verify, checks):
+    plan = composed(a_flow(remove=remove, verify=verify), checks)
+    names = names_of(plan)
+    assert [table.get("gates", []) for table in plan.tables] == [expected_gates(name, names) for name in names]
