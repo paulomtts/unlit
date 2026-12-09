@@ -730,7 +730,7 @@ def _runs(
         resume=ResumeService(records, clock, isolation, task_resumes, milestones, phases=phases),
         flags=RunFlagsService(
             records, RunSettingsService(ProfileRunSettings(profile)), phases, isolation=isolation,
-            base=BaseBranchService(steps),
+            base=BaseBranchService(steps), workflows=steps,
         ),
         check=ShapeCheckService(records, board_port),
     )

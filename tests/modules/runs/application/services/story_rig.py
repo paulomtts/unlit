@@ -245,7 +245,7 @@ class Rig:
     def flags(self) -> RunFlagsService:
         return RunFlagsService(
             self.records, RunSettingsService(self.profiles), self.phases, isolation=self.isolation,
-            base=BaseBranchService(self.steps),
+            base=BaseBranchService(self.steps), workflows=self.steps,
         )
 
     def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:

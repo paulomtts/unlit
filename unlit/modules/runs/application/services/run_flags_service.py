@@ -6,9 +6,11 @@ from unlit.modules.runs.application.logic.run_targets import check_run_targets
 from unlit.modules.runs.application.logic.verify_commands import verify_commands
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
 from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
 from unlit.modules.runs.contract import RunSettled, SettleRun
+from unlit.modules.runs.domain.errors import InvalidProfileError, InvalidWorkflowError
 from unlit.modules.runs.domain.models import Launcher
 from unlit.modules.runs.domain.settings import AgentPhases, SettingFlags
 
@@ -26,12 +28,14 @@ class RunFlagsService:
         *,
         isolation: IsolationProbe,
         base: BaseBranchService,
+        workflows: WorkflowSteps,
     ) -> None:
         self._records = records
         self._settings = settings
         self._phases = phases
         self._isolation = isolation
         self._base = base
+        self._workflows = workflows
 
     def resume_flags(
         self, verify: Sequence[str], *, from_env: bool, verify_json: str | None, harness_timeouts: Sequence[str],
@@ -54,12 +58,15 @@ class RunFlagsService:
         the milestone phases otherwise), all three reading nothing and refusing with `RunFlagError`; then
         `cmd.repo_dir` located (`RecordsRefusedError` propagates, no profile read); then the settings resolved at the
         located root with one profile read, each the flag's when given, else the profile's, else the default, an empty
-        suite not given (`InvalidProfileError`, `UnreadableProfileError` and `ValueError` propagate); then, unless
-        `cmd.dry_run`, the settled isolation resolved through `IsolationProbe` (`IsolationUnavailableError` propagates
-        and no git runs), a dry run probing nothing and answering no launcher and no warning; last, the settled base
-        branch resolved at the located root through `BaseBranchService`, reading git only (`BaseBranchError`
-        propagates). `RunSettled.settings.base_branch` stays what was asked; `RunSettled.base_branch` is the branch
-        that exists.
+        suite not given (`InvalidProfileError`, `UnreadableProfileError` and `ValueError` propagate); then, only when
+        the settings carry a flow (`task_edits`), the flow checked once through `WorkflowSteps.workflow_digests` with
+        the checker's `max_fixes` (`None` with no checker), a refused flow raising `InvalidProfileError` at
+        `<root>/unlit.toml` with each problem's key under `workflow.task` (the key `""` as `workflow.task` alone), in
+        the workflow's order, and any other failure propagating; then, unless `cmd.dry_run`, the settled isolation
+        resolved through `IsolationProbe` (`IsolationUnavailableError` propagates and no git runs), a dry run probing
+        nothing and answering no launcher and no warning; last, the settled base branch resolved at the located root
+        through `BaseBranchService`, reading git only (`BaseBranchError` propagates). `RunSettled.settings.base_branch`
+        stays what was asked; `RunSettled.base_branch` is the branch that exists.
         """
         commands = verify_commands(cmd.verify, from_env=cmd.verify_from_env, raw=cmd.verify_json)
         check_run_targets(
@@ -78,6 +85,15 @@ class RunFlagsService:
             harness_timeouts=per_phase or None,
             max_limit_wait_hours=cmd.max_limit_wait_hours,
         ))
+        if resolved.task_edits is not None:
+            cap = resolved.check.max_fixes if resolved.check is not None else None
+            try:
+                self._workflows.workflow_digests(cap, resolved.task_edits)
+            except InvalidWorkflowError as refused:
+                prefix = "workflow.task"
+                raise InvalidProfileError(root / "unlit.toml", [
+                    (f"{prefix}.{key}" if key else prefix, message) for key, message in refused.problems
+                ]) from refused
         launcher: Launcher | None = None
         warning: str | None = None
         if not cmd.dry_run:

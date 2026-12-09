@@ -8,11 +8,13 @@ from unlit.modules.runs.contract import RunSettled, SettleRun
 from unlit.modules.runs.domain.errors import (
     BaseBranchError,
     InvalidProfileError,
+    InvalidWorkflowError,
     IsolationUnavailableError,
     RecordsRefusedError,
     RunFlagError,
     UnreadableProfileError,
 )
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import ProfileValues, RecordedSettings
 
 FOLDER = Path("rel/repo")
@@ -23,6 +25,8 @@ PROFILE = ProfileValues(
     base_branch="trunk", max_concurrent=3, isolation="bwrap", verify=("profile suite",), harness_timeout=900.0,
     harness_timeouts={"review": 1200.0},
 )
+EDITS = {"steps": ["nope"]}
+CHECKER = CheckConfig(commands=["chk"], max_fixes=3)
 
 
 def heads(name: str) -> tuple[str, ...]:
@@ -220,3 +224,72 @@ def test_a_missing_base_branch_is_refused_after_the_probe():
         rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p", base_branch="nope"))
 
     assert (caught.value.branches, rig.isolation.asked) == (("main", "trunk"), ["auto"])
+
+
+@pytest.mark.parametrize("dry_run", [pytest.param(False, id="run"), pytest.param(True, id="dry-run")])
+def test_a_refused_declaration_is_an_invalid_profile_before_the_probe_and_git(dry_run):
+    rig = a_settle_rig(ProfileValues(task_edits=EDITS))
+    refused = InvalidWorkflowError([("steps[0]", "names no step"), ("", "phase 'x': bad")])
+    rig.steps.digests = refused
+
+    with pytest.raises(InvalidProfileError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p", dry_run=dry_run))
+
+    assert (
+        caught.value.path, caught.value.problems, caught.value.__cause__ is refused, rig.isolation.asked, rig.steps.calls,
+    ) == (
+        ROOT / "unlit.toml",
+        (("workflow.task.steps[0]", "names no step"), ("workflow.task", "phase 'x': bad")),
+        True, [], [],
+    )
+
+
+@pytest.mark.parametrize("profile", [
+    pytest.param(None, id="silent"),
+    pytest.param(ProfileValues(check=CHECKER), id="checker"),
+])
+def test_a_profile_with_no_edits_asks_the_workflow_nothing(profile):
+    rig = a_settle_rig(profile)
+
+    rig.flags().settle(SettleRun(FOLDER, board=True))
+
+    assert [entry for entry in rig.journal if entry[0] == "workflow_digests"] == []
+
+
+@pytest.mark.parametrize("profile, asked, settings", [
+    pytest.param(ProfileValues(check=CHECKER, task_edits=EDITS), [("workflow_digests", 3, EDITS)],
+                 RecordedSettings(check=CHECKER, task_edits=EDITS), id="checker-caps"),
+    pytest.param(ProfileValues(task_edits=EDITS), [("workflow_digests", None, EDITS)],
+                 RecordedSettings(task_edits=EDITS), id="no-checker"),
+])
+def test_accepted_edits_settle_as_before_and_are_asked_once_with_the_cap(profile, asked, settings):
+    rig = a_settle_rig(profile)
+    rig.steps.digests = {"task": "t", "integrate": "i"}
+
+    settled = rig.flags().settle(SettleRun(FOLDER, board=True))
+
+    assert (settled, [entry for entry in rig.journal if entry[0] == "workflow_digests"]) == (
+        RunSettled(ROOT, settings, "main", "bwrap"), asked,
+    )
+
+
+def test_a_profile_refusal_asks_the_workflow_nothing():
+    refusal = InvalidProfileError(ROOT / "unlit.toml", [("run.max_concurrent", "must be at least 1")])
+    rig = a_settle_rig(refusal)
+    rig.steps.digests = RuntimeError("the workflow was asked")
+
+    with pytest.raises(InvalidProfileError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p"))
+
+    assert (caught.value is refusal, [entry for entry in rig.journal if entry[0] == "workflow_digests"]) == (True, [])
+
+
+def test_any_other_failure_of_the_flow_check_propagates():
+    rig = a_settle_rig(ProfileValues(task_edits=EDITS))
+    broke = RuntimeError("the workflow is down")
+    rig.steps.digests = broke
+
+    with pytest.raises(RuntimeError) as caught:
+        rig.flags().settle(SettleRun(FOLDER, milestone="m", branch_prefix="p"))
+
+    assert (caught.value is broke, rig.isolation.asked, rig.steps.calls) == (True, [], [])
