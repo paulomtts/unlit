@@ -70,6 +70,9 @@ from unlit.modules.workflow.domain.errors import (
     WorkflowDeclarationError,
 )
 
+FLOW_REFUSED = "the run's recorded flow no longer resolves: {error}"
+"""The message of a walk refused because the run's flow no longer resolves."""
+
 
 class WorkflowController:
     """The workflow module's use cases."""
@@ -130,13 +133,16 @@ class WorkflowController:
         `SubtaskWalked` with the summary when the walk ended `done`, `escalated` or `stopped`. `WalkRefused` with the
         phase at fault (or `None`) and the message for a wiring or workflow fault (an extra key the engine owns, a
         document path that cannot be resolved, a missing runner, an unresolvable input, a `repair` walk with no
-        checker): nothing more recorded.
+        checker): nothing more recorded. `WalkRefused` with no phase and `the run's recorded flow no longer resolves:
+        <problems>` when `cmd.task_edits` does not resolve: nothing recorded, run or asked of git.
         `CheckpointMismatched` when `cmd.resume_from` was saved under another digest of the workflow: nothing run or
         recorded. `WalkBusy` when a journal write gave up: the walk's stop triggered when it has one, nothing more
         written. A `BaseException` that is not an `Exception` propagates.
         """
         try:
             return SubtaskWalked(self._walk.walk(cmd))
+        except WorkflowDeclarationError as error:
+            return WalkRefused(None, FLOW_REFUSED.format(error=error))
         except EngineError as error:
             return WalkRefused(error.phase, str(error))
         except CheckpointMismatch as error:

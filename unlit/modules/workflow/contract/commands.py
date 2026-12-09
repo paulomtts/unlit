@@ -32,7 +32,9 @@ class WalkSubtask:
     `max_fixes` the most times its fixer runs; `protected` the paths relative to the repository that the fixer may not
     change, besides `unlit.toml`, which is always protected. With `check_commands`, `task` is the checked `task` for that
     cap and `repair` is walked for that cap; with none the walk has no checker, `max_fixes` and `protected` are not used,
-    and `repair` needs one. None of the three is validated here. Each command has its own `extra_context`.
+    and `repair` needs one. None of the three is validated here. `task_edits` is the run's flow, or `None`: with it, `task` and `repair` are
+    those the flow composes into, and the fixer may not change any of its prompt files either; `integrate` ignores it.
+    Each command has its own `extra_context`.
     """
 
     workflow: Literal["task", "integrate", "repair"]
@@ -50,6 +52,7 @@ class WalkSubtask:
     check_commands: tuple[str, ...] = ()
     max_fixes: int = 2
     protected: tuple[str, ...] = ()
+    task_edits: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,13 @@ import re
 
 import pytest
 
-from unlit.modules.workflow.application.logic.protected_paths import PROFILE_FILE, changed_paths, protected_entries
+from unlit.modules.workflow.application.logic.protected_paths import (
+    PROFILE_FILE,
+    changed_paths,
+    prompt_paths,
+    protected_entries,
+)
+from unlit.modules.workflow.domain.declaration import FlowPlan
 
 
 def test_the_profile_file_is_always_first_and_listed_once():
@@ -75,3 +81,22 @@ def test_changed_paths_names_changed_added_and_removed_sorted():
 ])
 def test_equal_fingerprints_have_no_changed_path(before, after):
     assert changed_paths(before, after) == []
+
+
+def test_the_prompt_paths_are_each_table_s_prompt_path_in_order():
+    plan = FlowPlan(
+        tables=(
+            {"name": "worktree", "step": "ensure_worktree"},
+            {"name": "audit", "role": "audit", "prompt": {"path": ".unlit/prompts/audit.md", "text": "Audit."}},
+            {"name": "implement", "role": "coder"},
+            {"name": "fix", "role": "fixer", "prompt": {"path": ".unlit/prompts/fix.md", "text": "Fix."}},
+        ),
+        left_out=(),
+        warnings=(),
+    )
+
+    assert prompt_paths(plan) == (".unlit/prompts/audit.md", ".unlit/prompts/fix.md")
+
+
+def test_a_plan_with_no_prompt_has_no_prompt_path():
+    assert prompt_paths(FlowPlan(({"name": "worktree", "step": "ensure_worktree"},), (), ())) == ()
