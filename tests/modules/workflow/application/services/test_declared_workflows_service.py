@@ -301,3 +301,19 @@ def test_every_gate_predicate_and_result_todays_workflows_use_is_named():
     assert [phase.name for phase in phases if isinstance(phase, Step) and phase.run not in runs] == []
     assert [phase.name for phase in phases if isinstance(phase, Step) and phase.when is not None and phase.when not in predicates] == []
     assert [phase.name for phase in phases if isinstance(phase, AgentPhase) and phase.result not in results] == []
+
+
+TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
+INTEGRATE_DIGEST = "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1"
+TASK_1_DIGEST = "25bc765ebe08eb61301acc101955ed2de022782946f2e59827a2f2b94817ddea"
+TASK_2_DIGEST = "9beadbbbf271478044d3861d26b96d05b4caac3d4f8bbeadefa03d1568975020"
+
+
+def test_the_bundled_task_and_integrate_have_the_digests_they_had_as_literals():
+    service = declared().service
+    assert (service.task().digest(), service.integrate().digest()) == (TASK_DIGEST, INTEGRATE_DIGEST)
+
+
+def test_the_checked_task_keeps_its_digests():
+    service = declared().service
+    assert (service.task(1).digest(), service.task(2).digest()) == (TASK_1_DIGEST, TASK_2_DIGEST)
