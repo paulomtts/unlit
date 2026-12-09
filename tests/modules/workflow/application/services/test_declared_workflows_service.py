@@ -326,8 +326,8 @@ def test_every_gate_predicate_and_result_todays_workflows_use_is_named():
 
 TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
 INTEGRATE_DIGEST = "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1"
-TASK_1_DIGEST = "25bc765ebe08eb61301acc101955ed2de022782946f2e59827a2f2b94817ddea"
-TASK_2_DIGEST = "9beadbbbf271478044d3861d26b96d05b4caac3d4f8bbeadefa03d1568975020"
+TASK_1_DIGEST = "a44ba900f077e2b2171be5a802fbbf30bec791b3e0e7e0c2af01d21df3a8725b"
+TASK_2_DIGEST = "cb1cd3fdab5f155740e4a183a6fa59c103647f6699e8cfbd418fe613bc40cefc"
 
 
 def test_the_bundled_task_and_integrate_have_the_digests_they_had_as_literals():
@@ -389,8 +389,8 @@ QUICK_NAMES = ("worktree", "explore", "mark_in_progress", "implement", "review",
 OWNERS_NAMES = ("worktree", "explore", "mark_in_progress", "implement", "security_review", "verify", "mark_done")
 PINNED_TASKS = {
     None: "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
-    1: "25bc765ebe08eb61301acc101955ed2de022782946f2e59827a2f2b94817ddea",
-    2: "9beadbbbf271478044d3861d26b96d05b4caac3d4f8bbeadefa03d1568975020",
+    1: "a44ba900f077e2b2171be5a802fbbf30bec791b3e0e7e0c2af01d21df3a8725b",
+    2: "cb1cd3fdab5f155740e4a183a6fa59c103647f6699e8cfbd418fe613bc40cefc",
 }
 
 
@@ -527,8 +527,8 @@ def test_repair_takes_the_runs_fixer():
 
 
 @pytest.mark.parametrize("max_fixes, digest", [
-    (1, "1bb811e1e8070097bd30978496a4d026c588ffe2ccba0bc3cc097a1f31e9d380"),
-    (2, "90202a225c0c83f1e1ab09e7d32b3af707fff7297f04d2b548f2f2146343e2be"),
+    (1, "1c15a10dd1f45ce8ffcc4cbb45e011f8e3fb148242bb4be0963e5c4c6eac2cbc"),
+    (2, "17e83a271bc2d69e3be1dd4fec0df044c32dde92517448fb2742bceabe41c82c"),
 ])
 def test_repair_of_the_empty_flow_is_the_bundled_repair(max_fixes, digest):
     service = declared().service

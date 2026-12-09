@@ -5,6 +5,7 @@ description = "A dark software factory: a board and a run engine in one tool"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dependencies = [
     "grafo>=0.3.6",
     "pydantic>=2.9",

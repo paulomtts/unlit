@@ -38,7 +38,7 @@ from unlit.modules.runs.domain.errors import (
     LeaseHeldError,
     RunIsLiveError,
 )
-from unlit.modules.runs.domain.integration import IntegrateEscalation
+from unlit.modules.runs.domain.integration import CHECK_CARD_ID, IntegrateEscalation
 from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.preflight import MilestonePreflight, RecordedMilestoneRun
@@ -57,6 +57,9 @@ IntegrationFactory = Callable[[Run], IntegrationService]
 timeouts."""
 
 _WORKFLOWS = (CARD_WORKFLOW, "integrate")
+
+REPAIR_WORKFLOW = "repair"
+"""The workflow the repair walk of the integrated branch's check is saved under."""
 
 
 class MilestoneEngineService:
@@ -105,7 +108,10 @@ class MilestoneEngineService:
         raise `CheckpointMismatchError` naming the run, the workflow's problems and the command that starts new work
         (`relaunch_command`), chained from the refusal; a checkpoint saved under another digest of `task`, or of
         `integrate` for a resolver `base-<story>`, raises `CheckpointMismatchError` (the first in card order); each
-        with nothing held, refreshed or written. Then the hold is taken: a lease another live process holds is
+        with nothing held, refreshed or written. A milestone run (its row names no story) with a checker then reads, the
+        same way, the resume point of the card `check` under `repair`, the repair walk of the integrated branch's
+        check, against the `repair` digest of the same answer; a run with no checker and a story run read none. Then
+        the hold is taken: a lease another live process holds is
         `RunIsLiveError` and a key another run took since the preflight is `ClaimedError`, each raised on entry from
         the records' refusal and chained from it, before git and with nothing written.
 
@@ -115,18 +121,24 @@ class MilestoneEngineService:
         propagates with nothing recorded), `pre.run_record` and the plan are recorded, then every orphan attempt of the
         resumed run is recorded `harness_error` and every open row of it `started` again. On a fresh run git is not
         refreshed: `pre.run_record` is recorded, then every planned story and its remaining subtasks `pending`. The
-        yielded value carries the lease token, the plan rows, the checkpoints read (`None` on a fresh run) and the
-        displaced lease (`None` on a fresh run, or when the lease was free). On every exit, an exception or a
-        `BaseException` raised in the block included, the hold is released and the exception propagates unchanged;
-        the recorded rows stay.
+        yielded value carries the lease token, the plan rows, the checkpoints read (`None` on a fresh run), the
+        displaced lease (`None` on a fresh run, or when the lease was free) and the repair walk's resume point. On
+        every exit, an exception or a `BaseException` raised in the block included, the hold is released and the
+        exception propagates unchanged; the recorded rows stay.
         """
         resumed = pre.resumed
         checkpoints: dict[str, RunCheckpoint] | None = None
+        repair_from: RunCheckpoint | None = None
         reopened: set[str] = set()
         if resumed is not None:
             cards = open_cards(pre.plan.stories, branch_prefix=pre.branch_prefix, base_branch=pre.base_branch)
             digests = _run_digests(self._workflow_digests, pre.run_record)
-            checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, digests, relaunch_command(pre.run_record))
+            relaunch = relaunch_command(pre.run_record)
+            checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, digests, relaunch)
+            if check_cap(pre.run_record.config) is not None and pre.run_record.config.story_id is None:
+                repair_from = self._resume.resume_point(
+                    pre.run_id, CHECK_CARD_ID, REPAIR_WORKFLOW, digests[REPAIR_WORKFLOW], relaunch,
+                )
             reopened = {card.card_id for card in cards}
         with ExitStack() as stack:
             try:
@@ -148,6 +160,7 @@ class MilestoneEngineService:
                 self._resume.reopen_rows(resumed, reopened)
             yield RecordedMilestoneRun(
                 run_id=pre.run_id, token=token, rows=rows, checkpoints=checkpoints, took_over=took_over,
+                repair_from=repair_from,
             )
 
     async def run(
@@ -172,7 +185,8 @@ class MilestoneEngineService:
         id>` for a story run), `escalated` when a lane escalated (`control: pause`
         added on a pause), `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no
         Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story of the
-        plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker), even when
+        plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
+        `recorded.repair_from`, even when
         no lane had anything to drive, on a worker thread: an Integrate escalation ends the run
         `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment goes through
         the poster; a comment the board refuses is one more warning.
@@ -243,7 +257,7 @@ class MilestoneEngineService:
         result = await _to_completion(partial(
             integration.integrate, pre.plan.stories, repo_dir=pre.root, base_branch=pre.base_branch,
             branch_prefix=pre.branch_prefix, commands=tuple(commands), allow_no_verification=allow_no_verification,
-            stop=stop, checks=pre.run_record.config.check,
+            stop=stop, checks=pre.run_record.config.check, repair_from=recorded.repair_from,
         ), stop)
         if isinstance(result, IntegrateEscalation):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))

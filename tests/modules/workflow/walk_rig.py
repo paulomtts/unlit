@@ -214,10 +214,40 @@ CLEAN: Mapping[str, str] = {
 """Per role, a result text that validates against its phase's result model and passes its phase's gates."""
 
 
+PROTECTED_LISTED = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others",
+    "--exclude-per-directory=.gitignore", "--", "unlit.toml", ".gitignore",
+)
+"""The listing a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
+
+PROTECTED_IGNORED = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+    "--exclude-per-directory=.gitignore", "--", "unlit.toml", ".gitignore",
+)
+"""The untracked, ignored files a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
+
+PROTECTED_COMMITTED = (
+    "-C", WT, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", "unlit.toml", ".gitignore",
+)
+"""The tree entries a check's fingerprint asks git for in `WT`, with no protected entry but `unlit.toml`."""
+
+HIDDEN_FLAGS = ("-C", WT, "--no-replace-objects", "ls-files", "-v", "-z")
+"""The index listing with its flags that the fixer's commit gate asks git for in `WT`."""
+
+FIX_STATUS = ("-C", WT, "--no-replace-objects", "status", "--porcelain", "--untracked-files=all")
+"""The status the fixer's commit gate asks git for in `WT`."""
+
+
 def clean_git() -> dict[tuple[str, ...], object]:
     """What git answers a `task` walk that adds `WT` on the existing branch and commits the spec and the plan, and an
-    `integrate` walk whose merge in `WT` is committed and clean."""
+    `integrate` walk whose merge in `WT` is committed and clean; a check's fingerprint finds `unlit.toml` listed but not
+    committed, and the index hides nothing."""
     return {
+        PROTECTED_LISTED: "unlit.toml\0",
+        PROTECTED_IGNORED: "",
+        PROTECTED_COMMITTED: "",
+        HIDDEN_FLAGS: "",
+        FIX_STATUS: "",
         REFS: refs(BASE, BRANCH),
         LIST: porcelain((REPO, BASE)),
         PROBE: NO_ORIGIN,

@@ -6,7 +6,7 @@ import pytest
 
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
+from tests.fakes.fake_workflow_steps import CLEAN_CHECK, FakeWorkflowSteps
 from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.services.integration_service import IntegrationService
@@ -19,6 +19,7 @@ from unlit.modules.runs.domain.errors import (
 )
 from unlit.modules.runs.domain.integration import IntegrateEscalation, IntegrateSuccess
 from unlit.modules.runs.domain.models import CheckConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge, WalkEnd
 
 REPO = Path("/w/repo")
@@ -74,10 +75,13 @@ PARKED = (
 CHECKS = CheckConfig(commands=["checker"])
 REPORT = {
     "clean": False, "count": 1, "findings": [{"file": "src/app.py", "line": 3, "message": "unused import"}], "detail": "",
-    "protected": [],
+    "protected": {},
 }
 FINDINGS = CheckVerdict("findings", REPORT)
-CHECK_LEFT = f"The branch and worktree are left as they are in {WT}; a human must fix what the check reports there, then relaunch."
+CHECK_LEFT = (
+    f"The branch and worktree are left as they are in {WT}; a human must fix what the check reports there and commit the"
+    " fix, then resume the run."
+)
 NOT_CLEARED = (
     f"the fixer did not clear the check of m7-integrate: phase 'recheck' ended escalated (1 finding(s) from the check)."
     f" {CHECK_LEFT}"
@@ -94,7 +98,7 @@ class Given:
     ends: Sequence[WalkEnd | Exception] = ()
     verdict: SuiteVerdict | Exception = SuiteVerdict("verified")
     missing: tuple[str, ...] = ()
-    checked: CheckVerdict | Exception = CheckVerdict("clean")
+    checked: CheckVerdict | Exception = CLEAN_CHECK
     repairs: Sequence[WalkEnd | Exception] = ()
 
 
@@ -161,7 +165,20 @@ def repair(commands: tuple[str, ...] = SUITE, allow: bool = False) -> tuple:
         "check": REPORT, "suite_cmds": list(commands), "allow_no_verification": allow, "caller_provided": False,
         "provided_verification": None,
     }
-    return ("walk_repair", "integrate", check_subtask_row(), REPO, commands, context, None)
+    return ("walk_repair", "integrate", check_subtask_row(), REPO, commands, context, None, None)
+
+
+SAVED_REPAIR = RunCheckpoint(
+    run_id="20261208T090000Z-0a0b0c0d", card_id="check", seq=3, workflow="repair", digest="d-repair", reason="turn",
+    agent={"queue": [{"kwargs": {"phase": "fix", "loop": 0}}]},
+)
+"""The checkpoint of a repair walk an earlier life of the run saved before its `fix` turn."""
+
+
+def resumed_repair() -> tuple:
+    context = {"suite_cmds": list(SUITE), "allow_no_verification": False, "caller_provided": False,
+               "provided_verification": None}
+    return ("walk_repair", "integrate", check_subtask_row(), REPO, SUITE, context, None, SAVED_REPAIR)
 
 
 ALL = [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C), merge(TIP_A), merge(TIP_B)]
@@ -383,7 +400,7 @@ def test_the_repair_walk_is_given_the_integrations_stop():
     _, journal = integrated(Given(checked=FINDINGS, repairs=[DONE]), when(stories=PAIR, checks=CHECKS, stop=stop))
 
     walks = [entry for entry in journal if entry[0] == "walk_repair"]
-    assert len(walks) == 1 and walks[0][-1] is stop
+    assert len(walks) == 1 and walks[0][-2] is stop
 
 
 def test_a_broken_checker_after_a_resolved_conflict_re_records_the_story_escalated():
@@ -394,4 +411,28 @@ def test_a_broken_checker_after_a_resolved_conflict_re_records_the_story_escalat
     assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
         IntegrateEscalation(None, (), f"the check of the integrated branch could not run in {WT}: checker: command not found"),
         [*RESOLVED_B, check(), story("escalated")],
+    )
+
+
+def test_a_saved_repair_walk_is_resumed_and_no_new_check_is_made():
+    given = Given(checked=FINDINGS, repairs=[DONE])
+
+    assert integrated(given, when(stories=PAIR, checks=CHECKS, repair_from=SAVED_REPAIR)) == (
+        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()),
+        [*BOTH, story(), recorded_check(), resumed_repair(), verify(), story("done")],
+    )
+
+
+def test_a_resumed_repair_that_does_not_finish_escalates_as_a_fresh_one_does():
+    given = Given(checked=FINDINGS, repairs=[WalkEnd("escalated", "recheck", "1 finding(s) from the check")])
+
+    assert integrated(given, when(stories=PAIR, checks=CHECKS, repair_from=SAVED_REPAIR)) == (
+        IntegrateEscalation(None, (), NOT_CLEARED),
+        [*BOTH, story(), recorded_check(), resumed_repair(), story("escalated")],
+    )
+
+
+def test_a_saved_repair_walk_is_ignored_without_a_checker():
+    assert integrated(Given(), when(stories=PAIR, repair_from=SAVED_REPAIR)) == (
+        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), [*BOTH, verify()],
     )

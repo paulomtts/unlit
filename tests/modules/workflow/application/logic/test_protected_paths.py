@@ -5,8 +5,13 @@ import pytest
 from unlit.modules.workflow.application.logic.protected_paths import (
     PROFILE_FILE,
     changed_paths,
+    counted_ignored,
+    ignore_files,
+    listed_paths,
+    pathspecs,
     prompt_paths,
     protected_entries,
+    tree_entries,
 )
 from unlit.modules.workflow.domain.declaration import FlowPlan
 
@@ -100,3 +105,59 @@ def test_the_prompt_paths_are_each_table_s_prompt_path_in_order():
 
 def test_a_plan_with_no_prompt_has_no_prompt_path():
     assert prompt_paths(FlowPlan(({"name": "worktree", "step": "ensure_worktree"},), (), ())) == ()
+
+
+def test_the_pathspecs_are_the_entries_in_posix_form_after_a_double_dash():
+    assert pathspecs(["unlit.toml", "./c.md", "a//b.md", "docs/project"]) == [
+        "--", "unlit.toml", "c.md", "a/b.md", "docs/project",
+    ]
+
+
+def test_listed_paths_reads_a_nul_separated_listing_once_each_in_order():
+    assert listed_paths("b.md\0a b.md\0b.md\0dir/\u00e9.md\0") == ["b.md", "a b.md", "dir/\u00e9.md"]
+    assert listed_paths("") == []
+
+
+def test_tree_entries_reads_each_entry_s_mode_and_object_by_path():
+    listing = (
+        "100644 blob 3b18e512dba79e4c8300dd08aeb37f8e728b8dad\tunlit.toml\0"
+        "120000 blob 1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\tarchitecture/link.md\0"
+        "160000 commit 0123456789abcdef0123456789abcdef01234567\tvendored\twith a tab\0"
+    )
+
+    assert tree_entries(listing) == {
+        "unlit.toml": "100644 3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+        "architecture/link.md": "120000 1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+        "vendored\twith a tab": "160000 0123456789abcdef0123456789abcdef01234567",
+    }
+    assert tree_entries("") == {}
+
+
+@pytest.mark.parametrize("listing", [
+    pytest.param("unlit.toml\0", id="no tab"),
+    pytest.param("100644 3b18e5\tunlit.toml\0", id="no type"),
+])
+def test_a_tree_entry_of_another_shape_is_refused(listing):
+    with pytest.raises(ValueError, match=re.escape(f"git ls-tree printed an entry it does not print: {listing[:-1]!r}")):
+        tree_entries(listing)
+
+
+def test_the_ignore_files_are_the_gitignore_of_every_folder_above_each_entry_once_root_first():
+    assert ignore_files(["unlit.toml", "./a/b/c", "a//d", "e/"]) == [".gitignore", "a/.gitignore", "a/b/.gitignore"]
+    assert ignore_files([]) == []
+
+
+def test_an_ignored_path_counts_when_a_gitignore_at_or_above_its_folder_is_not_held_at_head():
+    ignored = [
+        "guard/.gitignore", "guard/planted.txt", "guard/__pycache__/x.pyc", "tests/.gitignore",
+        "tests/architecture/conftest.py", "tests/architecture/__pycache__/t.pyc", "other/__pycache__/o.pyc",
+    ]
+    listed = ["unlit.toml", "staged/.gitignore", "staged/a/b.txt"]
+    committed = {".gitignore": "100644 a", "unlit.toml": "100644 b"}
+
+    assert counted_ignored(ignored, listed, committed) == [
+        "guard/.gitignore", "guard/planted.txt", "guard/__pycache__/x.pyc", "tests/.gitignore",
+        "tests/architecture/conftest.py", "tests/architecture/__pycache__/t.pyc",
+    ]
+    assert counted_ignored(["staged/a/c.pyc"], listed, committed) == ["staged/a/c.pyc"]
+    assert counted_ignored(["other/__pycache__/o.pyc"], [".gitignore"], committed) == []

@@ -7,7 +7,9 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
 
 1. **27 data files, not 29, and no line changed.** `find -type f` under `am`'s `roles/bundles/` counts 27 (the design
    says 29). None of them contains `am`, `brd`, `AM_`, `am-key`, `agent-manager` or `agent_manager` as a word, so the
-   copy under `unlit/modules/workflow/adapters/bundles/` is byte-identical: this map lists zero changed lines. The three
+   copy of those 27 under `unlit/modules/workflow/adapters/bundles/` is byte-identical: this map lists zero changed
+   lines. `unlit` adds three files that are not copies, the `fixer` bundle (`fixer/system.md`, `fixer/policy.toml`,
+   `fixer/VENDORED.lock`), so the folder holds 30. The three
    methodology files are hash-locked in their `VENDORED.lock`, so an edit would make `load` raise the drift error.
    None, by design (see milestone-wide finding 1).
 2. **The entry points are renamed**, because a file of `adapters/` holds classes, never a public top-level function
@@ -18,8 +20,9 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
    (`tests/modules/workflow/application/ports/test_role_files.py`) proves that `FakeRoleFiles` answers as the port
    promises; the adapter's behaviour is proved by `A` below. `RoleFiles` has its first user,
    `DeclaredWorkflowsService.check`, whose tests read the roles through `FakeRoleFiles`. Closed by card `6eaf7a21`.
-4. **Packaging and byte identity are proved by a command, not a test**: `uv build --wheel` lists the 27 files under
-   `unlit/modules/workflow/adapters/bundles/`, and `diff -r` against `am`'s `roles/bundles/` prints nothing. Building a
+4. **Packaging and byte identity are proved by a command, not a test**: `uv build --wheel` lists the 30 files under
+   `unlit/modules/workflow/adapters/bundles/`, and `diff -r` against `am`'s `roles/bundles/` reports only the folder
+   `fixer`, which `unlit` adds (Finding 1). Building a
    wheel is no tier's subject, and no test may read the `am` checkout. `A::test_the_packaged_bundles_are_the_thirty_shipped_files`
    pins the file list inside the repository. None, by design.
 5. **Callers left for other cards**: `am:prompt.py`, `am:dispatch.py`, `am:workflow/phases.py:103` and their tests

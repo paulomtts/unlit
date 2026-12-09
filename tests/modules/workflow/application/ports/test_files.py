@@ -171,3 +171,13 @@ def test_fake_files_follows_links_when_given_them():
     assert port.read_bytes(wt / "file") == b"A"
     assert fake.listed == [wt, wt / "twice"]
     assert fake.read == [wt / "twice" / "a.md", wt / "file"]
+
+
+def test_the_fake_names_a_link_s_target_and_none_for_anything_else():
+    wt = Path("/l/wt")
+    fake = FakeFiles(files={wt / "a.md": b"A"}, links={wt / "link": Path("/l/real"), wt / "rel": Path("../up")})
+    port: Files = fake
+
+    assert [port.link_target(wt / name) for name in ("link", "rel", "a.md", "missing")] == ["/l/real", "../up", None, None]
+    assert port.link_target(wt / "link" / "inside") is None
+    assert fake.asked[-5:] == [("link_target", str(wt / name)) for name in ("link", "rel", "a.md", "missing", "link/inside")]

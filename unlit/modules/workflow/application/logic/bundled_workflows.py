@@ -117,7 +117,12 @@ CHECK_PHASES: list[Mapping[str, Any]] = [
         "retry": {"max_attempts": 2, "on": ["schema_invalid"]},
         "timeout_minutes": 30,
     },
-    {"name": "recheck", "step": "run_check", "gates": ["no_findings"], "on_fail": {"phase": "fix", "max_loops": 1}},
+    {
+        "name": "recheck",
+        "step": "run_check",
+        "gates": ["no_findings", "fix_committed"],
+        "on_fail": {"phase": "fix", "max_loops": 1},
+    },
 ]
 """The check phases as three phase tables, `check`, `fix` and `recheck`, none `fixed`; they name only words of the
 checked registry."""

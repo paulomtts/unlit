@@ -123,10 +123,12 @@ RESEEDED = {"clean": False, "count": 2, "findings": [], "detail": "2 finding(s)"
 CAPPED = WalkEnd("escalated", "recheck", "1 finding(s) from the check:\n- the shim is untested")
 
 
-def walk_repair(port: SubtaskWalker, report: dict[str, object], stop: StopSignal | None = STOP) -> WalkEnd:
+def walk_repair(
+    port: SubtaskWalker, report: dict[str, object], stop: StopSignal | None = STOP, resume_from=None,
+) -> WalkEnd:
     return port.walk_repair(
         story_id="bases", subtask=SUBTASK, repo_dir=REPO, commands=("pytest",), extra_context={"check": report},
-        stop=stop,
+        stop=stop, resume_from=resume_from,
     )
 
 
@@ -134,13 +136,13 @@ def test_repair_walks_answer_their_ends_in_order_and_are_journalled():
     journal: list[tuple] = []
     port = FakeSubtaskWalker(journal=journal, repairs=[WalkEnd("done"), CAPPED])
 
-    answers = (walk_repair(port, SEEDED), walk_repair(port, RESEEDED, None))
+    answers = (walk_repair(port, SEEDED), walk_repair(port, RESEEDED, None, CHECKPOINT))
 
     assert (answers, journal, port.walked_repairs) == (
         (WalkEnd("done"), CAPPED),
         [
-            ("walk_repair", "bases", SUBTASK, REPO, ("pytest",), {"check": SEEDED}, STOP),
-            ("walk_repair", "bases", SUBTASK, REPO, ("pytest",), {"check": RESEEDED}, None),
+            ("walk_repair", "bases", SUBTASK, REPO, ("pytest",), {"check": SEEDED}, STOP, None),
+            ("walk_repair", "bases", SUBTASK, REPO, ("pytest",), {"check": RESEEDED}, None, CHECKPOINT),
         ],
         2,
     )

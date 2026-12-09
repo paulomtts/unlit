@@ -76,7 +76,8 @@ class DeclaredWorkflowsService:
 
         With no `edits` and no `max_fixes`, the fourteen phases from `worktree` to `mark_done`. With a `max_fixes` of
         at least 1, seventeen: `check`, `fix` and `recheck` between `review` and `verify`, `check` skipping to `verify`
-        on a clean report, and the fixer running at most `max_fixes` times.
+        on a clean report, `recheck` passing only on a clean report over a worktree that holds nothing uncommitted, and
+        the fixer running at most `max_fixes` times.
 
         With `edits`, one flow's document of any type, the workflow named `task` that the flow composes into, the check
         phases directly after its last work step when `max_fixes` is given, `recheck` capped as above; `{}` gives the

@@ -187,3 +187,55 @@ def test_the_real_path_follows_a_symlink_and_undoes_dots(tmp_path, given, under_
     files = disk()
 
     assert files.real_path(given(tmp_path)) == files.real_path(tmp_path).joinpath(*under_real_tmp)
+
+
+@pytest.mark.parametrize("make, answer", [
+    pytest.param(a_link_to_a_file, "{}/target.md", id="a link to a file names its target"),
+    pytest.param(a_dangling_link, "{}/gone.md", id="a dangling link names its target"),
+    pytest.param(lambda path: path.symlink_to("../elsewhere"), "../elsewhere", id="a relative target is kept as written"),
+    pytest.param(a_file, None, id="a file is no link"),
+    pytest.param(a_folder, None, id="a folder is no link"),
+    pytest.param(nothing, None, id="a missing path is no link"),
+])
+def test_a_link_names_its_target(tmp_path, make, answer):
+    path = tmp_path / "task-a32af745.md"
+    make(path)
+
+    assert disk().link_target(path) == (None if answer is None else answer.format(tmp_path))
+
+
+def test_a_folder_and_a_file_are_listed_and_read_through_their_links(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "a.md").write_bytes(b"A\xff")
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt" / "folder").symlink_to(tmp_path / "real")
+    (tmp_path / "wt" / "file").symlink_to(tmp_path / "real" / "a.md")
+    files = disk()
+
+    assert files.list_names(tmp_path / "wt" / "folder") == ["a.md"]
+    assert files.read_bytes(tmp_path / "wt" / "folder" / "a.md") == b"A\xff"
+    assert files.read_bytes(tmp_path / "wt" / "file") == b"A\xff"
+    assert sorted(files.list_names(tmp_path / "wt")) == ["file", "folder"]
+
+
+def test_a_link_back_to_its_own_folder_lists_that_folder_and_resolves_to_it(tmp_path):
+    (tmp_path / "wt" / "sub").mkdir(parents=True)
+    (tmp_path / "wt" / "sub" / "deep.md").write_bytes(b"deep")
+    (tmp_path / "wt" / "sub" / "loop").symlink_to(tmp_path / "wt" / "sub")
+    files = disk()
+    loop = tmp_path / "wt" / "sub" / "loop"
+
+    assert (files.is_folder(loop), files.is_file(loop)) == (True, False)
+    assert files.real_path(loop) == files.real_path(tmp_path / "wt" / "sub")
+    assert sorted(files.list_names(loop)) == ["deep.md", "loop"]
+    assert files.read_bytes(loop / "loop" / "deep.md") == b"deep"
+
+
+def test_a_link_to_itself_is_neither_a_file_nor_a_folder_and_is_not_read(tmp_path):
+    path = tmp_path / "self"
+    path.symlink_to(path)
+    files = disk()
+
+    assert (files.is_folder(path), files.is_file(path), files.link_target(path)) == (False, False, str(path))
+    with pytest.raises(FileNotFoundError):
+        files.read_bytes(path)

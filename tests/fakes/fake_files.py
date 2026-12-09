@@ -11,7 +11,8 @@ class FakeFiles:
     40 times; with no `links` it is `os.path.normpath` of the path. A link's name is listed by its parent folder. With
     `links`, `is_folder`, `is_file`, `list_names` and `read_bytes` answer for that resolved path; `read_text`,
     `append_text` and `same_place` never follow a link, and `same_place` compares the two paths with
-    `os.path.normpath`. `asked` holds every `is_folder`, `is_file`, `real_path` and `same_place` question, in order;
+    `os.path.normpath`. `link_target` answers the target `links` holds for exactly that path, else `None`. `asked` holds
+    every `is_folder`, `is_file`, `real_path`, `same_place` and `link_target` question, in order;
     `read` every path `read_text` or `read_bytes` was given, and `listed` every folder `list_names` was given, each as
     given, as do the paths the errors name."""
 
@@ -110,3 +111,8 @@ class FakeFiles:
         if place not in self.files:
             raise FileNotFoundError(2, "No such file or directory", str(path))
         return self.files[place]
+
+    def link_target(self, path: Path) -> str | None:
+        self.asked.append(("link_target", str(path)))
+        target = self.links.get(path)
+        return None if target is None else str(target)

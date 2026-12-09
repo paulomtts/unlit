@@ -3,7 +3,45 @@
 A dark software factory: a board and a run engine in one tool.
 Command line: `unlit` (alias `un`).
 
-Status: phase 02, the board; the run engine is not built yet.
+You write the work as cards on a local board. `unlit` then drives Claude Code agents through them, each story in its
+own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
+with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
+
+Status: 0.1.0, early. The board and the run engine work; commands and formats may still change between releases.
+
+> **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
+> without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
+> signal the engine, but that is **not a sandbox**: it can still read and write what your user can, and use your network. Run `unlit` only on repositories
+> and boards you trust, ideally in a virtual machine or container.
+
+## Install
+
+```bash
+uv tool install unlit      # or: pipx install unlit
+unlit --help
+```
+
+- Python 3.13 or newer. Developed and tested on Linux.
+- The board needs nothing else.
+- Runs also need `git` and the [Claude Code](https://claude.com/claude-code) CLI, `claude`, on `PATH` and signed in.
+  Agent work counts against your Claude usage.
+
+## First run
+
+In a git repository:
+
+```bash
+unlit init
+unlit add --title "Greeting"                                        # the milestone
+unlit add --title "Say hello" --parent <milestone-id>               # a story
+unlit add --title "Add the hello command" --parent <story-id> \
+  --description "What it must do, and how you will know it works."  # a subtask: the unit an agent builds
+unlit profile new                                                   # writes unlit.toml; put your test commands in it
+unlit run --milestone "Greeting" --branch-prefix m1 --dry-run --pretty
+unlit run --milestone "Greeting" --branch-prefix m1
+```
+
+The engine never modifies the base branch and pushes nothing.
 
 ## Repository profile
 
@@ -49,7 +87,15 @@ protected = ["architecture/", "tests/architecture/"]
 - An entry of `check.protected` is a file, or a whole folder, relative to the repository root. In an entry,
   a trailing `/` changes nothing, and there are no patterns: `architecture/` and `architecture` protect the same folder
   and everything in it.
-- `unlit.toml` itself is always protected, listed or not.
+- `unlit.toml` itself is always protected, listed or not, and so is the `.gitignore` of every folder above an entry
+  (for `unlit.toml`, the root `.gitignore`).
+- A protected path is every file at or under an entry, but one that the `.gitignore` files of the branch's last commit
+  ignore, such as `__pycache__/`. A rule from anywhere else hides nothing: a file that `.git/info/exclude`, a global
+  excludes file, or a `.gitignore` the last commit does not hold ignores still counts, and so does that `.gitignore`
+  itself. So a `.gitignore` written during a fix, even one that ignores itself, cannot hide a file under a protected
+  folder. A tool that writes its own self-ignoring folder (such as `.pytest_cache/`) inside a protected folder makes
+  that folder's files count too, even when the repository's `.gitignore` names the folder. Keep such tools' caches out
+  of protected folders; after an escalation caused by one, delete the folder, then resume.
 - `check.max_fixes` and `check.protected` are validated even when `check.commands` is empty or missing, and take
   effect only when `check.commands` names at least one command.
 - The profile is the only way to set a checker: there is no `--check` flag. A new run takes the checker of the
@@ -304,8 +350,8 @@ phase: `name`, `kind`, `does`, `prompt`, `model`, `minutes`, `inputs`, `blocks`,
 ## Board
 
 unlit keeps a local board for each project: cards (units of work), issues (bugs, questions, findings), comments,
-and the project's Markdown documents. Run it as `uv run unlit` from a clone, or, from another directory, as
-`uv run --project <clone> unlit`; the examples write `unlit`.
+and the project's Markdown documents. From a clone of this repository, run it as `uv run unlit`, or from another
+directory as `uv run --project <clone> unlit`.
 
 ### Quick tour
 
@@ -480,6 +526,27 @@ the usage guide: cards and containers, issues, blocking, documents, links, comme
 ## Runs
 
 A run does each card with the flow `task`, or the flow `--workflow NAME` names; see [A workflow](#a-workflow).
+
+```bash
+unlit run --milestone M --branch-prefix p            # every remaining subtask, then the integrate branch
+unlit run --story S --branch-prefix p                # one story, no integrate branch
+unlit run --card ID --branch-prefix p                # one subtask
+unlit run --board                                    # every open milestone, in dependency order
+unlit status [RUN_ID]                                # one run: story, subtask, phase, attempt, state
+unlit runs                                           # this project's runs, newest first (--all-projects)
+unlit watch --all --follow --from-now                # events as they happen, one JSON line each
+unlit logs RUN_ID CARD_ID                            # an attempt's prompt, result and output
+unlit pause RUN_ID                                   # park at the next phase boundary
+unlit resume RUN_ID                                  # continue a stopped, escalated or killed run
+unlit cancel RUN_ID                                  # stop a running run for good
+unlit reset RUN_ID                                   # close a run nobody is driving
+```
+
+- A run uses the `verify.commands` of `unlit.toml`, or each `--verify "<command>"` given. With neither it needs
+  `--allow-no-verification`.
+- `--detach` runs in the background. `--max-limit-wait HOURS` waits out a usage limit instead of escalating.
+- A run **escalates** when it needs you: read `unlit status` and `unlit logs`, fix the cause, then `unlit resume`.
+- Runs are recorded in `runs.db` in the data directory; `unlit backup` copies it safely while runs are live.
 
 ### The shape a run accepts
 
@@ -710,11 +777,16 @@ between `review` and `verify`:
 - `check` clean: `fix` and `recheck` are skipped, and `verify` runs.
 - `check` with findings: `fix` runs the `fixer` role with the findings, the checker commands, the protected paths and
   the suite; then `recheck` runs the checkers again.
-- `recheck` clean: `verify` runs, so every fix is followed by the whole suite.
-- `recheck` with findings: back to `fix`, with the new findings as feedback.
+- `recheck` clean, with nothing uncommitted in the worktree: `verify` runs, so every fix is followed by the whole
+  suite.
+- `recheck` with findings, or over work no commit holds: back to `fix`, with the new findings, or the uncommitted
+  paths, as feedback.
 
 The fixer runs at most `check.max_fixes` times for one subtask; then the subtask escalates at `recheck`. With
-`max_fixes = 1` there is no second fix. A resume keeps the loop count and the cap the run recorded.
+`max_fixes = 1` there is no second fix. A resume keeps the loop count and the cap the run recorded. To put an
+escalation at `recheck` right by hand, fix what the check reports in the worktree and commit it, then
+`unlit resume`: the resumed `recheck` refuses a fix left uncommitted, so the branch holds what was checked. A resume
+at `recheck` does not compare the protected paths: that rule holds the fixer, and no fixer runs there.
 
 **The brief.** The findings reach the fixer, and a person, as a brief:
 
@@ -732,18 +804,31 @@ It shows at most 20 findings, then a line:
 ... and <n> more.
 ```
 
-**The protected paths.** `check` records a fingerprint of the protected paths before any fix. After each `fix` two
-gates run; either failure escalates the subtask at `fix` at once, and nothing after it runs:
+**The protected paths.** `check` records a fingerprint of the protected paths before any fix: for each path, what the
+working tree holds there (a file's hash, or a link's target, never followed) and what the branch's last commit holds
+there. After each `fix` two gates run; either failure escalates the subtask at `fix` at once, and nothing after it
+runs:
 
 ```text
 the fixer changed protected path(s): unlit.toml. Nothing it did is accepted; put those paths back as they were, then resume.
 the fix is not committed, so the branch would not hold it: M a.py
+git status cannot see unlit.toml (skip-worktree), so the branch may not hold what the tree does
 ```
 
-A resume compares against the same first fingerprint.
+So an edit, a file replaced by a link, a committed change the working file no longer shows, and a change hidden from
+`git status` by the index (`skip-worktree`, `assume-unchanged`) or behind a `git replace` ref each escalate.
+
+`unlit resume` compares against the same first fingerprint: it runs `fix` again, and escalates again while a protected
+path still differs or the fix is still not committed. A person who wants the change kept starts a new run instead.
+
+**A new run takes a new fingerprint.** A fresh `unlit run --card` or `unlit run --milestone` after an escalation at
+`fix` is a new run: it reads no checkpoint of the run before it, so its `check` fingerprints the branch as it stands,
+the fixer's change included. Put the protected paths back (or decide to keep the change) before you start one; only
+`unlit resume` holds the run to its first fingerprint.
 
 **Where the findings are when a run escalates.** An escalation's detail is in the run's report, in the `escalated`
-event and in the card's outcome comment. When the cap is reached (escalated at `recheck`) the detail holds the brief:
+event and in the card's outcome comment. When the cap is reached (escalated at `recheck`) with findings left, the detail
+holds the brief; with a clean report over work no commit holds, it holds the commit gate's message instead. The brief:
 
 ```text
 phase 'recheck' gate 'no_findings_gate' failed: blocked=check, detail=1 finding(s) from the check:
@@ -774,9 +859,28 @@ no `UNLIT_RUN_ID` or `UNLIT_CARD_ID`.
   `recheck` writes `findings.json`. When it ends done, the final verification runs. Otherwise the run escalates with
 
   ```text
-  the fixer did not clear the check of <branch>: phase '<phase>' ended <status> (<detail>). The branch and worktree are left as they are in <worktree>; a human must fix what the check reports there, then relaunch.
+  the fixer did not clear the check of <branch>: phase '<phase>' ended <status> (<detail>). The branch and worktree are left as they are in <worktree>; a human must fix what the check reports there and commit the fix, then resume the run.
   ```
 
-  This repair walk is never resumed.
+- Uncommitted work in the integrated branch's worktree, or a file the index hides from `git status`, makes that first
+  check broken, so the run escalates before any checker runs:
+
+  ```text
+  the check of the integrated branch could not run in <worktree>: the worktree holds work no commit holds, so the check would not judge what the branch holds: ?? checked-ok
+  ```
+
+`unlit resume` of a milestone run whose repair walk began continues that walk from its last saved turn, with the first
+check's findings and fingerprint, instead of checking again: a fixer's change to a protected path, and a fix left
+uncommitted by the fixer or a person, escalate again until a person puts it right, and commits it, in the worktree. A
+repair walk that ended done is not continued; the resume checks the branch afresh.
+
+While Integrate runs (the merges, the check, the fixer and the final verification), `unlit pause` and `unlit cancel` are
+refused, as they are for the resolver:
+
+```text
+run <id> is finishing and no longer accepts pause or cancel; `unlit status <id>` shows how it ends
+```
+
+Stopping the process (Ctrl-C) still kills the fixer's agent; `unlit resume` then continues the repair walk.
 
 A story run or a card run has no Integrate, so no second check; the walks of the `integrate` resolver are not checked.

@@ -15,7 +15,7 @@ class FakeSubtaskWalker:
     Each `walk_integrate` first appends `("walk_integrate", story_id, subtask, repo_dir, commands, dict(extra_context),
     stop, resume_from)`, each `walk_task` `("walk_task", story_id, subtask, repo_dir, commands, card, parent_story,
     dict(extra_context), stop, resume_from)` and each `walk_repair` `("walk_repair", story_id, subtask, repo_dir,
-    commands, dict(extra_context), stop)` to `journal` (the list given, kept as that very object, else a new list).
+    commands, dict(extra_context), stop, resume_from)` to `journal` (the list given, kept as that very object, else a new list).
     The three sequences are consumed apart; `walked`, `walked_tasks` and `walked_repairs` count the walks of each kind.
     A walk past the last answer of its sequence raises `LookupError`, a bug of the test.
     """
@@ -79,8 +79,9 @@ class FakeSubtaskWalker:
         commands: tuple[str, ...],
         extra_context: Mapping[str, object],
         stop: StopSignal | None,
+        resume_from: RunCheckpoint | None,
     ) -> WalkEnd:
-        self.journal.append(("walk_repair", story_id, subtask, repo_dir, commands, dict(extra_context), stop))
+        self.journal.append(("walk_repair", story_id, subtask, repo_dir, commands, dict(extra_context), stop, resume_from))
         self.walked_repairs += 1
         return scripted(self.repairs, self.walked_repairs, f"no walk end scripted for repair walk {self.walked_repairs}")
 

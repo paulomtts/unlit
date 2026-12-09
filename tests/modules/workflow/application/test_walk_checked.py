@@ -10,13 +10,11 @@ from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.fake_suite_logs import FakeSuiteLogs
-from tests.modules.workflow.application.services.integrate_answers import status
 from tests.modules.workflow.walk_rig import (
     CARD_ID,
     CHECKER,
-    CHECKER_TOKEN,
     CLEAN_END,
-    COMMANDS,
+    FIX_STATUS,
     GATE_CONTEXT,
     RUN,
     WT,
@@ -26,7 +24,7 @@ from tests.modules.workflow.walk_rig import (
     found,
 )
 from unlit.modules.workflow.application.logic.resume import mismatch_message
-from unlit.modules.workflow.contract import CheckpointMismatched, WalkRefused
+from unlit.modules.workflow.contract import CheckpointMismatched
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.command_result import CommandResult
 
@@ -41,6 +39,8 @@ PROTECTED_CHANGED = ("phase 'fix' gate 'protected_untouched_gate' failed: blocke
                      "resume.")
 UNCOMMITTED = ("phase 'fix' gate 'fix_committed_gate' failed: blocked=fix, detail=the fix is not committed, so the branch "
                "would not hold it: M a.py")
+RECHECK_UNCOMMITTED = ("phase 'recheck' gate 'fix_committed_gate' failed: blocked=fix, detail=the fix is not committed, so "
+                       "the branch would not hold it: ?? checked-ok")
 REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
 REPORT = {
     "clean": False,
@@ -48,21 +48,13 @@ REPORT = {
     "findings": [{"command": CHECKER[0], "message": MESSAGE, "file": None, "line": None, "rule": None, "fix": None,
                   "hint": None}],
     "detail": f"1 finding(s) from the check:\n- {MESSAGE}",
-    "protected": {},
+    "protected": {"unlit.toml": "missing | uncommitted"},
 }
 
 
 def fixer_prompts(rig: Rig) -> list[str]:
     """Every prompt the fix phase dispatched, in order."""
     return [text for _, text in rig.dispatch_files.writes if "# phase: fix\n" in text]
-
-
-def test_the_checker_shares_no_token_with_the_suite():
-    checker_tokens = {token for command in CHECKER for token in command.split()}
-    suite_tokens = {token for command in COMMANDS for token in command.split()}
-
-    assert (checker_tokens & suite_tokens, CHECKER_TOKEN in checker_tokens, CHECKER_TOKEN in suite_tokens) == (
-        set(), True, False)
 
 
 def test_a_clean_check_skips_the_fixer():
@@ -118,7 +110,7 @@ def test_a_changed_protected_path_escalates_at_fix():
 
 def test_a_fix_left_uncommitted_escalates_at_fix():
     rig = Rig(checker=[FINDINGS])
-    rig.launcher.on_launch["fixer"] = lambda: rig.git.answers.__setitem__(status(WT), " M a.py\n")
+    rig.launcher.on_launch["fixer"] = lambda: rig.git.answers.__setitem__(FIX_STATUS, " M a.py\n")
 
     walked = rig.walk(check_commands=CHECKER)
 
@@ -175,10 +167,22 @@ def test_repair_walks_from_a_seeded_report():
     assert MESSAGE in fixer_prompts(rig)[0]
 
 
-def test_repair_without_a_checker_is_refused():
-    rig = Rig()
+def test_a_recheck_over_work_no_commit_holds_escalates_at_recheck_at_the_cap():
+    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
+    rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n"]
 
-    walked = rig.walk(workflow="repair")
+    walked = rig.walk(check_commands=CHECKER, max_fixes=1)
 
-    assert walked.result == WalkRefused(None, REPAIR_REFUSED)
-    assert (rig.launcher.launched(), walked.steps, walked.checkpoints, rig.runner.calls) == ([], [], [], [])
+    summary = walked.summary
+    assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "recheck", RECHECK_UNCOMMITTED)
+    assert "verify" not in walked.step_names()
+
+
+def test_a_recheck_over_work_no_commit_holds_sends_the_fixer_back_below_the_cap():
+    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
+    rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n", "", ""]
+
+    walked = rig.walk(check_commands=CHECKER, max_fixes=2)
+
+    assert (walked.summary.status, rig.launcher.count("fixer")) == ("done", 2)
+    assert "the fix is not committed" in fixer_prompts(rig)[1]

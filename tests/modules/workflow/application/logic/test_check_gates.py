@@ -2,7 +2,7 @@ from types import MappingProxyType
 
 import pytest
 
-from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
+from unlit.modules.workflow.application.logic.check_gates import check_is_clean, hidden_paths, no_findings_gate
 from unlit.modules.workflow.application.logic.findings import check_report
 
 ROWS = [{"command": "uv run lint --json", "message": "unused import", "file": "a.py", "line": 3, "rule": None, "fix": None,
@@ -73,3 +73,12 @@ def test_no_findings_gate(result, verdict):
 ])
 def test_the_gate_passes_exactly_when_the_check_is_clean(value):
     assert (no_findings_gate(value) is None) == check_is_clean(value)
+
+
+def test_hidden_paths_names_each_entry_marked_skip_worktree_or_assume_unchanged_in_order():
+    listing = "H a.py\0S unlit.toml\0h b.py\0s c.py\0M d.py\0H e f.py\0"
+
+    assert hidden_paths(listing) == [
+        "unlit.toml (skip-worktree)", "b.py (assume-unchanged)", "c.py (skip-worktree, assume-unchanged)",
+    ]
+    assert hidden_paths("") == []

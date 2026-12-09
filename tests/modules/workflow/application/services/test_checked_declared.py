@@ -62,7 +62,7 @@ def test_the_recheck_step_loops_back_to_fix_below_the_cap(cap, goto):
     phase = BUILT.service.task(cap).phase("recheck")
     assert isinstance(phase, Step)
     assert phase.run == BUILT.checks.run
-    assert phase.gates == (no_findings_gate,)
+    assert phase.gates == (no_findings_gate, BUILT.checks.fix_committed_gate)
     assert phase.on_fail == goto
     assert phase.when is None
     assert phase.skip_to is None
@@ -136,7 +136,7 @@ def test_each_repair_cap_has_its_own_digest_apart_from_the_task_s():
 
 def test_the_checked_digests_are_pinned():
     service = BUILT.service
-    assert service.task(1).digest() == "25bc765ebe08eb61301acc101955ed2de022782946f2e59827a2f2b94817ddea"
-    assert service.task(2).digest() == "9beadbbbf271478044d3861d26b96d05b4caac3d4f8bbeadefa03d1568975020"
-    assert service.repair(1).digest() == "1bb811e1e8070097bd30978496a4d026c588ffe2ccba0bc3cc097a1f31e9d380"
-    assert service.repair(2).digest() == "90202a225c0c83f1e1ab09e7d32b3af707fff7297f04d2b548f2f2146343e2be"
+    assert service.task(1).digest() == "a44ba900f077e2b2171be5a802fbbf30bec791b3e0e7e0c2af01d21df3a8725b"
+    assert service.task(2).digest() == "cb1cd3fdab5f155740e4a183a6fa59c103647f6699e8cfbd418fe613bc40cefc"
+    assert service.repair(1).digest() == "1c15a10dd1f45ce8ffcc4cbb45e011f8e3fb148242bb4be0963e5c4c6eac2cbc"
+    assert service.repair(2).digest() == "17e83a271bc2d69e3be1dd4fec0df044c32dde92517448fb2742bceabe41c82c"

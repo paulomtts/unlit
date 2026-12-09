@@ -7,6 +7,10 @@ INTEGRATE_STORY_ID = "integrate"
 INTEGRATE_STORY_TITLE = "Integrate"
 """The title of the `integrate` story."""
 
+CHECK_CARD_ID = "check"
+"""The card of the subtask, under the `integrate` story, that walks the `repair` workflow over the check of the
+integrated branch."""
+
 INTEGRATE_PHASE = "integrate"
 """The `phase` every integrate escalation names."""
 

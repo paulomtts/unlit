@@ -35,8 +35,9 @@ class WorkflowSubtaskWalker:
     walk records into that run and runs its agents with `run.config`'s launcher, harness map, timeouts and limit wait.
     Every `task` and `repair` walk carries `run.config.check` as its checker: its commands, its `max_fixes` and its
     protected paths; with no checker, and on every `integrate` walk, the walk carries none, and the workflow refuses a
-    `repair` walk that carries none. A `repair` walk always starts at its first phase. Every `task` and `repair` walk
-    carries `run.config.task_edits` as its flow; an `integrate` walk carries none."""
+    `repair` walk that carries none. A `repair` walk starts at its first phase, or continues the checkpoint it is
+    given. Every `task` and `repair` walk carries `run.config.task_edits` as its flow; an `integrate` walk carries
+    none."""
 
     def __init__(self, workflow: _Workflow, run: Run, folder: Path) -> None:
         self._workflow = workflow
@@ -113,10 +114,12 @@ class WorkflowSubtaskWalker:
         commands: tuple[str, ...],
         extra_context: Mapping[str, object],
         stop: StopSignal | None,
+        resume_from: RunCheckpoint | None,
     ) -> WalkEnd:
         summary = self._walked(WalkSubtask(
             workflow="repair", story_id=story_id, subtask=subtask, repo_dir=repo_dir, run=self._place,
-            agents=self._agents, commands=commands, extra_context=extra_context, stop=stop, resume_from=None,
+            agents=self._agents, commands=commands, extra_context=extra_context, stop=stop,
+            resume_from=None if resume_from is None else _saved(resume_from),
             check_commands=self._check_commands, max_fixes=self._max_fixes, protected=self._protected,
             task_edits=self._task_edits,
         ))

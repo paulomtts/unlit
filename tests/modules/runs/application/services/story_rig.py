@@ -126,15 +126,20 @@ def edited_task_digest(cap: int | None, edits: Mapping[str, object]) -> str:
     return f"task-digest-edited-{cap}-{edits!r}"
 
 
+def repair_digest(cap: int) -> str:
+    return f"repair-digest-{cap}"
+
+
 def digests_by_run(digests: Mapping[str, str]) -> WorkflowDigests:
-    """The digests of a run's workflows by its cap and its task edits: `digests` for a run with neither; with no edits,
-    `task` answered by `checked_task_digest(cap)` for a checked run; with edits, `task` answered by
-    `edited_task_digest(cap, edits)`."""
+    """The digests of a run's workflows by its cap and its task edits: `digests` for a run with neither; for a checked
+    run, `repair` answered by `repair_digest(cap)`; with no edits, `task` answered by `checked_task_digest(cap)` for a
+    checked run; with edits, `task` answered by `edited_task_digest(cap, edits)`."""
 
     def by_run(cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        answer = dict(digests) if cap is None else {**digests, "repair": repair_digest(cap)}
         if edits is not None:
-            return {**digests, "task": edited_task_digest(cap, edits)}
-        return dict(digests) if cap is None else {**digests, "task": checked_task_digest(cap)}
+            return {**answer, "task": edited_task_digest(cap, edits)}
+        return answer if cap is None else {**answer, "task": checked_task_digest(cap)}
 
     return by_run
 
@@ -176,6 +181,7 @@ class Rig:
     factory_error: BaseException | None = None
     posters: list[RunCommentService] = field(default_factory=list)
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
+    integrate_repairs: list[WalkEnd | Exception] = field(default_factory=list)
     integration_error: BaseException | None = None
     driven_from: list[Run] = field(default_factory=list)
     isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
@@ -200,7 +206,8 @@ class Rig:
         self.journal.append(("integrations", run.id))
         if self.integration_error is not None:
             raise self.integration_error
-        return IntegrationService(self.steps, FakeSubtaskWalker(self.integrate_ends, self.journal), self.records)
+        walker = FakeSubtaskWalker(self.integrate_ends, self.journal, repairs=self.integrate_repairs)
+        return IntegrationService(self.steps, walker, self.records)
 
     def preflights(self) -> StoryPreflightService:
         return StoryPreflightService(
