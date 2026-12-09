@@ -3,6 +3,8 @@ from pathlib import Path
 
 from unlit.modules.profile.domain.errors import ProfileExists, ProfileUnreadable, ProfileUnwritable, PromptUnreadable
 
+PROMPT_BYTES = 32768
+
 
 class FakeProfileFile:
     def __init__(
@@ -33,4 +35,9 @@ class FakeProfileFile:
         text = self.prompts.get(root / relative)
         if text is None:
             raise PromptUnreadable(f"names no file: {relative}")
+        size = len(text.encode("utf-8"))
+        if size > PROMPT_BYTES:
+            raise PromptUnreadable(f"is {size} bytes; a prompt is at most {PROMPT_BYTES}")
+        if not text.strip():
+            raise PromptUnreadable(f"is empty: {relative}")
         return text
