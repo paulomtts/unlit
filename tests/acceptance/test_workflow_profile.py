@@ -206,3 +206,32 @@ def test_a_repository_with_no_workflow_table_runs_the_fourteen_phases(trial: Tri
     assert trial.invoke("workflow", "show", "--path", str(trial.repo))[1]["data"]["digest"] == TASK_DIGEST
     assert trial.checkpoints(run_id, "task") and set(trial.checkpoints(run_id, "task")) == {TASK_DIGEST}
     assert "task_edits" not in trial.config(run_id)
+
+
+FEEDBACK = "the diff logs the token; log only its last four characters"
+"""What a blocking own step asks the coder to change."""
+
+
+def test_a_blocking_step_sends_the_coder_back(trial: Trial) -> None:
+    owners_flow(trial)
+    trial.answers({"security_review": [{"ok": False, "feedback": FEEDBACK}]})
+
+    code, envelope = trial.run_card()
+
+    run_id = done(code, envelope)
+    attempts = trial.attempts(run_id)
+    assert {"implement.1", "implement.2", "security_review.1", "security_review.2"} <= attempts, attempts
+    assert ("implement.3" in attempts, "security_review.3" in attempts) == (False, False), attempts
+    assert (FEEDBACK in trial.brief(run_id, "implement.1"), FEEDBACK in trial.brief(run_id, "implement.2")) == (
+        False, True,
+    )
+
+
+def test_a_blocking_step_that_keeps_saying_no_escalates_with_its_feedback(trial: Trial) -> None:
+    owners_flow(trial)
+    trial.answers({"security_review": [{"ok": False, "feedback": FEEDBACK}, {"ok": False, "feedback": FEEDBACK}]})
+
+    code, envelope = trial.run_card()
+
+    escalated_at(code, envelope, "security_review")
+    assert FEEDBACK in envelope["data"]["detail"], envelope
