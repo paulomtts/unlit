@@ -1583,8 +1583,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   a step before it that always leaves an answer as an input, and an own step's answer reaches a later step that way.
   A step that may leave none is refused as an input: one between `plan_check` and `docs_commit`, which `plan_check`
   skips when the card has a validated plan (`'<input>' may leave '<step>' no answer: plan_check skips it when the card
-  has a validated plan`), and one with `blocks = false` (`'<input>' may leave '<step>' no answer: it does not block,
-  so a failure gives none`).
+  has a validated plan`), and one that does not block, either an own step with `blocks = false` or a best-effort
+  built-in step such as `mark_in_progress` (`'<input>' may leave '<step>' no answer: it does not block, so a failure
+  gives none`).
 - **Differs from.** No `am` test and no recording: no built-in phase names another phase as an input, so the built-in
   briefs are unchanged. The pins are
   `tests/modules/workflow/application/logic/test_prompt.py::test_an_input_naming_an_earlier_phase_renders_its_result`,
