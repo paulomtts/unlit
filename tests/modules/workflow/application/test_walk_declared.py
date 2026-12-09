@@ -65,20 +65,19 @@ def test_a_flow_with_no_checker_binds_no_protected_paths():
     assert ("checks" in plan.binding, "protected" in plan.binding) == (False, False)
 
 
-@pytest.mark.parametrize("changes", [
-    pytest.param({}, id="unchecked task"),
-    pytest.param({"check_commands": ("chk a",), "protected": ("architecture/",)}, id="checked task"),
-    pytest.param({"workflow": "repair", "check_commands": ("chk a",)}, id="repair"),
-    pytest.param({"workflow": "integrate"}, id="integrate"),
+@pytest.mark.parametrize("changes, protected, expected", [
+    pytest.param({}, None, lambda s: s.task(), id="unchecked task"),
+    pytest.param({"check_commands": ("chk a",), "protected": ("architecture/",)}, ["unlit.toml", "architecture"],
+                 lambda s: s.task(2), id="checked task"),
+    pytest.param({"workflow": "repair", "check_commands": ("chk a",)}, ["unlit.toml"], lambda s: s.repair(2),
+                 id="repair"),
+    pytest.param({"workflow": "integrate"}, None, lambda s: s.integrate(), id="integrate"),
 ])
-def test_a_walk_with_no_flow_has_todays_binding(changes):
-    """The two calls differ only in naming the field; the exact values are pinned beside it, in the two tests below."""
-    today = first_plan(**changes)
-    unflowed = first_plan(task_edits=None, **changes)
+def test_a_walk_with_no_flow_has_todays_binding(changes, protected, expected):
+    plan = first_plan(task_edits=None, **changes)
 
-    assert dict(unflowed.binding) == dict(today.binding)
-    assert unflowed.deps.workflow.phase_names == today.deps.workflow.phase_names
-    assert unflowed.deps.workflow.digest() == today.deps.workflow.digest()
+    assert plan.binding.get("protected") == protected
+    assert plan.deps.workflow.digest() == expected(declared().service).digest()
 
 
 def test_a_checked_walk_with_no_flow_binds_only_the_commands_protected_paths():
