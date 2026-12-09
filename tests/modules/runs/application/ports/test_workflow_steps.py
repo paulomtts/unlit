@@ -4,7 +4,13 @@ import pytest
 
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
-from unlit.modules.runs.domain.errors import CardStatusError, RepositoryBusyError, UnfinishedMergeError, WorkflowStepError
+from unlit.modules.runs.domain.errors import (
+    CardStatusError,
+    InvalidWorkflowError,
+    RepositoryBusyError,
+    UnfinishedMergeError,
+    WorkflowStepError,
+)
 from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
@@ -224,3 +230,33 @@ def test_check_raises_a_scripted_refusal_after_journaling_it():
         port.check(Path("/nowhere"), CHECKS)
 
     assert (raised.value is refused, fake.journal) == (True, [("check", Path("/nowhere"), CHECKS)])
+
+
+def test_a_digest_lookup_is_journalled_and_answers_its_script():
+    journal: list[tuple] = []
+    port: WorkflowSteps = FakeWorkflowSteps(digests={"task": "a"}, journal=journal)
+
+    assert (port.workflow_digests(3, {"steps": []}), journal) == (
+        {"task": "a"}, [("workflow_digests", 3, {"steps": []})],
+    )
+
+
+def test_a_scripted_digest_refusal_is_raised_after_the_call_is_journalled():
+    refused = InvalidWorkflowError([("steps[0]", "names no step"), ("", "phase 'x': bad")])
+    fake = FakeWorkflowSteps(digests=refused)
+    port: WorkflowSteps = fake
+
+    with pytest.raises(InvalidWorkflowError) as raised:
+        port.workflow_digests(None, {"steps": ["nope"]})
+
+    assert (raised.value is refused, fake.journal) == (True, [("workflow_digests", None, {"steps": ["nope"]})])
+
+
+def test_unscripted_digests_are_a_bug_of_the_test():
+    fake = FakeWorkflowSteps()
+    port: WorkflowSteps = fake
+
+    with pytest.raises(LookupError) as raised:
+        port.workflow_digests(None, None)
+
+    assert (str(raised.value), fake.journal) == ("no digests scripted", [("workflow_digests", None, None)])

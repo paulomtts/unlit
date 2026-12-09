@@ -15,9 +15,10 @@ class FakeWorkflowSteps:
     `resolve_ref` from `resolved`, each keyed by the ref (a ref absent from `refs` that has a scripted merge exists);
     `merge_tip` from `merges`, keyed by the tip; `ensure_worktree` with `None`, or by raising `ensured` when it is set;
     `verify_suite` with `verdict`; `check` with `checked`; `refresh_repository` with `refreshed`; `set_card_status` by
-    raising `status_failures[card_id]` when the card has one, else with `None`. A scripted exception is raised instead
-    of answered. An unscripted `argv`, ref or tip raises `LookupError`, a bug of the test and never a git failure, except
-    that with `no_other_refs` an unscripted ref is answered as absent.
+    raising `status_failures[card_id]` when the card has one, else with `None`; `workflow_digests` with `digests`,
+    whatever its arguments. A scripted exception is raised instead of answered. An unscripted `argv`, ref, tip or
+    `digests` raises `LookupError`, a bug of the test and never a git failure or a refusal, except that with
+    `no_other_refs` an unscripted ref is answered as absent.
     """
 
     def __init__(
@@ -32,6 +33,7 @@ class FakeWorkflowSteps:
         checked: CheckVerdict | Exception = CheckVerdict("clean"),
         refreshed: bool | Exception = False,
         status_failures: Mapping[str, Exception] | None = None,
+        digests: Mapping[str, str] | Exception | None = None,
         journal: list[tuple] | None = None,
         no_other_refs: bool = False,
     ) -> None:
@@ -45,6 +47,7 @@ class FakeWorkflowSteps:
         self.checked = checked
         self.refreshed = refreshed
         self.status_failures: dict[str, Exception] = dict(status_failures or {})
+        self.digests = digests
         self.journal: list[tuple] = journal if journal is not None else []
         self.no_other_refs = no_other_refs
 
@@ -97,6 +100,12 @@ class FakeWorkflowSteps:
         self.journal.append(("set_card_status", repo, card_id, status))
         if card_id in self.status_failures:
             raise self.status_failures[card_id]
+
+    def workflow_digests(self, max_fixes: int | None, task_edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        self.journal.append(("workflow_digests", max_fixes, task_edits))
+        if self.digests is None:
+            raise LookupError("no digests scripted")
+        return _answer(self.digests)
 
 
 def _answer[T](answer: T | Exception) -> T:
