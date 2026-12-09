@@ -51,13 +51,20 @@ class DeclaredWorkflowsService:
         self._checks = checks
         self._roles = roles
 
-    def describe(self, max_fixes: int | None = None) -> tuple[WorkflowDescription, ...]:
+    def describe(
+        self, max_fixes: int | None = None, task_edits: Mapping[str, object] | None = None
+    ) -> tuple[WorkflowDescription, ...]:
         """Each declared workflow with its name, its digest and its agent phase names: with no `max_fixes`, `task` then
-        `integrate`; with a `max_fixes` of at least 1, `task(max_fixes)`, `integrate`, then `repair(max_fixes)`. Builds
-        the workflows and nothing else."""
-        workflows = (self.task(), self.integrate()) if max_fixes is None else (
-            self.task(max_fixes), self.integrate(), self.repair(max_fixes)
-        )
+        `integrate`; with a `max_fixes` of at least 1, `task(max_fixes)`, `integrate`, then `repair(max_fixes)`. With
+        `task_edits`, `task` and `repair` are those of `task(max_fixes, task_edits)` and
+        `repair(max_fixes, task_edits)`, and it raises what `task` raises for them. Builds the workflows and nothing
+        else."""
+        if max_fixes is None:
+            workflows: tuple[Workflow, ...] = (self.task(None, task_edits), self.integrate())
+        else:
+            workflows = (
+                self.task(max_fixes, task_edits), self.integrate(), self.repair(max_fixes, task_edits)
+            )
         return tuple(WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in workflows)
 
     def task(self, max_fixes: int | None = None, edits: Mapping[str, object] | None = None) -> Workflow:
@@ -83,15 +90,29 @@ class DeclaredWorkflowsService:
         at = workflow.phase_names.index("verify")
         return Workflow(workflow.name, workflow.phases[:at] + self._check_phases(max_fixes) + workflow.phases[at:])
 
+    def explain(
+        self, max_fixes: int | None, edits: Mapping[str, object] | None
+    ) -> tuple[Workflow, FlowPlan]:
+        """`task(max_fixes, edits)` and the `FlowPlan` it was composed from: its tables, the built-in steps it leaves
+        out and its warnings. With no `edits`, the plan of the empty flow, which leaves nothing out and warns of
+        nothing; it then loads no role file. It raises what `task(max_fixes, edits)` raises."""
+        if edits is not None:
+            return self._compose(max_fixes, edits)
+        return self.task(max_fixes), self._plan(max_fixes, Flow(None, None, (), True, {}))
+
     def integrate(self) -> Workflow:
         """The `integrate` workflow: `resolve`, judged by the held merge gate, then the `task` workflow's `verify`; two
         calls give equal workflows."""
         return read_bundled(INTEGRATE, self.registry()).workflow
 
-    def repair(self, max_fixes: int) -> Workflow:
+    def repair(self, max_fixes: int, edits: Mapping[str, object] | None = None) -> Workflow:
         """The `repair` workflow: the checked `task`'s `fix` then `recheck` for a `max_fixes` of at least 1, equal to
-        those of `task(max_fixes)`; its caller seeds the context key `check`. Two calls with the same `max_fixes` give
-        equal workflows."""
+        those of `task(max_fixes, edits)`; its caller seeds the context key `check`. With `edits`, it raises what
+        `task(max_fixes, edits)` raises. Two calls with equal `max_fixes` and equal `edits` give equal workflows."""
+        if edits is not None:
+            phases = {phase.name: phase for phase in self.task(max_fixes, edits).phases}
+            if "fix" in phases and "recheck" in phases:
+                return Workflow("repair", (phases["fix"], phases["recheck"]))
         return Workflow("repair", self._check_phases(max_fixes)[1:])
 
     def registry(self, checked: bool = False) -> Registry:

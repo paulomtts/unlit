@@ -22,7 +22,7 @@ from unlit.modules.workflow.application.logic.gates import (
 )
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
-from unlit.modules.workflow.domain.declaration import DeclarationProblem, StepEntry
+from unlit.modules.workflow.domain.declaration import DeclarationProblem, LeftOut, StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowDeclarationError, WorkflowError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.results import CriticResult, FixResult, StepResult
@@ -512,3 +512,99 @@ def test_the_same_flow_twice_is_one_workflow_and_the_document_is_untouched():
     assert first == second
     assert first.digest() == second.digest()
     assert edits == before
+
+
+def test_repair_takes_the_runs_fixer():
+    service = declared().service
+    edits = {"step": {"fix": {"model": "opus"}}}
+
+    repaired = service.repair(2, edits)
+    task = service.task(2, edits)
+
+    assert repaired == Workflow("repair", (phase_of(task, "fix"), phase_of(task, "recheck")))
+    assert phase_of(repaired, "fix").model == "opus"
+    assert phase_of(repaired, "recheck").on_fail == Goto("fix", 1)
+
+
+@pytest.mark.parametrize("max_fixes, digest", [
+    (1, "1bb811e1e8070097bd30978496a4d026c588ffe2ccba0bc3cc097a1f31e9d380"),
+    (2, "90202a225c0c83f1e1ab09e7d32b3af707fff7297f04d2b548f2f2146343e2be"),
+])
+def test_repair_of_the_empty_flow_is_the_bundled_repair(max_fixes, digest):
+    service = declared().service
+
+    repaired = service.repair(max_fixes, {})
+
+    assert repaired == service.repair(max_fixes)
+    assert repaired.digest() == digest
+
+
+def test_a_cap_of_one_gives_a_flows_recheck_no_loop():
+    service = declared().service
+
+    assert phase_of(service.task(1, OWNERS), "recheck").on_fail is None
+    assert phase_of(service.repair(1, OWNERS), "recheck").on_fail is None
+
+
+@pytest.mark.parametrize("max_fixes", [None, 2])
+def test_explain_with_no_edits_is_the_plan_of_the_empty_flow(max_fixes):
+    service = declared(UnreadableRoleFiles()).service
+
+    workflow, plan = service.explain(max_fixes, None)
+
+    assert workflow == service.task(max_fixes)
+    assert tuple(table["name"] for table in plan.tables) == workflow.phase_names
+    assert (plan.left_out, plan.warnings) == ((), ())
+
+
+def test_explain_with_a_flow_is_its_task_and_its_plan():
+    service = declared().service
+
+    workflow, plan = service.explain(2, OWNERS)
+
+    assert workflow == service.task(2, OWNERS)
+    assert tuple(table["name"] for table in plan.tables) == workflow.phase_names
+
+
+def test_explain_answers_what_compose_flow_leaves_out_and_warns():
+    service = declared().service
+
+    _, left = service.explain(None, {"remove": ["spec", "plan"]})
+    _, unverified = service.explain(None, {"verify": False})
+
+    assert left.left_out == (LeftOut("validate_spec", "spec"), LeftOut("validate_plan", "plan"))
+    assert unverified.warnings == ("no verification: this flow has no verify step, so no suite runs on a subtask",)
+
+
+def test_explain_raises_what_task_raises():
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        declared().service.explain(None, {"steps": ["validate_plan"]})
+
+    assert caught.value.problems == (DeclarationProblem("steps[0]", "'validate_plan' needs the step 'plan' before it"),)
+
+
+def test_describe_with_a_flow_describes_its_task_and_repair():
+    service = declared().service
+
+    described = service.describe(2, OWNERS)
+
+    assert [(each.name, each.digest) for each in described] == [
+        ("task", service.task(2, OWNERS).digest()),
+        ("integrate", service.integrate().digest()),
+        ("repair", service.repair(2, OWNERS).digest()),
+    ]
+    assert "security_review" in described[0].agent_phases
+
+
+@pytest.mark.parametrize("max_fixes", [None, 2])
+def test_describe_with_no_flow_is_todays(max_fixes):
+    service = declared().service
+
+    assert service.describe(max_fixes, None) == service.describe(max_fixes)
+
+
+def test_describe_raises_what_task_raises():
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        declared().service.describe(None, ["steps"])
+
+    assert caught.value.problems == (DeclarationProblem("", "must be a table"),)
