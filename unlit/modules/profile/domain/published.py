@@ -6,6 +6,8 @@ from unlit.modules.profile.domain.settings import SETTINGS
 
 PHASE_KEY = next(setting.name for setting in SETTINGS if setting.per)
 
+_COPIED = ("steps", "remove")
+
 
 @dataclass(frozen=True)
 class Problem:
@@ -27,6 +29,14 @@ KEYS: tuple[Key, ...] = tuple(
 )
 
 
+def _wrote(flow: Mapping[str, object]) -> bool:
+    return any(key != "name" for key in flow)
+
+
+def _fresh(flow: Mapping[str, object]) -> dict[str, object]:
+    return {key: list(value) if key in _COPIED and isinstance(value, list) else value for key, value in flow.items()}
+
+
 @dataclass(frozen=True)
 class Profile:
     version: int
@@ -41,20 +51,19 @@ class Profile:
     check_commands: tuple[str, ...] = ()
     check_max_fixes: int = 2
     check_protected: tuple[str, ...] = ()
-    task_remove: tuple[str, ...] = ()
-    task_add: tuple[Mapping[str, object], ...] = ()
+    flows: tuple[tuple[str, Mapping[str, object]], ...] = ()
 
     @property
     def task_edits(self) -> dict[str, object] | None:
-        """The edits of the task workflow this profile declares, as `{"remove": [...], "add": [...]}`, both keys always
-        present and the `add` entries the very mappings the profile holds; `None` when it declares none."""
-        if not self.task_remove and not self.task_add:
-            return None
-        return {"remove": list(self.task_remove), "add": list(self.task_add)}
+        """The document of the flow `task`, `{"name": "task"}` followed by the keys the file wrote, as a new dict whose
+        `steps` and `remove` lists are new lists and whose `step` table is the one the profile holds; `None` when the
+        profile has no flow `task` or that flow wrote no key."""
+        return next((_fresh(flow) for name, flow in self.flows if name == "task" and _wrote(flow)), None)
 
     def as_document(self) -> dict[str, object]:
-        """The profile as a new document, one table per table of the profile; a `workflow` table, `{"task":
-        task_edits}`, comes after `check` only when `task_edits` is not `None`."""
+        """The profile as a new document, one table per table of the profile; a `workflow` table comes after `check`
+        only when a flow wrote a key, holding `{<flow>: <the keys it wrote>}` for each such flow in the order of
+        `flows`, with new `steps` and `remove` lists and the step tables the profile holds."""
         document: dict[str, object] = {
             "version": self.version,
             "run": {"base_branch": self.base_branch, "max_concurrent": self.max_concurrent, "isolation": self.isolation},
@@ -67,7 +76,11 @@ class Profile:
                 "protected": list(self.check_protected),
             },
         }
-        edits = self.task_edits
-        if edits is not None:
-            document["workflow"] = {"task": edits}
+        written = {
+            name: {key: value for key, value in _fresh(flow).items() if key != "name"}
+            for name, flow in self.flows
+            if _wrote(flow)
+        }
+        if written:
+            document["workflow"] = written
         return document

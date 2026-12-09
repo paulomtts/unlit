@@ -8,13 +8,15 @@ UNKNOWN = 'version = 1\n\n[run]\ncolour = "red"\n'
 BROKEN = 'version = = 1\n'
 CHECKED = 'version = 1\n\n[check]\ncommands = ["c --findings"]\nmax_fixes = 3\nprotected = ["architecture/"]\n'
 OUT_OF_RANGE = 'version = 1\n\n[check]\nmax_fixes = 0\n'
-REMOVED = 'version = 1\n\n[workflow.task]\nremove = ["validate_plan"]\n'
-BAD_REMOVAL = 'version = 1\n\n[workflow.task]\nremove = "x"\n'
-EDITED = (
-    'version = 1\n\n[workflow.task]\nremove = ["validate_plan"]\n\n'
-    '[[workflow.task.add]]\nname = "second_review"\nafter = "review"\nstep = "run_suite"\n'
+FLOWS = (
+    'version = 1\n\n[workflow.quick]\nremove = ["spec", "validate_spec", "plan", "validate_plan"]\n\n'
+    '[workflow.task]\nverify = false\n\n'
+    '[workflow.task.step.changelog]\nafter = "review"\nprompt = ".unlit/prompts/changelog.md"\nblocks = false\n'
 )
-INLINE_ADD = 'version = 1\n\n[workflow.task]\nadd = { name = "x" }\n'
+ENGINE_FLOW = 'version = 1\n\n[workflow.integrate]\nverify = false\n'
+BAD_FLOW_NAME = 'version = 1\n\n[workflow.quick-fix]\nverify = false\n'
+BAD_PROMPT = 'version = 1\n\n[workflow.task.step.changelog]\nafter = "review"\nprompt = "../x.md"\n'
+EMPTY_TASK = 'version = 1\n\n[workflow.task]\n'
 
 
 def _filled(value: object, tmp: Path) -> object:
@@ -82,30 +84,40 @@ def _holds(actual: object, expected: object) -> bool:
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
                      {"key": "check.max_fixes", "message": "must be an integer from 1 to 5"}]}},
                  id="a check table out of range fails the check"),
-    pytest.param(REMOVED, ["profile", "check", "{tmp}/unlit.toml"], 0,
-                 {"ok": True, "data": {"profile": {"workflow": {"task": {"remove": ["validate_plan"], "add": []}}}}},
-                 id="a removal is printed under the workflow table"),
-    pytest.param(BAD_REMOVAL, ["profile", "check", "{tmp}/unlit.toml"], 1,
+    pytest.param(FLOWS, ["profile", "check", "{tmp}/unlit.toml"], 0,
+                 {"ok": True, "data": {"profile": {"workflow": {
+                     "quick": {"remove": ["spec", "validate_spec", "plan", "validate_plan"]},
+                     "task": {"verify": False, "step": {"changelog": {
+                         "after": "review", "prompt": ".unlit/prompts/changelog.md", "blocks": False}}}}}}},
+                 id="two flows are printed under the workflow table"),
+    pytest.param(ENGINE_FLOW, ["profile", "check", "{tmp}/unlit.toml"], 1,
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "workflow.task.remove", "message": "must be a list of non-empty strings"}]}},
-                 id="a removal not in a list fails the check"),
-    pytest.param(EDITED, ["profile", "check", "{tmp}/unlit.toml"], 0,
-                 {"ok": True, "data": {"profile": {"workflow": {"task": {
-                     "remove": ["validate_plan"],
-                     "add": [{"name": "second_review", "after": "review", "step": "run_suite"}]}}}}},
-                 id="an array of tables is printed as written"),
-    pytest.param(INLINE_ADD, ["profile", "check", "{tmp}/unlit.toml"], 1,
+                     {"key": "workflow.integrate", "message": "is the engine's own workflow"}]}},
+                 id="the engine's own workflow is refused"),
+    pytest.param(BAD_FLOW_NAME, ["profile", "check", "{tmp}/unlit.toml"], 1,
                  {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
-                     {"key": "workflow.task.add", "message": "must be a list of tables"}]}},
-                 id="one inline add table is refused"),
+                     {"key": "workflow.quick-fix",
+                      "message": "is not a flow name: 1 to 40 characters of a-z, 0-9 and _, starting with a letter"}]}},
+                 id="a flow name with a hyphen is refused"),
+    pytest.param(BAD_PROMPT, ["profile", "check", "{tmp}/unlit.toml"], 1,
+                 {"ok": False, "error": {"type": "ProfileInvalid", "problems": [
+                     {"key": "workflow.task.step.changelog.prompt",
+                      "message": "must be a relative path with no '..' part"}]}},
+                 id="a prompt out of the repository is refused"),
     pytest.param(VALID, ["profile", "explain", "workflow"], 0,
                  {"ok": True, "data": {"keys": [
-                     {"name": "workflow.task.remove", "type": "list of strings", "default": "[]",
-                      "accepts": "a list of non-empty strings", "meaning": "the phases of task this repository does not run"},
-                     {"name": "workflow.task.add", "type": "list of tables", "default": "[]",
-                      "accepts": "a list of tables", "meaning": "the phases this repository adds to task"},
+                     {"name": "workflow.<flow>.steps", "type": "list of strings",
+                      "default": "[explore, spec, validate_spec, plan, validate_plan, implement, review]",
+                      "accepts": "a list of non-empty strings", "meaning": "the steps that do the work of a flow, in order"},
+                     {"name": "workflow.<flow>.remove", "type": "list of strings", "default": "[]",
+                      "accepts": "a list of non-empty strings", "meaning": "the built-in steps a flow does not run"},
+                     {"name": "workflow.<flow>.verify", "type": "boolean", "default": "true",
+                      "accepts": "a boolean", "meaning": "whether the verification suite runs on a flow's subtasks"},
+                     {"name": "workflow.<flow>.step", "type": "table of tables", "default": "{}",
+                      "accepts": "a table of tables",
+                      "meaning": "what a flow's own steps are, and what changes of its built-in ones"},
                  ]}},
-                 id="explaining workflow lists and explains its two keys"),
+                 id="explaining workflow lists and explains its four keys"),
 ])
 def test_profile(client, tmp_path: Path, text, args, code, expected):
     (tmp_path / "unlit.toml").write_text(text, encoding="utf-8")
@@ -119,7 +131,8 @@ def test_explaining_every_key_lists_the_keys(client):
     assert (result.exit_code, document["ok"]) == (0, True)
     assert document["data"]["keys"] and all(key["name"] for key in document["data"]["keys"])
     assert [key["name"] for key in document["data"]["keys"]][-5:] == [
-        "check.commands", "check.max_fixes", "check.protected", "workflow.task.remove", "workflow.task.add",
+        "check.protected", "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify",
+        "workflow.<flow>.step",
     ]
 
 
@@ -128,6 +141,14 @@ def test_a_profile_without_a_workflow_table_prints_none(client, tmp_path: Path):
     result = client(["profile", "check", str(tmp_path / "unlit.toml")])
     document = json.loads(result.stdout)
     assert (result.exit_code, "workflow" in document["data"]["profile"]) == (0, False)
+
+
+def test_a_flow_with_no_key_prints_no_workflow(client, tmp_path: Path):
+    (tmp_path / "unlit.toml").write_text(EMPTY_TASK, encoding="utf-8")
+    (tmp_path / "plain.toml").write_text("version = 1\n", encoding="utf-8")
+    result = client(["profile", "check", str(tmp_path / "unlit.toml")])
+    plain = client(["profile", "check", str(tmp_path / "plain.toml")])
+    assert (result.exit_code, json.loads(result.stdout)["data"]["profile"]) == (0, json.loads(plain.stdout)["data"]["profile"])
 
 
 def test_a_new_profile_is_written(client, tmp_path: Path):

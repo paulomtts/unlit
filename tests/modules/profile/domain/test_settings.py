@@ -1,13 +1,16 @@
+from types import MappingProxyType
+
 import pytest
 
 from unlit.modules.profile.domain.settings import (
     PHASES,
     SETTINGS,
+    Flag,
     OneOf,
     RelativePath,
     RelativePathList,
     Setting,
-    TableList,
+    TableOfTables,
     Text,
     TextList,
     Whole,
@@ -55,7 +58,8 @@ def test_whole_without_a_high_end_holds_any_larger_value(value, held):
     pytest.param(RelativePath(), "string", "a non-empty relative path", id="a path"),
     pytest.param(RelativePathList(), "list of strings", "a list of non-empty relative paths with no `..` part",
                  id="a list of paths"),
-    pytest.param(TableList(), "list of tables", "a list of tables", id="a list of tables"),
+    pytest.param(Flag(), "boolean", "a boolean", id="a boolean"),
+    pytest.param(TableOfTables(), "table of tables", "a table of tables", id="a table of tables"),
 ])
 def test_a_rule_says_its_type_and_what_it_accepts(rule, type_, accepts):
     assert (rule.type, rule.accepts) == (type_, accepts)
@@ -122,25 +126,38 @@ def test_relative_path_list(value, held):
 
 
 @pytest.mark.parametrize("value, held", [
-    pytest.param([], True, id="an empty list is held"),
-    pytest.param([{}], True, id="one empty table is held"),
-    pytest.param([{"a": 1}, {}], True, id="tables with anything in them are held"),
-    pytest.param(({},), False, id="a tuple is not a list"),
-    pytest.param({}, False, id="one table not in a list is refused"),
-    pytest.param("x", False, id="a string is refused"),
-    pytest.param(["x"], False, id="a list holding a string is refused"),
-    pytest.param([{}, 1], False, id="a number among the tables is refused"),
-    pytest.param([[]], False, id="a list among the tables is refused"),
+    pytest.param(True, True, id="true is held"),
+    pytest.param(False, True, id="false is held"),
+    pytest.param(1, False, id="one is not a boolean"),
+    pytest.param(0, False, id="zero is not a boolean"),
+    pytest.param("true", False, id="text is not a boolean"),
+    pytest.param(None, False, id="nothing is refused"),
 ])
-def test_table_list(value, held):
-    assert TableList().holds(value) is held
+def test_flag(value, held):
+    assert Flag().holds(value) is held
 
 
-def test_the_settings_are_these_fourteen_in_order():
+@pytest.mark.parametrize("value, held", [
+    pytest.param({}, True, id="an empty table is held"),
+    pytest.param({"a": {}}, True, id="one empty table is held"),
+    pytest.param({"a": {"x": 1}, "b": {}}, True, id="tables with anything in them are held"),
+    pytest.param(MappingProxyType({}), True, id="a read-only table is held"),
+    pytest.param([], False, id="a list is refused"),
+    pytest.param("x", False, id="a string is refused"),
+    pytest.param({"a": 1}, False, id="a table holding a number is refused"),
+    pytest.param({"a": "x"}, False, id="a table holding a string is refused"),
+    pytest.param({"a": []}, False, id="a table holding a list is refused"),
+    pytest.param({"a": {}, "b": 1}, False, id="a number among the tables is refused"),
+])
+def test_table_of_tables(value, held):
+    assert TableOfTables().holds(value) is held
+
+
+def test_the_settings_are_these_sixteen_in_order():
     assert [s.name for s in SETTINGS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
-        "workflow.task.remove", "workflow.task.add",
+        "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify", "workflow.<flow>.step",
     ]
 
 
@@ -169,3 +186,18 @@ def test_a_setting_without_a_default_says_what_is_shown_instead():
         "harness.timeout": "the engine's default",
         "harness.timeouts.<phase>": "unset",
     }
+
+
+@pytest.mark.parametrize("setting, shown", [
+    pytest.param(next(s for s in SETTINGS if s.name == "workflow.<flow>.verify"), "true", id="verify is shown true"),
+    pytest.param(next(s for s in SETTINGS if s.name == "workflow.<flow>.step"), "{}", id="step is shown as a table"),
+    pytest.param(Setting("x", Flag(), "a flag that is off", default=False), "false", id="a false flag is shown false"),
+])
+def test_a_flag_and_a_table_default_are_shown_as_toml(setting: Setting, shown: str):
+    assert setting.shown_default == shown
+
+
+def test_the_default_step_table_of_a_flow_cannot_be_changed():
+    default = next(s for s in SETTINGS if s.name == "workflow.<flow>.step").default
+    with pytest.raises(TypeError):
+        default["x"] = {}

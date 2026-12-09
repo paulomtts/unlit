@@ -1,3 +1,5 @@
+import pytest
+
 from unlit.modules.profile.domain.published import KEYS, PHASES, Key, Profile
 
 
@@ -36,39 +38,60 @@ def _profile(**edits) -> Profile:
     )
 
 
-def test_as_document_shows_the_workflow_table():
-    document = _profile(task_remove=("a",), task_add=({"name": "x"},)).as_document()
-    assert document["workflow"] == {"task": {"remove": ["a"], "add": [{"name": "x"}]}}
+def test_as_document_shows_the_flows_that_wrote_a_key():
+    step = {"changelog": {"after": "review"}}
+    document = _profile(flows=(
+        ("quick", {"name": "quick", "remove": ["spec"]}),
+        ("idle", {"name": "idle"}),
+        ("task", {"name": "task", "verify": False, "step": step}),
+    )).as_document()
+    assert document["workflow"] == {"quick": {"remove": ["spec"]}, "task": {"verify": False, "step": step}}
     assert list(document) == ["version", "run", "verify", "harness", "docs", "check", "workflow"]
 
 
-def test_a_profile_without_edits_has_no_task_edits():
-    profile = _profile()
-    assert (profile.task_remove, profile.task_add, profile.task_edits) == ((), (), None)
+@pytest.mark.parametrize("flows", [
+    pytest.param((), id="no flow"),
+    pytest.param((("task", {"name": "task"}), ("quick", {"name": "quick"})), id="flows that wrote no key"),
+])
+def test_a_profile_without_a_written_flow_has_no_task_edits_and_no_workflow(flows):
+    profile = _profile(flows=flows)
+    assert profile.task_edits is None
     assert list(profile.as_document()) == ["version", "run", "verify", "harness", "docs", "check"]
 
 
-def test_task_edits_always_has_both_keys():
-    assert (_profile(task_remove=("a",)).task_edits, _profile(task_add=({},)).task_edits) == (
-        {"remove": ["a"], "add": []}, {"remove": [], "add": [{}]},
-    )
+@pytest.mark.parametrize("flows, edits", [
+    pytest.param((("quick", {"name": "quick", "verify": False}),), None, id="no flow named task"),
+    pytest.param((("task", {"name": "task"}),), None, id="task wrote no key"),
+    pytest.param((("quick", {"name": "quick", "verify": False}), ("task", {"name": "task", "steps": ["plan"]})),
+                 {"name": "task", "steps": ["plan"]}, id="task beside another flow"),
+])
+def test_task_edits_is_the_document_of_the_flow_task(flows, edits):
+    assert _profile(flows=flows).task_edits == edits
 
 
-def test_as_document_hands_on_the_tables_and_fresh_lists():
-    table = {"name": "x"}
-    profile = _profile(task_add=(table,))
-    first = profile.as_document()["workflow"]["task"]
-    first["add"].append({"name": "y"})
-    first["remove"].append("z")
-    again = profile.as_document()["workflow"]["task"]
-    assert (again, again["add"][0] is table) == ({"remove": [], "add": [{"name": "x"}]}, True)
+def test_task_edits_and_as_document_are_fresh():
+    step = {"a": {"prompt": "p.md"}}
+    quick = {"name": "quick", "remove": ["spec"]}
+    task = {"name": "task", "steps": ["plan"], "step": step}
+    profile = _profile(flows=(("quick", quick), ("task", task)))
+    edits = profile.task_edits
+    edits["steps"].append("x")
+    edits["verify"] = False
+    shown = profile.as_document()["workflow"]
+    shown["quick"]["remove"].append("y")
+    shown["task"]["steps"].append("z")
+    shown["task"]["colour"] = 1
+    assert (quick, task) == ({"name": "quick", "remove": ["spec"]}, {"name": "task", "steps": ["plan"], "step": step})
+    assert profile.task_edits == {"name": "task", "steps": ["plan"], "step": step}
+    assert profile.as_document()["workflow"] == {"quick": {"remove": ["spec"]}, "task": {"steps": ["plan"], "step": step}}
+    assert (profile.task_edits["step"] is step, profile.as_document()["workflow"]["task"]["step"] is step) == (True, True)
 
 
 def test_every_key_is_listed_once():
     assert [k.name for k in KEYS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
-        "workflow.task.remove", "workflow.task.add",
+        "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify", "workflow.<flow>.step",
     ]
 
 
@@ -94,7 +117,13 @@ def test_the_key_catalogue_is_this_table():
             "how many times the fixer may run for one subtask"),
         Key("check.protected", "list of strings", "[]", "a list of non-empty relative paths with no `..` part",
             "what the fixer may not change"),
-        Key("workflow.task.remove", "list of strings", "[]", "a list of non-empty strings",
-            "the phases of task this repository does not run"),
-        Key("workflow.task.add", "list of tables", "[]", "a list of tables", "the phases this repository adds to task"),
+        Key("workflow.<flow>.steps", "list of strings",
+            "[explore, spec, validate_spec, plan, validate_plan, implement, review]", "a list of non-empty strings",
+            "the steps that do the work of a flow, in order"),
+        Key("workflow.<flow>.remove", "list of strings", "[]", "a list of non-empty strings",
+            "the built-in steps a flow does not run"),
+        Key("workflow.<flow>.verify", "boolean", "true", "a boolean",
+            "whether the verification suite runs on a flow's subtasks"),
+        Key("workflow.<flow>.step", "table of tables", "{}", "a table of tables",
+            "what a flow's own steps are, and what changes of its built-in ones"),
     )
