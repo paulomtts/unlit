@@ -125,11 +125,16 @@ def broken_gate_message(phase_name: str, detail: Mapping[str, Any]) -> str:
     )
 
 
-def timeout_for(phase_name: str, overrides: Mapping[str, float], run_default: float | None) -> float:
-    """The seconds an attempt of `phase_name` gets: its entry in `overrides`, else `run_default` when it is not `None`,
-    else `DEFAULT_TIMEOUT`. No bound is checked; an entry for another phase is never read."""
+def timeout_for(
+    phase_name: str, overrides: Mapping[str, float], run_default: float | None, declared: float | None = None
+) -> float:
+    """The seconds an attempt of `phase_name` gets: its entry in `overrides`, else `declared` (the step's own limit)
+    when it is not `None`, else `run_default` when it is not `None`, else `DEFAULT_TIMEOUT`. No bound is checked; an
+    entry for another phase is never read."""
     if phase_name in overrides:
         return overrides[phase_name]
+    if declared is not None:
+        return declared
     if run_default is not None:
         return run_default
     return DEFAULT_TIMEOUT
