@@ -5,7 +5,8 @@ import copy
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from unlit.modules.workflow.application.logic.flow_rules import STEP_NEEDS
+from unlit.modules.workflow.application.logic.flow_rules import INPUT_SOURCES, STEP_NEEDS
+from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
 from unlit.modules.workflow.domain.declaration import BUILT_IN_STEPS, WORK_STEPS, DeclarationProblem, Flow, FlowPlan, LeftOut
 
 _DOCUMENT_STEPS = ("spec", "validate_spec", "plan", "validate_plan")
@@ -22,6 +23,8 @@ _NO_ANCHOR = "names no step of this flow; the steps are: {names}"
 _NOT_BEFORE = "must name a step that comes before {name!r}"
 _NO_ON_FAIL = "needs on_fail: say which step a failure goes back to"
 _ADVISORY_ON_FAIL = "does nothing on a step with blocks = false"
+_NOT_PRODUCED = "{input!r} is produced by no step before {name!r}"
+_NO_INPUT = "is no input; the inputs are: " + ", ".join(sorted(INPUT_NAMES))
 
 
 def compose_flow(
@@ -61,17 +64,19 @@ def compose_flow(
     step with a table, or a step of `STEP_NEEDS` listed with no subject before it; then, table by table in the order of
     `flow.tables`, a table of a step not in the flow, or else an `after` whose anchor is no work step at its turn, or
     else an `on_fail` on an own step that does not block, or one naming no work step before the step (any work step for
-    `fix`), and a `max_loops` with no `on_fail` written or bundled. None is reported twice.
+    `fix`), and a `max_loops` with no `on_fail` written or bundled, then each written input, by index, that is neither
+    a name of `INPUT_NAMES` whose `INPUT_SOURCES` step is the step or one before it, nor a step before it. None is
+    reported twice.
     """
     found: list[DeclarationProblem] = []
     work, left_out = _kept(flow) if flow.steps is None else _listed(flow, flow.steps, found)
     unplaced = _place(flow, work)
     by_name = {str(table["name"]): table for table in (*bundled, *checks)}
+    names = _bookkept(work, [str(table["name"]) for table in checks], flow.verify)
     for name, written in flow.tables.items():
-        found.extend(_table_problems(name, written, work, unplaced, bool(checks), by_name))
+        found.extend(_table_problems(name, written, work, names, unplaced, bool(checks), by_name))
     if found:
         return None, tuple(found)
-    names = _bookkept(work, [str(table["name"]) for table in checks], flow.verify)
     tables = tuple(_table(name, flow, work, by_name) for name in names)
     return FlowPlan(tables, left_out, () if flow.verify else (_NO_VERIFY,)), ()
 
@@ -128,13 +133,14 @@ def _table_problems(
     name: str,
     written: Mapping[str, Any],
     work: list[str],
+    names: list[str],
     unplaced: Mapping[str, str],
     checked: bool,
     by_name: Mapping[str, Mapping[str, object]],
 ) -> list[DeclarationProblem]:
-    """The problems of the flow's table of the step `name`, given the final `work` steps: its unplaced `after` alone, or
-    else its not being a step of the flow alone (`fix` is one when `checked`), or else its `on_fail` problem and then
-    its `max_loops` problem."""
+    """The problems of the flow's table of the step `name`, given the final `work` steps and the composed `names`: its
+    unplaced `after` alone, or else its not being a step of the flow alone (`fix` is one when `checked`), or else its
+    `on_fail` problem, then its `max_loops` problem, then its written inputs' problems."""
     path = f"step.{name}"
     if name in unplaced:
         return [DeclarationProblem(f"{path}.after", unplaced[name])]
@@ -149,16 +155,42 @@ def _table_problems(
             problems.append(DeclarationProblem(f"{path}.on_fail", _NOT_BEFORE.format(name=name)))
     if "max_loops" in written and "on_fail" not in written and "on_fail" not in by_name.get(name, {}):
         problems.append(DeclarationProblem(f"{path}.max_loops", _NO_ON_FAIL))
+    problems.extend(_input_problems(name, written, names))
     return problems
+
+
+def _input_problems(name: str, written: Mapping[str, Any], names: list[str]) -> list[DeclarationProblem]:
+    """A problem for each written input of the step `name`, by index, that is neither available to it (see
+    `_produced`) nor a name before it in `names`: not produced before it when the input is a name of `INPUT_NAMES` or
+    of `names`, else no input at all."""
+    before = names[:names.index(name)]
+    problems: list[DeclarationProblem] = []
+    for index, entry in enumerate(written.get("inputs", ())):
+        if (entry in INPUT_NAMES and _produced(entry, name, before)) or entry in before:
+            continue
+        known = entry in INPUT_NAMES or entry in names
+        message = _NOT_PRODUCED.format(input=entry, name=name) if known else _NO_INPUT
+        problems.append(DeclarationProblem(f"step.{name}.inputs[{index}]", message))
+    return problems
+
+
+def _produced(entry: str, name: str, before: Sequence[str]) -> bool:
+    """Whether the step `name` can read the input `entry`: it has no `INPUT_SOURCES` step, or that step is `name` or one
+    of `before`."""
+    source = INPUT_SOURCES.get(entry)
+    return source is None or source == name or source in before
 
 
 def _bookkept(work: list[str], checked: list[str], verify: bool) -> list[str]:
     """The names of the composed `task` in order: `work` with each bookkeeping step placed around it, the `checked`
-    names after it, then `verify` when `verify` is true, then `mark_done`."""
+    names after it, then `verify` when `verify` is true, then `mark_done`. `plan_check` is placed only when `work` has
+    one of `spec`, `validate_spec` and `plan`."""
     names = ["worktree", *work]
     names.insert(names.index("explore") + 1 if "explore" in names else 1, "mark_in_progress")
     if "validate_plan" in names:
-        names.insert(min(names.index(name) for name in _SUBJECTS if name in names), "plan_check")
+        subjects = [names.index(name) for name in _SUBJECTS if name in names]
+        if subjects:
+            names.insert(min(subjects), "plan_check")
         names.insert(names.index("validate_plan") + 1, "mark_validated")
     documents = [name for name in names if name in _DOCUMENT_STEPS]
     if documents:

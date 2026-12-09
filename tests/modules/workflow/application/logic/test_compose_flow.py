@@ -290,3 +290,47 @@ def test_a_listed_validator_needs_its_subject_before_it(steps, problems):
 def test_compose_flow_refuses(checks, flow, problems):
     plan, found = compose_flow(TASK["phases"], checks, flow)
     assert (plan, pairs(found)) == (None, problems)
+
+
+QUICK = ["spec", "validate_spec", "plan", "validate_plan"]
+NOT_PRODUCED = "'{input}' is produced by no step before '{name}'"
+NO_INPUT = ("is no input; the inputs are: base_branch, branch, card, checks, conflict_files, explore, feedback, findings, "
+            "merge_tip, parent_story, plan_hash, plan_path, protected, repo_docs, spec_path, verification")
+
+
+@pytest.mark.parametrize("checks, flow, problems", [
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["plan_path"]}}),
+                 [("step.implement.inputs[0]", NOT_PRODUCED.format(input="plan_path", name="implement"))],
+                 id="a document no step writes"),
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["nonsense"]}}),
+                 [("step.implement.inputs[0]", NO_INPUT)], id="no input at all"),
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["card", "review"]}}),
+                 [("step.implement.inputs[1]", NOT_PRODUCED.format(input="review", name="implement"))],
+                 id="a step after it"),
+    pytest.param((), a_flow(remove=QUICK, tables={"implement": {"inputs": ["plan_hash", "spec_path"]}}),
+                 [("step.implement.inputs[0]", NOT_PRODUCED.format(input="plan_hash", name="implement")),
+                  ("step.implement.inputs[1]", NOT_PRODUCED.format(input="spec_path", name="implement"))],
+                 id="each refused input by index"),
+    pytest.param((), a_flow(tables={"security": {**SECURITY, "inputs": ["findings"]}}),
+                 [("step.security.inputs[0]", NOT_PRODUCED.format(input="findings", name="security"))],
+                 id="an own step reading findings with no checker"),
+])
+def test_written_inputs_are_judged_as_written(checks, flow, problems):
+    plan, found = compose_flow(TASK["phases"], checks, flow)
+    assert (plan, pairs(found)) == (None, problems)
+
+
+def test_a_refused_validator_alone_does_not_raise():
+    plan, found = compose_flow(TASK["phases"], (), a_flow(steps=("validate_plan",)))
+    assert (plan, pairs(found)) == (None, [("steps[0]", "'validate_plan' needs the step 'plan' before it")])
+
+
+def test_an_input_problem_follows_the_tables_other_problems():
+    plan, found = compose_flow(TASK["phases"], (), a_flow(tables={"implement": {"on_fail": "review", "inputs": ["nonsense"]}}))
+    assert (plan, pairs(found)) == (None, [("step.implement.on_fail", NOT_BEFORE.format(name="implement")),
+                                           ("step.implement.inputs[0]", NO_INPUT)])
+
+
+def test_the_inputs_of_a_table_not_in_the_flow_are_not_judged():
+    plan, found = compose_flow(TASK["phases"], (), a_flow(remove=["review"], tables={"review": {"inputs": ["nonsense"]}}))
+    assert (plan, pairs(found)) == (None, [("step.review", NOT_IN_FLOW)])
