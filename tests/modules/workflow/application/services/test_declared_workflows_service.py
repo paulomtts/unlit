@@ -1,3 +1,4 @@
+import copy
 from datetime import timedelta
 from operator import methodcaller
 from pathlib import Path
@@ -13,13 +14,18 @@ from tests.modules.workflow.application.services.declared_workflows import (
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
-from unlit.modules.workflow.application.logic.gates import plan_hash_gate_adapter, review_commits_gate
+from unlit.modules.workflow.application.logic.gates import (
+    plan_hash_gate_adapter,
+    review_blockers_gate,
+    review_commits_gate,
+    step_ok_gate,
+)
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
-from unlit.modules.workflow.domain.declaration import StepEntry
-from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowError
+from unlit.modules.workflow.domain.declaration import DeclarationProblem, StepEntry
+from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowDeclarationError, WorkflowError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
-from unlit.modules.workflow.domain.results import CriticResult, FixResult
+from unlit.modules.workflow.domain.results import CriticResult, FixResult, StepResult
 
 SHIPPED = ["coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
 BROKEN_EXPLORER = RoleBundleError("system.md is empty", role="explorer", path=Path("explorer/system.md"))
@@ -371,3 +377,138 @@ def test_check_loads_a_bundled_role_with_a_prompt():
 
     assert service.check(Workflow("own", (own_step("implement", role="coder"),))) is None
     assert (roles.loaded, roles.listed) == (["coder"], 1)
+
+
+QUICK = {"remove": ["spec", "validate_spec", "plan", "validate_plan"]}
+SECURITY_PROMPT = {"path": ".unlit/prompts/security_review.md", "text": "Look for secrets in the diff."}
+OWNERS = {
+    "steps": ["explore", "implement", "security_review"],
+    "step": {"security_review": {"prompt": SECURITY_PROMPT, "blocks": True, "on_fail": "implement"}},
+}
+QUICK_NAMES = ("worktree", "explore", "mark_in_progress", "implement", "review", "verify", "mark_done")
+OWNERS_NAMES = ("worktree", "explore", "mark_in_progress", "implement", "security_review", "verify", "mark_done")
+PINNED_TASKS = {
+    None: "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
+    1: "25bc765ebe08eb61301acc101955ed2de022782946f2e59827a2f2b94817ddea",
+    2: "9beadbbbf271478044d3861d26b96d05b4caac3d4f8bbeadefa03d1568975020",
+}
+
+
+def phase_of(workflow: Workflow, name: str) -> Step | AgentPhase:
+    """The phase of `workflow` named `name`."""
+    return workflow.phases[workflow.phase_names.index(name)]
+
+
+@pytest.mark.parametrize("max_fixes", [None, 1, 2])
+def test_no_flow_and_an_empty_flow_are_the_bundled_task(max_fixes):
+    service = declared().service
+
+    built = service.task(max_fixes, {})
+
+    assert built == service.task(max_fixes)
+    assert built.digest() == PINNED_TASKS[max_fixes]
+
+
+def test_the_quick_flow_is_seven_phases():
+    built = declared().service.task(None, QUICK)
+
+    assert built.phase_names == QUICK_NAMES
+    assert phase_of(built, "review").gates == (review_blockers_gate, review_commits_gate)
+
+
+def test_the_owners_flow():
+    built = declared().service.task(None, OWNERS)
+
+    security = phase_of(built, "security_review")
+    assert built.phase_names == OWNERS_NAMES
+    assert (security.result, security.gates, security.on_fail, security.prompt, security.notes) == (
+        StepResult, (step_ok_gate,), Goto("implement", 1), "Look for secrets in the diff.", ("one_shot",))
+
+
+def test_a_command_step_runs_its_own_commands():
+    built = declared()
+    edits = {"step": {"lint": {"run": ["ruff check", "ty check"], "after": "implement"}}}
+
+    lint = phase_of(built.service.task(None, edits), "lint")
+
+    assert (lint.run, lint.args) == (built.verify.run_commands, {"step_commands": ("ruff check", "ty check")})
+
+
+@pytest.mark.parametrize("edits, roles, problems", [
+    pytest.param(
+        {"steps": ["validate_plan"], "remove": ["spec"]}, None,
+        (DeclarationProblem("steps", "cannot be combined with remove: list the steps, or remove from the built-in ones"),),
+        id="a form problem beside a composition one comes alone",
+    ),
+    pytest.param(
+        {"steps": ["validate_plan"]}, None,
+        (DeclarationProblem("steps[0]", "'validate_plan' needs the step 'plan' before it"),),
+        id="a composition problem comes alone",
+    ),
+    pytest.param(
+        {}, {"coder": BROKEN_CODER},
+        (DeclarationProblem(
+            "", "phase 'implement': role 'coder' does not load: role 'coder': policy.toml is missing (coder/policy.toml)"
+        ),),
+        id="the whole workflow's refusal is one problem with no key",
+    ),
+])
+def test_form_problems_come_alone_then_composition_then_the_whole_workflow(edits, roles, problems):
+    service = declared(None if roles is None else role_files(**roles)).service
+
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        service.task(None, edits)
+
+    assert caught.value.problems == problems
+    assert str(caught.value) == "; ".join(
+        f"{problem.key}: {problem.message}" if problem.key else problem.message for problem in problems
+    )
+
+
+def test_the_check_refusal_keeps_the_workflow_error_as_its_cause():
+    service = declared(role_files(coder=BROKEN_CODER)).service
+
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        service.task(None, {})
+
+    assert isinstance(caught.value.__cause__, WorkflowError)
+    assert str(caught.value) == str(caught.value.__cause__)
+
+
+@pytest.mark.parametrize("edits", [["steps"], "steps = []", 3])
+def test_a_document_that_is_not_a_table_is_refused(edits):
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        declared().service.task(None, edits)
+
+    assert caught.value.problems == (DeclarationProblem("", "must be a table"),)
+
+
+def test_a_role_file_that_cannot_be_read_propagates_with_a_flow():
+    with pytest.raises(PermissionError):
+        declared(UnreadableRoleFiles()).service.task(None, {})
+
+
+@pytest.mark.parametrize("name", ["quick", "task", "repair"])
+def test_the_workflow_is_named_task_whatever_the_flows_name(name):
+    assert declared().service.task(None, {"name": name, **QUICK}).name == "task"
+
+
+def test_a_checked_run_places_the_check_after_the_last_work_step():
+    edits = {"step": {"audit": {"prompt": {"path": ".unlit/prompts/audit.md", "text": "Audit."}, "after": "review"}}}
+
+    built = declared().service.task(2, edits)
+
+    assert built.phase_names[-8:] == ("implement", "review", "audit", "check", "fix", "recheck", "verify", "mark_done")
+    assert phase_of(built, "recheck").on_fail == Goto("fix", 1)
+
+
+def test_the_same_flow_twice_is_one_workflow_and_the_document_is_untouched():
+    service = declared().service
+    edits = copy.deepcopy(OWNERS)
+    before = copy.deepcopy(edits)
+
+    first, second = service.task(2, edits), service.task(2, edits)
+
+    assert first == second
+    assert first.digest() == second.digest()
+    assert edits == before

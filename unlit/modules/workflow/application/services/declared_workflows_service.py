@@ -1,13 +1,17 @@
 """The `task`, `integrate` and `repair` workflows, built from the steps of the services they are given, and the check
 that a workflow may run."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT
 from unlit.modules.workflow.application.logic.bundled_workflows import CHECK_PHASES, INTEGRATE, TASK, read_bundled
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
+from unlit.modules.workflow.application.logic.compose_flow import compose_flow
 from unlit.modules.workflow.application.logic.prompt import INPUT_NAMES
+from unlit.modules.workflow.application.logic.read_flow import read_flow
+from unlit.modules.workflow.application.logic.read_phase import read_phase
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
 from unlit.modules.workflow.application.services.check_service import CheckService
@@ -18,8 +22,8 @@ from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import WorkflowDescription
-from unlit.modules.workflow.domain.declaration import Registry, StepEntry
-from unlit.modules.workflow.domain.errors import RoleBundleError
+from unlit.modules.workflow.domain.declaration import DeclarationProblem, Flow, FlowPlan, Registry, StepEntry
+from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowDeclarationError, WorkflowError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.results import FixResult
 
@@ -56,13 +60,23 @@ class DeclaredWorkflowsService:
         )
         return tuple(WorkflowDescription(each.name, each.digest(), agent_phase_names(each)) for each in workflows)
 
-    def task(self, max_fixes: int | None = None) -> Workflow:
-        """The `task` workflow, its steps the bound methods of the held services; two calls with the same `max_fixes`
-        give equal workflows.
+    def task(self, max_fixes: int | None = None, edits: Mapping[str, object] | None = None) -> Workflow:
+        """The `task` workflow, its steps the bound methods of the held services; two calls with equal `max_fixes` and
+        equal `edits` give equal workflows. `edits` is never changed.
 
-        With no `max_fixes`, the fourteen phases from `worktree` to `mark_done`. With a `max_fixes` of at least 1,
-        seventeen: `check`, `fix` and `recheck` between `review` and `verify`, `check` skipping to `verify` on a clean
-        report, and the fixer running at most `max_fixes` times."""
+        With no `edits` and no `max_fixes`, the fourteen phases from `worktree` to `mark_done`. With a `max_fixes` of
+        at least 1, seventeen: `check`, `fix` and `recheck` between `review` and `verify`, `check` skipping to `verify`
+        on a clean report, and the fixer running at most `max_fixes` times.
+
+        With `edits`, one flow's document of any type, the workflow named `task` that the flow composes into, the check
+        phases directly after its last work step when `max_fixes` is given, `recheck` capped as above; `{}` gives the
+        workflow of no `edits`. The first of these stages with problems raises one `WorkflowDeclarationError` holding
+        that stage's problems only, in its order: the flow's form (`read_flow`), its composition (`compose_flow`), each
+        composed table (`read_phase`, keys `step.<name>.<path>`, every table's problems together), and the whole
+        workflow (`check`: its `WorkflowError` becomes the one problem `("", <its text>)`, that error the `__cause__`).
+        Any other exception of `check` propagates unchanged."""
+        if edits is not None:
+            return self._compose(max_fixes, edits)[0]
         workflow = read_bundled(TASK, self.registry()).workflow
         if max_fixes is None:
             return workflow
@@ -140,4 +154,40 @@ class DeclaredWorkflowsService:
         check, fix, recheck = read_bundled(
             {"name": "check", "phases": CHECK_PHASES}, self.registry(checked=True)
         ).workflow.phases
-        return check, fix, replace(recheck, on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None)
+        return check, fix, _capped(recheck, max_fixes)
+
+    def _compose(self, max_fixes: int | None, edits: object) -> tuple[Workflow, FlowPlan]:
+        """The `task` workflow `edits` composes into and its plan, as `task` describes; raises what `task` raises."""
+        flow, problems = read_flow(edits)
+        if flow is None:
+            raise WorkflowDeclarationError(problems)
+        plan = self._plan(max_fixes, flow)
+        registry = self.registry(checked=max_fixes is not None)
+        phases: list[Step | AgentPhase] = []
+        found: list[DeclarationProblem] = []
+        for table in plan.tables:
+            phase, problems = read_phase(table, registry, key=f"step.{table['name']}", bundled=True)
+            found.extend(problems)
+            if phase is not None:
+                phases.append(phase if max_fixes is None or phase.name != "recheck" else _capped(phase, max_fixes))
+        if found:
+            raise WorkflowDeclarationError(found)
+        workflow = Workflow("task", tuple(phases))
+        try:
+            self.check(workflow)
+        except WorkflowError as error:
+            raise WorkflowDeclarationError([DeclarationProblem("", str(error))]) from error
+        return workflow, plan
+
+    def _plan(self, max_fixes: int | None, flow: Flow) -> FlowPlan:
+        """The plan `compose_flow` gives for `flow` over the bundled `task` tables, with the check tables when
+        `max_fixes` is given; a `WorkflowDeclarationError` with its problems when it gives none."""
+        plan, problems = compose_flow(TASK["phases"], CHECK_PHASES if max_fixes is not None else (), flow)
+        if plan is None:
+            raise WorkflowDeclarationError(problems)
+        return plan
+
+
+def _capped(phase: Step | AgentPhase, max_fixes: int) -> Step | AgentPhase:
+    """`phase` going back to `fix` at most `max_fixes - 1` times on a failure, or not at all for a `max_fixes` of 1."""
+    return replace(phase, on_fail=Goto("fix", max_fixes - 1) if max_fixes > 1 else None)
