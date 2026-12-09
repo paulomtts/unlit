@@ -1,3 +1,5 @@
+from types import MappingProxyType
+
 import pytest
 
 from unlit.modules.runs.application.logic.new_run_settings import new_run_settings
@@ -14,6 +16,7 @@ PROFILE = ProfileValues(
     specs_dir="p/specs",
     plans_dir="p/plans",
     check=CheckConfig(commands=["make lint"], max_fixes=3, protected=["tests/a.py"]),
+    task_edits={"name": "task", "remove": ["validate_plan"]},
 )
 """A profile that sets every value it can, each differently from the flags and the built-in defaults."""
 
@@ -140,3 +143,29 @@ def test_a_new_run_takes_the_profile_checker(flags):
 ])
 def test_a_silent_profile_gives_no_checker(flags):
     assert new_run_settings(flags, ProfileValues()).check is None
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_new_run_takes_the_profile_edits(flags):
+    edits = new_run_settings(flags, PROFILE).task_edits
+
+    assert (edits, type(edits)) == ({"name": "task", "remove": ["validate_plan"]}, dict)
+
+
+def test_edits_given_as_a_read_only_mapping_are_recorded_as_a_dict():
+    profile = ProfileValues(task_edits=MappingProxyType({"name": "task", "remove": ["validate_plan"]}))
+
+    edits = new_run_settings(SettingFlags(), profile).task_edits
+
+    assert (edits, type(edits)) == ({"name": "task", "remove": ["validate_plan"]}, dict)
+
+
+@pytest.mark.parametrize("flags", [
+    pytest.param(SettingFlags(), id="no-flag"),
+    pytest.param(EVERY_FLAG, id="every-flag"),
+])
+def test_a_silent_profile_gives_no_edits(flags):
+    assert new_run_settings(flags, ProfileValues()).task_edits is None

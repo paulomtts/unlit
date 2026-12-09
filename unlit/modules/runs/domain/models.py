@@ -1,6 +1,6 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
@@ -175,11 +175,18 @@ class RunConfig(_Model):
     """The checker the run runs with; `None` means the run has no checker. A config without a checker dumps without the
     `check` key in every dump mode, nested or not; a payload without the key, or with `null`, loads as `None`."""
 
+    task_edits: dict[str, Any] | None = None
+    """The document of the flow the run walks, as the profile handed it; `None` means the run has no declaration. Any
+    JSON object is accepted and dumped as given; a value that is not an object is a validation error. A config without
+    it dumps without the `task_edits` key in every dump mode, nested or not; a payload without the key, or with `null`,
+    loads as `None`."""
+
     @model_serializer(mode="wrap")
-    def _without_an_absent_checker(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+    def _without_absent_values(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         dumped = handler(self)
-        if self.check is None:
-            dumped.pop("check", None)
+        for key in ("check", "task_edits"):
+            if getattr(self, key) is None:
+                dumped.pop(key, None)
         return dumped
 
 
