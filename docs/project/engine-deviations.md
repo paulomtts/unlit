@@ -1594,7 +1594,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** The done comment also gains one `advice (<step>): <feedback>` line for each own step whose `feedback`
   is not blank, in the order the steps ran, on one line with every `[[` broken; an advisory step that failed still
   advises. These lines are the only agent text the comment holds.
-- **Differs from.** No recording: no recorded run has an own step, so no recorded done comment changes. The pins are
+- **Differs from.** `am`'s `tests/test_comments.py::test_done_carries_no_agent_text:280`, which pins that the done
+  comment holds no agent text; `unlit`'s `test_done_carries_no_agent_text` still holds for a card with no own step,
+  whose results hold no advice. No recording: no recorded run has an own step, so no recorded done comment changes.
+  The pins are
   `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_carries_the_advice_of_its_own_steps`,
   `tests/modules/runs/application/logic/test_comments.py::test_advice_of_a_failed_advisory_step_still_reaches_the_card`,
   `tests/modules/runs/application/logic/test_comments.py::test_advice_cannot_open_a_board_link` and
@@ -1612,7 +1615,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** A step's `timeout_minutes` is its launcher time: `timeout_for` takes the run's entry for the phase,
   else the step's declared limit, else the run's default, else 1800 s. A step with no declared limit gets what it got
   before.
-- **Differs from.** No recording: no recorded phase declares a limit, so every recorded timeout stays 1800. The pin is
+- **Differs from.** `am`'s
+  `tests/test_dispatch.py::test_timeout_for_prefers_the_phase_override_then_the_run_default_then_1800:1119`, which
+  pins the phase override, then the run default, then 1800 s, with no declared limit between them. No recording: no
+  recorded phase declares a limit, so every recorded timeout stays 1800. The pin is
   `tests/modules/workflow/application/logic/test_dispatch.py::test_timeout_for` (its rows `an override beats the
   declared limit`, `the declared limit beats the run default`, `the declared limit beats 1800` and `another phase's
   override does not beat it`).
