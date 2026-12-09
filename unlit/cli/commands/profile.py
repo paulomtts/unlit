@@ -1,9 +1,10 @@
 from dataclasses import asdict
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
-from unlit.cli.dependencies import profile_controller
+from unlit.cli.dependencies import profile_controller, workflow_controller
 from unlit.cli.terminal import fail, show
 from unlit.modules.profile.contract import (
     Checked,
@@ -13,15 +14,18 @@ from unlit.modules.profile.contract import (
     ExplainProfile,
     Invalid,
     NewProfile,
+    Profile,
     Refused,
     Unknown,
     Unreadable,
     Written,
 )
+from unlit.modules.workflow.contract import DescribeWorkflows, DescribeWorkflowsResult, TaskEditsRefused
 
 app = typer.Typer(help="The repository profile, unlit.toml.")
 
 _FILE = "unlit.toml"
+_FLOW_KEY = "workflow.task"
 _Path = typer.Argument(Path(_FILE), readable=False, help="The profile file, or the folder holding it.")
 _Folder = typer.Argument(Path("."), readable=False, help="The folder to write unlit.toml in.")
 _Pretty = typer.Option(False, "--pretty", help="Print indented JSON.")
@@ -31,20 +35,37 @@ def _file(path: Path) -> Path:
     return path / _FILE if path.is_dir() else path
 
 
+def _invalid(path: Path, problems: list[tuple[str, str]], pretty: bool) -> NoReturn:
+    fail(
+        "ProfileInvalid",
+        f"{len(problems)} problem{'s' if len(problems) != 1 else ''} in {path}",
+        pretty=pretty,
+        problems=[{"key": key, "message": message} for key, message in problems],
+    )
+
+
+def _judged(ctx: typer.Context, profile: Profile) -> DescribeWorkflowsResult | None:
+    edits = profile.task_edits
+    if edits is None:
+        return None
+    cap = profile.check_max_fixes if profile.check_commands else None
+    return workflow_controller(ctx).describe_workflows(DescribeWorkflows(max_fixes=cap, task_edits=edits))
+
+
 @app.command()
 def check(ctx: typer.Context, path: Path = _Path, pretty: bool = _Pretty) -> None:
     """Validate the profile and show the values in force."""
     path = _file(path)
     match profile_controller(ctx).check(CheckProfile(path)):
         case Checked(profile, found):
+            judged = _judged(ctx, profile)
+            if isinstance(judged, TaskEditsRefused):
+                _invalid(path, [
+                    (f"{_FLOW_KEY}.{p.key}" if p.key else _FLOW_KEY, p.message) for p in judged.problems
+                ], pretty)
             show({"path": str(path), "found": found, "profile": profile.as_document()}, pretty=pretty)
         case Invalid(problems):
-            fail(
-                "ProfileInvalid",
-                f"{len(problems)} problem{'s' if len(problems) != 1 else ''} in {path}",
-                pretty=pretty,
-                problems=[{"key": p.key, "message": p.message} for p in problems],
-            )
+            _invalid(path, [(p.key, p.message) for p in problems], pretty)
         case Unreadable(reason):
             fail("ProfileUnreadable", reason, pretty=pretty)
 
