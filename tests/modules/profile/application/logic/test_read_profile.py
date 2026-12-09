@@ -67,35 +67,20 @@ def test_two_flows_are_read_as_given():
         ("task", {"name": "task", "verify": False, "step": step}),
     )
     assert profile.flows[1][1]["step"] is step
-    assert profile.task_edits == {"name": "task", "verify": False, "step": step}
-    assert profile.as_document()["workflow"] == {"quick": {"remove": remove}, "task": {"verify": False, "step": step}}
 
 
-@pytest.mark.parametrize("document", [
-    pytest.param({}, id="no workflow table"),
-    pytest.param({"workflow": {}}, id="an empty workflow table"),
-    pytest.param({"workflow": {"task": {}}}, id="a task flow with no key"),
+@pytest.mark.parametrize("document, flows", [
+    pytest.param({}, (), id="no workflow table"),
+    pytest.param({"workflow": {}}, (), id="an empty workflow table"),
+    pytest.param({"workflow": {"task": {}}}, (("task", {"name": "task"}),), id="a task flow with no key"),
 ])
-def test_a_profile_with_no_flow_has_no_workflow_in_its_document(document):
-    profile = read_profile(document)
-    assert (profile.task_edits, "workflow" in profile.as_document()) == (None, False)
-    assert profile.as_document() == read_profile({}).as_document()
+def test_a_profile_with_no_written_flow_reads_its_flow_tables(document, flows):
+    assert read_profile(document).flows == flows
 
 
-def test_a_flow_that_wrote_no_key_is_held_but_not_shown():
+def test_a_flow_that_wrote_no_key_is_held():
     profile = read_profile({"workflow": {"quick": {}, "task": {"verify": True}}})
     assert profile.flows == (("quick", {"name": "quick"}), ("task", {"name": "task", "verify": True}))
-    assert profile.as_document()["workflow"] == {"task": {"verify": True}}
-
-
-@pytest.mark.parametrize("document, edits", [
-    pytest.param({"workflow": {"quick": {"verify": False}}}, None, id="only another flow is written"),
-    pytest.param({"workflow": {"task": {"remove": []}}}, {"name": "task", "remove": []}, id="task with an empty remove"),
-    pytest.param({"workflow": {"quick": {"verify": False}, "task": {"steps": ["plan"]}}},
-                 {"name": "task", "steps": ["plan"]}, id="task beside another flow"),
-])
-def test_task_edits_is_the_flow_named_task(document, edits):
-    assert read_profile(document).task_edits == edits
 
 
 @pytest.mark.parametrize("flow", [
@@ -165,14 +150,6 @@ def test_these_flow_names_are_read(name):
     pytest.param({"harness": {"timeouts": {"implment": 5400}}, "run": {"max_concurrent": 0}},
                  ["harness.timeouts.implment", "run.max_concurrent"],
                  id="a misspelled phase and another mistake are both reported"),
-    pytest.param({"workflow": 3}, ["workflow"], id="a number where the workflow table belongs is refused"),
-    pytest.param({"workflow": {"integrate": {}}}, ["workflow.integrate"], id="the engine's own workflow is refused"),
-    pytest.param({"workflow": {"task": 1}}, ["workflow.task"], id="a number where the task table belongs is refused"),
-    pytest.param({"workflow": {"task": {"colour": 1}}}, ["workflow.task.colour"], id="an unknown key of task is refused"),
-    pytest.param({"workflow": {"task": {"remove": "x"}}}, ["workflow.task.remove"], id="one removal not in a list is refused"),
-    pytest.param({"workflow": {"task": {"add": [{"name": "x"}]}}}, ["workflow.task.add"], id="add is not a key of a flow"),
-    pytest.param({"workflow": {"Task": {}}}, ["workflow.Task"], id="a flow name with a capital is refused"),
-    pytest.param({"workflow": {"quick": {"verify": 1}}}, ["workflow.quick.verify"], id="a flow other than task is judged"),
 ])
 def test_read_profile_refuses(document, refused):
     with pytest.raises(ProfileInvalid) as caught:
@@ -316,6 +293,7 @@ def _with_prompt(value: object) -> dict[str, object]:
     pytest.param({"workflow": {"integrate": {"steps": "x"}}}, [("workflow.integrate", _ENGINE_FLOW)],
                  id="nothing under the engine's own workflow is reported"),
     pytest.param(_task(add=[]), [("workflow.task.add", _NOT_A_KEY)], id="add is not a key of a flow"),
+    pytest.param(_task(add=[{"name": "x"}]), [("workflow.task.add", _NOT_A_KEY)], id="add with a step is not a key"),
     pytest.param(_task(name="task"), [("workflow.task.name", _NOT_A_KEY)], id="name is not a key of a flow"),
     pytest.param(_task(zz=1, remove=[], yy=2), [("workflow.task.zz", _NOT_A_KEY), ("workflow.task.yy", _NOT_A_KEY)],
                  id="unknown flow keys in the document's order"),
@@ -364,6 +342,8 @@ def _with_prompt(value: object) -> dict[str, object]:
                  id="two prompts in the document's order"),
     pytest.param(_task(step={"a": {"prompt": "/x"}, "b": 1}), [("workflow.task.step", _NOT_TABLES)],
                  id="no prompt is judged under a step that is not a table of tables"),
+    pytest.param({"workflow": {"quick": {"verify": 1}}}, [("workflow.quick.verify", _NOT_A_FLAG)],
+                 id="a flow other than task is judged"),
     pytest.param({"workflow": {"quick": {"verify": 1}, "task": {"steps": "x"}}},
                  [("workflow.quick.verify", _NOT_A_FLAG), ("workflow.task.steps", _NOT_A_TEXT_LIST)],
                  id="two flows' problems in the document's order"),

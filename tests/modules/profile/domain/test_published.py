@@ -69,14 +69,6 @@ def test_a_profile_without_a_written_flow_has_no_task_edits_and_no_workflow(flow
     assert list(profile.as_document()) == ["version", "run", "verify", "harness", "docs", "check"]
 
 
-@pytest.mark.parametrize("flows, edits", [
-    pytest.param((("quick", {"name": "quick", "verify": False}),), None, id="no flow named task"),
-    pytest.param((("task", {"name": "task"}),), None, id="task wrote no key"),
-    pytest.param((("quick", {"name": "quick", "verify": False}), ("task", {"name": "task", "steps": ["plan"]})),
-                 {"name": "task", "steps": ["plan"]}, id="task beside another flow"),
-])
-def test_task_edits_is_the_document_of_the_flow_task(flows, edits):
-    assert _profile(flows=flows).task_edits == edits
 
 
 def test_task_edits_and_as_document_are_fresh():
@@ -195,13 +187,19 @@ def test_flow_documents_are_fresh_and_task_edits_is_the_flow_task():
     assert profile.flow_documents is not profile.flow_documents
 
 
-@pytest.mark.parametrize("flows", [
-    pytest.param((), id="no flow"),
-    pytest.param((("task", {"name": "task"}),), id="task wrote no key"),
-    pytest.param((("fast", FAST_FLOW),), id="only fast"),
-    pytest.param((("task", TASK_FLOW), ("quick", {"name": "quick"}), ("fast", FAST_FLOW)), id="task and fast"),
+@pytest.mark.parametrize("flows, edits", [
+    pytest.param((), None, id="no flow"),
+    pytest.param((("quick", {"name": "quick", "verify": False}),), None, id="no flow named task"),
+    pytest.param((("fast", FAST_FLOW),), None, id="only fast"),
+    pytest.param((("task", {"name": "task"}),), None, id="task wrote no key"),
+    pytest.param((("task", {"name": "task", "remove": []}),), {"name": "task", "remove": []},
+                 id="task with an empty remove"),
+    pytest.param((("quick", {"name": "quick", "verify": False}), ("task", {"name": "task", "steps": ["plan"]})),
+                 {"name": "task", "steps": ["plan"]}, id="task beside another flow"),
+    pytest.param((("task", TASK_FLOW), ("quick", {"name": "quick"}), ("fast", FAST_FLOW)), TASK_FLOW,
+                 id="task and fast"),
 ])
-def test_task_edits_is_the_flow_task_of_flow_documents(flows):
+def test_task_edits_is_the_document_of_the_flow_task(flows, edits):
     profile = _profile(flows=flows)
 
-    assert profile.task_edits == profile.flow_documents.get("task")
+    assert (profile.task_edits, profile.flow_documents.get("task")) == (edits, edits)
