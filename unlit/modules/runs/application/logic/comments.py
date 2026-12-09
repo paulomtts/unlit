@@ -161,10 +161,11 @@ def compose_done(
 
     Each line is present only when its source is: the branch always; the resume point, the review's commit count,
     the Plan-Hash (`implement`'s, else `docs_commit`'s), the spec path, the plan path (`plan`'s, else
-    `plan_check`'s), the verify commands that passed, and the number of review findings fixed. Then one
-    `advice (<step>): <text>` line per own step that advised, in the order of `results`: an entry whose value is a
-    mapping with exactly the keys `ok` and `feedback`, `feedback` a non-blank string, written on one line with
-    every `[[` broken. The advice lines are the only agent text the comment holds.
+    `plan_check`'s), the verify commands that passed, and the number of review findings fixed. When `results` has
+    no `verify` entry, `verified: nothing (this flow has no verify step)` stands where the verify commands would.
+    Then one `advice (<step>): <text>` line per own step that advised, in the order of `results`: an entry whose
+    value is a mapping with exactly the keys `ok` and `feedback`, `feedback` a non-blank string, written on one
+    line with every `[[` broken. The advice lines are the only agent text the comment holds.
     """
     review = results.get("review")
     lines: list[str] = []
@@ -183,10 +184,13 @@ def compose_done(
     plan_path = _field(results.get("plan"), "path") or _field(results.get("plan_check"), "path")
     if plan_path:
         lines.append(f"plan: {plan_path}")
-    rows = _field(results.get("verify"), "verified") or []
-    verified = [str(_field(row, "command")) for row in rows if _field(row, "ok")]
-    if verified:
-        lines.append("verified: " + ", ".join(_cmd(command) for command in verified))
+    if "verify" in results:
+        rows = _field(results["verify"], "verified") or []
+        verified = [str(_field(row, "command")) for row in rows if _field(row, "ok")]
+        if verified:
+            lines.append("verified: " + ", ".join(_cmd(command) for command in verified))
+    else:
+        lines.append("verified: nothing (this flow has no verify step)")
     findings = _field(review, "findings")
     if findings is not None:
         lines.append(f"review findings fixed: {len(findings)}")

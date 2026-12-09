@@ -323,6 +323,7 @@ def test_agent_reason_and_done_read_attributes_as_well_as_keys():
         "commits: 3",
         "Plan-Hash: abcd1234",
         "spec: docs/superpowers/specs/s.md",
+        "verified: nothing (this flow has no verify step)",
         "review findings fixed: 2",
         "unlit-key: r1/card-476f1040/done",
     ])
@@ -426,6 +427,63 @@ def test_an_over_cap_advice_is_cut_and_the_key_line_survives():
 def test_advice_of_a_failed_advisory_step_still_reaches_the_card():
     results = {**done_results(), "step": {"ok": False, "feedback": "x"}}
     assert "advice (step): x" in done(results=results).body.split("\n")
+
+
+def test_a_done_comment_of_the_built_in_flow_is_unchanged():
+    assert done().body == "\n".join(golden_done_lines())
+    found_plan = {
+        "plan_check": {"found": True, "path": ".claude/plans/p.md", "validated": True},
+        "docs_commit": {"plan_hash": "feedbeef"},
+        "review": a_review(),
+        "verify": VERIFY,
+    }
+    assert done(results=found_plan).body == "\n".join([
+        "unlit · done · run r1",
+        "branch: m12/task-x-476f1040",
+        "commits: 3",
+        "Plan-Hash: feedbeef",
+        "plan: .claude/plans/p.md",
+        "verified: `uv run pytest`",
+        "review findings fixed: 2",
+        "unlit-key: r1/card-476f1040/done",
+    ])
+
+
+def test_a_done_comment_says_when_nothing_was_verified():
+    results = done_results()
+    del results["verify"]
+    expected = golden_done_lines()
+    expected[expected.index("verified: `uv run pytest`")] = "verified: nothing (this flow has no verify step)"
+    assert done(results=results).body == "\n".join(expected)
+
+
+def test_a_verify_that_passed_nothing_is_not_called_missing():
+    results = {
+        **done_results(),
+        "verify": {
+            "passed": False,
+            "verified": [
+                {"command": "uv run pytest", "ok": False, "tail": ""},
+                {"command": "uv run ruff check", "ok": False, "tail": ""},
+            ],
+            "detail": "",
+        },
+    }
+    lines = done(results=results).body.split("\n")
+    assert not [line for line in lines if line.startswith("verified:")]
+
+
+def test_the_no_verify_line_comes_before_the_advice():
+    results = done_results()
+    del results["verify"]
+    results["step"] = {"ok": True, "feedback": "x"}
+    lines = done(results=results).body.split("\n")
+    assert lines[-4:] == [
+        "verified: nothing (this flow has no verify step)",
+        "review findings fixed: 2",
+        "advice (step): x",
+        "unlit-key: r1/card-476f1040/done",
+    ]
 
 
 def canceled(*, before_phase="implement"):
