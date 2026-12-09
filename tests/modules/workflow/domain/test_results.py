@@ -6,11 +6,13 @@ from pydantic import ValidationError
 from unlit.modules.workflow.domain.results import (
     CriticResult,
     ExploreResult,
+    FixResult,
     ImplementResult,
     PlanResult,
     ResolveResult,
     ReviewResult,
     SpecResult,
+    StepResult,
     Verification,
 )
 
@@ -39,6 +41,7 @@ REVIEW = {
     "plan_hash": "a1b2c3d4",
 }
 RESOLVE = {"resolved": True, "summary": "kept both sides' edits"}
+FIX = {"fixed": True, "summary": "removed the two unused imports the check named"}
 
 
 @pytest.mark.parametrize("model, payload", [
@@ -50,6 +53,9 @@ RESOLVE = {"resolved": True, "summary": "kept both sides' edits"}
     pytest.param(ImplementResult, IMPLEMENT, id="an implement result is accepted"),
     pytest.param(ReviewResult, REVIEW, id="a review result is accepted"),
     pytest.param(ResolveResult, RESOLVE, id="a resolve result is accepted"),
+    pytest.param(FixResult, FIX, id="a fix result is accepted"),
+    pytest.param(FixResult, with_(FIX, fixed=False), id="a fix result that did not fix everything is accepted"),
+    pytest.param(FixResult, with_(FIX, summary=""), id="an empty fix summary is left for the check to judge"),
     pytest.param(ExploreResult, with_(EXPLORE, summary=""), id="an empty summary is left for the gate to judge"),
     pytest.param(ExploreResult, with_(EXPLORE, refused=True, reason="refused to explore"), id="a refusal with its reason is accepted"),
     pytest.param(ImplementResult, with_(IMPLEMENT, plan_hash="nope"), id="a malformed plan hash is left for the gate to judge"),
@@ -104,6 +110,13 @@ def test_a_valid_payload_is_accepted_as_given(model, payload):
     pytest.param(ImplementResult, with_(IMPLEMENT, commits=3), ("commits",), id="an implement result refuses an unknown key"),
     pytest.param(ReviewResult, with_(REVIEW, commitCount=3), ("commitCount",), id="the camel case alias is not an input name"),
     pytest.param(ResolveResult, with_(RESOLVE, conflict_files=[]), ("conflict_files",), id="a resolve result refuses an unknown key"),
+    pytest.param(FixResult, without(FIX, "fixed"), ("fixed",), id="a fix result without fixed is refused"),
+    pytest.param(FixResult, without(FIX, "summary"), ("summary",), id="a fix result without a summary is refused"),
+    pytest.param(FixResult, with_(FIX, fixed="yes"), ("fixed",), id="the string yes is not read as fixed"),
+    pytest.param(FixResult, with_(FIX, fixed="true"), ("fixed",), id="the string true is not read as fixed"),
+    pytest.param(FixResult, with_(FIX, fixed=1), ("fixed",), id="one is not read as fixed"),
+    pytest.param(FixResult, with_(FIX, fixed=None), ("fixed",), id="none is not read as fixed"),
+    pytest.param(FixResult, with_(FIX, findings=[]), ("findings",), id="a fix result refuses an unknown key"),
 ])
 def test_a_bad_payload_is_refused_at_the_field(model, payload, loc):
     with pytest.raises(ValidationError) as caught:
@@ -116,6 +129,13 @@ def test_a_result_file_read_as_json_text_is_held_to_the_same_rules():
     with pytest.raises(ValidationError) as caught:
         ReviewResult.model_validate_json(json.dumps(with_(REVIEW, commit_count="3")))
     assert [error["loc"] for error in caught.value.errors()] == [("commit_count",)]
+
+
+def test_a_fix_result_read_as_json_text_is_held_to_the_same_rules():
+    assert FixResult.model_validate_json(json.dumps(FIX)).model_dump() == FIX
+    with pytest.raises(ValidationError) as caught:
+        FixResult.model_validate_json(json.dumps(with_(FIX, fixed="true")))
+    assert [error["loc"] for error in caught.value.errors()] == [("fixed",)]
 
 
 @pytest.mark.parametrize("model, key", [
@@ -169,6 +189,7 @@ def test_a_spec_result_dumps_snake_case_and_round_trips():
     pytest.param(ReviewResult, {"findings", "unresolved_blockers", "fix_summary", "porcelain", "commit_count", "tagged_count", "plan_hash"},
                  id="review with its counts in snake case"),
     pytest.param(ResolveResult, {"resolved", "summary"}, id="resolve"),
+    pytest.param(FixResult, {"fixed", "summary"}, id="fix"),
 ])
 def test_the_schema_requires_every_field_and_forbids_extras(model, fields):
     schema = model.model_json_schema()
@@ -193,3 +214,30 @@ def test_the_verification_schema_keeps_its_two_descriptions():
     )
 
 
+OK_DESCRIPTION = "false when something must change before this card can go on; true otherwise"
+FEEDBACK_DESCRIPTION = "what must change, written for whoever will change it; with ok true, advice or an empty string"
+
+
+def test_step_result_describes_both_fields():
+    schema = StepResult.model_json_schema()
+    assert (schema["properties"]["ok"]["description"], schema["properties"]["feedback"]["description"]) == (
+        OK_DESCRIPTION, FEEDBACK_DESCRIPTION)
+    assert (set(schema["required"]), set(schema["properties"]), schema["additionalProperties"]) == (
+        {"ok", "feedback"}, {"ok", "feedback"}, False)
+
+
+def test_step_result_holds_an_answer():
+    assert StepResult.model_validate({"ok": False, "feedback": "add a test"}) == StepResult(ok=False, feedback="add a test")
+    assert StepResult.model_validate_json('{"ok": true, "feedback": ""}') == StepResult(ok=True, feedback="")
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"ok": True, "feedback": "", "extra": 1}, id="an unknown key"),
+    pytest.param({"ok": "true", "feedback": ""}, id="ok as a string"),
+    pytest.param({"ok": 1, "feedback": ""}, id="ok as an integer"),
+    pytest.param({"ok": False}, id="feedback missing"),
+    pytest.param({"feedback": "x"}, id="ok missing"),
+])
+def test_step_result_refuses_what_it_does_not_hold(payload):
+    with pytest.raises(ValidationError):
+        StepResult.model_validate(payload)

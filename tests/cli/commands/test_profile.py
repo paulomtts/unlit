@@ -1,3 +1,5 @@
+import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -16,6 +18,7 @@ from unlit.modules.profile.contract import (
     Unreadable,
     Written,
 )
+from unlit.modules.workflow.contract import DeclarationProblem, FlowsChecked, FlowsRefused
 
 A_KEY = Key("run.isolation", "string", "auto", "auto, bwrap, unshare, none", "how a harness is fenced in")
 
@@ -23,6 +26,8 @@ _DEFAULTS = Profile(
     version=1, base_branch=None, max_concurrent=4, isolation="auto", verify_commands=(), harness_timeout=None,
     harness_timeouts=(), specs_dir="docs/superpowers/specs", plans_dir="docs/superpowers/plans",
 )
+
+_EDITED = replace(_DEFAULTS, flows=(("task", {"name": "task", "remove": ["validate_plan"]}),))
 
 
 @pytest.mark.parametrize("result, shown", [
@@ -86,3 +91,69 @@ def test_new_asks_for_a_file_in_the_folder(client, tmp_path: Path, arguments, as
     asked = []
     client(Mock(new=lambda cmd: asked.append(cmd.path) or Refused("x")))([a.replace("{tmp}", str(tmp_path)) for a in arguments])
     assert asked == [Path(asked_for.replace("{tmp}", str(tmp_path)))]
+
+
+def _checked(profile: Profile) -> Mock:
+    return Mock(check=lambda cmd: Checked(profile, True))
+
+
+def _printed(profile: Profile) -> dict[str, object]:
+    return {"ok": True, "data": {"path": "unlit.toml", "found": True, "profile": profile.as_document()}}
+
+
+def test_check_prints_a_refused_flow_as_an_invalid_profile(client):
+    refused = FlowsRefused((DeclarationProblem("workflow.task.remove[0]", "names no step"),
+                            DeclarationProblem("workflow.task", "bad")))
+    result = client(_checked(_EDITED), workflow=Mock(check_flows=lambda cmd: refused))(["profile", "check"])
+
+    assert json.loads(result.output) == {"ok": False, "error": {
+        "type": "ProfileInvalid",
+        "message": "2 problems in unlit.toml",
+        "problems": [
+            {"key": "workflow.task.remove[0]", "message": "names no step"},
+            {"key": "workflow.task", "message": "bad"},
+        ],
+    }}
+
+
+def test_check_prints_one_refused_problem_in_the_singular(client):
+    refused = FlowsRefused((DeclarationProblem("workflow.task.remove[0]", "names no step"),))
+    result = client(_checked(_EDITED), workflow=Mock(check_flows=lambda cmd: refused))(["profile", "check"])
+
+    assert json.loads(result.output)["error"]["message"] == "1 problem in unlit.toml"
+
+
+def test_check_of_a_profile_with_no_edits_does_not_ask_the_workflow(client):
+    workflow = Mock()
+    asked = client(_checked(_DEFAULTS), workflow=workflow)(["profile", "check"])
+    unbuilt = client(_checked(_DEFAULTS))(["profile", "check"])
+
+    workflow.check_flows.assert_not_called()
+    assert [json.loads(each.output) for each in (asked, unbuilt)] == [_printed(_DEFAULTS)] * 2
+
+
+def test_check_prints_accepted_flows_with_the_profile(client):
+    result = client(_checked(_EDITED), workflow=Mock(check_flows=lambda cmd: FlowsChecked()))(["profile", "check"])
+
+    assert json.loads(result.output) == _printed(_EDITED)
+
+
+@pytest.mark.parametrize("result, printed", [
+    pytest.param(
+        Invalid((Problem("run.colour", "is not a key of the profile"),)),
+        {"ok": False, "error": {"type": "ProfileInvalid", "message": "1 problem in unlit.toml",
+                                "problems": [{"key": "run.colour", "message": "is not a key of the profile"}]}},
+        id="an invalid profile",
+    ),
+    pytest.param(
+        Unreadable("line 3: expected a value"),
+        {"ok": False, "error": {"type": "ProfileUnreadable", "message": "line 3: expected a value"}},
+        id="an unreadable profile",
+    ),
+])
+def test_an_invalid_or_unreadable_profile_does_not_ask_the_workflow(client, result, printed):
+    workflow = Mock()
+    shown = client(Mock(check=lambda cmd: result), workflow=workflow)(["profile", "check"])
+
+    workflow.check_flows.assert_not_called()
+    assert json.loads(shown.output) == printed

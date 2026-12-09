@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from pathlib import Path
 
-from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, INTEGRATE_STORY_TITLE
+from unlit.modules.runs.domain.integration import CHECK_CARD_ID, INTEGRATE_STORY_ID, INTEGRATE_STORY_TITLE
 from unlit.modules.runs.domain.models import Status, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.steps import SuiteVerdict, WalkEnd
 
@@ -31,6 +31,29 @@ def integrate_resolver_detail(tip: str, branch: str, worktree: Path, end: WalkEn
         f"the resolver did not finish merging {tip} into {branch}: phase {end.failed_phase!r} ended {end.status}"
         f" ({end.detail}). The branch and worktree are left as they are in {worktree}; a human must finish the merge"
         " there, then relaunch."
+    )
+
+
+def check_subtask(branch: str, base_branch: str, worktree: Path) -> SubtaskRun:
+    """The `started` subtask the fixer walks when the check of the integrated branch reports findings: card `check`, on
+    `branch`, cut from `base_branch`, in `worktree`."""
+    return SubtaskRun(card_id=CHECK_CARD_ID, branch=branch, base_branch=base_branch, status="started", worktree_path=worktree)
+
+
+def check_broken_detail(worktree: Path, message: str) -> str:
+    """Why a check of the integrated branch that could not run escalated: the worktree it was to run in and the
+    checker's `message`."""
+    return f"the check of the integrated branch could not run in {worktree}: {message}"
+
+
+def check_repair_detail(branch: str, worktree: Path, end: WalkEnd) -> str:
+    """Why a fixer that did not clear the check of `branch` escalated: the phase (as `repr`), the status and the detail
+    (as `str`; a missing phase or detail is written `None`), and that a person fixes what the check reports in
+    `worktree` and commits it, then resumes the run."""
+    return (
+        f"the fixer did not clear the check of {branch}: phase {end.failed_phase!r} ended {end.status} ({end.detail})."
+        f" The branch and worktree are left as they are in {worktree}; a human must fix what the check reports there"
+        " and commit the fix, then resume the run."
     )
 
 

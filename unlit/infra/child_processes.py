@@ -16,18 +16,34 @@ class ChildProcesses:
     def __init__(self, drain_timeout: float = DRAIN_TIMEOUT) -> None:
         self._drain_timeout = drain_timeout
 
-    def start(self, argv: list[str], *, cwd: Path, stdout_path: Path) -> subprocess.Popen[bytes]:
+    def start(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path,
+        stdout_path: Path,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
+    ) -> subprocess.Popen[bytes]:
         """Start `argv` in `cwd` as the leader of a new session and process group, with no shell.
 
         stdin is at EOF; stdout and stderr both go to `stdout_path`, whose folder is created when missing and whose
-        existing content is truncated. The child inherits this process's environment. This process's own handles on the
-        log and on stdin are closed before it returns. A missing executable raises `FileNotFoundError`, after the (empty)
-        log is created.
+        existing content is truncated. The child's environment is exactly `env`, or this process's own when `env` is
+        `None`. The child also inherits the descriptors `pass_fds`. This process's own handles on the log and on stdin
+        are closed before it returns. A missing executable raises `FileNotFoundError`, after the (empty) log is
+        created.
         """
         stdout_path.parent.mkdir(parents=True, exist_ok=True)
         with stdout_path.open("wb") as log, open(os.devnull, "rb") as devnull:
             return subprocess.Popen(
-                argv, cwd=cwd, stdin=devnull, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+                argv,
+                cwd=cwd,
+                env=None if env is None else dict(env),
+                pass_fds=pass_fds,
+                stdin=devnull,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
 
     def wait(self, process: subprocess.Popen[bytes], timeout: float) -> int | None:

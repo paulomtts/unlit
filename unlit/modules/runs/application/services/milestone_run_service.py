@@ -9,7 +9,7 @@ from unlit.modules.runs.application.logic.assert_fresh_milestone_run import asse
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
-from unlit.modules.runs.domain.models import Launcher
+from unlit.modules.runs.domain.models import CheckConfig, Launcher
 
 
 class MilestoneRunService:
@@ -37,6 +37,8 @@ class MilestoneRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
     ) -> dict[str, Any]:
         """Run the milestone `milestone` of the repository at `root` in one event loop of its own, and answer the report.
@@ -66,6 +68,8 @@ class MilestoneRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
+            task_edits=task_edits,
             harness_override=harness_override,
         ))
 
@@ -85,6 +89,8 @@ class MilestoneRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
         slots: asyncio.Semaphore | None = None,
     ) -> dict[str, Any]:
@@ -116,6 +122,8 @@ class MilestoneRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
+            task_edits=task_edits,
             harness_override=harness_override,
         )
         with ExitStack() as stack:

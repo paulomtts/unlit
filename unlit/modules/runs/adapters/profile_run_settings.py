@@ -4,11 +4,22 @@ from typing import Protocol, cast
 from unlit.modules.profile.contract import Checked, CheckProfile, CheckResult, Invalid, Profile
 from unlit.modules.runs.application.ports.run_settings import RunSettings
 from unlit.modules.runs.domain.errors import InvalidProfileError, UnreadableProfileError
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import IsolationRequest, ProfileValues
 
 
 class _Profile(Protocol):
     def check(self, cmd: CheckProfile) -> CheckResult: ...
+
+
+def _check(profile: Profile) -> CheckConfig | None:
+    if not profile.check_commands:
+        return None
+    return CheckConfig(
+        commands=list(profile.check_commands),
+        max_fixes=profile.check_max_fixes,
+        protected=list(profile.check_protected),
+    )
 
 
 def _values(profile: Profile) -> ProfileValues:
@@ -21,6 +32,9 @@ def _values(profile: Profile) -> ProfileValues:
         harness_timeouts={phase: float(seconds) for phase, seconds in profile.harness_timeouts} or None,
         specs_dir=profile.specs_dir,
         plans_dir=profile.plans_dir,
+        check=_check(profile),
+        task_edits=profile.task_edits,
+        flows=profile.flow_documents or None,
     )
 
 
@@ -28,8 +42,12 @@ class ProfileRunSettings(RunSettings):
     """A repository's profile, read by the `profile` module from `unlit.toml` at the repository's root.
 
     A found profile reports every value the `profile` module answers for it, its own defaults included; an empty
-    `verify.commands` and an empty `harness.timeouts` are reported as silent (`None`). Timeouts are reported as float
-    seconds. A repository with no `unlit.toml` reports nothing (`ProfileValues()`).
+    `verify.commands` and an empty `harness.timeouts` are reported as silent (`None`), and an empty `check.commands`
+    as no checker (`None`), whatever `check.max_fixes` and `check.protected` say. Timeouts are reported as float
+    seconds. The task edits are the document of the profile's flow `task` as the `profile` module answers it, `None`
+    when the profile has no flow `task` or it wrote no key; the flows are every flow that wrote a key, its document by
+    its name in the file's order, `None` when none did. A repository with no `unlit.toml` reports nothing
+    (`ProfileValues()`).
     """
 
     def __init__(self, profile: _Profile) -> None:

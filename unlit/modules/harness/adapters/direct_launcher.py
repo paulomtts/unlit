@@ -1,5 +1,5 @@
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from unlit.infra.child_processes import ChildProcesses
@@ -21,6 +21,8 @@ class DirectLauncher:
         timeout: float,
         stdout_path: Path,
         on_spawn: Callable[[subprocess.Popen[bytes]], None] | None = None,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
     ) -> Outcome:
         """Run `argv` in `cwd` with stdin at EOF and stdout and stderr in `stdout_path`; end it after `timeout` seconds.
 
@@ -31,7 +33,8 @@ class DirectLauncher:
         everything it started are killed and the error propagates. Otherwise the answer is an `Outcome`: a non-zero
         exit is a value; when `timeout` passes, the process and everything it started are killed, `timed_out` is true
         and `exit_code` is `None`. `argv` is a copy of the one given; `duration` is the second clock reading minus the
-        first; the log stays on disk.
+        first; the log stays on disk. The process's environment is exactly `env`, or this process's own when `env` is
+        `None`; it also inherits the descriptors `pass_fds`.
         """
         if not argv:
             raise ValueError("launcher argv is empty: there is no program to run")
@@ -44,7 +47,10 @@ class DirectLauncher:
         if not timeout > 0:
             raise ValueError(f"launcher timeout must be positive, got {timeout!r}")
         started = self._monotonic()
-        process = self._processes.start(argv, cwd=cwd, stdout_path=stdout_path)
+        if env is None and not pass_fds:
+            process = self._processes.start(argv, cwd=cwd, stdout_path=stdout_path)
+        else:
+            process = self._processes.start(argv, cwd=cwd, stdout_path=stdout_path, env=env, pass_fds=pass_fds)
         if on_spawn is not None:
             try:
                 on_spawn(process)

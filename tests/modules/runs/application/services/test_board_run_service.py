@@ -12,6 +12,7 @@ from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import ClaimedError
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
@@ -20,6 +21,8 @@ HANG_GUARD = 30.0
 S1, S2, S3 = a_plan_id(511), a_plan_id(521), a_plan_id(531)
 STORIES = {901: 51, 902: 52, 903: 53}
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 
 
 class RecordingMilestones:
@@ -126,13 +129,13 @@ def test_every_run_argument_reaches_each_milestone():
     payload = run_board(
         rig, milestones, max_concurrent=3, commands=["uv run pytest"], allow_no_verification=True, launcher="bwrap",
         isolation_warning="bwrap is old", harness_timeout=600.0, harness_timeouts={"review": 900.0},
-        max_limit_wait_hours=6.0,
+        max_limit_wait_hours=6.0, checks=CHECK, task_edits=EDITS,
     )
 
     common = {
         "root": ROOT, "commands": ["uv run pytest"], "allow_no_verification": True, "launcher": "bwrap",
         "isolation_warning": "bwrap is old", "max_concurrent": 3, "harness_timeout": 600.0,
-        "harness_timeouts": {"review": 900.0}, "max_limit_wait_hours": 6.0,
+        "harness_timeouts": {"review": 900.0}, "max_limit_wait_hours": 6.0, "checks": CHECK, "task_edits": EDITS,
     }
     called = {milestone: {key: value for key, value in given.items() if key != "slots"}
               for milestone, given in milestones.calls.items()}
@@ -144,6 +147,8 @@ def test_every_run_argument_reaches_each_milestone():
         },
     )
     assert [(run.config.launcher, run.config.isolation_warning) for run in rig.runs()] == [("bwrap", "bwrap is old")] * 4
+    assert [run.config.check for run in rig.runs()] == [CHECK] * 4
+    assert [run.config.task_edits for run in rig.runs()] == [EDITS] * 4
 
 
 def test_a_milestone_that_raises_is_escalated_and_blocks_only_its_dependents():

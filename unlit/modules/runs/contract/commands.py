@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from unlit.modules.runs.domain.published import IsolationRequest, Launcher
+from unlit.modules.runs.domain.published import CheckConfig, IsolationRequest, Launcher
 
 
 @dataclass(frozen=True)
@@ -52,10 +52,11 @@ class StartRun:
     when `None`), `isolation_warning` says why it is weaker than asked, or is `None`; `harness_timeout` is the default
     attempt timeout in seconds, or `None`, and `harness_timeouts` its overrides per phase name;
     `max_limit_wait_hours` is the longest wait for a usage-limit reset, in hours, that the run records, and 0 never
-    waits. With `detach`, a fresh run's engine runs in a detached child and the start answers at once. With `dry_run`,
-    nothing runs and nothing is written: the answer is a preview of the target's run, and every run-only value
-    (`commands`, `allow_no_verification`, `launcher`, `isolation_warning`, `harness_timeout`, `harness_timeouts`,
-    `max_limit_wait_hours`) is not read.
+    waits; `checks` is the checker the run records, or `None` for none; `task_edits` is the task edits the run
+    records, or `None` for none. With `detach`, a fresh run's engine runs in a detached child and the start answers
+    at once. With `dry_run`, nothing runs and nothing is written: the answer is a preview of the target's run, and
+    every run-only value (`commands`, `allow_no_verification`, `launcher`, `isolation_warning`, `harness_timeout`,
+    `harness_timeouts`, `max_limit_wait_hours`, `checks`, `task_edits`) is not read.
     """
 
     target: RunCard | RunStory | RunMilestone | RunBoard
@@ -70,6 +71,8 @@ class StartRun:
     detach: bool = False
     dry_run: bool = False
     max_limit_wait_hours: float = 0.0
+    checks: CheckConfig | None = None
+    task_edits: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -79,7 +82,7 @@ class SettleRun:
 
     `harness_timeouts` are the `--harness-timeout` values as typed (each `SECONDS` or `PHASE=SECONDS`); with
     `verify_from_env` the suite is the JSON list `verify_json` holds and `verify` must be empty. `verify_json` is not in
-    the command's `repr`.
+    the command's `repr`. `workflow` is the flow `--workflow` named; `None` is the flow `task`.
     """
 
     repo_dir: Path
@@ -98,6 +101,7 @@ class SettleRun:
     verify_json: str | None = field(default=None, repr=False)
     harness_timeouts: tuple[str, ...] = ()
     max_limit_wait_hours: float | None = None
+    workflow: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,3 +147,12 @@ class ResumeRun:
     harness_timeouts: tuple[str, ...] = ()
     verify_from_env: bool = False
     verify_json: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class CheckShape:
+    """Check that the board of the repository `repo_dir` (as typed) has the shape a run accepts, for the milestone
+    `milestone` names (an id or a title substring) or, when `None`, for every open milestone; plan nothing."""
+
+    repo_dir: Path
+    milestone: str | None = None

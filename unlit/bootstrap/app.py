@@ -21,6 +21,7 @@ from unlit.cli import root
 from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
 from unlit.cli.commands import cancel as cancel_commands
+from unlit.cli.commands import check as check_commands
 from unlit.cli.commands import comments as comments_commands
 from unlit.cli.commands import documents as documents_commands
 from unlit.cli.commands import events as events_commands
@@ -39,9 +40,12 @@ from unlit.cli.commands import snapshot as snapshot_commands
 from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
+from unlit.cli.commands import workflow as workflow_commands
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.clock import SystemClock
+from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
+from unlit.infra.held_folders import HeldFolders
 from unlit.infra.ids import RandomIds
 from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
@@ -125,6 +129,7 @@ from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
 from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
+from unlit.modules.runs.application.services.shape_check_service import ShapeCheckService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
@@ -191,6 +196,7 @@ from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -210,6 +216,9 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
+
+STDOUT = 1
+"""The descriptor a followed stream is printed to."""
 
 
 @dataclass
@@ -496,12 +505,12 @@ def _runstore(
         reader=logs_reader,
         files=attempt_files,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
     )
     watch_service = WatchService(
         reader=watch_reader,
         folders=folders,
-        polls=SleepingPolls(),
+        polls=SleepingPolls(output=STDOUT),
         version=version,
         runs_dir=layout.runs_path,
     )
@@ -551,7 +560,8 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
         IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
         IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
     )
-    process_launcher = LocalProcessLauncher(launchers, child_processes)
+    temps = HeldFolders(data_dir / "tmp", FlockFiles())
+    process_launcher = LocalProcessLauncher(launchers, child_processes, temps, os.environ)
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
@@ -583,7 +593,10 @@ def _workflow(
     gates = GateEvaluationService()
     launcher = HarnessLauncher(harness)
     sleeper = SystemSleeper()
-    verify = VerifyService(SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files), LocalSuiteLogs(files))
+    runner = SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files)
+    logs = LocalSuiteLogs(files)
+    verify = VerifyService(runner, logs)
+    checks = CheckService(runner, logs, disk, git)
     worktree = WorktreeService(git, disk, lock, StaleBaseService(git, lock))
     merge_gate = MergeGateService(git, disk)
     rollup = RollupService(board)
@@ -594,6 +607,7 @@ def _workflow(
         rollup,
         verify,
         merge_gate,
+        checks,
         roles,
     )
 
@@ -629,6 +643,7 @@ def _workflow(
         merge_gate=merge_gate,
         repository=RepositoryGitService(git, lock),
         suite=SuiteVerdictService(verify),
+        checks=checks,
         rollup=rollup,
         workflows=declared,
     )
@@ -653,7 +668,6 @@ def _runs(
     isolation = HarnessIsolationProbe(harness)
     graph = GrafoGraphRunner()
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
-    digests = {name: each.digest for name, each in described.items()}
     phases = AgentPhases(
         task=described["task"].agent_phases,
         milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
@@ -684,7 +698,7 @@ def _runs(
     milestone_resume = MilestoneResumeService(records)
     engine = MilestoneEngineService(
         records, PlanRecordService(records), upkeep, milestone_resume, comments, posters, supervisors, integrations,
-        clock, digests,
+        clock, steps.workflow_digests,
     )
     story_preflights = StoryPreflightService(records, board_port, clock, upkeep, census)
     milestone_preflights = MilestonePreflightService(records, board_port, clock, milestone_resume, upkeep, census)
@@ -693,7 +707,7 @@ def _runs(
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, records, drivers, comments, clock)
     board_runs = BoardRunService(board_preflights, milestones.run_async, graph)
-    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, digests["task"])
+    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, steps.workflow_digests)
 
     return RunsController(
         cards,
@@ -711,8 +725,9 @@ def _runs(
         resume=ResumeService(records, clock, isolation, task_resumes, milestones, phases=phases),
         flags=RunFlagsService(
             records, RunSettingsService(ProfileRunSettings(profile)), phases, isolation=isolation,
-            base=BaseBranchService(steps),
+            base=BaseBranchService(steps), workflows=steps,
         ),
+        check=ShapeCheckService(records, board_port),
     )
 
 
@@ -722,6 +737,7 @@ def _cli() -> Typer:
 
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
+    cli.add_typer(workflow_commands.app, name="workflow")
     prompt_commands.register(cli)
     projects_commands.register(cli)
     board_commands.register(cli)
@@ -738,6 +754,7 @@ def _cli() -> Typer:
     pause_commands.register(cli)
     cancel_commands.register(cli)
     reset_commands.register(cli)
+    check_commands.register(cli)
     events_commands.register(cli)
     logs_commands.register(cli)
     watch_commands.register(cli)

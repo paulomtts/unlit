@@ -37,9 +37,12 @@ from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated, compose_run_end
 from unlit.modules.runs.domain.errors import BoardLockError
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
 
 C, C1 = a_plan_id(3), a_plan_id(31)
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 STOPPED_AT_IMPLEMENT = SubtaskDrive("stopped", before_phase="implement")
 STOPPED_AT_REVIEW = SubtaskDrive("stopped", before_phase="review")
@@ -163,6 +166,8 @@ def test_a_clean_milestone_run_drives_in_order_integrates_and_reports():
                  {"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}}, ((), False), id="harness-timeouts"),
     pytest.param({"max_limit_wait_hours": 6.0}, {"max_limit_wait_hours": 6.0}, ((), False), id="max-limit-wait"),
     pytest.param({}, {"max_limit_wait_hours": 0.0}, ((), False), id="max-limit-wait-omitted"),
+    pytest.param({"checks": CHECK}, {"check": CHECK.model_dump()}, ((), False), id="checker"),
+    pytest.param({"task_edits": EDITS}, {"task_edits": EDITS}, ((), False), id="task-edits"),
 ])
 def test_every_run_input_reaches_the_recorded_run(overrides, config, handed):
     rig = a_milestone_rig()
@@ -171,6 +176,15 @@ def test_every_run_input_reaches_the_recorded_run(overrides, config, handed):
 
     recorded = rig.runs()[0].config.model_dump(include=set(config))
     assert (recorded, {(entry[5], entry[6]) for entry in rig.driven()}) == (config, {handed})
+
+
+def test_a_run_without_task_edits_records_no_task_edits_key():
+    rig = a_milestone_rig()
+
+    rig.run_milestone()
+
+    config = rig.runs()[0].config
+    assert (config.task_edits, "task_edits" in config.model_dump(mode="json")) == (None, False)
 
 
 def test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent():

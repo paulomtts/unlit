@@ -65,7 +65,8 @@ class Call(NamedTuple):
 @dataclass
 class StubSteps:
     """A step runner: records each call and answers from `answers` by phase name, raising an answer that is an
-    exception; a phase with no answer gets `StepOutcome(ok=True, result={})`."""
+    exception; an answer that is a list is answered in turn, one item per call. A phase with no answer, or whose list
+    is spent, gets `StepOutcome(ok=True, result={})`."""
 
     answers: dict[str, Any] = field(default_factory=dict)
     calls: list[Call] = field(default_factory=list)
@@ -74,6 +75,8 @@ class StubSteps:
     def run(self, phase, table):
         self.calls.append(Call(phase, dict(table), current_turn(self.agent)))
         answer = self.answers.get(phase.name, StepOutcome(ok=True, result={}))
+        if isinstance(answer, list):
+            answer = answer.pop(0) if answer else StepOutcome(ok=True, result={})
         if isinstance(answer, BaseException):
             raise answer
         return answer
@@ -904,3 +907,161 @@ def test_the_turn_allowance_grows_every_agent_turn():
         ("spec", 2700), ("validate_spec", 2700), ("spec", 2700), ("validate_spec", 2700), ("review", 3300),
     ]
     assert timeouts(deps.steps) == [("a", STEP_TIMEOUT)]
+
+
+@pytest.mark.parametrize("plan_found, step_loops, agent_loops, skipped, pooled", [
+    pytest.param(
+        True,
+        [("worktree", 0), ("mark_in_progress", 0), ("plan_check", 0), ("docs_commit", 0), ("verify", 0),
+         ("mark_done", 0)],
+        [("explore", 0), ("implement", 0), ("review", 0)],
+        ["spec", "validate_spec", "plan", "validate_plan", "mark_validated"],
+        ["subtask", "worktree", "explore", "mark_in_progress", "plan_check", "docs_commit", "implement", "review",
+         "verify", "mark_done"],
+        id="plan found",
+    ),
+    pytest.param(
+        False,
+        [("worktree", 0), ("mark_in_progress", 0), ("plan_check", 0), ("mark_validated", 0), ("docs_commit", 0),
+         ("verify", 0), ("mark_done", 0)],
+        [("explore", 0), ("spec", 0), ("validate_spec", 0), ("spec", 1), ("validate_spec", 1), ("plan", 0),
+         ("validate_plan", 0), ("implement", 0), ("review", 0)],
+        [],
+        ["subtask", "worktree", "explore", "mark_in_progress", "plan_check", "spec", "validate_spec", "plan",
+         "validate_plan", "mark_validated", "docs_commit", "implement", "review", "verify", "mark_done"],
+        id="no plan",
+    ),
+])
+def test_a_task_shaped_workflow_walks_as_before(plan_found, step_loops, agent_loops, skipped, pooled):
+    steps = StubSteps(answers={"plan_check": StepOutcome(ok=True, result={}, skip_to="docs_commit")} if plan_found else {})
+    runner = StubRunner(answers={} if plan_found else {"validate_spec": [failed("validate_spec", "validate_spec blocks")]})
+    deps = a_run(task_shaped(), steps=steps, agent_runner=runner)
+
+    agent = walk(deps)
+
+    assert loops(deps.steps) == step_loops
+    assert loops(deps.agent_runner) == agent_loops
+    assert deps.skipped == skipped
+    assert pool_ids(agent) == pooled
+
+
+def gate_fails(detail: str) -> StepOutcome:
+    return StepOutcome(ok=False, detail=detail, gate_failed=True)
+
+
+def fix_loop(max_loops: int) -> Workflow:
+    return Workflow(a_name(), (
+        AgentPhase("fix", "fixer", ("feedback",), None, timeout=DECLARED),
+        Step("recheck", noop, on_fail=Goto("fix", max_loops)),
+        AgentPhase("after", "reviewer", (), None, timeout=DECLARED),
+    ))
+
+
+def test_a_steps_gate_failure_loops_back_with_feedback():
+    deps = a_run(fix_loop(2), steps=StubSteps(answers={"recheck": [gate_fails("found 1")]}))
+
+    agent = walk(deps)
+
+    assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("after", 0)]
+    assert loops(deps.steps) == [("recheck", 0), ("recheck", 1)]
+    assert deps.render.seen == [
+        ("fix", []), ("fix", [{"for": "fix", "from": "recheck", "detail": "found 1"}]), ("after", []),
+    ]
+    assert pool_ids(agent) == ["subtask", "fix", "recheck", "after"]
+
+
+def test_a_steps_gate_failure_escalates_at_the_cap():
+    failures = [gate_fails("found 1"), gate_fails("found 2"), gate_fails("found 3")]
+    deps = a_run(fix_loop(2), steps=StubSteps(answers={"recheck": failures}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, caught.value.result) == ("recheck", "found 3", None)
+    assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("fix", 2)]
+    assert loops(deps.steps) == [("recheck", 0), ("recheck", 1), ("recheck", 2)]
+
+
+def test_a_step_that_raises_escalates_though_it_has_on_fail():
+    deps = a_run(fix_loop(2), steps=StubSteps(answers={"recheck": StepOutcome(ok=False, detail="CheckError: broken")}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail) == ("recheck", "CheckError: broken")
+    assert deps.agent_runner.names == ["fix"]
+
+
+def test_the_phase_after_a_passing_looping_step_starts_at_loop_0():
+    workflow = Workflow(a_name(), (
+        AgentPhase("fix", "fixer", ("feedback",), None, timeout=DECLARED),
+        Step("recheck", noop, on_fail=Goto("fix", 2), when=always, skip_to="last"),
+        AgentPhase("between", "reviewer", (), None, timeout=DECLARED),
+        AgentPhase("last", "reviewer", (), None, timeout=DECLARED),
+    ))
+    answers = [gate_fails("found 1"), StepOutcome(ok=True, result={}, skip_to="last")]
+    deps = a_run(workflow, steps=StubSteps(answers={"recheck": answers}))
+
+    walk(deps)
+
+    assert loops(deps.agent_runner) == [("fix", 0), ("fix", 1), ("last", 0)]
+    assert loops(deps.steps) == [("recheck", 0), ("recheck", 1)]
+    assert deps.skipped == ["between"]
+
+
+def advisory_then_step(blocks: bool = False) -> Workflow:
+    return Workflow(a_name(), (AgentPhase("security", "security", (), None, blocks=blocks), Step("b", noop)))
+
+
+@pytest.mark.parametrize("given, warning", [
+    pytest.param(lambda: {"agent_runner": StubRunner(answers={"security": [failed("security", "bad answer")]})},
+                 "advisory step 'security' failed: bad answer", id="a bad answer"),
+    pytest.param(lambda: {"agent_runner": StubRunner(answers={"security": [RuntimeError("boom")]})},
+                 "advisory step 'security' failed: RuntimeError: boom", id="a runner error"),
+    pytest.param(lambda: {"render": StubRender(fail=RuntimeError("boom"))},
+                 "advisory step 'security' failed: RuntimeError: boom", id="a render that raises"),
+])
+def test_an_advisory_agent_phase_that_fails_queues_the_next_turn(given, warning):
+    deps = a_run(advisory_then_step(), **given())
+
+    agent = walk(deps)
+
+    assert (deps.steps.names, deps.warnings, "security" in pool_ids(agent)) == (["b"], [warning], False)
+
+
+def test_a_blocking_agent_phase_that_fails_still_escalates():
+    deps = a_run(advisory_then_step(blocks=True),
+                 agent_runner=StubRunner(answers={"security": [failed("security", "bad answer")]}))
+
+    with pytest.raises(Escalated) as caught:
+        walk(deps)
+
+    assert (caught.value.phase, caught.value.detail, deps.steps.names, deps.warnings) == ("security", "bad answer", [], [])
+
+
+def test_an_advisory_agent_phase_that_passes_is_pooled():
+    deps = a_run(advisory_then_step(), agent_runner=StubRunner(answers={"security": [{"findings": []}]}))
+
+    agent = walk(deps)
+
+    assert (agent.context_pool.get("security").content, deps.steps.names, deps.warnings) == ({"findings": []}, ["b"], [])
+
+
+def test_an_advisory_agent_phase_lets_a_busy_journal_through():
+    busy = JournalBusy("the journal gave up after 5 attempt(s)")
+    deps = a_run(advisory_then_step(), agent_runner=StubRunner(answers={"security": [busy]}))
+
+    with pytest.raises(JournalBusy) as caught:
+        walk(deps)
+
+    assert (caught.value is busy, deps.warnings, deps.steps.names) == (True, [], [])
+
+
+def test_an_advisory_agent_phase_runs_again_after_an_interrupted_limit_wait():
+    runner = StubRunner(answers={"security": [LimitWaitInterrupted("security"), {"findings": []}]})
+    deps = a_run(advisory_then_step(), agent_runner=runner)
+
+    agent = walk(deps)
+
+    assert (runner.names, deps.warnings, agent.context_pool.get("security").content) == (
+        ["security", "security"], [], {"findings": []})

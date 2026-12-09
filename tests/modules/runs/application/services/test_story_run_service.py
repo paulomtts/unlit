@@ -22,10 +22,12 @@ from tests.modules.runs.application.services.story_rig import (
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.comments import compose_canceled
 from unlit.modules.runs.domain.errors import StoryBlockedError
-from unlit.modules.runs.domain.models import RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, RunConfig
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
 
 
 def cancelling(stop: StopSignal) -> SubtaskDrive:
@@ -149,6 +151,9 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
                  id="harness-timeouts"),
     pytest.param({"max_limit_wait_hours": 6.0},
                  RunConfig(max_concurrent_stories=1, story_id=A, max_limit_wait_hours=6.0), id="max-limit-wait"),
+    pytest.param({"checks": CHECK}, RunConfig(max_concurrent_stories=1, story_id=A, check=CHECK), id="checker"),
+    pytest.param({"task_edits": EDITS}, RunConfig(max_concurrent_stories=1, story_id=A, task_edits=EDITS),
+                 id="task-edits"),
 ])
 def test_the_supervisor_is_built_once_from_the_recorded_started_run_row(overrides, config):
     rig = a_rig()

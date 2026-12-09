@@ -4,8 +4,15 @@ import pytest
 
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
-from unlit.modules.runs.domain.errors import CardStatusError, RepositoryBusyError, UnfinishedMergeError, WorkflowStepError
-from unlit.modules.runs.domain.steps import SuiteVerdict, TipMerge
+from unlit.modules.runs.domain.errors import (
+    CardStatusError,
+    InvalidWorkflowError,
+    RepositoryBusyError,
+    UnfinishedMergeError,
+    WorkflowStepError,
+)
+from unlit.modules.runs.domain.models import CheckConfig
+from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
 REPO = Path("/w/repo")
 OTHER = Path("/w/other")
@@ -185,3 +192,97 @@ def test_an_unscripted_ref_lookup_is_a_bug_of_the_test():
     assert (str(raised.value), fake.journal) == (
         "no ref answer scripted for 'refs/heads/m3/x'", [("ref_exists", REPO, "refs/heads/m3/x")],
     )
+
+
+CHECKS = CheckConfig(commands=["chk --all"], protected=["architecture/"])
+FOUND = {
+    "clean": False,
+    "count": 1,
+    "findings": [{"command": "chk --all", "message": "the shim is untested", "file": "shim.py", "line": 3, "rule": None,
+                  "fix": None, "hint": None}],
+    "detail": "1 finding(s) from the check:\n- shim.py:3: the shim is untested",
+    "protected": {},
+}
+
+
+def test_check_answers_its_scripted_verdict_and_journals_its_call():
+    verdict = CheckVerdict("findings", FOUND)
+    fake = FakeWorkflowSteps(checked=verdict)
+    port: WorkflowSteps = fake
+
+    assert (port.check(WT, CHECKS), port.check(OTHER, CHECKS), fake.journal) == (
+        verdict, verdict, [("check", WT, CHECKS), ("check", OTHER, CHECKS)],
+    )
+
+
+def test_check_answers_clean_with_an_empty_report_when_nothing_is_scripted():
+    port: WorkflowSteps = FakeWorkflowSteps()
+
+    assert port.check(WT, CHECKS) == CheckVerdict(
+        "clean", {"clean": True, "count": 0, "findings": [], "detail": "", "protected": {}},
+    )
+
+
+def test_check_raises_a_scripted_refusal_after_journaling_it():
+    refused = ValueError("check.run needs an existing absolute worktree directory, got PosixPath('/nowhere')")
+    fake = FakeWorkflowSteps(checked=refused)
+    port: WorkflowSteps = fake
+
+    with pytest.raises(ValueError, match="check.run needs an existing absolute worktree") as raised:
+        port.check(Path("/nowhere"), CHECKS)
+
+    assert (raised.value is refused, fake.journal) == (True, [("check", Path("/nowhere"), CHECKS)])
+
+
+SCRIPTED_DIGESTS = {"repair": "r", "integrate": "i", "task": "t"}
+
+
+def test_a_digest_lookup_is_journalled_and_answers_its_script():
+    journal: list[tuple] = []
+    port: WorkflowSteps = FakeWorkflowSteps(digests=SCRIPTED_DIGESTS, journal=journal)
+
+    assert (port.workflow_digests(3, {"steps": []}), journal) == (
+        {"task": "t", "integrate": "i", "repair": "r"}, [("workflow_digests", 3, {"steps": []})],
+    )
+
+
+@pytest.mark.parametrize("max_fixes, task_edits, names", [
+    pytest.param(None, None, ["task", "integrate"], id="no cap and no flow: task and integrate"),
+    pytest.param(2, None, ["task", "integrate", "repair"], id="a cap adds repair"),
+    pytest.param(None, {"remove": ["spec"]}, ["task", "integrate"], id="a flow with no cap: task and integrate"),
+    pytest.param(1, {"remove": ["spec"]}, ["task", "integrate", "repair"], id="a flow with a cap adds repair"),
+])
+def test_the_fake_answers_the_workflows_the_adapter_answers(max_fixes, task_edits, names):
+    port: WorkflowSteps = FakeWorkflowSteps(digests=SCRIPTED_DIGESTS)
+
+    assert list(port.workflow_digests(max_fixes, task_edits)) == names
+
+
+def test_a_digest_the_port_answers_but_the_test_did_not_script_is_a_bug_of_the_test():
+    fake = FakeWorkflowSteps(digests={"task": "t", "integrate": "i"})
+
+    with pytest.raises(LookupError) as raised:
+        fake.workflow_digests(2, None)
+
+    assert str(raised.value) == "no digest scripted for repair"
+
+
+def test_a_scripted_digest_refusal_is_raised_after_the_call_is_journalled():
+    refused = InvalidWorkflowError([("steps[0]", "names no step"), ("", "phase 'x': bad")])
+    fake = FakeWorkflowSteps(digests=refused)
+    port: WorkflowSteps = fake
+
+    with pytest.raises(InvalidWorkflowError) as raised:
+        port.workflow_digests(None, {"steps": ["nope"]})
+
+    assert (raised.value is refused, fake.journal) == (True, [("workflow_digests", None, {"steps": ["nope"]})])
+
+
+def test_unscripted_digests_are_a_bug_of_the_test():
+    fake = FakeWorkflowSteps()
+    port: WorkflowSteps = fake
+
+    with pytest.raises(LookupError) as raised:
+        port.workflow_digests(None, None)
+
+    assert (str(raised.value), fake.journal) == ("no digests scripted", [("workflow_digests", None, None)])

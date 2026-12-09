@@ -1,6 +1,9 @@
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from unlit.modules.workflow.domain.declaration import DeclarationProblem
 
 
 class AgentPhaseFailed(RuntimeError):
@@ -56,6 +59,11 @@ class EngineError(RuntimeError):
         super().__init__(f"{prefix}: {reason}" if prefix else reason)
 
 
+class AnswerMissing(EngineError):
+    """An input of a phase reads the answer of a step that the walk has not pooled: a step it skipped, one that failed
+    without blocking, or one that only another walk runs. `phase`, `parameter` and the message are an `EngineError`'s."""
+
+
 class WorkflowError(ValueError):
     """A declared workflow that must not run; `phase` names the phase at fault, or is `None`."""
 
@@ -101,21 +109,33 @@ class RepositoryLockTimeoutError(RuntimeError):
 
 
 class UntaggedDocumentsError(RuntimeError):
-    """The spec and the plan are committed, but no commit on the branch carries this plan's hash.
+    """The documents are committed, but no commit on the branch carries their hash.
 
-    `plan_hash`, `spec_path` and `plan_path` are as given; `str()` names all three and says the documents must be committed
-    with the trailer, or removed, by hand.
+    `plan_hash`, `spec_path` and `plan_path` are as given; at least one path is a `str`, and both `None` is a
+    `ValueError`. `str()` names the hash and the one or two documents, and says they must be committed with the trailer,
+    or removed, by hand.
     """
 
-    def __init__(self, *, plan_hash: str, spec_path: str, plan_path: str) -> None:
+    def __init__(self, *, plan_hash: str, spec_path: str | None, plan_path: str | None) -> None:
+        if spec_path is None and plan_path is None:
+            raise ValueError("UntaggedDocumentsError needs a spec_path, a plan_path or both, got neither")
         self.plan_hash = plan_hash
         self.spec_path = spec_path
         self.plan_path = plan_path
-        super().__init__(
-            f"{spec_path} and {plan_path} have nothing to commit, but no commit on this branch carries the trailer "
-            f"Plan-Hash: {plan_hash}. The documents are tracked and untagged, so a resumed run would read them as debris. "
-            "Commit them with the trailer, or remove them, by hand."
-        )
+        if spec_path is not None and plan_path is not None:
+            message = (
+                f"{spec_path} and {plan_path} have nothing to commit, but no commit on this branch carries the trailer "
+                f"Plan-Hash: {plan_hash}. The documents are tracked and untagged, so a resumed run would read them as debris. "
+                "Commit them with the trailer, or remove them, by hand."
+            )
+        else:
+            document = plan_path if spec_path is None else spec_path
+            message = (
+                f"{document} has nothing to commit, but no commit on this branch carries the trailer "
+                f"Plan-Hash: {plan_hash}. The document is tracked and untagged, so a resumed run would read it as debris. "
+                "Commit it with the trailer, or remove it, by hand."
+            )
+        super().__init__(message)
 
 
 class SharedStaleBranchError(RuntimeError):
@@ -176,6 +196,23 @@ class VerifyError(RuntimeError):
         self.message = message
         self.argv = list(argv)
         super().__init__(f"{message} (argv={self.argv!r})")
+
+
+class CheckError(RuntimeError):
+    """A checker command that could not be run, or that did not print a findings document a check can trust.
+
+    `message` says why; `argv` is a copy of the command's argument list. The text is `"<message> (argv=<argv repr>)"`.
+    """
+
+    def __init__(self, message: str, *, argv: list[str]) -> None:
+        self.message = message
+        self.argv = list(argv)
+        super().__init__(f"{message} (argv={self.argv!r})")
+
+
+class UncommittedError(RuntimeError):
+    """A worktree holds work that no commit holds, or hides some from `git status`, so a check of it would not judge what
+    its branch holds. `str(error)` is the detail that names that work."""
 
 
 class BoardError(RuntimeError):
@@ -258,3 +295,14 @@ class Escalated(Exception):
 class CheckpointMismatch(Exception):
     """A checkpoint saved under another digest of the workflow was asked to resume it; nothing was run or recorded. The
     text is the message it was given."""
+
+
+class WorkflowDeclarationError(ValueError):
+    """A workflow declaration with problems: `problems` holds every one, as a tuple in the order given. The text is each
+    problem as `<key>: <message>`, the message alone when the key is empty, joined by `"; "`."""
+
+    def __init__(self, problems: Sequence["DeclarationProblem"]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("; ".join(
+            f"{problem.key}: {problem.message}" if problem.key else problem.message for problem in self.problems
+        ))

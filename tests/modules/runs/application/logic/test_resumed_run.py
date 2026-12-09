@@ -5,7 +5,7 @@ import pytest
 
 from tests.modules.runs.builders import a_story_run, a_subtask_run
 from unlit.modules.runs.application.logic.resumed_run import resumed_run
-from unlit.modules.runs.domain.models import Run, RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
 
 RECORDED = Run(
     id="r1",
@@ -64,3 +64,27 @@ def test_the_loaded_run_is_not_changed():
     assert (RECORDED == before, plain.config.verify is RECORDED.config.verify, replaced.config.verify) == (
         True, False, ["new"],
     )
+
+
+def test_a_resumed_card_run_keeps_its_checker():
+    checker = CheckConfig(commands=["c"], max_fixes=4)
+    run = recorded_with(check=checker)
+
+    answer = resumed(
+        run, commands=("new",), allow_no_verification=True, launcher="direct", isolation_warning="w",
+        harness_override=(None, {"review": 60.0}),
+    )
+
+    assert answer.config.check == checker
+
+
+def test_a_resumed_card_run_keeps_its_edits():
+    edits = {"name": "task", "remove": ["validate_plan"]}
+    run = recorded_with(task_edits=edits)
+
+    answer = resumed(
+        run, commands=("new",), allow_no_verification=True, launcher="direct", isolation_warning="w",
+        harness_override=(None, {"review": 60.0}),
+    )
+
+    assert answer.config.task_edits == edits

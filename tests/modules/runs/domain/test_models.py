@@ -10,6 +10,7 @@ from unlit.kernel.logic.canceled import CANCELED, LEGACY_CANCELED
 from unlit.modules.runs.domain.models import (
     Attempt,
     AttemptStatus,
+    CheckConfig,
     Dispatch,
     HarnessAssignment,
     PhaseRun,
@@ -950,3 +951,275 @@ def test_a_run_config_payload_without_a_key_loads_its_default(key, default):
     payload = RunConfig().model_dump(mode="json")
     del payload[key]
     assert getattr(RunConfig.model_validate(payload), key) == default
+
+
+def test_a_check_config_takes_the_defaults():
+    config = CheckConfig(commands=["c"])
+
+    assert (config.commands, config.max_fixes, config.protected) == (["c"], 2, [])
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"commands": []}, id="no-command"),
+    pytest.param({"commands": [""]}, id="an-empty-command"),
+    pytest.param({"commands": ["c", ""]}, id="an-empty-command-after-a-good-one"),
+    pytest.param({}, id="commands-missing"),
+    pytest.param({"commands": ["c"], "max_fixes": 0}, id="max-fixes-zero"),
+    pytest.param({"commands": ["c"], "max_fixes": 6}, id="max-fixes-six"),
+    pytest.param({"commands": ["c"], "patterns": ["*.py"]}, id="an-unknown-key"),
+])
+def test_a_check_config_out_of_bounds_is_refused(payload):
+    with pytest.raises(ValidationError):
+        CheckConfig.model_validate(payload)
+
+
+@pytest.mark.parametrize("max_fixes", [
+    pytest.param(1, id="one"),
+    pytest.param(5, id="five"),
+])
+def test_a_check_config_takes_its_bounds(max_fixes):
+    assert CheckConfig(commands=["c"], max_fixes=max_fixes).max_fixes == max_fixes
+
+
+def test_a_check_config_is_frozen():
+    config = CheckConfig(commands=["c"])
+
+    with pytest.raises(ValidationError):
+        config.max_fixes = 3
+
+
+def test_a_check_config_round_trips_through_json():
+    config = CheckConfig(commands=["uv run pytest -q", "uv run ruff check"], max_fixes=4, protected=["tests/x.py"])
+
+    assert (
+        CheckConfig.model_validate(config.model_dump(mode="json")),
+        CheckConfig.model_validate_json(config.model_dump_json()),
+    ) == (config, config)
+
+
+def test_a_check_config_keeps_its_own_lists():
+    commands = ["c"]
+    protected = ["p.py"]
+    config = CheckConfig(commands=commands, protected=protected)
+
+    commands.append("d")
+    protected.append("q.py")
+
+    assert (config.commands, config.protected) == (["c"], ["p.py"])
+
+
+TODAYS_CONFIG_DUMP = {
+    "max_concurrent_stories": 4,
+    "dry_run": False,
+    "launcher": "direct",
+    "harness_map": {},
+    "story_id": None,
+    "verify": [],
+    "allow_no_verification": False,
+    "isolation_warning": None,
+    "harness_timeout": None,
+    "harness_timeouts": {},
+    "max_limit_wait_hours": 0.0,
+}
+A_CHECKER = CheckConfig(commands=["c1", "c2"], max_fixes=3, protected=["a/"])
+A_CHECKER_DUMP = {"commands": ["c1", "c2"], "max_fixes": 3, "protected": ["a/"]}
+
+
+def test_a_config_without_a_checker_dumps_without_the_key():
+    config = RunConfig()
+
+    assert (config.model_dump(mode="json"), config.model_dump(), json.loads(config.model_dump_json())) == (
+        TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP,
+    )
+
+
+def test_a_config_with_a_checker_round_trips():
+    config = RunConfig(check=A_CHECKER)
+    dumped = config.model_dump(mode="json")
+
+    assert dumped == {**TODAYS_CONFIG_DUMP, "check": A_CHECKER_DUMP}
+    assert config.model_dump()["check"] == A_CHECKER_DUMP
+    assert json.loads(config.model_dump_json())["check"] == A_CHECKER_DUMP
+    assert (RunConfig.model_validate(dumped), RunConfig.model_validate_json(config.model_dump_json())) == (config, config)
+
+
+def test_a_stored_config_without_the_key_loads():
+    assert RunConfig().check is None
+    assert RunConfig.model_validate({}).check is None
+    assert RunConfig.model_validate(TODAYS_CONFIG_DUMP).check is None
+    assert RunConfig.model_validate_json(json.dumps(TODAYS_CONFIG_DUMP)).check is None
+
+
+def test_a_run_without_a_checker_dumps_its_config_without_the_key():
+    run = a_bare_run()
+
+    assert "check" not in run.model_dump(mode="json", exclude={"stories"})["config"]
+    assert "check" not in run.model_dump()["config"]
+    assert "check" not in json.loads(run.model_dump_json())["config"]
+
+    checked = a_bare_run(config=RunConfig(check=A_CHECKER))
+    upsert = checked.model_dump(mode="json", exclude={"stories"})
+
+    assert upsert["config"]["check"] == A_CHECKER_DUMP
+    assert json.loads(checked.model_dump_json())["config"]["check"] == A_CHECKER_DUMP
+    assert Run.model_validate_json(checked.model_dump_json()) == checked
+    assert Run.model_validate({**upsert, "stories": []}) == checked
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"check": {"commands": []}}, id="no-command"),
+    pytest.param({"check": {"commands": ["c"], "x": 1}}, id="an-unknown-key"),
+    pytest.param({"check": {"commands": ["c"], "max_fixes": 6}}, id="max-fixes-six"),
+    pytest.param({"check": "uv run pytest -q"}, id="not-an-object"),
+])
+def test_a_stored_config_with_a_broken_checker_is_refused(payload):
+    with pytest.raises(ValidationError):
+        RunConfig.model_validate(payload)
+
+
+def test_a_stored_config_with_a_null_checker_loads_none():
+    assert RunConfig.model_validate({"check": None}).check is None
+    assert "check" not in RunConfig.model_validate({"check": None}).model_dump(mode="json")
+
+
+def test_a_config_with_a_checker_honours_the_dump_filters():
+    config = RunConfig(check=A_CHECKER)
+    cleared = config.model_copy(update={"check": None})
+
+    assert config.model_dump(mode="json", exclude_none=True)["check"] == A_CHECKER_DUMP
+    assert "check" not in config.model_dump(mode="json", exclude={"check"})
+    assert cleared.model_dump(mode="json") == TODAYS_CONFIG_DUMP
+    assert config.model_copy(update={"verify": ["v"]}).check == A_CHECKER
+
+
+AN_EDITS = {"name": "task", "remove": ["validate_plan"]}
+A_LOADED_PROMPT_EDITS = {
+    "name": "task",
+    "steps": ["plan", "changelog"],
+    "step": {"changelog": {"after": "plan", "prompt": {"path": "p.md", "text": "Write the changelog.\n"}}},
+}
+
+
+def test_a_config_with_no_edits_dumps_as_it_did():
+    config = RunConfig()
+
+    assert (config.model_dump(mode="json"), config.model_dump(), json.loads(config.model_dump_json())) == (
+        TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP, TODAYS_CONFIG_DUMP,
+    )
+    assert "task_edits" not in config.model_dump_json()
+    assert (
+        RunConfig.model_validate({}).task_edits,
+        RunConfig.model_validate(TODAYS_CONFIG_DUMP).task_edits,
+        RunConfig.model_validate_json(json.dumps(TODAYS_CONFIG_DUMP)).task_edits,
+        RunConfig.model_validate({"task_edits": None}).task_edits,
+    ) == (None, None, None, None)
+    assert RunConfig.model_validate({"task_edits": None}).model_dump(mode="json") == TODAYS_CONFIG_DUMP
+
+
+@pytest.mark.parametrize("edits", [
+    pytest.param(AN_EDITS, id="a-removal"),
+    pytest.param(A_LOADED_PROMPT_EDITS, id="a-loaded-prompt"),
+])
+def test_a_config_with_edits_round_trips(edits):
+    config = RunConfig(task_edits=edits)
+    dumped = config.model_dump(mode="json")
+    through_json = RunConfig.model_validate_json(config.model_dump_json())
+
+    assert dumped == {**TODAYS_CONFIG_DUMP, "task_edits": edits}
+    assert config.model_dump()["task_edits"] == edits
+    assert json.loads(config.model_dump_json())["task_edits"] == edits
+    assert (RunConfig.model_validate(dumped), through_json) == (config, config)
+    assert through_json.task_edits == edits
+
+
+OWN_STEPS_OUT_OF_NAME_ORDER = {
+    "name": "task",
+    "step": {
+        "zed": {"after": "implement", "run": ["true"]},
+        "alpha": {"after": "implement", "run": ["true"]},
+        "lint": {"after": "review", "run": ["true"]},
+        "build": {"after": "lint", "run": ["true"]},
+    },
+}
+"""A flow whose own steps are written out of their names' order: two on one anchor, and a chain whose later step sorts
+first."""
+
+
+def test_the_step_order_survives_a_store_that_sorts_keys():
+    config = RunConfig(task_edits=OWN_STEPS_OUT_OF_NAME_ORDER)
+    stored = json.dumps(config.model_dump(mode="json"), sort_keys=True)
+
+    loaded = RunConfig.model_validate_json(stored)
+
+    assert list(loaded.task_edits["step"]) == ["zed", "alpha", "lint", "build"]
+    assert loaded == config
+    assert config.model_dump(mode="json")["task_step_order"] == ["zed", "alpha", "lint", "build"]
+
+
+@pytest.mark.parametrize("edits", [
+    pytest.param(AN_EDITS, id="no-step-table"),
+    pytest.param(A_LOADED_PROMPT_EDITS, id="one-step-table"),
+])
+def test_a_flow_with_fewer_than_two_step_tables_dumps_no_order(edits):
+    assert "task_step_order" not in RunConfig(task_edits=edits).model_dump(mode="json")
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param({"task_step_order": ["zed"], "task_edits": OWN_STEPS_OUT_OF_NAME_ORDER}, id="missing-a-name"),
+    pytest.param({"task_step_order": ["zed", "alpha", "lint", "build", "x"], "task_edits": OWN_STEPS_OUT_OF_NAME_ORDER}, id="extra-name"),
+    pytest.param({"task_step_order": ["zed"]}, id="no-edits"),
+    pytest.param({"task_step_order": "zed", "task_edits": OWN_STEPS_OUT_OF_NAME_ORDER}, id="not-a-list"),
+])
+def test_a_step_order_that_does_not_name_the_step_tables_is_refused(payload):
+    with pytest.raises(ValidationError, match="task_step_order must name exactly the tables of task_edits.step"):
+        RunConfig.model_validate(payload)
+
+
+def test_a_loaded_prompt_keeps_its_text_byte_for_byte():
+    config = RunConfig(task_edits=A_LOADED_PROMPT_EDITS)
+
+    loaded = RunConfig.model_validate_json(config.model_dump_json())
+
+    assert loaded.task_edits["step"]["changelog"]["prompt"]["text"] == "Write the changelog.\n"
+
+
+def test_a_run_without_edits_dumps_its_config_without_the_key():
+    run = a_bare_run()
+
+    assert "task_edits" not in run.model_dump(mode="json", exclude={"stories"})["config"]
+    assert "task_edits" not in run.model_dump()["config"]
+    assert "task_edits" not in json.loads(run.model_dump_json())["config"]
+
+    edited = a_bare_run(config=RunConfig(task_edits=AN_EDITS))
+    upsert = edited.model_dump(mode="json", exclude={"stories"})
+
+    assert upsert["config"]["task_edits"] == AN_EDITS
+    assert json.loads(edited.model_dump_json())["config"]["task_edits"] == AN_EDITS
+    assert Run.model_validate_json(edited.model_dump_json()) == edited
+    assert Run.model_validate({**upsert, "stories": []}) == edited
+
+
+@pytest.mark.parametrize("check, task_edits, expected", [
+    pytest.param(None, None, TODAYS_CONFIG_DUMP, id="neither"),
+    pytest.param(A_CHECKER, None, {**TODAYS_CONFIG_DUMP, "check": A_CHECKER_DUMP}, id="checker-only"),
+    pytest.param(None, AN_EDITS, {**TODAYS_CONFIG_DUMP, "task_edits": AN_EDITS}, id="edits-only"),
+    pytest.param(A_CHECKER, AN_EDITS, {**TODAYS_CONFIG_DUMP, "check": A_CHECKER_DUMP, "task_edits": AN_EDITS},
+                 id="both"),
+])
+def test_the_checker_and_the_edits_are_left_out_apart(check, task_edits, expected):
+    config = RunConfig(check=check, task_edits=task_edits)
+
+    assert (config.model_dump(mode="json"), config.model_dump(), json.loads(config.model_dump_json())) == (
+        expected, expected, expected,
+    )
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param(["x"], id="a-list"),
+    pytest.param("x", id="a-string"),
+])
+def test_a_stored_edits_value_that_is_not_an_object_is_refused(value):
+    with pytest.raises(ValidationError) as raised:
+        RunConfig.model_validate({"task_edits": value})
+
+    assert [error["type"] for error in raised.value.errors()] == ["dict_type"]

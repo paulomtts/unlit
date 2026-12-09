@@ -39,7 +39,7 @@ from unlit.modules.runs.domain.errors import (
     UnknownRunError,
     WorkflowStepError,
 )
-from unlit.modules.runs.domain.models import Run, RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
@@ -49,6 +49,10 @@ OTHER_RUN = "20260930T075900Z-0000beef"
 RESUME_RUN_ID = "20260924T120000Z-00000384"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 REFRESHED = [("refresh_repository", ROOT)]
+CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
+OTHER = CheckConfig(commands=["uv run ruff check"])
+EDITS = {"name": "task", "remove": ["validate_plan"]}
+OTHER_EDITS = {"name": "task", "remove": ["review"]}
 
 
 @dataclass
@@ -203,6 +207,79 @@ def test_a_resume_keeps_the_recorded_limit_wait():
     pre = rig.resume(max_limit_wait_hours=6.0)
 
     assert pre.run_record.config.max_limit_wait_hours == 2.0
+
+
+def test_a_fresh_run_records_its_checker():
+    rig = a_seeded_rig()
+
+    pre = rig.fresh(checks=CHECK)
+    default = rig.fresh()
+
+    assert (pre.run_record.config.check, default.run_record.config.check) == (CHECK, None)
+
+
+def test_a_resume_keeps_the_recorded_checker():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run(check=CHECK))
+
+    given = rig.resume(checks=OTHER)
+    omitted = rig.resume()
+
+    assert (given.run_record.config.check, omitted.run_record.config.check) == (CHECK, CHECK)
+
+
+def test_a_resume_of_a_run_without_a_checker_stays_without_one():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run())
+
+    pre = rig.resume(checks=CHECK)
+
+    assert pre.run_record.config.check is None
+    assert "check" not in pre.run_record.model_dump(mode="json", exclude={"stories"})["config"]
+
+
+def test_a_fresh_run_records_its_task_edits():
+    rig = a_seeded_rig()
+
+    pre = rig.fresh(task_edits=EDITS)
+    default = rig.fresh()
+
+    assert (pre.run_record.config.task_edits, default.run_record.config.task_edits) == (EDITS, None)
+    assert "task_edits" not in default.run_record.model_dump(mode="json", exclude={"stories"})["config"]
+
+
+def test_a_resume_keeps_the_recorded_task_edits():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run(task_edits=EDITS))
+
+    given = rig.resume(task_edits=OTHER_EDITS)
+    omitted = rig.resume()
+
+    assert (given.run_record.config.task_edits, omitted.run_record.config.task_edits) == (EDITS, EDITS)
+
+
+def test_a_resume_of_a_run_without_task_edits_stays_without_them():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run())
+
+    pre = rig.resume(task_edits=EDITS)
+
+    assert pre.run_record.config.task_edits is None
+    assert "task_edits" not in pre.run_record.model_dump(mode="json", exclude={"stories"})["config"]
+
+
+def test_a_resume_with_a_launcher_and_a_harness_override_keeps_the_recorded_checker():
+    rig = a_seeded_rig()
+    recorded(rig, a_recorded_run(check=CHECK))
+
+    pre = rig.resume(
+        checks=OTHER, launcher="bwrap", isolation_warning=FALLBACK_WARNING, commands=["uv run pytest -q"],
+        harness_override=(None, {"implement": 1200.0}),
+    )
+
+    assert (pre.run_record.config.check, pre.run_record.config.launcher, pre.run_record.config.harness_timeouts) == (
+        CHECK, "bwrap", {"implement": 1200.0},
+    )
 
 
 def test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch():

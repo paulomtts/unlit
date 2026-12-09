@@ -572,10 +572,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`am`.** `run_subtask` and `run_subtask_async` take a store and raise `EngineError`, `CheckpointMismatch` and
   `StoreBusyError`; a store with no `run_id` names the agent `run:<card_id>`; a caller running an event loop awaits
   `run_subtask_async`.
-- **`unlit`.** `WalkSubtask` names the workflow (`task` or `integrate`) and carries a required `RunPlace`, so the agent
-  is always `<run_id>:<card_id>`; `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`,
-  `CheckpointMismatched` or `WalkBusy`. There is no async entry: `PygentsEngine.walk` runs its own `asyncio.run`, and a
-  caller with a running loop calls it on a worker thread.
+- **`unlit`.** `WalkSubtask` names the workflow (`task`, `integrate`, or `repair`, the walk of section "A configured
+  checker adds a check and fix loop") and carries a required `RunPlace`, so the agent is always `<run_id>:<card_id>`;
+  `WorkflowController.walk_subtask` answers `SubtaskWalked`, `WalkRefused`, `CheckpointMismatched` or `WalkBusy`. There is no async entry:
+  `PygentsEngine.walk` runs its own `asyncio.run`, and a caller with a running loop calls it on a worker thread.
 - **Differs from.** `am`'s `runtime/engine.py:79-256`. The `unlit` pins are the rows of
   `tests/modules/workflow/application/test_walk_subtask.py::test_walk_subtask`.
 - **Commit.** `df93a57`.
@@ -1007,7 +1007,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `[default: ...]` (`contract_run.json:199`, `run --help`); `brd board` reads `unlit board`; an optional argument's row in the Arguments panel shows its
   bare name, `RUN_ID`, as `am`'s `events` already showed `RUN` (`contract_status.json:272`); a repeatable option shows
   `<list[str]>` where `am` showed `<str>` (`resume --help`'s `--verify`); `backup`'s help names `runs.db` and
-  `unlit-<UTC stamp>.db`; and Rich re-wraps and re-pads lines the longer
+  `unlit-<UTC stamp>.db`; the root help also lists `check` (`Check that the board has the shape a run accepts, and
+  plan nothing.`), a command `am` does not have; and Rich re-wraps and re-pads lines the longer
   name lengthens (`contract_logs.json:216`, `logs --help`). In a usage error, Rich pads the box to the terminal's 100
   characters, where the rename (`AM_VERIFY_JSON` to `UNLIT_VERIFY_JSON`) lengthened the recorded line past it
   (`contract_run`'s `--verify-from-env` refusals).
@@ -1016,7 +1017,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
   `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
   `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
-- **Commit.** `8c48462` (phase 01, the root help); each command's help since.
+- **Commit.** `8c48462` (phase 01, the root help); each command's help since; milestone M05.2 for the root help's
+  `check` row.
 - **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
   (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
   box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
@@ -1369,3 +1371,265 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `472c7f3`.
 - **Milestone 5.** The replay need expect nothing.
 
+## A harness process works in a temp folder of its own
+
+- **`am`.** A harness process inherits the engine's temp folder, and nothing removes what an agent writes there. Where
+  `/tmp` is held in memory, the repositories and virtualenvs agents build there fill it until the kernel kills the run.
+- **`unlit`.** Each launch makes a folder `<data folder>/tmp/<8 characters>` and hands it to the harness process as both
+  `TMPDIR` and `CLAUDE_CODE_TMPDIR`. The folder is removed when the launch ends, however it ends. The launch holds a
+  `flock` on the file `<name>.lock` beside it, and the harness process inherits the descriptor: a later launch removes
+  every folder whose lock is free, so what a killed engine left goes once its agents are gone too. A folder that cannot
+  be removed stays for a later launch and fails nothing; one that cannot be made refuses the launch. Verification
+  commands keep the engine's temp folder.
+- **Differs from.** No recording: no recorded output carries an agent's temp folder. The pins are
+  `tests/acceptance/test_agent_temp.py` and
+  `tests/modules/harness/adapters/test_local_process_launcher.py`.
+- **Commit.** `6f39a854`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A followed stream ends once its reader is gone
+
+- **`am`.** `watch --follow` and `logs --follow` notice a closed pipe only when a write fails, so a stream with nothing
+  to print runs for ever after its reader died, and each one stays in memory.
+- **`unlit`.** Before each pause between polls, a stdout that is a pipe or a socket nobody can read from any more ends
+  the stream: nothing is printed and the exit code is 0. A file, a terminal or the null device never ends it. A TCP
+  socket whose peer closed is noticed only by the write that fails, as in `am`.
+- **Differs from.** No recording: every recorded stream is read until it is ended. The pins are
+  `tests/acceptance/test_follow_reader_gone.py` and
+  `tests/modules/runstore/adapters/test_sleeping_polls.py::test_polling_stops_once_nobody_can_read_the_output`.
+- **Commit.** `4cc63de1`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A card run refuses a card that is not a subtask
+
+- **`am`.** `run --card` drives any card that has a parent: a story (a card under a root card) is run as a subtask
+  with the root card as its story, and a card below a subtask, at any depth, is run with its own parent as its story.
+- **`unlit`.** `run --card` and its `--detach` form refuse both with `CardShapeError`, nothing written and the clock
+  unread, before the claim is checked. A story is refused after two board reads, its parent's parent not read; a card
+  below a subtask after three, its text naming the card's own parent; a parent's parent the board does not show is the
+  board's `BoardError`. No card's status and no child is read for the rule, so a story with no children is refused
+  too. The CLI prints the `CardShapeError` envelope and exits 3.
+- **Differs from.** No `am` test and no recording: no recorded `--card` command names a story or a card below a
+  subtask. The pins are
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_story_is_refused_before_a_third_card_or_the_clock_is_read`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_card_below_a_subtask_is_refused_leaving_nothing_written`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_parents_parent_the_board_does_not_show_is_a_board_error`,
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_misplaced_card_is_refused_before_a_claim_is_asked`,
+  the rows `a card run of a story` and `a card run of a card below a subtask` of
+  `tests/modules/runs/application/test_run.py::test_run`, the row `a story` of
+  `tests/modules/runs/application/services/test_detach_run_service.py::test_a_card_preflight_refusal_opens_and_detaches_nothing`,
+  and `tests/acceptance/test_engine_commands.py::test_a_card_run_of_a_story_is_refused_and_creates_nothing`.
+- **Commit.** `8938a5f4`.
+- **Milestone 5.** The replay need expect nothing.
+
+## A configured checker adds a check and fix loop
+
+- **`am`.** A step's failure cannot be sent back to an earlier phase, and there is no checker: a run has no check and no
+  fixer, and the first failing gate escalates.
+- **`unlit`.** A repository whose `unlit.toml` names `check.commands` gets `check`, `fix` and `recheck` between `review`
+  and `verify`. The fixer runs at most `check.max_fixes` times for one subtask, then the subtask escalates at `recheck`;
+  a changed protected path or an uncommitted fix escalates at `fix`. After Integrate, a milestone run checks the
+  integrated branch and walks its findings through the fixer before the final verification.
+  The fingerprint of the protected paths holds, per path at or under an entry that the `.gitignore` files held at
+  `HEAD` do not ignore (a rule of `.git/info/exclude`, a global excludes file, or a `.gitignore` `HEAD` does not hold,
+  self-ignoring ones included, hides nothing, so a tool's self-ignoring cache folder there counts even when `HEAD`'s
+  rules name it), the working file's hash or a link's target and the mode and object
+  `HEAD` holds; the `.gitignore` of every folder above an entry is protected with it, and git is asked with replace
+  refs ignored. The recheck step also runs the commit gate, so a resume at `recheck` refuses a hand fix left
+  uncommitted, and the repair escalation tells a person to commit the fix. The
+  commit gate also refuses an index entry marked `skip-worktree` or `assume-unchanged`. The spec's fingerprint (section
+  6.2: the hash of every regular file, links followed) let a link swap, a change hidden by the index, and a planted
+  file under a protected folder through, and escalated for ever on a `__pycache__` file a fixer's test run left.
+  The check of the integrated branch refuses a worktree holding uncommitted work, and a resume of a milestone run
+  continues the repair walk from its checkpoint (the spec's section 8 never resumed it, so a resume re-fingerprinted
+  the fixer's change and accepted it, and accepted an uncommitted fix), so its escalation now says to commit the fix
+  and resume, not to relaunch.
+- **Differs from.** No recording: a run with no checker is unchanged and no recorded run has one. The pins are
+  `tests/acceptance/test_checker_loop.py`, `tests/modules/workflow/application/test_walk_checked.py`,
+  `tests/modules/workflow/application/services/test_check_service.py`,
+  `tests/modules/workflow/application/test_check_worktree.py`,
+  `tests/modules/workflow/application/services/test_checked_declared.py`,
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_checked_resume_reads_the_repair_walk_s_checkpoint_and_integrate_resumes_it`,
+  `tests/modules/runs/application/services/test_integration_service.py::test_a_saved_repair_walk_is_resumed_and_no_new_check_is_made`
+  and
+  `tests/modules/runs/application/services/test_integration_service.py::test_without_a_checker_integrate_makes_the_calls_it_made`.
+- **Commit.** `13bbb79` (a step loops back), `3f8025f` (the checked task), `f80cbc7` (the check after Integrate),
+  `a51fccb` (the fingerprint through git, the hidden index entries, the committed Integrate check and its resumed
+  repair), `0f3bd68` (the in-tree ignore rules, the `.gitignore` files above an entry, replace refs), `c035a24` (the
+  commit gate on `recheck`), `123ae4d` (only the `.gitignore` files `HEAD` holds hide a file).
+- **Milestone 5.** The replay need expect nothing.
+
+## A new run after an escalation at `fix` takes a new fingerprint
+
+- **`am`.** There is no checker and no fingerprint.
+- **`unlit`.** Only `unlit resume` holds a run to the fingerprint its first check took. A fresh `unlit run --card` or
+  `unlit run --milestone` after a protected path changed is a new run: it reads no checkpoint of another run, and its
+  `check` (or the check of the integrated branch) fingerprints the branch as it stands, the fixer's committed change
+  included, so that change is accepted unless a person put it back first. It is not closed because a new run has no
+  sound baseline to compare with: the store reads checkpoints run by run, and git marks no commit as the fixer's, so
+  the branch cannot tell a fixer's change from the coder's. The README says so under "A new run takes a new
+  fingerprint", and the escalation tells a person to put the paths back and resume.
+- **Differs from.** Spec section 6.3's guarantee holds within a run and across its resumes, not across a new run. No
+  recording; the resume half is pinned by `tests/acceptance/test_checker_loop.py`, both
+  `test_a_resume_after_the_integrated_branch_s_...` tests.
+- **Commit.** None: a limit, recorded.
+- **Milestone 5.** The replay need expect nothing.
+
+## The check and repair after Integrate cannot be paused or canceled
+
+- **`am`.** Integrate runs after the control window closes: "Integrate itself cannot be paused or canceled" (`am`'s
+  README; `tests/test_orchestrate.py:5275` pins the closed window).
+- **`unlit`.** The same window now also spans the check of the integrated branch and its repair walk, up to
+  `check.max_fixes` fixer agents: `unlit pause` and `unlit cancel` are refused with `run <id> is finishing and no longer
+  accepts pause or cancel`, and the run goes on. Stopping the process still aborts the run's stop and kills the fixer's
+  agent, and `unlit resume` continues the repair walk from its checkpoint. Opening the window again around the repair is
+  not a contained change: a lease's window only closes (`DbRunStore.close_window`, no write reopens it), Integrate has no
+  outcome for a parked walk to end the run `stopped` or `canceled`, and
+  `tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`
+  pins the window closed before the first merge.
+- **Differs from.** `am` had no fixer after Integrate, so its closed window covered the merges and one verification.
+  The README says so under "After Integrate". No recording.
+- **Commit.** None: a limit, recorded.
+- **Milestone 5.** The replay need expect nothing.
+
+## A repository's profile states the flows of `task`, with its own steps and prompts
+
+- **`am`.** `task` is one fixed tuple of phases (`TASK` in `src/agent_manager/workflow/task.py`), each with its role's
+  bundled prompt and model. A repository cannot remove a phase, add one, change a prompt, a model or an input list,
+  or name another flow for a run.
+- **`unlit`.** Every table under `[workflow]` of `unlit.toml` is a flow; `task` is the one a run uses unless
+  `unlit run --workflow NAME` names another, and the run records it, so a resume keeps it. A flow lists its work steps
+  (`steps`) or removes built-in ones (`remove`), and a step table changes a built-in step (`prompt`, `instructions`,
+  `model`, `inputs`, `on_fail`, `max_loops`, `timeout_minutes`) or describes an own step: an agent step with a prompt
+  file, or a command step with `run`, answering `{ok, feedback}` and blocking or advising. A prompt file is read once,
+  when the run starts, and its text is recorded with the run. `unlit workflow show` prints a flow phase by phase.
+  With no `[workflow]` table, a run is the fourteen phases of `task`, digests and briefs unchanged.
+- **Differs from.** No `am` test and no recording: no recorded run has a `[workflow]` table. The pins are
+  `tests/acceptance/test_workflow_profile.py`, `tests/modules/workflow/application/logic/test_read_flow.py`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_an_empty_flow_is_the_bundled_tables`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_an_own_agent_step_becomes_a_phase_table` and
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_a_command_step_becomes_a_step_table`.
+- **Commit.** `393371ee` (the workflow table), `cacf189e` (a table of flows), `3a50f322` (the prompt files),
+  `872fb020` (a flow's document is read), `fed981f6` (the run's task from a flow), `73c79f86` (a run chooses its
+  flow), `c8bcc3f0` (profile check judges the table), `15765e1b` (`unlit workflow show`).
+- **Milestone 5.** The replay need expect nothing.
+
+## The root help lists `unlit workflow`
+
+- **`am`.** `am`'s root `--help` has no command for a repository's flows: `task` is one fixed tuple of phases, so there
+  is nothing to show.
+- **`unlit`.** The root `--help` lists `workflow` (`The flows of the repository profile, phase by phase.`) between
+  `profile` and `issue`; its one command, `unlit workflow show`, prints a flow phase by phase.
+- **Differs from.** The recording `contract_am`, whose root `--help` (`contract_am.json:141`) is `am`'s own, listing
+  `am`'s commands (ending `backup`, `export`) with no `profile`, `issue` or `workflow` row. The replay already expects
+  `unlit`'s root help in its place, pinned whole by `tests/scenario/replay_help.py` (see "Help and usage text is
+  `unlit`'s own"); the `workflow` row, `│ workflow  The flows of the repository profile, phase by phase.`, is one more
+  row of that pinned text, between `profile` and `issue`, checked by
+  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]`. No `am` test pins it.
+- **Commit.** `15765e1b` (`unlit workflow show`, which adds the command).
+- **Milestone 5.** The replay expects the pinned root help of `tests/scenario/replay_help.py` (`help-text`), with the
+  `workflow` row.
+
+## A built-in step adapts to the flow it is in
+
+- **`am`.** Every phase of `TASK` (`src/agent_manager/workflow/task.py`) reads a fixed input list and holds fixed
+  gates. `plan_check` skips to `docs_commit` when a validated plan is found, `mark_validated` stamps the plan, and
+  `docs_commit` (`src/agent_manager/steps/docs_commit.py`) commits a spec and a plan, both required, tagged with the
+  plan's `Plan-Hash`.
+- **`unlit`.** The engine places its own steps around the work steps a flow keeps: `plan_check` and `mark_validated`
+  only when the flow has `validate_plan`, `docs_commit` whenever it has `spec` or `plan`. A built-in step whose input
+  comes from a step not before it reads a stand-in (`card` and `parent_story` for `spec_path`; `spec_path`, or those
+  two, for `plan_path`) or nothing, and is told so by an engine note (`no_explore`, `no_spec`, `no_plan`,
+  `no_plan_hash`). The `plan_hash` gate does not apply without `docs_commit`, the `review` gate becomes
+  `review_commits`, and `verification` moves to `worktree` without `explore`. `docs_commit` commits a plan alone
+  (`commit_plan`) or a spec alone (`commit_spec`), the spec's hash being the `Plan-Hash` when there is no plan. A
+  validator whose subject is removed is left out with it. A step with the repository's prompt gets the engine notes
+  its place in the flow needs.
+- **Differs from.** No `am` test and no recording: the built-in flow is unchanged and no recorded run has another. The
+  pins are `tests/modules/workflow/application/logic/test_compose_flow.py::test_the_quick_flow`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_without_explore_spec_loses_the_input_and_is_told`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_without_plan_the_spec_is_committed_and_the_tags_stay`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_a_removed_subject_takes_its_validator_with_it`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_the_notes_of_an_own_prompt`,
+  `tests/modules/workflow/application/logic/test_engine_notes.py` and
+  `tests/acceptance/test_workflow_profile.py::test_a_spec_without_a_plan_lands_on_the_branch`.
+- **Commit.** `07d174c3` (the steps and gates a shortened flow needs), `e3540460` (a built-in step adapts to its flow),
+  `6b8fbccf` (the work steps ordered, the bookkeeping placed), `8fc5d45c` (the engine notes).
+- **Milestone 5.** The replay need expect nothing.
+
+## `verify` can be left out of a flow
+
+- **`am`.** `Step("verify", verify.run_suite, …)` is a fixed phase of `TASK` (`src/agent_manager/workflow/task.py`):
+  every subtask runs the suite, and only `allow_no_verification` (`src/agent_manager/cli.py`) runs without one.
+- **`unlit`.** A flow with `verify = false` has no `verify` step: no suite runs on its subtasks, `check` skips to
+  `mark_done`, and the `verification` gate does not apply. It says so in `unlit workflow show`'s `warnings`, in each
+  subtask's `warnings` in the run's report, and in the done comment (`verified: nothing (this flow has no verify
+  step)`). Merged bases and Integrate still verify with `verify.commands`.
+- **Differs from.** No `am` test and no recording: no recorded run has a flow. The pins are
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_check_skips_to_mark_done_without_verify`,
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_without_verify_the_verification_gate_does_not_apply`,
+  `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_says_when_nothing_was_verified` and
+  `tests/acceptance/test_workflow_profile.py::test_a_flow_without_verify_says_so`.
+- **Commit.** `6b8fbccf` (`verify` placed only when the flow has it), `6fee5d58` (the done comment says what was not
+  verified).
+- **Milestone 5.** The replay need expect nothing.
+
+## An input that names an earlier phase renders its result
+
+- **`am`.** `render_prompt` (`src/agent_manager/prompt.py`) resolves an input only from its fixed `_TABLE` and raises
+  `EngineError` for any other name, so a phase cannot read another phase's result unless the table has an entry for
+  it.
+- **`unlit`.** An input that names an earlier phase of the walk renders that phase's result; a flow's step may name
+  a step before it that always leaves an answer as an input, and an own step's answer reaches a later step that way.
+  A step that may leave none is refused as an input: one between `plan_check` and `docs_commit`, which `plan_check`
+  skips when the card has a validated plan (`'<input>' may leave '<step>' no answer: plan_check skips it when the card
+  has a validated plan`), and one that does not block, either an own step with `blocks = false` or a best-effort
+  built-in step such as `mark_in_progress` (`'<input>' may leave '<step>' no answer: it does not block, so a failure
+  gives none`).
+- **Differs from.** No `am` test and no recording: no built-in phase names another phase as an input, so the built-in
+  briefs are unchanged. The pins are
+  `tests/modules/workflow/application/logic/test_prompt.py::test_an_input_naming_an_earlier_phase_renders_its_result`,
+  `tests/modules/workflow/application/logic/test_prompt.py::test_an_earlier_phase_result_renders_even_when_empty` and
+  `tests/modules/workflow/application/logic/test_compose_flow.py::test_written_inputs_are_judged_as_written`.
+- **Commit.** `07d174c3` (a phase as an input), `7f31c962` (an own step's answer), `8f0713c9` (an input that may
+  leave no answer is refused).
+- **Milestone 5.** The replay need expect nothing.
+
+## A card's done comment carries the advice of its own steps
+
+- **`am`.** `compose_done` (`src/agent_manager/comments.py`) writes "facts only, no agent text": the branch, the
+  commit count, the `Plan-Hash`, the documents, the `verified:` commands and the review findings fixed.
+- **`unlit`.** The done comment also gains one `advice (<step>): <feedback>` line for each own step whose `feedback`
+  is not blank, in the order the steps ran, on one line with every `[[` broken; an advisory step that failed still
+  advises. These lines are the only agent text the comment holds.
+- **Differs from.** `am`'s `tests/test_comments.py::test_done_carries_no_agent_text:280`, which pins that the done
+  comment holds no agent text; `unlit`'s `test_done_carries_no_agent_text` still holds for a card with no own step,
+  whose results hold no advice. No recording: no recorded run has an own step, so no recorded done comment changes.
+  The pins are
+  `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_carries_the_advice_of_its_own_steps`,
+  `tests/modules/runs/application/logic/test_comments.py::test_advice_of_a_failed_advisory_step_still_reaches_the_card`,
+  `tests/modules/runs/application/logic/test_comments.py::test_advice_cannot_open_a_board_link` and
+  `tests/acceptance/test_workflow_profile.py::test_advice_reaches_the_card`.
+- **Commit.** `7f31c962` (an own step's answer), `15971e4c` (the advice in the done comment), `6fee5d58` (the advice
+  and the no-verify line).
+- **Milestone 5.** The replay need expect nothing.
+
+## A step's time limit is the launcher's
+
+- **`am`.** The launcher's time for an attempt is `AgentRunner.timeout_for(phase_name)`
+  (`src/agent_manager/dispatch.py`): the phase's override, else the run's default, else `DEFAULT_TIMEOUT` (1800 s). A
+  phase's own `timeout` (`agent_timeout` in `src/agent_manager/workflow/task.py`) is the turn's, raised above the
+  launcher's floor; it never sets the launcher's time.
+- **`unlit`.** A step's `timeout_minutes` is its launcher time: `timeout_for` takes the run's entry for the phase,
+  else the step's declared limit, else the run's default, else 1800 s. A step with no declared limit gets what it got
+  before.
+- **Differs from.** `am`'s
+  `tests/test_dispatch.py::test_timeout_for_prefers_the_phase_override_then_the_run_default_then_1800:1119`, which
+  pins the phase override, then the run default, then 1800 s, with no declared limit between them. No recording: no
+  recorded phase declares a limit, so every recorded timeout stays 1800. The pin is
+  `tests/modules/workflow/application/logic/test_dispatch.py::test_timeout_for` (its rows `an override beats the
+  declared limit`, `the declared limit beats the run default`, `the declared limit beats 1800` and `another phase's
+  override does not beat it`).
+- **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
+  run's entry and the run's default), `8fc5d45c` (a step's time limit).
+- **Milestone 5.** The replay need expect nothing.

@@ -9,7 +9,7 @@ from unlit.modules.runs.application.logic.reported_errors import REPORTED_ERRORS
 from unlit.modules.runs.application.ports.run_detacher import RunDetacher
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
-from unlit.modules.runs.domain.models import Launcher
+from unlit.modules.runs.domain.models import CheckConfig, Launcher
 from unlit.modules.runs.domain.published import CardNode
 
 
@@ -40,6 +40,8 @@ class DetachBoardService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """Start a board run of the repository at `root` whose engine runs in a detached child, and answer
         `{"board": True, "detached": True, "pid", "log", "report", "levels"}`, `log` and `report` as text and `levels`
@@ -72,6 +74,8 @@ class DetachBoardService:
                     harness_timeout=harness_timeout,
                     harness_timeouts=harness_timeouts,
                     max_limit_wait_hours=max_limit_wait_hours,
+                    checks=checks,
+                    task_edits=task_edits,
                 )
             except REPORTED_ERRORS as error:
                 self._detacher.write_report(files.report, error_report(error))

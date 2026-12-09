@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,11 +15,18 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     BASE,
     C2,
     DIGEST,
+    EDITED_SPEC_BODY,
+    EDITED_SPEC_DIGEST,
     IDENTITY,
     OLD,
     PLAN,
+    PLAN_BODY,
+    PLAN_SUBJECT,
     SCRATCH,
     SPEC,
+    SPEC_BODY,
+    SPEC_DIGEST,
+    SPEC_SUBJECT,
     STAGED_BOTH,
     STALE,
     SUBJECT,
@@ -29,11 +37,14 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     B,
     C,
     add,
+    add_one,
     backfill_probes,
     blob_of,
     cat,
     commit,
+    commit_one,
     dirty,
+    dirty_one,
     draft_raws,
     drafted,
     drafted_calls,
@@ -48,6 +59,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     old,
     on_main,
     on_task,
+    one_file,
     ordered,
     preserve,
     probes,
@@ -59,6 +71,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     retire_probes,
     saved,
     staged,
+    staged_one,
     tracked,
     under_head,
 )
@@ -335,3 +348,206 @@ def test_the_step_runs_no_forbidden_git_verb():
     assert any("add" in argv for argv in every)
     assert any("commit" in argv for argv in every)
     assert any("update-ref" in argv for argv in every)
+
+
+PLAN_ARGS = dict(card_details=SimpleNamespace(title=TITLE), plan_path=PLAN, worktree=WT, base_branch="main")
+SPEC_ARGS = dict(card_details=SimpleNamespace(title=TITLE), spec_path=SPEC, worktree=WT, base_branch="main")
+SPEC_RESULT = {"plan_hash": SPEC_DIGEST, "backfilled": [], "documents_committed": True}
+KEYS = ["plan_hash", "backfilled", "documents_committed"]
+COMMIT_PLAN = commit_one(PLAN, DIGEST, PLAN_SUBJECT)
+COMMIT_SPEC = commit_one(SPEC, SPEC_DIGEST, SPEC_SUBJECT)
+ONE_DOCUMENT = [
+    pytest.param("commit_plan", PLAN, PLAN_BODY, DIGEST, dict(spec_path=None, plan_path=PLAN), id="the plan"),
+    pytest.param("commit_spec", SPEC, SPEC_BODY, SPEC_DIGEST, dict(spec_path=SPEC, plan_path=None), id="the spec"),
+]
+
+
+def one_step_args(method: str) -> dict[str, object]:
+    return {"commit_plan": PLAN_ARGS, "commit_spec": SPEC_ARGS}[method]
+
+
+def test_commit_plan_commits_the_plan_alone_under_its_hash():
+    git = FakeGitPort({ignore(PLAN): not_ignored(PLAN), **on_main(TIP), add_one(PLAN): "", staged_one(PLAN): f"{PLAN}\n",
+                       COMMIT_PLAN: ""})
+    fake = one_file(PLAN, PLAN_BODY)
+
+    outcome = service(git, fake).commit_plan(**PLAN_ARGS)
+
+    assert (outcome, list(outcome)) == (RESULT, KEYS)
+    assert git.calls == [list(argv) for argv in [ignore(PLAN), *PROBES, add_one(PLAN), staged_one(PLAN), COMMIT_PLAN]]
+    assert fake.read == [Path(WT) / PLAN]
+
+
+def test_commit_plan_twice_commits_once():
+    git = FakeGitPort({ignore(PLAN): not_ignored(PLAN), **on_main(TIP), add_one(PLAN): "",
+                       staged_one(PLAN): [f"{PLAN}\n", ""], COMMIT_PLAN: "",
+                       log(): f"{PLAN_SUBJECT}\n\nPlan-Hash: {DIGEST}\n\nbase\n\n"})
+    step = service(git, one_file(PLAN, PLAN_BODY))
+
+    first = step.commit_plan(**PLAN_ARGS)
+    second = step.commit_plan(**PLAN_ARGS)
+
+    assert (first, second) == (RESULT, RESULT)
+    assert git.calls == [list(argv) for argv in [
+        ignore(PLAN), *PROBES, add_one(PLAN), staged_one(PLAN), COMMIT_PLAN,
+        ignore(PLAN), *PROBES, add_one(PLAN), staged_one(PLAN), log(),
+    ]]
+
+
+def test_commit_plan_backfills_the_branch():
+    git = FakeGitPort({ignore(PLAN): not_ignored(PLAN), **drafted(), add_one(PLAN): "", staged_one(PLAN): f"{PLAN}\n",
+                       COMMIT_PLAN: ""})
+
+    outcome = service(git, one_file(PLAN, PLAN_BODY)).commit_plan(**PLAN_ARGS)
+
+    assert outcome == {"plan_hash": DIGEST, "backfilled": [A, C], "documents_committed": True}
+    assert git.calls == [list(argv) for argv in [ignore(PLAN), *drafted_calls(), add_one(PLAN), staged_one(PLAN), COMMIT_PLAN]]
+
+
+def test_commit_spec_commits_the_spec_alone_under_the_specs_hash():
+    git = FakeGitPort({ignore(SPEC): not_ignored(SPEC), **on_main(TIP), add_one(SPEC): "", staged_one(SPEC): f"{SPEC}\n",
+                       COMMIT_SPEC: ""})
+    fake = one_file(SPEC, SPEC_BODY)
+
+    outcome = service(git, fake).commit_spec(**SPEC_ARGS)
+
+    assert SPEC_DIGEST == hashlib.sha256(SPEC_BODY.encode("utf-8")).hexdigest()[:8]
+    assert (outcome, list(outcome)) == (SPEC_RESULT, KEYS)
+    assert git.calls == [list(argv) for argv in [ignore(SPEC), *PROBES, add_one(SPEC), staged_one(SPEC), COMMIT_SPEC]]
+    assert fake.read == [Path(WT) / SPEC]
+
+
+def test_commit_spec_twice_commits_once():
+    git = FakeGitPort({ignore(SPEC): not_ignored(SPEC), **on_main(TIP), add_one(SPEC): "",
+                       staged_one(SPEC): [f"{SPEC}\n", ""], COMMIT_SPEC: "",
+                       log(): f"{SPEC_SUBJECT}\n\nPlan-Hash: {SPEC_DIGEST}\n\nbase\n\n"})
+    step = service(git, one_file(SPEC, SPEC_BODY))
+
+    first = step.commit_spec(**SPEC_ARGS)
+    second = step.commit_spec(**SPEC_ARGS)
+
+    assert (first, second) == (SPEC_RESULT, SPEC_RESULT)
+    assert git.calls == [list(argv) for argv in [
+        ignore(SPEC), *PROBES, add_one(SPEC), staged_one(SPEC), COMMIT_SPEC,
+        ignore(SPEC), *PROBES, add_one(SPEC), staged_one(SPEC), log(),
+    ]]
+
+
+def test_commit_spec_backfills_the_branch():
+    git = FakeGitPort({ignore(SPEC): not_ignored(SPEC), **drafted(digest=SPEC_DIGEST), add_one(SPEC): "",
+                       staged_one(SPEC): f"{SPEC}\n", COMMIT_SPEC: ""})
+    scratch = FakeScratch()
+    step = DocsCommitService(git, one_file(SPEC, SPEC_BODY), DocsBackfillService(git, scratch, FakeClock(NOW)))
+
+    outcome = step.commit_spec(**SPEC_ARGS)
+
+    assert outcome == {"plan_hash": SPEC_DIGEST, "backfilled": [A, C], "documents_committed": True}
+    assert git.calls == [list(argv) for argv in [
+        ignore(SPEC), *drafted_calls(digest=SPEC_DIGEST), add_one(SPEC), staged_one(SPEC), COMMIT_SPEC]]
+    assert [f"Plan-Hash: {SPEC_DIGEST}" in text.decode("utf-8") for text in scratch.written] == [True, False, True]
+
+
+def test_a_spec_edited_after_its_commit_makes_the_branch_stale():
+    commit_edited = commit_one(SPEC, EDITED_SPEC_DIGEST, SPEC_SUBJECT)
+    git = FakeGitPort({ignore(SPEC): not_ignored(SPEC),
+                       **on_task(OLD, f"{OLD} {BASE}\n", "", {OLD: old(f"{SPEC_SUBJECT}\n\nPlan-Hash: {SPEC_DIGEST}\n")}),
+                       head_tip(): [f"{OLD}\n", f"{BASE}\n"], ordered(BASE, ["^main"]): "", dirty_one(SPEC): "",
+                       under_head(): f"{TASK}\n", preserve(STALE, OLD): "", reset("main"): "",
+                       saved(SPEC): f"{blob_of(SPEC)}\n", **{argv: "" for argv in restored(SPEC)},
+                       add_one(SPEC): "", staged_one(SPEC): f"{SPEC}\n", commit_edited: ""})
+
+    outcome = service(git, one_file(SPEC, EDITED_SPEC_BODY)).commit_spec(**SPEC_ARGS)
+
+    assert outcome == {"plan_hash": EDITED_SPEC_DIGEST, "backfilled": [], "documents_committed": True, "preserved_ref": STALE}
+    assert git.calls == [list(argv) for argv in [
+        ignore(SPEC), *retire_probes(), cat(OLD), dirty_one(SPEC), under_head(), head_tip(), preserve(STALE, OLD),
+        resolves("origin/main"), saved(SPEC), reset("main"), *restored(SPEC), *backfill_probes(BASE),
+        add_one(SPEC), staged_one(SPEC), commit_edited,
+    ]]
+
+
+def test_an_unedited_spec_keeps_its_branch():
+    git = FakeGitPort({ignore(SPEC): not_ignored(SPEC),
+                       **on_task(OLD, f"{OLD} {BASE}\n", "", {OLD: old(f"{SPEC_SUBJECT}\n\nPlan-Hash: {SPEC_DIGEST}\n")}),
+                       add_one(SPEC): "", staged_one(SPEC): "", log(): f"{SPEC_SUBJECT}\n\nPlan-Hash: {SPEC_DIGEST}\n\nbase\n\n"})
+
+    outcome = service(git, one_file(SPEC, SPEC_BODY)).commit_spec(**SPEC_ARGS)
+
+    assert outcome == SPEC_RESULT
+    assert git.calls == [list(argv) for argv in [
+        ignore(SPEC), *retire_probes(), cat(OLD), *backfill_probes(OLD), add_one(SPEC), staged_one(SPEC), log()]]
+
+
+def test_commit_spec_refuses_a_missing_spec_naming_itself():
+    fake = one_file(PLAN, PLAN_BODY)
+    git = FakeGitPort()
+
+    with pytest.raises(ValueError, match="cannot find the spec_path document") as raised:
+        service(git, fake).commit_spec(**SPEC_ARGS)
+
+    assert str(raised.value) == (
+        f"docs_commit.commit_spec cannot find the spec_path document at '/abs/wt/{SPEC}'; the `spec` phase was supposed to "
+        "write it"
+    )
+    assert (git.calls, fake.read) == ([], [])
+
+
+@pytest.mark.parametrize("method, overrides, message", [
+    pytest.param("commit_plan", dict(plan_path="docs/superpowers/plans/absent.md"),
+                 "docs_commit.commit_plan cannot find the plan_path document at '/abs/wt/docs/superpowers/plans/absent.md'; "
+                 "the `plan` phase was supposed to write it", id="plan absent"),
+    pytest.param("commit_plan", dict(plan_path="/tmp/p.md"),
+                 "docs_commit.commit_plan needs a worktree-relative plan_path, but '/tmp/p.md' is absolute; `git add --` would "
+                 "stage a file outside the run", id="plan absolute"),
+    pytest.param("commit_spec", dict(spec_path=None), "docs_commit.commit_spec needs a path string for spec_path, got None",
+                 id="spec none"),
+    pytest.param("commit_spec", dict(spec_path="  "), "docs_commit.commit_spec needs a non-empty spec_path, got '  '",
+                 id="spec blank"),
+    pytest.param("commit_plan", dict(worktree="relative/worktree"),
+                 "docs_commit.commit_plan needs an existing absolute worktree directory, got 'relative/worktree'",
+                 id="plan relative worktree"),
+    pytest.param("commit_spec", dict(worktree=None), "docs_commit.commit_spec needs an absolute worktree path, got None",
+                 id="spec no worktree"),
+    pytest.param("commit_spec", dict(worktree="/nonexistent/wt"),
+                 "docs_commit.commit_spec needs an existing absolute worktree directory, got '/nonexistent/wt'",
+                 id="spec missing worktree"),
+    pytest.param("commit_plan", dict(card_details=SimpleNamespace(title="  ")),
+                 "docs_commit.commit_plan needs card_details carrying a non-blank title for the commit subject, got "
+                 "namespace(title='  ')", id="plan blank title"),
+    pytest.param("commit_spec", dict(base_branch=""), "docs_commit.commit_spec needs a non-empty base_branch, got ''",
+                 id="spec empty base"),
+    pytest.param("commit_plan", dict(plan_path="../escape.md"),
+                 "docs_commit.commit_plan refuses plan_path '/abs/wt/../escape.md': it resolves to '/abs/escape.md', which "
+                 "is outside the worktree '/abs/wt'", id="plan escaping by dot-dot"),
+])
+def test_the_one_document_steps_refuse_naming_themselves(method, overrides, message):
+    fake = files()
+    git = FakeGitPort()
+
+    with pytest.raises(ValueError, match=re.escape(message)) as raised:
+        getattr(service(git, fake), method)(**{**one_step_args(method), **overrides})
+
+    assert (type(raised.value), str(raised.value)) == (ValueError, message)
+    assert (git.calls, fake.read) == ([], [])
+
+
+@pytest.mark.parametrize("method, path, body, digest, paths", ONE_DOCUMENT)
+def test_commit_spec_with_nothing_to_commit_and_no_tagged_commit_is_untagged(method, path, body, digest, paths):
+    git = FakeGitPort({ignore(path): not_ignored(path), **on_main(TIP), add_one(path): "", staged_one(path): "",
+                       log(): "docs: by hand\n\nPlan-Hash: 0123abcd\n\n"})
+
+    with pytest.raises(UntaggedDocumentsError) as raised:
+        getattr(service(git, one_file(path, body)), method)(**one_step_args(method))
+
+    assert shape(raised.value) == shape(UntaggedDocumentsError(plan_hash=digest, **paths))
+    assert git.calls == [list(argv) for argv in [ignore(path), *PROBES, add_one(path), staged_one(path), log()]]
+
+
+@pytest.mark.parametrize("method, path, body, digest, paths", ONE_DOCUMENT)
+def test_an_ignored_document_is_hashed_and_never_committed(method, path, body, digest, paths):
+    git = FakeGitPort({ignore(path): "", **on_main(TIP)})
+
+    outcome = getattr(service(git, one_file(path, body)), method)(**one_step_args(method))
+
+    assert outcome == {"plan_hash": digest, "backfilled": [], "documents_committed": False}
+    assert git.calls == [list(argv) for argv in [ignore(path), *PROBES]]

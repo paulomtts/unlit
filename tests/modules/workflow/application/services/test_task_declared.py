@@ -148,6 +148,18 @@ def test_task_has_the_fourteen_phases_in_order():
     assert tuple((phase.name, type(phase)) for phase in TASK.phases) == EXPECTED_PHASES
 
 
+TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
+INTEGRATE_DIGEST = "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1"
+
+
+def test_task_without_a_cap_is_the_fourteen_phases_with_the_digest_it_had():
+    assert TASK.phase_names == tuple(name for name, _ in EXPECTED_PHASES)
+    assert BUILT.service.task() == TASK
+    assert BUILT.service.task(None) == TASK
+    assert TASK.digest() == TASK_DIGEST
+    assert BUILT.service.integrate().digest() == INTEGRATE_DIGEST
+
+
 def test_the_worktree_phase_is_the_real_worktree_step():
     phase = TASK.phase("worktree")
     assert isinstance(phase, Step)

@@ -153,6 +153,16 @@ def run(
         ),
     ),
     verify_from_env: bool = typer.Option(False, "--verify-from-env", hidden=True),
+    workflow: str | None = typer.Option(
+        None,
+        "--workflow",
+        metavar="NAME",
+        hidden=True,
+        help=(
+            "Run with the flow NAME of the profile's [workflow] table instead of the flow task. A name the profile does"
+            " not hold is refused before anything is probed or written. Recorded with the run and kept on resume."
+        ),
+    ),
     isolation: IsolationRequest | None = typer.Option(
         None,
         "--isolation",
@@ -196,6 +206,7 @@ def run(
         verify_json=verify_json(ctx),
         harness_timeouts=tuple(harness_timeouts),
         max_limit_wait_hours=max_limit_wait,
+        workflow=workflow,
     ))
     match settled:
         case RunFlagRefused(option, message):
@@ -215,6 +226,8 @@ def run(
                 harness_timeout=settled.settings.harness_timeout,
                 harness_timeouts=settled.settings.harness_timeouts,
                 max_limit_wait_hours=settled.settings.max_limit_wait_hours,
+                checks=settled.settings.check,
+                task_edits=settled.settings.task_edits,
                 detach=detach,
                 dry_run=dry_run,
             )

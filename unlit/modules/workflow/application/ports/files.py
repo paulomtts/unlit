@@ -3,8 +3,8 @@ from typing import Protocol
 
 
 class Files(Protocol):
-    """Where the workflow's steps list folders, read and append files, and ask whether a path is a folder or a file,
-    where it really is, and whether two paths name one place."""
+    """Where the workflow's steps list folders, read and append files, and ask whether a path is a folder, a file or a
+    link, where it really is, and whether two paths name one place."""
 
     def list_names(self, folder: Path) -> list[str]:
         """The names of the entries, files and folders, in `folder`, in no promised order. An `OSError` when they cannot
@@ -49,4 +49,10 @@ class Files(Protocol):
         """The whole bytes of the regular file at `path`, symlinks followed, nothing decoded.
         `FileNotFoundError(2, "No such file or directory", str(path))` when no regular file is there, a folder included;
         any other `OSError` reading it as the file system gives it."""
+        ...
+
+    def link_target(self, path: Path) -> str | None:
+        """The target the symbolic link at `path` holds, as the link holds it, not followed; `None` when `path` is not a
+        link or is missing. Only the last part of `path` is asked about: the links of its folders are followed. Never
+        raises for a missing path."""
         ...

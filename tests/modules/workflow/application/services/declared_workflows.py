@@ -16,6 +16,7 @@ from tests.fakes.fake_role_files import FakeRoleFiles
 from tests.fakes.fake_scratch import FakeScratch
 from tests.fakes.fake_suite_logs import FakeSuiteLogs
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
@@ -28,7 +29,7 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.domain.errors import RoleBundleError
 from unlit.modules.workflow.domain.roles import Policy, RoleBundle
 
-ROLES = ("coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic")
+ROLES = ("coder", "explorer", "fixer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic")
 POLICY = Policy(allowed_tools=["Read"], default_model={"claude": "sonnet"}, max_attempts=1)
 NOW = datetime(2026, 12, 3, tzinfo=UTC)
 
@@ -46,11 +47,17 @@ def role_files(**held: RoleBundle | RoleBundleError | None) -> FakeRoleFiles:
 
 
 class CountingRoleFiles(FakeRoleFiles):
-    """`role_files()`, recording in `loaded` every role name `load` was asked for, in order."""
+    """`role_files()`, recording in `loaded` every role name `load` was asked for, in order, and in `listed` how many
+    times `names` was asked."""
 
     def __init__(self) -> None:
         super().__init__(role_files().bundles)
         self.loaded: list[str] = []
+        self.listed = 0
+
+    def names(self) -> list[str]:
+        self.listed += 1
+        return super().names()
 
     def load(self, name: str) -> RoleBundle:
         self.loaded.append(name)
@@ -78,6 +85,7 @@ class Declared:
     rollup: RollupService
     verify: VerifyService
     merge_gate: MergeGateService
+    checks: CheckService
 
 
 def declared(roles: RoleFiles | None = None) -> Declared:
@@ -91,10 +99,11 @@ def declared(roles: RoleFiles | None = None) -> Declared:
     rollup = RollupService(FakeBoardPort())
     verify = VerifyService(FakeCommandRunner(), FakeSuiteLogs())
     merge_gate = MergeGateService(git, files)
+    checks = CheckService(FakeCommandRunner(), FakeSuiteLogs(), files, git)
     service = DeclaredWorkflowsService(
-        worktree, plan_check, docs_commit, rollup, verify, merge_gate, role_files() if roles is None else roles
+        worktree, plan_check, docs_commit, rollup, verify, merge_gate, checks, role_files() if roles is None else roles
     )
-    return Declared(service, worktree, plan_check, docs_commit, rollup, verify, merge_gate)
+    return Declared(service, worktree, plan_check, docs_commit, rollup, verify, merge_gate, checks)
 
 
 def bind(gate: Callable[..., object], values: Mapping[str, object]) -> dict[str, object]:

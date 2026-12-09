@@ -1,5 +1,5 @@
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
@@ -23,6 +23,8 @@ class IsolatingLauncher:
         timeout: float,
         stdout_path: Path,
         on_spawn: Callable[[subprocess.Popen[bytes]], None] | None = None,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
     ) -> Outcome:
         """The direct launcher's answer for the form's prefix followed by `argv`, every other argument passed on as given.
 
@@ -30,5 +32,11 @@ class IsolatingLauncher:
         missing isolation tool is the direct launcher's `FileNotFoundError`: nothing is probed here.
         """
         return self._direct.run_direct(
-            self._form.wrap(argv), cwd=cwd, timeout=timeout, stdout_path=stdout_path, on_spawn=on_spawn
+            self._form.wrap(argv),
+            cwd=cwd,
+            timeout=timeout,
+            stdout_path=stdout_path,
+            on_spawn=on_spawn,
+            env=env,
+            pass_fds=pass_fds,
         )

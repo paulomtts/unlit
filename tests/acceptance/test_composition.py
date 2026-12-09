@@ -1,9 +1,12 @@
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import textwrap
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -267,6 +270,162 @@ _BUSY_WALK = _APP + textwrap.dedent(
 )
 
 
+_EDITED_WALKS = textwrap.dedent(
+    """
+    import json
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
+    from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
+    from unlit.modules.runs.domain.errors import SubtaskWalkError
+    from unlit.modules.workflow.contract import WalkRefused
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    repo = Path(sys.argv[1])
+    subtask = SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt")
+
+
+    class Recording:
+        def __init__(self):
+            self.commands = []
+
+        def walk_subtask(self, cmd):
+            self.commands.append(cmd)
+            return WalkRefused(None, "recorded")
+
+
+    def walked(task_edits):
+        run = Run(
+            id="20261208T090000Z-c3c3c3c3", workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m6",
+            status="started", started_at="2026-12-08T09:00:00Z",
+            config=RunConfig(check=CheckConfig(commands=["chk --all"], max_fixes=3, protected=[]), task_edits=task_edits),
+        )
+        workflow = Recording()
+        walker = WorkflowSubtaskWalker(workflow, run, repo.parent / "run")
+        walks = {
+            "task": lambda: walker.walk_task(
+                story_id=STORY, subtask=subtask, repo_dir=repo, commands=(),
+                card=Card(id=CARD, title="Do it", status="todo", parent_id=STORY),
+                parent_story=Card(id=STORY, title="Story", status="in_progress"),
+                extra_context={}, stop=StopSignal(), resume_from=None,
+            ),
+            "integrate": lambda: walker.walk_integrate(
+                story_id=STORY, subtask=subtask, repo_dir=repo, commands=(), extra_context={}, stop=None,
+                resume_from=None,
+            ),
+            "repair": lambda: walker.walk_repair(
+                story_id=STORY, subtask=subtask, repo_dir=repo, commands=(), extra_context={}, stop=None,
+                resume_from=None,
+            ),
+        }
+        sent = {}
+        for name, walk in walks.items():
+            try:
+                walk()
+            except SubtaskWalkError:
+                pass
+            cmd = workflow.commands[-1]
+            sent[name] = [cmd.workflow, cmd.task_edits]
+        return sent
+
+
+    print(json.dumps({
+        "edited": walked({"name": "task", "remove": ["validate_plan"]}),
+        "plain": walked(None),
+    }), flush=True)
+    """
+)
+
+
+_CHECKER = textwrap.dedent(
+    """
+    import json
+    import sys
+    mode = sys.argv[1]
+    if mode == "clean":
+        print(json.dumps({"findings": []}))
+    elif mode == "findings":
+        print(json.dumps({"findings": [{"message": "the shim is untested", "file": "shim.py", "line": 3}]}))
+        sys.exit(1)
+    else:
+        print("not json")
+    """
+)
+
+
+@dataclass(frozen=True)
+class Checker:
+    """A run's checker as `CheckConfig` holds it: `commands` and `protected` lists, `max_fixes` an int."""
+
+    commands: list[str]
+    max_fixes: int = 2
+    protected: list[str] = field(default_factory=list)
+
+
+_REPAIR_WALK = _APP + textwrap.dedent(
+    """
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.kernel.stop import StopSignal
+    from unlit.modules.runs.contract import CheckConfig, Run, RunConfig, SubtaskRun
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
+    from unlit.modules.runstore.domain.store_layout import StoreLayout
+    STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
+    MARKER = "the shim at shim.py is untested, marker 7f3a"
+    repo, run_id, worktree, mode = Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), sys.argv[5]
+    check = None if mode == "unchecked" else CheckConfig(commands=["chk"])
+    extra = {"check": {
+        "clean": False,
+        "count": 1,
+        "findings": [{"command": "chk", "message": MARKER, "file": None, "line": None, "rule": None, "fix": None,
+                      "hint": None}],
+        "detail": "1 finding(s) from the check:\\n- " + MARKER,
+        "protected": {},
+    }}
+    if mode == "reserved":
+        extra["branch"] = "m6/elsewhere"
+    stop = StopSignal()
+    if mode == "paused":
+        stop.request("pause")
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    folder = StoreLayout(app.settings.data_dir).run_path(run_id)
+    run = Run(
+        id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m6",
+        status="started", started_at="2026-12-08T09:00:00Z", config=RunConfig(check=check),
+    )
+    ended, raised = None, None
+    try:
+        app.runstore.record_run(RecordRun({
+            "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m6",
+            "status": "started", "started_at": "2026-12-08T09:00:00Z",
+        }))
+        app.runstore.record_story(
+            RecordStory({"card_id": STORY, "title": "Story", "level": 0, "status": "started"})
+        )
+        app.runstore.record_subtask_row(RecordSubtaskRow(STORY, {
+            "card_id": CARD, "branch": "m6/" + CARD[:8], "base_branch": "main", "status": "started",
+        }))
+        try:
+            end = WorkflowSubtaskWalker(app.workflow, run, folder).walk_repair(
+                story_id=STORY,
+                subtask=SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=worktree),
+                repo_dir=repo,
+                commands=("git rev-parse --verify HEAD",),
+                extra_context=extra,
+                stop=stop,
+                resume_from=None,
+            )
+            ended = [end.status, end.failed_phase]
+        except Exception as error:
+            raised = [type(error).__name__, str(error)]
+    finally:
+        app.runstore.release_run(ReleaseRun(held.token))
+    prompts = [each.read_text(encoding="utf-8") for each in sorted(folder.rglob("prompt.txt"))]
+    print(json.dumps({"ended": ended, "raised": raised, "marked": any(MARKER in each for each in prompts)}), flush=True)
+    """
+)
+
+
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
 
@@ -296,6 +455,12 @@ def a_stand_in_path(tmp_path: Path) -> str:
     stand_in.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     stand_in.chmod(0o755)
     return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
+def a_checker(tmp_path: Path, mode: str) -> str:
+    script = tmp_path / "checker.py"
+    script.write_text(_CHECKER, encoding="utf-8")
+    return f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {mode}"
 
 
 def child(script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
@@ -394,6 +559,16 @@ def test_a_busy_journal_crosses_the_walker_as_the_stores_refusal(tmp_path: Path)
     assert raised == ["RecordsRefusedError", "StoreBusyError", True]
 
 
+def test_the_walker_hands_the_runs_edits_to_the_walk(tmp_path: Path) -> None:
+    walks = json.loads(finished(child(_EDITED_WALKS, str(tmp_path / "repo"))))
+
+    flow = {"name": "task", "remove": ["validate_plan"]}
+    assert walks == {
+        "edited": {"task": ["task", flow], "integrate": ["integrate", None], "repair": ["repair", flow]},
+        "plain": {"task": ["task", None], "integrate": ["integrate", None], "repair": ["repair", None]},
+    }
+
+
 def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processes(tmp_path: Path) -> None:
     repo = a_repository(tmp_path)
     app, data = an_app(tmp_path)
@@ -423,3 +598,144 @@ def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tm
 
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
         WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
+
+
+def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    assert WorkflowControllerSteps(app.workflow).workflow_digests(None, None) == {
+        "task": "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
+        "integrate": "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1",
+    }
+
+
+@pytest.mark.parametrize("max_fixes, task_edits, names", [
+    pytest.param(None, None, ["task", "integrate"], id="no cap and no flow: task and integrate"),
+    pytest.param(2, None, ["task", "integrate", "repair"], id="a cap adds repair"),
+    pytest.param(None, {"remove": ["spec"]}, ["task", "integrate"], id="a flow with no cap: task and integrate"),
+    pytest.param(1, {"remove": ["spec"]}, ["task", "integrate", "repair"], id="a flow with a cap adds repair"),
+])
+def test_the_steps_adapter_answers_the_workflows_its_fake_answers(tmp_path: Path, max_fixes, task_edits, names) -> None:
+    app, _ = an_app(tmp_path)
+
+    assert list(WorkflowControllerSteps(app.workflow).workflow_digests(max_fixes, task_edits)) == names
+
+
+def test_the_steps_adapter_raises_what_workflow_refuses_of_a_declaration(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(RuntimeError) as caught:
+        WorkflowControllerSteps(app.workflow).workflow_digests(None, {"steps": ["worktree"]})
+
+    assert (type(caught.value).__name__, caught.value.problems) == (
+        "InvalidWorkflowError", (("steps[0]", "'worktree' is placed by the engine and is not written"),),
+    )
+
+
+def test_the_runs_steps_adapter_checks_a_clean_worktree(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+
+    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[a_checker(tmp_path, "clean")]))
+
+    assert verdict.report is not None
+    assert (verdict.kind, verdict.detail, verdict.report["clean"], verdict.report["count"], verdict.report["protected"]) == (
+        "clean", "", True, 0, {},
+    )
+
+
+def test_the_runs_steps_adapter_answers_findings_with_the_report(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+
+    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[a_checker(tmp_path, "findings")]))
+
+    assert verdict.report is not None
+    findings = verdict.report["findings"]
+    assert isinstance(findings, list)
+    assert (verdict.kind, verdict.detail, verdict.report["clean"], verdict.report["count"], findings[0]["message"]) == (
+        "findings", "", False, 1, "the shim is untested",
+    )
+    assert list(verdict.report) == ["clean", "count", "findings", "detail", "protected"]
+
+
+def test_the_runs_steps_adapter_fingerprints_the_run_s_protected_paths(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path, {"unlit.toml": "[check]\n", "guard.md": "keep\n", "free.md": "edit\n"})
+    app, _ = an_app(tmp_path)
+
+    verdict = WorkflowControllerSteps(app.workflow).check(
+        repo, Checker(commands=[a_checker(tmp_path, "clean")], protected=["guard.md"]),
+    )
+
+    assert verdict.report is not None
+    protected = verdict.report["protected"]
+    assert isinstance(protected, dict)
+    assert (verdict.kind, sorted(protected)) == ("clean", ["guard.md", "unlit.toml"])
+
+
+def test_the_runs_steps_adapter_answers_a_broken_checker_with_its_message(tmp_path: Path) -> None:
+    repo = a_repository(tmp_path)
+    app, _ = an_app(tmp_path)
+    command = a_checker(tmp_path, "broken")
+
+    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[command]))
+
+    assert (verdict.kind, verdict.report, verdict.detail.startswith(f"{command} printed no findings document")) == (
+        "broken", None, True,
+    ), verdict.detail
+
+
+def test_the_runs_steps_adapter_refuses_a_worktree_that_is_not_there_as_a_value_error(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(ValueError, match="check.run needs an existing absolute worktree directory"):
+        WorkflowControllerSteps(app.workflow).check(tmp_path / "nowhere", Checker(commands=[a_checker(tmp_path, "clean")]))
+
+
+REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
+
+
+def a_repair_walk(tmp_path: Path, run_id: str, mode: str) -> dict[str, object]:
+    repo = a_repository(tmp_path)
+    worktree = tmp_path / "wt"
+    git(repo, "worktree", "add", "-b", "m6/6215a331", str(worktree), "main")
+    return json.loads(finished(child(
+        _REPAIR_WALK, str(tmp_path / "data"), str(repo), run_id, str(worktree), mode,
+        env={"PATH": a_stand_in_path(tmp_path)},
+    )))
+
+
+def test_a_repair_walk_walks_the_repair_workflow_from_the_seeded_report(tmp_path: Path) -> None:
+    walked = a_repair_walk(tmp_path, "20261208T090000Z-a3a3a3a3", "checked")
+
+    assert walked == {"ended": ["escalated", "fix"], "raised": None, "marked": True}
+
+
+def test_a_repair_walk_is_given_the_integrations_stop_and_parks_on_a_pause(tmp_path: Path) -> None:
+    walked = a_repair_walk(tmp_path, "20261208T090000Z-a6a6a6a6", "paused")
+
+    assert walked == {"ended": ["stopped", None], "raised": None, "marked": False}
+
+
+def test_a_repair_walk_of_a_run_with_no_checker_is_refused_by_the_workflow(tmp_path: Path) -> None:
+    walked = a_repair_walk(tmp_path, "20261208T090000Z-a4a4a4a4", "unchecked")
+
+    assert walked == {"ended": None, "raised": ["SubtaskWalkError", REPAIR_REFUSED], "marked": False}
+
+
+def test_a_repair_walk_given_a_reserved_key_is_refused_by_the_workflow(tmp_path: Path) -> None:
+    walked = a_repair_walk(tmp_path, "20261208T090000Z-a5a5a5a5", "reserved")
+    raised = walked["raised"]
+
+    assert isinstance(raised, list)
+    assert (walked["ended"], raised[0], raised[1].startswith("extra_context supplies 'branch', which the engine owns")) == (
+        None, "SubtaskWalkError", True,
+    ), raised
+
+
+def test_the_root_help_lists_check(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+    shown = CliRunner().invoke(app.cli, ["--help"], obj=app)
+    rows = [line.strip("│ ") for line in re.sub(r"\x1b\[[0-9;]*m", "", shown.stdout).splitlines()]
+    listed = [row for row in rows if row.startswith("check ") and "Check that the board has the shape a run accepts" in row]
+    assert (shown.exit_code, len(listed)) == (0, 1)

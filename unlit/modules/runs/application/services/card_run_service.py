@@ -7,12 +7,13 @@ from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.card_outcome_comment import card_outcome_comment
 from unlit.modules.runs.application.logic.card_run_status import card_run_status
+from unlit.modules.runs.application.logic.relaunch_command import flow_name
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.domain.errors import ClaimedError, ClaimHeldError, LeaseHeldError, RunIsLiveError
-from unlit.modules.runs.domain.models import Launcher, Run
+from unlit.modules.runs.domain.models import CheckConfig, Launcher, Run
 from unlit.modules.runs.domain.preflight import CardPreflight
 
 DriverFactory = Callable[[Run], SubtaskDriver]
@@ -52,6 +53,8 @@ class CardRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """Run the card `card_id` of the repository at `root` once, and answer its payload.
 
@@ -81,6 +84,8 @@ class CardRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
+            task_edits=task_edits,
         )
         with self.recorded(pre) as token:
             return self.engine(pre, token, commands=commands, allow_no_verification=allow_no_verification)
@@ -148,7 +153,7 @@ class CardRunService:
         comment = card_outcome_comment(
             run_id=pre.run_id, card=pre.card, drive=drive, stop=stop, branch=pre.branch, token=token,
             branch_prefix=pre.run_record.branch_prefix, base_branch=pre.base_branch,
-            gated=bool(commands) or allow_no_verification,
+            gated=bool(commands) or allow_no_verification, workflow=flow_name(pre.run_record.config.task_edits),
         )
         if comment is not None:
             self._comments.enqueue(comment, run_id=pre.run_id, now=self._clock.now())

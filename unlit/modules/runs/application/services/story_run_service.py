@@ -4,7 +4,7 @@ from typing import Any
 
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
-from unlit.modules.runs.domain.models import Launcher
+from unlit.modules.runs.domain.models import CheckConfig, Launcher
 
 
 class StoryRunService:
@@ -29,15 +29,17 @@ class StoryRunService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """Run every remaining subtask of the story `story` of the repository at `root`, and answer the report.
 
         The story preflight's refusals propagate unchanged, nothing held, recorded, built or driven. The run is a
         `milestone` run of the story's milestone, one lane at a time, its `story_id` the story, recorded with the given
-        suite, opt-out, launcher, warning, harness timeouts and limit wait; the engine's refusals and exceptions propagate
-        unchanged. A clean run is recorded `done` and reports `done_payload`'s shape with no `integrated` key; a story
-        with nothing left to run reports the same with no level and nothing driven. A pause, a cancel and an escalation
-        report as a milestone run's do.
+        suite, opt-out, launcher, warning, harness timeouts, limit wait, checker and task edits; the engine's refusals and
+        exceptions propagate unchanged. A clean run is recorded `done` and reports `done_payload`'s shape with no
+        `integrated` key; a story with nothing left to run reports the same with no level and nothing driven. A pause,
+        a cancel and an escalation report as a milestone run's do.
         """
         pre = self._preflight.preflight(
             story,
@@ -51,6 +53,8 @@ class StoryRunService:
             harness_timeout=harness_timeout,
             harness_timeouts=harness_timeouts,
             max_limit_wait_hours=max_limit_wait_hours,
+            checks=checks,
+            task_edits=task_edits,
         )
         with self._engine.recorded(pre) as recorded:
             return await self._engine.run(

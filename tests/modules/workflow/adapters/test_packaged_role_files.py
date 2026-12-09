@@ -17,7 +17,7 @@ required_capabilities = []
 claude = "sonnet"
 """
 
-SHIPPED = ["coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
+SHIPPED = ["coder", "explorer", "fixer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
 
 DEFAULT_MODELS = {
     "explorer": "sonnet",
@@ -28,6 +28,7 @@ DEFAULT_MODELS = {
     "coder": "sonnet",
     "reviewer": "opus",
     "resolver": "opus",
+    "fixer": "opus",
 }
 
 SHIPPED_FILES = sorted(
@@ -344,14 +345,14 @@ def test_the_packaged_bundles_sit_beside_the_adapter():
     assert shipped("coder").name == "coder"
 
 
-def test_the_packaged_bundles_are_the_twenty_seven_files_of_am():
+def test_the_packaged_bundles_are_the_thirty_shipped_files():
     bundles = PackagedRoleFiles.BUNDLES
     found = sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*") if path.is_file())
     assert found == SHIPPED_FILES
-    assert len(found) == 27
+    assert len(found) == 30
 
 
-def test_the_names_are_exactly_the_eight_shipped_roles():
+def test_the_names_are_exactly_the_nine_shipped_roles():
     assert PackagedRoleFiles(LocalFiles()).names() == SHIPPED
 
 
@@ -423,3 +424,47 @@ def test_the_resolver_vendors_no_methodology():
 ])
 def test_the_resolver_prompt_states_the_merge_rules(rule):
     assert rule in shipped("resolver").system
+
+
+def test_the_fixer_policy_allows_editing_and_retries_once_on_opus():
+    policy = shipped("fixer").policy
+    assert policy.allowed_tools == ["Bash", "Read", "Edit", "Write", "Grep", "Glob"]
+    assert policy.max_attempts == 2
+    assert policy.default_model == {"claude": "opus"}
+    assert policy.required_capabilities == []
+
+
+def test_the_fixer_policy_file_is_the_resolvers_byte_for_byte():
+    bundles = PackagedRoleFiles.BUNDLES
+    assert (bundles / "fixer" / "policy.toml").read_bytes() == (bundles / "resolver" / "policy.toml").read_bytes()
+
+
+def test_the_fixer_vendors_no_methodology():
+    folder = PackagedRoleFiles.BUNDLES / "fixer"
+    assert shipped("fixer").methodology == {}
+    assert not (folder / "methodology").exists()
+    assert (folder / "VENDORED.lock").read_bytes() == b"vendored = []\n"
+
+
+@pytest.mark.parametrize("rule", [
+    pytest.param("never the check", id="the prompt fixes the code never the check"),
+    pytest.param("Never create, change or delete a path", id="the prompt forbids touching a protected path"),
+    pytest.param("`findings`", id="the prompt names the findings section"),
+    pytest.param("`feedback`", id="the prompt names the feedback section"),
+    pytest.param("`checks`", id="the prompt names the checks section"),
+    pytest.param("`protected`", id="the prompt names the protected section"),
+    pytest.param("refuses the whole fix", id="the prompt says a touched protected path refuses the fix"),
+    pytest.param("`verification`", id="the prompt names the verification section"),
+    pytest.param("git add", id="the prompt stages the fix"),
+    pytest.param("git commit", id="the prompt commits the fix"),
+    pytest.param("leave the tree clean", id="the prompt leaves the tree clean"),
+    pytest.param("Uncommitted work is refused", id="the prompt says uncommitted work is refused"),
+    pytest.param("rewrites or discards history", id="the prompt forbids rewriting history"),
+    pytest.param("result file", id="the prompt asks for the result file"),
+])
+def test_the_fixer_prompt_states_the_fix_rules(rule):
+    assert rule in shipped("fixer").system
+
+
+def test_the_fixer_prompt_names_no_checker():
+    assert "xarch" not in shipped("fixer").system.lower()

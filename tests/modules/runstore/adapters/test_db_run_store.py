@@ -4000,6 +4000,18 @@ _PLAN = PhaseRun(name="plan", kind="agent", status="done", started_at=NOW, ended
 _TREE_TABLES = ("attempts", "phases", "subtasks", "stories", "runs")
 
 
+_OWN_STEPS_OUT_OF_NAME_ORDER = {
+    "name": "task",
+    "step": {
+        "zed": {"after": "implement", "run": ["true"]},
+        "alpha": {"after": "implement", "run": ["true"]},
+        "lint": {"after": "review", "run": ["true"]},
+        "build": {"after": "lint", "run": ["true"]},
+    },
+}
+"""A flow whose step tables are written out of their names' order."""
+
+
 def _configured(repo: Path, **fields: Any) -> Run:
     run = _run(repo)
     return run.model_copy(update={"config": run.config.model_copy(update=fields)})
@@ -4261,6 +4273,12 @@ def _failed_phase(store: DbRunStore, repo: Path, detail: str = "gate failed: 2 t
     ),
     pytest.param(
         lambda store, repo: store.record_run(_run(repo, status="cancelled")), lambda run: run.status, "canceled", id="legacy-cancelled"
+    ),
+    pytest.param(
+        lambda store, repo: store.record_run(_configured(repo, task_edits=_OWN_STEPS_OUT_OF_NAME_ORDER)),
+        lambda run: list(run.config.task_edits["step"]),
+        ["zed", "alpha", "lint", "build"],
+        id="flow-step-order",
     ),
 ])
 def test_a_recorded_value_round_trips_through_load_run_and_a_rebuild(tmp_path, record, read, expected):

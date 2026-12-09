@@ -1,8 +1,16 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from unlit.kernel.logic.canceled import canonical_status
 
@@ -125,6 +133,26 @@ class HarnessAssignment(_Model):
     model: str = Field(min_length=1)
 
 
+class CheckConfig(BaseModel):
+    """The checker of a run: the commands that check a subtask's work, how many times the fixer may run for one
+    subtask, and the paths, relative to the repository, the fixer may not change.
+
+    `commands` holds at least one command, each a non-empty string, kept in order. `max_fixes` is 1 to 5, 2 when not
+    given. `protected` is `[]` when not given. An unknown key or a value out of bounds is a validation error, and so is
+    assigning a field. What `model_dump(mode="json")` or `model_dump_json()` gives loads back equal.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    commands: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    max_fixes: int = Field(default=2, ge=1, le=5)
+    protected: list[str] = Field(default_factory=list)
+
+
+STEP_ORDER_KEY = "task_step_order"
+"""The key of a dumped `RunConfig` that keeps the order of its flow's step tables."""
+
+
 class RunConfig(_Model):
     """The knobs a run was started with, recorded so resume reuses them. A payload without any one key loads with that
     key's default."""
@@ -154,6 +182,46 @@ class RunConfig(_Model):
 
     max_limit_wait_hours: float = Field(default=DEFAULT_MAX_LIMIT_WAIT_HOURS, ge=0, allow_inf_nan=False)
     """The longest wait for a usage-limit reset before the phase escalates; 0 never waits."""
+
+    check: CheckConfig | None = None
+    """The checker the run runs with; `None` means the run has no checker. A config without a checker dumps without the
+    `check` key in every dump mode, nested or not; a payload without the key, or with `null`, loads as `None`."""
+
+    task_edits: dict[str, Any] | None = None
+    """The document of the flow the run walks, as the profile handed it; `None` means the run has no declaration. Any
+    JSON object is accepted and dumped as given; a value that is not an object is a validation error. A config without
+    it dumps without the `task_edits` key in every dump mode, nested or not; a payload without the key, or with `null`,
+    loads as `None`.
+
+    The order of the tables of its `step` table is the flow's order, and it survives a store that sorts the keys of what
+    it keeps: when that table holds two tables or more, every dump also carries `task_step_order`, their names in order,
+    and a payload with `task_step_order` loads with the `step` table in that order. A `task_step_order` that does not
+    name exactly the tables of the `step` table, or that comes without one, is a validation error."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _step_order_restored(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or STEP_ORDER_KEY not in data:
+            return data
+        restored = dict(data)
+        order = restored.pop(STEP_ORDER_KEY)
+        edits = restored.get("task_edits")
+        tables = edits.get("step") if isinstance(edits, dict) else None
+        if not (isinstance(tables, dict) and isinstance(order, list) and sorted(map(str, order)) == sorted(tables)):
+            raise ValueError(f"{STEP_ORDER_KEY} must name exactly the tables of task_edits.step")
+        restored["task_edits"] = {**edits, "step": {name: tables[name] for name in order}}
+        return restored
+
+    @model_serializer(mode="wrap")
+    def _without_absent_values(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        dumped = handler(self)
+        for key in ("check", "task_edits"):
+            if getattr(self, key) is None:
+                dumped.pop(key, None)
+        tables = self.task_edits.get("step") if self.task_edits is not None else None
+        if isinstance(tables, dict) and len(tables) > 1:
+            dumped[STEP_ORDER_KEY] = list(tables)
+        return dumped
 
 
 class Run(_Model):

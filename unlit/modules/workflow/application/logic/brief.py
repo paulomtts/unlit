@@ -1,5 +1,6 @@
-"""Composing one dispatch's brief: the role's instructions, the process-safety rule, the methodology, the rendered
-prompt, the result contract and the feedback, in that order."""
+"""Composing one dispatch's brief, and the standing text every brief of a phase starts with: the role's instructions,
+the process-safety rule, the methodology, the repository's instructions, the rendered prompt, the engine notes, the
+result contract and the feedback, in that order."""
 
 import json
 from pathlib import Path
@@ -17,6 +18,9 @@ METHODOLOGY_HEADING_PREFIX = "## methodology: "
 RESULT_HEADING = "## Result contract"
 """Heading of the section that says where the result file goes and what schema it follows."""
 
+INSTRUCTIONS_HEADING = "## Instructions of this repository"
+"""Heading of the part that carries the instructions a repository wrote for the step."""
+
 PROCESS_SAFETY_BLOCK = """\
 ## Process safety
 
@@ -29,6 +33,30 @@ or by the PID you recorded for it."""
 """The rule against broad process kills that every brief carries."""
 
 
+def standing_text(role: RoleBundle, instructions: str | None, notes: str | None) -> str:
+    """What every brief of a phase holds before its rendered prompt, then `notes`, as `compose_brief` joins them.
+
+    The parts are those `compose_brief` starts with (the role's system text, left out when it is only newlines;
+    `PROCESS_SAFETY_BLOCK`; one part per methodology file; `INSTRUCTIONS_HEADING` and `instructions` when
+    `instructions` is not blank), then `notes` when it is not blank; each stripped of leading and trailing newlines,
+    joined by one blank line, ending in one newline. With `notes` `None` or blank, every brief `compose_brief` gives for
+    `role` and `instructions` starts with it, directly followed by a newline."""
+    parts = _standing_parts(role, instructions)
+    if notes is not None and notes.strip():
+        parts.append(notes)
+    return "\n\n".join(part.strip("\n") for part in parts) + "\n"
+
+
+def _standing_parts(role: RoleBundle, instructions: str | None) -> list[str]:
+    parts: list[str] = [role.system] if role.system.strip("\n") else []
+    parts.append(PROCESS_SAFETY_BLOCK)
+    for filename, body in role.methodology.items():
+        parts.append(METHODOLOGY_HEADING_PREFIX + filename + "\n" + body.strip("\n"))
+    if instructions is not None and instructions.strip():
+        parts.append(INSTRUCTIONS_HEADING + "\n" + instructions.strip("\n"))
+    return parts
+
+
 def compose_brief(
     role: RoleBundle,
     rendered: RenderedPrompt,
@@ -36,19 +64,22 @@ def compose_brief(
     result_path: Path | str | None = None,
     result_model: type[ResultSchema] | None = None,
     feedback: str | None = None,
+    instructions: str | None = None,
+    notes: str | None = None,
 ) -> str:
     """The whole brief for one dispatch, its parts separated by one blank line and ending in one newline.
 
     The parts are the role's system text (left out when it is only newlines), `PROCESS_SAFETY_BLOCK`, one part per
-    methodology file, `rendered.text`, the result contract when both `result_path` and `result_model` are given, and
-    `feedback` when it is not blank. Half a contract, or a result path that is not absolute, raises `EngineError`
-    naming the rendered phase.
+    methodology file, `INSTRUCTIONS_HEADING` and `instructions` when `instructions` is not blank, `rendered.text`,
+    `notes` (an engine notes section) when it is not blank, the result contract when both `result_path` and
+    `result_model` are given, and `feedback` when it is not blank. With `instructions` and `notes` `None` or blank, the
+    brief is the one composed without them. Half a contract, or a result path that is not absolute, raises
+    `EngineError` naming the rendered phase.
     """
-    parts: list[str] = [role.system] if role.system.strip("\n") else []
-    parts.append(PROCESS_SAFETY_BLOCK)
-    for filename, body in role.methodology.items():
-        parts.append(METHODOLOGY_HEADING_PREFIX + filename + "\n" + body.strip("\n"))
+    parts = _standing_parts(role, instructions)
     parts.append(rendered.text)
+    if notes is not None and notes.strip():
+        parts.append(notes)
     contract = _result_contract(rendered.phase, result_path, result_model)
     if contract is not None:
         parts.append(contract)

@@ -1,9 +1,11 @@
+from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
-from unlit.cli.dependencies import profile_controller
+from unlit.cli.dependencies import profile_controller, workflow_controller
 from unlit.cli.terminal import fail, show
 from unlit.modules.profile.contract import (
     Checked,
@@ -13,11 +15,13 @@ from unlit.modules.profile.contract import (
     ExplainProfile,
     Invalid,
     NewProfile,
+    Profile,
     Refused,
     Unknown,
     Unreadable,
     Written,
 )
+from unlit.modules.workflow.contract import CheckFlows, DeclarationProblem, FlowsRefused
 
 app = typer.Typer(help="The repository profile, unlit.toml.")
 
@@ -27,24 +31,47 @@ _Folder = typer.Argument(Path("."), readable=False, help="The folder to write un
 _Pretty = typer.Option(False, "--pretty", help="Print indented JSON.")
 
 
-def _file(path: Path) -> Path:
+def profile_file(path: Path) -> Path:
+    """The profile file `path` names: `path/unlit.toml` when `path` is a folder, else `path` itself."""
     return path / _FILE if path.is_dir() else path
+
+
+def invalid_profile(path: Path, problems: list[tuple[str, str]], pretty: bool) -> NoReturn:
+    """Print the `ProfileInvalid` envelope, message `<n> problem(s) in <path>` and `problems` as `{key, message}` in the
+    order given; then exit with 1."""
+    fail(
+        "ProfileInvalid",
+        f"{len(problems)} problem{'s' if len(problems) != 1 else ''} in {path}",
+        pretty=pretty,
+        problems=[{"key": key, "message": message} for key, message in problems],
+    )
+
+
+def flow_problems(problems: Iterable[DeclarationProblem]) -> list[tuple[str, str]]:
+    """`problems` as `(key, message)`, in order."""
+    return [(problem.key, problem.message) for problem in problems]
+
+
+def _refused(ctx: typer.Context, profile: Profile) -> list[tuple[str, str]]:
+    documents = profile.flow_documents
+    if not documents:
+        return []
+    judged = workflow_controller(ctx).check_flows(CheckFlows(documents, profile.fix_cap))
+    return flow_problems(judged.problems) if isinstance(judged, FlowsRefused) else []
 
 
 @app.command()
 def check(ctx: typer.Context, path: Path = _Path, pretty: bool = _Pretty) -> None:
     """Validate the profile and show the values in force."""
-    path = _file(path)
+    path = profile_file(path)
     match profile_controller(ctx).check(CheckProfile(path)):
         case Checked(profile, found):
+            refused = _refused(ctx, profile)
+            if refused:
+                invalid_profile(path, refused, pretty)
             show({"path": str(path), "found": found, "profile": profile.as_document()}, pretty=pretty)
         case Invalid(problems):
-            fail(
-                "ProfileInvalid",
-                f"{len(problems)} problem{'s' if len(problems) != 1 else ''} in {path}",
-                pretty=pretty,
-                problems=[{"key": p.key, "message": p.message} for p in problems],
-            )
+            invalid_profile(path, [(p.key, p.message) for p in problems], pretty)
         case Unreadable(reason):
             fail("ProfileUnreadable", reason, pretty=pretty)
 

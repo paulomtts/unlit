@@ -51,3 +51,10 @@ class DiskFiles(Files):
         if data is None:
             raise FileNotFoundError(2, "No such file or directory", str(path))
         return data
+
+    def link_target(self, path: Path) -> str | None:
+        """The text of the link at `path` when it is a symbolic link, dangling or not; `None` for anything else or a
+        missing path."""
+        if not path.is_symlink():
+            return None
+        return str(path.readlink())

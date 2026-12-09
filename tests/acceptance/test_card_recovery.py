@@ -1,6 +1,8 @@
 import json
 import os
+import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -165,3 +167,22 @@ def test_a_card_run_with_no_suite_is_told_a_command_that_works(trial: Trial) -> 
         ), envelope
 
     assert trial.run_card("A")[1]["data"]["status"] == "done"
+
+
+def test_a_card_run_given_a_checker_refuses_to_resume_from_a_checkpoint_saved_with_none(trial: Trial) -> None:
+    code, envelope = trial.run_card("A")
+    run_id = envelope["data"]["run_id"]
+    assert (code, envelope["data"]["status"]) == (1, "escalated"), envelope
+    with sqlite3.connect(trial.app.settings.data_dir / "runs.db") as db:
+        db.execute(
+            "UPDATE runs SET config = json_set(config, '$.check', json(?)) WHERE id = ?",
+            (json.dumps({"commands": ["c"], "max_fixes": 3, "protected": []}), run_id),
+        )
+    trial.gate.touch()
+
+    code, envelope = trial.resume(run_id)
+
+    assert (code, envelope["error"]["type"]) == (3, "CheckpointMismatchError"), envelope
+    saved, current = re.findall(r"digest ([0-9a-f]{64})", envelope["error"]["message"])
+    assert envelope["error"]["message"].startswith("workflow changed since checkpoint: "), envelope
+    assert saved != current, envelope

@@ -9,7 +9,7 @@ from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.domain.errors import ClaimedError
-from unlit.modules.runs.domain.models import Launcher, Run, RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, Launcher, Run, RunConfig
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
 
@@ -48,6 +48,8 @@ class StoryPreflightService:
         harness_timeout: float | None = None,
         harness_timeouts: Mapping[str, float] | None = None,
         max_limit_wait_hours: float = 0.0,
+        checks: CheckConfig | None = None,
+        task_edits: Mapping[str, object] | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of a run of the story `story` read and decided, in the repository at `root`, an absolute path.
 
@@ -64,9 +66,10 @@ class StoryPreflightService:
         It then refreshes git once, its only side effect, letting `RepositoryBusyError` and `WorkflowStepError`
         propagate with the clock unread, then reads the clock once for the run's id, minted from the story's id, and
         its record: a `started` milestone run of the story's milestone, one story at a time, its `story_id` the story,
-        with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts and limit wait. The plan holds the
-        story last, after the done direct blockers whose tip is a local branch; a story out of play plans nothing and
-        one with nothing left to run plans no wave, and neither is refused. `resumed` is `None`.
+        with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit wait, checker
+        (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when it is not
+        given). The plan holds the story last, after the done direct blockers whose tip is a local branch; a story out
+        of play plans nothing and one with nothing left to run plans no wave, and neither is refused. `resumed` is `None`.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
@@ -100,6 +103,8 @@ class StoryPreflightService:
                 harness_timeout=harness_timeout,
                 harness_timeouts=dict(harness_timeouts or {}),
                 max_limit_wait_hours=max_limit_wait_hours,
+                check=checks,
+                task_edits=None if task_edits is None else dict(task_edits),
             ),
             milestone_id=match.milestone.id,
         )

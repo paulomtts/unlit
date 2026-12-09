@@ -250,6 +250,22 @@ def test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing(app:
     ) == (True, True, 3, [])
 
 
+def test_a_card_run_of_a_story_is_refused_and_creates_nothing(app: App, repo: Path) -> None:
+    ids = seeded(app)
+    before = tree(app.settings.data_dir)
+
+    code, envelope = invoke(app, "run", "--card", ids["Story 1"], "--branch-prefix", "m5", "--base-branch", "main",
+                            "--isolation", "none", "--verify", "git rev-parse --verify HEAD", "--repo-dir", str(repo))
+
+    assert (code, envelope["ok"], envelope["error"]["type"], envelope["error"]["message"]) == (
+        3, False, "CardShapeError",
+        f'card shape: card "Story 1" ({ids["Story 1"]}) is a story of milestone "Milestone 5" ({ids["Milestone 5"]}),'
+        " not a subtask — `run --card` drives a subtask of a story; run it with `unlit run --story`, or give the card a"
+        " story for a parent",
+    )
+    assert ((app.settings.data_dir / "runs.db").exists(), tree(app.settings.data_dir)) == (False, before)
+
+
 def test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next(app: App, repo: Path) -> None:
     ids = shape_board(app)
     chain(app, ids)

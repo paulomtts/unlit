@@ -131,6 +131,24 @@ def compose_escalated(
     return Comment(card_id=card_id, key=comment_key, body=body)
 
 
+def _advice(results: Mapping[str, Any]) -> list[str]:
+    """One `advice (<step>): <text>` line per entry of `results`, in its order, whose value is a mapping with exactly
+    the keys `ok` and `feedback` and whose `feedback` is a string with a non-whitespace character.
+
+    `<text>` is the feedback with every `[[` broken, each line break turned into one space, and its ends stripped.
+    """
+    lines: list[str] = []
+    for step, value in results.items():
+        if not isinstance(value, Mapping) or set(value) != {"ok", "feedback"}:
+            continue
+        feedback = value["feedback"]
+        if not isinstance(feedback, str) or not feedback.strip():
+            continue
+        text = " ".join(_unlink(feedback).splitlines()).strip()
+        lines.append(f"advice ({step}): {text}")
+    return lines
+
+
 def compose_done(
     *,
     run_id: str,
@@ -139,11 +157,15 @@ def compose_done(
     branch: str,
     resumed_at: str | None,
 ) -> Comment:
-    """A subtask's done comment, facts only and never agent text, read from the walk's `results` by phase.
+    """A subtask's done comment, read from the walk's `results` by phase.
 
     Each line is present only when its source is: the branch always; the resume point, the review's commit count,
     the Plan-Hash (`implement`'s, else `docs_commit`'s), the spec path, the plan path (`plan`'s, else
-    `plan_check`'s), the verify commands that passed, and the number of review findings fixed.
+    `plan_check`'s), the verify commands that passed, and the number of review findings fixed. When `results` has
+    no `verify` entry, `verified: nothing (this flow has no verify step)` stands where the verify commands would.
+    Then one `advice (<step>): <text>` line per own step that advised, in the order of `results`: an entry whose
+    value is a mapping with exactly the keys `ok` and `feedback`, `feedback` a non-blank string, written on one
+    line with every `[[` broken. The advice lines are the only agent text the comment holds.
     """
     review = results.get("review")
     lines: list[str] = []
@@ -162,13 +184,17 @@ def compose_done(
     plan_path = _field(results.get("plan"), "path") or _field(results.get("plan_check"), "path")
     if plan_path:
         lines.append(f"plan: {plan_path}")
-    rows = _field(results.get("verify"), "verified") or []
-    verified = [str(_field(row, "command")) for row in rows if _field(row, "ok")]
-    if verified:
-        lines.append("verified: " + ", ".join(_cmd(command) for command in verified))
+    if "verify" in results:
+        rows = _field(results["verify"], "verified") or []
+        verified = [str(_field(row, "command")) for row in rows if _field(row, "ok")]
+        if verified:
+            lines.append("verified: " + ", ".join(_cmd(command) for command in verified))
+    else:
+        lines.append("verified: nothing (this flow has no verify step)")
     findings = _field(review, "findings")
     if findings is not None:
         lines.append(f"review findings fixed: {len(findings)}")
+    lines.extend(_advice(results))
     comment_key = key(run_id, card_id, "done")
     body = _render(f"unlit · done · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}")
     return Comment(card_id=card_id, key=comment_key, body=body)
@@ -255,10 +281,11 @@ def compose_run_end(
     story_id: str | None = None,
     branch_prefix: str | None = None,
     base_branch: str | None = None,
+    workflow: str | None = None,
 ) -> Comment:
     """The milestone card's run-end comment, read from the milestone run's outcome `payload`. `story_id` is the story
     of a story run: its relaunch is `unlit run --story`, any other run's `unlit run --milestone`, each followed by
-    `--branch-prefix` and `--base-branch` as given.
+    `--branch-prefix`, `--base-branch` and `--workflow` as given (`with_run_flags`).
 
     The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
     `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
@@ -295,7 +322,7 @@ def compose_run_end(
         outcome, integrate_failed=integrate_failed, run_id=run_id, integrated=integrated,
         relaunch=with_run_flags(
             f"unlit run --milestone {milestone_id}" if story_id is None else f"unlit run --story {story_id}",
-            branch_prefix, base_branch,
+            branch_prefix, base_branch, workflow,
         ),
     )
     if following:

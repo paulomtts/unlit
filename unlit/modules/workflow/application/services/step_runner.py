@@ -50,15 +50,14 @@ class StepRunnerService:
         The step must return a mapping; its gates are then run over `table` with the result under `result` and the
         phase's name. When the gates pass and both `when` and `skip_to` are set, `when` is bound the same way and called:
         a truthy answer gives `skip_to`. A passing phase is recorded `done` and returns `ok` with the result, the gate
-        warnings and `skip_to`. A failing gate records `failed` with its message. Any other `Exception` (a binding
-        error, a non-mapping result, an attempt folder that cannot be made, the step's own error, a broken gate's
-        error, the predicate's error) records `failed` with `"<class>: <text>"`. A failed outcome carries `detail` and
-        the warnings gathered before the failure. A `JournalBusy` raised by the step, a gate or the predicate, and a
-        `BaseException` that is not an `Exception`, propagate with nothing more recorded; so does an error of the
-        `done` or `failed` write. When `cancelled` (the constructor's) answers `True`, `WalkCancelled` is raised instead
-        of any write, so a step abandoned by its caller records nothing more. The clock is read when the phase starts and
-        when it ends. Whether a failure stops
-        the walk is the caller's to decide.
+        warnings and `skip_to`. A failing gate records `failed` with its message, and its outcome alone has `gate_failed`
+        set. Any other `Exception` (a binding error, a non-mapping result, an attempt folder that cannot be made, the
+        step's own error, a broken gate's error, the predicate's error) records `failed` with `"<class>: <text>"`. A
+        failed outcome carries `detail` and the warnings gathered before the failure. A `JournalBusy` raised by the step,
+        a gate or the predicate, and a `BaseException` that is not an `Exception`, propagate with nothing more recorded;
+        so does an error of the `done` or `failed` write. When `cancelled` (the constructor's) answers `True`,
+        `WalkCancelled` is raised instead of any write, so a step abandoned by its caller records nothing more. The clock
+        is read when the phase starts and when it ends. Whether a failure stops the walk is the caller's to decide.
         """
         started_at = self._clock.now()
         self._record(phase, "started", started_at, None, None)
@@ -73,7 +72,7 @@ class StepRunnerService:
             return StepOutcome(ok=False, detail=detail, warnings=warnings)
         if failure is not None:
             self._record(phase, "failed", started_at, self._clock.now(), failure)
-            return StepOutcome(ok=False, detail=failure, warnings=warnings)
+            return StepOutcome(ok=False, detail=failure, warnings=warnings, gate_failed=True)
         self._record(phase, "done", started_at, self._clock.now(), None)
         return StepOutcome(ok=True, result=result, warnings=warnings, skip_to=skip_to)
 

@@ -1,6 +1,8 @@
 from pathlib import Path
 
+from unlit.modules.workflow.application.logic.profile_flows import profile_problems, unknown_flow
 from unlit.modules.workflow.application.logic.repository_git import required_repo
+from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
@@ -12,12 +14,25 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import (
     BoardFailed,
     CardStatusSet,
+    CheckFlows,
+    CheckFlowsResult,
     CheckpointMismatched,
     CheckRef,
     CheckRefResult,
+    CheckUnrunnable,
+    CheckWorktree,
+    CheckWorktreeResult,
+    DeclarationProblem,
     DescribeWorkflows,
+    DescribeWorkflowsResult,
     EnsureWorktree,
     EnsureWorktreeResult,
+    ExplainFlow,
+    ExplainFlowResult,
+    ExplainTask,
+    ExplainTaskResult,
+    FlowsChecked,
+    FlowsRefused,
     GitFailed,
     GitRan,
     MeasureMerge,
@@ -38,7 +53,9 @@ from unlit.modules.workflow.contract import (
     StepRefused,
     SubtaskWalked,
     SuiteUnrunnable,
+    TaskEditsRefused,
     TipMerged,
+    UnknownFlow,
     VerifySuite,
     VerifySuiteResult,
     WalkBusy,
@@ -46,18 +63,25 @@ from unlit.modules.workflow.contract import (
     WalkSubtask,
     WalkSubtaskResult,
     WorkflowsDescribed,
+    WorktreeChecked,
     WorktreeEnsured,
 )
 from unlit.modules.workflow.domain.errors import (
     BoardError,
+    CheckError,
     CheckpointMismatch,
     EngineError,
     GitError,
     JournalBusy,
     MergeInProgressError,
     RepositoryLockTimeoutError,
+    UncommittedError,
     VerifyError,
+    WorkflowDeclarationError,
 )
+
+FLOW_REFUSED = "the run's recorded flow no longer resolves: {error}"
+"""The message of a walk refused because the run's flow no longer resolves."""
 
 
 class WorkflowController:
@@ -72,6 +96,7 @@ class WorkflowController:
         merge_gate: MergeGateService,
         repository: RepositoryGitService,
         suite: SuiteVerdictService,
+        checks: CheckService,
         rollup: RollupService,
         workflows: DeclaredWorkflowsService,
     ) -> None:
@@ -81,26 +106,83 @@ class WorkflowController:
         self._merge_gate = merge_gate
         self._repository = repository
         self._suite = suite
+        self._checks = checks
         self._rollup = rollup
         self._workflows = workflows
 
-    def describe_workflows(self, cmd: DescribeWorkflows) -> WorkflowsDescribed:
-        """Every declared workflow, `task` then `integrate`, with its name, current digest and agent phase names. Reads
-        no file and compiles nothing."""
-        return WorkflowsDescribed(self._workflows.describe())
+    def describe_workflows(self, cmd: DescribeWorkflows) -> DescribeWorkflowsResult:
+        """Every declared workflow with its name, current digest and agent phase names: with no `cmd.max_fixes`, `task`
+        then `integrate`; with a `cmd.max_fixes` of at least 1, the checked `task` for that cap, `integrate`, then
+        `repair` for that cap. With `cmd.task_edits`, `task` and `repair` are those the flow composes into. Compiles
+        nothing.
+
+        `WorkflowsDescribed` with the workflows; with no `cmd.task_edits`, the same for equal `max_fixes`.
+        `TaskEditsRefused` with every problem of the flow's first failing stage when it does not resolve. Any other
+        exception propagates."""
+        try:
+            return WorkflowsDescribed(self._workflows.describe(cmd.max_fixes, cmd.task_edits))
+        except WorkflowDeclarationError as error:
+            return TaskEditsRefused(error.problems)
+
+    def explain_task(self, cmd: ExplainTask) -> ExplainTaskResult:
+        """The run's `task` phase by phase: the checked `task` for `cmd.max_fixes` when given, composed from
+        `cmd.task_edits` when given.
+
+        `TaskExplained` with one line per phase, what the flow leaves out, its warnings and the workflow's digest; with
+        no `cmd.task_edits`, the bundled `task`, nothing left out and no warning. `TaskEditsRefused` with every problem
+        of the flow's first failing stage when it does not resolve. A role bundle that does not load, and any other
+        exception, propagates."""
+        try:
+            return self._workflows.explain_task(cmd.max_fixes, cmd.task_edits)
+        except WorkflowDeclarationError as error:
+            return TaskEditsRefused(error.problems)
+
+    def check_flows(self, cmd: CheckFlows) -> CheckFlowsResult:
+        """Every flow of `cmd.flows`, in order, described as `describe_workflows` describes it with `cmd.max_fixes`.
+
+        `FlowsChecked` when each resolves. `FlowsRefused` with the problems of every refused flow, flow by flow in the
+        order of `cmd.flows`, each keyed `workflow.<flow>.<key>`, or `workflow.<flow>` for a problem of the whole flow.
+        Any other exception propagates."""
+        problems: list[DeclarationProblem] = []
+        for name, document in cmd.flows.items():
+            try:
+                self._workflows.describe(cmd.max_fixes, document)
+            except WorkflowDeclarationError as error:
+                problems.extend(profile_problems(name, error.problems))
+        return FlowsRefused(tuple(problems)) if problems else FlowsChecked()
+
+    def explain_flow(self, cmd: ExplainFlow) -> ExplainFlowResult:
+        """The flow `cmd.name` of `cmd.flows` phase by phase, as `explain_task` explains it with `cmd.max_fixes`: `task`
+        not in `cmd.flows` is the bundled `task`.
+
+        `UnknownFlow` with `cmd.name` and the names of `cmd.flows`, sorted, when `cmd.name` is neither one of them nor
+        `task`; nothing is composed. `TaskExplained` as `explain_task` gives it. `FlowsRefused` with the flow's problems
+        keyed as `check_flows` keys them when it does not resolve. A role bundle that does not load, and any other
+        exception, propagates."""
+        known = unknown_flow(cmd.name, cmd.flows)
+        if known is not None:
+            return UnknownFlow(cmd.name, known)
+        try:
+            return self._workflows.explain_task(cmd.max_fixes, cmd.flows.get(cmd.name))
+        except WorkflowDeclarationError as error:
+            return FlowsRefused(profile_problems(cmd.name, error.problems))
 
     def walk_subtask(self, cmd: WalkSubtask) -> WalkSubtaskResult:
         """Walk one subtask through its workflow to an end.
 
         `SubtaskWalked` with the summary when the walk ended `done`, `escalated` or `stopped`. `WalkRefused` with the
         phase at fault (or `None`) and the message for a wiring or workflow fault (an extra key the engine owns, a
-        document path that cannot be resolved, a missing runner, an unresolvable input): nothing more recorded.
+        document path that cannot be resolved, a missing runner, an unresolvable input, a `repair` walk with no
+        checker): nothing more recorded. `WalkRefused` with no phase and `the run's recorded flow no longer resolves:
+        <problems>` when `cmd.task_edits` does not resolve: nothing recorded, run or asked of git.
         `CheckpointMismatched` when `cmd.resume_from` was saved under another digest of the workflow: nothing run or
         recorded. `WalkBusy` when a journal write gave up: the walk's stop triggered when it has one, nothing more
         written. A `BaseException` that is not an `Exception` propagates.
         """
         try:
             return SubtaskWalked(self._walk.walk(cmd))
+        except WorkflowDeclarationError as error:
+            return WalkRefused(None, FLOW_REFUSED.format(error=error))
         except EngineError as error:
             return WalkRefused(error.phase, str(error))
         except CheckpointMismatch as error:
@@ -234,6 +316,25 @@ class WorkflowController:
             return StepRefused(str(error))
         except VerifyError as error:
             return SuiteUnrunnable(str(error))
+
+    def check_worktree(self, cmd: CheckWorktree) -> CheckWorktreeResult:
+        """Run the checker `commands` once, in order, in `worktree`, as `CheckService.run` does with `protected`,
+        `committed` and no attempt folder, run id or card id: nothing is written.
+
+        `WorktreeChecked` with the check's report when every command ran, clean or with findings; its `protected` holds
+        the fingerprint of `unlit.toml` and of each path at or under an entry of `protected`. `CheckUnrunnable` with
+        the message naming the command and its arguments when one could not start, printed no findings document, or
+        exited non-zero with no finding: no later command ran. `CheckUnrunnable` with the uncommitted work's detail
+        when the worktree holds work no commit holds or hides some from `git status`, and with git's error when git
+        fails: no command ran, or none after the failure. `StepRefused` with the message when `worktree` is not an
+        existing absolute folder, no command is left once blank ones are dropped, or the commands or `protected`
+        are malformed: nothing ran. Any other exception propagates."""
+        try:
+            return WorktreeChecked(self._checks.run(cmd.commands, cmd.worktree, cmd.protected, committed=True))
+        except ValueError as error:
+            return StepRefused(str(error))
+        except (CheckError, UncommittedError, GitError) as error:
+            return CheckUnrunnable(str(error))
 
     def set_card_status(self, cmd: SetCardStatus) -> SetCardStatusResult:
         """Write `status` on the card `card_id`, then roll it up the card's ancestors, as `RollupService.set_status`

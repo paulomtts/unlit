@@ -6,6 +6,7 @@ import pytest
 from unlit.modules.profile.contract import Checked, CheckProfile, CheckResult, Invalid, Problem, Profile, Unreadable
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.domain.errors import InvalidProfileError, UnreadableProfileError
+from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.settings import ProfileValues
 
 REPO = Path("/w/repo")
@@ -139,3 +140,90 @@ def test_a_relative_repository_is_refused_and_nothing_is_asked():
         ProfileRunSettings(stub).profile_values(Path("repo"))
 
     assert (str(raised.value), stub.asked) == ("profile_values needs an absolute repo_dir, got PosixPath('repo')", [])
+
+
+@pytest.mark.parametrize("max_fixes, protected", [
+    pytest.param(2, (), id="the-defaults"),
+    pytest.param(4, ("tests/architecture/test_rules.py",), id="max-fixes-and-protected-set"),
+    pytest.param(9, ("a.py",), id="max-fixes-out-of-bounds"),
+])
+def test_empty_check_commands_read_as_no_checker(max_fixes, protected):
+    profile = replace(FULL, check_commands=(), check_max_fixes=max_fixes, check_protected=protected)
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.check is None
+
+
+def test_check_commands_become_a_check_config():
+    profile = replace(
+        FULL,
+        check_commands=("uv run xlint", "uv run pytest -q"),
+        check_max_fixes=3,
+        check_protected=("tests/b.py", "tests/a.py"),
+    )
+
+    check = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO).check
+
+    assert (check, type(check.commands), type(check.protected)) == (
+        CheckConfig(commands=["uv run xlint", "uv run pytest -q"], max_fixes=3, protected=["tests/b.py", "tests/a.py"]),
+        list,
+        list,
+    )
+
+
+def test_a_missing_profile_has_no_checker():
+    profile = replace(FULL, check_commands=("make check",))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
+
+    assert (values, values.check) == (ProfileValues(), None)
+
+
+TASK_EDITS = {"name": "task", "remove": ["validate_plan"]}
+
+
+def test_a_profile_with_a_task_flow_reports_its_edits():
+    profile = replace(FULL, flows=(("task", TASK_EDITS),))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.task_edits == {"name": "task", "remove": ["validate_plan"]}
+
+
+@pytest.mark.parametrize("flows", [
+    pytest.param((), id="no-flow"),
+    pytest.param((("milestone", {"name": "milestone", "remove": ["validate_plan"]}),), id="a-flow-other-than-task"),
+    pytest.param((("task", {"name": "task"}),), id="a-task-flow-that-wrote-no-key"),
+])
+def test_a_profile_with_no_task_flow_reports_no_edits(flows):
+    profile = replace(FULL, flows=flows)
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=True))).profile_values(REPO)
+
+    assert values.task_edits is None
+
+
+def test_a_missing_profile_has_no_edits():
+    profile = replace(FULL, flows=(("task", TASK_EDITS),))
+
+    values = ProfileRunSettings(StubProfile(Checked(profile, found=False))).profile_values(REPO)
+
+    assert (values, values.task_edits) == (ProfileValues(), None)
+
+
+FAST_EDITS = {"name": "fast", "remove": ["spec"]}
+
+
+@pytest.mark.parametrize("flows, reported", [
+    pytest.param((("task", TASK_EDITS), ("fast", FAST_EDITS), ("quick", {"name": "quick"})),
+                 {"task": TASK_EDITS, "fast": FAST_EDITS}, id="the-flows-that-wrote-a-key"),
+    pytest.param((("fast", FAST_EDITS), ("task", TASK_EDITS)), {"fast": FAST_EDITS, "task": TASK_EDITS},
+                 id="in-file-order"),
+    pytest.param((), None, id="no-flow"),
+    pytest.param((("quick", {"name": "quick"}),), None, id="only-a-flow-that-wrote-no-key"),
+])
+def test_the_flows_that_wrote_a_key_are_reported_by_name(flows, reported):
+    values = ProfileRunSettings(StubProfile(Checked(replace(FULL, flows=flows), found=True))).profile_values(REPO)
+
+    assert (values.flows, list(values.flows or ())) == (reported, list(reported or ()))

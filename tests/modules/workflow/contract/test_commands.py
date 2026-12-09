@@ -11,6 +11,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.contract import (
     AgentSettings,
     CheckRef,
+    CheckWorktree,
     EnsureWorktree,
     MeasureMerge,
     MergeTip,
@@ -22,7 +23,8 @@ from unlit.modules.workflow.contract import (
 )
 
 FIELDS = ["workflow", "story_id", "subtask", "repo_dir", "run", "agents", "commands", "card", "parent_story",
-          "extra_context", "stop", "resume_from"]
+          "extra_context", "stop", "resume_from",
+          "check_commands", "max_fixes", "protected", "task_edits"]
 
 
 @dataclass(frozen=True)
@@ -97,3 +99,37 @@ def test_step_commands_differ_by_any_field():
             EnsureWorktree("b", "main", Path("/w"), Path("/r")) != EnsureWorktree("b", "main", Path("/w"), Path("/r"), True),
             MergeTip(Path("/r"), Path("/w"), "i", "main", "t") != MergeTip(Path("/r"), Path("/w"), "i", "main", "u"),
             MeasureMerge(Path("/w")) != MeasureMerge(Path("/v"))) == (True, True, True, True, True)
+
+
+def test_a_walk_has_no_checker_by_default():
+    assert a_command().check_commands == ()
+
+
+def test_a_walk_names_three_workflows():
+    assert typing.get_args(typing.get_type_hints(WalkSubtask)["workflow"]) == ("task", "integrate", "repair")
+
+
+def test_a_walk_caps_fixes_at_two_and_protects_no_path_by_default():
+    command = a_command(check_commands=("chk",))
+    hints = typing.get_type_hints(WalkSubtask)
+
+    assert (command.check_commands, command.max_fixes, command.protected) == (("chk",), 2, ())
+    assert (hints["check_commands"], hints["max_fixes"], hints["protected"]) == (tuple[str, ...], int, tuple[str, ...])
+
+
+def test_a_walk_validates_no_checker_value_and_compares_them_by_value():
+    command = a_command(check_commands=("chk",), max_fixes=0, protected=("../out",))
+
+    assert command == a_command(check_commands=("chk",), max_fixes=0, protected=("../out",))
+    assert command != a_command(check_commands=("chk",), max_fixes=1, protected=("../out",))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        command.max_fixes = 3  # type: ignore[misc]
+
+
+def test_a_check_protects_no_path_by_default():
+    assert CheckWorktree(Path("/abs/wt"), ("chk",)).protected == ()
+
+
+def test_a_walk_carries_no_flow_by_default():
+    assert a_command().task_edits is None
+    assert a_command(task_edits={"verify": False}) != a_command()

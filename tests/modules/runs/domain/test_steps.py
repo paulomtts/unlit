@@ -2,7 +2,7 @@ import dataclasses
 
 import pytest
 
-from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
+from unlit.modules.runs.domain.steps import CheckVerdict, SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
 
 
 @pytest.mark.parametrize("value, same, field", [
@@ -13,6 +13,8 @@ from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge
                  "status", id="a walk end"),
     pytest.param(SubtaskDrive(status="stopped", before_phase="verify", results={"plan": "ok"}, warnings=("w1",)),
                  SubtaskDrive("stopped", None, None, "verify", None, {"plan": "ok"}, ("w1",)), "status", id="a subtask drive"),
+    pytest.param(CheckVerdict(kind="findings", report={"clean": False}, detail=""), CheckVerdict("findings", {"clean": False}),
+                 "kind", id="a check verdict"),
 ])
 def test_each_step_value_is_frozen_and_compares_by_value(value, same, field):
     assert value == same
@@ -38,3 +40,9 @@ def test_a_drive_s_skipped_phases_default_to_empty_and_take_part_in_equality():
         plain.skipped, skipped.skipped, plain == skipped,
         positional.before_phase, positional.results, positional.warnings, positional.skipped,
     ) == ((), ("plan", "plan_check"), False, "verify", {"plan": "ok"}, ("w1",), ())
+
+
+def test_a_check_verdict_s_defaults():
+    verdict = CheckVerdict("clean")
+
+    assert (verdict.kind, verdict.report, verdict.detail) == ("clean", None, "")

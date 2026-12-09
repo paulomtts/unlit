@@ -11,18 +11,25 @@ from tests.modules.runs.application.services.story_rig import (
     A1_BRANCH,
     A2,
     A2_BRANCH,
+    EDITS,
+    NO_LONGER_RESOLVES,
     NOW,
+    PROBLEMS,
     ROOT,
     TASK_DIGEST,
     TASK_RUN_ID,
     TOKEN,
     A,
+    AskedDigests,
     Rig,
     a_recorded_task_run,
     a_rig,
     a_task_checkpoint,
     an_in_flight_subtask,
+    checked_task_digest,
+    edited_task_digest,
     post,
+    refusing_edits,
 )
 from tests.modules.runs.builders import a_checkpoint, an_attempt
 from unlit.kernel.stop import StopSignal
@@ -35,12 +42,13 @@ from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
+    InvalidWorkflowError,
     LeaseHeldError,
     NotResumableError,
     RunIsLiveError,
     SubtaskWalkError,
 )
-from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, RunConfig, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import SubtaskDrive
 
@@ -71,6 +79,8 @@ POSTING_WARNINGS = [
     f"board comment {TASK_RUN_ID}/{A1}/done on card {A1} not posted (attempt 1 of 3), will retry: the board lock is busy",
 ]
 FRESH = "start a fresh run with `unlit run --card`"
+FAST = {"name": "fast", "remove": ["validate_plan"]}
+
 ORDER = frozenset({
     "hold", "pending_comments", "record_attempt", "record_run", "record_story", "record_subtask", "drivers",
     "controlled", "drive", "closed", "release",
@@ -472,3 +482,105 @@ def test_an_escalated_card_run_with_the_opt_out_is_continued():
     resume(rig, an_escalated_run())
 
     assert [entry[-1] for entry in rig.driven()] == [turn]
+
+
+CHECKED = RunConfig(check=CheckConfig(commands=["c"], max_fixes=3))
+
+
+def test_a_checked_card_run_resumes_from_a_checkpoint_of_its_cap():
+    checkpoint = a_task_checkpoint(digest=checked_task_digest(3))
+    rig = a_resume_rig([checkpoint])
+
+    resume(rig, a_recorded_task_run(config=CHECKED))
+
+    assert [entry[8] for entry in rig.driven()] == [checkpoint]
+
+
+def test_a_checked_card_run_refuses_a_checkpoint_saved_with_no_checker():
+    rig = a_resume_rig([a_task_checkpoint()])
+
+    with pytest.raises(CheckpointMismatchError) as caught:
+        resume(rig, a_recorded_task_run(config=CHECKED))
+
+    assert (str(caught.value), rig.driven()) == (
+        f"workflow changed since checkpoint: checkpoint #3 of card {A1} in run {TASK_RUN_ID!r} was saved under digest"
+        f" {TASK_DIGEST}, but workflow 'task' now has digest {checked_task_digest(3)}; {FRESH}",
+        [],
+    )
+
+
+@pytest.mark.parametrize("cap, check", [
+    pytest.param(3, CheckConfig(commands=["c"], max_fixes=3), id="checked"),
+    pytest.param(None, None, id="no-checker"),
+])
+@pytest.mark.parametrize("unedited, continued", [
+    pytest.param(False, True, id="under-its-own-workflow-s-digest"),
+    pytest.param(True, False, id="under-the-unedited-digest"),
+])
+def test_a_task_resume_judges_by_the_runs_own_workflow(cap, check, unedited, continued):
+    unedited_digest = TASK_DIGEST if cap is None else checked_task_digest(cap)
+    checkpoint = a_task_checkpoint(digest=unedited_digest if unedited else edited_task_digest(cap, EDITS))
+    rig = a_resume_rig([checkpoint])
+    asked = AskedDigests(rig.workflow_digests)
+    rig.workflow_digests = asked
+    run = a_recorded_task_run(config=RunConfig(check=check, task_edits=dict(EDITS)))
+
+    if continued:
+        resume(rig, run)
+    else:
+        with pytest.raises(CheckpointMismatchError):
+            resume(rig, run)
+
+    assert (asked.calls, [entry[8] for entry in rig.driven()]) == ([(cap, EDITS)], [checkpoint] if continued else [])
+
+
+def test_recorded_edits_that_no_longer_resolve_refuse_the_resume():
+    rig = a_resume_rig()
+    rig.workflow_digests = refusing_edits
+    queue_a_leftover(rig)
+    run = a_recorded_task_run([an_in_flight_subtask(phases=[PLAN])], config=RunConfig(task_edits=dict(EDITS)))
+
+    with pytest.raises(CheckpointMismatchError) as caught:
+        resume(rig, run)
+
+    assert str(caught.value) == (
+        f"the workflow run {TASK_RUN_ID!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work"
+        " with unlit run --card"
+    )
+    assert (type(caught.value.__cause__), caught.value.__cause__.problems) == (InvalidWorkflowError, PROBLEMS)
+    assert (rig.journal, rig.posts(), rig.outbox.rows["k1"].state, rig.driven_from) == (
+        [("hold", TASK_RUN_ID, (CLAIM,)), ("release", TOKEN)], [], "pending", [],
+    )
+
+
+@pytest.mark.parametrize("task_edits, digest, relaunch", [
+    pytest.param(FAST, edited_task_digest(None, FAST),
+                 f"unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --workflow fast", id="a-named-flow"),
+    pytest.param(None, TASK_DIGEST, f"unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main", id="no-flow"),
+])
+def test_a_canceled_resume_relaunches_its_own_flow(task_edits, digest, relaunch):
+    rig = a_resume_rig([a_task_checkpoint(digest=digest)], drive=canceled_mid_walk)
+
+    resume(rig, a_recorded_task_run(config=RunConfig(task_edits=task_edits)))
+
+    assert rig.posts() == [post(compose_canceled(
+        run_id=TASK_RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=relaunch,
+    ))]
+
+
+def test_an_escalated_card_of_a_named_flow_with_no_suite_is_refused_with_its_own_flow():
+    turn = replace(keeping([], False), digest=edited_task_digest(None, FAST))
+    ended = replace(ENDED, digest=edited_task_digest(None, FAST))
+    rig = a_resume_rig((turn, ended))
+    run = a_recorded_task_run(
+        [an_in_flight_subtask("escalated")], status="escalated",
+        config=RunConfig(verify=["uv run pytest"], task_edits=FAST),
+    )
+
+    with pytest.raises(NotResumableError) as caught:
+        resume(rig, run, commands=("uv run pytest",))
+
+    assert (
+        f"`unlit run --card {A1} --branch-prefix {PREFIX} --base-branch main --workflow fast --verify <command>`"
+        in str(caught.value), rig.driven(),
+    ) == (True, [])

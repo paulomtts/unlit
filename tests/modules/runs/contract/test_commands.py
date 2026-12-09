@@ -19,7 +19,7 @@ from unlit.modules.runs.contract import (
 )
 
 FIELDS = ["target", "root", "base_branch", "commands", "allow_no_verification", "launcher", "isolation_warning",
-          "harness_timeout", "harness_timeouts", "detach", "dry_run", "max_limit_wait_hours"]
+          "harness_timeout", "harness_timeouts", "detach", "dry_run", "max_limit_wait_hours", "checks", "task_edits"]
 
 
 def test_start_run_defaults_and_field_order():
@@ -27,8 +27,9 @@ def test_start_run_defaults_and_field_order():
 
     assert [each.name for each in dataclasses.fields(StartRun)] == FIELDS
     assert (first.commands, first.allow_no_verification, first.launcher, first.isolation_warning, first.harness_timeout,
-            first.harness_timeouts, first.detach, first.dry_run, first.max_limit_wait_hours) == (
-        (), False, None, None, None, {}, False, False, 0.0,
+            first.harness_timeouts, first.detach, first.dry_run, first.max_limit_wait_hours, first.checks,
+            first.task_edits) == (
+        (), False, None, None, None, {}, False, False, 0.0, None, None,
     )
     assert first.harness_timeouts is not second.harness_timeouts
 
@@ -136,6 +137,7 @@ def test_the_verify_json_never_shows_in_the_resume_command_s_repr():
 SETTLE_FIELDS = [
     "repo_dir", "card", "milestone", "story", "board", "branch_prefix", "dry_run", "detach", "max_concurrent",
     "base_branch", "isolation", "verify", "verify_from_env", "verify_json", "harness_timeouts", "max_limit_wait_hours",
+    "workflow",
 ]
 
 
@@ -147,7 +149,7 @@ def test_the_settle_command_defaults_and_field_order():
 
     assert ([each.name for each in dataclasses.fields(SettleRun)], dataclasses.astuple(settle)) == (
         SETTLE_FIELDS,
-        (Path("rel/repo"), None, None, None, False, None, False, False, None, None, None, (), False, None, (), None),
+        (Path("rel/repo"), None, None, None, False, None, False, False, None, None, None, (), False, None, (), None, None),
     )
 
 

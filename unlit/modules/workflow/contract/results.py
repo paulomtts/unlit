@@ -1,6 +1,7 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from unlit.modules.workflow.domain.published import SubtaskSummary
+from unlit.modules.workflow.domain.published import DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,26 @@ VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable
 """What judging a verification suite answers."""
 
 
+@dataclass(frozen=True)
+class WorktreeChecked:
+    """Every checker command ran; `report` is the check's report (`clean`, `count`, `findings`, `detail`, `protected`),
+    clean or not. Findings are not a failure: `report["clean"]` says whether there were any."""
+
+    report: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class CheckUnrunnable:
+    """A checker command could not be started, printed no findings document, or exited non-zero with no finding, and no
+    later command ran; `message` names it and its arguments."""
+
+    message: str
+
+
+CheckWorktreeResult = WorktreeChecked | CheckUnrunnable | StepRefused
+"""What checking a worktree answers."""
+
+
 SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
 """What setting a card's status answers."""
 
@@ -216,6 +237,62 @@ class WorkflowDescription:
 
 @dataclass(frozen=True)
 class WorkflowsDescribed:
-    """Every declared workflow, `task` then `integrate`."""
+    """Every declared workflow, in the order the command describes."""
 
     workflows: tuple[WorkflowDescription, ...]
+
+
+@dataclass(frozen=True)
+class TaskEditsRefused:
+    """The run's flow does not resolve: `problems` holds every problem of the first stage that found any, in order."""
+
+    problems: tuple[DeclarationProblem, ...]
+
+
+DescribeWorkflowsResult = WorkflowsDescribed | TaskEditsRefused
+"""What describing the declared workflows answers."""
+
+
+@dataclass(frozen=True)
+class TaskExplained:
+    """The run's `task`: one line per phase, in order; the built-in steps the flow leaves out; the flow's warnings; the
+    workflow's digest."""
+
+    flow: tuple[FlowLine, ...]
+    left_out: tuple[LeftOut, ...]
+    warnings: tuple[str, ...]
+    digest: str
+
+
+ExplainTaskResult = TaskExplained | TaskEditsRefused
+"""What explaining the run's `task` answers."""
+
+
+@dataclass(frozen=True)
+class FlowsChecked:
+    """Every flow of the profile resolves."""
+
+
+@dataclass(frozen=True)
+class FlowsRefused:
+    """A flow of the profile does not resolve: `problems` holds, flow by flow in the profile's order, every problem of
+    each refused flow's first failing stage, each keyed as the profile names it: `workflow.<flow>.<key>`, or
+    `workflow.<flow>` for a problem of the whole flow."""
+
+    problems: tuple[DeclarationProblem, ...]
+
+
+CheckFlowsResult = FlowsChecked | FlowsRefused
+"""What judging a profile's flows answers."""
+
+
+@dataclass(frozen=True)
+class UnknownFlow:
+    """The flow asked for is not a flow of the profile: `name` as asked, `known` the profile's flows by name, sorted."""
+
+    name: str
+    known: tuple[str, ...]
+
+
+ExplainFlowResult = TaskExplained | UnknownFlow | FlowsRefused
+"""What explaining a flow of a profile answers."""

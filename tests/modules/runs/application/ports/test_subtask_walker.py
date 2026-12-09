@@ -115,3 +115,77 @@ def test_task_walks_leave_the_integrate_ends_alone():
     port = FakeSubtaskWalker([WalkEnd("escalated", "verify", "red")], drives=[SubtaskDrive("done")])
 
     assert (walk_task(port), walk(port, "m7/b")) == (SubtaskDrive("done"), WalkEnd("escalated", "verify", "red"))
+
+
+SEEDED = {"clean": False, "count": 1, "findings": [{"message": "the shim is untested"}], "detail": "1 finding(s)",
+          "protected": {}}
+RESEEDED = {"clean": False, "count": 2, "findings": [], "detail": "2 finding(s)", "protected": {}}
+CAPPED = WalkEnd("escalated", "recheck", "1 finding(s) from the check:\n- the shim is untested")
+
+
+def walk_repair(
+    port: SubtaskWalker, report: dict[str, object], stop: StopSignal | None = STOP, resume_from=None,
+) -> WalkEnd:
+    return port.walk_repair(
+        story_id="bases", subtask=SUBTASK, repo_dir=REPO, commands=("pytest",), extra_context={"check": report},
+        stop=stop, resume_from=resume_from,
+    )
+
+
+def test_repair_walks_answer_their_ends_in_order_and_are_journalled():
+    journal: list[tuple] = []
+    port = FakeSubtaskWalker(journal=journal, repairs=[WalkEnd("done"), CAPPED])
+
+    answers = (walk_repair(port, SEEDED), walk_repair(port, RESEEDED, None, CHECKPOINT))
+
+    assert (answers, journal, port.walked_repairs) == (
+        (WalkEnd("done"), CAPPED),
+        [
+            ("walk_repair", "bases", SUBTASK, REPO, ("pytest",), {"check": SEEDED}, STOP, None),
+            ("walk_repair", "bases", SUBTASK, REPO, ("pytest",), {"check": RESEEDED}, None, CHECKPOINT),
+        ],
+        2,
+    )
+
+
+def test_repair_walks_are_consumed_apart_from_integrate_walks_and_task_drives():
+    port = FakeSubtaskWalker([WalkEnd("escalated", "verify", "red")], drives=[SubtaskDrive("done")], repairs=[CAPPED])
+
+    answers = (walk_repair(port, SEEDED), walk(port, "m7/b"), walk_task(port))
+
+    assert (answers, port.walked, port.walked_tasks, port.walked_repairs) == (
+        (CAPPED, WalkEnd("escalated", "verify", "red"), SubtaskDrive("done")), 1, 1, 1,
+    )
+
+
+@pytest.mark.parametrize("raised", [
+    pytest.param(SubtaskWalkError("the repair workflow needs a checker, and the walk was given none"), id="a refused walk"),
+    pytest.param(RecordsRefusedError("StoreBusyError", "record_attempt: the database stayed busy or locked"),
+                 id="a busy journal"),
+])
+def test_a_scripted_repair_exception_is_raised(raised):
+    port = FakeSubtaskWalker(repairs=[raised])
+
+    with pytest.raises(type(raised)) as caught:
+        walk_repair(port, SEEDED)
+
+    assert (caught.value, len(port.journal)) == (raised, 1)
+
+
+def test_a_repair_walk_past_the_last_end_is_a_bug_of_the_test():
+    port = FakeSubtaskWalker(repairs=[WalkEnd("done")])
+    walk_repair(port, SEEDED)
+
+    with pytest.raises(LookupError) as raised:
+        walk_repair(port, SEEDED)
+
+    assert str(raised.value) == "no walk end scripted for repair walk 2"
+
+
+def test_a_fake_scripted_for_integrate_walks_only_hands_a_repair_walk_no_integrate_end():
+    port = FakeSubtaskWalker([WalkEnd("done")])
+
+    with pytest.raises(LookupError) as raised:
+        walk_repair(port, SEEDED)
+
+    assert (str(raised.value), walk(port, "m7/b")) == ("no walk end scripted for repair walk 1", WalkEnd("done"))

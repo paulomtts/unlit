@@ -96,3 +96,21 @@ class ResolveResult(_Result):
 
     resolved: bool
     summary: str
+
+
+class FixResult(_Result):
+    """The fix phase's result file.
+
+    fixed is the agent's claim; whether the check passes is judged by running the check again.
+    """
+
+    fixed: bool
+    summary: str
+
+
+class StepResult(_Result):
+    """An own step's answer: whether the card may go on, and what must change."""
+
+    ok: bool = Field(description="false when something must change before this card can go on; true otherwise")
+    feedback: str = Field(description="what must change, written for whoever will change it; with ok true, "
+                                      "advice or an empty string")

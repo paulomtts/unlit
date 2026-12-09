@@ -146,3 +146,38 @@ def test_the_fake_says_whether_a_path_is_a_file(given, path, answer):
 def test_the_fake_real_path_undoes_dots(path, real):
     port: Files = FakeFiles()
     assert port.real_path(path) == real
+
+
+def test_fake_files_follows_links_when_given_them():
+    real = Path("/l/real")
+    wt = Path("/l/wt")
+    fake = FakeFiles(
+        files={real / "a.md": b"A"},
+        folders=[wt],
+        links={wt / "link": real, wt / "twice": wt / "link", wt / "file": real / "a.md"},
+    )
+    port: Files = fake
+
+    assert port.real_path(wt / "link" / "a.md") == real / "a.md"
+    assert port.real_path(wt / "twice") == real
+    assert port.real_path(wt / "file") == real / "a.md"
+    assert port.real_path(wt / "plain") == wt / "plain"
+    assert (port.is_folder(wt / "link"), port.is_file(wt / "link")) == (True, False)
+    assert (port.is_folder(wt / "file"), port.is_file(wt / "file")) == (False, True)
+    assert port.is_file(wt / "twice" / "a.md") is True
+    assert port.list_names(wt) == ["file", "link", "twice"]
+    assert port.list_names(wt / "twice") == ["a.md"]
+    assert port.read_bytes(wt / "twice" / "a.md") == b"A"
+    assert port.read_bytes(wt / "file") == b"A"
+    assert fake.listed == [wt, wt / "twice"]
+    assert fake.read == [wt / "twice" / "a.md", wt / "file"]
+
+
+def test_the_fake_names_a_link_s_target_and_none_for_anything_else():
+    wt = Path("/l/wt")
+    fake = FakeFiles(files={wt / "a.md": b"A"}, links={wt / "link": Path("/l/real"), wt / "rel": Path("../up")})
+    port: Files = fake
+
+    assert [port.link_target(wt / name) for name in ("link", "rel", "a.md", "missing")] == ["/l/real", "../up", None, None]
+    assert port.link_target(wt / "link" / "inside") is None
+    assert fake.asked[-5:] == [("link_target", str(wt / name)) for name in ("link", "rel", "a.md", "missing", "link/inside")]
