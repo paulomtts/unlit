@@ -651,6 +651,25 @@ def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tm
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
         WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
 
+def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    assert WorkflowControllerSteps(app.workflow).workflow_digests(None, None) == {
+        "task": "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
+        "integrate": "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1",
+    }
+
+
+def test_the_steps_adapter_raises_what_workflow_refuses_of_a_declaration(tmp_path: Path) -> None:
+    app, _ = an_app(tmp_path)
+
+    with pytest.raises(RuntimeError) as caught:
+        WorkflowControllerSteps(app.workflow).workflow_digests(None, {"steps": ["worktree"]})
+
+    assert (type(caught.value).__name__, caught.value.problems) == (
+        "InvalidWorkflowError", (("steps[0]", "'worktree' is placed by the engine and is not written"),),
+    )
+
 
 def test_the_runs_steps_adapter_checks_a_clean_worktree(tmp_path: Path) -> None:
     repo = a_repository(tmp_path)
