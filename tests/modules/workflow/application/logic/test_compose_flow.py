@@ -499,6 +499,11 @@ def test_a_fitted_table_shares_nothing_with_the_bundled_one():
                  ["implement", "spec_path", "plan_hash"], ["one_shot", "trailer"], id="an earlier step's answer"),
     pytest.param(CHECK_PHASES, a_flow(tables={"fix": {"inputs": ["findings", "branch"]}}), "fix",
                  ["findings", "branch", "feedback"], None, id="findings after check, and the feedback recheck sends back"),
+    pytest.param((), a_flow(tables={"implement": {"inputs": ["card", "docs_commit"]}}), "implement",
+                 ["card", "docs_commit"], None, id="docs_commit, which always runs, read after it"),
+    pytest.param((), a_flow(tables={"spec": {"inputs": ["card", "plan_check"]}}), "spec",
+                 ["card", "plan_check", "feedback"], None,
+                 id="plan_check, which always runs, read after it, and the feedback validate_spec sends back"),
 ])
 def test_written_inputs_are_kept_as_written(checks, flow, name, inputs, notes):
     table = table_of(composed(flow, checks), name)
