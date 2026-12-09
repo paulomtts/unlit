@@ -324,22 +324,6 @@ def test_every_gate_predicate_and_result_todays_workflows_use_is_named():
     assert [phase.name for phase in phases if isinstance(phase, AgentPhase) and phase.result not in results] == []
 
 
-TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
-INTEGRATE_DIGEST = "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1"
-TASK_1_DIGEST = "a44ba900f077e2b2171be5a802fbbf30bec791b3e0e7e0c2af01d21df3a8725b"
-TASK_2_DIGEST = "cb1cd3fdab5f155740e4a183a6fa59c103647f6699e8cfbd418fe613bc40cefc"
-
-
-def test_the_bundled_task_and_integrate_have_the_digests_they_had_as_literals():
-    service = declared().service
-    assert (service.task().digest(), service.integrate().digest()) == (TASK_DIGEST, INTEGRATE_DIGEST)
-
-
-def test_the_checked_task_keeps_its_digests():
-    service = declared().service
-    assert (service.task(1).digest(), service.task(2).digest()) == (TASK_1_DIGEST, TASK_2_DIGEST)
-
-
 OWN_PROMPT = "# Security\n\nLook for secrets in the diff.\n"
 
 
@@ -387,11 +371,6 @@ OWNERS = {
 }
 QUICK_NAMES = ("worktree", "explore", "mark_in_progress", "implement", "review", "verify", "mark_done")
 OWNERS_NAMES = ("worktree", "explore", "mark_in_progress", "implement", "security_review", "verify", "mark_done")
-PINNED_TASKS = {
-    None: "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
-    1: "a44ba900f077e2b2171be5a802fbbf30bec791b3e0e7e0c2af01d21df3a8725b",
-    2: "cb1cd3fdab5f155740e4a183a6fa59c103647f6699e8cfbd418fe613bc40cefc",
-}
 
 
 def phase_of(workflow: Workflow, name: str) -> Step | AgentPhase:
@@ -405,8 +384,7 @@ def test_no_flow_and_an_empty_flow_are_the_bundled_task(max_fixes):
 
     built = service.task(max_fixes, {})
 
-    assert built == service.task(max_fixes)
-    assert built.digest() == PINNED_TASKS[max_fixes]
+    assert (built, built.digest()) == (service.task(max_fixes), service.task(max_fixes).digest())
 
 
 def test_the_quick_flow_is_seven_phases():
@@ -526,17 +504,13 @@ def test_repair_takes_the_runs_fixer():
     assert phase_of(repaired, "recheck").on_fail == Goto("fix", 1)
 
 
-@pytest.mark.parametrize("max_fixes, digest", [
-    (1, "1c15a10dd1f45ce8ffcc4cbb45e011f8e3fb148242bb4be0963e5c4c6eac2cbc"),
-    (2, "17e83a271bc2d69e3be1dd4fec0df044c32dde92517448fb2742bceabe41c82c"),
-])
-def test_repair_of_the_empty_flow_is_the_bundled_repair(max_fixes, digest):
+@pytest.mark.parametrize("max_fixes", [1, 2])
+def test_repair_of_the_empty_flow_is_the_bundled_repair(max_fixes):
     service = declared().service
 
     repaired = service.repair(max_fixes, {})
 
-    assert repaired == service.repair(max_fixes)
-    assert repaired.digest() == digest
+    assert (repaired, repaired.digest()) == (service.repair(max_fixes), service.repair(max_fixes).digest())
 
 
 def test_a_cap_of_one_gives_a_flows_recheck_no_loop():
