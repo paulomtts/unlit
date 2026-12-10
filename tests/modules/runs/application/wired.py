@@ -3,6 +3,7 @@ repository copied from one template per test process, and its starting state wri
 real run store."""
 import contextlib
 import json
+import os
 import shutil
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
@@ -16,11 +17,12 @@ from uuid import UUID
 
 from typer.testing import CliRunner
 
-from tests.fakes.edges import NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
+from tests.fakes.edges import HERE, NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
 from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_probe_runner import FakeProbeRunner
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
+from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App
 from unlit.modules.runs.application.controller import RunsController
@@ -281,13 +283,15 @@ def wired(
     repository: Path | None = None,
     directories: Iterable[str] = (),
     uuids: Sequence[UUID] = (),
+    alive: Mapping[int, bool] | None = None,
 ) -> Wired:
     """The program over new edge fakes and real `git` in `repository` (`REPO`, made by `a_repository()` when missing,
     when none is given), with `cards` added to the board and `recorded` in the store.
 
     The agent plays `plays`; the command runner answers `commands`, then passes `["true"]`, and holds `directories`;
     the probe runner answers `probes`; the clock reads `now`; the id source answers `uuids` in order, then raises
-    `StopIteration`, or counts from `UUID(int=1)` when none are given. A seed naming no earlier seed, or a title used
+    `StopIteration`, or counts from `UUID(int=1)` when none are given; the processes of this host are this process's,
+    alive, and the pids of `alive`. A seed naming no earlier seed, or a title used
     twice, raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a
     store refusal propagates.
     """
@@ -300,6 +304,7 @@ def wired(
         commands=FakeCommandRunner(commands, passing=[["true"]], directories=directories),
         probes=FakeProbeRunner(dict(probes or {})),
         ids=FakeIdSource(*uuids),
+        processes=FakeProcesses(HERE, {os.getpid(): True, **(alive or {})}),
     )
     app = wired_app(fakes)
     ids = _seeded(app, root, cards)

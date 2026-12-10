@@ -1,4 +1,3 @@
-import os
 from collections.abc import Callable
 from typing import Any
 
@@ -21,16 +20,17 @@ RUN_ID = "20260930T080030Z-0000000b"
 CLAIMS = ("card:c1",)
 PAYLOAD = {"run_id": RUN_ID, "status": "done"}
 CLAIM = ClaimHolder(key="card:c1", run_id="r2", pid=7, host="box", heartbeat_at=NOW)
+CHILD_PID = 4242
 LOST = f"this process lost the lease of run '{RUN_ID}': no process holds it now"
 
 
 def a_handed_off() -> tuple[Wired, str, RunFiles]:
-    w = wired()
+    w = wired(alive={CHILD_PID: True})
     records = w.app.ports.runs.records
     records.locate(REPO)
     with records.hold(RUN_ID, CLAIMS) as token:
         records.hand_off(token)
-    w.fakes.detacher.pid = os.getpid()
+    w.fakes.detacher.pid = CHILD_PID
     return w, token, w.app.ports.runs.detacher.open_run_log(RUN_ID)
 
 

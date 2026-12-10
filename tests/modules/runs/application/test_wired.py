@@ -234,3 +234,16 @@ def test_given_uuids_every_seeded_card_has_its_own_short_id():
     w = wired(cards=[CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")], uuids=SPREAD_UUIDS)
 
     assert sorted(short_id(card) for card in w.ids.values()) == ["00000002", "00000003", "00000004"]
+
+
+def test_given_alive_pids_a_lease_held_by_one_is_live():
+    w = wired(alive={4242: True})
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    with records.hold("20260930T080030Z-0000000b", ()) as token:
+        records.hand_off(token)
+    records.set_holder("20260930T080030Z-0000000b", token, 4242)
+
+    holder = records.live_lease("20260930T080030Z-0000000b")
+
+    assert (holder.pid if holder else None) == 4242
