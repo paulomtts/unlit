@@ -16,7 +16,7 @@ from tests.fakes.fake_recorded_runs import FakeRecordedRuns
 from tests.fakes.fake_role_files import FakeRoleFiles
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.fake_stop_check import FakeStopCheck
-from tests.fakes.scripted_agent import Exits, Garbles, Play, TimesOut
+from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
 from tests.modules.workflow.application.wired import REPO, WT, Wired, running, wired
 from unlit.kernel.limits import LimitHit
 from unlit.kernel.stop import StopSignal
@@ -281,6 +281,15 @@ def result_at(n: int, phase: str = "explore") -> Path:
     return attempt_at(n, phase) / "result.json"
 
 
+def exits_3_with_a_result(n: int) -> Acts:
+    """Attempt `n` of `explore` writes the valid result, then exits 3."""
+
+    def write() -> None:
+        result_at(n).write_text(VALID, encoding="utf-8")
+
+    return Acts(write, EXITS_3)
+
+
 def no_result_at(n: int, phase: str = "explore") -> str:
     return f"the harness wrote no result file at {result_at(n, phase)}"
 
@@ -473,8 +482,8 @@ def test_the_phase_records(stack, phase, plays, then):
                  id="a phase with no retry block dispatches exactly once"),
     pytest.param(explore(blocked, retry=Retry(3, ("schema_invalid",))), (Garbles(VALID),), (GF, BLOCKED),
                  [(1, S), (1, GF)], id="a gate failure not in on with attempts left is dispatched once"),
-    pytest.param(explore(passing), (EXITS_3,), (HE, "the harness exited 3"), [(1, S), (1, HE), (2, S), (2, HE)],
-                 id="a non-zero exit is a harness error"),
+    pytest.param(explore(passing), (exits_3_with_a_result(1), exits_3_with_a_result(2)), (HE, "the harness exited 3"),
+                 [(1, S), (1, HE), (2, S), (2, HE)], id="a non-zero exit is a harness error"),
     pytest.param(explore(passing), (TIMES_OUT,), (HE, TIMED_OUT), [(1, S), (1, HE)],
                  id="a timeout is a harness error"),
 ])
@@ -533,7 +542,7 @@ def test_the_terminal_attempt_record(stack, plays, then):
 
 @pytest.mark.parametrize("plays", [
     pytest.param((Garbles(VALID),), id="after a clean exit"),
-    pytest.param((EXITS_3,), id="after a non-zero exit"),
+    pytest.param((exits_3_with_a_result(1), exits_3_with_a_result(2)), id="after a non-zero exit"),
     pytest.param((TIMES_OUT,), id="after a timeout"),
 ])
 def test_the_runner_never_opens_the_log(stack, plays):
@@ -576,7 +585,7 @@ def test_the_runner_never_opens_the_log(stack, plays):
     pytest.param(explore(passing, retry=None), {"plays": (EXITS_0, Garbles(VALID))},
                  (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)], [redispatched(1, no_result_at(1))]),
                  id="a phase with no retry block still gets the redispatch"),
-    pytest.param(explore(passing), {"plays": (EXITS_3, Garbles(VALID))},
+    pytest.param(explore(passing), {"plays": (exits_3_with_a_result(1), Garbles(VALID))},
                  (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)],
                   [redispatched(1, "the harness exited 3")]),
                  id="a non-zero exit is redispatched"),
@@ -628,7 +637,7 @@ def test_each_call_gets_its_own_redispatch(stack):
                   [("explore", 1, S, 120.0), ("explore", 1, OK, 120.0), ("spec", 1, S, 600.0), ("spec", 1, OK, 600.0)],
                   [120.0, 600.0]),
                  id="each attempt records the timeout resolved for its phase"),
-    pytest.param((explore(passing),), (EXITS_3, Garbles(VALID)), 45.0,
+    pytest.param((explore(passing),), (exits_3_with_a_result(1), Garbles(VALID)), 45.0,
                  ([("returned", PRODUCED)],
                   [("explore", 1, S, 120.0), ("explore", 1, HE, 120.0), ("explore", 2, S, 120.0), ("explore", 2, OK, 120.0)],
                   [120.0, 120.0]),
