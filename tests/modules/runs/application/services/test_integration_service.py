@@ -21,6 +21,7 @@ from unlit.modules.runs.domain.errors import (
 )
 from unlit.modules.runs.domain.integration import IntegrateEscalation, IntegrateSuccess
 from unlit.modules.runs.domain.models import CheckConfig, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge, WalkEnd
 
@@ -473,3 +474,36 @@ def test_a_repair_resumed_from_a_checkpoint_of_another_digest_is_refused():
         )
 
     assert w.agent.launches == launched
+
+
+UNSAVED = RunCheckpoint(
+    run_id="20261006T120000Z-eee43099", card_id=a_card_uuid("cccc0001"), seq=3, workflow="task", digest="d",
+    reason="turn", agent={},
+)
+
+
+@pytest.mark.parametrize("method", [
+    pytest.param("walk_task", id="task"),
+    pytest.param("walk_repair", id="repair"),
+    pytest.param("walk_integrate", id="integrate"),
+])
+def test_a_walk_resumed_from_a_checkpoint_with_no_saved_time_is_refused(method):
+    w = wired(repository=a_repository())
+    walker = w.app.ports.runs.walker(a_run(config=CHECKED_RUN))
+    arguments: dict[str, object] = {
+        "story_id": a_card_uuid("cccc0000"), "subtask": a_subtask_run(UNSAVED.card_id), "repo_dir": w.repository,
+        "commands": ("true",), "extra_context": {}, "stop": None, "resume_from": UNSAVED,
+    }
+    if method == "walk_task":
+        arguments |= {
+            "card": Card(id=UNSAVED.card_id, title="task", status="todo"),
+            "parent_story": Card(id=a_card_uuid("cccc0000"), title="story", status="todo"),
+            "stop": StopSignal(),
+        }
+
+    with pytest.raises(ValueError, match="carries no saved time") as raised:
+        getattr(walker, method)(**arguments)
+
+    assert (str(raised.value), w.agent.launches) == (
+        f"checkpoint {UNSAVED.card_id}#3 carries no saved time to continue from", [],
+    )

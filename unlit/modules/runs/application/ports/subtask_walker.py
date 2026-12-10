@@ -29,8 +29,9 @@ class SubtaskWalker(Protocol):
         `extra_context` holds more binding keys; `stop` is the walk's only stop, or `None`; `resume_from` is a saved
         checkpoint, as the run's records hand it back, passed through untouched, or `None` to start at the first phase.
         Raises `CheckpointMismatchError` when the checkpoint was saved under another digest of the workflow, nothing run;
-        `SubtaskWalkError`, its message the workflow's, when the workflow refused the walk; `RecordsRefusedError` with
-        kind `StoreBusyError`, its message the store's, when a journal write gave up.
+        `ValueError` when `resume_from` is a `RunCheckpoint` that carries no saved time, nothing run; `SubtaskWalkError`,
+        its message the workflow's, when the workflow refused the walk; `RecordsRefusedError` with kind
+        `StoreBusyError`, its message the store's, when a journal write gave up.
         """
         ...
 
@@ -54,8 +55,9 @@ class SubtaskWalker(Protocol):
         the first phase. The answer carries the walk's status, failed phase, detail, the phase it parked before, the
         phase it resumed at, the results by phase, the phases it skipped and every warning, the walk's own then its
         runner's, in order. Raises `CheckpointMismatchError` when the checkpoint was saved under another digest of the
-        workflow, nothing run; `SubtaskWalkError`, its message the workflow's, when the workflow refused the walk;
-        `RecordsRefusedError` with kind `StoreBusyError`, its message the store's, when a journal write gave up.
+        workflow, nothing run; `ValueError` when `resume_from` carries no saved time, nothing run; `SubtaskWalkError`,
+        its message the workflow's, when the workflow refused the walk; `RecordsRefusedError` with kind
+        `StoreBusyError`, its message the store's, when a journal write gave up.
         """
         ...
 
@@ -77,8 +79,9 @@ class SubtaskWalker(Protocol):
 
         `commands` are the verification commands; `extra_context` holds more binding keys, the report to repair from
         under `check` on a fresh walk; `stop` is the walk's only stop, or `None`. Raises `CheckpointMismatchError` when
-        the checkpoint was saved under another digest of the workflow, nothing run; `SubtaskWalkError`, its message the
-        workflow's, when the workflow refused the walk, a run with no checker among them; `RecordsRefusedError` with
-        kind `StoreBusyError`, its message the store's, when a journal write gave up.
+        the checkpoint was saved under another digest of the workflow, nothing run; `ValueError` when `resume_from`
+        carries no saved time, nothing run; `SubtaskWalkError`, its message the workflow's, when the workflow refused
+        the walk, a run with no checker among them; `RecordsRefusedError` with kind `StoreBusyError`, its message the
+        store's, when a journal write gave up.
         """
         ...
