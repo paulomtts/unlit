@@ -5,6 +5,8 @@ import dataclasses
 import pytest
 
 from tests.fakes.fake_board_port import FakeBoardPort
+from tests.fakes.scripted_agent import Acts, Passes
+from tests.modules.workflow.application import task_walk
 from tests.modules.workflow.walk_rig import (
     CLEAN_END,
     COMMANDS,
@@ -70,16 +72,18 @@ def head(walked) -> str | None:
 
 
 def test_a_killed_walk_resumes_at_the_phase_it_died_in():
-    rig = Rig(ends={"planner": [Crash(), CLEAN_END]})
-    with pytest.raises(Crash):
-        rig.walk()
-    killed = rig.last
+    w = task_walk.tasking(plays={"plan": [Acts(task_walk.crash), Passes()]})
+    with pytest.raises(task_walk.Crash):
+        task_walk.walk(w)
+    killed = task_walk.saved(w)
+    mark = task_walk.head_seq(w)
 
-    resumed = rig.walk(resume_from=killed.latest())
+    result, _ = task_walk.walk(w, resume_from=killed)
 
-    assert (resumed.summary.status, resumed.summary.resumed_at, head(killed)) == ("done", "plan", "plan")
-    assert rig.launcher.launched() == [*TASK_AGENT_ROLES[:4], *TASK_AGENT_ROLES[3:]]
-    assert resumed.step_names() == ["mark_validated", "docs_commit", "verify", "mark_done"]
+    summary = task_walk.summary(result)
+    assert (summary.status, summary.resumed_at, task_walk.turn_phase(killed)) == ("done", "plan", "plan")
+    assert task_walk.roles(w) == [*TASK_AGENT_ROLES[:4], *TASK_AGENT_ROLES[3:]]
+    assert task_walk.steps_after(w, mark) == ["mark_validated", "docs_commit", "verify", "mark_done"]
 
 
 def test_a_walk_killed_in_a_step_resumes_at_that_step():
@@ -170,13 +174,18 @@ def test_a_parked_walk_resumed_under_a_fired_stop_parks_again():
 
 
 def test_resuming_a_done_checkpoint_launches_nothing():
-    rig = Rig()
-    first = rig.walk()
+    w = task_walk.tasking()
+    first, _ = task_walk.walk(w)
+    done = task_walk.saved(w)
+    mark = task_walk.head_seq(w)
 
-    again = rig.walk(resume_from=first.latest())
+    again, _ = task_walk.walk(w, resume_from=done)
 
-    assert (again.summary.status, again.summary.resumed_at, again.summary.results) == ("done", None, first.summary.results)
-    assert (again.steps, rig.launcher.launched(), again.reasons()) == ([], list(TASK_AGENT_ROLES), ["done"])
+    latest = task_walk.saved(w)
+    assert (task_walk.summary(again).status, task_walk.summary(again).resumed_at, task_walk.summary(again).results) == (
+        "done", None, task_walk.summary(first).results)
+    assert (task_walk.steps_after(w, mark), task_walk.roles(w), latest.seq - done.seq, latest.checkpoint.reason) == (
+        [], list(TASK_AGENT_ROLES), 1, "done")
 
 
 def test_a_refused_resume_leaves_the_card_walkable_and_never_registers():
