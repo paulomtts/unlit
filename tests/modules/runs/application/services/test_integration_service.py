@@ -1,7 +1,8 @@
+import contextlib
 import dataclasses
 import json
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from unlit.modules.runs.contract import RunCard, RunReported, RunSettled, Settle
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.errors import CheckpointMismatchError, SubtaskWalkError, WorkflowStepError
 from unlit.modules.runs.domain.integration import IntegrateEscalation, IntegrateSuccess
-from unlit.modules.runs.domain.models import CheckConfig, RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.resume import RunCheckpoint
 
@@ -226,6 +227,16 @@ def service_of(w: Wired) -> IntegrationService:
     return w.integrations(w.app.ports.runs.records.load_run(RUN_ID))
 
 
+@contextlib.contextmanager
+def held_run(w: Wired, config: RunConfig) -> Iterator[IntegrationService]:
+    """The integration service of the run `RUN_ID`, recorded in `REPO` with `config` and held until the block ends."""
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    with records.hold(RUN_ID, ()):
+        records.record_run(a_run(config=config).model_copy(update={"repo_dir": REPO}))
+        yield service_of(w)
+
+
 def integrated(given: Given, arguments: dict[str, object]) -> tuple[object, Seen]:
     """The outcome of one `integrate` over the real program in a fresh sandbox, with the run `RUN_ID` recorded and
     held, and what it left."""
@@ -237,11 +248,7 @@ def integrated(given: Given, arguments: dict[str, object]) -> tuple[object, Seen
         plays=plays, commands=[(["pytest"], given.suite), (["checker"], given.checker)],
         directories=[str(WT)] if given.known else [],
     )
-    records = w.app.ports.runs.records
-    records.locate(REPO)
-    with records.hold(RUN_ID, ()):
-        records.record_run(a_run(config=given.config).model_copy(update={"repo_dir": REPO}))
-        service = service_of(w)
+    with held_run(w, given.config) as service:
         checkpoint = given.before(w, service) if given.before is not None else None
         if arguments.get("repair_from") == RESUME:
             arguments = arguments | {"repair_from": checkpoint}
@@ -370,11 +377,7 @@ def test_integrate(given, when, then, left):
 def test_a_second_integrate_on_the_same_service_records_the_integrate_story_again():
     a_repository(CONFLICTING)
     w = wired(commands=[(["pytest"], GREEN)], directories=[str(WT)])
-    records = w.app.ports.runs.records
-    records.locate(REPO)
-    with records.hold(RUN_ID, ()):
-        records.record_run(a_run(config=CHECKED).model_copy(update={"repo_dir": REPO}))
-        service = service_of(w)
+    with held_run(w, CHECKED) as service:
         first = service.integrate(**when(stories=PAIR))
         git(REPO, "checkout", "-q", TIP_B)
         (REPO / "src" / "app.py").write_text("b again\n", encoding="utf-8")
@@ -388,6 +391,47 @@ def test_a_second_integrate_on_the_same_service_records_the_integrate_story_agai
         resolved, resolved,
         Seen(merges=(TIP_A, TIP_B, TIP_B), phases=("resolve", "resolve"), story="done", subtasks=((B_ID, "done"),),
              recorded=4, ran=("suite",) * 4),
+    )
+
+
+@pytest.mark.parametrize("allow", [
+    pytest.param(False, id="no opt-out"),
+    pytest.param(True, id="the opt-out"),
+])
+def test_the_resolver_is_given_the_tip_its_conflict_files_the_callers_suite_and_opt_out(allow):
+    a_repository(CONFLICTING)
+    stop = a_stop()
+    w = wired(plays={"resolve": [Stops(stop, INTEGRATE)]}, directories=[str(WT)])
+    with held_run(w, CHECKED) as service:
+        outcome = service.integrate(**when(stories=PAIR, allow_no_verification=allow), stop=stop)
+        checkpoint = w.app.ports.runs.records.latest_checkpoint(B_ID)
+
+    assert checkpoint is not None
+    bound = checkpoint.agent["context_pool"]["items"][0]["content"]
+    given = {
+        "merge_tip": TIP_B, "conflict_files": list(FILES), "suite_cmds": list(SUITE), "allow_no_verification": allow,
+        "caller_provided": False, "provided_verification": None,
+    }
+    assert (outcome, {key: bound[key] for key in given}) == (IntegrateEscalation(B_ID, FILES, PARKED), given)
+
+
+def test_the_integrate_story_and_its_subtasks_are_stored_whole_and_the_merged_branches_are_untouched():
+    a_repository(CONFLICTING)
+    w = wired(commands=[(["pytest"], GREEN), (["checker"], [FOUND, CLEAN_CHECK])], directories=[str(WT)])
+    before = git(REPO, "rev-parse", "main", TIP_A, TIP_B, TIP_C)
+    with held_run(w, CHECKED) as service:
+        service.integrate(**when(stories=PAIR, checks=CHECKS))
+        run = w.app.ports.runs.records.load_run(RUN_ID)
+
+    assert run is not None
+    [story] = [story for story in run.stories if story.card_id == INTEGRATE]
+    stored = story.model_copy(update={"subtasks": [sub.model_copy(update={"phases": []}) for sub in story.subtasks]})
+    assert (stored, git(REPO, "rev-parse", "main", TIP_A, TIP_B, TIP_C)) == (
+        StoryRun(card_id=INTEGRATE, title="Integrate", level=0, status="done", tip_branch=BRANCH, subtasks=[
+            SubtaskRun(card_id=card_id, branch=BRANCH, base_branch="main", status="done", worktree_path=WT)
+            for card_id in (B_ID, "check")
+        ]),
+        before,
     )
 
 
@@ -491,14 +535,11 @@ def test_the_repair_is_given_the_callers_suite_and_opt_out():
     fresh_sandbox()
     a_repository(SEPARATE)
     w = wired(commands=[(["checker"], FOUND)], directories=[str(WT)])
-    records = w.app.ports.runs.records
-    records.locate(REPO)
-    with records.hold(RUN_ID, ()):
-        records.record_run(a_run(config=CHECKED).model_copy(update={"repo_dir": REPO}))
-        outcome = service_of(w).integrate(
+    with held_run(w, CHECKED) as service:
+        outcome = service.integrate(
             **when(stories=PAIR, checks=CHECKS, commands=[], allow_no_verification=True), stop=a_stop(True),
         )
-        checkpoint = records.latest_checkpoint("check")
+        checkpoint = w.app.ports.runs.records.latest_checkpoint("check")
 
     assert checkpoint is not None
     [item] = checkpoint.agent["context_pool"]["items"]
