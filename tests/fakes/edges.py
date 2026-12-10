@@ -87,7 +87,7 @@ def fake_edges(*, now: datetime = NOW, real_git: bool = False, **fakes: Any) -> 
         raise TypeError(f"fake_edges() has no field named {', '.join(unknown)}")
     if real_git and "git" in fakes:
         raise TypeError("fake_edges() got both real_git=True and git=")
-    clock = fakes.get("clock") or FakeClock(now)
+    clock = fakes["clock"] if "clock" in fakes else FakeClock(now)
     defaults: dict[str, Any] = {
         "clock": clock,
         "ids": FakeIdSource(),
