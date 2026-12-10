@@ -1,25 +1,24 @@
-"""Integration: `StepRunnerService` driven through its ports: a mocked journal, fake files and a fake clock."""
+"""Integration: `StepRunnerService` over the real run journal of a run held in the sandbox and the run's real attempt
+folders, its clock a `FakeClock` of its own; every record is read back from the run's real events."""
 
+from collections.abc import Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from unittest.mock import Mock, call
 
 import pytest
 
 from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_command_runner import FakeCommandRunner
-from tests.fakes.fake_dispatch_files import FakeDispatchFiles
-from tests.fakes.fake_suite_logs import FakeSuiteLogs
+from tests.modules.workflow.application.wired import WT, Wired, running, wired
 from unlit.modules.workflow.application.logic.gates import verification_passed_gate
-from unlit.modules.workflow.application.ports.step_journal import StepJournal
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import JournalBusy, WalkCancelled
+from unlit.modules.workflow.domain.errors import EngineError, JournalBusy, WalkCancelled
 from unlit.modules.workflow.domain.journal import PhaseRecord
 from unlit.modules.workflow.domain.phases import Step
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
@@ -29,12 +28,11 @@ RUN_ID = "run-2026-09-30-01"
 STORY_ID = "223f9973"
 CARD_ID = "4957ac74"
 FIXED = datetime(2026, 9, 30, tzinfo=UTC)
-RUN_FOLDER = Path("/d/unlit/runs") / RUN_ID
-WT = "/wt"
 NON_MAPPING_GATE = (
     "EngineError: phase 'a', function 'chatty': gate returned int; a gate returns None to pass or a mapping verdict to "
     "fail, and anything else would be read as a pass by accident"
 )
+REFUSED = "the run journal refused the write: NoRunOpenError"
 
 
 @dataclass(frozen=True)
@@ -46,34 +44,77 @@ class Subtask:
 
 
 SUBTASK = Subtask(CARD_ID, f"m13/task-add-gateverdict-and-the-{CARD_ID}", "m13/story-base", Path("/w"))
-PLACE = RunPlace(RUN_ID, RUN_FOLDER)
 
 
-def attempt(n, phase="verify"):
-    return RUN_FOLDER / CARD_ID / f"{phase}.{n}"
+def attempt(n, phase="verify") -> Path:
+    return Path(CARD_ID) / f"{phase}.{n}"
 
 
 @dataclass
 class Rig:
     runner: StepRunnerService
-    journal: Mock
-    disk: FakeDispatchFiles
+    w: Wired
     clock: FakeClock
+    place: RunPlace
+
+    def at(self, relative: Path) -> Path:
+        return self.place.folder / relative
 
 
-def a_rig(run=PLACE, *, folders=(), files=None, cancelled=None):
-    disk = FakeDispatchFiles(folders, files)
-    journal = Mock(spec=StepJournal)
+@pytest.fixture
+def stack() -> Iterator[ExitStack]:
+    with ExitStack() as held:
+        yield held
+
+
+def a_rig(stack, *, run=True, folders=(), files=None, cancelled=None, commands=()):
+    w = wired(now=FIXED, folders=[WT], commands=commands)
+    place = stack.enter_context(running(w, RUN_ID))
+    for each in folders:
+        (place.folder / each).mkdir(parents=True)
+    for each, data in (files or {}).items():
+        (place.folder / each).parent.mkdir(parents=True, exist_ok=True)
+        (place.folder / each).write_bytes(data)
+    ports = w.app.ports.workflow
     clock = FakeClock(FIXED)
-    runner = StepRunnerService(journal=journal, attempts=AttemptService(disk), gates=GateEvaluationService(), clock=clock,
-                               settings=StepSettings(STORY_ID, SUBTASK, run), cancelled=cancelled)
-    return Rig(runner, journal, disk, clock)
+    runner = StepRunnerService(journal=ports.journal, attempts=AttemptService(ports.dispatch_files),
+                               gates=GateEvaluationService(), clock=clock,
+                               settings=StepSettings(STORY_ID, SUBTASK, place if run else None), cancelled=cancelled)
+    return Rig(runner, w, clock, place)
 
 
-def phase_rows(journal):
-    calls = journal.record_phase.call_args_list
-    assert all(c.args[:2] == (STORY_ID, CARD_ID) for c in calls)
-    return [(c.args[2].name, c.args[2].status, c.args[2].detail) for c in calls]
+def _events(rig, kind):
+    rows = rig.w.app.ports.runstore.events_reader.read_run(RUN_ID, None, None, None, None).rows
+    return [row for row in rows if row.kind == kind]
+
+
+def _at(text):
+    return None if text is None else datetime.fromisoformat(text)
+
+
+def phase_records(rig):
+    rows = _events(rig, "phase_upsert")
+    assert all((row.story_id, row.card_id) == (STORY_ID, CARD_ID) for row in rows)
+    return [PhaseRecord(p["name"], p["kind"], p["status"], _at(p["started_at"]), _at(p["ended_at"]), p["detail"])
+            for p in (row.payload for row in rows)]
+
+
+def phase_rows(rig):
+    return [(record.name, record.status, record.detail) for record in phase_records(rig)]
+
+
+def subtask_rows(rig):
+    return [(row.story_id, row.payload) for row in _events(rig, "subtask_upsert")]
+
+
+def subtask_row(status):
+    return (STORY_ID, {"card_id": CARD_ID, "branch": SUBTASK.branch, "base_branch": SUBTASK.base_branch,
+                       "status": status, "worktree_path": str(SUBTASK.worktree_path)})
+
+
+def verify_step(rig):
+    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs)
+    return Step("verify", suite.run_suite, gates=(verification_passed_gate,))
 
 
 def logging_step(seen):
@@ -92,8 +133,8 @@ def run_id_step(seen):
     return run_id_step
 
 
-def test_a_clean_step_is_recorded_started_then_done():
-    rig = a_rig()
+def test_a_clean_step_is_recorded_started_then_done(stack):
+    rig = a_rig(stack)
 
     def step():
         rig.clock.advance(5)
@@ -102,14 +143,14 @@ def test_a_clean_step_is_recorded_started_then_done():
     outcome = rig.runner.run(Step("verify", step), {})
     assert (outcome.ok, outcome.result, outcome.detail, outcome.warnings, outcome.skip_to) == (
         True, {"ok": True}, None, [], None)
-    assert rig.journal.record_phase.call_args_list == [
-        call(STORY_ID, CARD_ID, PhaseRecord("verify", "deterministic", "started", FIXED, None, None)),
-        call(STORY_ID, CARD_ID, PhaseRecord("verify", "deterministic", "done", FIXED, FIXED + timedelta(seconds=5), None)),
+    assert phase_records(rig) == [
+        PhaseRecord("verify", "deterministic", "started", FIXED, None, None),
+        PhaseRecord("verify", "deterministic", "done", FIXED, FIXED + timedelta(seconds=5), None),
     ]
     assert rig.clock.reads == 2
 
 
-def test_a_raising_gate_is_recorded_failed_with_its_error_text():
+def test_a_raising_gate_is_recorded_failed_with_its_error_text(stack):
     later_calls = []
 
     def exploding(result):
@@ -118,23 +159,23 @@ def test_a_raising_gate_is_recorded_failed_with_its_error_text():
     def later(result):
         later_calls.append(result)
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("verify", lambda: {"ok": True}, gates=(exploding, later)), {})
     assert (outcome.ok, outcome.detail, later_calls) == (False, "ValueError: gate blew up", [])
-    assert phase_rows(rig.journal) == [("verify", "started", None), ("verify", "failed", "ValueError: gate blew up")]
+    assert phase_rows(rig) == [("verify", "started", None), ("verify", "failed", "ValueError: gate blew up")]
 
 
-def test_a_busy_journal_error_from_the_step_propagates():
+def test_a_busy_journal_error_from_the_step_propagates(stack):
     busy = JournalBusy("the store stayed busy")
 
     def step():
         raise busy
 
-    rig = a_rig()
+    rig = a_rig(stack)
     with pytest.raises(JournalBusy) as caught:
         rig.runner.run(Step("verify", step), {})
     assert caught.value is busy
-    assert phase_rows(rig.journal) == [("verify", "started", None)]
+    assert phase_rows(rig) == [("verify", "started", None)]
 
 
 BUSY = JournalBusy("the store stayed busy")
@@ -152,24 +193,24 @@ def busy_when(result):
     pytest.param(Step("verify", lambda: {}, gates=(busy_gate,)), id="from a gate"),
     pytest.param(Step("verify", lambda: {}, when=busy_when, skip_to="c"), id="from the predicate"),
 ])
-def test_a_busy_journal_error_from_a_gate_or_the_predicate_propagates(phase):
-    rig = a_rig()
+def test_a_busy_journal_error_from_a_gate_or_the_predicate_propagates(stack, phase):
+    rig = a_rig(stack)
     with pytest.raises(JournalBusy) as caught:
         rig.runner.run(phase, {})
-    assert (caught.value is BUSY, phase_rows(rig.journal)) == (True, [("verify", "started", None)])
+    assert (caught.value is BUSY, phase_rows(rig)) == (True, [("verify", "started", None)])
 
 
-def test_a_non_mapping_gate_is_recorded_failed_as_an_engine_error():
+def test_a_non_mapping_gate_is_recorded_failed_as_an_engine_error(stack):
     def chatty(result):
         return 3
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(chatty,)), {})
     assert (outcome.ok, outcome.detail) == (False, NON_MAPPING_GATE)
-    assert phase_rows(rig.journal)[-1] == ("a", "failed", NON_MAPPING_GATE)
+    assert phase_rows(rig)[-1] == ("a", "failed", NON_MAPPING_GATE)
 
 
-def test_earlier_warnings_stay_when_a_later_gate_breaks():
+def test_earlier_warnings_stay_when_a_later_gate_breaks(stack):
     def first(result):
         return {"warn": "one"}
 
@@ -179,120 +220,125 @@ def test_earlier_warnings_stay_when_a_later_gate_breaks():
     def exploding(result):
         raise OSError("disk went away")
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(first, second, exploding)), {})
     assert (outcome.ok, outcome.detail, outcome.warnings) == (
         False, "OSError: disk went away", ["phase 'a' gate 'first' warned: one", "phase 'a' gate 'second' warned: two"])
 
 
-def test_a_fail_verdict_is_recorded_with_its_message():
+def test_a_fail_verdict_is_recorded_with_its_message(stack):
     def g(result):
         return {"k": "v"}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(g,)), {})
     assert (outcome.ok, outcome.detail, outcome.result) == (False, "phase 'a' gate 'g' failed: k=v", None)
-    assert phase_rows(rig.journal)[-1] == ("a", "failed", "phase 'a' gate 'g' failed: k=v")
+    assert phase_rows(rig)[-1] == ("a", "failed", "phase 'a' gate 'g' failed: k=v")
 
 
-def test_warnings_before_a_failing_gate_stay_on_the_outcome():
+def test_warnings_before_a_failing_gate_stay_on_the_outcome(stack):
     def first(result):
         return {"warn": "one"}
 
     def blocked(result):
         return {"k": "v"}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(first, blocked)), {})
     assert (outcome.ok, outcome.detail, outcome.warnings) == (
         False, "phase 'a' gate 'blocked' failed: k=v", ["phase 'a' gate 'first' warned: one"])
 
 
-def test_a_broken_verdict_goes_through_the_catch_all():
+def test_a_broken_verdict_goes_through_the_catch_all(stack):
     def gone(result):
         raise KeyError("gone")
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(gone,)), {})
     assert (outcome.ok, outcome.detail) == (False, "KeyError: 'gone'")
-    assert phase_rows(rig.journal)[-1] == ("a", "failed", "KeyError: 'gone'")
+    assert phase_rows(rig)[-1] == ("a", "failed", "KeyError: 'gone'")
 
 
-def test_a_warning_gate_passes_with_its_warning():
+def test_a_warning_gate_passes_with_its_warning(stack):
     def careful(result):
         return {"warn": "slow"}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(careful,)), {})
     assert (outcome.ok, outcome.warnings) == (True, ["phase 'a' gate 'careful' warned: slow"])
-    assert phase_rows(rig.journal)[-1] == ("a", "done", None)
+    assert phase_rows(rig)[-1] == ("a", "done", None)
 
 
-def test_a_step_returning_a_non_mapping_fails_with_the_engine_error():
+def test_a_step_returning_a_non_mapping_fails_with_the_engine_error(stack):
     def step():
         return []
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("verify", step), {})
     assert (outcome.ok, outcome.detail) == (False, (
         "EngineError: phase 'verify', function 'step': returned list, but a deterministic phase must return a mapping: "
         "a gate or a later `when` would read anything else as closed and the run would branch wrongly"))
 
 
-def test_an_unbindable_step_fails_before_it_is_called():
+def test_an_unbindable_step_fails_before_it_is_called(stack):
     called = []
 
     def step(missing):
         called.append(missing)
         return {}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("verify", step), {})
     assert (outcome.ok, outcome.detail) == (False, (
         "EngineError: phase 'verify', function 'step', parameter 'missing': no value for a required parameter "
         "(available: nothing)"))
-    assert (called, rig.disk.calls) == ([], [])
+    assert (called, rig.at(Path(CARD_ID)).exists()) == ([], False)
 
 
-def test_a_callable_with_no_name_is_labelled_by_its_repr():
+def test_a_callable_with_no_name_is_labelled_by_its_repr(stack):
     def needs(missing, extra):
         return {}
 
     run = partial(needs, extra=1)
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("verify", run), {})
     assert outcome.detail == (
         f"EngineError: phase 'verify', function {repr(run)!r}, parameter 'missing': no value for a required parameter "
         "(available: nothing)")
 
 
-def test_a_base_exception_from_the_step_propagates_unrecorded():
+def test_a_base_exception_from_the_step_propagates_unrecorded(stack):
     class Halt(BaseException):
         pass
 
     def step():
         raise Halt()
 
-    rig = a_rig()
+    rig = a_rig(stack)
     with pytest.raises(Halt):
         rig.runner.run(Step("verify", step), {})
-    assert (phase_rows(rig.journal), rig.clock.reads) == ([("verify", "started", None)], 1)
+    assert (phase_rows(rig), rig.clock.reads) == ([("verify", "started", None)], 1)
 
 
-def test_a_busy_started_write_stops_before_the_step():
+def test_a_refused_started_write_stops_before_the_step(stack):
     called = []
-    rig = a_rig()
-    rig.journal.record_phase.side_effect = JournalBusy("b")
-    with pytest.raises(JournalBusy):
+    rig = a_rig(stack)
+    stack.close()
+    with pytest.raises(EngineError, match=REFUSED):
         rig.runner.run(Step("verify", lambda: called.append(1) or {}), {})
-    assert called == []
+    assert (called, phase_rows(rig)) == ([], [])
 
 
-def test_a_failing_done_write_propagates():
-    rig = a_rig()
-    rig.journal.record_phase.side_effect = [None, JournalBusy("b")]
-    with pytest.raises(JournalBusy):
-        rig.runner.run(Step("verify", lambda: {}), {})
+def test_a_failing_done_write_propagates(stack):
+    rig = a_rig(stack)
+
+    def step():
+        stack.close()
+        return {}
+
+    with pytest.raises(EngineError, match=REFUSED):
+        rig.runner.run(Step("verify", step), {})
+    assert phase_rows(rig) == [("verify", "started", None)]
 
 
 @pytest.mark.parametrize("answer, skip_to, declared, then, asked", [
@@ -301,125 +347,127 @@ def test_a_failing_done_write_propagates():
     pytest.param(True, None, True, None, 0, id="a when with no skip_to is never asked"),
     pytest.param(True, "c", False, None, 0, id="a skip_to with no when does not jump"),
 ])
-def test_skip_to(answer, skip_to, declared, then, asked):
+def test_skip_to(stack, answer, skip_to, declared, then, asked):
     seen = []
 
     def when(result):
         seen.append(result)
         return answer
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {"x": 1}, when=when if declared else None, skip_to=skip_to), {})
     assert (outcome.ok, outcome.skip_to, seen) == (True, then, [{"x": 1}] * asked)
 
 
-def test_a_raising_predicate_is_recorded_failed():
+def test_a_raising_predicate_is_recorded_failed(stack):
     def when(result):
         raise RuntimeError("x")
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, when=when, skip_to="c"), {})
     assert (outcome.ok, outcome.detail) == (False, "RuntimeError: x")
-    assert phase_rows(rig.journal)[-1] == ("a", "failed", "RuntimeError: x")
+    assert phase_rows(rig)[-1] == ("a", "failed", "RuntimeError: x")
 
 
-def test_a_failed_outcome_carries_no_result_and_no_skip():
+def test_a_failed_outcome_carries_no_result_and_no_skip(stack):
     def blocked(result):
         return {"k": "v"}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {"x": 1}, gates=(blocked,), when=lambda: True, skip_to="c"), {})
     assert (outcome.ok, outcome.result, outcome.skip_to) == (False, None, None)
 
 
-def test_a_declaring_step_gets_a_fresh_attempt_folder_each_call():
+def test_a_declaring_step_gets_a_fresh_attempt_folder_each_call(stack):
     seen = []
-    rig = a_rig()
+    rig = a_rig(stack)
     step = Step("verify", logging_step(seen))
     first, second = rig.runner.run(step, {}), rig.runner.run(step, {})
-    assert (first.ok, second.ok, seen) == (True, True, [attempt(1), attempt(2)])
-    assert {attempt(1), attempt(2)} <= rig.disk.folders
+    assert (first.ok, second.ok, seen) == (True, True, [rig.at(attempt(1)), rig.at(attempt(2))])
+    assert (rig.at(attempt(1)).is_dir(), rig.at(attempt(2)).is_dir()) == (True, True)
 
 
 @pytest.mark.parametrize("run", [
-    pytest.param(PLACE, id="with a run"),
-    pytest.param(None, id="with no run"),
+    pytest.param(True, id="with a run"),
+    pytest.param(False, id="with no run"),
 ])
-def test_no_attempt_folder_is_made_for_a_step_that_does_not_declare_log_dir(run):
-    rig = a_rig(run)
+def test_no_attempt_folder_is_made_for_a_step_that_does_not_declare_log_dir(stack, run):
+    rig = a_rig(stack, run=run)
     outcome = rig.runner.run(Step("verify", lambda: {}), {})
-    assert (outcome.ok, rig.disk.calls) == (True, [])
+    assert (outcome.ok, rig.at(Path(CARD_ID)).exists()) == (True, False)
 
 
-def test_the_engines_log_dir_wins_over_args_and_the_table():
+def test_the_engines_log_dir_wins_over_args_and_the_table(stack):
     seen = []
-    rig = a_rig()
+    rig = a_rig(stack)
     rig.runner.run(Step("verify", logging_step(seen), args={"log_dir": "/elsewhere"}), {"log_dir": "/from-the-table"})
-    assert seen == [attempt(1)]
+    assert seen == [rig.at(attempt(1))]
 
 
-def test_an_earlier_attempt_folder_is_never_reused():
+def test_an_earlier_attempt_folder_is_never_reused(stack):
     evidence = attempt(1) / "stdout.log"
     seen = []
-    rig = a_rig(folders=[attempt(1)], files={evidence: b"the first run's evidence\n"})
+    rig = a_rig(stack, folders=[attempt(1)], files={evidence: b"the first run's evidence\n"})
     rig.runner.run(Step("verify", logging_step(seen)), {})
-    assert (seen, rig.disk.files[evidence], rig.disk.writes) == ([attempt(2)], b"the first run's evidence\n", [])
+    assert (seen, rig.at(evidence).read_bytes(), sorted(rig.at(attempt(1)).iterdir())) == (
+        [rig.at(attempt(2))], b"the first run's evidence\n", [rig.at(evidence)])
+    assert sorted(rig.at(attempt(2)).iterdir()) == []
 
 
-def test_with_no_run_the_step_keeps_its_log_dir_default():
+def test_with_no_run_the_step_keeps_its_log_dir_default(stack):
     seen = []
-    rig = a_rig(None)
+    rig = a_rig(stack, run=False)
     outcome = rig.runner.run(Step("verify", logging_step(seen), args={"log_dir": "/elsewhere"}), {})
     assert (outcome.ok, seen) == (True, [None])
-    assert phase_rows(rig.journal) == [("verify", "started", None), ("verify", "done", None)]
+    assert phase_rows(rig) == [("verify", "started", None), ("verify", "done", None)]
 
 
-def test_with_no_run_a_declaring_step_touches_no_files():
-    rig = a_rig(None)
+def test_with_no_run_a_declaring_step_touches_no_files(stack):
+    rig = a_rig(stack, run=False)
     rig.runner.run(Step("verify", logging_step([])), {})
-    assert rig.disk.calls == []
+    assert rig.at(Path(CARD_ID)).exists() is False
 
 
-def test_an_attempt_folder_that_cannot_be_made_fails_the_phase():
+def test_an_attempt_folder_that_cannot_be_made_fails_the_phase(stack):
     seen = []
-    rig = a_rig(files={attempt(1): b"in the way"})
+    rig = a_rig(stack, files={attempt(1): b"in the way"})
     outcome = rig.runner.run(Step("verify", logging_step(seen)), {})
+    blocked = rig.at(attempt(1))
     assert (outcome.ok, outcome.detail, seen) == (False, (
-        f"EngineError: phase 'verify': cannot make the attempt folder {attempt(1)}: FileExistsError: [Errno 17] File "
-        f"exists: '{attempt(1)}'"), [])
-    assert phase_rows(rig.journal)[-1][:2] == ("verify", "failed")
+        f"EngineError: phase 'verify': cannot make the attempt folder {blocked}: FileExistsError: [Errno 17] File "
+        f"exists: '{blocked}'"), [])
+    assert phase_rows(rig)[-1][:2] == ("verify", "failed")
 
 
-def test_a_red_verify_leaves_its_logs_in_the_attempt_folder():
-    runner = FakeCommandRunner([(["boom"], CommandResult(1, "7 passed\n", "E boom\n"))], directories=[WT])
-    logs = FakeSuiteLogs([attempt(1)])
-    rig = a_rig()
-    step = Step("verify", VerifyService(runner, logs).run_suite, gates=(verification_passed_gate,))
-    outcome = rig.runner.run(step, {"commands": ["boom"], "worktree": WT})
-    assert (outcome.ok, phase_rows(rig.journal)[-1][:2]) == (False, ("verify", "failed"))
-    assert logs.files[attempt(1) / "stdout.log"] == "==> boom (exit 1)\n7 passed\n"
-    assert logs.files[attempt(1) / "stderr.log"] == "==> boom (exit 1)\nE boom\n"
+def test_a_red_verify_leaves_its_logs_in_the_attempt_folder(stack):
+    rig = a_rig(stack, commands=[(["boom"], CommandResult(1, "7 passed\n", "E boom\n"))])
+    outcome = rig.runner.run(verify_step(rig), {"commands": ["boom"], "worktree": str(WT)})
+    assert (outcome.ok, phase_rows(rig)[-1][:2]) == (False, ("verify", "failed"))
+    assert rig.at(attempt(1) / "stdout.log").read_text(encoding="utf-8") == "==> boom (exit 1)\n7 passed\n"
+    assert rig.at(attempt(1) / "stderr.log").read_text(encoding="utf-8") == "==> boom (exit 1)\nE boom\n"
 
 
-def test_a_declaring_step_gets_the_runs_id():
+def test_a_declaring_step_gets_the_runs_id(stack):
     seen = []
-    a_rig().runner.run(Step("verify", run_id_step(seen)), {})
+    a_rig(stack).runner.run(Step("verify", run_id_step(seen)), {})
     assert seen == [RUN_ID]
 
 
-def test_the_engines_run_id_wins_over_args_and_the_table():
+def test_the_engines_run_id_wins_over_args_and_the_table(stack):
     seen = []
-    outcome = a_rig().runner.run(Step("verify", run_id_step(seen), args={"run_id": "other"}), {"run_id": "from-the-table"})
+    outcome = a_rig(stack).runner.run(
+        Step("verify", run_id_step(seen), args={"run_id": "other"}), {"run_id": "from-the-table"})
     assert (outcome.ok, seen) == (True, [RUN_ID])
 
 
-def test_with_no_run_the_step_keeps_its_run_id_default():
+def test_with_no_run_the_step_keeps_its_run_id_default(stack):
     seen = []
-    outcome = a_rig(None).runner.run(Step("verify", run_id_step(seen), args={"run_id": "other"}), {"run_id": "from-the-table"})
+    outcome = a_rig(stack, run=False).runner.run(
+        Step("verify", run_id_step(seen), args={"run_id": "other"}), {"run_id": "from-the-table"})
     assert (outcome.ok, seen) == (True, [None])
 
 
-def test_a_step_that_does_not_declare_run_id_is_called_without_it():
+def test_a_step_that_does_not_declare_run_id_is_called_without_it(stack):
     seen = []
 
     def step(**kwargs):
@@ -430,61 +478,60 @@ def test_a_step_that_does_not_declare_run_id_is_called_without_it():
         seen.append({"card": card})
         return {}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     first = rig.runner.run(Step("verify", step), {"run_id": "from-the-table"})
     second = rig.runner.run(Step("verify", plain), {"run_id": "x", "card": CARD_ID})
     assert (first.ok, second.ok, seen) == (True, True, [{}, {"card": CARD_ID}])
 
 
-def test_the_verify_step_hands_its_runner_the_run_and_card_ids():
-    runner = FakeCommandRunner([(["uv"], CommandResult(0, "ok\n", ""))], directories=[WT])
-    rig = a_rig()
-    step = Step("verify", VerifyService(runner, FakeSuiteLogs([attempt(1)])).run_suite, gates=(verification_passed_gate,))
-    outcome = rig.runner.run(step, {"commands": ["uv run pytest"], "worktree": WT, "card": CARD_ID})
+def test_the_verify_step_hands_its_runner_the_run_and_card_ids(stack):
+    rig = a_rig(stack, commands=[(["uv"], CommandResult(0, "ok\n", ""))])
+    outcome = rig.runner.run(verify_step(rig), {"commands": ["uv run pytest"], "worktree": str(WT), "card": CARD_ID})
     assert (outcome.ok, set(outcome.result)) == (True, {"passed", "verified", "detail"})
-    assert runner.calls == [(["uv", "run", "pytest"], WT, {"UNLIT_RUN_ID": RUN_ID, "UNLIT_CARD_ID": CARD_ID})]
+    assert rig.w.fakes.commands.calls == [
+        (["uv", "run", "pytest"], str(WT), {"UNLIT_RUN_ID": RUN_ID, "UNLIT_CARD_ID": CARD_ID})]
 
 
-def test_escalate_marks_the_summary_and_records_the_subtask():
-    rig = a_rig()
+def test_escalate_marks_the_summary_and_records_the_subtask(stack):
+    rig = a_rig(stack)
     summary = SubtaskSummary(results={"a": 1}, warnings=["w"])
     returned = rig.runner.escalate(summary, "verify", "boom")
     assert returned is summary
     assert (summary.status, summary.failed_phase, summary.detail, summary.results, summary.warnings) == (
         "escalated", "verify", "boom", {"a": 1}, ["w"])
-    assert rig.journal.record_subtask.call_args_list == [call(STORY_ID, SUBTASK, "escalated")]
+    assert subtask_rows(rig) == [subtask_row("escalated")]
 
 
-def test_stop_marks_the_summary_and_leaves_failed_phase_alone():
-    rig = a_rig()
+def test_stop_marks_the_summary_and_leaves_failed_phase_alone(stack):
+    rig = a_rig(stack)
     summary = SubtaskSummary(results={"a": 1}, warnings=["w"], failed_phase="review")
     returned = rig.runner.stop(summary, "integrate")
     assert returned is summary
     assert (summary.status, summary.before_phase, summary.detail, summary.failed_phase, summary.results) == (
         "stopped", "integrate", "stopped before integrate", "review", {"a": 1})
-    assert rig.journal.record_subtask.call_args_list == [call(STORY_ID, SUBTASK, "stopped")]
+    assert subtask_rows(rig) == [subtask_row("stopped")]
 
 
-def test_record_status_records_the_subtask():
-    rig = a_rig()
+def test_record_status_records_the_subtask(stack):
+    rig = a_rig(stack)
     rig.runner.record_status("done")
-    assert rig.journal.record_subtask.call_args_list == [call(STORY_ID, SUBTASK, "done")]
+    assert subtask_rows(rig) == [subtask_row("done")]
 
 
-def test_a_busy_subtask_write_propagates_after_the_summary_changed():
-    rig = a_rig()
-    rig.journal.record_subtask.side_effect = JournalBusy("b")
+def test_a_refused_subtask_write_propagates_after_the_summary_changed(stack):
+    rig = a_rig(stack)
+    stack.close()
     summary = SubtaskSummary()
-    with pytest.raises(JournalBusy):
+    with pytest.raises(EngineError, match=REFUSED):
         rig.runner.escalate(summary, "verify", "boom")
-    assert summary.status == "escalated"
+    assert (summary.status, subtask_rows(rig)) == ("escalated", [])
 
 
 @pytest.mark.parametrize("cancelled_before_the_step, rows", [
     pytest.param(True, [], id="a step cancelled before it started records nothing and is not run"),
     pytest.param(False, [("verify", "started", None)], id="a step cancelled while it ran records nothing more"),
 ])
-def test_a_cancelled_step_writes_nothing_after_the_cancel(cancelled_before_the_step, rows):
+def test_a_cancelled_step_writes_nothing_after_the_cancel(stack, cancelled_before_the_step, rows):
     state = {"cancelled": cancelled_before_the_step}
     ran: list[str] = []
 
@@ -493,22 +540,22 @@ def test_a_cancelled_step_writes_nothing_after_the_cancel(cancelled_before_the_s
         state["cancelled"] = True
         return {"ok": True}
 
-    rig = a_rig(cancelled=lambda: state["cancelled"])
+    rig = a_rig(stack, cancelled=lambda: state["cancelled"])
 
     with pytest.raises(WalkCancelled):
         rig.runner.run(Step("verify", step), {})
 
-    assert (phase_rows(rig.journal), ran == ["ran"]) == (rows, not cancelled_before_the_step)
+    assert (phase_rows(rig), ran == ["ran"]) == (rows, not cancelled_before_the_step)
 
 
-def test_a_failing_gate_marks_the_outcome_a_gate_failure():
+def test_a_failing_gate_marks_the_outcome_a_gate_failure(stack):
     def g(result):
         return {"k": "v"}
 
-    rig = a_rig()
+    rig = a_rig(stack)
     outcome = rig.runner.run(Step("a", lambda: {}, gates=(g,)), {})
     assert (outcome.ok, outcome.gate_failed, outcome.detail) == (False, True, "phase 'a' gate 'g' failed: k=v")
-    assert phase_rows(rig.journal) == [("a", "started", None), ("a", "failed", "phase 'a' gate 'g' failed: k=v")]
+    assert phase_rows(rig) == [("a", "started", None), ("a", "failed", "phase 'a' gate 'g' failed: k=v")]
 
 
 def raising_step():
@@ -546,6 +593,6 @@ def raising_when(result):
     pytest.param(Step("a", logging_step([])), {attempt(1, "a"): b"in the way"}, False,
                  id="an attempt folder that cannot be made"),
 ])
-def test_only_a_gate_verdict_marks_a_gate_failure(phase, files, ok):
-    outcome = a_rig(files=files).runner.run(phase, {})
+def test_only_a_gate_verdict_marks_a_gate_failure(stack, phase, files, ok):
+    outcome = a_rig(stack, files=files).runner.run(phase, {})
     assert (outcome.ok, outcome.gate_failed) == (ok, False)
