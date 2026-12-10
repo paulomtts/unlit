@@ -9,14 +9,22 @@ not repeat them.
 ## Gates
 
 ```
-uv run pytest -q
+uv run pytest -q -n 4
 uv run ruff check
 uv run xarch check --strict
 ```
 
-- `uv run pytest -q` does not collect `tests/scenario/` or `tests/soak/`; the scenarios run as their own CI job,
-  `scenario`, only on pull requests into `main` and when the `ci` workflow is started by hand.
+- `uv run pytest -q -n 4` runs the suite on four `pytest-xdist` workers. It does not collect `tests/scenario/` or
+  `tests/soak/`; the scenarios run as their own CI job, `scenario`, only on pull requests into `main` and when the `ci`
+  workflow is started by hand.
 - Every card leaves all three green.
+
+## Cutting cards
+
+- A card changes at most about 300 lines of code and tests (plans and `uv.lock` not counted): as a rule one service or
+  one test file. On M09, time per card and review findings grew with the lines a card changed; cards over 500 lines
+  took about twice as long and drew every major review finding.
+- Split a bigger task into several cards, each green on its own.
 
 ## Rules for every card
 
@@ -34,8 +42,8 @@ uv run xarch check --strict
 The audit has three axes, one folder each under `.claude/skills/audit/dimensions/`: domain-correctness, test-quality,
 parity.
 
-1. **Mechanical, every gate.** Three meta-tests in `tests/architecture/` run under `uv run pytest -q`, so on every card
-   and on the integrate branch:
+1. **Mechanical, every gate.** Three meta-tests in `tests/architecture/` run under `uv run pytest -q -n 4`, so on every
+   card and on the integrate branch:
    - `test_map_rows_name_real_tests.py`: every row of `docs/project/engine-test-map/` whose verdict is not `left` names
      tests that exist;
    - `test_findings_name_their_closing.py`: every Findings entry of the test map ends with what closes it;

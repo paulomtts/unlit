@@ -4,7 +4,7 @@ version = 1
 base_branch = "main"
 
 [verify]
-commands = ["uv run pytest -q", "uv run ruff check", "uv run xarch check --strict"]
+commands = ["uv run pytest -q -n 4", "uv run ruff check", "uv run xarch check --strict"]
 
 [workflow.lean]
 remove = ["explore", "spec", "validate_spec", "plan", "validate_plan"]
