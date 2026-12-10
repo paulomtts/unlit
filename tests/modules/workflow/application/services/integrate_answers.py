@@ -72,12 +72,12 @@ def unmerged(worktree: str = WT) -> tuple[str, ...]:
 
 
 def lock(repo: str = REPO) -> tuple[str, ...]:
-    """The event `FakeRepositoryLock` journals when the repository's lock is taken."""
+    """The entry a journal of git calls holds where the repository's git lock is taken."""
     return ("lock", repo)
 
 
 def unlock(repo: str = REPO) -> tuple[str, ...]:
-    """The event `FakeRepositoryLock` journals when the repository's lock is released."""
+    """The entry a journal of git calls holds where the repository's git lock is let go."""
     return ("unlock", repo)
 
 
