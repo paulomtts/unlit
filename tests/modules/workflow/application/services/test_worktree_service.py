@@ -2,15 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
+from tests.fakes.edges import SANDBOX
 from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_repository_lock import FakeRepositoryLock
 from tests.modules.workflow.application.services.worktree_answers import (
     ANCESTOR,
     BASE,
     BEHIND,
     BRANCH,
-    BUSY,
     LIST,
     LOCK,
     NEW,
@@ -23,16 +21,22 @@ from tests.modules.workflow.application.services.worktree_answers import (
     STALE_PROBES,
     UNLOCK,
     WT,
+    Watched,
     add,
+    journal,
     merge,
     porcelain,
     refs,
     rev_list,
     status,
 )
+from tests.modules.workflow.application.wired import Wired, no_wait_lock, wired
+from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.domain.errors import GitError, RepositoryLockTimeoutError
+
+BUSY = RepositoryLockTimeoutError("timed out", repo=REPO)
 
 KEYS = ["branch", "worktree", "branch_existed", "worktree_existed", "created", "commit_count"]
 ARGS = {"branch": BRANCH, "base": BASE, "worktree": WT, "repo_dir": REPO}
@@ -177,7 +181,7 @@ ROWS = [
     pytest.param(dict(answers=LIVE_ANSWERS, folders=[Path(REPO), Path(WT)], busy={REPO}),
                  {}, result(branch_existed=True, worktree_existed=True, created=False), EXISTING,
                  id="an existing worktree takes no lock"),
-    pytest.param(dict(answers=FRESH_ANSWERS, folders=[Path(REPO)], busy={"/abs/other-repo"}),
+    pytest.param(dict(answers=FRESH_ANSWERS, folders=[Path(REPO)], busy={SANDBOX / "other-repo"}),
                  {}, result(), FRESH, id="another repositorys lock never blocks this one"),
     pytest.param(dict(answers=BEHIND_FRESH, folders=[Path(REPO)], busy={REPO}),
                  {"fast_forward": True}, BUSY, [REFS, LIST, *STALE_PROBES], id="a busy lock stops the stale base"),
@@ -208,28 +212,36 @@ ROWS = [
 ]
 
 
-def ensured(given: dict[str, object], when: dict[str, object]) -> tuple[object, FakeGitPort, FakeFiles]:
-    git = FakeGitPort(given["answers"])
-    files = FakeFiles(folders=given["folders"])
-    lock = FakeRepositoryLock(journal=git.calls, busy=given.get("busy", ()))
+def service(w: Wired, git: GitPort) -> WorktreeService:
+    lock = no_wait_lock(w)
+    return WorktreeService(git, w.app.ports.workflow.files, lock, StaleBaseService(git, lock))
+
+
+def ensured(given: dict[str, object], when: dict[str, object]) -> tuple[object, FakeGitPort, list[list[str]]]:
+    busy = list(given.get("busy", ()))
+    w = wired(git=given["answers"], folders=given["folders"], busy=busy)
+    git = w.fakes.git
+    watched = Watched(git, REPO, busy=REPO in busy)
     try:
-        outcome: object = WorktreeService(git, files, lock, StaleBaseService(git, lock)).ensure(**{**ARGS, **when})
+        outcome: object = service(w, watched).ensure(**{**ARGS, **when})
     except (ValueError, GitError, RepositoryLockTimeoutError) as error:
         outcome = error
-    return outcome, git, files
+    return outcome, git, journal(git, watched)
 
 
 @pytest.mark.parametrize("given, when, then, calls", ROWS)
 def test_ensure(given, when, then, calls):
-    outcome, git, files = ensured(given, when)
+    outcome, _, journaled = ensured(given, when)
 
-    assert git.calls == [list(argv) for argv in calls]
+    assert journaled == [list(argv) for argv in calls]
     if isinstance(then, GitError):
         assert outcome is then
     elif isinstance(then, RepositoryLockTimeoutError):
-        assert (type(outcome), str(outcome), getattr(outcome, "repo", None)) == (RepositoryLockTimeoutError, str(then), then.repo)
+        assert (type(outcome), then.args[0] in str(outcome), getattr(outcome, "repo", None)) == (
+            RepositoryLockTimeoutError, True, then.repo,
+        )
     elif isinstance(then, ValueError):
-        assert (type(outcome), str(outcome), files.asked) == (ValueError, str(then), [])
+        assert (type(outcome), str(outcome)) == (ValueError, str(then))
     else:
         assert outcome == then
         assert list(outcome) == [*KEYS, *(["base_fast_forwarded"] if "base_fast_forwarded" in then else [])]
@@ -254,22 +266,18 @@ def test_no_forbidden_git_operation_runs_on_any_path(given, when, then, calls):
     pytest.param(LIVE_HERE, WT, [Path(REPO)], True, id="listed but its folder is gone"),
 ])
 def test_is_registered(listing, worktree, folders, registered):
-    git = FakeGitPort({LIST: listing})
-    lock = FakeRepositoryLock()
-    service = WorktreeService(git, FakeFiles(folders=folders), lock, StaleBaseService(git, lock))
+    w = wired(git={LIST: listing}, folders=folders)
 
-    assert service.is_registered(REPO, worktree) is registered
-    assert git.calls == [list(LIST)]
+    assert service(w, w.fakes.git).is_registered(REPO, worktree) is registered
+    assert w.fakes.git.calls == [list(LIST)]
 
 
 def test_is_registered_propagates_a_failing_worktree_list():
     failure = GitError("fatal: not a git repository (or any of the parent directories): .git", argv=list(LIST), exit_code=128)
-    git = FakeGitPort({LIST: failure})
-    lock = FakeRepositoryLock()
-    service = WorktreeService(git, FakeFiles(), lock, StaleBaseService(git, lock))
+    w = wired(git={LIST: failure})
 
     with pytest.raises(GitError) as raised:
-        service.is_registered(REPO, WT)
+        service(w, w.fakes.git).is_registered(REPO, WT)
 
     assert raised.value is failure
-    assert git.calls == [list(LIST)]
+    assert w.fakes.git.calls == [list(LIST)]

@@ -18,6 +18,7 @@ from tests.modules.workflow.application.wired import (
     Wired,
     controller,
     declared_workflows,
+    held_elsewhere,
     lock_free,
     no_wait_lock,
     released,
@@ -227,3 +228,15 @@ def test_a_busy_repository_never_blocks_another():
         held_here = lock_free(REPO)
 
     assert (held_here, lock_free(REPO), lock_free(SANDBOX / "other-repo")) == (False, True, False)
+
+
+def test_a_lock_held_elsewhere_is_refused_for_the_block_only():
+    w = wired()
+
+    with held_elsewhere(REPO):
+        with pytest.raises(RepositoryLockTimeoutError):
+            with no_wait_lock(w).held(str(REPO)):
+                pass
+        inside = lock_free(REPO)
+
+    assert (inside, lock_free(REPO)) == (False, True)

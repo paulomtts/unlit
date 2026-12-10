@@ -7,12 +7,15 @@ import pytest
 from tests.fakes.fake_files import FakeFiles
 from tests.modules.workflow.application.helpers import step_parts
 from tests.modules.workflow.application.services.integrate_answers import (
+    BASE,
     CONFLICT_MESSAGE,
     INTEGRATION,
     MERGE_HEAD_SHA,
     MERGED,
+    REPO,
     TIP,
     TIP_B,
+    WT,
     absent,
     ancestry,
     merge,
@@ -21,7 +24,6 @@ from tests.modules.workflow.application.services.integrate_answers import (
     unmerged,
     unregistered,
 )
-from tests.modules.workflow.application.services.worktree_answers import BASE, REPO, WT
 from unlit.modules.workflow.contract import GitFailed, MergeInProgress, MergeTip, RepositoryBusy, StepRefused, TipMerged
 from unlit.modules.workflow.domain.errors import GitError, MergeInProgressError
 

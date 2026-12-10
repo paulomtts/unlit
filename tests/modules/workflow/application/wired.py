@@ -48,7 +48,7 @@ BASE = "main"
 """The base branch of `REPO`."""
 
 __all__ = [
-    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "lock_free", "no_wait_lock", "relocated",
+    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "held_elsewhere", "lock_free", "no_wait_lock", "relocated",
     "released", "running", "wired",
 ]
 
@@ -128,6 +128,20 @@ def released() -> None:
     """Let go of every hold `wired(busy=...)` took."""
     while _BUSY:
         os.close(_BUSY.pop())
+
+
+@contextmanager
+def held_elsewhere(repo: Path | str) -> Iterator[None]:
+    """For the block, the real git lock of the repository at `repo` is held by a second holder that is not this
+    process's lock, as another process holds it. A lock already held raises `AssertionError` and the block does not
+    run."""
+    held = _lock_file(Path(repo))
+    try:
+        if not _taken(held):
+            raise AssertionError(f"the git lock of {repo} is already held")
+        yield
+    finally:
+        os.close(held)
 
 
 def lock_free(repo: Path | str) -> bool:
