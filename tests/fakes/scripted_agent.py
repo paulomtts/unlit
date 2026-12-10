@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
 from unlit.modules.harness.domain.outcome import Outcome
 from unlit.modules.workflow.application.logic.brief import RESULT_HEADING
@@ -77,7 +78,15 @@ class Ends:
     outcome: Outcome
 
 
-Play = Passes | Answers | Garbles | Ends
+@dataclass(frozen=True)
+class Stops:
+    """Trigger `stop` for `story`, as a sibling lane does while this agent runs, then act as `Passes`."""
+
+    stop: StopSignal
+    story: str
+
+
+Play = Passes | Answers | Garbles | Ends | Stops
 """What the agent does on one launch."""
 
 
@@ -98,9 +107,10 @@ class ScriptedAgent:
     def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Outcome:
         """Read the brief the `-p` sentence of `argv` names, record the launch, and act out its play.
 
-        `Passes`, `Answers` and `Garbles` write the result file (its folders made, an old file replaced), append one
-        line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0, stdout_path)`.
-        `Ends` writes nothing and answers its outcome. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:`
+        `Passes`, `Answers`, `Garbles` and `Stops` write the result file (its folders made, an old file replaced),
+        append one line naming the phase and the play to `stdout_path`, and answer
+        `Outcome(argv, 0, False, 0.0, stdout_path)`. `Ends` writes nothing and answers its outcome. A `Stops` launch
+        triggers its stop for its story first, then plays as `Passes`. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:`
         head, or no result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a
         missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
 
@@ -133,6 +143,8 @@ class ScriptedAgent:
         launch = len([earlier for earlier in self.launches if earlier.phase == phase])
         self.launches.append(AgentLaunch(phase, role, cwd, brief))
         chosen = _chosen(self.plays.get(phase, ()), launch)
+        if isinstance(chosen, Stops):
+            chosen.stop.trigger(chosen.story)
         if isinstance(chosen, Ends):
             return chosen.outcome
         if isinstance(chosen, Garbles):
