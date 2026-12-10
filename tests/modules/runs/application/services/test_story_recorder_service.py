@@ -56,13 +56,16 @@ def payloads(w: Wired, since: int) -> list[tuple[str, str | None, str]]:
 
 def rows_since(w: Wired, since: int) -> list[tuple]:
     """Each row the store recorded after `since`, oldest first: `("record_subtask", story_id, row)` or
-    `("record_story", row)`, the row read back from the event's payload."""
+    `("record_story", row)`, the row read back from the event's payload; an event of any other kind is
+    `(kind, story_id, payload)` as stored."""
     rows: list[tuple] = []
     for kind, story_id, payload in payloads(w, since):
         if kind == "subtask_upsert":
             rows.append(("record_subtask", story_id, SubtaskRun.model_validate(json.loads(payload))))
-        else:
+        elif kind == "story_upsert":
             rows.append(("record_story", StoryRun.model_validate(json.loads(payload))))
+        else:
+            rows.append((kind, story_id, payload))
     return rows
 
 
