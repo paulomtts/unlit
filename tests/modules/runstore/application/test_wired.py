@@ -6,12 +6,14 @@ from pydantic import ValidationError
 
 from tests.fakes.edges import HERE, NOW, REPO, SANDBOX, fresh_sandbox
 from tests.fakes.fake_polls import FakePolls
-from tests.modules.runstore.application.wired import NEWER_REFUSAL, RecordedRunSeed, newer_store, wired
+from tests.modules.runstore.application.wired import NEWER_REFUSAL, RecordedRunSeed, drop_rows, newer_store, wired
+from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.contract import (
     CheckpointEntry,
     CheckpointShown,
     ListCheckpointCards,
     LoadRun,
+    PhaseEntry,
     ReadRecordedRun,
     ReadRefused,
     RunRecorded,
@@ -22,6 +24,17 @@ from unlit.modules.runstore.contract import (
 STORY = {"card_id": "s1", "title": "Story one", "level": 0}
 SUBTASK = {"card_id": "c1", "branch": "t/c1", "base_branch": "main"}
 ENTRY = CheckpointEntry("task", "d1", "turn", {"name": "a"}, NOW, None)
+DISPATCH = {"harness": "claude", "model": "m", "role": "implement", "cwd": "/w", "prompt_path": "/w/p", "result_path": "/w/r"}
+TWO_ATTEMPTS = RecordedRunSeed(
+    "r1",
+    stories=(STORY,),
+    subtasks=(("s1", SUBTASK),),
+    phases=(("s1", "c1", PhaseEntry("implement", "agent", "started", NOW, None, None)),),
+    attempts=(
+        ("s1", "c1", "implement", {"n": 1, "status": "gate_failed", "dispatch": DISPATCH}),
+        ("s1", "c1", "implement", {"n": 2, "status": "started", "dispatch": DISPATCH}),
+    ),
+)
 
 
 def test_a_seeded_run_reads_back_through_the_real_store():
@@ -75,3 +88,21 @@ def test_a_newer_store_is_refused_whether_made_before_or_after_wired():
     newer_store()
     after = runstore.show_run_checkpoint(ShowRunCheckpoint("r1", "c1"))
     assert (before, after) == (ReadRefused("StoreSchemaError", NEWER_REFUSAL),) * 2
+
+
+def _attempt_numbers(runstore: RunstoreController) -> list[int]:
+    run = runstore.load_run(LoadRun(REPO, "r1")).run
+    return [attempt["n"] for attempt in run["stories"][0]["subtasks"][0]["phases"][0]["attempts"]]
+
+
+def test_dropped_rows_no_longer_read_back():
+    runstore = wired(runs=[TWO_ATTEMPTS]).runstore
+    drop_rows("attempts", run_id="r1", n=2)
+    assert _attempt_numbers(runstore) == [1]
+
+
+def test_dropping_rows_that_are_not_there_raises_and_deletes_nothing():
+    runstore = wired(runs=[TWO_ATTEMPTS]).runstore
+    with pytest.raises(LookupError, match="no attempts row has"):
+        drop_rows("attempts", run_id="r9", n=2)
+    assert _attempt_numbers(runstore) == [1, 2]

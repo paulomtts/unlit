@@ -202,3 +202,18 @@ def rewrite_run(run_id: str, **columns: object) -> None:
         connection.commit()
     finally:
         connection.close()
+
+
+def drop_rows(table: str, **where: object) -> None:
+    """Delete every row of `RUNS_DB`'s `table` whose columns equal all of `where`, foreign keys off, writing no event,
+    for a row the journal never removes. A `where` that matches no row raises `LookupError`, nothing deleted."""
+    condition = " AND ".join(f"{column} = ?" for column in where)
+    connection = sqlite3.connect(RUNS_DB)
+    try:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        if connection.execute(f"SELECT 1 FROM {table} WHERE {condition}", tuple(where.values())).fetchone() is None:
+            raise LookupError(f"no {table} row has {where!r}")
+        connection.execute(f"DELETE FROM {table} WHERE {condition}", tuple(where.values()))
+        connection.commit()
+    finally:
+        connection.close()
