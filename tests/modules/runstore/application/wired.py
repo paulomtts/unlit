@@ -1,0 +1,123 @@
+"""The real program over the edge fakes, with the starting state of a runstore test written through the real runstore
+controller."""
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from tests.fakes.edges import HERE, NOW, REPO, FakeEdges, fake_edges, wired_app
+from tests.fakes.fake_polls import FakePolls
+from tests.fakes.fake_processes import FakeProcesses
+from unlit.bootstrap.app import App
+from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.contract import (
+    CheckpointEntry,
+    HoldRun,
+    Recorded,
+    RecordRun,
+    RecordStory,
+    RecordSubtaskRow,
+    ReleaseRun,
+    RunHeld,
+    SaveCheckpoint,
+)
+
+
+@dataclass(frozen=True)
+class RecordedRunSeed:
+    """One run `wired` records before the test starts: its row, its stories, each subtask under its story's
+    `card_id`, and each checkpoint under its card's id, all in `repository`."""
+
+    id: str
+    repository: Path = REPO
+    status: str = "started"
+    stories: tuple[Mapping[str, object], ...] = ()
+    subtasks: tuple[tuple[str, Mapping[str, object]], ...] = ()
+    checkpoints: tuple[tuple[str, CheckpointEntry], ...] = ()
+
+    def run_row(self) -> dict[str, object]:
+        """The run's row as `RecordRun` takes it: `id`, `workflow` `task`, `repo_dir`, `base_branch` `main`,
+        `branch_prefix` `t` and `status`."""
+        return {
+            "id": self.id,
+            "workflow": "task",
+            "repo_dir": str(self.repository),
+            "base_branch": "main",
+            "branch_prefix": "t",
+            "status": self.status,
+        }
+
+
+@dataclass(frozen=True)
+class Wired:
+    """The wired program, its runstore controller, and the edge fakes it runs over."""
+
+    runstore: RunstoreController
+    app: App
+    fakes: FakeEdges
+
+
+def _recorded(seed: RecordedRunSeed, result: object) -> None:
+    if not isinstance(result, Recorded):
+        raise AssertionError(f"seed {seed.id!r} was not recorded: {result!r}")
+
+
+def _record(app: App, seed: RecordedRunSeed) -> None:
+    story_ids = {story["card_id"] for story in seed.stories}
+    strays = [story_id for story_id, _ in seed.subtasks if story_id not in story_ids]
+    if strays:
+        raise AssertionError(f"seed {seed.id!r} has subtasks under stories it does not have: {strays!r}")
+    seed.repository.mkdir(parents=True, exist_ok=True)
+    held = app.runstore.hold_run(HoldRun(seed.repository, seed.id))
+    if not isinstance(held, RunHeld):
+        raise AssertionError(f"seed {seed.id!r} was not held: {held!r}")
+    try:
+        _recorded(seed, app.runstore.record_run(RecordRun(seed.run_row())))
+        for story in seed.stories:
+            _recorded(seed, app.runstore.record_story(RecordStory(story)))
+        for story_id, subtask in seed.subtasks:
+            _recorded(seed, app.runstore.record_subtask_row(RecordSubtaskRow(story_id, subtask)))
+        for card_id, entry in seed.checkpoints:
+            _recorded(seed, app.runstore.save_checkpoint(SaveCheckpoint(card_id, entry)))
+    finally:
+        app.runstore.release_run(ReleaseRun(held.token))
+
+
+def wired(
+    runs: Sequence[RecordedRunSeed] = (),
+    now: datetime = NOW,
+    alive: Mapping[int, bool] | None = None,
+    host: str = HERE,
+    logs_polls: FakePolls | None = None,
+    watch_polls: FakePolls | None = None,
+    logs: Mapping[Path, bytes] | None = None,
+) -> Wired:
+    """The program as `wired_app` wires it over new edge fakes whose clock reads `now`, with `REPO` made, each `logs`
+    entry's bytes written at its path, and each of `runs` recorded through the real runstore controller.
+
+    `FakeProcesses(host, alive)` replaces the default processes when `alive` is given or `host` is not `HERE`;
+    `logs_polls` and `watch_polls` replace their defaults when given. A seed the store does not record raises
+    `AssertionError` naming the seed, a seed with a subtask under a story it does not have included; a row the run
+    models refuse raises their `ValidationError`."""
+    given: dict[str, Any] = {}
+    if alive is not None or host != HERE:
+        given["processes"] = FakeProcesses(host, alive)
+    if logs_polls is not None:
+        given["logs_polls"] = logs_polls
+    if watch_polls is not None:
+        given["watch_polls"] = watch_polls
+    fakes = fake_edges(now=now, **given)
+    app = wired_app(fakes)
+    REPO.mkdir(parents=True, exist_ok=True)
+    for path, data in (logs or {}).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    for seed in runs:
+        _record(app, seed)
+    return Wired(app.runstore, app, fakes)
+
+
+def controller(**given: Any) -> RunstoreController:
+    """The runstore controller of `wired(**given)`."""
+    return wired(**given).runstore
