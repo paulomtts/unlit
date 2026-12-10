@@ -13,7 +13,7 @@ from tests.fakes.fake_id_source import FakeIdSource
 from tests.modules.board import builders
 from unlit.bootstrap.app import App
 from unlit.modules.board.application.controller import BoardController
-from unlit.modules.board.domain.published import Card, Document, ProjectRecord
+from unlit.modules.board.domain.published import Card, Comment, Document, Issue, ProjectRecord
 
 ROOT = REPO / "home"
 """The sandbox root of `builders.HOME`; a `cwd` at or under it makes HOME the current project."""
@@ -43,31 +43,84 @@ def wired(
     registered: Sequence[ProjectRecord] = (HOME_RECORD, AWAY_RECORD),
     cards: Iterable[tuple[str, Card]] = (),
     others: Iterable[tuple[str, str, str, str, str | None]] = (),
+    issues: Iterable[tuple[str, Issue]] = (),
+    comments: Iterable[Comment] = (),
+    edges: Iterable[tuple[str, str]] = (),
     tags: Iterable[tuple[str, str]] = (),
+    refs: Iterable[tuple[str, str, str]] = (),
     now: datetime = builders.NOW,
     ids: tuple[UUID, ...] = (builders.AN_ID,),
     author: str | None = "alice",
 ) -> Wired:
     """The app over `fake_edges` whose clock reads `now` and whose id source answers `ids`, with `registered` in the
-    registry, each `(project_id, card)` of `cards`, each `(project_id, entity_id, kind, title, status)` of `others`
-    and each `(entity_id, tag)` of `tags` written through the real stores, in that order.
+    registry, and written through the real stores in this order: each `(project_id, card)` of `cards`, a card's parent
+    before the card whatever the order given and a card whose parent is not given last; each
+    `(project_id, entity_id, kind, title, status)` of `others`; each `(project_id, issue)` of `issues`; each comment of
+    `comments`; each `(card_id, blocker_id)` edge of `edges`; each `(entity_id, tag)` of `tags`; each
+    `(src_id, dst_id, origin)` of `refs`, an `explicit` one added and the `link` ones of a source stored together in the
+    order given.
 
-    An `others` kind other than `"document"` raises `ValueError`; a state the stores refuse raises the store's error."""
+    An `others` kind other than `"document"` or `"issue"`, and a `refs` origin other than `"explicit"` or `"link"`, raise
+    `ValueError`; a state the stores refuse raises the store's error."""
     app = wired_app(fake_edges(clock=FakeClock(now), ids=FakeIdSource(*ids)), author=author)
     for record in registered:
         app.ports.projects.repo.register(record)
-    for project_id, card in cards:
+    for project_id, card in _parents_first(cards):
         app.ports.board.cards.add(project_id, card)
-    for project_id, entity_id, kind, title, _status in others:
-        if kind != "document":
-            raise ValueError(f"wired() cannot write an entity of kind {kind!r}")
+    for project_id, entity_id, kind, title, status in others:
+        _write_other(app, project_id, entity_id, kind, title, status)
+    for project_id, issue in issues:
+        app.ports.board.issues.open(project_id, issue)
+    for comment in comments:
+        app.ports.board.comments.add(comment)
+    for card_id, blocker_id in edges:
+        app.ports.board.cards.block(card_id, blocker_id)
+    for entity_id, tag in tags:
+        app.ports.board.tags.add(entity_id, (tag,))
+    _write_refs(app, refs)
+    return Wired(board=app.board, app=app)
+
+
+def _parents_first(cards: Iterable[tuple[str, Card]]) -> list[tuple[str, Card]]:
+    pending = list(cards)
+    ordered: list[tuple[str, Card]] = []
+    placed: set[str] = set()
+    while pending:
+        ready = [row for row in pending if row[1].parent_id is None or row[1].parent_id in placed]
+        if not ready:
+            return ordered + pending
+        ordered.extend(ready)
+        placed.update(card.id for _, card in ready)
+        pending = [row for row in pending if row[1].id not in placed]
+    return ordered
+
+
+def _write_other(app: App, project_id: str, entity_id: str, kind: str, title: str, status: str | None) -> None:
+    if kind == "document":
         app.ports.board.documents.add(project_id, Document(
             id=entity_id, title=title, source_path=f"{entity_id}.md", stem=entity_id, content_hash=_EMPTY_HASH,
             created_at=builders.OLD, updated_at=builders.OLD,
         ))
-    for entity_id, tag in tags:
-        app.ports.board.tags.add(entity_id, (tag,))
-    return Wired(board=app.board, app=app)
+    elif kind == "issue":
+        app.ports.board.issues.open(project_id, Issue(
+            id=entity_id, title=title, body=None, status=status, close_reason=None,
+            created_at=builders.OLD, updated_at=builders.OLD,
+        ))
+    else:
+        raise ValueError(f"wired() cannot write an entity of kind {kind!r}")
+
+
+def _write_refs(app: App, refs: Iterable[tuple[str, str, str]]) -> None:
+    links: dict[str, list[str]] = {}
+    for src_id, dst_id, origin in refs:
+        if origin == "explicit":
+            app.ports.board.refs.add(src_id, dst_id)
+        elif origin == "link":
+            links.setdefault(src_id, []).append(dst_id)
+        else:
+            raise ValueError(f"wired() cannot write a reference of origin {origin!r}")
+    for src_id, dst_ids in links.items():
+        app.ports.board.refs.relink(src_id, dst_ids)
 
 
 def controller(**given: Any) -> BoardController:

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
-from tests.modules.board.builders import AWAY, C1_ID, D1_ID, DA_ID, F1_ID, HOME, I1_ID, ROOT, a_card, an_issue_value
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
+from tests.modules.board.builders import AWAY, C1_ID, D1_ID, DA_ID, F1_ID, HOME, I1_ID, a_card, an_issue_value
 from unlit.modules.board.contract import Alien, Malformed, Nowhere, Outside, RemoveTags, Untaggable, Untagged
 
 D1 = (HOME.id, D1_ID, "document", "Notes", None)
@@ -16,12 +16,17 @@ FAR_DOC = {"others": (D1, DA), "tags": ((DA_ID, "t"),)}
 FAR_CARD = {"cards": ((AWAY.id, a_card(id=F1_ID)),)}
 
 
+def _stored_tags(wiring: Wired) -> set[tuple[str, str]]:
+    tags = wiring.app.ports.board.tags
+    return {(row.entity_id, row.tag) for project in (HOME.id, AWAY.id) for row in tags.in_project(project)}
+
+
 @pytest.mark.parametrize("given, when, then", [
     pytest.param(AB, RemoveTags(ROOT, D1_ID, ("a", "missing")), Untagged(D1_ID, ("b",)),
                  id="removes, an absent tag ignored (brd test_tags.py:25)"),
     pytest.param(AB, RemoveTags(ROOT, D1_ID, ("#A",)), Untagged(D1_ID, ("b",)), id="normalises"),
     pytest.param(AB, RemoveTags(ROOT, D1_ID, ("b", "a", "B")), Untagged(D1_ID, ()), id="every tag, one given twice"),
-    pytest.param({**AB, "current": None}, RemoveTags(Path("/elsewhere"), D1_ID, ("a",)), Outside("/elsewhere"),
+    pytest.param(AB, RemoveTags(Path("/elsewhere"), D1_ID, ("a",)), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param({}, RemoveTags(ROOT, "nope", ("a",)), Nowhere("nope"), id="an unknown id"),
     pytest.param(CARD, RemoveTags(ROOT, C1_ID, ("a",)), Untaggable("card"), id="a card"),
@@ -45,4 +50,4 @@ def test_remove_tags(given, when, then):
 def test_a_refused_remove_leaves_the_tags_as_they_were(given, when, kept):
     wiring = wired(**given)
     wiring.board.remove_tags(when)
-    assert wiring.tags.stored == kept
+    assert _stored_tags(wiring) == kept

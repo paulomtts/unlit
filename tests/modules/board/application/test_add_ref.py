@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
-from tests.modules.board.builders import AWAY, C1_ID, C2_ID, D1_ID, DA_ID, F1_ID, GHOST, HOME, IA_ID, ROOT, a_card, an_issue_value
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
+from tests.modules.board.builders import AWAY, C1_ID, C2_ID, D1_ID, DA_ID, F1_ID, GHOST, HOME, IA_ID, a_card, an_issue_value
 from unlit.modules.board.contract import AddRef, Alien, Nowhere, Outside, Reference, Referenced, Reflexive
 
 ELSEWHERE = Path("/elsewhere")
@@ -17,6 +17,11 @@ IA = an_issue_value(id=IA_ID, title="Far issue")
 MINE = {"cards": ((HOME.id, C1), (HOME.id, C2))}
 WITH_FAR = {"cards": ((HOME.id, C1), (AWAY.id, CA)), "others": (DA,), "issues": ((AWAY.id, IA),)}
 TO_C2 = Reference(C2_ID, "card", "B", "explicit")
+
+
+def _stored_refs(wiring: Wired) -> dict[str, tuple[Reference, ...]]:
+    refs = wiring.app.ports.board.refs
+    return {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -34,8 +39,8 @@ TO_C2 = Reference(C2_ID, "card", "B", "explicit")
                  id="a foreign issue target (brd test_cli.py:1255)"),
     pytest.param({"cards": ((HOME.id, C1),), "others": (D1,)}, AddRef(ROOT, D1_ID, C1_ID),
                  Referenced(D1_ID, (Reference(C1_ID, "card", "A", "explicit"),)), id="a document source"),
-    pytest.param({**MINE, "current": None}, AddRef(ELSEWHERE, C1_ID, C2_ID), Outside("/elsewhere"), id="outside every project"),
-    pytest.param({"current": None}, AddRef(ELSEWHERE, GHOST, GHOST), Outside("/elsewhere"), id="outside wins over a bad source"),
+    pytest.param(MINE, AddRef(ELSEWHERE, C1_ID, C2_ID), Outside("/elsewhere"), id="outside every project"),
+    pytest.param({}, AddRef(ELSEWHERE, GHOST, GHOST), Outside("/elsewhere"), id="outside wins over a bad source"),
     pytest.param(MINE, AddRef(ROOT, GHOST, C1_ID), Nowhere(GHOST), id="an unknown source (brd test_refs.py:114)"),
     pytest.param(MINE, AddRef(ROOT, C1_ID[:8], C2_ID), Nowhere(C1_ID[:8]), id="a source is matched exactly, never by prefix"),
     pytest.param(WITH_FAR, AddRef(ROOT, F1_ID, C1_ID), Alien(F1_ID, "card", AWAY), id="a foreign source (brd test_project_scope.py:575)"),
@@ -56,7 +61,7 @@ SEEDED = ((C1_ID, C2_ID, "link"),)
 
 
 @pytest.mark.parametrize("given, when", [
-    pytest.param({**MINE, "current": None}, AddRef(ELSEWHERE, C1_ID, C2_ID), id="outside every project"),
+    pytest.param(MINE, AddRef(ELSEWHERE, C1_ID, C2_ID), id="outside every project"),
     pytest.param(MINE, AddRef(ROOT, GHOST, C1_ID), id="an unknown source"),
     pytest.param({"cards": (*MINE["cards"], (AWAY.id, CA))}, AddRef(ROOT, F1_ID, C1_ID),
                  id="a foreign source (brd test_project_scope.py:882)"),
@@ -66,4 +71,4 @@ SEEDED = ((C1_ID, C2_ID, "link"),)
 def test_a_refused_add_leaves_the_references_as_they_were(given, when):
     wiring = wired(**given, refs=SEEDED)
     wiring.board.add_ref(when)
-    assert wiring.refs.stored == set(SEEDED)
+    assert _stored_refs(wiring) == {C1_ID: (Reference(C2_ID, "card", "B", "link"),)}

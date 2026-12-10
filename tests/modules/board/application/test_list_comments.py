@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -26,7 +26,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import Alien, ListComments, Nowhere, Outside, Thread
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="Work")
 F1 = a_card(id=F1_ID, title="Far")
 I1 = an_issue_value(id=I1_ID, title="Mine")
@@ -51,7 +51,7 @@ LINKING = a_comment(id=M1_ID, body=f"see [[{C2_ID}|that]] and [[{GHOST}]]")
     pytest.param({"issues": ((HOME.id, I1),), "comments": (ASKED,)}, ListComments(HERE, I1_ID), Thread((ASKED,), ("q",)),
                  id="an issue's"),
     pytest.param({"others": (D1,)}, ListComments(HERE, D1_ID), Thread(()), id="an own document, no capability check"),
-    pytest.param({**MINE, "current": None}, ListComments(Path("/elsewhere"), C1_ID), Outside("/elsewhere"),
+    pytest.param(MINE, ListComments(Path("/elsewhere"), C1_ID), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param({}, ListComments(HERE, UNKNOWN), Nowhere(UNKNOWN), id="an unknown id (brd test_comments.py:34)"),
     pytest.param({"cards": ((AWAY.id, F1),), "comments": (MA,)}, ListComments(HERE, F1_ID), Alien(F1_ID, "card", AWAY),
