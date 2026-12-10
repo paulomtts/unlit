@@ -664,7 +664,7 @@ def test_the_driver_is_built_from_the_started_record(config, change, timeouts, d
     built: list[tuple[Run, bool]] = []
 
     def drivers(run: Run) -> Any:
-        built.append((run, run.config == stored(w).config))
+        built.append((run, run.model_copy(update={"stories": []}) == stored(w).model_copy(update={"stories": []})))
         return w.drivers(run)
 
     resume(w, change(stored(w)), drivers=drivers)
