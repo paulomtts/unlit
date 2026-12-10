@@ -540,3 +540,13 @@ def test_a_refused_protected_entry_raises_before_the_engine():
         walk(w, check_commands=("chk",), protected=("../out",))
 
     assert (w.fakes.git.calls, w.agent.launches, events_after(w, 0)) == ([], [], [])
+
+
+def test_the_agent_runner_asks_the_walks_stop_during_a_limit_wait():
+    stop = StopSignal()
+    w = tasking(plays={"explore": [Acts(lambda: stop.trigger(STORY), Exits(1, LIMIT_LINE))]})
+
+    result, _ = walk(w, stop=stop, agents=AgentSettings("direct", max_limit_wait_hours=1.0))
+
+    found = summary(result)
+    assert (found.status, found.before_phase, roles(w), w.fakes.sleeper.sleeps) == ("stopped", "explore", ["explorer"], [])
