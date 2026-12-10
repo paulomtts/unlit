@@ -8,7 +8,7 @@ from typing import Any
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
-from tests.fakes.fake_isolation_probe import Answer, FakeIsolationProbe
+from tests.fakes.fake_isolation_probe import FakeIsolationProbe
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
@@ -19,7 +19,6 @@ from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_milestone, seed_story
 from tests.modules.runs.builders import a_plan_id
-from unlit.modules.runs.application.logic.base_branch import CHECKED_OUT, LOCAL_BRANCHES, ORIGIN_HEAD, branch_probes
 from unlit.modules.runs.application.logic.comments import compose_run_end
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
@@ -58,7 +57,7 @@ from unlit.modules.runs.application.services.supervise_service import SuperviseS
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import InvalidWorkflowError, RecordsRefusedError
+from unlit.modules.runs.domain.errors import InvalidWorkflowError
 from unlit.modules.runs.domain.models import PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, MILESTONE_WORKFLOW, RunCheckpoint
@@ -96,16 +95,6 @@ RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "su
 
 TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
 PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
-SHA = "a" * 40 + "\n"
-SETTLE_GIT: dict[tuple[str, ...], str | None] = {
-    ORIGIN_HEAD: None,
-    CHECKED_OUT: "main\n",
-    branch_probes("main")[0]: SHA,
-    branch_probes("trunk")[0]: SHA,
-    branch_probes("nope")[0]: None,
-    branch_probes("nope")[1]: None,
-    LOCAL_BRANCHES: "main\ntrunk\n",
-}
 
 
 def a_silent_profile() -> FakeRunSettings:
@@ -487,18 +476,3 @@ def run_end(report: dict[str, Any], total: int = 2, run_id: str = RUN_ID, story_
         run_id=run_id, milestone_id=MILESTONE, token=TOKEN, payload={**report, "total": total}, story_id=story_id,
         branch_prefix=PREFIX, base_branch="main",
     )
-
-
-def a_settle_rig(
-    profile: ProfileValues | Exception | None = None,
-    located: Path | RecordsRefusedError = ROOT,
-    isolation: Mapping[str, Answer] | None = None,
-    git: Mapping[tuple[str, ...], str | None] | None = None,
-) -> Rig:
-    rig = a_bare_rig()
-    rig.records.located = located
-    rig.steps.answers.update({**SETTLE_GIT, **(git or {})})
-    rig.isolation.answers.update(isolation or {})
-    if profile is not None:
-        rig.profiles.answers[ROOT] = profile
-    return rig

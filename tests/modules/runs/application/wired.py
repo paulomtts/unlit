@@ -26,6 +26,7 @@ from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App
 from unlit.modules.runs.application.controller import RunsController
+from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
@@ -47,6 +48,8 @@ from unlit.modules.runs.application.services.plan_record_service import PlanReco
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
+from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
 from unlit.modules.runs.application.services.shape_check_service import ShapeCheckService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
@@ -273,6 +276,15 @@ class Wired:
         return ResumeService(
             ports.records, self.fakes.clock, ports.isolation, self.task_resumes(), self.milestone_runs(),
             phases=PHASES,
+        )
+
+    def flags(self) -> RunFlagsService:
+        """A flags service over `app.ports.runs` and the agent phases of the built-in workflows (`PHASES`), as
+        `bootstrap/` builds it."""
+        ports = self.app.ports.runs
+        return RunFlagsService(
+            ports.records, RunSettingsService(ports.settings), PHASES, isolation=ports.isolation,
+            base=BaseBranchService(ports.steps), workflows=ports.steps,
         )
 
     def detach_boards(self) -> DetachBoardService:
