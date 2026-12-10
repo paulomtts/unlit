@@ -59,9 +59,11 @@ def test_git_reads_no_global_or_system_configuration():
     }
 
 
-def test_a_repository_is_copied_from_one_template_per_process():
+def test_a_repository_is_copied_from_one_template_per_process(monkeypatch: pytest.MonkeyPatch):
     first = git(a_repository(profile=None), "rev-parse", "main")
     fresh_sandbox()
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2001-01-01T00:00:00Z")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
 
     assert git(a_repository(profile=None), "rev-parse", "main") == first
 
