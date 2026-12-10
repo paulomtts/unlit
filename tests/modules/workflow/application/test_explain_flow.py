@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.modules.workflow.application.helpers import walk_parts
+from tests.modules.workflow.application.wired import controller
 from unlit.modules.workflow.contract import DeclarationProblem, ExplainFlow, ExplainTask, FlowsRefused, TaskExplained, UnknownFlow
 
 TASK = {"name": "task", "remove": ["validate_plan"]}
@@ -12,11 +12,11 @@ FLOWS = {"task": TASK, "quick": QUICK, "fast": {"name": "fast", "remove": ["spec
 
 
 def test_a_named_flow_is_task_explained_as_its_task():
-    controller = walk_parts().controller
+    workflow = controller()
 
-    answer = controller.explain_flow(ExplainFlow("quick", FLOWS))
+    answer = workflow.explain_flow(ExplainFlow("quick", FLOWS))
 
-    assert (isinstance(answer, TaskExplained), answer) == (True, controller.explain_task(ExplainTask(task_edits=QUICK)))
+    assert (isinstance(answer, TaskExplained), answer) == (True, workflow.explain_task(ExplainTask(task_edits=QUICK)))
 
 
 @pytest.mark.parametrize("flows, asked, same_as", [
@@ -27,10 +27,10 @@ def test_a_named_flow_is_task_explained_as_its_task():
                  ExplainTask(max_fixes=2, task_edits=FIXED), id="a flow only a checked task accepts"),
 ])
 def test_a_flow_is_explained_as_its_task(flows, asked, same_as):
-    controller = walk_parts().controller
+    workflow = controller()
 
     assert asked.flows == flows
-    assert controller.explain_flow(asked) == controller.explain_task(same_as)
+    assert workflow.explain_flow(asked) == workflow.explain_task(same_as)
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -43,4 +43,4 @@ def test_a_flow_is_explained_as_its_task(flows, asked, same_as):
 ])
 def test_explain_flow_refuses(given, when, then):
     assert when.flows == given
-    assert walk_parts().controller.explain_flow(when) == then
+    assert controller().explain_flow(when) == then

@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.workflow.application.helpers import step_parts
+from tests.modules.workflow.application.wired import REPO as REPO_PATH
+from tests.modules.workflow.application.wired import wired
 from unlit.modules.workflow.contract import GitFailed, GitRan, RunGit, StepRefused
 from unlit.modules.workflow.domain.errors import GitError
 
-REPO = "/abs/repo"
+REPO = str(REPO_PATH)
 HEAD = ("symbolic-ref", "--quiet", "--short", "HEAD")
 HEAD_ARGV = ("-C", REPO, *HEAD)
 LOG = ("log", "-1", "--format=%H %s")
@@ -41,6 +42,6 @@ RUN_GIT = [
 
 @pytest.mark.parametrize("given, when, then, calls", RUN_GIT)
 def test_run_git(given, when, then, calls):
-    parts = step_parts(given)
+    w = wired(git=given)
 
-    assert (parts.controller.run_git(when), [tuple(call) for call in parts.git.calls]) == (then, calls)
+    assert (w.workflow.run_git(when), [tuple(call) for call in w.fakes.git.calls]) == (then, calls)
