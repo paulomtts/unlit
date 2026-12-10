@@ -23,7 +23,7 @@
     "tools": [
       {"name": "`brd`", "job": "track work", "today": "retired: ported as the board module of `unlit`", "later": "can be uninstalled when the owner says"},
       {"name": "`am`", "job": "execute work", "today": "retired: ported as the run engine of `unlit`", "later": "can be uninstalled when the owner says"},
-      {"name": "leave-me-alone", "job": "operate the others", "today": "version 6.0.0 calls `unlit`; card rules are now checked by `unlit check`, not only by prose", "later": "stays a plugin; rules move into the tool"},
+      {"name": "leave-me-alone", "job": "operate the others", "today": "version 6.3.0 calls `unlit`; `setup-milestone` runs `unlit check` until it passes, so card rules are checked, not only prose", "later": "stays a plugin; rules move into the tool"},
       {"name": "`xarch`", "job": "check structure", "today": "independent", "later": "stays separate; a checker, and unlit's own architecture guard"},
       {"name": "`rulegraph`", "job": "check behaviour", "today": "independent", "later": "left out for now: it is not working as intended"}
     ]
@@ -359,7 +359,7 @@ details.entry > summary b{flex:1}
   <polyline class="e" points="702,147 724,147 724,75 748,75" marker-end="url(#a)"/>
 </svg>
 </div>
-<figcaption>A card takes at least seven agent turns, each a fresh <code>claude</code> with one role. <code>unlit</code> does the other steps itself and judges each answer before moving on. A critic can send its document back once, and review is the last step that changes code: if <code>verify</code> then fails, nothing fixes it and the run stops. Phase 06, on <code>dev</code> and not yet released, adds a check and fix loop before <code>verify</code> for what a checker reports; a failing <code>verify</code> still stops the run.</figcaption>
+<figcaption>The bundled <code>task</code> flow takes at least seven agent turns, each a fresh <code>claude</code> with one role; a flow the repository declares can take fewer. <code>unlit</code> does the other steps itself and judges each answer before moving on. A critic can send its document back once. With a checker configured, <code>check</code>, <code>fix</code> and <code>recheck</code> run between <code>review</code> and <code>verify</code> for what the checker reports; without one, review is the last step that changes code. A failing <code>verify</code> stops the run.</figcaption>
 <div class="key"><span><i class="p"></i>an agent works</span><span><i class="t"></i>unlit does it itself</span><span><i></i>your gate commands</span></div>
 </figure>
 </section>
