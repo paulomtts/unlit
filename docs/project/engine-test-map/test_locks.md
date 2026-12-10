@@ -6,10 +6,10 @@ Source: `am` at `74cc2a0`, `tests/test_locks.py`. Card `1d7a9b7a`.
 
 1. The lock had no port: `am`'s callers are `board.write_lock` (name `board`) and `steps/worktree.git_lock` (name
    `git`), and `LockTimeoutError` is caught in `comments.py` and `cli.py`. The `harness` use case `HoldProjectLock`
-   brings the port `ProjectLocks`, its fake `FakeProjectLocks`, the bootstrap wiring of one
-   `ProcessLocks(settings.data_dir)` and the mapping of `LockTimeoutError` to `LockTimedOut` and of `LockOrderError`,
-   an unsafe name and `OSError` to `LockRefused`; see [engine-deviations.md](../engine-deviations.md). Closed by card
-   `5c5fda84`.
+   brings the port `ProjectLocks` (its fake `FakeProjectLocks` was removed by milestone M09), the bootstrap wiring of
+   one `ProcessLocks(settings.data_dir)` and the mapping of `LockTimeoutError` to `LockTimedOut` and of
+   `LockOrderError`, an unsafe name and `OSError` to `LockRefused`; see [engine-deviations.md](../engine-deviations.md).
+   Closed by card `5c5fda84`.
 2. The lock files live in `<data dir>/locks/` (`~/.local/share/unlit/locks/`), not in `am`'s
    `~/.local/share/agent-manager/projects/`, so `am` and `unlit` driving one repository at once do not exclude each
    other. None, by design (design §5; [test_paths.md](test_paths.md) Finding 3).
