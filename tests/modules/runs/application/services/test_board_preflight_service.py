@@ -120,6 +120,11 @@ def lookup(branch: str) -> list[str]:
     return ["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"]
 
 
+def strays() -> list[list[str]]:
+    """The arguments of each `git` started since `trace_git` that is no lookup of a local branch."""
+    return [args for args in traced() if args != lookup(args[-1].removeprefix("refs/heads/"))]
+
+
 def arguments(**overrides: object) -> dict[str, Any]:
     return {
         "root": REPO, "base_branch": "main", "branch_prefix_of": a_board_prefix, "max_concurrent": 2, **overrides,
@@ -146,11 +151,13 @@ def trail(w: Wired) -> tuple[object, ...]:
 def refused(
     w: Wired, error: type[BaseException], call: Callable[..., BoardPreflight] = preflight, **overrides: object,
 ) -> BaseException:
-    """The `error` that `call` raises, having left the trail as it was and the clock unread."""
+    """The `error` that `call` raises, having left the trail as it was and the clock unread, and started no `git` but
+    lookups of local branches."""
     before, reads = trail(w), w.fakes.clock.reads
-    with pytest.raises(error) as caught:
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(error) as caught:
+        trace_git(patch)
         call(w, **overrides)
-    assert (w.fakes.clock.reads, trail(w)) == (reads, before)
+    assert (strays(), w.fakes.clock.reads, trail(w)) == ([], reads, before)
     return caught.value
 
 
@@ -319,14 +326,15 @@ def test_the_first_misshapen_milestone_in_level_order_is_the_refusal():
     assert str(refused(w, CardShapeError)) == named(shape_refusal(1, unchained(1)), w)
 
 
-def test_a_finished_misshapen_milestone_is_not_judged():
+def test_a_finished_misshapen_milestone_is_not_judged(monkeypatch):
     w = a_board(a_milestone(1), a_misshapen_milestone(7, "unchained", status="done"))
     before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
 
     pre = preflight(w)
 
-    assert (ids(pre.milestones), w.fakes.clock.reads, trail(w)) == (
-        [milestone(w, 1)], reads + STORE_READS, before,
+    assert (ids(pre.milestones), traced(), w.fakes.clock.reads, trail(w)) == (
+        [milestone(w, 1)], [], reads + STORE_READS, before,
     )
 
 
@@ -357,20 +365,22 @@ def test_a_subtask_cycle_in_an_open_milestone_is_refused_before_the_claim_check(
         assert ", ".join(w.ids[title] for title in subtasks) in str(refused(w, CensusOrderError, call))
 
 
-def test_a_live_claim_is_refused_with_one_clock_read():
+def test_a_live_claim_is_refused_with_one_clock_read(monkeypatch):
     w = a_chain()
     key = branch_claim(integrate(w, 2))
     held(w, key)
     w.fakes.clock.advance(12)
     before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
 
     with pytest.raises(ClaimedError) as caught:
         preflight(w)
 
     holder = ClaimHolder(key=key, run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW)
-    assert (caught.value.key, caught.value.run_id, str(caught.value), w.fakes.clock.reads - reads, trail(w)) == (
-        key, OTHER_RUN, str(ClaimedError(holder, NOW + timedelta(seconds=12))), STORE_READS + 1, before,
+    assert (caught.value.key, caught.value.run_id, str(caught.value), traced()) == (
+        key, OTHER_RUN, str(ClaimedError(holder, NOW + timedelta(seconds=12))), [],
     )
+    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS + 1, before)
 
 
 def test_the_claim_keys_are_asked_in_level_order():
@@ -569,15 +579,16 @@ def test_a_blocker_that_is_a_story_card_is_ignored(monkeypatch):
     assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
 
 
-def test_read_answers_what_preflight_answers_without_the_claim_check():
+def test_read_answers_what_preflight_answers_without_the_claim_check(monkeypatch):
     w = a_chain()
     expected = preflight(w)
     held(w, card_claim(milestone(w, 1)))
     before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
 
     pre = read(w)
 
-    assert (pre, w.fakes.clock.reads, trail(w)) == (expected, reads, before)
+    assert (pre, traced(), w.fakes.clock.reads, trail(w)) == (expected, [], reads, before)
     with pytest.raises(ClaimedError):
         preflight(w)
 
