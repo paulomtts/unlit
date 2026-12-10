@@ -1,23 +1,24 @@
-import re
-from collections.abc import Callable
-from dataclasses import dataclass
+import json
+import os
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_runs_board import FakeRunsBoard
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from tests.modules.runs.application.services.board_seeds import (
-    seed_misshapen_board_milestone,
-    seed_misshapen_story,
-    shape_problem,
-    shape_refusal,
+from tests.fakes.edges import HERE, REPO, SANDBOX
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    CardSeed,
+    Wired,
+    blocked_into_a_cycle,
+    events,
+    git,
+    wired,
 )
-from tests.modules.runs.builders import a_board_prefix, a_plan_id
-from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from tests.modules.runs.builders import a_board_prefix
+from unlit.modules.runs.application.logic.claim_keys import branch_claim, card_claim
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
@@ -31,123 +32,206 @@ from unlit.modules.runs.domain.errors import (
 from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.published import CardNode
 
-ROOT = Path("/w/repo")
 NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
 OTHER_RUN = "20260930T075900Z-0000beef"
-NOTHING_BEHIND = ([], [], [], 0)
+NO_BOARD = f"no registered project at or above {REPO}; run `unlit init` there"
+NO_PREFIX = "no prefix can be derived from this title"
+TRACE = SANDBOX / "git-trace.json"
+STORE_READS = 1
+"""How often the real store reads the clock to judge the leases of one claim check."""
 
 
-@dataclass
-class Rig:
-    board: FakeRunsBoard
-    records: FakeRunRecords
-    steps: FakeWorkflowSteps
-    clock: FakeClock
-
-    def service(self) -> BoardPreflightService:
-        return BoardPreflightService(self.records, self.board, self.steps, self.clock)
-
-    def run(self, **overrides: object) -> BoardPreflight:
-        given: dict[str, object] = {
-            "root": ROOT, "base_branch": "main", "branch_prefix_of": a_board_prefix, "max_concurrent": 2,
-        }
-        given.update(overrides)
-        return self.service().preflight(**given)
-
-    def seed(self, n: int, *, blocked_by: tuple[int, ...] = (), status: str = "todo", done_children: bool = False) -> str:
-        child_status = "done" if done_children else "todo"
-        board = self.board.board
-        milestone = board.add_card(
-            f"milestone {n}", card_id=a_plan_id(n), status=status, blocked_by=[a_plan_id(each) for each in blocked_by],
-        )
-        story = board.add_card(f"story of milestone {n}", parent_id=milestone, card_id=a_plan_id(n * 100 + 1), status=child_status)
-        board.add_card(f"subtask of milestone {n}", parent_id=story, card_id=a_plan_id(n * 100 + 2), status=child_status)
-        return milestone
-
-    def branch(self, n: int, present: bool | Exception = True) -> None:
-        self.steps.refs[f"refs/heads/p{n:08x}-integrate"] = present
-
-    def hold_every_card(self) -> None:
-        self.records.claims = tuple(a_holder(f"card:{card_id}") for card_id in self.board.board.cards)
-
-    def behind(self) -> tuple[list[tuple], list[tuple], list[tuple], int]:
-        others = [entry for entry in self.steps.journal if entry[0] != "ref_exists"]
-        return self.records.journal, self.board.board.writes, others, self.clock.reads
-
-    def lookups(self) -> list[tuple]:
-        return [entry for entry in self.steps.journal if entry[0] == "ref_exists"]
+def a_milestone(n: int, blocked_by: Sequence[str] = (), status: str | None = None) -> list[CardSeed]:
+    """`Milestone <n>`, blocked by the cards `blocked_by` names, with `Story <n>` and its one subtask; with a `status`
+    the milestone has it and the cards under it are `done`."""
+    under = None if status is None else "done"
+    return [
+        CardSeed(f"Milestone {n}", blocked_by=blocked_by, status=status),
+        CardSeed(f"Story {n}", parent=f"Milestone {n}", status=under),
+        CardSeed(f"Story {n} subtask 1", parent=f"Story {n}", status=under),
+    ]
 
 
-def a_rig() -> Rig:
-    return Rig(FakeRunsBoard(), FakeRunRecords(settled=True), FakeWorkflowSteps(), FakeClock(NOW))
+def a_misshapen_milestone(
+    n: int, shape: str, blocked_by: Sequence[str] = (), status: str | None = None,
+) -> list[CardSeed]:
+    """`Milestone <n>` whose `Story <n>` has `shape`: `no subtask`, `unchained` (a second subtask not blocked by the
+    first) or `deep card` (a card under its one subtask)."""
+    _, story, subtask = a_milestone(n)
+    top = CardSeed(f"Milestone {n}", blocked_by=blocked_by, status=status)
+    if shape == "no subtask":
+        return [top, story]
+    if shape == "unchained":
+        return [top, story, subtask, CardSeed(f"Story {n} subtask 2", parent=story.title)]
+    return [top, story, subtask, CardSeed(f"Story {n} deep card", parent=subtask.title)]
 
 
-def a_holder(key: str, run_id: str = OTHER_RUN) -> ClaimHolder:
-    return ClaimHolder(key=key, run_id=run_id, pid=4242, host="box", heartbeat_at=NOW - timedelta(seconds=12))
+def a_board(*milestones: list[CardSeed], edges: Sequence[tuple[str, str]] = ()) -> Wired:
+    """The program over `REPO` at `NOW` with `milestones` on its board in the order given, every card with its own
+    short id, then each `(title, blocker)` of `edges` added; `REPO` is located."""
+    w = wired(cards=[seed for seeds in milestones for seed in seeds], now=NOW, uuids=SPREAD_UUIDS)
+    for title, blocker in edges:
+        blocked_into_a_cycle(w, title, blocker)
+    w.app.ports.runs.records.locate(REPO)
+    return w
 
 
-def lookup(branch: str) -> tuple[str, Path, str]:
-    return ("ref_exists", ROOT, f"refs/heads/{branch}")
+def milestone(w: Wired, n: int) -> str:
+    return w.ids[f"Milestone {n}"]
+
+
+def integrate(w: Wired, n: int) -> str:
+    """The integrate branch of `Milestone <n>` under `a_board_prefix`."""
+    return f"p{milestone(w, n)[:8]}-integrate"
+
+
+def branched(w: Wired, n: int) -> None:
+    git(REPO, "branch", integrate(w, n), "main")
+
+
+def held(w: Wired, *claims: str) -> None:
+    """`OTHER_RUN` holds `claims` under a live lease of this process."""
+    records = w.app.ports.runs.records
+    with records.hold(OTHER_RUN, claims) as token:
+        records.hand_off(token)
+
+
+def every_card_held(w: Wired) -> None:
+    held(w, *(card_claim(card) for card in w.ids.values()))
+
+
+def without_git() -> None:
+    """`REPO` is no git repository any more, so a ref looked up in it fails."""
+    (REPO / ".git").rename(SANDBOX / "git-aside")
+
+
+def trace_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every `git` started from now on writes its arguments where `traced` reads them."""
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(TRACE))
+
+
+def traced() -> list[list[str]]:
+    """The arguments of each `git` started since `trace_git`, in order."""
+    lines = TRACE.read_text(encoding="utf-8").splitlines() if TRACE.exists() else []
+    return [entry["argv"][1:] for entry in map(json.loads, lines) if entry["event"] == "start"]
+
+
+def lookup(branch: str) -> list[str]:
+    return ["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"]
+
+
+def arguments(**overrides: object) -> dict[str, Any]:
+    return {
+        "root": REPO, "base_branch": "main", "branch_prefix_of": a_board_prefix, "max_concurrent": 2, **overrides,
+    }
+
+
+def preflight(w: Wired, **overrides: object) -> BoardPreflight:
+    return w.board_preflights().preflight(**arguments(**overrides))
+
+
+def read(w: Wired, **overrides: object) -> BoardPreflight:
+    return w.board_preflights().read(**arguments(**overrides))
+
+
+def trail(w: Wired) -> tuple[object, ...]:
+    """What a preflight could have left: the store's events, each card's status and comments, the repository's refs,
+    the agents launched and the commands run."""
+    return (
+        events(w), w.statuses(), w.posts(), git(REPO, "for-each-ref") if (REPO / ".git").exists() else None,
+        list(w.agent.launches), list(w.fakes.commands.calls),
+    )
+
+
+def refused(
+    w: Wired, error: type[BaseException], call: Callable[..., BoardPreflight] = preflight, **overrides: object,
+) -> BaseException:
+    """The `error` that `call` raises, having left the trail as it was and the clock unread."""
+    before, reads = trail(w), w.fakes.clock.reads
+    with pytest.raises(error) as caught:
+        call(w, **overrides)
+    assert (w.fakes.clock.reads, trail(w)) == (reads, before)
+    return caught.value
+
+
+def named(text: str, w: Wired) -> str:
+    """`text` with every `<title>` replaced by the id of the card `title`."""
+    for title, card in w.ids.items():
+        text = text.replace(f"<{title}>", card)
+    return text
+
+
+def shape_refusal(n: int, problem: str) -> str:
+    return (
+        f'card shape: milestone "Milestone {n}" (<Milestone {n}>) has 1 problem(s) — {problem}'
+        " — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+    )
+
+
+def unchained(n: int) -> str:
+    return (
+        f'subtask "Story {n} subtask 2" (<Story {n} subtask 2>) of story "Story {n}" (<Story {n}>) '
+        f'is not blocked by "Story {n} subtask 1" (<Story {n} subtask 1>), the subtask before it'
+    )
+
+
+def deep_card(n: int) -> str:
+    return f'card "Story {n} deep card" (<Story {n} deep card>) sits under subtask "Story {n} subtask 1" (<Story {n} subtask 1>)'
 
 
 def ids(cards: list[CardNode]) -> list[str]:
     return [card.id for card in cards]
 
 
-def blank_for_the_first(prefix: str | None) -> Callable[[CardNode], str | None]:
-    return lambda card: prefix if card.id == a_plan_id(1) else a_board_prefix(card)
+def a_cycle() -> Wired:
+    return a_board(a_milestone(1), a_milestone(2, ["Milestone 1"]), edges=[("Milestone 1", "Milestone 2")])
 
 
-def a_cycle(rig: Rig) -> None:
-    rig.seed(1, blocked_by=(2,))
-    rig.seed(2, blocked_by=(1,))
+def two_independent() -> Wired:
+    return a_board(a_milestone(1), a_milestone(2))
 
 
-def two_independent(rig: Rig) -> None:
-    rig.seed(1)
-    rig.seed(2)
+def a_chain() -> Wired:
+    return a_board(a_milestone(1), a_milestone(2, ["Milestone 1"]))
 
 
-def a_done_blocker_root(rig: Rig) -> None:
-    rig.seed(1, status="done", done_children=True)
-    rig.seed(2, blocked_by=(1,))
+def a_done_blocker_root() -> Wired:
+    return a_board(a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]))
 
 
-def two_open_blockers(rig: Rig) -> None:
-    rig.seed(1)
-    rig.seed(2)
-    rig.seed(3, blocked_by=(1, 2))
+def two_open_blockers() -> Wired:
+    return a_board(a_milestone(1), a_milestone(2), a_milestone(3, ["Milestone 1", "Milestone 2"]))
 
 
-def an_open_and_an_unlanded_blocker(rig: Rig) -> None:
-    rig.seed(1)
-    rig.seed(4, status="done", done_children=True)
-    rig.seed(3, blocked_by=(1, 4))
-    rig.branch(4)
+def an_open_and_an_unlanded_blocker() -> Wired:
+    w = a_board(a_milestone(1), a_milestone(4, status="done"), a_milestone(3, ["Milestone 1", "Milestone 4"]))
+    branched(w, 4)
+    return w
 
 
-def test_the_preflight_returns_the_state_the_engine_runs_on():
-    rig = a_rig()
-    c = rig.seed(3, blocked_by=(2,))
-    b = rig.seed(2, blocked_by=(1,))
-    a = rig.seed(1, status="done", done_children=True)
-    rig.branch(1)
+def test_the_preflight_returns_the_state_the_engine_runs_on(monkeypatch):
+    w = a_board(
+        a_milestone(3), a_milestone(2), a_milestone(1, status="done"),
+        edges=[("Milestone 3", "Milestone 2"), ("Milestone 2", "Milestone 1")],
+    )
+    branched(w, 1)
+    before, reads = trail(w), w.fakes.clock.reads
+    a, b, c = (milestone(w, n) for n in (1, 2, 3))
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
     assert (
         pre.root, pre.base_branch, pre.max_concurrent, ids(pre.milestones), [ids(level) for level in pre.levels],
-        list(pre.prefixes.items()), list(pre.bases.items()), pre.levels_payload, rig.steps.journal,
-        rig.board.board.call_dirs,
+        list(pre.prefixes.items()), list(pre.bases.items()), pre.levels_payload, traced(),
     ) == (
-        ROOT, "main", 2, [b, c], [[b], [c]],
-        [(b, "p00000002"), (c, "p00000003"), (a, "p00000001")],
-        [(c, "p00000002-integrate"), (b, "p00000001-integrate")],
+        REPO, "main", 2, [b, c], [[b], [c]],
+        [(b, f"p{b[:8]}"), (c, f"p{c[:8]}"), (a, f"p{a[:8]}")],
+        [(c, f"p{b[:8]}-integrate"), (b, f"p{a[:8]}-integrate")],
         [{"level": 0, "milestones": [b]}, {"level": 1, "milestones": [c]}],
-        [lookup("p00000001-integrate")],
-        [ROOT],
+        [lookup(integrate(w, 1))],
     )
-    assert rig.behind() == NOTHING_BEHIND
+    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
 
 
 @pytest.mark.parametrize("overrides, message", [
@@ -162,17 +246,14 @@ def test_the_preflight_returns_the_state_the_engine_runs_on():
                  id="the base branch before the root"),
 ])
 def test_bad_arguments_are_refused_before_the_board_is_read(overrides, message):
-    rig = a_rig()
-    rig.seed(1)
-    rig.hold_every_card()
+    w = wired(now=NOW)
 
-    with pytest.raises(ValueError, match=re.escape(message)) as caught:
-        rig.run(**overrides)
+    error = refused(w, ValueError, **overrides)
 
-    assert (str(caught.value), rig.board.board.calls, rig.behind()) == (message, [], NOTHING_BEHIND)
+    assert (str(error), str(refused(w, BoardError))) == (message, NO_BOARD)
 
 
-@pytest.mark.parametrize("seed, overrides, error, match", [
+@pytest.mark.parametrize("make, overrides, error, match", [
     pytest.param(a_cycle, {}, DependencyCycleError, "dependency cycle among milestones", id="a cycle"),
     pytest.param(two_independent, {"branch_prefix_of": lambda card: "same"}, ValueError, "share the branch prefix 'same'",
                  id="a shared prefix"),
@@ -182,198 +263,166 @@ def test_bad_arguments_are_refused_before_the_board_is_read(overrides, message):
                  id="a blank prefix"),
     pytest.param(two_independent, {"branch_prefix_of": lambda card: None}, ValueError, "has no branch prefix",
                  id="no prefix"),
-    pytest.param(a_done_blocker_root, {"branch_prefix_of": blank_for_the_first("")}, ValueError,
-                 f"milestone {a_plan_id(1)} has no branch prefix", id="an empty prefix for a done blocker root"),
+    pytest.param(a_done_blocker_root,
+                 {"branch_prefix_of": lambda card: "" if card.title == "Milestone 1" else a_board_prefix(card)},
+                 ValueError, "milestone <Milestone 1> has no branch prefix", id="an empty prefix for a done blocker root"),
     pytest.param(two_open_blockers, {}, MilestoneBlockersError, "chain them", id="two open blockers"),
-    pytest.param(an_open_and_an_unlanded_blocker, {}, MilestoneBlockersError, f"mark {a_plan_id(4)} merged",
+    pytest.param(an_open_and_an_unlanded_blocker, {}, MilestoneBlockersError, "mark <Milestone 4> merged",
                  id="an open and an unlanded blocker with its branch"),
 ])
-def test_each_board_problem_is_refused_before_the_claim_check(seed, overrides, error, match):
-    rig = a_rig()
-    seed(rig)
-    rig.hold_every_card()
+def test_each_board_problem_is_refused_before_the_claim_check(make, overrides, error, match):
+    w = make()
+    every_card_held(w)
 
-    with pytest.raises(error, match=match):
-        rig.run(**overrides)
-
-    assert rig.behind() == NOTHING_BEHIND
+    assert named(match, w) in str(refused(w, error, **overrides))
 
 
 def test_a_cycle_is_refused_before_two_blockers():
-    rig = a_rig()
-    two_open_blockers(rig)
-    rig.seed(4, blocked_by=(5,))
-    rig.seed(5, blocked_by=(4,))
-    rig.hold_every_card()
+    w = a_board(
+        a_milestone(1), a_milestone(2), a_milestone(3, ["Milestone 1", "Milestone 2"]),
+        a_milestone(4), a_milestone(5, ["Milestone 4"]), edges=[("Milestone 4", "Milestone 5")],
+    )
+    every_card_held(w)
 
-    with pytest.raises(DependencyCycleError):
-        rig.run()
-
-    assert rig.behind() == NOTHING_BEHIND
+    refused(w, DependencyCycleError)
 
 
 def test_a_shared_prefix_is_refused_before_two_blockers():
-    rig = a_rig()
-    two_open_blockers(rig)
-    rig.hold_every_card()
+    w = two_open_blockers()
+    every_card_held(w)
 
-    with pytest.raises(ValueError, match="share the branch prefix") as caught:
-        rig.run(branch_prefix_of=lambda card: "same")
+    error = refused(w, ValueError, branch_prefix_of=lambda card: "same")
 
-    assert (isinstance(caught.value, MilestoneBlockersError), rig.behind()) == (False, NOTHING_BEHIND)
+    assert ("share the branch prefix" in str(error), isinstance(error, MilestoneBlockersError)) == (True, False)
 
 
 def test_two_blockers_are_refused_before_the_claim_check():
-    rig = a_rig()
-    two_open_blockers(rig)
-    rig.hold_every_card()
+    w = two_open_blockers()
+    every_card_held(w)
 
-    with pytest.raises(MilestoneBlockersError):
-        rig.run()
-
-    assert rig.behind() == NOTHING_BEHIND
+    refused(w, MilestoneBlockersError)
 
 
 def test_a_misshapen_open_milestone_is_refused_before_the_claim_check():
-    rig = a_rig()
-    rig.seed(2)
-    seed_misshapen_board_milestone(rig.board.board, 1, 51, "deep card")
-    rig.hold_every_card()
+    w = a_board(a_milestone(2), a_misshapen_milestone(1, "deep card"))
+    every_card_held(w)
 
-    with pytest.raises(CardShapeError) as caught:
-        rig.run()
-
-    assert (str(caught.value), rig.behind()) == (
-        shape_refusal(a_plan_id(1), "Milestone 1", shape_problem(51, "deep card")), NOTHING_BEHIND,
-    )
+    assert str(refused(w, CardShapeError)) == named(shape_refusal(1, deep_card(1)), w)
 
 
 def test_the_first_misshapen_milestone_in_level_order_is_the_refusal():
-    rig = a_rig()
-    seed_misshapen_board_milestone(rig.board.board, 2, 52, "no subtask", blocked_by=(1,))
-    seed_misshapen_board_milestone(rig.board.board, 1, 51, "unchained")
+    w = a_board(
+        a_misshapen_milestone(2, "no subtask"), a_misshapen_milestone(1, "unchained"),
+        edges=[("Milestone 2", "Milestone 1")],
+    )
 
-    with pytest.raises(CardShapeError) as caught:
-        rig.run()
-
-    assert str(caught.value) == shape_refusal(a_plan_id(1), "Milestone 1", shape_problem(51, "unchained"))
+    assert str(refused(w, CardShapeError)) == named(shape_refusal(1, unchained(1)), w)
 
 
 def test_a_finished_misshapen_milestone_is_not_judged():
-    rig = a_rig()
-    open_one = rig.seed(1)
-    finished = rig.board.board.add_card("Milestone 7", card_id=a_plan_id(7), status="done")
-    seed_misshapen_story(rig.board.board, finished, 57, "unchained")
+    w = a_board(a_milestone(1), a_misshapen_milestone(7, "unchained", status="done"))
+    before, reads = trail(w), w.fakes.clock.reads
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert (ids(pre.milestones), rig.behind()) == ([open_one], NOTHING_BEHIND)
+    assert (ids(pre.milestones), w.fakes.clock.reads, trail(w)) == (
+        [milestone(w, 1)], reads + STORE_READS, before,
+    )
 
 
 def test_a_milestone_cycle_wins_over_a_misshapen_milestone():
-    rig = a_rig()
-    seed_misshapen_board_milestone(rig.board.board, 1, 51, "unchained", blocked_by=(2,))
-    rig.seed(2, blocked_by=(1,))
-    rig.hold_every_card()
+    w = a_board(
+        a_misshapen_milestone(1, "unchained"), a_milestone(2, ["Milestone 1"]), edges=[("Milestone 1", "Milestone 2")],
+    )
+    every_card_held(w)
 
-    with pytest.raises(DependencyCycleError):
-        rig.run()
-
-    assert rig.behind() == NOTHING_BEHIND
+    refused(w, DependencyCycleError)
 
 
 def test_two_open_blockers_win_over_a_misshapen_milestone():
-    rig = a_rig()
-    seed_misshapen_board_milestone(rig.board.board, 1, 51, "deep card")
-    rig.seed(2)
-    rig.seed(3, blocked_by=(1, 2))
-    rig.hold_every_card()
+    w = a_board(
+        a_misshapen_milestone(1, "deep card"), a_milestone(2), a_milestone(3, ["Milestone 1", "Milestone 2"]),
+    )
+    every_card_held(w)
 
-    with pytest.raises(MilestoneBlockersError):
-        rig.run()
-
-    assert rig.behind() == NOTHING_BEHIND
+    refused(w, MilestoneBlockersError)
 
 
 def test_a_subtask_cycle_in_an_open_milestone_is_refused_before_the_claim_check():
-    rig = a_rig()
-    board = rig.board.board
-    milestone = board.add_card("Milestone 1", card_id=a_plan_id(1))
-    story = board.add_card("Story 51", parent_id=milestone, card_id=a_plan_id(51))
-    board.add_card("Story 51 subtask 1", parent_id=story, card_id=a_plan_id(511), blocked_by=[a_plan_id(512)])
-    board.add_card("Story 51 subtask 2", parent_id=story, card_id=a_plan_id(512), blocked_by=[a_plan_id(511)])
-    rig.hold_every_card()
+    subtasks = ("Story 1 subtask 1", "Story 1 subtask 2")
+    w = a_board(a_misshapen_milestone(1, "unchained"), edges=[subtasks, (subtasks[1], subtasks[0])])
+    every_card_held(w)
 
-    with pytest.raises(CensusOrderError, match=re.escape(f"{a_plan_id(511)}, {a_plan_id(512)}")):
-        rig.service().read(root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix, max_concurrent=2)
-
-    assert rig.behind() == NOTHING_BEHIND
+    for call in (read, preflight):
+        assert ", ".join(w.ids[title] for title in subtasks) in str(refused(w, CensusOrderError, call))
 
 
 def test_a_live_claim_is_refused_with_one_clock_read():
-    rig = a_rig()
-    rig.seed(1)
-    rig.seed(2, blocked_by=(1,))
-    holder = a_holder("branch:p00000002-integrate")
-    rig.records.claims = (holder,)
+    w = a_chain()
+    key = branch_claim(integrate(w, 2))
+    held(w, key)
+    w.fakes.clock.advance(12)
+    before, reads = trail(w), w.fakes.clock.reads
 
     with pytest.raises(ClaimedError) as caught:
-        rig.run()
+        preflight(w)
 
-    assert (caught.value.key, caught.value.run_id, str(caught.value), rig.behind()) == (
-        "branch:p00000002-integrate", OTHER_RUN, str(ClaimedError(holder, NOW)), ([], [], [], 1),
+    holder = ClaimHolder(key=key, run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW)
+    assert (caught.value.key, caught.value.run_id, str(caught.value), w.fakes.clock.reads - reads, trail(w)) == (
+        key, OTHER_RUN, str(ClaimedError(holder, NOW + timedelta(seconds=12))), STORE_READS + 1, before,
     )
 
 
 def test_the_claim_keys_are_asked_in_level_order():
-    rig = a_rig()
-    later = rig.seed(2, blocked_by=(1,))
-    first = rig.seed(1)
-    rig.records.claims = (a_holder(f"card:{later}"), a_holder(f"card:{first}"))
+    w = a_board(a_milestone(2), a_milestone(1), edges=[("Milestone 2", "Milestone 1")])
+    first, later = card_claim(milestone(w, 1)), card_claim(milestone(w, 2))
+    held(w, later, first)
 
     with pytest.raises(ClaimedError) as caught:
-        rig.run()
+        preflight(w)
 
-    assert caught.value.key == f"card:{first}"
-
-
-def test_an_open_blockers_branch_is_stacked_on_without_a_lookup():
-    rig = a_rig()
-    first = rig.seed(1)
-    second = rig.seed(2, blocked_by=(1,))
-
-    pre = rig.run()
-
-    assert (pre.bases, rig.lookups()) == ({first: "main", second: "p00000001-integrate"}, [])
+    assert caught.value.key == first
 
 
-def test_a_chain_listed_backwards_stacks_each_on_the_one_before():
-    rig = a_rig()
-    c = rig.seed(3, blocked_by=(2,))
-    b = rig.seed(2, blocked_by=(1,))
-    a = rig.seed(1)
+def test_an_open_blockers_branch_is_stacked_on_without_a_lookup(monkeypatch):
+    w = a_chain()
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert (list(pre.bases.items()), ids(pre.milestones), rig.lookups()) == (
-        [(c, "p00000002-integrate"), (b, "p00000001-integrate"), (a, "main")], [a, b, c], [],
+    assert (pre.bases, traced()) == ({milestone(w, 1): "main", milestone(w, 2): integrate(w, 1)}, [])
+
+
+def test_a_chain_listed_backwards_stacks_each_on_the_one_before(monkeypatch):
+    w = a_board(
+        a_milestone(3), a_milestone(2), a_milestone(1),
+        edges=[("Milestone 3", "Milestone 2"), ("Milestone 2", "Milestone 1")],
+    )
+    a, b, c = (milestone(w, n) for n in (1, 2, 3))
+    trace_git(monkeypatch)
+
+    pre = preflight(w)
+
+    assert (list(pre.bases.items()), ids(pre.milestones), traced()) == (
+        [(c, integrate(w, 2)), (b, integrate(w, 1)), (a, "main")], [a, b, c], [],
     )
 
 
-@pytest.mark.parametrize("present, base", [
-    pytest.param(True, "p00000001-integrate", id="present"),
-    pytest.param(False, "main", id="absent"),
+@pytest.mark.parametrize("present", [
+    pytest.param(True, id="present"),
+    pytest.param(False, id="absent"),
 ])
-def test_an_unlanded_done_blockers_branch_is_used_only_when_present(present, base):
-    rig = a_rig()
-    rig.seed(1, status="done", done_children=True)
-    later = rig.seed(2, blocked_by=(1,))
-    rig.branch(1, present)
+def test_an_unlanded_done_blockers_branch_is_used_only_when_present(present, monkeypatch):
+    w = a_done_blocker_root()
+    if present:
+        branched(w, 1)
+    later = milestone(w, 2)
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert (pre.bases, pre.levels_payload, rig.lookups()) == (
-        {later: base}, [{"level": 0, "milestones": [later]}], [lookup("p00000001-integrate")],
+    assert (pre.bases, pre.levels_payload, traced()) == (
+        {later: integrate(w, 1) if present else "main"}, [{"level": 0, "milestones": [later]}], [lookup(integrate(w, 1))],
     )
 
 
@@ -382,107 +431,90 @@ def test_an_unlanded_done_blockers_branch_is_used_only_when_present(present, bas
     pytest.param("canceled", id="canceled"),
     pytest.param("archived", id="archived"),
 ])
-def test_a_landed_blocker_is_never_looked_up(status):
-    rig = a_rig()
-    rig.seed(1, status=status, done_children=True)
-    later = rig.seed(2, blocked_by=(1,))
-    rig.branch(1)
+def test_a_landed_blocker_is_never_looked_up(status, monkeypatch):
+    w = a_board(a_milestone(1, status=status), a_milestone(2, ["Milestone 1"]))
+    branched(w, 1)
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert (pre.bases, rig.lookups()) == ({later: "main"}, [])
+    assert (pre.bases, traced()) == ({milestone(w, 2): "main"}, [])
 
 
-def test_a_lookup_failure_propagates_unchanged():
-    rig = a_rig()
-    a_done_blocker_root(rig)
-    failure = WorkflowStepError("fatal: not a git repository (or any of the parent directories): .git")
-    rig.branch(1, failure)
-    rig.hold_every_card()
+def test_a_lookup_failure_propagates_unchanged(monkeypatch):
+    w = a_done_blocker_root()
+    every_card_held(w)
+    without_git()
+    with pytest.raises(WorkflowStepError) as lookup_failure:
+        w.app.ports.runs.steps.ref_exists(REPO, f"refs/heads/{integrate(w, 1)}")
+    trace_git(monkeypatch)
 
-    with pytest.raises(WorkflowStepError) as caught:
-        rig.run()
+    error = refused(w, WorkflowStepError)
 
-    assert (caught.value is failure, rig.lookups(), rig.behind()) == (
-        True, [lookup("p00000001-integrate")], NOTHING_BEHIND,
+    assert (str(error), "not a git repository" in str(error), traced()) == (
+        str(lookup_failure.value), True, [lookup(integrate(w, 1))],
     )
 
 
 def test_a_later_milestones_failing_lookup_wins_over_an_earlier_milestones_two_blockers():
-    rig = a_rig()
-    two_open_blockers(rig)
-    rig.seed(4, status="done", done_children=True)
-    rig.seed(5, blocked_by=(4,))
-    failure = WorkflowStepError("fatal: not a git repository (or any of the parent directories): .git")
-    rig.branch(4, failure)
+    w = a_board(
+        a_milestone(1), a_milestone(2), a_milestone(3, ["Milestone 1", "Milestone 2"]),
+        a_milestone(4, status="done"), a_milestone(5, ["Milestone 4"]),
+    )
+    without_git()
 
-    with pytest.raises(WorkflowStepError) as caught:
-        rig.run()
-
-    assert (caught.value is failure, rig.behind()) == (True, NOTHING_BEHIND)
+    assert "not a git repository" in str(refused(w, WorkflowStepError))
 
 
 def test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix():
-    rig = a_rig()
-    two_independent(rig)
-    failure = LookupError("no prefix can be derived from this title")
+    w = two_independent()
+    failure = LookupError(NO_PREFIX)
 
     def prefix_of(card: CardNode) -> str:
-        if card.id == a_plan_id(2):
+        if card.title == "Milestone 2":
             raise failure
         return ""
 
-    with pytest.raises(LookupError) as caught:
-        rig.run(branch_prefix_of=prefix_of)
-
-    assert (caught.value is failure, rig.behind()) == (True, NOTHING_BEHIND)
+    assert refused(w, LookupError, branch_prefix_of=prefix_of) is failure
 
 
-def test_a_board_with_nothing_open_skips_the_claim_check():
-    rig = a_rig()
-    rig.seed(1, status="done", done_children=True)
-    rig.hold_every_card()
+def test_a_board_with_nothing_open_skips_the_claim_check(monkeypatch):
+    w = a_board(a_milestone(1, status="done"))
+    every_card_held(w)
+    before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert (pre.milestones, pre.levels, pre.levels_payload, pre.prefixes, pre.bases, rig.lookups(), rig.behind()) == (
-        [], [], [], {}, {}, [], NOTHING_BEHIND,
+    assert (pre.milestones, pre.levels, pre.levels_payload, pre.prefixes, pre.bases, traced()) == ([], [], [], {}, {}, [])
+    assert (w.fakes.clock.reads, trail(w)) == (reads, before)
+
+
+def test_a_preflight_writes_nothing_and_starts_nothing(monkeypatch):
+    w = a_board(
+        a_milestone(1), a_milestone(2, ["Milestone 1"]), a_milestone(3, status="done"), a_milestone(4, ["Milestone 3"]),
     )
+    branched(w, 3)
+    before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
 
+    pre = preflight(w)
 
-def test_a_preflight_writes_nothing_and_starts_nothing():
-    rig = a_rig()
-    first = rig.seed(1)
-    second = rig.seed(2, blocked_by=(1,))
-    rig.seed(3, status="done", done_children=True)
-    fourth = rig.seed(4, blocked_by=(3,))
-    rig.branch(3)
-
-    pre = rig.run()
-
-    assert (ids(pre.milestones), rig.steps.journal, rig.behind()) == (
-        [first, fourth, second], [lookup("p00000003-integrate")], NOTHING_BEHIND,
-    )
+    assert (ids(pre.milestones), traced()) == ([milestone(w, n) for n in (1, 4, 2)], [lookup(integrate(w, 3))])
+    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
 
 
 def test_a_board_that_is_down_is_refused_leaving_nothing_behind():
-    rig = a_rig()
-    rig.seed(1)
-    rig.board.down = True
+    w = wired(now=NOW)
 
-    with pytest.raises(BoardError) as caught:
-        rig.run()
-
-    assert (str(caught.value), rig.board.board.calls, rig.behind()) == ("the board is down", [], NOTHING_BEHIND)
+    assert str(refused(w, BoardError)) == NO_BOARD
 
 
 def test_the_prefix_function_is_asked_only_for_the_open_milestones_and_their_direct_blocker_roots():
-    rig = a_rig()
-    blocker = rig.seed(1, status="done", done_children=True)
-    blocked = rig.seed(2, blocked_by=(1,))
-    unrelated = rig.seed(3, status="done", done_children=True)
-    other = rig.seed(4)
-    rig.branch(1, False)
+    w = a_board(
+        a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]), a_milestone(3, status="done"), a_milestone(4),
+    )
+    blocker, blocked, unrelated, other = (milestone(w, n) for n in (1, 2, 3, 4))
     calls: list[str] = []
 
     def prefix_of(card: CardNode) -> str:
@@ -491,109 +523,105 @@ def test_the_prefix_function_is_asked_only_for_the_open_milestones_and_their_dir
             raise LookupError(f"no prefix for {card.id}")
         return a_board_prefix(card)
 
-    pre = rig.run(branch_prefix_of=prefix_of)
+    pre = preflight(w, branch_prefix_of=prefix_of)
 
     assert (calls, list(pre.prefixes)) == ([blocked, other, blocker], [blocked, other, blocker])
 
 
-def test_a_failing_prefix_derivation_propagates_before_any_lookup_or_claim():
-    rig = a_rig()
-    a_done_blocker_root(rig)
-    rig.branch(1)
-    rig.hold_every_card()
-    failure = LookupError("no prefix can be derived from this title")
+def test_a_failing_prefix_derivation_propagates_before_any_lookup_or_claim(monkeypatch):
+    w = a_done_blocker_root()
+    every_card_held(w)
+    without_git()
+    failure = LookupError(NO_PREFIX)
+    trace_git(monkeypatch)
 
     def prefix_of(card: CardNode) -> str:
-        if card.id == a_plan_id(1):
+        if card.title == "Milestone 1":
             raise failure
         return a_board_prefix(card)
 
-    with pytest.raises(LookupError) as caught:
-        rig.run(branch_prefix_of=prefix_of)
-
-    assert (caught.value is failure, rig.lookups(), rig.behind()) == (True, [], NOTHING_BEHIND)
+    assert (refused(w, LookupError, branch_prefix_of=prefix_of) is failure, traced()) == (True, [])
 
 
-def test_a_branch_two_milestones_need_is_looked_up_once():
-    rig = a_rig()
-    rig.seed(1, status="done", done_children=True)
-    second = rig.seed(2, blocked_by=(1,))
-    third = rig.seed(3, blocked_by=(1,))
-    rig.branch(1)
+def test_a_branch_two_milestones_need_is_looked_up_once(monkeypatch):
+    w = a_board(a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]), a_milestone(3, ["Milestone 1"]))
+    branched(w, 1)
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert (pre.bases, rig.lookups()) == (
-        {second: "p00000001-integrate", third: "p00000001-integrate"}, [lookup("p00000001-integrate")],
+    assert (pre.bases, traced()) == (
+        {milestone(w, 2): integrate(w, 1), milestone(w, 3): integrate(w, 1)}, [lookup(integrate(w, 1))],
     )
 
 
-def test_a_blocker_that_is_a_story_card_is_ignored():
-    rig = a_rig()
-    first = rig.seed(1)
-    second = rig.seed(2, blocked_by=(101,))
+def test_a_blocker_that_is_a_story_card_is_ignored(monkeypatch):
+    w = a_board(a_milestone(1), a_milestone(2, ["Story 1"]))
+    first, second = milestone(w, 1), milestone(w, 2)
+    before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
 
-    pre = rig.run()
+    pre = preflight(w)
 
-    assert ([ids(level) for level in pre.levels], list(pre.prefixes), pre.bases, rig.lookups(), rig.behind()) == (
-        [[first, second]], [first, second], {first: "main", second: "main"}, [], NOTHING_BEHIND,
-    )
+    assert (
+        pre.milestones[1].blocked_by, [ids(level) for level in pre.levels], list(pre.prefixes), pre.bases, traced(),
+    ) == ([w.ids["Story 1"]], [[first, second]], [first, second], {first: "main", second: "main"}, [])
+    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
 
 
 def test_read_answers_what_preflight_answers_without_the_claim_check():
-    unclaimed = a_rig()
-    unclaimed.seed(1)
-    unclaimed.seed(2, blocked_by=(1,))
-    expected = unclaimed.run()
-    rig = a_rig()
-    rig.seed(1)
-    rig.seed(2, blocked_by=(1,))
-    rig.records.claims = (a_holder(f"card:{a_plan_id(1)}"),)
+    w = a_chain()
+    expected = preflight(w)
+    held(w, card_claim(milestone(w, 1)))
+    before, reads = trail(w), w.fakes.clock.reads
 
-    pre = rig.service().read(root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix, max_concurrent=2)
+    pre = read(w)
 
-    assert (pre, rig.behind()) == (expected, NOTHING_BEHIND)
+    assert (pre, w.fakes.clock.reads, trail(w)) == (expected, reads, before)
     with pytest.raises(ClaimedError):
-        rig.run()
+        preflight(w)
 
 
-def a_board_down(rig: Rig) -> None:
-    rig.seed(1)
-    rig.board.down = True
+def a_board_down() -> Wired:
+    return wired(now=NOW)
 
 
-def a_failing_lookup(rig: Rig) -> None:
-    a_done_blocker_root(rig)
-    rig.branch(1, WorkflowStepError("fatal: not a git repository (or any of the parent directories): .git"))
+def a_failing_lookup() -> Wired:
+    w = a_done_blocker_root()
+    every_card_held(w)
+    without_git()
+    return w
 
 
-def a_misshapen_milestone(rig: Rig) -> None:
-    seed_misshapen_board_milestone(rig.board.board, 1, 51, "unchained")
+def a_claimed(make: Callable[[], Wired]) -> Callable[[], Wired]:
+    """`make` with every card of its board held by another live run."""
+
+    def claimed() -> Wired:
+        w = make()
+        every_card_held(w)
+        return w
+
+    return claimed
 
 
-@pytest.mark.parametrize("seed, overrides, error", [
-    pytest.param(two_independent, {"max_concurrent": 0}, ValueError, id="bound-zero"),
-    pytest.param(two_independent, {"base_branch": ""}, ValueError, id="blank-base"),
-    pytest.param(two_independent, {"root": Path("repo")}, ValueError, id="relative-root"),
+def a_misshapen_board() -> Wired:
+    return a_board(a_misshapen_milestone(1, "unchained"))
+
+
+@pytest.mark.parametrize("make, overrides, error", [
+    pytest.param(a_claimed(two_independent), {"max_concurrent": 0}, ValueError, id="bound-zero"),
+    pytest.param(a_claimed(two_independent), {"base_branch": ""}, ValueError, id="blank-base"),
+    pytest.param(a_claimed(two_independent), {"root": Path("repo")}, ValueError, id="relative-root"),
     pytest.param(a_board_down, {}, BoardError, id="board-down"),
-    pytest.param(a_cycle, {}, DependencyCycleError, id="a-milestone-cycle"),
-    pytest.param(two_independent, {"branch_prefix_of": lambda card: "same"}, ValueError, id="a-shared-prefix"),
-    pytest.param(two_open_blockers, {}, MilestoneBlockersError, id="two-open-blockers"),
+    pytest.param(a_claimed(a_cycle), {}, DependencyCycleError, id="a-milestone-cycle"),
+    pytest.param(a_claimed(two_independent), {"branch_prefix_of": lambda card: "same"}, ValueError, id="a-shared-prefix"),
+    pytest.param(a_claimed(two_open_blockers), {}, MilestoneBlockersError, id="two-open-blockers"),
     pytest.param(a_failing_lookup, {}, WorkflowStepError, id="a-failing-lookup"),
-    pytest.param(a_misshapen_milestone, {}, CardShapeError, id="a-misshapen-milestone"),
+    pytest.param(a_claimed(a_misshapen_board), {}, CardShapeError, id="a-misshapen-milestone"),
 ])
-def test_read_refuses_what_preflight_refuses_before_the_claim_check(seed, overrides, error):
-    given: dict[str, object] = {
-        "root": ROOT, "base_branch": "main", "branch_prefix_of": a_board_prefix, "max_concurrent": 2,
-    }
-    given.update(overrides)
-    refusals = []
-    for call in ("read", "preflight"):
-        rig = a_rig()
-        seed(rig)
-        rig.hold_every_card()
-        with pytest.raises(error) as caught:
-            getattr(rig.service(), call)(**given)
-        refusals.append((type(caught.value), str(caught.value), rig.behind()))
+def test_read_refuses_what_preflight_refuses_before_the_claim_check(make, overrides, error):
+    w = make()
 
-    assert refusals == [(error, refusals[0][1], NOTHING_BEHIND)] * 2
+    refusals = [refused(w, error, call, **overrides) for call in (read, preflight)]
+
+    assert [(type(refusal), str(refusal)) for refusal in refusals] == [(error, str(refusals[0]))] * 2
