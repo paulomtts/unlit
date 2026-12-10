@@ -138,8 +138,9 @@ by design" means the finding records a choice and leaves nothing to close.
     finding 1). [test_loader.md, Finding 1](test_loader.md#findings)
 16. The entry points are renamed to methods of `PackagedRoleFiles`. None, by design.
     [test_loader.md, Finding 2](test_loader.md#findings)
-17. `RoleFiles`' port test proves the fake and not the adapter; `RoleFiles` has its first user,
-    `DeclaredWorkflowsService.check`. Closed by card `6eaf7a21`. [test_loader.md, Finding 3](test_loader.md#findings)
+17. `RoleFiles` has no port test of its own: its adapter's tests prove it, and its first user,
+    `DeclaredWorkflowsService.check`, reads the real bundles in its tests. Closed by card `6eaf7a21`.
+    [test_loader.md, Finding 3](test_loader.md#findings)
 18. Packaging and byte identity are proved by a command (`uv build --wheel`, `diff -r`), not by a test. None, by
     design. [test_loader.md, Finding 4](test_loader.md#findings)
 19. The loader's callers in `am` are not rows of this map. `prompt.py` and the brief tests came over with `d461183c`
