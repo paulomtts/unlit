@@ -9,3 +9,7 @@ class Processes(Protocol):
     def alive(self, pid: int) -> bool:
         """Whether process `pid` exists on this machine."""
         ...
+
+    def pid(self) -> int:
+        """This process's pid."""
+        ...

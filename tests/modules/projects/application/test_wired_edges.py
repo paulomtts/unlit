@@ -169,3 +169,22 @@ def test_the_wired_app_writes_its_files_under_the_sandbox_data_folder():
 
     assert [path.name for path in SANDBOX.iterdir()] == ["data"]
     assert [path for path in (DATA / "unlit").rglob("*") if path.is_file()] != []
+
+
+def test_a_process_answers_its_own_pid_or_the_given_one():
+    assert (fake_edges().processes.pid(), FakeProcesses(HERE).pid(), FakeProcesses(HERE, pid=4242).pid()) == (
+        os.getpid(), os.getpid(), 4242
+    )
+
+
+def test_a_passing_command_exits_zero_after_the_scripted_answers():
+    runner = FakeCommandRunner([(["pytest"], RuntimeError("red"))], passing=[["pytest"], ["true"]])
+
+    passed = runner.run(["sh", "-c", "true"], "/w", None)
+
+    assert (passed.exit_code, passed.stdout, passed.stderr) == (0, "", "")
+    with pytest.raises(RuntimeError, match="red"):
+        runner.run(["pytest", "-q"], "/w", None)
+    with pytest.raises(AssertionError, match="ruff"):
+        runner.run(["ruff", "check"], "/w", None)
+    assert [argv for argv, _, _ in runner.calls] == [["sh", "-c", "true"], ["pytest", "-q"], ["ruff", "check"]]
