@@ -30,6 +30,7 @@ from tests.modules.workflow.application.wired import (
     running,
     wired,
 )
+from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.modules.workflow.application.logic.docs_commit import SUBJECT_TEMPLATE, TRAILER_PREFIX, plan_hash
 from unlit.modules.workflow.application.logic.document_paths import document_paths
 from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER
@@ -198,12 +199,12 @@ def tasking(**given: Any) -> Wired:
     return w
 
 
-def walk(w: Wired, **changes: Any) -> tuple[WalkSubtaskResult, RunPlace]:
-    """`SUBTASK` walked once by `w.workflow` in the run `run-1`, held for the walk by `running(w)`: the walk's result and
-    the run's place. The command is a `task` walk of `STORY` in `REPO` with the `direct` launcher, `COMMANDS`, `CARD` and
-    `GATE_CONTEXT`, each field of `changes` replacing its own. A `BaseException` from the walk propagates once the hold
-    is released."""
-    with running(w) as run:
+def walk(w: Wired, *, run_id: str = "run-1", **changes: Any) -> tuple[WalkSubtaskResult, RunPlace]:
+    """`SUBTASK` walked once by `w.workflow` in the run `run_id`, held for the walk by `running(w, run_id)`: the walk's
+    result and the run's place. The command is a `task` walk of `STORY` in `REPO` with the `direct` launcher,
+    `COMMANDS`, `CARD` and `GATE_CONTEXT`, each field of `changes` replacing its own. A `BaseException` from the walk
+    propagates once the hold is released."""
+    with running(w, run_id) as run:
         fields: dict[str, Any] = {
             "workflow": "task", "story_id": STORY, "subtask": SUBTASK, "repo_dir": REPO, "run": run,
             "agents": AgentSettings("direct"), "commands": COMMANDS, "card": CARD, "extra_context": GATE_CONTEXT,
@@ -317,3 +318,27 @@ class Kept:
         if self.w is None:
             raise AssertionError("Kept was called before the test set its w")
         self.saved.append(saved(self.w, self.run_id))
+
+
+def headed(w: Wired, run_id: str = "run-1") -> None:
+    """Record the head of the run `run_id` as the `runs` module records it before a walk: the run (a `task` run of `REPO`
+    on `BASE`), the story `STORY` and `SUBTASK` under it, through `w`'s run records in a hold of the run. A walk adopts
+    only from a run whose head is recorded."""
+    records = w.app.ports.runs.records
+    with running(w, run_id):
+        records.record_run(Run(id=run_id, workflow="task", repo_dir=REPO, base_branch=BASE, branch_prefix="m1"))
+        records.record_story(StoryRun(card_id=STORY, title=CARD.title, level=0))
+        records.record_subtask(STORY, SubtaskRun(card_id=CARD_ID, branch=BRANCH, base_branch=BASE, worktree_path=WT))
+
+
+def attempt_statuses(w: Wired, phase: str, run_id: str = "run-1") -> list[str]:
+    """The `status` of every `attempt_upsert` event of `phase` in the run, in order."""
+    return [row.payload["status"] for row in _events(w, run_id) if row.kind == "attempt_upsert" and row.phase == phase]
+
+
+def agent_rows(w: Wired, phase: str, run_id: str = "run-1") -> list[str]:
+    """The `status` of every agent `phase_upsert` event of `phase` in the run, in order."""
+    return [
+        row.payload["status"] for row in _events(w, run_id)
+        if row.kind == "phase_upsert" and row.payload.get("kind") == "agent" and row.payload.get("name") == phase
+    ]

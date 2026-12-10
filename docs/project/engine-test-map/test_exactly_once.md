@@ -11,8 +11,9 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_exactly_once.py`, which tests the
    (`tests/modules/runs/application/services/test_milestone_resume_service.py::test_reopening_marks_orphans_harness_error_and_open_rows_started`).
    Here a `started` attempt is proved never adopted (`WX::test_a_crash_mid_dispatch_dispatches_again`). Closed by card
    `37e1719b`.
-2. The source run is read through the `RecordedRuns` port, here a fake folded from the earlier walks' journal writes
-   (`Rig.record`); whether the journal file or the events are read is the adapter's
+2. The source run is read through the `RecordedRuns` port over the real run store, whose replay needs the run's head:
+   `WX` records it (`headed` in `tests/modules/workflow/application/task_walk.py`) as the `runs` module does before a
+   walk; whether the journal file or the events are read is the adapter's
    ([test_dispatch.md](test_dispatch.md), Finding 6). None, by design.
 
 ## Where each name went
@@ -20,7 +21,7 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_exactly_once.py`, which tests the
 | `am` name | `unlit` place |
 |---|---|
 | `run_subtask(..., resume_from=)` | `WalkSubtask.resume_from` (a `SavedCheckpoint`), walked by `WorkflowController.walk_subtask` |
-| `store.latest_checkpoint` | `Walked.latest()` in `tests/modules/workflow/walk_rig.py`, which keeps each checkpoint as the store does, its agent through `json.dumps` and `json.loads`, so a resume reads what JSON gives back; milestone 5 reads it from `runstore` |
+| `store.latest_checkpoint` | `saved()` in `tests/modules/workflow/application/task_walk.py`, the card's latest checkpoint read through the run records of the real run store (`WX`); `Walked.latest()` in `tests/modules/workflow/walk_rig.py` for the files still on the rig, which keeps each checkpoint as the store does, its agent through `json.dumps` and `json.loads`; milestone 5 reads it from `runstore` |
 | `store_checkpoints.TurnFloor` | `Adoption` on `CheckpointRecord.floor` (`unlit/modules/workflow/domain/adoption.py`) |
 | `dispatch.AgentRunner.adopt` | `AgentRunnerService.adopt` |
 | `RunDeps.take_adoption` | `RunDeps.take_adoption` (`unlit/modules/workflow/domain/run_state.py`) |
@@ -30,8 +31,9 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_exactly_once.py`, which tests the
 
 `WX` is `tests/modules/workflow/application/test_walk_exactly_once.py`; `U` is
 `tests/modules/workflow/application/test_walk_subtask.py`. `am`'s `a` is `spec` (role `spec_author`), its `b`
-`validate_spec` (`Goto("spec")`), its `w` the step `plan_check`; a crash is a `BaseException` raised by the launcher or
-a journal write.
+`validate_spec` (`Goto("spec")`), its `w` the step `plan_check` (here the window is `verify`'s: no step before `spec`
+calls an edge that can die); a crash is a `BaseException` raised at a launch (`Acts(crash)`) or by the command runner in
+`verify`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -40,7 +42,7 @@ a journal write.
 | `test_w2_at_the_last_agent_phase_adopts_and_the_subtask_completes:512` | reshaped | `WX::test_a_crash_after_the_last_agent_phase_adopts_and_the_walk_completes` | |
 | `test_a_second_crash_before_the_adopted_phase_finishes_still_adopts:539` | reshaped | `WX::test_a_second_crash_before_the_adopted_phase_finishes_still_adopts` | |
 | `test_a_relaunch_adopts_once_from_the_earlier_run:568` | reshaped | `WX::test_a_relaunch_adopts_once_from_the_earlier_run` | |
-| `test_an_adopt_that_raises_escalates_like_a_dispatch_error:597` | reshaped | `WX::test_an_adoption_whose_record_fails_escalates_at_the_phase` | the adoption's `done` record raises |
+| `test_an_adopt_that_raises_escalates_like_a_dispatch_error:597` | reshaped | `tests/modules/workflow/adapters/test_workflow_compiler.py::test_an_adopt_error_escalates` | an adoption that raises escalates at its phase; the real journal's `done` write cannot be made to raise from an edge, so there is no walk-level row |
 | `test_a_damaged_result_is_declined_and_dispatched_again:618` | reshaped | `WX::test_a_damaged_result_is_declined_and_dispatched_again` | |
 | `test_a_step_caught_in_the_window_runs_again:643` | reshaped | `WX::test_a_step_caught_in_the_window_runs_again` | |
 | `test_a_carried_adoption_does_not_outlive_a_step_head:665` | reshaped | `WX::test_a_carried_adoption_does_not_outlive_a_step_head` | |
