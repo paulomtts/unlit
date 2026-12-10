@@ -74,3 +74,32 @@ def test_the_ports_the_app_hands_out_are_the_ones_its_controllers_use(settings: 
     finally:
         _closed(app)
     assert (stored is not None and stored.title, roots) == ("A card", [str(folder.resolve())])
+
+
+def test_the_runstore_port_locates_the_folder_the_controller_locates(settings: Settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    app = build_app(settings)
+    try:
+        listed = _data(app, ["runs"])
+        located = app.ports.runstore.folders.locate(folder)
+        one_journal = app.ports.runstore.journal is app.ports.runstore.holds
+    finally:
+        _closed(app)
+    assert (listed["runs"], located, one_journal) == ([], (folder.resolve(), True), True)
+
+
+def test_the_harness_port_reads_the_log_the_controller_reads(settings: Settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    log = tmp_path / "stdout.log"
+    log.write_text("the last line\n", encoding="utf-8")
+    app = build_app(settings)
+    try:
+        _data(app, ["runs"])
+        tail = app.ports.harness.log_tail.tail(log)
+    finally:
+        _closed(app)
+    assert tail is not None and "the last line" in tail
