@@ -1,10 +1,14 @@
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, call
 
 import pytest
 
+from tests.fakes.edges import DATA
 from tests.fakes.fake_agent_launcher import FakeAgentLauncher
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_dispatch_files import FakeDispatchFiles
@@ -12,7 +16,10 @@ from tests.fakes.fake_recorded_runs import FakeRecordedRuns
 from tests.fakes.fake_role_files import FakeRoleFiles
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.fake_stop_check import FakeStopCheck
+from tests.fakes.scripted_agent import Exits, Garbles, Play, TimesOut
+from tests.modules.workflow.application.wired import REPO, WT, Wired, running, wired
 from unlit.kernel.limits import LimitHit
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
 from unlit.modules.workflow.application.logic.brief import (
     FEEDBACK_HEADING,
@@ -24,6 +31,7 @@ from unlit.modules.workflow.application.logic.brief import (
 from unlit.modules.workflow.application.logic.dispatch import append_feedback, build_dispatch
 from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
+from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
@@ -32,6 +40,7 @@ from unlit.modules.workflow.domain.dispatch import (
     LIMIT_POLL,
     STDOUT_NAME,
     Adopted,
+    Dispatch,
     HarnessAssignment,
     HarnessNames,
     ProcessEnd,
@@ -85,10 +94,8 @@ EXPLORED = {"refused": False, "reason": None, "summary": "explored the tree",
             "verification": {"full_suite": ["uv run pytest -q"], "typecheck": "", "lint": []}}
 
 CLEAN = ProcessEnd(0, False, 1.25, None)
-TIMEOUT = ProcessEnd(None, True, 1.25, None)
 EXIT_2 = ProcessEnd(2, False, 1.25, None)
 EXIT_3 = ProcessEnd(3, False, 1.25, None)
-LIMITED = ProcessEnd(1, False, 1.25, LimitHit("session", None, "You've hit your session limit"))
 TIMED_OUT = "the harness timed out and was killed after 1.2s"
 LAUNCH_FAILED = LaunchFailed("FileNotFoundError", "[Errno 2] No such file or directory: 'claude'")
 BUSY = JournalBusy("the journal gave up after 5 attempt(s)")
@@ -104,10 +111,6 @@ def result_path(n: int, phase: str = "explore") -> Path:
     return attempt_folder(n, phase) / "result.json"
 
 
-def no_file(n: int, phase: str = "explore") -> str:
-    return f"the harness wrote no result file at {result_path(n, phase)}"
-
-
 def not_json(n: int) -> str:
     return Verdict.of_result_text(result_path(n), NOT_JSON, CriticResult).detail
 
@@ -121,11 +124,7 @@ def brief(n: int, role: RoleBundle = EXPLORER) -> str:
 
 
 INVALID_DETAIL = Verdict.of_result_text(result_path(1), INVALID, CriticResult).detail
-SPEC_WITHOUT_PATH_DETAIL = Verdict.of_result_text(result_path(1, "spec"), SPEC_WITHOUT_PATH, SpecResult).detail
 PROMPT_1 = attempt_folder(1) / "prompt.txt"
-LOG_1 = attempt_folder(1) / "stdout.log"
-DISPATCH_1 = build_dispatch(target=Target("fake", "fake-model"), role=EXPLORER, cwd=WORKTREE, prompt_path=PROMPT_1,
-                            attempt_dir=attempt_folder(1), timeout=45.0)
 
 
 def passing(result):
@@ -256,275 +255,433 @@ def last_detail(journal: Mock) -> str | None:
     return journal.record_phase.call_args_list[-1].args[2].detail
 
 
-def folders_of(launcher: FakeAgentLauncher) -> list[Path]:
-    return [dispatch.result_path.parent for dispatch, _mode, _log in launcher.calls]
-
-
 def reads_of(disk: FakeDispatchFiles) -> list[Path]:
     return [path for name, path in disk.calls if name == "read_text"]
 
 
 S, OK, SI, GF, HE = "started", "ok", "schema_invalid", "gate_failed", "harness_error"
 
+RUN_ID = "run-1"
+RUN_AT = DATA / "unlit" / "runs" / RUN_ID
+CARD_AT = RUN_AT / CARD_ID
+CONTEXT_AT = {"card": CARD_ID, "worktree": WT, "repo_dir": REPO}
+SETTINGS_AT = replace(SETTINGS, run_folder=RUN_AT)
+EXITS_0 = Exits(0, "")
+EXITS_2 = Exits(2, "")
+EXITS_3 = Exits(3, "")
+TIMES_OUT = TimesOut(1.25)
+LIMIT_HIT = Exits(1, "You've hit your session limit\n")
 
-@pytest.mark.parametrize("phase, results, then, attempts, folders, reads", [
-    pytest.param(explore(passing), (VALID,), PRODUCED, [(1, S), (1, OK)], [attempt_folder(1)], [result_path(1)],
+
+def attempt_at(n: int, phase: str = "explore") -> Path:
+    return CARD_AT / f"{phase}.{n}"
+
+
+def result_at(n: int, phase: str = "explore") -> Path:
+    return attempt_at(n, phase) / "result.json"
+
+
+def no_result_at(n: int, phase: str = "explore") -> str:
+    return f"the harness wrote no result file at {result_at(n, phase)}"
+
+
+def not_json_at(n: int) -> str:
+    return Verdict.of_result_text(result_at(n), NOT_JSON, CriticResult).detail
+
+
+INVALID_AT = Verdict.of_result_text(result_at(1), INVALID, CriticResult).detail
+SPEC_WITHOUT_PATH_AT = Verdict.of_result_text(result_at(1, "spec"), SPEC_WITHOUT_PATH, SpecResult).detail
+PROMPT_AT_1 = attempt_at(1) / "prompt.txt"
+LOG_AT_1 = attempt_at(1) / STDOUT_NAME
+
+
+class Touched:
+    """The real dispatch files of the wired program as the runner sees them: `calls` holds `(name, path)` of each call,
+    in order, noted before the real call. It answers what the real dispatch files answer."""
+
+    def __init__(self, files: DispatchFiles) -> None:
+        self.files = files
+        self.calls: list[tuple[str, Path]] = []
+
+    def is_folder(self, path: Path) -> bool:
+        self.calls.append(("is_folder", path))
+        return self.files.is_folder(path)
+
+    def is_file(self, path: Path) -> bool:
+        self.calls.append(("is_file", path))
+        return self.files.is_file(path)
+
+    def read_text(self, path: Path) -> str:
+        self.calls.append(("read_text", path))
+        return self.files.read_text(path)
+
+    def write_text(self, path: Path, text: str) -> None:
+        self.calls.append(("write_text", path))
+        self.files.write_text(path, text)
+
+    def make_folder(self, path: Path) -> None:
+        self.calls.append(("make_folder", path))
+        self.files.make_folder(path)
+
+
+@pytest.fixture
+def stack() -> Iterator[ExitStack]:
+    with ExitStack() as held:
+        yield held
+
+
+@dataclass
+class WiredRig:
+    agent: AgentRunnerService
+    w: Wired
+    touched: Touched
+    role: RoleBundle
+
+
+def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, folders: Iterable[Path] = (),
+                settings: RunnerSettings = SETTINGS_AT) -> WiredRig:
+    w = wired(now=NOW, plays={"explore": plays})
+    place = stack.enter_context(running(w, RUN_ID))
+    assert place.folder == RUN_AT
+    for folder in folders:
+        folder.mkdir(parents=True)
+    ports = w.app.ports.workflow
+    touched = Touched(ports.dispatch_files)
+    agent = AgentRunnerService(roles=ports.roles, launcher=ports.launcher, journal=ports.journal,
+                               attempts=AttemptService(touched), gates=GateEvaluationService(), clock=w.fakes.clock,
+                               settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal(), recorded=ports.recorded)
+    return WiredRig(agent, w, touched, ports.roles.load("explorer"))
+
+
+def ran_in(rig: WiredRig, phase: AgentPhase, context=CONTEXT_AT):
+    try:
+        return ("returned", rig.agent.run(phase, context, RENDERED))
+    except AgentPhaseFailed as failure:
+        return (failure.outcome, failure.detail)
+
+
+def _events(rig: WiredRig, kind: str) -> list[Any]:
+    rows = rig.w.app.ports.runstore.events_reader.read_run(RUN_ID, None, None, None, None).rows
+    picked = [row for row in rows if row.kind == kind]
+    assert all((row.story_id, row.card_id) == (STORY, CARD_ID) for row in picked)
+    return picked
+
+
+def _time(text: str | None) -> datetime | None:
+    return None if text is None else datetime.fromisoformat(text)
+
+
+def phase_records_in(rig: WiredRig) -> list[PhaseRecord]:
+    return [PhaseRecord(p["name"], p["kind"], p["status"], _time(p["started_at"]), _time(p["ended_at"]), p["detail"])
+            for p in (row.payload for row in _events(rig, "phase_upsert"))]
+
+
+def attempt_records_in(rig: WiredRig) -> list[tuple[str, AttemptRecord]]:
+    return [(row.phase, AttemptRecord(row.payload["n"], Dispatch.model_validate(row.payload["dispatch"]),
+                                      row.payload["status"], row.payload["exit_code"], row.payload["duration"],
+                                      Path(row.payload["prompt_path"]), Path(row.payload["result_path"]),
+                                      Path(row.payload["stdout_path"])))
+            for row in _events(rig, "attempt_upsert")]
+
+
+def phases_in(rig: WiredRig) -> list[tuple[str, str]]:
+    return [(record.name, record.status) for record in phase_records_in(rig)]
+
+
+def attempts_in(rig: WiredRig) -> list[tuple[int, str]]:
+    return [(attempt.n, attempt.status) for _phase, attempt in attempt_records_in(rig)]
+
+
+def last_detail_in(rig: WiredRig) -> str | None:
+    return phase_records_in(rig)[-1].detail
+
+
+def folders_launched(rig: WiredRig) -> list[Path]:
+    return [log.parent for _mode, _argv, _cwd, _timeout, log, _handle in rig.w.fakes.launcher.calls]
+
+
+def reads_in(rig: WiredRig) -> list[Path]:
+    return [path for name, path in rig.touched.calls if name == "read_text"]
+
+
+def briefs_in(rig: WiredRig) -> list[str]:
+    return [launch.brief.read_text(encoding="utf-8") for launch in rig.w.agent.launches]
+
+
+def brief_at(rig: WiredRig, n: int) -> str:
+    return compose_brief(rig.role, RENDERED, result_path=result_at(n), result_model=CriticResult)
+
+
+def dispatch_at_1(rig: WiredRig) -> Dispatch:
+    return build_dispatch(target=Target("claude", rig.role.policy.default_model["claude"]), role=rig.role, cwd=WT,
+                          prompt_path=PROMPT_AT_1, attempt_dir=attempt_at(1), timeout=45.0)
+
+
+@pytest.mark.parametrize("phase, plays, then, attempts, folders, reads", [
+    pytest.param(explore(passing), (Garbles(VALID),), PRODUCED, [(1, S), (1, OK)], [attempt_at(1)], [result_at(1)],
                  id="a valid result with passing gates is the phase result"),
-    pytest.param(spec_phase(result=SpecResult), (SPEC_VALID,), {"path": "docs/superpowers/specs/task-x.md", "note": None},
-                 [(1, S), (1, OK)], [attempt_folder(1, "spec")], [result_path(1, "spec")],
-                 id="a spec phase returns its json dump"),
-    pytest.param(spec_phase(), (None,), None, [(1, S), (1, OK)], [attempt_folder(1, "spec")], [],
+    pytest.param(spec_phase(result=SpecResult), (Garbles(SPEC_VALID),),
+                 {"path": "docs/superpowers/specs/task-x.md", "note": None}, [(1, S), (1, OK)],
+                 [attempt_at(1, "spec")], [result_at(1, "spec")], id="a spec phase returns its json dump"),
+    pytest.param(spec_phase(), (EXITS_0,), None, [(1, S), (1, OK)], [attempt_at(1, "spec")], [],
                  id="a result-less phase returns None"),
-    pytest.param(explore(passing, result=ExploreResult), (EXPLORE_VALID,), EXPLORED, [(1, S), (1, OK)],
-                 [attempt_folder(1)], [result_path(1)], id="a result class is used directly"),
-    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), (INVALID, VALID), PRODUCED,
-                 [(1, S), (1, SI), (2, S), (2, OK)], [attempt_folder(1), attempt_folder(2)],
-                 [result_path(1), result_path(2)], id="a schema retry then ok"),
-    pytest.param(explore(passing), (NOT_JSON, VALID), PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)],
-                 [attempt_folder(1), attempt_folder(2)], [result_path(1), result_path(2)],
+    pytest.param(explore(passing, result=ExploreResult), (Garbles(EXPLORE_VALID),), EXPLORED, [(1, S), (1, OK)],
+                 [attempt_at(1)], [result_at(1)], id="a result class is used directly"),
+    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), (Garbles(INVALID), Garbles(VALID)), PRODUCED,
+                 [(1, S), (1, SI), (2, S), (2, OK)], [attempt_at(1), attempt_at(2)], [result_at(1), result_at(2)],
+                 id="a schema retry then ok"),
+    pytest.param(explore(passing), (Garbles(NOT_JSON), Garbles(VALID)), PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)],
+                 [attempt_at(1), attempt_at(2)], [result_at(1), result_at(2)],
                  id="a non-json result is schema invalid and retried"),
 ])
-def test_run_returns(phase, results, then, attempts, folders, reads):
-    rig = a_rig(results)
+def test_run_returns(stack, phase, plays, then, attempts, folders, reads):
+    rig = a_wired_rig(stack, plays)
 
-    result = rig.agent.run(phase, CONTEXT, RENDERED)
+    result = rig.agent.run(phase, CONTEXT_AT, RENDERED)
 
-    assert (result, phases_of(rig.journal), attempts_of(rig.journal), folders_of(rig.launcher), reads_of(rig.disk)) == (
+    assert (result, phases_in(rig), attempts_in(rig), folders_launched(rig), reads_in(rig)) == (
         then, [(phase.name, S), (phase.name, "done")], attempts, folders, reads)
 
 
-@pytest.mark.parametrize("phase, results, then", [
-    pytest.param(explore(passing), (VALID,),
+@pytest.mark.parametrize("phase, plays, then", [
+    pytest.param(explore(passing), (Garbles(VALID),),
                  [PhaseRecord("explore", "agent", "started", NOW, None, None),
                   PhaseRecord("explore", "agent", "done", NOW, NOW, None)], id="a done phase is started then done"),
-    pytest.param(explore(passing, retry=None), (INVALID,),
+    pytest.param(explore(passing, retry=None), (Garbles(INVALID),),
                  [PhaseRecord("explore", "agent", "started", NOW, None, None),
-                  PhaseRecord("explore", "agent", "failed", NOW, NOW, INVALID_DETAIL)],
+                  PhaseRecord("explore", "agent", "failed", NOW, NOW, INVALID_AT)],
                  id="a failed phase is started then failed with its detail"),
 ])
-def test_the_phase_records(phase, results, then):
-    rig = a_rig(results)
+def test_the_phase_records(stack, phase, plays, then):
+    rig = a_wired_rig(stack, plays)
 
-    ran(rig, phase)
+    ran_in(rig, phase)
 
-    assert rig.journal.record_phase.call_args_list == [call(STORY, CARD_ID, record) for record in then]
+    assert phase_records_in(rig) == then
 
 
-@pytest.mark.parametrize("phase, results, ends, then, attempts", [
-    pytest.param(explore(passing), (INVALID,), (CLEAN,), (SI, INVALID_DETAIL), [(1, S), (1, SI), (2, S), (2, SI)],
+@pytest.mark.parametrize("phase, plays, then, attempts", [
+    pytest.param(explore(passing), (Garbles(INVALID),), (SI, INVALID_AT), [(1, S), (1, SI), (2, S), (2, SI)],
                  id="a persistently invalid result retries to max attempts then fails"),
-    pytest.param(spec_phase(result=SpecResult), (SPEC_WITHOUT_PATH,), (CLEAN,), (SI, SPEC_WITHOUT_PATH_DETAIL),
+    pytest.param(spec_phase(result=SpecResult), (Garbles(SPEC_WITHOUT_PATH),), (SI, SPEC_WITHOUT_PATH_AT),
                  [(1, S), (1, SI)], id="a spec result missing path is schema invalid"),
-    pytest.param(spec_phase(result=SpecResult), (None,), (CLEAN,), (HE, no_file(2, "spec")),
+    pytest.param(spec_phase(result=SpecResult), (EXITS_0,), (HE, no_result_at(2, "spec")),
                  [(1, S), (1, HE), (2, S), (2, HE)], id="a spec attempt with no result file is a harness error"),
-    pytest.param(explore(blocked, retry=Retry(2, ("schema_invalid",))), (VALID,), (CLEAN,), (GF, BLOCKED),
+    pytest.param(explore(blocked, retry=Retry(2, ("schema_invalid",))), (Garbles(VALID),), (GF, BLOCKED),
                  [(1, S), (1, GF)], id="a gate failure outside retry on is dispatched once"),
-    pytest.param(explore(passing, retry=None), (INVALID,), (CLEAN,), (SI, INVALID_DETAIL), [(1, S), (1, SI)],
+    pytest.param(explore(passing, retry=None), (Garbles(INVALID),), (SI, INVALID_AT), [(1, S), (1, SI)],
                  id="a phase with no retry block dispatches exactly once"),
-    pytest.param(explore(blocked, retry=Retry(3, ("schema_invalid",))), (VALID,), (CLEAN,), (GF, BLOCKED),
+    pytest.param(explore(blocked, retry=Retry(3, ("schema_invalid",))), (Garbles(VALID),), (GF, BLOCKED),
                  [(1, S), (1, GF)], id="a gate failure not in on with attempts left is dispatched once"),
-    pytest.param(explore(passing), (VALID,), (EXIT_3,), (HE, "the harness exited 3"), [(1, S), (1, HE), (2, S), (2, HE)],
+    pytest.param(explore(passing), (EXITS_3,), (HE, "the harness exited 3"), [(1, S), (1, HE), (2, S), (2, HE)],
                  id="a non-zero exit is a harness error"),
-    pytest.param(explore(passing), (None,), (TIMEOUT,), (HE, TIMED_OUT), [(1, S), (1, HE)],
+    pytest.param(explore(passing), (TIMES_OUT,), (HE, TIMED_OUT), [(1, S), (1, HE)],
                  id="a timeout is a harness error"),
 ])
-def test_run_fails(phase, results, ends, then, attempts):
-    rig = a_rig(results, ends)
+def test_run_fails(stack, phase, plays, then, attempts):
+    rig = a_wired_rig(stack, plays)
 
-    outcome = ran(rig, phase)
+    outcome = ran_in(rig, phase)
 
-    assert (outcome, attempts_of(rig.journal), phases_of(rig.journal), last_detail(rig.journal)) == (
+    assert (outcome, attempts_in(rig), phases_in(rig), last_detail_in(rig)) == (
         then, attempts, [(phase.name, S), (phase.name, "failed")], then[1])
 
 
-@pytest.mark.parametrize("phase, results, then", [
-    pytest.param(explore(passing, retry=None), (VALID,), ("returned", OK), id="ok"),
-    pytest.param(explore(passing, retry=None), (INVALID,), (SI, SI), id="schema_invalid"),
-    pytest.param(explore(blocked, retry=None), (VALID,), (GF, GF), id="gate_failed"),
-    pytest.param(explore(passing, retry=None), (None,), (HE, HE), id="harness_error"),
+@pytest.mark.parametrize("phase, plays, then", [
+    pytest.param(explore(passing, retry=None), (Garbles(VALID),), ("returned", OK), id="ok"),
+    pytest.param(explore(passing, retry=None), (Garbles(INVALID),), (SI, SI), id="schema_invalid"),
+    pytest.param(explore(blocked, retry=None), (Garbles(VALID),), (GF, GF), id="gate_failed"),
+    pytest.param(explore(passing, retry=None), (EXITS_0,), (HE, HE), id="harness_error"),
 ])
-def test_the_four_outcomes_are_recorded_as_themselves(phase, results, then):
-    rig = a_rig(results)
+def test_the_four_outcomes_are_recorded_as_themselves(stack, phase, plays, then):
+    rig = a_wired_rig(stack, plays)
 
-    outcome = ran(rig, phase)
+    outcome = ran_in(rig, phase)
 
-    assert (outcome[0], attempts_of(rig.journal)[-1][1]) == then
-
-
-def test_the_launcher_gets_the_attempts_dispatch():
-    rig = a_rig()
-
-    rig.agent.run(explore(passing), CONTEXT, RENDERED)
-
-    assert rig.launcher.calls == [(DISPATCH_1, "direct", LOG_1)]
+    assert (outcome[0], attempts_in(rig)[-1][1]) == then
 
 
-@pytest.mark.parametrize("results, ends, then", [
-    pytest.param((VALID,), (CLEAN,), (OK, 0, 1.25), id="a clean exit"),
-    pytest.param((None,), (TIMEOUT,), (HE, None, 1.25), id="a timeout"),
+def test_the_launcher_gets_the_attempts_dispatch(stack):
+    rig = a_wired_rig(stack)
+
+    rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    launched = [(mode, cwd, timeout, log) for mode, _argv, cwd, timeout, log, _handle in rig.w.fakes.launcher.calls]
+    assert ([attempt.dispatch for _phase, attempt in attempt_records_in(rig)], launched,
+            [launch.brief for launch in rig.w.agent.launches]) == (
+        [dispatch_at_1(rig), dispatch_at_1(rig)], [("direct", WT, 45.0, LOG_AT_1)], [PROMPT_AT_1])
+
+
+@pytest.mark.parametrize("plays, then", [
+    pytest.param((Garbles(VALID),), (OK, 0, 0.0), id="a clean exit"),
+    pytest.param((TIMES_OUT,), (HE, None, 1.25), id="a timeout"),
 ])
-def test_the_terminal_attempt_record(results, ends, then):
-    rig = a_rig(results, ends)
+def test_the_terminal_attempt_record(stack, plays, then):
+    rig = a_wired_rig(stack, plays)
     status, exit_code, duration = then
 
-    ran(rig, explore(passing))
+    ran_in(rig, explore(passing))
 
-    assert rig.journal.record_attempt.call_args_list == [
-        call(STORY, CARD_ID, "explore", AttemptRecord(1, DISPATCH_1, S, None, None, PROMPT_1, result_path(1), LOG_1)),
-        call(STORY, CARD_ID, "explore",
-             AttemptRecord(1, DISPATCH_1, status, exit_code, duration, PROMPT_1, result_path(1), LOG_1)),
+    assert attempt_records_in(rig) == [
+        ("explore", AttemptRecord(1, dispatch_at_1(rig), S, None, None, PROMPT_AT_1, result_at(1), LOG_AT_1)),
+        ("explore",
+         AttemptRecord(1, dispatch_at_1(rig), status, exit_code, duration, PROMPT_AT_1, result_at(1), LOG_AT_1)),
     ]
 
 
-@pytest.mark.parametrize("results, ends", [
-    pytest.param((VALID,), (CLEAN,), id="after a clean exit"),
-    pytest.param((VALID,), (EXIT_3,), id="after a non-zero exit"),
-    pytest.param((None,), (TIMEOUT,), id="after a timeout"),
+@pytest.mark.parametrize("plays", [
+    pytest.param((Garbles(VALID),), id="after a clean exit"),
+    pytest.param((EXITS_3,), id="after a non-zero exit"),
+    pytest.param((TIMES_OUT,), id="after a timeout"),
 ])
-def test_the_runner_never_opens_the_log(results, ends):
-    rig = a_rig(results, ends)
+def test_the_runner_never_opens_the_log(stack, plays):
+    rig = a_wired_rig(stack, plays)
 
-    ran(rig, explore(passing))
+    ran_in(rig, explore(passing))
 
-    assert ([c for c in rig.disk.calls if c[1].name == STDOUT_NAME], LOG_1 in rig.disk.files) == ([], True)
+    assert ([c for c in rig.touched.calls if c[1].name == STDOUT_NAME], LOG_AT_1.is_file()) == ([], True)
 
 
 @pytest.mark.parametrize("phase, given, then", [
-    pytest.param(explore(passing), {"results": (None, VALID)},
-                 (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)], [redispatched(1, no_file(1))]),
+    pytest.param(explore(passing), {"plays": (EXITS_0, Garbles(VALID))},
+                 (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)], [redispatched(1, no_result_at(1))]),
                  id="a harness error is redispatched once and the second attempt can succeed"),
-    pytest.param(explore(passing), {"results": (VALID,)}, (("returned", PRODUCED), [(1, S), (1, OK)], []),
+    pytest.param(explore(passing), {"plays": (Garbles(VALID),)}, (("returned", PRODUCED), [(1, S), (1, OK)], []),
                  id="an ok first attempt dispatches once"),
-    pytest.param(explore(passing), {"results": (None, VALID), "folders": {attempt_folder(1), attempt_folder(2)}},
-                 (("returned", PRODUCED), [(3, S), (3, HE), (4, S), (4, OK)], [redispatched(3, no_file(3))]),
+    pytest.param(explore(passing), {"plays": (EXITS_0, Garbles(VALID)), "folders": (attempt_at(1), attempt_at(2))},
+                 (("returned", PRODUCED), [(3, S), (3, HE), (4, S), (4, OK)], [redispatched(3, no_result_at(3))]),
                  id="the warning names the recorded attempt number"),
-    pytest.param(explore(passing), {"results": (None, NOT_JSON, VALID)},
+    pytest.param(explore(passing), {"plays": (EXITS_0, Garbles(NOT_JSON), Garbles(VALID))},
                  (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, SI), (3, S), (3, OK)],
-                  [redispatched(1, no_file(1))]),
+                  [redispatched(1, no_result_at(1))]),
                  id="a redispatch does not spend the budget"),
-    pytest.param(explore(passing), {"results": (None, NOT_JSON)},
-                 ((SI, not_json(3)), [(1, S), (1, HE), (2, S), (2, SI), (3, S), (3, SI)], [redispatched(1, no_file(1))]),
+    pytest.param(explore(passing), {"plays": (EXITS_0, Garbles(NOT_JSON))},
+                 ((SI, not_json_at(3)), [(1, S), (1, HE), (2, S), (2, SI), (3, S), (3, SI)],
+                  [redispatched(1, no_result_at(1))]),
                  id="a redispatch plus a spent budget stops at budget plus one"),
-    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), {"results": (NOT_JSON, None, VALID)},
+    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))),
+                 {"plays": (Garbles(NOT_JSON), EXITS_0, Garbles(VALID))},
                  (("returned", PRODUCED), [(1, S), (1, SI), (2, S), (2, HE), (3, S), (3, OK)],
-                  [redispatched(2, no_file(2))]),
+                  [redispatched(2, no_result_at(2))]),
                  id="a harness error after a schema retry is still redispatched"),
-    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), {"results": (NOT_JSON, None)},
-                 ((HE, no_file(3)), [(1, S), (1, SI), (2, S), (2, HE), (3, S), (3, HE)], [redispatched(2, no_file(2))]),
+    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), {"plays": (Garbles(NOT_JSON), EXITS_0)},
+                 ((HE, no_result_at(3)), [(1, S), (1, SI), (2, S), (2, HE), (3, S), (3, HE)],
+                  [redispatched(2, no_result_at(2))]),
                  id="a second harness error after a schema retry fails the phase"),
-    pytest.param(explore(passing), {"results": (None,)},
-                 ((HE, no_file(2)), [(1, S), (1, HE), (2, S), (2, HE)], [redispatched(1, no_file(1))]),
+    pytest.param(explore(passing), {"plays": (EXITS_0,)},
+                 ((HE, no_result_at(2)), [(1, S), (1, HE), (2, S), (2, HE)], [redispatched(1, no_result_at(1))]),
                  id="two harness errors fail the phase"),
-    pytest.param(explore(passing, retry=None), {"results": (None, VALID)},
-                 (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)], [redispatched(1, no_file(1))]),
+    pytest.param(explore(passing, retry=None), {"plays": (EXITS_0, Garbles(VALID))},
+                 (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)], [redispatched(1, no_result_at(1))]),
                  id="a phase with no retry block still gets the redispatch"),
-    pytest.param(explore(passing), {"results": (VALID,), "ends": (EXIT_3, CLEAN)},
+    pytest.param(explore(passing), {"plays": (EXITS_3, Garbles(VALID))},
                  (("returned", PRODUCED), [(1, S), (1, HE), (2, S), (2, OK)],
                   [redispatched(1, "the harness exited 3")]),
                  id="a non-zero exit is redispatched"),
-    pytest.param(spec_phase(), {"results": (None,), "ends": (EXIT_2, CLEAN)},
+    pytest.param(spec_phase(), {"plays": (EXITS_2, EXITS_0)},
                  (("returned", None), [(1, S), (1, HE), (2, S), (2, OK)],
                   [redispatched(1, "the harness exited 2", "spec")]),
                  id="a result-less phase redispatches a bad exit"),
-    pytest.param(explore(raising), {"results": (None, VALID)},
-                 ((GF, RAISED), [(1, S), (1, HE), (2, S), (2, GF)], [redispatched(1, no_file(1))]),
+    pytest.param(explore(raising), {"plays": (EXITS_0, Garbles(VALID))},
+                 ((GF, RAISED), [(1, S), (1, HE), (2, S), (2, GF)], [redispatched(1, no_result_at(1))]),
                  id="a broken gate on the redispatch fails at once"),
-    pytest.param(explore(passing), {"results": (None,), "ends": (TIMEOUT,)}, ((HE, TIMED_OUT), [(1, S), (1, HE)], []),
+    pytest.param(explore(passing), {"plays": (TIMES_OUT,)}, ((HE, TIMED_OUT), [(1, S), (1, HE)], []),
                  id="a timeout is never redispatched"),
-    pytest.param(explore(passing), {"results": (None,), "ends": (LIMITED,)},
+    pytest.param(explore(passing), {"plays": (LIMIT_HIT,)},
                  ((HE, "usage limit hit (session, reset time unknown): You've hit your session limit; waiting is disabled"
                        " (--max-limit-wait 0)"), [(1, S), (1, HE)], []),
                  id="a usage-limit hit is never redispatched"),
 ])
-def test_the_redispatch(phase, given, then):
-    rig = a_rig(**given)
+def test_the_redispatch(stack, phase, given, then):
+    rig = a_wired_rig(stack, **given)
 
-    outcome = ran(rig, phase)
+    outcome = ran_in(rig, phase)
 
-    assert (outcome, attempts_of(rig.journal), rig.agent.warnings) == then
+    assert (outcome, attempts_in(rig), rig.agent.warnings) == then
 
 
-def test_the_redispatch_brief_carries_no_feedback():
-    rig = a_rig((None, VALID))
+def test_the_redispatch_brief_carries_no_feedback(stack):
+    rig = a_wired_rig(stack, (EXITS_0, Garbles(VALID)))
 
-    rig.agent.run(explore(passing), CONTEXT, RENDERED)
-    first, second = rig.launcher.prompts
+    rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+    first, second = briefs_in(rig)
 
     assert (FEEDBACK_HEADING in second, second) == (
-        False, first.replace(str(attempt_folder(1)), str(attempt_folder(2))))
+        False, first.replace(str(attempt_at(1)), str(attempt_at(2))))
 
 
-def test_each_call_gets_its_own_redispatch():
-    rig = a_rig((None, VALID, None, VALID))
+def test_each_call_gets_its_own_redispatch(stack):
+    rig = a_wired_rig(stack, (EXITS_0, Garbles(VALID), EXITS_0, Garbles(VALID)))
 
-    first = rig.agent.run(explore(passing), CONTEXT, RENDERED)
-    second = rig.agent.run(explore(passing, name="spec"), CONTEXT, RENDERED)
+    first = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+    second = rig.agent.run(explore(passing, name="spec"), CONTEXT_AT, RENDERED)
 
     assert (first, second, rig.agent.warnings) == (
-        PRODUCED, PRODUCED, [redispatched(1, no_file(1)), redispatched(1, no_file(1, "spec"), "spec")])
+        PRODUCED, PRODUCED, [redispatched(1, no_result_at(1)), redispatched(1, no_result_at(1, "spec"), "spec")])
 
 
-@pytest.mark.parametrize("phases, results, ends, run_default, then", [
-    pytest.param((explore(passing), explore(passing, name="spec")), (VALID,), (CLEAN,), 600.0,
+@pytest.mark.parametrize("phases, plays, run_default, then", [
+    pytest.param((explore(passing), explore(passing, name="spec")), (Garbles(VALID),), 600.0,
                  ([("returned", PRODUCED), ("returned", PRODUCED)],
                   [("explore", 1, S, 120.0), ("explore", 1, OK, 120.0), ("spec", 1, S, 600.0), ("spec", 1, OK, 600.0)],
                   [120.0, 600.0]),
                  id="each attempt records the timeout resolved for its phase"),
-    pytest.param((explore(passing),), (VALID,), (EXIT_3, CLEAN), 45.0,
+    pytest.param((explore(passing),), (EXITS_3, Garbles(VALID)), 45.0,
                  ([("returned", PRODUCED)],
                   [("explore", 1, S, 120.0), ("explore", 1, HE, 120.0), ("explore", 2, S, 120.0), ("explore", 2, OK, 120.0)],
                   [120.0, 120.0]),
                  id="a redispatch keeps the phase timeout"),
-    pytest.param((explore(passing),), (None,), (TIMEOUT,), 45.0,
+    pytest.param((explore(passing),), (TIMES_OUT,), 45.0,
                  ([(HE, TIMED_OUT)], [("explore", 1, S, 120.0), ("explore", 1, HE, 120.0)], [120.0]),
                  id="a timed-out attempt under an override is dispatched once with it"),
 ])
-def test_timeouts(phases, results, ends, run_default, then):
-    rig = a_rig(results, ends, settings=replace(SETTINGS, harness_timeouts={"explore": 120.0}, harness_timeout=run_default))
+def test_timeouts(stack, phases, plays, run_default, then):
+    rig = a_wired_rig(stack, plays,
+                      settings=replace(SETTINGS_AT, harness_timeouts={"explore": 120.0}, harness_timeout=run_default))
 
-    outcomes = [ran(rig, phase) for phase in phases]
+    outcomes = [ran_in(rig, phase) for phase in phases]
 
-    recorded = [(c.args[2], c.args[3].n, c.args[3].status, c.args[3].dispatch.timeout)
-                for c in rig.journal.record_attempt.call_args_list]
-    assert (outcomes, recorded, [dispatch.timeout for dispatch, _mode, _log in rig.launcher.calls]) == then
+    recorded = [(name, attempt.n, attempt.status, attempt.dispatch.timeout) for name, attempt in attempt_records_in(rig)]
+    launched = [timeout for _mode, _argv, _cwd, timeout, _log, _handle in rig.w.fakes.launcher.calls]
+    assert (outcomes, recorded, launched) == then
 
 
-@pytest.mark.parametrize("phase, results, then", [
-    pytest.param(explore(placeholder_summary), (TODO, VALID),
+@pytest.mark.parametrize("phase, plays, then", [
+    pytest.param(explore(placeholder_summary), (Garbles(TODO), Garbles(VALID)),
                  (("returned", PRODUCED), [(1, S), (1, GF), (2, S), (2, OK)], [], None),
                  id="a retryable gate failure is retried"),
-    pytest.param(explore(raising, retry=Retry(3, RETRY.on)), (VALID,), ((GF, RAISED), [(1, S), (1, GF)], [], RAISED),
-                 id="a raising gate stops after one dispatch"),
-    pytest.param(explore(chatty, retry=Retry(3, RETRY.on)), (VALID,),
+    pytest.param(explore(raising, retry=Retry(3, RETRY.on)), (Garbles(VALID),),
+                 ((GF, RAISED), [(1, S), (1, GF)], [], RAISED), id="a raising gate stops after one dispatch"),
+    pytest.param(explore(chatty, retry=Retry(3, RETRY.on)), (Garbles(VALID),),
                  ((GF, returned("chatty", "str")), [(1, S), (1, GF)], [], returned("chatty", "str")),
                  id="a str gate stops after one dispatch"),
-    pytest.param(explore(empty_list, retry=Retry(3, RETRY.on)), (VALID,),
+    pytest.param(explore(empty_list, retry=Retry(3, RETRY.on)), (Garbles(VALID),),
                  ((GF, returned("empty_list", "list")), [(1, S), (1, GF)], [], returned("empty_list", "list")),
                  id="an empty-list gate stops after one dispatch"),
-    pytest.param(explore(warning), (VALID,), (("returned", PRODUCED), [(1, S), (1, OK)], [WARNED], None),
+    pytest.param(explore(warning), (Garbles(VALID),), (("returned", PRODUCED), [(1, S), (1, OK)], [WARNED], None),
                  id="a warning gate passes and warns once"),
-    pytest.param(explore(warning, blocked, retry=None), (VALID,), ((GF, BLOCKED), [(1, S), (1, GF)], [WARNED], BLOCKED),
-                 id="a warning before a failing gate is kept once"),
-    pytest.param(explore(blocked_with_detail), (VALID,),
+    pytest.param(explore(warning, blocked, retry=None), (Garbles(VALID),),
+                 ((GF, BLOCKED), [(1, S), (1, GF)], [WARNED], BLOCKED), id="a warning before a failing gate is kept once"),
+    pytest.param(explore(blocked_with_detail), (Garbles(VALID),),
                  ((GF, BLOCKED_DETAIL), [(1, S), (1, GF), (2, S), (2, GF)], [], BLOCKED_DETAIL),
                  id="a failing gate records the rendered message as the phase detail"),
-    pytest.param(spec_phase(expects_nothing), (None,), (("returned", None), [(1, S), (1, OK)], [], None),
+    pytest.param(spec_phase(expects_nothing), (EXITS_0,), (("returned", None), [(1, S), (1, OK)], [], None),
                  id="a result-less phase runs its gates against None"),
 ])
-def test_gates_through_the_runner(phase, results, then):
-    rig = a_rig(results)
+def test_gates_through_the_runner(stack, phase, plays, then):
+    rig = a_wired_rig(stack, plays)
 
-    outcome = ran(rig, phase)
+    outcome = ran_in(rig, phase)
 
-    assert (outcome, attempts_of(rig.journal), rig.agent.warnings, last_detail(rig.journal)) == then
+    assert (outcome, attempts_in(rig), rig.agent.warnings, last_detail_in(rig)) == then
 
 
-def test_a_retryable_gate_failure_feeds_its_message_back():
-    rig = a_rig((TODO, VALID))
+def test_a_retryable_gate_failure_feeds_its_message_back(stack):
+    rig = a_wired_rig(stack, (Garbles(TODO), Garbles(VALID)))
 
-    rig.agent.run(explore(placeholder_summary), CONTEXT, RENDERED)
+    rig.agent.run(explore(placeholder_summary), CONTEXT_AT, RENDERED)
 
-    assert rig.launcher.prompts[1] == append_feedback(brief(2), (PLACEHOLDER,))
+    assert briefs_in(rig)[1] == append_feedback(brief_at(rig, 2), (PLACEHOLDER,))
 
 
 def test_a_gate_failure_keeps_the_dispatchs_own_result():
