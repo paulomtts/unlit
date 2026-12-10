@@ -47,15 +47,6 @@ def seed_board_milestone(
     return milestone
 
 
-def board_prefix(n: int) -> str:
-    return f"p{n:08x}"
-
-
-def board_tip(board: FakeBoardPort, n: int, story: int) -> str:
-    card = board.cards[a_plan_id(10 * story + 1)]
-    return subtask_branch(board_prefix(n), SubtaskPlan(card.id, card.title, card.status))
-
-
 def branch_of(board: FakeBoardPort, card_id: str) -> str:
     card = board.cards[card_id]
     return subtask_branch(PREFIX, SubtaskPlan(card.id, card.title, card.status))

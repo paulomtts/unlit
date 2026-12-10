@@ -29,7 +29,7 @@ from unlit.modules.runs.application.services.base_branch_service import BaseBran
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
-from unlit.modules.runs.application.services.board_run_service import BoardRunService, MilestoneRun
+from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
@@ -253,9 +253,8 @@ class Rig:
     def dry_runs(self) -> DryRunService:
         return DryRunService(self.board, StoryCensusService(self.steps), self.board_preflights())
 
-    def board_runs(self, milestones: MilestoneRun | None = None) -> BoardRunService:
-        run = self.milestone_runs().run_async if milestones is None else milestones
-        return BoardRunService(self.board_preflights(), run, self.graph)
+    def board_runs(self) -> BoardRunService:
+        return BoardRunService(self.board_preflights(), self.milestone_runs().run_async, self.graph)
 
     def drivers(self, run: Run) -> FakeSubtaskDriver:
         self.journal.append(("drivers", run.id))
@@ -283,8 +282,8 @@ class Rig:
             base=BaseBranchService(self.steps), workflows=self.steps,
         )
 
-    def detach_boards(self, milestones: MilestoneRun | None = None) -> DetachBoardService:
-        return DetachBoardService(self.board_preflights(), self.board_runs(milestones), self.detacher, self.clock)
+    def detach_boards(self) -> DetachBoardService:
+        return DetachBoardService(self.board_preflights(), self.board_runs(), self.detacher, self.clock)
 
     def hand_offs(self) -> HandOffService:
         return HandOffService(self.records, self.detacher)
