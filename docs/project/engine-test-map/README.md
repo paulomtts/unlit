@@ -708,8 +708,9 @@ nothing to close.
 142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expects where the recordings
      hold `0.2.0`. Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
      [test_cli.md, Finding 26](test_cli.md#findings)
-143. The polls are counted through `Polls`; the reads `am` spied on are `FakeWatchReader`'s recorded calls. None, by
-     design. [test_cli.md, Finding 27](test_cli.md#findings)
+143. The polls are counted through `Polls`; the reads `am` spied on are checked by their outcome, a stream's lines
+     by their gseq keys, each equal to the `events` read at its gseq; the cursor's step past rows `since` drops is proved by the adapter's
+     poll and the service's loop. None, by design. [test_cli.md, Finding 27](test_cli.md#findings)
 144. No acceptance test shows a recorded event or a stream through the real wiring, and the recordings hold no
      driven `watch` read: card `f2717cab` sets `watch` and its streams aside, so `watch` is proved against `am`'s
      output nowhere; the open part is `outside_proof.md` Finding 2. Milestone 2, the maintainer's call.

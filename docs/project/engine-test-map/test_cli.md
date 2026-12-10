@@ -73,9 +73,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
     shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. The replay expects `unlit`'s installed version where the recordings hold `am`'s `0.2.0`. Closed by
     [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
-27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`), and the reads `am` spied on
-    (`store_events.read` `after_seq`, `store_events.head` count) are `FakeWatchReader`'s recorded calls
-    (`IW::test_watch_follows`). None, by design.
+27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`). The reads `am` spied on
+    (`store_events.read` `after_seq`, `store_events.head` count) are checked by their outcome: a stream's lines
+    are listed by their `(gseq, run_id, seq)`, each equal to the `events` read of its run at its gseq, so a
+    skipped or repeated row fails (`IW::test_watch_follows`). The cursor's step past rows `since` drops shows in no line
+    over a real store; it is proved by `RW::test_poll` and the loop of `WatchService`. None, by design.
 28. No acceptance test shows a recorded event or a stream through the real wiring, because no command writes `runs.db`
     until milestone 5, and an unbounded `--follow` never ends under `CliRunner`. `XW::test_watch` proves the wiring on
     the empty, refusal and start-failure paths; `RW`, `IW` and `CW` prove the rest. Milestone 2, the maintainer's
@@ -937,7 +939,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_watch_since_filters_each_runs_own_seq:12358` | reshaped | `LW::test_watch_lines`, `IW::test_watch` | row `since-filters-each-runs-own-seq`; row `since` |
 | `test_watch_refuses_a_negative_since:12386` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | row `since-negative`; rows `since-negative`, `since-negative-follow` |
 | `test_watch_unknown_run_refuses_and_creates_nothing:12395` | reshaped | `RW::test_check_run`, `RW::test_with_no_database_nothing_is_created`, `IW::test_watch`, `XW::test_watch` | row `unknown`; rows `check-run`, `read-run`; row `unknown-run`; row `unknown-run` |
-| `test_watch_known_run_with_no_events_is_empty:12407` | reshaped | `RW::test_check_run`, `IW::test_watch` | row `known-by-runs-row-only`; row `empty` |
+| `test_watch_known_run_with_no_events_is_empty:12407` | reshaped | `RW::test_check_run`, `IW::test_watch` | row `known-by-runs-row-only` (a run known by its `runs` row only); row `empty` (a known run with no row above the cursor) |
 | `test_watch_run_known_only_by_lease_events_is_listed:12423` | reshaped | `RW::test_check_run` | row `known-by-lease-events` |
 | `test_events_watch_and_export_serve_a_run_with_no_journal_file:12434` | left | `RE::test_a_run_with_no_journal_file_is_served_from_the_database`, `RW::test_a_run_with_no_journal_file_is_served_from_the_database` | the `events` half: `RE::test_a_run_with_no_journal_file_is_served_from_the_database`; `export`: not brought over; `watch` half: `RW::test_a_run_with_no_journal_file_is_served_from_the_database` |
 | `test_watch_path_like_run_ids_are_unknown_runs:12459` | reshaped | `RW::test_check_run`, `XW::test_watch` | rows `dotdot-escape`, `slash`, `dot`, `dotdot`, `empty` (a bad journal above `runs/` is never read); row `path-like-run` |
@@ -954,15 +956,15 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_watch_follow_refusal_prints_envelope_and_no_stream:12755` | reshaped | `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer`, `XW::test_watch` | the `-follow` refused rows; row `refused-pretty`; rows `unknown-run-follow`, `since-negative-follow` |
 | `test_watch_follow_observes_an_event_inserted_after_start:12812` | reshaped | `IW::test_watch_follows` | row `backlog-then-new` (Finding 27) |
 | `test_watch_follow_one_cursor_across_runs:12838` | reshaped | `IW::test_watch_follows` | row `one-cursor-across-runs` |
-| `test_watch_follow_since_filtered_rows_advance_the_cursor:12872` | reshaped | `IW::test_watch_follows` | rows `filtered-rows-advance-cursor`, `filtered-quiet`: the polls' `after_seq` are the reader's recorded calls (Finding 27) |
+| `test_watch_follow_since_filtered_rows_advance_the_cursor:12872` | reshaped | `IW::test_watch_follows` | rows `filtered-rows-advance-cursor`, `filtered-quiet`: no line repeated or missed, waits counted (Finding 27) |
 | `test_watch_follow_all_picks_up_a_database_created_later:12927` | reshaped | `IW::test_watch_follows`, `RW::test_poll_reads_a_database_created_later` | row `database-created-later` |
 | `test_watch_follow_project_picks_up_a_project_that_appears_later:12954` | reshaped | `IW::test_watch_follows`, `RW::test_poll` | row `project-appears-later`; rows `project-not-yet-recorded`, `project-found`, `project-id-kept` |
-| `test_watch_follow_mid_stream_error_ends_with_stderr_line:12989` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams`, `RW::test_an_undecodable_row_raises` | rows `mid-stream-error`, `validation-mid-poll`, `busy-mid-stream`; row `broken`; rows `read`, `poll` |
+| `test_watch_follow_mid_stream_error_ends_with_stderr_line:12989` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams`, `RW::test_an_undecodable_row_raises`, `D::test_reading_turns_an_operational_error_into_a_store_error` | rows `mid-stream-error`, `validation-mid-poll`; row `broken`; rows `read`, `poll`; a busy read is row `busy` of `D` |
 | `test_watch_follow_ctrl_c_exits_zero_quietly:13018` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams` | row `ctrl-c-in-a-wait`; row `ctrl-c` |
 | `test_watch_follow_closed_pipe_exits_zero_quietly:13036` | reshaped | `CW::test_watch_streams` | row `closed-pipe-after-hello` (Finding 22) |
 | `test_watch_follow_closed_pipe_points_stdout_at_devnull:13056` | reshaped | `TL::test_silence_stdout` | row `a-pipe` (landed with card `d47a4cd8`; no new test) |
 | `test_watch_follow_hello_on_an_empty_machine:13071` | reshaped | `IW::test_watch_follows`, `RW::test_start_reads_head_and_store_id`, `LW::test_start_cursor` | row `empty-machine`; row `no-database`; row `no-since-seq` |
-| `test_watch_follow_from_now_hello_head_is_where_the_stream_starts:13088` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | row `from-now-starts-at-head` (`start` asked once, no backlog poll); row `from-now` |
+| `test_watch_follow_from_now_hello_head_is_where_the_stream_starts:13088` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | row `from-now-starts-at-head` (the hello's head is the cursor; only rows above it are shown); row `from-now` |
 | `test_watch_follow_start_read_failure_is_an_envelope:13130` | reshaped | `RW::test_a_newer_schema_is_refused_and_left_alone`, `IW::test_watch`, `XW::test_watch` | rows `check-run`, `read`, `start`, `poll`; rows `store-schema`, `store-schema-on-start`, `store-schema-on-start-all`; rows `newer-runs-db`, `newer-runs-db-follow` |
 | `test_watch_one_shot_has_no_hello_fields:13158` | reshaped | `IW::test_watch` | row `no-hello-fields` |
 | `test_watch_follow_silence_stdout_leaves_a_descriptorless_stdout_alone:13167` | reshaped | `TL::test_silence_stdout` | row `no-descriptor` (landed with card `d47a4cd8`; no new test) |
