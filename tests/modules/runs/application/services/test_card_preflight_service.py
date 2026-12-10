@@ -390,11 +390,9 @@ def test_a_card_whose_branch_does_not_fit_the_base_is_refused_before_the_clock_i
     branch = branch_of(w, SUBTASK)
     git(REPO, "branch", branch, "main")
 
-    error, untouched, _reads = refused(w, w.ids[SUBTASK], CardBranchError, base_branch=base)
+    error, untouched, reads = refused(w, w.ids[SUBTASK], CardBranchError, base_branch=base)
 
-    assert (str(error), untouched, w.run(mint_run_id(w.ids[SUBTASK], NOW))) == (
-        lacks_base(branch, base, worktree_for(REPO, branch)), True, None,
-    )
+    assert (str(error), untouched, reads) == (lacks_base(branch, base, worktree_for(REPO, branch)), True, 1)
 
 
 @pytest.mark.parametrize("status", ["merged", "canceled", "archived"])
