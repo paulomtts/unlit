@@ -108,21 +108,21 @@ class ScriptedAgent:
         """Read the brief the `-p` sentence of `argv` names, record the launch, and act out its play.
 
         `Passes`, `Answers`, `Garbles` and `Stops` write the result file (its folders made, an old file replaced),
-        append one line naming the phase and the play to `stdout_path`, and answer
-        `Outcome(argv, 0, False, 0.0, stdout_path)`. `Ends` writes nothing and answers its outcome. A `Stops` launch
-        triggers its stop for its story first, then plays as `Passes`. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:`
-        head, or no result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a
-        missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
+        append one line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0,
+        stdout_path)`. `Ends` writes nothing and answers its outcome. A `Stops` launch triggers its stop for its story
+        first, then plays as `Passes`. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:` head, or no
+        result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a missing brief
+        file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
 
-        Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` or `resolve` and whose
-        `cwd` is inside a `git` work tree does that phase's work there. An `implement` writes `IMPLEMENTATION.md` naming
-        the brief's `## branch` (`this card` without one) and the number of this `implement` launch, counted from 1,
-        stages everything and commits `feat: implement this card`, with the trailer `Plan-Hash: <## plan_hash>` when the
-        brief has a non-empty `## plan_hash`. A `resolve` rewrites each file of the JSON list in `## conflict_files`
-        keeping both sides of every conflict block (ours, then theirs; marker lines and a diff3 base dropped), stages
-        it, and commits with `--no-edit` when a merge is in progress; a listed file that does not exist raises
-        `FileNotFoundError`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no result file
-        and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
+        Before its result is written, a `Passes`, `Answers` or `Stops` launch whose phase is `implement` or `resolve`
+        and whose `cwd` is inside a `git` work tree does that phase's work there. An `implement` writes
+        `IMPLEMENTATION.md` naming the brief's `## branch` (`this card` without one) and the number of this `implement`
+        launch, counted from 1, stages everything and commits `feat: implement this card`, with the trailer `Plan-Hash:
+        <## plan_hash>` when the brief has a non-empty `## plan_hash`. A `resolve` rewrites each file of the JSON list
+        in `## conflict_files` keeping both sides of every conflict block (ours, then theirs; marker lines and a diff3
+        base dropped), stages it, and commits with `--no-edit` when a merge is in progress; a listed file that does not
+        exist raises `FileNotFoundError`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no
+        result file and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
 
         A `Passes` or `Answers` result is the passing payload with these phase values, each only when the schema has
         its top-level key, and each replaced by an `Answers` field of the same key: an `explore`'s `summary` is
