@@ -4,14 +4,16 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from tests.fakes.edges import HERE, NOW, REPO, SANDBOX
+from tests.fakes.edges import HERE, NOW, REPO, SANDBOX, fresh_sandbox
 from tests.fakes.fake_polls import FakePolls
-from tests.modules.runstore.application.wired import RecordedRunSeed, wired
+from tests.modules.runstore.application.wired import NEWER_REFUSAL, RecordedRunSeed, newer_store, wired
 from unlit.modules.runstore.contract import (
     CheckpointEntry,
     CheckpointShown,
+    ListCheckpointCards,
     LoadRun,
     ReadRecordedRun,
+    ReadRefused,
     RunRecorded,
     SavedEntry,
     ShowRunCheckpoint,
@@ -63,3 +65,13 @@ def test_wired_runs_over_the_polls_it_is_given():
     logs_polls, watch_polls = FakePolls(), FakePolls()
     done = wired(logs_polls=logs_polls, watch_polls=watch_polls)
     assert (done.fakes.logs_polls, done.fakes.watch_polls) == (logs_polls, watch_polls)
+
+
+def test_a_newer_store_is_refused_whether_made_before_or_after_wired():
+    newer_store()
+    before = wired().runstore.list_checkpoint_cards(ListCheckpointCards("r1"))
+    fresh_sandbox()
+    runstore = wired(runs=[RecordedRunSeed("r1", checkpoints=(("c1", ENTRY),))]).runstore
+    newer_store()
+    after = runstore.show_run_checkpoint(ShowRunCheckpoint("r1", "c1"))
+    assert (before, after) == (ReadRefused("StoreSchemaError", NEWER_REFUSAL),) * 2

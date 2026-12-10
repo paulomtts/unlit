@@ -1,12 +1,13 @@
 """The real program over the edge fakes, with the starting state of a runstore test written through the real runstore
 controller."""
+import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tests.fakes.edges import HERE, NOW, REPO, FakeEdges, fake_edges, wired_app
+from tests.fakes.edges import DATA, HERE, NOW, REPO, FakeEdges, fake_edges, wired_app
 from tests.fakes.fake_polls import FakePolls
 from tests.fakes.fake_processes import FakeProcesses
 from unlit.bootstrap.app import App
@@ -22,6 +23,19 @@ from unlit.modules.runstore.contract import (
     RunHeld,
     SaveCheckpoint,
 )
+from unlit.modules.runstore.domain.errors import StoreSchemaError
+
+UNLIT: Path = DATA / "unlit"
+"""The data folder `wired` builds the program over; `wired` does not make it."""
+
+RUNS_DB: Path = UNLIT / "runs.db"
+"""The run database of the wired program."""
+
+NEWER_VERSION = 1000
+"""The schema version `newer_store` writes, above every version this build knows."""
+
+NEWER_REFUSAL: str = str(StoreSchemaError(RUNS_DB, NEWER_VERSION, 1))
+"""The message the real store refuses a `newer_store` with."""
 
 
 @dataclass(frozen=True)
@@ -121,3 +135,16 @@ def wired(
 def controller(**given: Any) -> RunstoreController:
     """The runstore controller of `wired(**given)`."""
     return wired(**given).runstore
+
+
+def newer_store() -> None:
+    """Make `UNLIT` and mark `RUNS_DB` as written by a newer `unlit` (`PRAGMA user_version` `NEWER_VERSION`), so the
+    real store refuses every later read with `StoreSchemaError` and `NEWER_REFUSAL`, whether the program was wired
+    before or after."""
+    UNLIT.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(RUNS_DB)
+    try:
+        connection.execute(f"PRAGMA user_version = {NEWER_VERSION}")
+        connection.commit()
+    finally:
+        connection.close()
