@@ -506,10 +506,12 @@ def test_the_launcher_gets_the_attempts_dispatch(stack):
 
     rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
 
-    launched = [(mode, cwd, timeout, log) for mode, _argv, cwd, timeout, log, _handle in rig.w.fakes.launcher.calls]
+    launched = [(mode, argv[:3], cwd, timeout, log)
+                for mode, argv, cwd, timeout, log, _handle in rig.w.fakes.launcher.calls]
     assert ([attempt.dispatch for _phase, attempt in attempt_records_in(rig)], launched,
             [launch.brief for launch in rig.w.agent.launches]) == (
-        [dispatch_at_1(rig), dispatch_at_1(rig)], [("direct", WT, 45.0, LOG_AT_1)], [PROMPT_AT_1])
+        [dispatch_at_1(rig), dispatch_at_1(rig)],
+        [("direct", ["claude", "--model", rig.role.policy.default_model["claude"]], WT, 45.0, LOG_AT_1)], [PROMPT_AT_1])
 
 
 @pytest.mark.parametrize("plays, then", [
