@@ -310,10 +310,10 @@ def test_a_misshapen_resume_records_nothing_and_launches_nothing(cards, story_ru
         update={"repo_dir": REPO, "branch_prefix": PREFIX, "config": RunConfig(story_id=story_run)},
     )
     w = wired(cards=cards, recorded=[RunSeed(seed)])
+    before = w.run(RUN_ID)
 
     answer = w.runs.resume(ResumeRun(RUN_ID, REPO))
 
     stored = w.run(RUN_ID)
-    assert (answer, w.agent.launches, sorted({len(bodies) for bodies in w.posts().values()}), stored and stored.status) == (
-        then, [], [0], "escalated",
-    )
+    assert (answer, w.agent.launches, sorted({len(bodies) for bodies in w.posts().values()}), stored and stored.status,
+            stored) == (then, [], [0], "escalated", before)
