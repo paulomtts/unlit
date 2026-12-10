@@ -20,13 +20,13 @@ How the system is tested: which kind of test each part admits, where a test is p
   - [[#5.1 One file per]]
   - [[#5.2 Tables]]
   - [[#5.3 Tables in the other tiers]]
-- [[#6. Fakes and mocks]]
+- [[#6. Edges, fakes and mocks]]
 - [[#7. Data]]
 - [[#8. How a test is written]]
   - [[#8.1 Where helpers live]]
   - [[#8.2 How tests are named]]
   - [[#8.3 What a conftest.py may hold]]
-  - [[#8.4 How a fake stays honest]]
+  - [[#8.4 How an edge fake stays honest]]
 - [[#9. Guards]]
   - [[#9.1 The enforcement section]]
 
@@ -35,7 +35,7 @@ How the system is tested: which kind of test each part admits, where a test is p
 | Tier | Subject | Proves | May touch |
 |---|---|---|---|
 | unit | `domain/`, `application/logic/`, `adapters/`, `kernel/`, `kernel/logic/` | an invariant, a value rule, a state transition, a pure rule, an adapter's translation | nothing: no I/O, no clock (checked by `uses.never` for the pure parts), no fakes; an adapter gets a stub of its `infra/` client |
-| integration | `application/controller.py`, with the services behind it | one `Result` variant per path, driven through the controller | real controllers only; their ports are `tests/fakes/`, or `Mock(spec=<Port>)` for fire-only ports |
+| integration | `application/controller.py`, with the services behind it | one `Result` variant per path, driven through the controller | the real controller over the real adapters, other modules included, as `bootstrap/` wires them; fakes only for the edges (section 6); files and SQLite in the sandbox folder; real `git` only in a repository in the sandbox |
 | rendering | `cli/` | what the terminal output shows for each `Result`; never a business outcome | a fake controller, injected; the real controller's class only as a type, never called |
 | git | the adapters that drive git | the code that drives git does to a real repository what it should: worktrees, branches, merges, commits | real `git`, only in a repository the test builds in `tmp_path`; nothing else outside the process |
 | acceptance | a command, through `bootstrap/` | a whole command works through the real wiring: arguments in, output and exit code out | the app built by `bootstrap/`; a temporary folder for every path a command reads or writes |
@@ -72,7 +72,7 @@ A test imports only what the part its folder mirrors may import (architecture.md
 ### 3.2 integration
 
 > [!TIP]
-> **Litmus test.** Does it drive one use case through its real controller, from the state in `given` with the command in `when`, and assert the `Result` in `then`? If yes, it is an integration test. If it asserts what a fake holds instead of the `Result`, check first that the `Result` would not already say it. If it asserts how a row is stored or read back, it is a unit test of the adapter. If it mocks a repo to assert it was called, fake the repo and assert the `Result`.
+> **Litmus test.** Does it drive one use case through its real controller, wired as the program wires it, from the state in `given` with the command in `when`, and assert the `Result` in `then`? If yes, it is an integration test. If it asserts what a fake of `unlit`'s own code holds, it proves the fake: assert the `Result`, or what a real read gives back. If it asserts how a row is stored or read back, it is a unit test of the adapter. If it needs a fake that is not an edge, the fake is the bug.
 
 ### 3.3 rendering
 
@@ -191,7 +191,7 @@ A table is the standard way to write tests that share a shape: one test function
 
 | Column | Holds |
 |---|---|
-| `given` | the state the fakes start with: the documents a repo holds, the answer a review gives |
+| `given` | the state the real stores start with (the cards a board holds, the runs a store recorded, the files of a repository) and what the edges answer (the agent's results, a command's exit code, the time) |
 | `when` | the use case's command, from the module's `contract/` |
 | `then` | the `Result` variant that comes back |
 
@@ -200,7 +200,7 @@ Every row is a `pytest.param(..., id="<a sentence stating the outcome>")`, and t
 The body has no `if`, `match`, `try`, `for` or `while`: it arranges from `given`, acts with `when` and asserts `== then`.
 
 > [!TIP]
-> **Litmus test.** Can the case be written as the state the fakes start with, a command, and the `Result` that comes back, with the same body as every other row? If yes, it is a row. If its body needs a branch, a loop or another assertion, it has its own test next to the table.
+> **Litmus test.** Can the case be written as the state the real stores start with and what the edges answer, a command, and the `Result` that comes back, with the same body as every other row? If yes, it is a row. If its body needs a branch, a loop or another assertion, it has its own test next to the table.
 
 A case that is not state in, command, `Result` out gets its own standalone test beside the table, named for its outcome (section 8.2). Two cases are typical:
 
@@ -237,46 +237,23 @@ A unit test and a rendering test use the same table when their cases share a sha
 
 The same rules hold: every row is a `pytest.param` with an `id` that states the outcome, the body has no branch, and a test whose case does not share the shape, such as an invariant that raises, stands alone.
 
-## 6. Fakes and mocks
+## 6. Edges, fakes and mocks
 
-A port is faked or mocked by what the use case does with it, and its signatures say which: the return annotations of its `Protocol`'s methods.
+A test runs real code. A port is filled by its production adapter, built by `bootstrap/`, unless the port is an **edge**: one whose production adapter does nothing but reach the outside world.
 
-| The use case | Port kind | Its methods | Stand-in | Example |
-|---|---|---|---|---|
-| reads back what it wrote | read (stateful) | at least one returns a value | a fake: an in-memory implementation in `tests/fakes/`, named `Fake<Port>`, one per port | a repo, a clock, a blob store |
-| only fires and never reads | fire-only | every one returns `None` | a mock that names the port, `Mock(spec=<Port>)`, asserting the call and its payload, since the call is the contract | send an email, publish an event |
+| The port reaches | Stand-in | Examples |
+|---|---|---|
+| the outside world, and answers, or passes time (an edge the code under test depends on) | a fake in `tests/fakes/`, named `Fake<Port>`, one per port, scripted by the test | `ProcessLauncher`, `ProbeRunner`, `Detacher`, `CommandRunner`, `GitPort`, `Polls`, `Processes`, `Clock`, `IdSource`, `Sleeper` (its fake moves the fake clock) |
+| the outside world, only fired, with nothing to read back | `Mock(spec=<Port>)`, asserting the call and its payload | `Reexec` |
+| disk or SQLite | the production adapter, over files and databases in the sandbox folder | `DiskFiles`, `DbCardRepo`, `DbStatusReader` |
+| `unlit`'s own code (another module's controller, a service, the graph runner) | the production adapter over the real thing | `WorkflowSubtaskWalker`, `RunstoreRunRecords`, `BoardModuleBoard` |
 
 > [!TIP]
-> **Litmus test.** Does the use case ever read back through this port what it or anything else wrote, or branch on its answer? If yes, fake it: a mock would script the answer, and the test would prove only what it was told. If the use case only calls it and never looks at it again, mock it: the call is the outcome, and a fake would be ceremony. A port that is written and then read back is a read port, whatever its writing methods return: fake it. A port that carries two unrelated needs, such as a store and a notification, is split in two: that is a review judgment, and `check` does not report it.
+> **Litmus test.** Does the production adapter of this port do anything but call the outside world (start a process, run `git`, read the clock, sleep, draw a random id)? If it does, the port is `unlit`'s own code: run it. If it does not, it is an edge: fake it. Disk and SQLite are the outside world too, but they are fast in the sandbox, so they are real.
 
-> [!IMPORTANT]
-> `xarch check` holds every port to its kind (section 9). A port with any method that returns a value is a read port, and one whose methods all return `None` is fire-only. A method with no return annotation is reported, since the kind follows from it. A read port with no `Fake<Port>` in `tests/fakes/` is reported. In an integration test, a mock that names nothing, such as `Mock()`, is reported, and so is one that names a read port: that port has a fake.
+An edge fake is scripted, not modelled: it answers what the test gives it and records what it was asked. It holds none of `unlit`'s rules, so it has nothing to drift from. `tests/fakes/` holds the edge fakes, the scripted agent the process launcher plays (`scripted_agent.py`), and `edges.py`, which hands them to `bootstrap/`; it holds nothing else, and `tests/architecture/test_fakes_are_edges.py` fails on any other fake.
 
-A fake is a working implementation of the port that keeps its state in memory, not a recording of calls. It takes its starting state when it is built, which is what a row's `given` holds.
-
-```python
-class DocumentRepo(Protocol):                       # the port, in application/ports/
-    def get(self, id: DocumentId) -> Document | None: ...
-    def save(self, doc: Document) -> None: ...
-
-class DbDocumentRepo:                              # the adapter, in adapters/: talks to the database
-    ...
-
-class FakeDocumentRepo:                             # the fake, in tests/fakes/: a dict standing in for the table
-    def __init__(self, docs: Iterable[Document] = ()): self.docs = {d.id: d for d in docs}
-    def get(self, id): return self.docs.get(id)
-    def save(self, doc): self.docs[doc.id] = doc
-
-class FakeContentReview:                            # the fake of a port that answers: it gives the answer it starts with
-    def __init__(self, outcome: Allowed | Denied = Allowed()): self.outcome = outcome
-    def review(self, title): return self.outcome
-
-class FakeClock:                                    # the fake of kernel's Clock: it tells the time it starts with
-    def __init__(self, now: datetime): self._now = now
-    def now(self): return self._now
-```
-
-The fakes are shared by every integration test. A fake is not an adapter, and a mock is not a fake.
+A failure of the outside world is injected at the edge: a fake edge scripted to fail; else a real condition in the sandbox (a missing file, a held lock); else, in the adapter's unit test, a stub of its `infra/` client.
 
 ## 7. Data
 
@@ -285,7 +262,7 @@ A test builds the state it needs, so the reader sees all of it: in an integratio
 | Tier | Where its data comes from |
 |---|---|
 | unit | built in the test; a rule's inputs are the columns of its table |
-| integration | the `given` column: the state the fakes start with; a builder per aggregate for the common shape, never a shared dataset |
+| integration | the `given` column: what the real stores hold, written through the real controllers or ports by the module's `wired(...)` helper, and what the edges answer; a builder per aggregate for the common shape, never a shared dataset |
 | rendering | none: the `result` column is what the fake controller returns |
 | git | repositories built by the test in `tmp_path`, and the module's domain values built by the test to hand to the adapter; never the repository's own files |
 | acceptance | files written into `tmp_path` by the test; never the repository's own files |
@@ -298,16 +275,16 @@ A test builds the state it needs, so the reader sees all of it: in an integratio
 
 ## 8. How a test is written
 
-The tier says where a test goes. This section says how one is written: where its helpers live, how it is named, what a `conftest.py` may hold and how a fake is kept honest against its port.
+The tier says where a test goes. This section says how one is written: where its helpers live, how it is named, what a `conftest.py` may hold and how an edge fake stays honest.
 
 ### 8.1 Where helpers live
 
 | Helper | Lives in | What it is |
 |---|---|---|
 | builders, such as `a_document(...)` | `tests/modules/<module>/builders.py` | one builder per aggregate, each argument defaulted so a test names only what it cares about; the constants a test does not care about (`NOW`, `A_ID`) live beside them |
-| `controller(...)` | `tests/modules/<module>/application/helpers.py` | assembles the real controller and service around fakes, each built from the starting state it is given: a row's `given`, or its keyword arguments; a port the test does not name starts empty |
+| `wired(...)` and `controller(...)` | `tests/modules/<module>/application/wired.py` | `wired(**given)` builds the real app over fake edges (`wired_app`), writes the starting state of `given` through the real controllers and ports, and returns the controller with what a test reads after the call; `controller(**given)` is its controller alone |
 | `client` | `tests/cli/conftest.py` | a fixture that builds the entry point around the fake controller it is given |
-| fakes | `tests/fakes/` | one per port (section 6) |
+| edge fakes, `fake_edges`, `wired_app`, `SANDBOX` | `tests/fakes/` | one fake per edge port (section 6), and the bundle that hands them to `bootstrap/` |
 | `wait_until(...)` | `tests/modules/runstore/wait.py` | the one wall-clock wait of the tests: polls a condition until it holds, fails with a message after a timeout that only expires on failure; any other wait uses a `join` or `Event.wait`, and no test asserts on elapsed time (`tests/architecture/test_no_wall_clock.py`) |
 
 ```python
@@ -361,12 +338,9 @@ A `conftest.py` holds fixtures that build things, such as a client. It never hol
 > [!IMPORTANT]
 > A `conftest.py` that holds data or a fake's state is the shared seed of section 7 under another name, and a test could no longer show all the state it depends on.
 
-### 8.4 How a fake stays honest
+### 8.4 How an edge fake stays honest
 
-A fake is checked against its port twice. `xarch check` requires it to exist: every read port `<Port>` has a class `Fake<Port>` in `tests/fakes/`, found by its name. The type checker checks its shape: `controller(...)` hands each fake to the service, whose parameters are typed with the port `Protocol`s. When a port changes and its fake does not, that call no longer type-checks, and the build fails.
-
-> [!WARNING]
-> The type checker proves that the fake has the port's shape, not that it behaves like the adapter. A fake that drifts in behavior is caught in review, and that risk is accepted.
+An edge fake is checked three ways. `xarch check` requires it to exist for every edge port that is read. The type checker checks its shape: `Edges` in `bootstrap/` types each field with its port. And it is scripted, not modelled: the answer comes from the test, so the fake has no behaviour of its own to drift. What the real edge does with the same call is the subject of the adapter's own test (the `git` tier for `GitCli`, the unit tier for the others).
 
 ## 9. Guards
 
@@ -392,7 +366,7 @@ A fake is checked against its port twice. `xarch check` requires it to exist: ev
 - `scenario-coverage`: every variant of a union named `<Name>Result` in `contract/` is the `then` of a row of the table (columns `given`, `when`, `then`) in `test_<name>.py` among the integration tests (section 5.2), or is named by a standalone test of that file; every row is a `pytest.param` with an `id`, and a table test has no `if`, `match`, `try`, `for` or `while` statement and no `if` expression.
 - `no-comments`: no `#` comments in the app or its tests; docstrings and tool directives (`# type: ignore`, `# noqa`, `# pragma:`) stay.
 - `closed-tree`: every Python file of the app lies in a part, or is the package file (`__init__.py`) of a folder of the layout.
-- `stand-ins`: every `Protocol` in `application/ports/` is fire-only (every method returns `None`) or read (any method returns a value), each method annotated; every read port `<Port>` has a fake `Fake<Port>` in `tests/fakes/`; and every mock in the integration tests names what it stands in for, `Mock(spec=<Port>)` (or, from a fixture, `mocker.Mock(spec=<Port>)`), never a read port (section 6).
+- `stand-ins`: every `Protocol` in `application/ports/` is fire-only (every method returns `None`) or read (any method returns a value), each method annotated; every read port `<Port>` has a fake `Fake<Port>` in `tests/fakes/`; only the ports the profile lists as edges need a fake; a read port that is not an edge has none, and is never mocked; and every mock in the integration tests names what it stands in for, `Mock(spec=<Port>)` (or, from a fixture, `mocker.Mock(spec=<Port>)`), never a read port (section 6).
 - `no-duplicates`: no two functions of the app have the same code, names and formatting aside, when each holds at least 4 statements; tests are not compared.
 - `no-twins`: no two public classes in parts of different names declare the same fields in the same order, when each declares at least 3; types and defaults aside, tests not read. Nor is one a copy of another that renames some of its fields (from 3 fields: more than half of its names kept in place, and each renamed field's type), or that keeps at least half of its fields in its order (from 3 fields).
 - `dead-code`: every `Protocol` in `application/ports/` is named by another file of the app, and every fake in `tests/fakes/` by a test; the wiring and re-exports do not count. A file of a part with a tier that no test of that tier reaches, directly or through files of parts of the same tier, is listed in the enforcement section, and fails `check --strict` only.
