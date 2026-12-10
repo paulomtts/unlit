@@ -1,6 +1,6 @@
 """The `docs_commit` cases of the steps' seam recording, each mapped: the pure ones replayed on the step's rules, the
-refused, returned and called ones on `DocsCommitService` over `FakeFiles`, `FakeGitPort` and `FakeScratch`, the case
-folder `/case`."""
+refused, returned and called ones on `DocsCommitService` over the real files and scratch of a wired program and
+`FakeGitPort`, the case folder `case` under the sandbox."""
 
 import re
 from datetime import datetime, timezone
@@ -10,30 +10,30 @@ from typing import Any
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_files import FakeFiles
-from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_scratch import FakeScratch
+from tests.fakes.edges import SANDBOX
 from tests.modules.workflow.application.services.docs_commit_answers import (
     PLAN,
     SCRATCH,
     SPEC,
     STAGED_BOTH,
+    Scratched,
     add,
     commit,
     drafted,
     ignore,
     on_main,
+    rebuilt_raws,
     staged,
     tracked,
 )
+from tests.modules.workflow.application.wired import Wired, wired
 from tests.modules.workflow.steps_recording import CASES, Case, cases, expand
 from unlit.modules.workflow.application.logic.docs_commit import plan_hash, with_trailer
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
 
-FOLDER = Path("/case")
-REPO = "/case/repo"
+FOLDER = SANDBOX / "case"
+REPO = f"{FOLDER}/repo"
 NOW = datetime(2026, 12, 3, 2, 7, 7, tzinfo=timezone.utc)
 RECORDED_SCRATCH = "<tmp>/scratch/agent-manager-docs-commit-<scratch>/commit"
 SHA = re.compile(r"<sha:(\d+)>")
@@ -115,6 +115,11 @@ def sha(number: int) -> str:
 
 RECORDED_DRAFTS = {"base": sha(1), "a": sha(19), "b": sha(21), "c": sha(20), "a2": sha(23), "b2": sha(24), "c2": sha(22)}
 COMMITTING = {**tracked(REPO), add(REPO): "", staged(REPO): STAGED_BOTH, commit(worktree=REPO): ""}
+REBUILT = [rebuilt_raws(RECORDED_DRAFTS)[key].encode("utf-8") for key in "abc"]
+WRITTEN = {
+    "docs_commit.the_step_runs_no_forbidden_git_verb_unstamped_drafts": REBUILT,
+    "docs_commit.the_backfill_moves_the_ref_once_and_records_it_in_the_reflog": REBUILT,
+}
 SCRIPTS = {
     "docs_commit.the_step_runs_no_forbidden_git_verb_documents_only": {**COMMITTING, **on_main(sha(1), REPO)},
     "docs_commit.the_step_runs_no_forbidden_git_verb_unstamped_drafts": {**COMMITTING, **drafted(REPO, RECORDED_DRAFTS)},
@@ -167,50 +172,60 @@ def test_a_pure_case_answers_what_am_recorded(case: Case):
     assert answers == case.returned
 
 
-def arranged(case: Case) -> tuple[FakeFiles, dict[str, Any]]:
-    fake = FakeFiles()
+def arranged(case: Case, git: dict[tuple[str, ...], object] | None = None) -> tuple[Wired, dict[str, Any]]:
+    """The program wired over the git answers `git`, with the case's repository folder made and its files written, and
+    the arguments of its `commit_documents` step."""
+    folders: list[Path] = []
+    files: dict[Path, bytes | str] = {}
     call: dict[str, Any] = {}
     for step in case.given["do"]:
         if "repo" in step:
-            fake.mkdir(Path(expand(step["repo"], FOLDER)))
+            folders.append(Path(expand(step["repo"], FOLDER)))
         elif "write" in step:
-            fake.write(Path(expand(step["write"]["path"], FOLDER)), step["write"]["text"])
+            files[Path(expand(step["write"]["path"], FOLDER))] = step["write"]["text"]
         elif set(step) & REPOSITORY_STEPS:
             continue
         else:
             assert step["call"] == "commit_documents"
             call = step
-    return fake, {key: value(each) for key, each in call["args"].items()}
+    return wired(git=git, files=files, folders=folders, now=NOW), {key: value(each) for key, each in call["args"].items()}
 
 
-def answered(git: FakeGitPort, fake: FakeFiles, args: dict[str, Any]) -> dict[str, Any]:
+def answered(w: Wired, args: dict[str, Any]) -> tuple[dict[str, Any], Scratched]:
+    git = Scratched(w.fakes.git)
+    ports = w.app.ports.workflow
+    service = DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock))
     try:
-        return {"returned": DocsCommitService(git, fake, DocsBackfillService(git, FakeScratch(), FakeClock(NOW))).commit_documents(**args)}
+        return {"returned": service.commit_documents(**args)}, git
     except ValueError as error:
-        return {"raised": {"attributes": {}, "message": str(error), "type": type(error).__name__}}
+        return {"raised": {"attributes": {}, "message": str(error), "type": type(error).__name__}}, git
 
 
 @pytest.mark.parametrize("case", selected(REFUSED))
 def test_a_refused_case_answers_what_am_recorded(case: Case):
-    fake, args = arranged(case)
-    git = FakeGitPort()
+    w, args = arranged(case)
+    answer, _ = answered(w, args)
 
-    assert [answered(git, fake, args)] == expand(case.returned, FOLDER)
-    assert git.calls == case.observed["all_git_calls"]
+    assert [answer] == expand(case.returned, FOLDER)
+    assert w.fakes.git.calls == case.observed["all_git_calls"]
 
 
 @pytest.mark.parametrize("case", selected(RETURNED))
 def test_a_returned_case_answers_what_am_recorded(case: Case):
-    fake, args = arranged(case)
-    git = FakeGitPort({**COMMITTING, **on_main(sha(1), REPO)})
+    w, args = arranged(case, {**COMMITTING, **on_main(sha(1), REPO)})
+    answer, _ = answered(w, args)
 
-    assert [answered(git, fake, args)] == expand(case.returned, FOLDER)
+    assert [answer] == expand(case.returned, FOLDER)
 
 
 @pytest.mark.parametrize("case", selected(CALLED))
 def test_a_called_case_runs_the_calls_am_recorded(case: Case):
-    fake, args = arranged(case)
-    git = FakeGitPort(SCRIPTS[case.id])
+    w, args = arranged(case, SCRIPTS[case.id])
+    answer, git = answered(w, args)
 
-    assert [answered(git, fake, args)] == expand(substituted(case.returned), FOLDER)
-    assert git.calls == expand(substituted(case.observed["all_git_calls"]), FOLDER)
+    assert [answer] == expand(substituted(case.returned), FOLDER)
+    assert w.fakes.git.calls == expand(substituted(case.observed["all_git_calls"]), FOLDER)
+    assert git.written == WRITTEN.get(case.id, [])
+    assert [(path.name, path.parent.name.startswith("unlit-docs-commit-"), path.exists()) for path in git.held] == [
+        ("commit", True, False)
+    ] * len(git.written)

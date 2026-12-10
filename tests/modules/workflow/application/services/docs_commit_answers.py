@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from tests.fakes.fake_files import FakeFiles
+from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.domain.errors import GitError
 
 WT = "/abs/wt"
@@ -293,3 +294,22 @@ def drafted_calls(worktree: str = WT, shas: Mapping[str, str] = SHAS, digest: st
 def old(message: str = OLD_MESSAGE) -> str:
     """The `cat-file commit` text of `OLD`, on `BASE`, carrying `message`."""
     return raw(TREES["a"], BASE, AUTHORS["b"], COMMITTERS["b"], message)
+
+
+class Scratched:
+    """`GitPort` over `git` for the docs backfill: a `hash-object -t commit -w <path>` is passed on with `<path>` given as
+    `SCRATCH`, after the path is noted in `held` and the bytes of the file there in `written`; any other argv is passed
+    on as it is."""
+
+    def __init__(self, git: GitPort) -> None:
+        self._git = git
+        self.held: list[Path] = []
+        self.written: list[bytes] = []
+
+    def run(self, argv: Sequence[str], *, timeout: float | None = None) -> str:
+        if list(argv[2:6]) == ["hash-object", "-t", "commit", "-w"] and len(argv) == 7:
+            path = Path(argv[6])
+            self.held.append(path)
+            self.written.append(path.read_bytes())
+            argv = [*argv[:6], SCRATCH]
+        return self._git.run(argv, timeout=timeout)
