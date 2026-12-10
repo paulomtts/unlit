@@ -71,7 +71,7 @@ so there is no `steps_seam_*.md` for it.
 | `_recorded_phase` | `recorded_phase` in `unlit/modules/workflow/application/logic/adoption.py`, over the `RecordedRuns` port (Finding 6) |
 | `_limit_deadline` | `limit_deadline` in `unlit/modules/workflow/application/logic/limit_wait.py` |
 | `sleeper` | the `Sleeper` port, `unlit/modules/workflow/application/ports/sleeper.py` (`SystemSleeper`, `FakeSleeper`) |
-| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`, `FakeStopCheck`; a stop during a usage-limit wait end to end: `tests/modules/workflow/application/test_walk_task.py::test_walk_task_stops`) |
+| `stop_requested` | the `StopCheck` port, `unlit/modules/workflow/application/ports/stop_check.py` (`StopSignal.stop_requested`; a stop during a usage-limit wait end to end: `tests/modules/workflow/application/test_walk_task.py::test_walk_task_stops`) |
 | `_wait_out`, `_stopped`, `adopt`, `_decline` | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` |
 | `Clock`, `_utcnow` | `kernel/time.py` `Clock`, injected |
 | `store.replay_events` (as `adopt` uses it) | `RecordedRuns.read`, `unlit/modules/workflow/application/ports/recorded_runs.py` (Finding 6) |
@@ -269,8 +269,8 @@ so there is no `steps_seam_*.md` for it.
 - `D::test_the_recorded_values_are_frozen`,
   `tests/modules/workflow/domain/test_errors.py::test_an_unreadable_recorded_run_carries_its_reason`: the recorded run's
   values.
-- `tests/modules/workflow/application/ports/test_sleeper.py`, `tests/modules/workflow/application/ports/test_stop_check.py`,
-  `tests/modules/workflow/application/ports/test_recorded_runs.py`: the three ports' fakes;
+- `tests/modules/workflow/application/ports/test_sleeper.py`,
+  `tests/modules/workflow/application/ports/test_recorded_runs.py`: the two ports' fakes;
   `tests/modules/workflow/adapters/test_system_sleeper.py`: the sleeper's adapter.
 - `R::test_a_limit_hit_escalates[a limit hit after six waits escalates]`, `R::test_limit_waits[a reset already past
   dispatches again without sleeping]`, `R::test_adopt[a gate warning does not stop the adoption]`,

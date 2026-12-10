@@ -43,7 +43,6 @@ LEGACY_WORKFLOW = (
     "FakeRecordedRuns",
     "FakeRepositoryLock",
     "FakeSubtaskEngine",
-    "FakeStopCheck",
     "FakeFiles",
     "FakeDispatchFiles",
     "FakeSuiteLogs",

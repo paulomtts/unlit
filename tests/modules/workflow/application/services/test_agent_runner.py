@@ -6,18 +6,12 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock, call
 
 import pytest
 
 from tests.fakes.edges import DATA
-from tests.fakes.fake_agent_launcher import FakeAgentLauncher
 from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_dispatch_files import FakeDispatchFiles
-from tests.fakes.fake_recorded_runs import FakeRecordedRuns
-from tests.fakes.fake_role_files import FakeRoleFiles
 from tests.fakes.fake_sleeper import FakeSleeper
-from tests.fakes.fake_stop_check import FakeStopCheck
 from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
 from unlit.bootstrap import app as bootstrap
@@ -35,7 +29,6 @@ from unlit.modules.workflow.application.logic.dispatch import append_feedback, b
 from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
 from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
-from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
@@ -45,7 +38,6 @@ from unlit.modules.workflow.domain.dispatch import (
     Adopted,
     Dispatch,
     HarnessAssignment,
-    ProcessEnd,
     RunnerSettings,
     Target,
     Verdict,
@@ -56,38 +48,19 @@ from unlit.modules.workflow.domain.errors import (
     JournalBusy,
     LaunchFailed,
     LimitWaitInterrupted,
-    RecordedRunUnreadable,
     RoleBundleError,
     WalkCancelled,
 )
-from unlit.modules.workflow.domain.journal import (
-    AttemptRecord,
-    AttemptStatus,
-    PhaseRecord,
-    RecordedPhase,
-    RecordedRun,
-    RecordedSubtask,
-)
+from unlit.modules.workflow.domain.journal import AttemptRecord, AttemptStatus, PhaseRecord
 from unlit.modules.workflow.domain.phases import AgentPhase, Retry
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.results import CriticResult, ExploreResult, SpecResult
-from unlit.modules.workflow.domain.roles import Policy, RoleBundle
+from unlit.modules.workflow.domain.roles import RoleBundle
 
 NOW = datetime(2026, 12, 3, 2, 7, tzinfo=UTC)
 STORY = "2143808b"
 CARD_ID = "bf8e415b"
-RUN = Path("/data/unlit/runs/r1")
-CARD = RUN / CARD_ID
-WORKTREE = Path("/work/tree")
-CONTEXT = {"card": CARD_ID, "worktree": WORKTREE, "repo_dir": Path("/work")}
 RENDERED = RenderedPrompt(phase="explore", text="# phase: explore\n# role: explorer\n", sections=(("card", "{}"),))
-METHODOLOGY = "# Test-driven development\n\n## the loop\n\nRed, green, refactor.\n"
-POLICY = Policy(allowed_tools=["Read"], default_model={"fake": "fake-model", "codex": "codex-model"}, max_attempts=2)
-EXPLORER = RoleBundle(name="explorer", system="Standing instructions for explorer.\n", policy=POLICY,
-                      methodology={"test-driven-development.md": METHODOLOGY})
-BARE = RoleBundle(name="explorer", system="Standing instructions for explorer.\n", policy=POLICY)
-BROKEN_ROLE = RoleBundleError("system.md is empty", role="explorer", path=Path("/roles/explorer/system.md"))
-SETTINGS = RunnerSettings(story_id=STORY, card_id=CARD_ID, run_folder=RUN, launcher_mode="direct", harness_timeout=45.0)
 RETRY = Retry(2, ("schema_invalid", "gate_failed"))
 
 VALID = '{"blockers": false, "reason": null, "summary": "explored the tree"}'
@@ -102,38 +75,13 @@ EXPLORE_VALID = ('{"refused": false, "reason": null, "summary": "explored the tr
 EXPLORED = {"refused": False, "reason": None, "summary": "explored the tree",
             "verification": {"full_suite": ["uv run pytest -q"], "typecheck": "", "lint": []}}
 
-CLEAN = ProcessEnd(0, False, 1.25, None)
-EXIT_2 = ProcessEnd(2, False, 1.25, None)
-EXIT_3 = ProcessEnd(3, False, 1.25, None)
 TIMED_OUT = "the harness timed out and was killed after 1.2s"
-LAUNCH_FAILED = LaunchFailed("FileNotFoundError", "[Errno 2] No such file or directory: 'claude'")
-BUSY = JournalBusy("the journal gave up after 5 attempt(s)")
 WORKTREE_REASON = ("cannot dispatch: the context has no worktree to run the harness in (the worktree phase runs before"
                    " any agent phase that writes)")
 
 
-def attempt_folder(n: int, phase: str = "explore") -> Path:
-    return CARD / f"{phase}.{n}"
-
-
-def result_path(n: int, phase: str = "explore") -> Path:
-    return attempt_folder(n, phase) / "result.json"
-
-
-def not_json(n: int) -> str:
-    return Verdict.of_result_text(result_path(n), NOT_JSON, CriticResult).detail
-
-
 def redispatched(n: int, detail: str, phase: str = "explore") -> str:
     return f"phase {phase!r}: attempt {n} ended harness_error ({detail}); dispatching once more"
-
-
-def brief(n: int, role: RoleBundle = EXPLORER) -> str:
-    return compose_brief(role, RENDERED, result_path=result_path(n), result_model=CriticResult)
-
-
-INVALID_DETAIL = Verdict.of_result_text(result_path(1), INVALID, CriticResult).detail
-PROMPT_1 = attempt_folder(1) / "prompt.txt"
 
 
 def passing(result):
@@ -188,11 +136,6 @@ def signalling(result):
     raise ControlSignal()
 
 
-def busy_on_done(story_id, card_id, phase):
-    if phase.status == "done":
-        raise BUSY
-
-
 PLACEHOLDER = "phase 'explore' gate 'placeholder_summary' failed: blocked=exploration, detail=summary is a placeholder"
 BLOCKED = "phase 'explore' gate 'blocked' failed: blocked=x"
 BLOCKED_DETAIL = "phase 'explore' gate 'blocked_with_detail' failed: blocked=x, detail=d"
@@ -213,59 +156,6 @@ def explore(*gates, **fields) -> AgentPhase:
 
 def spec_phase(*gates, result=None) -> AgentPhase:
     return explore(*gates, name="spec", result=result, retry=None, writes="docs/superpowers/specs/{stem}.md")
-
-
-@dataclass
-class Rig:
-    agent: AgentRunnerService
-    launcher: FakeAgentLauncher
-    journal: Mock
-    disk: FakeDispatchFiles
-    clock: FakeClock
-    sleeper: FakeSleeper
-    stop: FakeStopCheck
-    recorded: FakeRecordedRuns
-
-
-def a_rig(results=(VALID,), ends=(CLEAN,), *, role=EXPLORER, folders=(), files=None, names=None, settings=SETTINGS,
-          phase_error=None, attempt_error=None, clock=None, sleeper=None, stop=None, recorded=None,
-          cancelled=None, roles=None) -> Rig:
-    disk = FakeDispatchFiles(folders, files)
-    launcher = FakeAgentLauncher(disk, results, ends, names)
-    journal = Mock(spec=PhaseJournal)
-    journal.record_phase.side_effect = phase_error
-    journal.record_attempt.side_effect = attempt_error
-    clock = FakeClock(NOW) if clock is None else clock
-    sleeper = FakeSleeper(clock) if sleeper is None else sleeper
-    stop = FakeStopCheck() if stop is None else stop
-    recorded = FakeRecordedRuns({}) if recorded is None else recorded
-    agent = AgentRunnerService(roles=FakeRoleFiles({"explorer": role} if roles is None else roles), launcher=launcher, journal=journal,
-                               attempts=AttemptService(disk), gates=GateEvaluationService(), clock=clock,
-                               settings=settings, sleeper=sleeper, stop=stop, recorded=recorded, cancelled=cancelled)
-    return Rig(agent, launcher, journal, disk, clock, sleeper, stop, recorded)
-
-
-def ran(rig: Rig, phase: AgentPhase, context=CONTEXT):
-    try:
-        return ("returned", rig.agent.run(phase, context, RENDERED))
-    except AgentPhaseFailed as failure:
-        return (failure.outcome, failure.detail)
-
-
-def phases_of(journal: Mock) -> list[tuple[str, str]]:
-    return [(c.args[2].name, c.args[2].status) for c in journal.record_phase.call_args_list]
-
-
-def attempts_of(journal: Mock) -> list[tuple[int, str]]:
-    return [(c.args[3].n, c.args[3].status) for c in journal.record_attempt.call_args_list]
-
-
-def last_detail(journal: Mock) -> str | None:
-    return journal.record_phase.call_args_list[-1].args[2].detail
-
-
-def reads_of(disk: FakeDispatchFiles) -> list[Path]:
-    return [path for name, path in disk.calls if name == "read_text"]
 
 
 S, OK, SI, GF, HE = "started", "ok", "schema_invalid", "gate_failed", "harness_error"
@@ -1151,38 +1041,20 @@ def test_a_stop_interrupts_the_wait(stack, stopped_at):
         "explore", 1, stopped_at, (S, INTERRUPTED_DETAIL), [], [(1, S), (1, HE)])
 
 
-SOURCE_RUN = "r0"
-SOURCE = Path("/data/unlit/runs/r0") / CARD_ID
-RECORDED_START = NOW - timedelta(days=1)
 OTHER_STORY = "5e6f7a8b"
 OTHER_CARD = "0c1d2e3f"
-UNREADABLE = RecordedRunUnreadable("JournalError: the events of run 'r0' cannot be decoded")
 
 
 def source_result(n: int) -> Path:
-    return SOURCE / f"explore.{n}" / "result.json"
+    return SOURCE_AT / f"explore.{n}" / "result.json"
 
 
-def recorded_attempt(n: int, status: str = OK) -> AttemptRecord:
-    folder = SOURCE / f"explore.{n}"
-    dispatch = build_dispatch(target=Target("fake", "fake-model"), role=EXPLORER, cwd=WORKTREE,
-                              prompt_path=folder / "prompt.txt", attempt_dir=folder, timeout=45.0)
-    ended = status != S
-    return AttemptRecord(n, dispatch, status, 0 if ended else None, 1.25 if ended else None, folder / "prompt.txt",
-                         dispatch.result_path, folder / STDOUT_NAME)
+def on_disk(*numbers: int, text: str = VALID) -> dict[Path, str]:
+    return {source_result(n): text for n in numbers}
 
 
-def source_run(*attempts: AttemptRecord, story: str = STORY, card: str = CARD_ID, phase: str = "explore") -> RecordedRun:
-    recorded = RecordedPhase(PhaseRecord(phase, "agent", "done", RECORDED_START, RECORDED_START, None), attempts)
-    return RecordedRun(SOURCE_RUN, (RecordedSubtask(story, card, (recorded,)),))
-
-
-def on_disk(*numbers: int, text: str = VALID) -> dict[Path, bytes]:
-    return {source_result(n): text.encode("utf-8") for n in numbers}
-
-
-def adopted_record(name: str = "explore"):
-    return call(STORY, CARD_ID, PhaseRecord(name, "agent", "done", RECORDED_START, NOW, None))
+def adopted_record(name: str = "explore") -> PhaseRecord:
+    return PhaseRecord(name, "agent", "done", RECORDED_START, NOW, None)
 
 
 def reused(n: int, phase: str = "explore") -> str:
@@ -1193,12 +1065,12 @@ def declined(n: int | None, why: str) -> str:
     return declined_warning("explore", n, SOURCE_RUN, why)
 
 
-OK_OK_HE = source_run(recorded_attempt(1), recorded_attempt(2), recorded_attempt(3, HE))
+OK_OK_HE = Source(((1, OK), (2, OK), (3, HE)))
 NOTHING = (None, [], [], [])
 
 
-@pytest.mark.parametrize("phase, run, files, floor, then", [
-    pytest.param(explore(passing), source_run(recorded_attempt(1)), on_disk(1), 0,
+@pytest.mark.parametrize("phase, source, files, floor, then", [
+    pytest.param(explore(passing), Source(), on_disk(1), 0,
                  (Adopted(PRODUCED, 1, SOURCE_RUN), [adopted_record()], [reused(1)], [source_result(1)]),
                  id="the recorded result is returned without dispatching"),
     pytest.param(explore(passing), OK_OK_HE, on_disk(1, 2, 3), 0,
@@ -1208,108 +1080,94 @@ NOTHING = (None, [], [], [])
                  (Adopted(PRODUCED, 2, SOURCE_RUN), [adopted_record()], [reused(2)], [source_result(2)]),
                  id="the highest ok attempt above floor 1"),
     pytest.param(explore(passing), OK_OK_HE, on_disk(1, 2, 3), 2, NOTHING, id="nothing above floor 2"),
-    pytest.param(explore(passing), source_run(recorded_attempt(1)), on_disk(1), 1, NOTHING,
+    pytest.param(explore(passing), Source(), on_disk(1), 1, NOTHING,
                  id="an attempt at or below the floor is not adopted"),
-    pytest.param(explore(passing), source_run(recorded_attempt(1, S)), on_disk(1), 0, NOTHING,
+    pytest.param(explore(passing), Source(((1, S),)), on_disk(1), 0, NOTHING,
                  id="an orphaned started attempt is never adopted"),
-    pytest.param(explore(passing), source_run(recorded_attempt(1, HE)), on_disk(1), 0, NOTHING,
+    pytest.param(explore(passing), Source(((1, HE),)), on_disk(1), 0, NOTHING,
                  id="a harness_error attempt is never adopted"),
-    pytest.param(explore(passing), source_run(recorded_attempt(1), phase="spec"), on_disk(1), 0, NOTHING,
+    pytest.param(explore(passing), Source(phase="spec"), on_disk(1), 0, NOTHING,
                  id="a phase the source run never recorded adopts nothing"),
-    pytest.param(explore(passing), source_run(recorded_attempt(1), card=OTHER_CARD), on_disk(1), 0, NOTHING,
+    pytest.param(explore(passing), Source(card=OTHER_CARD), on_disk(1), 0, NOTHING,
                  id="a card the source run never recorded adopts nothing"),
-    pytest.param(explore(passing), source_run(recorded_attempt(1), story=OTHER_STORY), on_disk(1), 0,
+    pytest.param(explore(passing), Source(story=OTHER_STORY), on_disk(1), 0,
                  (Adopted(PRODUCED, 1, SOURCE_RUN), [adopted_record()], [reused(1)], [source_result(1)]),
                  id="the card under another story is adopted"),
-    pytest.param(spec_phase(), source_run(recorded_attempt(1), phase="spec"), {}, 0,
+    pytest.param(spec_phase(), Source(phase="spec"), {}, 0,
                  (Adopted(None, 1, SOURCE_RUN), [adopted_record("spec")], [reused(1, "spec")], []),
                  id="a phase without a result model adopts None"),
-    pytest.param(explore(warning), source_run(recorded_attempt(1)), on_disk(1), 0,
+    pytest.param(explore(warning), Source(), on_disk(1), 0,
                  (Adopted(PRODUCED, 1, SOURCE_RUN), [adopted_record()], [WARNED, reused(1)], [source_result(1)]),
                  id="a gate warning does not stop the adoption"),
 ])
-def test_adopt(phase, run, files, floor, then):
-    rig = a_rig(files=files, recorded=FakeRecordedRuns({SOURCE_RUN: run}))
+def test_adopt(stack, phase, source, files, floor, then):
+    rig = a_wired_rig(stack, files=files, source=source)
 
-    adopted = rig.agent.adopt(phase, CONTEXT, source_run=SOURCE_RUN, floor=floor)
+    adopted = rig.agent.adopt(phase, CONTEXT_AT, source_run=SOURCE_RUN, floor=floor)
 
-    assert (adopted, rig.journal.record_phase.call_args_list, rig.agent.warnings, reads_of(rig.disk),
-            rig.journal.record_attempt.call_args_list, rig.launcher.calls, rig.recorded.calls) == (
-        *then, [], [], [SOURCE_RUN])
+    assert (adopted, phase_records_in(rig), rig.agent.warnings, reads_in(rig), attempts_in(rig), launches_in(rig)) == (
+        *then, [], 0)
 
 
-@pytest.mark.parametrize("phase, runs, files, then", [
-    pytest.param(explore(passing), {SOURCE_RUN: source_run(recorded_attempt(1))}, {},
+@pytest.mark.parametrize("phase, source, files, then", [
+    pytest.param(explore(passing), Source(), {},
                  declined(1, f"the harness wrote no result file at {source_result(1)}"), id="a deleted result declines"),
-    pytest.param(explore(passing), {SOURCE_RUN: source_run(recorded_attempt(1))}, on_disk(1, text=NOT_JSON),
+    pytest.param(explore(passing), Source(), on_disk(1, text=NOT_JSON),
                  declined(1, Verdict.of_result_text(source_result(1), NOT_JSON, CriticResult).detail),
                  id="a result that is not JSON declines"),
-    pytest.param(explore(passing), {SOURCE_RUN: source_run(recorded_attempt(1))}, on_disk(1, text=INVALID),
+    pytest.param(explore(passing), Source(), on_disk(1, text=INVALID),
                  declined(1, Verdict.of_result_text(source_result(1), INVALID, CriticResult).detail),
                  id="a result the model refuses declines"),
-    pytest.param(explore(blocked), {SOURCE_RUN: source_run(recorded_attempt(1))}, on_disk(1), declined(1, BLOCKED),
-                 id="a gate that fails now declines"),
-    pytest.param(explore(raising), {SOURCE_RUN: source_run(recorded_attempt(1))}, on_disk(1), declined(1, RAISED),
-                 id="a gate that raises now declines"),
-    pytest.param(explore(passing), {SOURCE_RUN: UNREADABLE}, {},
-                 declined(None, "its events cannot be read: JournalError: the events of run 'r0' cannot be decoded"),
+    pytest.param(explore(blocked), Source(), on_disk(1), declined(1, BLOCKED), id="a gate that fails now declines"),
+    pytest.param(explore(raising), Source(), on_disk(1), declined(1, RAISED), id="a gate that raises now declines"),
+    pytest.param(explore(passing), Source(headed=False), on_disk(1),
+                 declined(None, "its events cannot be read: JournalError: journal line 2 is a phase_upsert but no run_upsert"
+                                " preceded it: the head of the journal is missing"),
                  id="an unreadable source run declines"),
-    pytest.param(explore(passing), {}, {}, declined(None, "its events cannot be read: LookupError: run 'r0' has no events"),
+    pytest.param(explore(passing), None, {}, declined(None, "its events cannot be read: JournalError: run 'r0' has no events"),
                  id="a source run with no events declines"),
 ])
-def test_adopt_declines(phase, runs, files, then):
-    rig = a_rig(files=files, recorded=FakeRecordedRuns(runs))
+def test_adopt_declines(stack, phase, source, files, then):
+    rig = a_wired_rig(stack, files=files, source=source)
 
-    adopted = rig.agent.adopt(phase, CONTEXT, source_run=SOURCE_RUN, floor=0)
+    adopted = rig.agent.adopt(phase, CONTEXT_AT, source_run=SOURCE_RUN, floor=0)
 
-    assert (adopted, rig.agent.warnings, rig.journal.mock_calls, rig.launcher.calls) == (None, [then], [], [])
+    assert (adopted, rig.agent.warnings, phases_in(rig), attempts_in(rig), launches_in(rig)) == (None, [then], [], [], 0)
 
 
-@pytest.mark.parametrize("phase, given, raised, then", [
-    pytest.param(explore(output_gate), {}, EngineError, [], id="an unbindable gate raises and records nothing"),
-    pytest.param(explore(passing), {"phase_error": busy_on_done}, JournalBusy, ["done"],
-                 id="a busy journal on the done record propagates and warns nothing"),
+@pytest.mark.parametrize("phase, busy, raised", [
+    pytest.param(explore(output_gate), False, EngineError, id="an unbindable gate raises and records nothing"),
+    pytest.param(explore(passing), True, JournalBusy, id="a busy journal on the done record propagates and warns nothing"),
 ])
-def test_adopt_propagates(phase, given, raised, then):
-    rig = a_rig(files=on_disk(1), recorded=FakeRecordedRuns({SOURCE_RUN: source_run(recorded_attempt(1))}), **given)
+def test_adopt_propagates(stack, one_try, phase, busy, raised):
+    rig = a_wired_rig(stack, files=on_disk(1), source=Source())
+    if busy:
+        stack.enter_context(store_held_elsewhere())
 
     with pytest.raises(raised):
-        rig.agent.adopt(phase, CONTEXT, source_run=SOURCE_RUN, floor=0)
+        rig.agent.adopt(phase, CONTEXT_AT, source_run=SOURCE_RUN, floor=0)
 
-    assert ([c.args[2].status for c in rig.journal.record_phase.call_args_list],
-            rig.journal.record_attempt.call_args_list, rig.agent.warnings, rig.launcher.calls) == (then, [], [], [])
+    assert (phases_in(rig), attempts_in(rig), rig.agent.warnings, launches_in(rig), reads_in(rig)) == (
+        [], [], [], 0, [source_result(1)])
 
 
 @pytest.mark.parametrize("cancel_at, phases, attempts, launches", [
-    pytest.param("launch", [(("explore"), S)], [(1, S)], 1,
+    pytest.param("launch", [("explore", S)], [(1, S)], 1,
                  id="a launch that ends after the call was cancelled records nothing and is not redispatched"),
     pytest.param("start", [], [], 0, id="a call cancelled before it started records and launches nothing"),
 ])
-def test_a_cancelled_call_stops_the_runner(cancel_at, phases, attempts, launches):
+def test_a_cancelled_call_stops_the_runner(stack, cancel_at, phases, attempts, launches):
     cancelled = {"now": cancel_at == "start"}
-    rig = a_rig((None,), (EXIT_2,), cancelled=lambda: cancelled["now"])
-    launch = rig.launcher.launch
-
-    def cancelling_launch(*args, **kwargs):
-        end = launch(*args, **kwargs)
-        cancelled["now"] = True
-        return end
-
-    rig.launcher.launch = cancelling_launch
+    rig = a_wired_rig(stack, (Acts(lambda: cancelled.update(now=True), EXITS_2),), cancelled=lambda: cancelled["now"])
 
     with pytest.raises(WalkCancelled):
-        rig.agent.run(explore(passing, retry=None), CONTEXT, RENDERED)
+        rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
 
-    assert (phases_of(rig.journal), attempts_of(rig.journal), len(rig.launcher.calls), rig.agent.warnings) == (
-        phases, attempts, launches, [])
+    assert (phases_in(rig), attempts_in(rig), launches_in(rig), rig.agent.warnings) == (phases, attempts, launches, [])
 
 
 OWN_PROMPT = "# Security\n\nLook for secrets in the diff.\n"
 INSTRUCTIONS = "Report every finding, however small."
-REVIEWER = RoleBundle(name="reviewer", system="Standing instructions for reviewer.\n",
-                      policy=Policy(allowed_tools=["Read"], default_model={"fake": "reviewer-model"}, max_attempts=1),
-                      methodology={"reviewing.md": "# Reviewing\n"})
-WITH_REVIEWER = {"explorer": EXPLORER, "reviewer": REVIEWER}
 
 
 def security(**fields) -> AgentPhase:
@@ -1317,34 +1175,44 @@ def security(**fields) -> AgentPhase:
                          "prompt": OWN_PROMPT, **fields})
 
 
-def test_an_own_prompt_is_the_briefs_first_part_and_its_notes_follow():
-    rig = a_rig(roles=WITH_REVIEWER)
+def test_an_own_prompt_is_the_briefs_first_part_and_its_notes_follow(stack):
+    rig = a_wired_rig(stack, role="reviewer")
     notes = engine_notes(("one_shot", "trailer"))
 
-    rig.agent.run(security(instructions=INSTRUCTIONS, notes=("one_shot", "trailer")), CONTEXT, RENDERED)
+    rig.agent.run(security(instructions=INSTRUCTIONS, notes=("one_shot", "trailer")), CONTEXT_AT, RENDERED)
 
-    own = RoleBundle(name="security", system=OWN_PROMPT, policy=REVIEWER.policy)
-    prompt = rig.launcher.prompts[0]
-    assert prompt == append_feedback(compose_brief(own, RENDERED, result_path=result_path(1, "security"),
+    own = RoleBundle(name="security", system=OWN_PROMPT, policy=rig.role.policy)
+    [prompt] = briefs_in(rig)
+    assert prompt == append_feedback(compose_brief(own, RENDERED, result_path=result_at(1, "security"),
                                                    result_model=CriticResult, instructions=INSTRUCTIONS, notes=notes), ())
-    assert (prompt.startswith(OWN_PROMPT), METHODOLOGY_HEADING_PREFIX in prompt,
-            INSTRUCTIONS_HEADING + "\n" + INSTRUCTIONS in prompt) == (True, False, True)
+    assert (prompt.startswith(OWN_PROMPT), INSTRUCTIONS_HEADING + "\n" + INSTRUCTIONS in prompt) == (True, True)
     assert prompt.index(RENDERED.text.strip("\n")) < prompt.index(notes) < prompt.index(RESULT_HEADING)
-    dispatch = rig.launcher.calls[0][0]
-    assert (dispatch.role, dispatch.model) == ("security", "reviewer-model")
+    _phase, recorded = attempt_records_in(rig)[0]
+    assert (recorded.dispatch.role, recorded.dispatch.model) == ("security", rig.role.policy.default_model["claude"])
+
+
+def test_an_own_prompt_leaves_out_the_bundles_methodology(stack):
+    rig = a_wired_rig(stack, role="coder")
+
+    rig.agent.run(security(role="coder"), CONTEXT_AT, RENDERED)
+
+    [prompt] = briefs_in(rig)
+    assert (bool(rig.role.methodology), prompt.startswith(OWN_PROMPT), METHODOLOGY_HEADING_PREFIX in prompt) == (
+        True, True, False)
 
 
 @pytest.mark.parametrize("settings, model", [
-    pytest.param(SETTINGS, "claude-opus-5-5", id="the step's model on the default harness"),
-    pytest.param(replace(SETTINGS, harness_map={"security": HarnessAssignment(harness="fake", model="mapped-model")}),
+    pytest.param(SETTINGS_AT, "claude-opus-5-5", id="the step's model on the default harness"),
+    pytest.param(replace(SETTINGS_AT, harness_map={"security": HarnessAssignment(harness="claude", model="mapped-model")}),
                  "mapped-model", id="a harness_map entry for the role still wins"),
 ])
-def test_an_own_step_with_a_model_is_dispatched_on_it(settings, model):
-    rig = a_rig(roles=WITH_REVIEWER, settings=settings)
+def test_an_own_step_with_a_model_is_dispatched_on_it(stack, settings, model):
+    rig = a_wired_rig(stack, settings=settings)
 
-    rig.agent.run(security(model="claude-opus-5-5"), CONTEXT, RENDERED)
+    rig.agent.run(security(model="claude-opus-5-5"), CONTEXT_AT, RENDERED)
 
-    assert rig.launcher.calls[0][0].model == model
+    [(_mode, argv, *_rest)] = rig.w.fakes.launcher.calls
+    assert argv[:3] == ["claude", "--model", model]
 
 
 @pytest.mark.parametrize("limit, overrides, timeout", [
@@ -1352,29 +1220,20 @@ def test_an_own_step_with_a_model_is_dispatched_on_it(settings, model):
     pytest.param(timedelta(minutes=90), {"explore": 300.0}, 300.0, id="the run's entry for the phase wins"),
     pytest.param(None, {}, 45.0, id="with neither, the run default"),
 ])
-def test_a_steps_limit_is_its_launcher_timeout_unless_the_run_names_the_phase(limit, overrides, timeout):
-    rig = a_rig(settings=replace(SETTINGS, harness_timeouts=overrides))
+def test_a_steps_limit_is_its_launcher_timeout_unless_the_run_names_the_phase(stack, limit, overrides, timeout):
+    rig = a_wired_rig(stack, settings=replace(SETTINGS_AT, harness_timeouts=overrides))
 
-    rig.agent.run(explore(passing, limit=limit), CONTEXT, RENDERED)
+    rig.agent.run(explore(passing, limit=limit), CONTEXT_AT, RENDERED)
 
-    assert [dispatch.timeout for dispatch, _mode, _log in rig.launcher.calls] == [timeout]
+    assert [launched for _mode, _argv, _cwd, launched, _log, _handle in rig.w.fakes.launcher.calls] == [timeout]
 
 
-def test_an_unknown_note_fails_the_phase():
-    rig = a_rig()
+def test_an_unknown_note_fails_the_phase(stack):
+    rig = a_wired_rig(stack)
 
     with pytest.raises(EngineError) as caught:
-        rig.agent.run(explore(passing, notes=("nonsense",)), CONTEXT, RENDERED)
+        rig.agent.run(explore(passing, notes=("nonsense",)), CONTEXT_AT, RENDERED)
 
     assert caught.value.reason.startswith("names no engine note: 'nonsense'; the notes are: one_shot, ")
-    assert (phases_of(rig.journal), last_detail(rig.journal), rig.launcher.calls) == (
-        [("explore", S), ("explore", "failed")], f"EngineError: {caught.value}", [])
-
-
-def test_an_own_step_without_a_reviewer_bundle_records_nothing():
-    rig = a_rig()
-
-    with pytest.raises(RoleBundleError) as caught:
-        rig.agent.run(security(), CONTEXT, RENDERED)
-
-    assert (caught.value.role, rig.journal.mock_calls, rig.launcher.calls) == ("reviewer", [], [])
+    assert (phases_in(rig), last_detail_in(rig), launches_in(rig)) == (
+        [("explore", S), ("explore", "failed")], f"EngineError: {caught.value}", 0)
