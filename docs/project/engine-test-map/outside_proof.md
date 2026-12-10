@@ -27,11 +27,12 @@ gate for a read that is neither.
    projection rebuilt from them, `am`'s or `unlit`'s, keeps that order: `am`'s order came from rows its live run wrote
    across the resume, which no event records. The read is not proved (`STORY_ORDER`). Milestone 5: its replay of the
    run itself is where `unlit`'s live order can be held to `am`'s.
-2. **The split proof.** No tier both loads through the store and runs the controller, so the proof is `L1` and `P1`
+2. **The split proof.** No tier both loads through the store and runs the controller, so the proof was `L1` and `P1`
    chained through the recorded view, not one test (spec, Calls flagged 1). The last link, `{"ok": true, "data"}`
-   and exit 0, is `engine_show`'s, proved by `tests/acceptance/test_{status,runs,events,logs}.py`; here it is checked
-   against the recordings only (`test_every_driven_read_was_printed_ok_with_exit_code_0`). Since 2026-12-10 only
-   `L1` remains: `P1` and its neighbours were deleted with the replay of `am`, which the owner retired. None, by design.
+   and exit 0, is `engine_show`'s, proved by `tests/acceptance/test_{status,runs,events,logs}.py`; it was checked
+   against the recordings by `test_every_driven_read_was_printed_ok_with_exit_code_0`, deleted with `P1`. Since
+   2026-12-10 only `L1` remains: `P1` and its neighbours were deleted with the replay of `am`, which the owner retired.
+   None, by design.
 3. **Rows that are not events.** A lease row (8 reads) and a control-request row (10 reads) are written beside the
    events, never rebuilt from them, so a read that shows one is not proved. A later card could write them through
    `DbLeases` and give the controller a clock and processes that reproduce the recorded liveness. Milestone 2, the
