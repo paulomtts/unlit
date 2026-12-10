@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from tests.fakes.edges import HERE, REPO, SANDBOX
+from tests.fakes.edges import DATA, HERE, REPO, SANDBOX
 from tests.fakes.scripted_agent import Garbles
 from tests.modules.runs.application.wired import VERIFIED_PROFILE, CardSeed, RunSeed, Wired, a_repository, wired
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, a_story_run, a_subtask_run
@@ -38,6 +38,7 @@ MISSING = str(UUID(int=999))
 CARDS = [CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")]
 BRANCH = "t/task-c-00000000"
 WORKTREE = REPO / ".claude/worktrees" / BRANCH
+INTEGRATE_WORKTREE = REPO / ".claude/worktrees/t-integrate"
 NOWHERE = SANDBOX / "nowhere"
 REPO_DIR = f"--repo-dir '{NOWHERE}' is not a directory (resolved to {NOWHERE})"
 TIMEOUT = "'--harness-timeout'"
@@ -74,6 +75,17 @@ TASK_DONE = {
     "resumed_from": "review",
     "discarded_attempts": [],
 }
+GARBLED = "is not valid JSON: Expecting value: line 1 column 1 (char 0)"
+MILESTONE_DONE = {
+    "done": True,
+    "run_id": RUN_ID,
+    "levels": [{"level": 0, "stories": [S]}],
+    "completed": [C],
+    "tips": [{"story": S, "tip": BRANCH}],
+    "warnings": [],
+    "integrated": {"branch": "t-integrate", "worktree": str(INTEGRATE_WORKTREE), "merged": [S], "resolved": []},
+    "resumed": True,
+}
 
 
 def started(w: Wired, settle: SettleRun, target: RunCard | RunMilestone) -> Wired:
@@ -101,6 +113,19 @@ def an_escalated_card() -> Wired:
 
 def a_resumable_card() -> Wired:
     w = an_escalated_card()
+    w.agent.plays = {}
+    return w
+
+
+def a_resumable_milestone() -> Wired:
+    w = wired(
+        cards=CARDS, repository=a_repository(profile=VERIFIED_PROFILE), plays={"review": [Garbles("not json")]},
+        directories=[str(WORKTREE), str(INTEGRATE_WORKTREE)],
+    )
+    started(
+        w, SettleRun(REPO, milestone=M, branch_prefix=PREFIX, base_branch="main", isolation="none"),
+        RunMilestone(M, PREFIX),
+    )
     w.agent.plays = {}
     return w
 
@@ -150,6 +175,15 @@ def a_run_of_a_card_the_board_lacks() -> Wired:
 
 @pytest.mark.parametrize("given, when, then, launched", [
     pytest.param(a_resumable_card, ResumeRun(RUN_ID, REPO), RunResumed(TASK_DONE), REVIEW, id="task-done"),
+    pytest.param(a_resumable_milestone, ResumeRun(RUN_ID, REPO), RunResumed(MILESTONE_DONE), REVIEW, id="milestone"),
+    pytest.param(
+        an_escalated_card, ResumeRun(RUN_ID, REPO),
+        RunResumed({
+            **TASK_DONE, "status": "escalated", "failed_phase": "review",
+            "detail": f"{DATA}/unlit/runs/{RUN_ID}/{C}/review.2/result.json {GARBLED}",
+        }),
+        REVIEW, id="escalated",
+    ),
     pytest.param(a_task_run, ResumeRun(RUN_ID, NOWHERE), ResumeRefused("RepoDirError", REPO_DIR), [], id="repo-dir"),
     pytest.param(
         a_task_run, ResumeRun("r-missing", REPO),
@@ -213,6 +247,13 @@ def a_run_of_a_card_the_board_lacks() -> Wired:
         a_task_run, ResumeRun(RUN_ID, REPO, harness_timeouts=("resolve=600",)),
         RunFlagRefused(TIMEOUT, f"run {RUN_ID} cannot dispatch phase 'resolve'; its agent phases are: {TASK_TEXT}"),
         [], id="undispatchable-phase",
+    ),
+    pytest.param(
+        a_resumable_card, ResumeRun(RUN_ID, REPO, verify_from_env=True, verify_json='["uv run pytest"]'),
+        RunResumed({**TASK_DONE, "warnings": [
+            "verification: kept from checkpoint: ['true']", "verification: replaced in run record: ['true']",
+        ]}),
+        REVIEW, id="from-env-suite",
     ),
 ])
 def test_resume(given: Callable[[], Wired], when: ResumeRun, then: ResumeResult, launched: list[str]):
