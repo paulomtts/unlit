@@ -233,7 +233,7 @@ def declared_workflows(w: Wired) -> DeclaredWorkflowsService:
 def walk_service(w: Wired) -> WalkService:
     """The walk service as `bootstrap/` builds it, over `w`'s workflow ports, its edge fakes and `declared_parts(w)`:
     it walks a subtask in a run held by `running(w)` as `w.workflow` does, but raises what the controller turns into
-    results."""
+    results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled."""
     ports, fakes = w.app.ports.workflow, w.fakes
     parts = declared_parts(w)
     attempts = AttemptService(ports.dispatch_files)
