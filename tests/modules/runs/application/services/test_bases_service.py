@@ -71,19 +71,23 @@ NO_SUITE = (
 
 @dataclass(frozen=True)
 class Seen:
-    """What the build left: whether the base's worktree exists, the agent phases launched in order, the subtasks
-    recorded under the story `bases`, and the folders the suite ran in."""
+    """What the build left: whether the base's worktree exists, the tips the base's branch holds a merge commit of
+    (oldest first), the agent phases launched in order, the subtasks recorded under the story `bases`, and the folders
+    the suite ran in."""
 
     cut: bool
+    merges: tuple[str, ...]
     phases: tuple[str, ...]
     recorded: tuple[str, ...]
     suites: tuple[str, ...]
 
 
-NOTHING = Seen(False, (), (), ())
-CLEAN = Seen(True, (), (), (str(WT),))
-CUT = Seen(True, (), (), ())
-RESOLVED = Seen(True, ("resolve",), ("base-s9",), (str(WT), str(WT)))
+NOTHING = Seen(False, (), (), (), ())
+CLEAN = Seen(True, (D,), (), (), (str(WT),))
+UNMERGED = Seen(True, (), (), (), (str(WT),))
+CUT = Seen(True, (), (), (), ())
+MERGED = Seen(True, (D,), (), (), ())
+RESOLVED = Seen(True, (B,), ("resolve",), ("base-s9",), (str(WT), str(WT)))
 
 
 @dataclass(frozen=True)
@@ -152,10 +156,19 @@ def seen(rig: Rig) -> Seen:
     bases = [story for story in loaded.stories if story.card_id == "bases"]
     return Seen(
         WT.is_dir(),
+        merges(),
         tuple(launch.phase for launch in rig.w.agent.launches),
         tuple(subtask.card_id for story in bases for subtask in story.subtasks),
         tuple(cwd for argv, cwd, _env in rig.w.fakes.commands.calls if "pytest" in argv),
     )
+
+
+def merges() -> tuple[str, ...]:
+    """The tips merged into `BRANCH`, oldest first, read from its merge commits; empty when `BRANCH` does not exist."""
+    if not git(REPO, "branch", "--list", BRANCH).strip():
+        return ()
+    subjects = git(REPO, "log", "--merges", "--reverse", "--format=%s", BRANCH).splitlines()
+    return tuple(subject.split("'")[1] for subject in subjects)
 
 
 def parked(tips: Sequence[str]) -> Callable[[Rig], RunCheckpoint | None]:
@@ -233,9 +246,9 @@ def built(given: Given, arguments: dict[str, object]) -> tuple[object, Seen, str
 ROWS = [
     pytest.param(Given(walker=False, records=False), when(), BaseResult(BRANCH, (D,), (), ()), CLEAN,
                  id="two clean tips merge into the base"),
-    pytest.param(Given(), when(tips=(A, HELD)), BaseResult(BRANCH, (), (HELD,), ()), CLEAN,
+    pytest.param(Given(), when(tips=(A, HELD)), BaseResult(BRANCH, (), (HELD,), ()), UNMERGED,
                  id="a tip the base already holds is already merged"),
-    pytest.param(Given(), when(tips=(OUTER, A)), BaseResult(BRANCH, (), (A,), ()), CLEAN,
+    pytest.param(Given(), when(tips=(OUTER, A)), BaseResult(BRANCH, (), (A,), ()), UNMERGED,
                  id="a later tip inside the first is already merged"),
     pytest.param(Given(), when(tips=(A, GONE)), failed(f"blocker tip {GONE} does not exist in {REPO}"), NOTHING,
                  id="a missing later tip fails before anything is cut"),
@@ -253,7 +266,7 @@ ROWS = [
                  id="a conflict is resolved by the integrate resolver"),
     pytest.param(Given(), when(), BaseResult(BRANCH, (D,), (), ()), CLEAN, id="a clean build records and walks nothing"),
     pytest.param(Given(), when(tips=(A, B, C)), BaseResult(BRANCH, (B, C), (), (B, C)),
-                 Seen(True, ("resolve", "resolve"), ("base-s9",), (str(WT),) * 3),
+                 Seen(True, (B, C), ("resolve", "resolve"), ("base-s9",), (str(WT),) * 3),
                  id="two conflicts are each resolved under one card"),
     pytest.param(Given(walker=False), when(tips=(A, B)), base_failed(NO_RESOLVER), CUT,
                  id="a conflict without a walker fails for a human"),
@@ -265,23 +278,23 @@ ROWS = [
                  base_failed(f"the resolver did not finish merging m7/b into the merged base m7/base-s9: phase 'resolve'"
                              f" ended escalated ({GARBLED} is not valid JSON: Expecting value: line 1 column 1 (char 0))."
                              f" {LEFT}; a human must finish the merge there, then relaunch."),
-                 Seen(True, ("resolve", "resolve"), ("base-s9",), ()),
+                 Seen(True, (), ("resolve", "resolve"), ("base-s9",), ()),
                  id="an escalated resolver fails the base"),
     pytest.param(Given(stopped=True), when(tips=(A, B)),
                  base_failed(f"the resolver merging m7/b into the merged base m7/base-s9 was stopped (stopped before"
                              f" resolve). {LEFT}, with a parked checkpoint to continue from.", True),
-                 Seen(True, (), ("base-s9",), ()), id="a stopped resolver parks the base"),
+                 Seen(True, (), (), ("base-s9",), ()), id="a stopped resolver parks the base"),
     pytest.param(Given(before=unfinished), when(), failed(UNFINISHED), CUT, id="an unfinished merge fails for a human"),
     pytest.param(Given(suite=RED), when(tips=(A, B)),
                  base_failed(f"the resolver did not finish merging m7/b into the merged base m7/base-s9: phase 'verify'"
                              f" ended escalated (phase 'verify' gate 'verification_passed_gate' failed:"
                              f" blocked=verification, detail={RED_DETAIL}). {LEFT}; a human must finish the merge there,"
                              " then relaunch."),
-                 Seen(True, ("resolve",), ("base-s9",), (str(WT),)),
+                 Seen(True, (B,), ("resolve",), ("base-s9",), (str(WT),)),
                  id="an escalation at the resolver's verify fails the base"),
     pytest.param(Given(), when(commands=[]), base_failed(f"the merged base m7/base-s9 has no verification: {NO_SUITE}"),
-                 CUT, id="a missing suite fails the base"),
-    pytest.param(Given(), when(commands=[], allow_no_verification=True), BaseResult(BRANCH, (D,), (), ()), CUT,
+                 MERGED, id="a missing suite fails the base"),
+    pytest.param(Given(), when(commands=[], allow_no_verification=True), BaseResult(BRANCH, (D,), (), ()), MERGED,
                  id="an empty suite allowed to skip builds the base"),
     pytest.param(Given(suite=RED), when(),
                  base_failed(f"the merged base m7/base-s9 failed its verification in {WT}: {RED_DETAIL}"), CLEAN,
@@ -294,9 +307,10 @@ ROWS = [
     pytest.param(Given(before=parked((A, B)), walker=False), when(tips=(A, B), resume_from=PARKED),
                  base_failed("cannot continue the resolver of the merged base m7/base-s9: no resolver is available; the"
                              f" worktree is left as it is in {WT}"),
-                 Seen(True, (), ("base-s9",), ()), id="a resume without a resolver fails for a human"),
+                 Seen(True, (), (), ("base-s9",), ()), id="a resume without a resolver fails for a human"),
     pytest.param(Given(before=parked((A, C))), when(tips=(A, HELD), resume_from=PARKED),
-                 BaseResult(BRANCH, (), (HELD,), ()), RESOLVED, id="a resume naming no tip walks under the generic label"),
+                 BaseResult(BRANCH, (), (HELD,), ()), dataclasses.replace(RESOLVED, merges=(C,)),
+                 id="a resume naming no tip walks under the generic label"),
     pytest.param(Given(before=untracked), when(),
                  raised(WorkflowStepError, "error: The following untracked working tree files would be overwritten by"
                         " merge:\n\td.txt\nPlease move or remove them before you merge.\nAborting\nMerge with strategy ort"
@@ -304,13 +318,14 @@ ROWS = [
                  CUT, id="a workflow step error propagates"),
     pytest.param(Given(before=mismatched), when(tips=(A, B), resume_from=PARKED),
                  lambda digest: raised(CheckpointMismatchError, f"checkpoint base-s9#0 was saved under digest"
-                                       f" {OTHER_DIGEST}, but workflow 'integrate' has digest {digest}"), Seen(True, (), ("base-s9",), ()),
+                                       f" {OTHER_DIGEST}, but workflow 'integrate' has digest {digest}"),
+                 Seen(True, (), (), ("base-s9",), ()),
                  id="a checkpoint mismatch propagates"),
     pytest.param(Given(before=parked((A, C))), when(tips=(A, TREE), resume_from=PARKED),
-                 raised(WorkflowStepError, f"{TREE} does not name a commit in {WT}"), Seen(True, (), ("base-s9",), ()),
+                 raised(WorkflowStepError, f"{TREE} does not name a commit in {WT}"), Seen(True, (), (), ("base-s9",), ()),
                  id="a resumed tip that names no commit is a workflow step error"),
     pytest.param(Given(before=committed((A, B))), when(tips=(A, B, C), resume_from=PARKED),
-                 BaseResult(BRANCH, (C,), (B,), (C,)), Seen(True, ("resolve", "resolve"), ("base-s9",), (str(WT),) * 3),
+                 BaseResult(BRANCH, (C,), (B,), (C,)), Seen(True, (B, C), ("resolve", "resolve"), ("base-s9",), (str(WT),) * 3),
                  id="a conflict after a resume records the story once"),
     pytest.param(Given(before=a_file_at_the_worktree), when(),
                  raised(WorkflowStepError, f"Preparing worktree (new branch 'm7/base-s9')\nfatal: '{WT}' already exists"
@@ -320,10 +335,10 @@ ROWS = [
     pytest.param(Given(before=committed((A, B)), stopped=True), when(tips=(A, B), resume_from=PARKED),
                  base_failed(f"the resolver merging {RESUMED} into the merged base m7/base-s9 was stopped (stopped before"
                              f" resolve). {LEFT}, with a parked checkpoint to continue from.", True),
-                 Seen(True, (), ("base-s9",), ()),
+                 Seen(True, (B,), (), ("base-s9",), ()),
                  id="a stopped resumed resolver parks the base under the generic label"),
     pytest.param(Given(known=False), when(),
-                 raised(ValueError, f"verify.run_suite needs an existing absolute worktree directory, got {WT!r}"), CUT,
+                 raised(ValueError, f"verify.run_suite needs an existing absolute worktree directory, got {WT!r}"), MERGED,
                  id="a refused verification propagates after the merges"),
 ]
 
