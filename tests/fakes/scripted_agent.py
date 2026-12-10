@@ -22,6 +22,11 @@ IMPLEMENTATION_FILE = "IMPLEMENTATION.md"
 IMPLEMENT_SUBJECT = "feat: implement this card"
 """The subject of the commit a passing `implement` makes."""
 
+EXPLORE_SUMMARY = (
+    "The scripted explorer read the card, the repository and its suite, and found nothing that blocks the work."
+)
+"""The `summary` of a passing `explore`: long enough, and no placeholder, for the exploration gate."""
+
 UNNAMED_CARD = "this card"
 """What `IMPLEMENTATION.md` names when the brief has no `## branch` section."""
 
@@ -44,8 +49,9 @@ class AgentLaunch:
 
 @dataclass(frozen=True)
 class Passes:
-    """Write the passing payload of the brief's schema and exit 0; in a `cwd` that is a `git` work tree an `implement`
-    first commits its work and a `resolve` first finishes the merge (see `ScriptedAgent.play`)."""
+    """Write the passing payload of the brief's schema, with the phase's own values (see `ScriptedAgent.play`), and exit
+    0; in a `cwd` that is a `git` work tree an `implement` first commits its work and a `resolve` first finishes the
+    merge."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +111,11 @@ class ScriptedAgent:
         it, and commits with `--no-edit` when a merge is in progress; a listed file that does not exist raises
         `FileNotFoundError`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no result file
         and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
+
+        A `Passes` or `Answers` result is the passing payload with these phase values, each only when the schema has
+        its top-level key, and each replaced by an `Answers` field of the same key: an `explore`'s `summary` is
+        `EXPLORE_SUMMARY` and its `verification.full_suite` the JSON list of the brief's `## verification` (`[]` when
+        the section is missing or empty).
         """
         brief = _brief_path(argv)
         text = brief.read_text(encoding="utf-8")
@@ -118,11 +129,12 @@ class ScriptedAgent:
         if isinstance(chosen, Garbles):
             content, verb = chosen.text, "garbles"
         else:
-            if isinstance(chosen, Answers):
-                content, verb = json.dumps(_answered(passing_payload(schema), chosen.fields, phase)), "answers"
-            else:
-                content, verb = json.dumps(passing_payload(schema)), "passes"
+            fields = chosen.fields if isinstance(chosen, Answers) else {}
+            payload = _answered(passing_payload(schema), fields, phase)
             _work(phase, text, cwd, launch + 1)
+            computed = _computed(phase, text, cwd, payload)
+            content = json.dumps({**payload, **{key: value for key, value in computed.items() if key not in fields}})
+            verb = "answers" if isinstance(chosen, Answers) else "passes"
         result_path.parent.mkdir(parents=True, exist_ok=True)
         result_path.write_text(content, encoding="utf-8")
         stdout_path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,6 +162,26 @@ def _work(phase: str, text: str, cwd: Path, number: int) -> None:
         _implement(text, cwd, number)
     else:
         _resolve(text, cwd)
+
+
+def _computed(phase: str, text: str, cwd: Path, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """The phase-specific fields of a passing result; only keys `payload` already has."""
+    if phase == "explore":
+        return _explored(text, payload)
+    return {}
+
+
+def _explored(text: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """`summary` as `EXPLORE_SUMMARY` and `verification.full_suite` as the brief's `## verification` list, `[]` without
+    one."""
+    computed: dict[str, Any] = {}
+    if "summary" in payload:
+        computed["summary"] = EXPLORE_SUMMARY
+    verification = payload.get("verification")
+    if isinstance(verification, Mapping) and "full_suite" in verification:
+        listed = _section(text, "verification")
+        computed["verification"] = {**verification, "full_suite": json.loads(listed) if listed else []}
+    return computed
 
 
 def _implement(text: str, cwd: Path, number: int) -> None:

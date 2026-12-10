@@ -8,7 +8,16 @@ import pytest
 
 from tests.fakes.edges import REPO, SANDBOX
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
-from tests.fakes.scripted_agent import AgentLaunch, Answers, Ends, Garbles, Passes, ScriptedAgent, both_sides
+from tests.fakes.scripted_agent import (
+    EXPLORE_SUMMARY,
+    AgentLaunch,
+    Answers,
+    Ends,
+    Garbles,
+    Passes,
+    ScriptedAgent,
+    both_sides,
+)
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
 from unlit.modules.harness.contract import LaunchHandle, Outcome
 from unlit.modules.harness.domain.errors import UnsupportedLauncherError
@@ -428,3 +437,44 @@ def test_an_implement_whose_commit_fails_raises_and_writes_no_result(monkeypatch
 
     assert _git("rev-parse", "HEAD").stdout == head
     assert (result.exists(), LOG.exists()) == (False, False)
+
+
+EXPLORE_SCHEMA = {
+    "$defs": REFS_SCHEMA["$defs"],
+    "properties": {
+        "refused": {"title": "Refused", "type": "boolean"},
+        "reason": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Reason"},
+        "summary": {"title": "Summary", "type": "string"},
+        "verification": {"$ref": "#/$defs/Verification"},
+    },
+    "required": ["refused", "reason", "summary", "verification"],
+    "title": "ExploreResult",
+    "type": "object",
+}
+
+
+def _explore(name: str = "explore", **sections: str) -> tuple[list[str], Path, Path]:
+    return _brief("explore", "explorer", name=name, schema=EXPLORE_SCHEMA, sections=sections)
+
+
+def test_a_passing_explore_answers_the_summary_and_the_briefs_suite() -> None:
+    argv, _, result = _explore(verification=json.dumps(["true"], indent=2))
+    bare_argv, _, bare_result = _explore("bare")
+    agent = ScriptedAgent()
+
+    agent.play(argv, CWD, LOG)
+    agent.play(bare_argv, CWD, LOG)
+
+    written = _read(result)
+    assert (written["summary"], written["verification"]["full_suite"]) == (EXPLORE_SUMMARY, ["true"])
+    assert (written["refused"], written["reason"]) == (False, None)
+    assert _read(bare_result)["verification"]["full_suite"] == []
+
+
+def test_an_explore_answer_overrides_the_computed_summary_and_suite() -> None:
+    argv, _, result = _explore(verification=json.dumps(["true"], indent=2))
+    suite = {"full_suite": ["make check"], "typecheck": ""}
+
+    ScriptedAgent({"explore": [Answers({"summary": "short", "verification": suite})]}).play(argv, CWD, LOG)
+
+    assert (_read(result)["summary"], _read(result)["verification"]) == ("short", suite)
