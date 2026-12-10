@@ -65,7 +65,9 @@ is `tests/modules/workflow/application/logic/test_checkpoint_floor.py`; `S` is
 - `S::test_a_gap_stops_the_attempt_count`: the floor counts attempt folders in a row only.
 - `S::test_a_walk_without_a_run_ignores_a_carried_adoption`: no run, no floor, even with an adoption for the turn.
 - `S::test_a_carried_adoption_stays_for_the_next_save`: the adoption is read, never consumed.
-- `S::test_the_record_carries_the_workflow_and_the_state`, `S::test_a_busy_journal_propagates`.
+- `S::test_the_record_carries_the_workflow_and_the_state`, `S::test_a_save_outside_a_held_run_propagates_the_journals_refusal`.
+- `S::test_a_carried_adoption_whose_source_run_is_not_recorded_is_recomputed`: a carried floor the source run cannot
+  back is recomputed from this run.
 - `H::test_save_hands_the_writer_the_agents_state`, `H::test_an_agent_not_tagged_subtask_is_not_saved`,
   `H::test_a_pause_with_no_writer_still_parks`, `H::test_on_pause_without_a_run_does_nothing`,
   `H::test_a_pause_with_no_turn_to_run_is_an_engine_error`, `H::test_a_restored_turn_in_flight_is_the_one_parked_before`,
