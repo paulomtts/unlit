@@ -148,3 +148,23 @@ def newer_store() -> None:
         connection.commit()
     finally:
         connection.close()
+
+
+def bad_event(run_id: str, *, kind: str = "run_upsert", payload: str = "{}") -> None:
+    """Append to `RUNS_DB`'s `events` one row of the recorded run `run_id` that the journal itself never writes, for a
+    reader to refuse: the given `kind` and raw `payload` text, under the run's project, one `run_seq` above the run's
+    highest, `ts` `2026-01-01T00:00:00Z`, `schema` 1, `source` `live`. A `run_id` with no `runs` row raises
+    `LookupError`, nothing written."""
+    connection = sqlite3.connect(RUNS_DB)
+    try:
+        found = connection.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+        if found is None:
+            raise LookupError(f"run {run_id!r} has no runs row")
+        connection.execute(
+            "INSERT INTO events (project_id, run_id, run_seq, ts, kind, schema, payload, source)"
+            " SELECT ?, ?, COALESCE(MAX(run_seq), 0) + 1, ?, ?, 1, ?, 'live' FROM events WHERE run_id = ?",
+            (found[0], run_id, "2026-01-01T00:00:00Z", kind, payload, run_id),
+        )
+        connection.commit()
+    finally:
+        connection.close()
