@@ -1,0 +1,201 @@
+"""The agent a launch plays in the test's own process: it reads the brief its `argv` names and writes a result."""
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
+from unlit.modules.harness.domain.outcome import Outcome
+from unlit.modules.workflow.application.logic.brief import RESULT_HEADING
+
+PASSING_TRUE = frozenset({"ok", "self_reviewed", "resolved", "fixed"})
+"""The boolean fields whose passing answer is `true`; every other boolean passes at `false`."""
+
+PATH_LINE = "When you are done, write your result as valid JSON to exactly this path:"
+"""The line of a result contract after which the first non-empty line is the result path."""
+
+_HEAD = re.compile(r"^# phase: (?P<phase>\S+)\n# role: (?P<role>\S+)$", re.MULTILINE)
+_BEFORE, _AFTER = PROMPT_INSTRUCTION.split("{path}")
+
+
+@dataclass(frozen=True)
+class AgentLaunch:
+    """One launch the agent played: the brief's `phase` and `role`, the folder it ran in, and the brief's path."""
+
+    phase: str
+    role: str
+    cwd: Path
+    brief: Path
+
+
+@dataclass(frozen=True)
+class Passes:
+    """Write the passing payload of the brief's schema and exit 0."""
+
+
+@dataclass(frozen=True)
+class Answers:
+    """Write the passing payload with each key of `fields` set to its value, and exit 0; a key the schema lacks raises
+    `KeyError`."""
+
+    fields: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Garbles:
+    """Write `text` as the result file, as it is, and exit 0."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Ends:
+    """Write nothing and answer `outcome` itself."""
+
+    outcome: Outcome
+
+
+Play = Passes | Answers | Garbles | Ends
+"""What the agent does on one launch."""
+
+
+class ScriptedAgent:
+    """The `claude` process, played in the test's own process.
+
+    `plays` maps a phase to one play per launch of that phase, counted per phase from the first; the last play repeats
+    once they run out, and a phase with no plays passes. `launches` lists every launch played, in order.
+    """
+
+    def __init__(self, plays: Mapping[str, Sequence[Play]] | None = None) -> None:
+        self.plays = dict(plays or {})
+        self.launches: list[AgentLaunch] = []
+
+    def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Outcome:
+        """Read the brief the `-p` sentence of `argv` names, record the launch, and act out its play.
+
+        `Passes`, `Answers` and `Garbles` write the result file (its folders made, an old file replaced), append one
+        line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0, stdout_path)`.
+        `Ends` writes nothing and answers its outcome. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:`
+        head, or no result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a
+        missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
+        """
+        brief = _brief_path(argv)
+        text = brief.read_text(encoding="utf-8")
+        phase, role = _head(text, brief)
+        result_path, schema = _contract(text, brief)
+        launch = len([earlier for earlier in self.launches if earlier.phase == phase])
+        self.launches.append(AgentLaunch(phase, role, cwd, brief))
+        chosen = _chosen(self.plays.get(phase, ()), launch)
+        if isinstance(chosen, Ends):
+            return chosen.outcome
+        if isinstance(chosen, Garbles):
+            content, verb = chosen.text, "garbles"
+        elif isinstance(chosen, Answers):
+            content, verb = json.dumps(_answered(passing_payload(schema), chosen.fields, phase)), "answers"
+        else:
+            content, verb = json.dumps(passing_payload(schema)), "passes"
+        result_path.parent.mkdir(parents=True, exist_ok=True)
+        result_path.write_text(content, encoding="utf-8")
+        stdout_path.parent.mkdir(parents=True, exist_ok=True)
+        with stdout_path.open("a", encoding="utf-8") as log:
+            log.write(f"scripted agent: {phase} {verb}\n")
+        return Outcome(argv, 0, False, 0.0, stdout_path)
+
+
+def passing_payload(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Every top-level property of `schema`, each filled with its passing value.
+
+    A boolean is `true` when its name is in `PASSING_TRUE`, else `false`; a string is `""`, a number `0`, an array `[]`;
+    an `anyOf` holding `{"type": "null"}` is `None`; a `$ref` to `#/$defs/<Name>` and an object with `properties` are
+    filled by the same rules. Any other shape raises `ValueError` naming the property.
+    """
+    return _filled(schema, schema)
+
+
+def _brief_path(argv: Sequence[str]) -> Path:
+    """The path the `-p` sentence of `argv` names."""
+    for element in argv:
+        if element.startswith(_BEFORE) and element.endswith(_AFTER) and len(element) > len(_BEFORE) + len(_AFTER):
+            return Path(element[len(_BEFORE):len(element) - len(_AFTER)])
+    raise LookupError(f"no element of argv is the -p sentence {PROMPT_INSTRUCTION!r}: {list(argv)!r}")
+
+
+def _head(text: str, brief: Path) -> tuple[str, str]:
+    """The phase and role of the brief's `# phase:`/`# role:` head, found anywhere in `text`."""
+    match = _HEAD.search(text)
+    if match is None:
+        raise LookupError(f"the brief {brief} has no '# phase:' / '# role:' head")
+    return match["phase"], match["role"]
+
+
+def _index(lines: Sequence[str], wanted: str, start: int = 0) -> int | None:
+    """The index of the first line from `start` that is `wanted` once stripped, or `None`."""
+    return next((i for i in range(start, len(lines)) if lines[i].strip() == wanted), None)
+
+
+def _contract(text: str, brief: Path) -> tuple[Path, dict[str, Any]]:
+    """The result path and the JSON schema of the brief's result contract."""
+    lines = text.splitlines()
+    heading = _index(lines, RESULT_HEADING)
+    if heading is None:
+        raise LookupError(f"the brief {brief} has no {RESULT_HEADING!r}")
+    path_line = _index(lines, PATH_LINE, heading)
+    after = [] if path_line is None else [line.strip() for line in lines[path_line + 1:] if line.strip()]
+    if not after:
+        raise LookupError(f"the result contract of {brief} names no result path")
+    fence = _index(lines, "```json", heading)
+    end = None if fence is None else _index(lines, "```", fence + 1)
+    if fence is None or end is None:
+        raise LookupError(f"the result contract of {brief} has no closed json fence")
+    return Path(after[0]), json.loads("\n".join(lines[fence + 1:end]))
+
+
+def _chosen(plays: Sequence[Play], launch: int) -> Play:
+    """The play of the `launch`-th launch of a phase: its own, the last once they run out, `Passes()` when none."""
+    if not plays:
+        return Passes()
+    return plays[min(launch, len(plays) - 1)]
+
+
+def _answered(payload: dict[str, Any], fields: Mapping[str, Any], phase: str) -> dict[str, Any]:
+    """`payload` with each key of `fields` set to its value; a key the payload lacks raises `KeyError`."""
+    for key in fields:
+        if key not in payload:
+            raise KeyError(f"{key!r} is not a property of the {phase} result schema")
+    return {**payload, **fields}
+
+
+def _filled(node: Mapping[str, Any], root: Mapping[str, Any]) -> dict[str, Any]:
+    """Every property of the object schema `node`, filled; `$ref`s resolve against `root`."""
+    return {name: _value(name, prop, root) for name, prop in node.get("properties", {}).items()}
+
+
+def _value(name: str, prop: Mapping[str, Any], root: Mapping[str, Any]) -> Any:
+    """The passing value of the property `name` whose schema is `prop`."""
+    if "$ref" in prop:
+        return _value(name, _resolved(name, prop["$ref"], root), root)
+    if "anyOf" in prop and {"type": "null"} in prop["anyOf"]:
+        return None
+    kind = prop.get("type")
+    if kind == "boolean":
+        return name in PASSING_TRUE
+    if kind == "string":
+        return ""
+    if kind in ("integer", "number"):
+        return 0
+    if kind == "array":
+        return []
+    if kind == "object" and "properties" in prop:
+        return _filled(prop, root)
+    raise ValueError(f"property {name!r} has a schema the scripted agent does not fill: {dict(prop)!r}")
+
+
+def _resolved(name: str, ref: str, root: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The definition `ref` points to under `root["$defs"]`."""
+    prefix = "#/$defs/"
+    definitions = root.get("$defs", {})
+    if not ref.startswith(prefix) or ref[len(prefix):] not in definitions:
+        raise ValueError(f"property {name!r} refers to {ref!r}, which is not a definition of the schema")
+    return definitions[ref[len(prefix):]]

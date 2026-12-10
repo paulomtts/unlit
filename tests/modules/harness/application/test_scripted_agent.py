@@ -1,0 +1,190 @@
+"""The scripted agent: a launch reads the brief its argv names and writes a result that fits the brief's schema."""
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.fakes.edges import SANDBOX
+from tests.fakes.scripted_agent import AgentLaunch, Answers, Ends, Garbles, Passes, ScriptedAgent
+from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
+from unlit.modules.harness.contract import Outcome
+
+CWD = SANDBOX / "worktree"
+LOG = SANDBOX / "logs" / "stdout.log"
+PASSING = {"ok": True, "feedback": ""}
+RED = {"ok": False, "feedback": "red"}
+SCHEMA = {
+    "properties": {"ok": {"title": "Ok", "type": "boolean"}, "feedback": {"title": "Feedback", "type": "string"}},
+    "required": ["ok", "feedback"],
+    "title": "StepResult",
+    "type": "object",
+}
+REFS_SCHEMA = {
+    "$defs": {
+        "Verification": {
+            "properties": {
+                "full_suite": {"items": {"type": "string"}, "title": "Full Suite", "type": "array"},
+                "typecheck": {"title": "Typecheck", "type": "string"},
+            },
+            "required": ["full_suite", "typecheck"],
+            "title": "Verification",
+            "type": "object",
+        }
+    },
+    "properties": {
+        "refused": {"title": "Refused", "type": "boolean"},
+        "reason": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Reason"},
+        "items": {"items": {"type": "string"}, "title": "Items", "type": "array"},
+        "n": {"title": "N", "type": "integer"},
+        "verification": {"$ref": "#/$defs/Verification"},
+    },
+    "required": ["refused", "reason", "items", "n", "verification"],
+    "title": "ExploreLike",
+    "type": "object",
+}
+
+
+def _brief(phase: str = "review", role: str = "reviewer", *, name: str = "review", schema: dict[str, Any] = SCHEMA,
+           head: bool = True, contract: bool = True) -> tuple[list[str], Path, Path]:
+    brief = SANDBOX / "briefs" / f"{name}.txt"
+    result = SANDBOX / "results" / name / "result.json"
+    parts = ["# Reviewer\n\nYou review one change.", "## Process safety\n\nSignal only a process you started."]
+    if head:
+        parts.append(f"# phase: {phase}\n# role: {role}\n\n## spec_path\ndocs/spec.md")
+    if contract:
+        parts.append(
+            "## Result contract\n"
+            "When you are done, write your result as valid JSON to exactly this path:\n\n"
+            f"{result}\n\n"
+            "That path is deliberately outside the worktree you are working in.\n\n"
+            "The JSON must validate against this schema:\n\n"
+            f"```json\n{json.dumps(schema, indent=2)}\n```"
+        )
+    brief.parent.mkdir(parents=True, exist_ok=True)
+    brief.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+    argv = ["claude", "--model", "opus", "--dangerously-skip-permissions", "-p", PROMPT_INSTRUCTION.format(path=brief)]
+    return argv, brief, result
+
+
+def _read(result: Path) -> Any:
+    return json.loads(result.read_text(encoding="utf-8"))
+
+
+def test_a_launch_writes_a_result_that_fits_the_briefs_schema() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent().play(argv, CWD, LOG)
+
+    assert _read(result) == PASSING
+    assert outcome == Outcome(argv, 0, False, 0.0, LOG)
+    assert LOG.read_text(encoding="utf-8") == "scripted agent: review passes\n"
+
+
+def test_an_answer_replaces_the_fields_it_names() -> None:
+    argv, _, result = _brief()
+
+    ScriptedAgent({"review": [Answers(RED)]}).play(argv, CWD, LOG)
+
+    assert _read(result) == RED
+    assert LOG.read_text(encoding="utf-8") == "scripted agent: review answers\n"
+
+
+def test_the_last_play_of_a_phase_repeats_and_another_phase_passes() -> None:
+    argv, _, result = _brief()
+    spec_argv, _, spec_result = _brief("spec", "author", name="spec")
+    agent = ScriptedAgent({"review": [Answers(RED), Passes()]})
+
+    written = []
+    for _ in range(3):
+        agent.play(argv, CWD, LOG)
+        written.append(_read(result))
+    agent.play(spec_argv, CWD, LOG)
+
+    assert written == [RED, PASSING, PASSING]
+    assert _read(spec_result) == PASSING
+
+
+def test_a_garbled_play_writes_the_text_as_it_is() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent({"review": [Garbles("not json {")]}).play(argv, CWD, LOG)
+
+    assert result.read_text(encoding="utf-8") == "not json {"
+    assert outcome == Outcome(argv, 0, False, 0.0, LOG)
+
+
+def test_an_ended_play_writes_nothing_and_answers_its_outcome() -> None:
+    argv, _, result = _brief()
+    ended = Outcome(argv, 3, False, 4.0, LOG)
+
+    outcome = ScriptedAgent({"review": [Ends(ended)]}).play(argv, CWD, LOG)
+
+    assert outcome is ended
+    assert not result.exists()
+    assert not LOG.exists()
+
+
+def test_every_launch_is_recorded_with_its_phase_role_folder_and_brief() -> None:
+    argv, brief, _ = _brief()
+    spec_argv, spec_brief, _ = _brief("spec", "author", name="spec")
+    agent = ScriptedAgent({"review": [Passes(), Ends(Outcome(argv, 1, False, 0.0, LOG))]})
+
+    agent.play(argv, CWD, LOG)
+    agent.play(argv, CWD, LOG)
+    agent.play(spec_argv, SANDBOX, LOG)
+
+    assert agent.launches == [
+        AgentLaunch("review", "reviewer", CWD, brief),
+        AgentLaunch("review", "reviewer", CWD, brief),
+        AgentLaunch("spec", "author", SANDBOX, spec_brief),
+    ]
+
+
+def test_a_brief_without_a_result_contract_is_a_bug_of_the_test() -> None:
+    argv, _, _ = _brief(contract=False)
+    agent = ScriptedAgent()
+
+    with pytest.raises(LookupError, match="Result contract"):
+        agent.play(argv, CWD, LOG)
+    with pytest.raises(LookupError, match="-p sentence"):
+        agent.play(["claude", "-p", "hello"], CWD, LOG)
+
+    assert agent.launches == []
+    assert not LOG.exists()
+
+
+def test_a_brief_whose_head_is_not_on_top_is_still_read() -> None:
+    argv, brief, _ = _brief()
+    headless_argv, _, _ = _brief(name="headless", head=False)
+    agent = ScriptedAgent()
+
+    agent.play(argv, CWD, LOG)
+
+    assert not brief.read_text(encoding="utf-8").startswith("# phase:")
+    assert agent.launches == [AgentLaunch("review", "reviewer", CWD, brief)]
+    with pytest.raises(LookupError, match="# phase:"):
+        agent.play(headless_argv, CWD, LOG)
+
+
+def test_an_answer_naming_a_field_the_schema_lacks_is_a_bug_of_the_test() -> None:
+    argv, _, result = _brief()
+
+    with pytest.raises(KeyError, match="okk"):
+        ScriptedAgent({"review": [Answers({"okk": True})]}).play(argv, CWD, LOG)
+
+    assert not result.exists()
+
+
+def test_a_schema_with_refs_and_nullables_is_filled() -> None:
+    argv, _, result = _brief("explore", "explorer", schema=REFS_SCHEMA)
+
+    ScriptedAgent().play(argv, CWD, LOG)
+
+    assert _read(result) == {
+        "refused": False,
+        "reason": None,
+        "items": [],
+        "n": 0,
+        "verification": {"full_suite": [], "typecheck": ""},
+    }
