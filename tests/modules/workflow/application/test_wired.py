@@ -287,3 +287,25 @@ def test_the_lock_path_is_the_file_a_busy_lock_names():
             pass
 
     assert str(refused.value) == f"timed out after 0s waiting for the git lock {lock_path(REPO)}"
+
+
+def test_a_named_lock_is_free_until_the_board_holds_it():
+    w = wired()
+    REPO.mkdir(parents=True, exist_ok=True)
+
+    with w.app.ports.workflow.board.write_lock(REPO):
+        board_then, git_then = lock_free(REPO, "board"), lock_free(REPO)
+
+    assert (board_then, git_then, lock_free(REPO, "board")) == (False, True, True)
+
+
+def test_a_named_lock_path_is_the_file_of_that_lock():
+    assert (lock_path(REPO, "board").name, lock_path(REPO, "board").parent) == (
+        lock_path(REPO).name.replace(".git.lock", ".board.lock"), lock_path(REPO).parent)
+
+
+def test_a_named_lock_held_elsewhere_is_not_free_for_the_block_only():
+    with held_elsewhere(REPO, "board"):
+        inside = (lock_free(REPO, "board"), lock_free(REPO))
+
+    assert (inside, lock_free(REPO, "board")) == ((False, True), True)

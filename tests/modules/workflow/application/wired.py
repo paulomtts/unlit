@@ -140,11 +140,11 @@ def released() -> None:
 
 
 @contextmanager
-def held_elsewhere(repo: Path | str) -> Iterator[None]:
-    """For the block, the real git lock of the repository at `repo` is held by a second holder that is not this
-    process's lock, as another process holds it. A lock already held raises `AssertionError` and the block does not
-    run."""
-    held = _lock_file(Path(repo))
+def held_elsewhere(repo: Path | str, name: str = "git") -> Iterator[None]:
+    """For the block, the real project lock `name` (the git lock by default) of the repository at `repo` is held by a
+    second holder that is not this process's lock, as another process holds it. A lock already held raises
+    `AssertionError` and the block does not run."""
+    held = _lock_file(Path(repo), name)
     try:
         if not _taken(held):
             raise AssertionError(f"the git lock of {repo} is already held")
@@ -153,10 +153,10 @@ def held_elsewhere(repo: Path | str) -> Iterator[None]:
         os.close(held)
 
 
-def lock_free(repo: Path | str) -> bool:
-    """Whether the real git lock of the repository at `repo` could be taken now by a holder that is not this process's
-    lock, as another process would ask it; the lock is left as it was."""
-    held = _lock_file(Path(repo))
+def lock_free(repo: Path | str, name: str = "git") -> bool:
+    """Whether the real project lock `name` (the git lock by default) of the repository at `repo` could be taken now by
+    a holder that is not this process's lock, as another process would ask it; the lock is left as it was."""
+    held = _lock_file(Path(repo), name)
     try:
         return _taken(held)
     finally:
@@ -169,13 +169,14 @@ def no_wait_lock(w: Wired) -> RepositoryLock:
     return HarnessRepositoryLock(w.app.harness, 0)
 
 
-def lock_path(repo: Path | str) -> Path:
-    """The file of the real git lock of the repository at `repo`, as the lock names it in its timeout message."""
-    return DATA / "unlit" / "locks" / f"{project_digest(Path(os.path.realpath(repo)))}.git.lock"
+def lock_path(repo: Path | str, name: str = "git") -> Path:
+    """The file of the real project lock `name` (the git lock by default) of the repository at `repo`, as the lock
+    names it in its timeout message."""
+    return DATA / "unlit" / "locks" / f"{project_digest(Path(os.path.realpath(repo)))}.{name}.lock"
 
 
-def _lock_file(repo: Path) -> int:
-    path = lock_path(repo)
+def _lock_file(repo: Path, name: str = "git") -> int:
+    path = lock_path(repo, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     return os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
 
