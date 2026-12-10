@@ -1,17 +1,17 @@
 """What the steps of `DocsCommitService` are given and what git answers them, as `FakeGitPort` scripts: the usual
-arguments, the documents' bodies and their hash, a `FakeFiles` holding them, and the argv of each command the step runs.
-Every builder takes the worktree as `worktree`, `/abs/wt` unless given; the branch builders script a task branch's
-commits as 40-character fake shas."""
+arguments, the documents' bodies and their hash, the documents as `wired(files=...)` writes them, and the argv of each
+command the step runs. Every builder takes the worktree as `worktree`, `WT` (the wired worktree, under the sandbox)
+unless given; the branch builders script a task branch's commits as 40-character fake shas."""
 
 import hashlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tests.fakes.fake_files import FakeFiles
+from tests.modules.workflow.application.wired import WT as WORKTREE
 from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.domain.errors import GitError
 
-WT = "/abs/wt"
+WT = str(WORKTREE)
 SPEC = "docs/superpowers/specs/task-commit-the-spec-and-ba15da20.md"
 PLAN = "docs/superpowers/plans/task-commit-the-spec-and-ba15da20.md"
 TITLE = "Commit the spec and plan with the Plan-Hash trailer"
@@ -27,10 +27,10 @@ EDITED_SPEC_BODY = "# spec\n\nthe design, revised.\n"
 EDITED_SPEC_DIGEST = "44610932"
 
 
-def files(plan: bytes | str = PLAN_BODY, worktree: str = WT) -> FakeFiles:
-    """A `FakeFiles` with the folder `worktree`, the spec and the plan (`plan` its body) under it."""
+def documents(plan: bytes | str = PLAN_BODY, worktree: str = WT) -> dict[Path, bytes | str]:
+    """The spec and the plan (`plan` its body) under `worktree`, by path, as `wired(files=...)` writes them."""
     root = Path(worktree)
-    return FakeFiles(files={root / SPEC: SPEC_BODY, root / PLAN: plan}, folders=[root])
+    return {root / SPEC: SPEC_BODY, root / PLAN: plan}
 
 
 def ignore(path: str, worktree: str = WT) -> tuple[str, ...]:
@@ -68,10 +68,9 @@ def commit(digest: str = DIGEST, subject: str = SUBJECT, worktree: str = WT) -> 
     return ("-C", worktree, "commit", "-m", subject, "-m", f"Plan-Hash: {digest}", "--", SPEC, PLAN)
 
 
-def one_file(path: str, body: str, worktree: str = WT) -> FakeFiles:
-    """A `FakeFiles` with the folder `worktree` and the one document `path` (`body` its text) under it."""
-    root = Path(worktree)
-    return FakeFiles(files={root / path: body}, folders=[root])
+def one_document(path: str, body: str, worktree: str = WT) -> dict[Path, bytes | str]:
+    """The one document `path` (`body` its text) under `worktree`, by path, as `wired(files=...)` writes it."""
+    return {Path(worktree) / path: body}
 
 
 def add_one(path: str, worktree: str = WT) -> tuple[str, ...]:

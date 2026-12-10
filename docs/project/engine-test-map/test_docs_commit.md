@@ -8,8 +8,9 @@ Cards `3429c885` and `9f7e3355`.
 1. **The step is proved in two halves, never on real git end to end.** The git tier may import only adapters and
    domain, and `DocsCommitService` and `DocsBackfillService` are services, so no tier runs it over the real `GitCli`. `G` proves what each command
    the step issues does to a real repository; `S` and `B` prove that the services issue the right commands, with the right
-   arguments, in the right order, for every state, over `FakeGitPort` and `FakeFiles`. The symlinked worktree is proved
-   by `DF` (the real path follows the link) and by `S` and `U` (containment is decided on the real paths). Milestone 5.
+   arguments, in the right order, for every state, over `FakeGitPort` and the real files of a wired program. The
+   symlinked worktree is proved by `DF` (the real path follows the link) and by `S` and `U` (containment is decided on
+   the real paths). Milestone 5.
 2. **A commit whose raw object is not UTF-8 text** made `cat-file`'s decoding raise `UnicodeDecodeError` out of the
    step, as in `am`. It no longer does: git's output is decoded with surrogate escapes and the rebuilt commit is
    written back byte for byte, pinned on real git by
