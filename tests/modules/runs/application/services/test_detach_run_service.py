@@ -440,9 +440,12 @@ def test_the_detached_milestone_child_drives_the_recorded_plan_and_reports_it():
     the_child(w)
 
     assert (
-        launched(w)[:3], report_of(run_id(w, M)).read_text(encoding="utf-8"), stored(w, M).status, holder(w, M),
+        launched(w), report_of(run_id(w, M)).read_text(encoding="utf-8"), stored(w, M).status, holder(w, M),
         integration_branch(PREFIX) in git(REPO, "branch", "--list", integration_branch(PREFIX)), answer["done"],
-    ) == (worktrees(w, A1, A2, B1), ok_report(answer) + "\n", "done", None, True, True)
+    ) == (
+        [*worktrees(w, A1, A2, B1), worktree_for(REPO, integration_branch(PREFIX))], ok_report(answer) + "\n", "done",
+        None, True, True,
+    )
 
 
 @pytest.mark.parametrize("make, milestone, overrides, error", [
