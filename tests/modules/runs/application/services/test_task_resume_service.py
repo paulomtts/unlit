@@ -383,6 +383,13 @@ def test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint():
     )
 
 
+def lost_its_branch(w: Wired) -> None:
+    """The worktree and the branch of `C` removed, so a resume declines the checkpoint and walks from the first phase,
+    under the suite and the opt-out it is handed and not the ones the checkpoint keeps."""
+    git(REPO, "worktree", "remove", "--force", str(WORKTREE))
+    git(REPO, "branch", "-D", BRANCH)
+
+
 @pytest.mark.parametrize("given, commands, ran, verified", [
     pytest.param(killed_at_verify, (), [SUITE], [f"verified: `{SUITE}`"], id="recorded-suite"),
     pytest.param(killed_at_verify, ("make test",), [SUITE], [f"verified: `{SUITE}`"], id="passed-verify-differs"),
@@ -390,14 +397,15 @@ def test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint():
 ])
 def test_the_walk_gets_the_recorded_suite_and_the_run_s_opt_out(given, commands, ran, verified):
     w = given()
+    lost_its_branch(w)
 
     payload = resume(w, commands=commands)
 
     config = stored(w).config
     said = [line for line in w.posts()["C"][-1].splitlines() if line.startswith("verified")]
-    assert (payload["status"], suites(w), config.verify, config.allow_no_verification, said) == (
-        "done", ran, ran, not ran, verified,
-    )
+    assert (
+        payload["status"], payload["resumed_from"], suites(w), config.verify, config.allow_no_verification, said,
+    ) == ("done", None, ran, ran, not ran, verified)
 
 
 def board_lock() -> Path:
