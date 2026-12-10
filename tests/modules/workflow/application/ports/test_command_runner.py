@@ -54,3 +54,14 @@ def test_the_fake_raises_a_scripted_error_and_refuses_an_unscripted_argv():
 ])
 def test_a_result_is_the_command_result_it_names(given, then):
     assert a_result(**given) == then
+
+
+def test_a_list_answer_is_played_one_element_per_call_its_last_repeating():
+    missing = FileNotFoundError(2, "No such file or directory", "suite")
+    port: CommandRunner = FakeCommandRunner([(["suite"], [GREEN, missing, RED]), (["other"], GREEN)])
+    first = port.run(["uv", "suite"], "/wt", None)
+    other = port.run(["other"], "/wt", None)
+    with pytest.raises(FileNotFoundError) as raised:
+        port.run(["suite"], "/wt", None)
+    rest = [port.run(["suite"], "/wt", None) for _ in range(2)]
+    assert (first, other, raised.value, rest) == (GREEN, GREEN, missing, [RED, RED])
