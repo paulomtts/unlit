@@ -159,7 +159,7 @@ One row is `left` (72).
 | `test_an_omitted_feedback_section_leaves_its_neighbours_untouched:1185` | carried | `L::test_an_omitted_feedback_section_leaves_its_neighbours_untouched` | |
 | `test_a_feedback_item_without_from_or_detail_is_refused[3]:1202` | carried | `L::test_a_feedback_item_without_from_or_detail_is_refused` (3 rows) | the whole reason |
 | `test_feedback_is_not_a_producer_input_and_prompt_imports_no_pygents:1212` | reshaped | `L::test_feedback_is_an_input_name_but_not_a_producer_input` | the import half is held by `xarch check --strict` (Finding 8) |
-| `test_the_real_review_brief_carries_the_hash_docs_commit_recorded:1223` | moved | `tests/modules/workflow/application/services/test_task_declared.py::test_the_real_review_brief_carries_the_hash_docs_commit_recorded` | `TASK` is `DeclaredWorkflowsService.task()` over fakes (Finding 6) |
+| `test_the_real_review_brief_carries_the_hash_docs_commit_recorded:1223` | moved | `tests/modules/workflow/application/services/test_task_declared.py::test_the_real_review_brief_carries_the_hash_docs_commit_recorded` | `TASK` is `DeclaredWorkflowsService.task()` of the wired program (Finding 6) |
 
 ## New tests that carry no `am` row
 
