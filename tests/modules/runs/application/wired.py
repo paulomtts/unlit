@@ -45,6 +45,7 @@ from unlit.modules.runs.application.services.milestone_resume_service import Mil
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
@@ -53,8 +54,10 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
+from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.resume import RunCheckpoint
+from unlit.modules.runs.domain.settings import AgentPhases
 
 SILENT_PROFILE = ""
 """An `unlit.toml` that sets nothing."""
@@ -65,6 +68,12 @@ VERIFIED_PROFILE = '[verify]\ncommands = ["true"]\n'
 SPREAD_UUIDS: tuple[UUID, ...] = tuple(UUID(int=(n << 96) | n) for n in range(1, 1001))
 """A thousand ids whose first eight hex digits differ from one another, the `n`th `UUID(int=(n << 96) | n)`: handed to
 `wired(uuids=...)`, every card it mints has its own short id."""
+
+TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
+"""The agent phases of the built-in `task` workflow, in order."""
+
+PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
+"""The agent phases `bootstrap/` reads from the built-in `task` and `integrate` workflows."""
 
 TEMPLATE: Path = SANDBOX.parent / "template"
 """The repository every `a_repository` copies, built once per test process beside `SANDBOX`."""
@@ -253,6 +262,14 @@ class Wired:
             ports.records, ports.board, self.drivers, self._comments(), self.fakes.clock, ports.steps.workflow_digests,
         )
 
+    def resumes(self) -> ResumeService:
+        """A resume over `task_resumes()` and `milestone_runs()`, as `bootstrap/` builds it."""
+        ports = self.app.ports.runs
+        return ResumeService(
+            ports.records, self.fakes.clock, ports.isolation, self.task_resumes(), self.milestone_runs(),
+            phases=PHASES,
+        )
+
     def detach_boards(self) -> DetachBoardService:
         return DetachBoardService(
             self.board_preflights(), self.board_runs(), self.app.ports.runs.detacher, self.fakes.clock,
@@ -330,6 +347,25 @@ def added(w: Wired, cards: Sequence[CardSeed]) -> dict[str, str]:
     with contextlib.chdir(w.repository):
         _added(w.app, cards, ids)
     return {seed.title: ids[seed.title] for seed in cards}
+
+
+def a_lease_row(w: Wired, holder: LeaseHolder) -> None:
+    """The `run_leases` row of `holder`'s run in `w`'s repository's project, open and beating at
+    `holder.heartbeat_at`, written straight into the store."""
+    w.app.ports.runs.records.locate(w.repository)
+    with w.app.run_store.connect() as connection:
+        project = connection.execute(
+            "SELECT id FROM projects WHERE repo_dir = ?", (str(w.repository),),
+        ).fetchone()["id"]
+        connection.execute(
+            "INSERT OR REPLACE INTO run_leases (project_id, run_id, token, pid, host, acquired_at, heartbeat_at,"
+            " accepting) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+            (
+                project, holder.run_id, "their-token", holder.pid, holder.host, holder.heartbeat_at.isoformat(),
+                holder.heartbeat_at.isoformat(),
+            ),
+        )
+        connection.commit()
 
 
 def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:

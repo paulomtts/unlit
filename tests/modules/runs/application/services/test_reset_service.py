@@ -6,7 +6,7 @@ import pytest
 
 from tests.fakes.edges import HERE, NOW, REPO, SANDBOX
 from tests.fakes.fake_clock import FakeClock
-from tests.modules.runs.application.wired import RunSeed, Wired, wired
+from tests.modules.runs.application.wired import RunSeed, Wired, a_lease_row, wired
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run
 from unlit.modules.runs.application.services.reset_service import ResetService
 from unlit.modules.runs.domain.claims import LeaseHolder
@@ -73,22 +73,6 @@ def a_store(
     if lease is not None:
         a_lease_row(w, lease)
     return w
-
-
-def a_lease_row(w: Wired, holder: LeaseHolder) -> None:
-    """The `run_leases` row of `holder`'s run in `REPO`'s project, open and beating at `holder.heartbeat_at`."""
-    w.app.ports.runs.records.locate(REPO)
-    with w.app.run_store.connect() as connection:
-        project = connection.execute("SELECT id FROM projects WHERE repo_dir = ?", (str(REPO),)).fetchone()["id"]
-        connection.execute(
-            "INSERT OR REPLACE INTO run_leases (project_id, run_id, token, pid, host, acquired_at, heartbeat_at,"
-            " accepting) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
-            (
-                project, holder.run_id, "their-token", holder.pid, holder.host, holder.heartbeat_at.isoformat(),
-                holder.heartbeat_at.isoformat(),
-            ),
-        )
-        connection.commit()
 
 
 def kinds(w: Wired) -> list[str]:
