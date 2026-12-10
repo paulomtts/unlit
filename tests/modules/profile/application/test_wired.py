@@ -47,6 +47,7 @@ def test_a_value_the_writer_cannot_write_raises_type_error(value):
     pytest.param({Path("unlit.toml"): {}}, None, id="a relative profile path"),
     pytest.param({SANDBOX.parent / "elsewhere.toml": {}}, None, id="a profile path beside the sandbox"),
     pytest.param(None, {SANDBOX.parent / "elsewhere.md": "x"}, id="a prompt path beside the sandbox"),
+    pytest.param({SANDBOX / ".." / "elsewhere.toml": {}}, None, id="a profile path that climbs out of the sandbox"),
 ])
 def test_a_path_outside_the_sandbox_is_refused(files, prompts):
     with pytest.raises(ValueError, match="writes only under the sandbox"):

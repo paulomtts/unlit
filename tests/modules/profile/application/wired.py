@@ -1,6 +1,7 @@
 """The profile use cases over the real program, with the test's profile documents and prompt files on disk in the
 sandbox."""
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def controller(
 
 
 def _write(path: Path, text: str) -> None:
-    if not path.is_absolute() or not path.is_relative_to(SANDBOX):
+    if not path.is_absolute() or not Path(os.path.normpath(path)).is_relative_to(SANDBOX):
         raise ValueError(f"wired() writes only under the sandbox, not {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(text.encode("utf-8"))
