@@ -8,6 +8,7 @@ from unlit.modules.runstore.contract import CheckpointEntry, CheckpointShown, Re
 WHEN = ShowRunCheckpoint("r1", "c1", turn_only=True)
 TURN = CheckpointEntry("task", "d1", "turn", {}, NOW, None)
 PARKED = CheckpointEntry("task", "d1", "parked", {}, NOW, None)
+OTHER = CheckpointEntry("task", "d2", "turn", {}, NOW, None)
 ENTRIES = {"turn": TURN, "parked": PARKED}
 
 
@@ -38,8 +39,8 @@ def test_show_run_checkpoint_result(given, when, then):
 ])
 def test_the_checkpoint_asked_for_is_the_runs_the_cards_and_the_turn_only_flag(when, asked) -> None:
     runstore = controller(runs=[
-        RecordedRunSeed("r1", checkpoints=(("c1", TURN), ("c1", PARKED))),
-        RecordedRunSeed("r2", checkpoints=(("c9", TURN), ("c9", PARKED))),
+        RecordedRunSeed("r1", checkpoints=(("c1", TURN), ("c1", PARKED), *[("c9", OTHER)] * 3)),
+        RecordedRunSeed("r2", checkpoints=(("c9", TURN), ("c9", PARKED), *[("c1", OTHER)] * 3)),
     ])
     run_id, card_id, seq, reason = asked
     assert runstore.show_run_checkpoint(when) == CheckpointShown(SavedEntry(run_id, card_id, seq, ENTRIES[reason]))
