@@ -74,10 +74,7 @@ LEGACY_BOARD = (
     "FakeSnapshotFile",
 )
 
-LEGACY_PROJECTS = (
-    "FakeProjectRepo",
-    "FakeDataFolder",
-)
+LEGACY_PROJECTS = ()
 
 LEGACY_PROFILE = ()
 
@@ -100,7 +97,6 @@ EDGE_MOCKS = ("Reexec",)
 LEGACY_MOCKS = (
     "CheckpointJournal",
     "DetachFiles",
-    "DocumentBackups",
     "PhaseJournal",
     "RunJournal",
     "StepJournal",
