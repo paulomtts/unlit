@@ -134,11 +134,11 @@ busy-store matrix are card `6215a331`'s.
 | `test_an_error_no_phase_handles_escalates_at_the_phase_that_was_running:2705` | reshaped | `T::test_an_error_after_a_phase_ran_escalates_at_the_running_phase` | |
 | `test_a_stop_during_a_usage_limit_wait_parks_before_the_same_phase:2745` | reshaped | `W::test_walk_task_stops` | row `a stop during a usage-limit wait parks before the same phase` |
 | `test_an_agent_turn_timeout_grows_by_the_runners_limit_wait_allowance:2781` | reshaped | `C::test_the_turn_allowance_grows_every_agent_turn`, `U::test_the_turn_allowance_comes_from_the_agent_settings` | |
-| `test_a_busy_store_error_from_an_agent_phase_stops_the_walk_without_writing:2814` | reshaped | `W::test_walk_task_is_busy`, `T::test_a_busy_journal_triggers_the_stop_and_propagates`, `T::test_a_busy_journal_with_no_stop_propagates` | row `a busy agent phase record stops the walk without writing` |
-| `test_a_busy_store_error_from_a_critic_never_loops_back:2862` | reshaped | `W::test_walk_task_is_busy` | row `a busy critic record never loops back`: a critic with blockers ends its phase `failed`, and that write is the busy one |
-| `test_a_busy_done_record_of_a_step_stops_the_walk_without_writing:2903` | reshaped | `W::test_walk_task_is_busy` | row `a busy step done record stops the walk` |
-| `test_a_busy_turn_checkpoint_stops_the_walk_without_writing:2944` | reshaped | `W::test_walk_task_is_busy` | row `a busy turn checkpoint stops the walk` |
-| `test_a_busy_parked_checkpoint_stops_the_walk_without_writing:2986` | reshaped | `W::test_walk_task_is_busy` | row `a busy parked checkpoint stops the walk` |
+| `test_a_busy_store_error_from_an_agent_phase_stops_the_walk_without_writing:2814` | reshaped | `T::test_a_busy_journal_triggers_the_stop_and_propagates`, `T::test_a_busy_journal_with_no_stop_propagates`, `C::test_a_journal_busy_from_the_runner_propagates` | a busy agent phase record propagates out of the runner and triggers the stop; no edge fake reaches the real journal's busy answer, so there is no walk-level row |
+| `test_a_busy_store_error_from_a_critic_never_loops_back:2862` | reshaped | `C::test_a_journal_busy_from_the_runner_propagates` | a busy `review` whose on-fail is a `Goto` propagates and never loops back |
+| `test_a_busy_done_record_of_a_step_stops_the_walk_without_writing:2903` | reshaped | `C::test_a_journal_busy_from_the_step_runner_propagates` | |
+| `test_a_busy_turn_checkpoint_stops_the_walk_without_writing:2944` | reshaped | `T::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`, `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_busy_refusal_is_journal_busy` | a busy checkpoint write is `JournalBusy` and triggers the stop |
+| `test_a_busy_parked_checkpoint_stops_the_walk_without_writing:2986` | reshaped | `T::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`, `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_busy_refusal_is_journal_busy` | a busy checkpoint write is `JournalBusy` and triggers the stop |
 | `test_an_ordinary_step_error_still_escalates_and_never_triggers_the_stop:3026` | reshaped | `W::test_walk_task_escalates` | row `an ordinary step error escalates and never triggers the stop` |
 
 ## Added
@@ -174,8 +174,8 @@ busy-store matrix are card `6215a331`'s.
   `tests/modules/workflow/contract/test_results.py::test_results_differ_by_any_field`.
 - `T::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`,
   `T::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`,
-  `T::test_a_busy_status_record_triggers_the_stop`, `T::test_a_busy_stopped_status_propagates_and_keeps_the_first_primary`
-  and the row `a busy status record after a clean run triggers the stop` of `W::test_walk_task_is_busy`: a busy write
-  after the agent's run (deviation "A busy journal after the agent's run still triggers the stop").
+  `T::test_a_busy_status_record_triggers_the_stop` and
+  `T::test_a_busy_stopped_status_propagates_and_keeps_the_first_primary`: a busy write after the agent's run
+  (deviation "A busy journal after the agent's run still triggers the stop").
 - `W::test_every_agent_turn_outlives_the_launcher_timeout`: every saved agent turn of the real `task` outlives the
   run's launcher timeout ([test_compile.md](test_compile.md)).

@@ -2,7 +2,7 @@
 run: the sandbox values the walk meets, the git answers and the agent plays with which it passes, and the reads of what
 it left in the run's records."""
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +88,9 @@ CHECKER = ("chk --format findings",)
 
 TASK_AGENT_ROLES = ("explorer", "spec_author", "spec_critic", "planner", "plan_critic", "coder", "reviewer")
 """The roles of the `task` workflow's agent phases, in order."""
+
+TASK_STEPS = ("worktree", "mark_in_progress", "plan_check", "mark_validated", "docs_commit", "verify", "mark_done")
+"""The steps of a `task` walk, in order."""
 
 
 def _documents() -> dict[str, str]:
@@ -292,3 +295,25 @@ def roles(w: Wired) -> list[str]:
 def briefs(w: Wired, phase: str) -> list[str]:
     """The text of the brief of every launch of `phase`, in order."""
     return [launch.brief.read_text(encoding="utf-8") for launch in w.agent.launches if launch.phase == phase]
+
+
+def statuses(w: Wired, seq: int = 0, run_id: str = "run-1") -> list[str]:
+    """The `status` of every `subtask_upsert` event of the run above `seq`, in order."""
+    return [row.payload["status"] for row in _events(w, run_id) if row.seq > seq and row.kind == "subtask_upsert"]
+
+
+@dataclass
+class Kept:
+    """A capture of a run's latest checkpoint at a launch: called (as an `Acts` effect), it appends `saved(w, run_id)`
+    to `saved`. `w` is set by the test once `tasking` built it. At a launch of an agent phase the latest checkpoint is
+    that phase's turn, so `saved[i]` is the turn of the i-th kept launch. Called with no `w`, it raises
+    `AssertionError`."""
+
+    w: Wired | None = None
+    run_id: str = "run-1"
+    saved: list[SavedCheckpoint] = field(default_factory=list)
+
+    def __call__(self) -> None:
+        if self.w is None:
+            raise AssertionError("Kept was called before the test set its w")
+        self.saved.append(saved(self.w, self.run_id))

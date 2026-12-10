@@ -17,6 +17,7 @@ from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_git import Answer, FakeGitPort
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
+from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App
 from unlit.modules.workflow.application.controller import WorkflowController
@@ -72,15 +73,17 @@ def wired(
     plays: Mapping[str, Sequence[Play]] | None = None,
     cards: Iterable[Card] = (),
     now: datetime = NOW,
+    sleeper: FakeSleeper | None = None,
 ) -> Wired:
     """The program as `wired_app` builds it over new edge fakes, with `REPO` made and this state:
 
     `git` scripts `FakeGitPort`; `files` are written (a `str` as UTF-8, `bytes` as they are), `folders` made and `links`
     made as symlinks to their values, parents made; `folders` are the directories `FakeCommandRunner` knows, and
-    `commands` its answers; `plays` script the `ScriptedAgent` the launcher plays; the clock reads `now`. Given `cards`
-    are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init` and `add`
-    and `workflow_board.set_status`; ids drawn later are fresh and never equal a given one. With no cards no project is
-    registered.
+    `commands` its answers; `plays` script the `ScriptedAgent` the launcher plays; the clock reads `now`; `sleeper`,
+    when given, is the edges' `FakeSleeper` as it is (not bound to the clock), otherwise `fake_edges`' own. Given
+    `cards` are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init`
+    and `add` and `workflow_board.set_status`; ids drawn later are fresh and never equal a given one. With no cards no
+    project is registered.
 
     Raises `ValueError` naming the path or the card, before anything is written, for a path of `files`, `folders` or
     `links` (key) that is not absolute and under `SANDBOX`, and for a card whose id is not a canonical UUID text or is
@@ -97,6 +100,7 @@ def wired(
         git=FakeGitPort(git),
         commands=FakeCommandRunner(commands, directories=[str(folder) for folder in folders]),
         launcher=FakeProcessLauncher(agent=agent),
+        **({} if sleeper is None else {"sleeper": sleeper}),
     )
     REPO.mkdir(parents=True, exist_ok=True)
     app = wired_app(fakes)
