@@ -76,7 +76,7 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 | `test_a_tip_already_inside_the_other_is_already_merged:256` | reshaped | `BS::test_build` | row `a later tip inside the first is already merged` |
 | `test_a_removed_base_worktree_is_re_added_and_nothing_is_re_merged:273` | reshaped | `BS::test_build` | row `a tip the base already holds is already merged` (ensure asked every build); the re-add is `workflow`'s ensure rows (Finding 2) |
 | `test_an_rm_rf_base_worktree_is_re_added_and_nothing_is_re_merged:291` | reshaped | `BS::test_build` | same (Finding 2) |
-| `test_a_tip_given_as_a_sha_is_merged_and_reported_as_given:317` | reshaped | `BS::test_build` | row `a tip given as a sha is reported as given` |
+| `test_a_tip_given_as_a_sha_is_merged_and_reported_as_given:317` | reshaped | `BS::test_a_tip_given_as_a_sha_is_reported_as_given` | the sha is read from the sandbox repository |
 | `test_a_missing_tip_fails_naming_the_ref:512` | reshaped | `BS::test_build` | rows `a missing later tip fails before anything is cut`, `a missing first tip fails before anything is cut`, `two missing tips are both named` |
 | `test_no_tips_is_refused_before_any_git:531` | reshaped | `BS::test_build` | row `no tips is refused before any port` |
 | `test_a_conflict_is_resolved_by_the_integrate_resolver:543` | reshaped | `BS::test_build` | row `a conflict is resolved by the integrate resolver` (Finding 2) |
@@ -114,7 +114,6 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 |---|---|
 | `BS::test_build` | row `a relative repository is refused before any port` |
 | `BS::test_build` | row `a workflow step error propagates` |
-| `BS::test_build` | row `a subtask walk error propagates` |
 | `BS::test_build` | row `a checkpoint mismatch propagates` |
 | `BS::test_build` | row `a resume naming no tip walks under the generic label` |
 | `BS::test_build` | row `a resumed tip that names no commit is a workflow step error` |
