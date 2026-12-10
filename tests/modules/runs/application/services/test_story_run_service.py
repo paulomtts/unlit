@@ -1,177 +1,232 @@
+import asyncio
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 import pytest
 
-from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_story
-from tests.modules.runs.application.services.story_rig import (
-    A1,
-    A1_BRANCH,
-    A2,
-    A2_BRANCH,
-    B1,
-    B1_BRANCH,
-    RECORDS,
-    RUN_ID,
-    TOKEN,
-    A,
-    B,
-    a_bare_rig,
-    a_rig,
-    post,
-    run_end,
-    started_run,
+from tests.fakes.edges import NOW, REPO
+from tests.fakes.scripted_agent import Garbles, Play
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    VERIFIED_PROFILE,
+    CardSeed,
+    Wired,
+    a_repository,
+    git,
+    wired,
 )
-from unlit.kernel.stop import StopSignal
-from unlit.modules.runs.application.logic.comments import compose_canceled
+from unlit.modules.runs.application.logic.comments import compose_canceled, compose_run_end
+from unlit.modules.runs.application.logic.integration_order import integration_branch
+from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
+from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.contract import CancelRun, ControlRequested
+from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.errors import StoryBlockedError
-from unlit.modules.runs.domain.models import CheckConfig, RunConfig
-from unlit.modules.runs.domain.steps import SubtaskDrive
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
+from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
 
+PREFIX = "m3"
+A, A1, A2 = "Story 1", "Story 1 subtask 1", "Story 1 subtask 2"
+B, B1 = "Story 2", "Story 2 subtask 1"
+GARBLED: Mapping[str, Sequence[Play]] = {"explore": [Garbles("not json")]}
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
 
 
-def cancelling(stop: StopSignal) -> SubtaskDrive:
-    stop.request("cancel")
-    return SubtaskDrive("stopped", before_phase="implement")
+def story_cards(
+    story: str | None = None, subtasks: str | None = None, b_blocked_by: Sequence[str] = (),
+) -> list[CardSeed]:
+    return [
+        CardSeed("M"),
+        CardSeed(A, parent="M", status=story),
+        CardSeed(A1, parent=A, status=subtasks),
+        CardSeed(A2, parent=A, blocked_by=[A1], status=subtasks),
+        CardSeed(B, parent="M", blocked_by=b_blocked_by),
+        CardSeed(B1, parent=B),
+    ]
+
+
+def a_story_board(cards: Sequence[CardSeed], plays: Mapping[str, Sequence[Play]] | None = None) -> Wired:
+    a_repository(profile=VERIFIED_PROFILE)
+    w = wired(cards=cards, plays=plays, uuids=SPREAD_UUIDS)
+    w.fakes.commands.directories.update(str(worktree_for(REPO, branch(w, title))) for title in (A1, A2, B1))
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+def branch(w: Wired, title: str) -> str:
+    return subtask_branch(PREFIX, SubtaskPlan(w.ids[title], title, "todo"))
+
+
+def run_id(w: Wired, title: str = A) -> str:
+    return mint_run_id(w.ids[title], NOW)
+
+
+def stored(w: Wired, title: str = A) -> Run:
+    run = w.run(run_id(w, title))
+    assert run is not None
+    return run
+
+
+def run_story(w: Wired, title: str = A, **overrides: Any) -> dict[str, Any]:
+    given: dict[str, Any] = {"commands": ["true"], **overrides}
+    return asyncio.run(w.story_runs().run(w.ids[title], root=REPO, base_branch="main", branch_prefix=PREFIX, **given))
 
 
 def test_a_preflight_refusal_propagates_with_nothing_held_or_driven():
-    rig = a_bare_rig()
-    seed_story(rig.board.board, MILESTONE, 1)
-    seed_story(rig.board.board, MILESTONE, 2, blocked_by=[A])
+    w = a_story_board(story_cards(b_blocked_by=[A]))
 
     with pytest.raises(StoryBlockedError):
-        rig.run_story(B)
+        run_story(w, B)
 
-    assert (rig.journal, rig.built, rig.outbox.calls) == ([], [], [])
+    assert (
+        w.agent.launches, w.run(run_id(w, B)), w.app.ports.runs.records.live_lease(run_id(w, B)),
+        sorted({len(bodies) for bodies in w.posts().values()}),
+    ) == ([], None, None, [0])
 
 
 def test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before():
-    rig = a_rig()
+    w = a_story_board(story_cards())
 
-    rig.run_story()
+    run_story(w)
 
-    drives = rig.driven()
-    written = {entry[1].card_id for entry in rig.journal if entry[0] == "record_story"} | {
-        entry[2].card_id for entry in rig.journal if entry[0] == "record_subtask"
-    }
+    run = stored(w)
+    worktrees = [worktree_for(REPO, branch(w, title)) for title in (A1, A2)]
     assert (
-        [entry[1] for entry in drives], [entry[2] for entry in drives], [entry[3].base_branch for entry in drives],
-        written,
-    ) == ([A1, A2], [A, A], ["main", A1_BRANCH], {A, A1, A2})
+        [story.card_id for story in run.stories],
+        [row.card_id for row in run.stories[0].subtasks],
+        [row.base_branch for row in run.stories[0].subtasks],
+        list(dict.fromkeys(launch.cwd for launch in w.agent.launches)),
+    ) == ([w.ids[A]], [w.ids[A1], w.ids[A2]], ["main", branch(w, A1)], worktrees)
 
 
 def test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate():
-    rig = a_rig()
+    w = a_story_board(story_cards())
 
-    report = rig.run_story()
+    report = run_story(w)
 
-    runs = rig.runs()
+    run = stored(w)
     assert list(report.items()) == [
         ("done", True),
-        ("run_id", RUN_ID),
-        ("levels", [{"level": 0, "stories": [A]}]),
-        ("completed", [A1, A2]),
-        ("tips", [{"story": A, "tip": A2_BRANCH}]),
+        ("run_id", run_id(w)),
+        ("levels", [{"level": 0, "stories": [w.ids[A]]}]),
+        ("completed", [w.ids[A1], w.ids[A2]]),
+        ("tips", [{"story": w.ids[A], "tip": branch(w, A2)}]),
         ("warnings", []),
     ]
-    assert (runs[0], runs[-1], rig.statuses(), rig.journal[-1]) == (
-        started_run(),
-        started_run().model_copy(update={"status": "done"}),
-        {"run": "done", A: "done", A1: "done", A2: "done"},
-        ("release", TOKEN),
+    assert (
+        run.status, run.workflow, run.milestone_id, run.config.story_id, run.config.max_concurrent_stories,
+        w.statuses(), w.app.ports.runs.records.live_lease(run_id(w)),
+        git(REPO, "branch", "--list", integration_branch(PREFIX)),
+    ) == (
+        "done", MILESTONE_WORKFLOW, w.ids["M"], w.ids[A], 1,
+        {"M": "in_progress", A: "done", A1: "done", A2: "done", B: "todo", B1: "todo"}, None, "",
     )
 
 
-@pytest.mark.parametrize("story_status, subtask_status, tips", [
-    pytest.param("todo", "done", [{"story": A, "tip": A2_BRANCH}], id="finished"),
+@pytest.mark.parametrize("story_status, subtask_status, tipped", [
+    pytest.param("todo", "done", [(A, A2)], id="finished"),
     pytest.param("canceled", "todo", [], id="out-of-play"),
 ])
-def test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done(story_status, subtask_status, tips):
-    rig = a_bare_rig()
-    seed_story(rig.board.board, MILESTONE, 1, subtasks=2, status=story_status, subtask_status=subtask_status)
+def test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done(story_status, subtask_status, tipped):
+    w = a_story_board(story_cards(story=story_status, subtasks=subtask_status))
 
-    report = rig.run_story()
+    report = run_story(w)
 
-    final = rig.runs()[-1]
+    run = stored(w)
     assert (
-        report["done"], report["levels"], report["completed"], report["tips"], rig.driven(), final.status,
-        final.config.story_id,
-    ) == (True, [], [], tips, [], "done", A)
+        report["done"], report["levels"], report["completed"], report["tips"], w.agent.launches, run.status,
+        run.config.story_id,
+    ) == (
+        True, [], [], [{"story": w.ids[story], "tip": branch(w, tip)} for story, tip in tipped], [], "done", w.ids[A],
+    )
 
 
 def test_behind_a_done_blocker_the_report_names_only_its_own_story_and_roots_on_the_blockers_tip():
-    rig = a_bare_rig()
-    seed_story(rig.board.board, MILESTONE, 1, subtasks=2, status="done")
-    seed_story(rig.board.board, MILESTONE, 2, blocked_by=[A])
-    rig.steps.refs[f"refs/heads/{A2_BRANCH}"] = True
+    w = a_story_board(story_cards(story="done", subtasks="done", b_blocked_by=[A]))
+    git(REPO, "branch", branch(w, A2))
 
-    report = rig.run_story(B)
+    report = run_story(w, B)
 
-    drives = rig.driven()
+    run = stored(w, B)
     assert (
-        [entry[1] for entry in drives], drives[0][3].base_branch, report["levels"], report["tips"], report["completed"],
-    ) == ([B1], A2_BRANCH, [{"level": 0, "stories": [B]}], [{"story": B, "tip": B1_BRANCH}], [B1])
-
-
-def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask():
-    rig = a_rig()
-    rig.driver.drives[A1] = cancelling
-
-    report = rig.run_story()
-
-    expected = {
-        "canceled": True,
-        "run_id": RUN_ID,
-        "stopped": [{"story": A, "subtask": A1, "before_phase": "implement"}],
-        "completed": [],
-        "pending": [],
-        "warnings": [],
-    }
-    cancel = compose_canceled(
-        run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH,
-        relaunch=f"unlit run --story {A} --branch-prefix {PREFIX} --base-branch main",
-    )
-    assert (list(report.items()), [entry[1] for entry in rig.driven()], rig.statuses(), rig.posts()) == (
-        list(expected.items()),
-        [A1],
-        {"run": "canceled", A: "stopped", A1: "stopped", A2: "pending"},
-        [post(cancel), post(run_end(expected, story_id=A))],
+        [story.card_id for story in run.stories],
+        [(row.card_id, row.base_branch) for row in run.stories[0].subtasks],
+        report["levels"], report["tips"], report["completed"],
+    ) == (
+        [w.ids[B]],
+        [(w.ids[B1], branch(w, A2))],
+        [{"level": 0, "stories": [w.ids[B]]}], [{"story": w.ids[B], "tip": branch(w, B1)}], [w.ids[B1]],
     )
 
 
 @pytest.mark.parametrize("overrides, config", [
-    pytest.param({}, RunConfig(max_concurrent_stories=1, story_id=A), id="defaults"),
+    pytest.param({}, {}, id="defaults"),
     pytest.param({"launcher": "bwrap", "isolation_warning": FALLBACK_WARNING},
-                 RunConfig(max_concurrent_stories=1, story_id=A, launcher="bwrap", isolation_warning=FALLBACK_WARNING),
-                 id="launcher-and-warning"),
+                 {"launcher": "bwrap", "isolation_warning": FALLBACK_WARNING}, id="launcher-and-warning"),
     pytest.param({"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}},
-                 RunConfig(max_concurrent_stories=1, story_id=A, harness_timeout=600.0,
-                           harness_timeouts={"review": 900.0}),
-                 id="harness-timeouts"),
-    pytest.param({"max_limit_wait_hours": 6.0},
-                 RunConfig(max_concurrent_stories=1, story_id=A, max_limit_wait_hours=6.0), id="max-limit-wait"),
-    pytest.param({"checks": CHECK}, RunConfig(max_concurrent_stories=1, story_id=A, check=CHECK), id="checker"),
-    pytest.param({"task_edits": EDITS}, RunConfig(max_concurrent_stories=1, story_id=A, task_edits=EDITS),
-                 id="task-edits"),
+                 {"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}}, id="harness-timeouts"),
+    pytest.param({"max_limit_wait_hours": 6.0}, {"max_limit_wait_hours": 6.0}, id="max-limit-wait"),
+    pytest.param({"checks": CHECK}, {"check": CHECK}, id="checker"),
+    pytest.param({"task_edits": EDITS}, {"task_edits": EDITS}, id="task-edits"),
 ])
 def test_the_supervisor_is_built_once_from_the_recorded_started_run_row(overrides, config):
-    rig = a_rig()
+    w = a_story_board(story_cards(), plays=GARBLED)
 
-    rig.run_story(**overrides)
+    run_story(w, **overrides)
 
-    assert (rig.built, rig.names(RECORDS)[:7]) == (
-        [started_run(config=config)],
-        ["hold", "record_run", "record_story", "record_subtask", "record_subtask", "supervisors", "controlled"],
+    run = stored(w)
+    assert (run.config, run.milestone_id, run.branch_prefix, run.base_branch, run.started_at, run.status) == (
+        RunConfig(max_concurrent_stories=1, story_id=w.ids[A], verify=["true"], **config),
+        w.ids["M"], PREFIX, "main", NOW, "escalated",
     )
 
 
 def test_commands_given_as_a_list_reach_the_lanes_as_a_tuple_and_the_run_row_as_a_list():
-    rig = a_rig()
+    w = a_story_board(story_cards(), plays=GARBLED)
 
-    rig.run_story(commands=["pytest", "ruff check"], allow_no_verification=True)
+    run_story(w, commands=["pytest", "ruff check"], allow_no_verification=True)
 
-    drives = rig.driven()
-    assert ([entry[5] for entry in drives], [entry[6] for entry in drives], rig.built[0].config.verify) == (
-        [("pytest", "ruff check"), ("pytest", "ruff check")], [True, True], ["pytest", "ruff check"],
+    config = stored(w).config
+    brief = w.agent.launches[0].brief.read_text(encoding="utf-8")
+    assert (config.verify, config.allow_no_verification, '## verification\n[\n  "pytest",\n  "ruff check"\n]' in brief) == (
+        ["pytest", "ruff check"], True, True,
+    )
+
+
+def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask():
+    w = a_story_board(story_cards())
+    pre = w.preflights().preflight(w.ids[A], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
+    engine = w.engine()
+
+    with engine.recorded(pre) as recorded:
+        answer = w.runs.cancel(CancelRun(pre.run_id, REPO))
+        report = asyncio.run(engine.run(pre, recorded, commands=["true"]))
+
+    relaunch = f"unlit run --story {w.ids[A]} --branch-prefix {PREFIX} --base-branch main"
+    canceled = compose_canceled(
+        run_id=run_id(w), card_id=w.ids[A1], before_phase="worktree", branch=branch(w, A1), relaunch=relaunch,
+    )
+    run_end = compose_run_end(
+        run_id=run_id(w), milestone_id=w.ids["M"], token=recorded.token, payload={**report, "total": 2},
+        story_id=w.ids[A], branch_prefix=PREFIX, base_branch="main",
+    )
+    assert answer == ControlRequested({
+        "run_id": run_id(w), "command": "cancel", "effective": "cancel", "requested_at": NOW.isoformat(),
+        "already_requested": False,
+        "message": f"cancel requested for run {run_id(w)}; it stops at its next phase boundary and cannot be resumed",
+    })
+    assert list(report.items()) == [
+        ("canceled", True),
+        ("run_id", run_id(w)),
+        ("stopped", [{"story": w.ids[A], "subtask": w.ids[A1], "before_phase": "worktree"}]),
+        ("completed", []),
+        ("pending", []),
+        ("warnings", []),
+    ]
+    posts = w.posts()
+    assert (stored(w).status, w.agent.launches, posts[A1], posts["M"], posts[A2]) == (
+        "canceled", [], [canceled.body], [run_end.body], [],
     )
