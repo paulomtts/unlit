@@ -1,7 +1,7 @@
 """Use case: list the registered projects."""
 import pytest
 
-from tests.modules.projects.application.helpers import controller
+from tests.modules.projects.application.wired import controller
 from tests.modules.projects.builders import a_project
 from unlit.modules.projects.contract import Listed, ListProjects
 
