@@ -121,15 +121,17 @@ def lookup(branch: str) -> list[str]:
 
 @contextmanager
 def traced() -> Iterator[list[list[str]]]:
-    """A list that holds, once the block has ended, the arguments of each `git` started on `REPO` in it, in order."""
+    """A list that holds, once the block has ended, the arguments of each `git` the program started in it, in
+    order; a `git` that another `git` started is left out."""
     started: list[list[str]] = []
     TRACE.unlink(missing_ok=True)
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("GIT_TRACE2_EVENT", str(TRACE))
+        patch.delenv("GIT_TRACE2_PARENT_SID", raising=False)
         yield started
     lines = TRACE.read_text(encoding="utf-8").splitlines() if TRACE.exists() else []
-    commands = [entry["argv"][1:] for entry in map(json.loads, lines) if entry["event"] == "start"]
-    started.extend(args for args in commands if args[:2] == ["-C", str(REPO)])
+    starts = [entry for entry in map(json.loads, lines) if entry["event"] == "start"]
+    started.extend(entry["argv"][1:] for entry in starts if "/" not in entry["sid"])
 
 
 def trail(w: Wired) -> tuple[object, ...]:
