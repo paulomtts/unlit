@@ -1,7 +1,9 @@
-from collections.abc import Iterable, Iterator, Sequence
-from contextlib import ExitStack
+import sqlite3
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, call
@@ -17,7 +19,9 @@ from tests.fakes.fake_role_files import FakeRoleFiles
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.fake_stop_check import FakeStopCheck
 from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
-from tests.modules.workflow.application.wired import REPO, WT, Wired, running, wired
+from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
+from unlit.bootstrap import app as bootstrap
+from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.limits import LimitHit
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
@@ -42,7 +46,6 @@ from unlit.modules.workflow.domain.dispatch import (
     Adopted,
     Dispatch,
     HarnessAssignment,
-    HarnessNames,
     ProcessEnd,
     RunnerSettings,
     Target,
@@ -58,7 +61,14 @@ from unlit.modules.workflow.domain.errors import (
     RoleBundleError,
     WalkCancelled,
 )
-from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, RecordedPhase, RecordedRun, RecordedSubtask
+from unlit.modules.workflow.domain.journal import (
+    AttemptRecord,
+    AttemptStatus,
+    PhaseRecord,
+    RecordedPhase,
+    RecordedRun,
+    RecordedSubtask,
+)
 from unlit.modules.workflow.domain.phases import AgentPhase, Retry
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.results import CriticResult, ExploreResult, SpecResult
@@ -264,8 +274,13 @@ S, OK, SI, GF, HE = "started", "ok", "schema_invalid", "gate_failed", "harness_e
 RUN_ID = "run-1"
 RUN_AT = DATA / "unlit" / "runs" / RUN_ID
 CARD_AT = RUN_AT / CARD_ID
+SOURCE_RUN = "r0"
+SOURCE_AT = DATA / "unlit" / "runs" / SOURCE_RUN / CARD_ID
+RECORDED_START = NOW - timedelta(days=1)
+RUNS_DB = DATA / "unlit" / "runs.db"
 CONTEXT_AT = {"card": CARD_ID, "worktree": WT, "repo_dir": REPO}
-SETTINGS_AT = replace(SETTINGS, run_folder=RUN_AT)
+SETTINGS_AT = RunnerSettings(story_id=STORY, card_id=CARD_ID, run_folder=RUN_AT, launcher_mode="direct",
+                             harness_timeout=45.0)
 EXITS_0 = Exits(0, "")
 EXITS_2 = Exits(2, "")
 EXITS_3 = Exits(3, "")
@@ -306,10 +321,12 @@ LOG_AT_1 = attempt_at(1) / STDOUT_NAME
 
 class Touched:
     """The real dispatch files of the wired program as the runner sees them: `calls` holds `(name, path)` of each call,
-    in order, noted before the real call. It answers what the real dispatch files answer."""
+    in order, noted before the real call. It answers what the real dispatch files answer. `made`, when set, is called with
+    each folder once the real call made it."""
 
     def __init__(self, files: DispatchFiles) -> None:
         self.files = files
+        self.made: Callable[[Path], None] | None = None
         self.calls: list[tuple[str, Path]] = []
 
     def is_folder(self, path: Path) -> bool:
@@ -331,6 +348,8 @@ class Touched:
     def make_folder(self, path: Path) -> None:
         self.calls.append(("make_folder", path))
         self.files.make_folder(path)
+        if self.made is not None:
+            self.made(path)
 
 
 @pytest.fixture
@@ -339,27 +358,86 @@ def stack() -> Iterator[ExitStack]:
         yield held
 
 
+@pytest.fixture
+def one_try(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The run store of every program built in the test gives up a busy write after one try."""
+    monkeypatch.setattr(bootstrap, "BusyRetry", partial(bootstrap.BusyRetry, attempts=1))
+
+
+@contextmanager
+def store_held_elsewhere() -> Iterator[None]:
+    """For the block, a second connection holds the write lock of the run database, as another process holds it."""
+    with closing(sqlite3.connect(RUNS_DB, isolation_level=None)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        yield
+
+
+@dataclass(frozen=True)
+class Source:
+    """What the run `SOURCE_RUN` has on record: the phase `phase` of the card `card` of the story `story`, done, with
+    `attempts` as `(number, status)`; without `headed`, no run, story or subtask is on record above it."""
+
+    attempts: tuple[tuple[int, AttemptStatus], ...] = ((1, "ok"),)
+    story: str = STORY
+    card: str = CARD_ID
+    phase: str = "explore"
+    headed: bool = True
+
+
 @dataclass
 class WiredRig:
     agent: AgentRunnerService
     w: Wired
     touched: Touched
     role: RoleBundle
+    clock: FakeClock
 
 
 def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, folders: Iterable[Path] = (),
-                settings: RunnerSettings = SETTINGS_AT) -> WiredRig:
-    w = wired(now=NOW, plays={"explore": plays})
+                files: Mapping[Path, str] | None = None, settings: RunnerSettings = SETTINGS_AT, role: str = "explorer",
+                clock: FakeClock | None = None, sleeper: FakeSleeper | None = None, stop: StopSignal | None = None,
+                cancelled: Callable[[], bool] | None = None, source: Source | None = None) -> WiredRig:
+    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper)
+    ports = w.app.ports.workflow
+    if source is not None:
+        _recorded(w, source)
     place = stack.enter_context(running(w, RUN_ID))
     assert place.folder == RUN_AT
     for folder in folders:
         folder.mkdir(parents=True)
-    ports = w.app.ports.workflow
+    for path, text in (files or {}).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    clock = w.fakes.clock if clock is None else clock
+    w.fakes.sleeper.clock = clock
     touched = Touched(ports.dispatch_files)
     agent = AgentRunnerService(roles=ports.roles, launcher=ports.launcher, journal=ports.journal,
-                               attempts=AttemptService(touched), gates=GateEvaluationService(), clock=w.fakes.clock,
-                               settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal(), recorded=ports.recorded)
-    return WiredRig(agent, w, touched, ports.roles.load("explorer"))
+                               attempts=AttemptService(touched), gates=GateEvaluationService(), clock=clock,
+                               settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal() if stop is None else stop,
+                               recorded=ports.recorded, cancelled=cancelled)
+    return WiredRig(agent, w, touched, ports.roles.load(role), clock)
+
+
+def _recorded(w: Wired, source: Source) -> None:
+    """Record `source` as the run `SOURCE_RUN`, through the real run records and the real journal, in a hold of it."""
+    records, ports = w.app.ports.runs.records, w.app.ports.workflow
+    role = ports.roles.load("explorer")
+    with running(w, SOURCE_RUN):
+        if source.headed:
+            records.record_run(Run(id=SOURCE_RUN, workflow="task", repo_dir=REPO, base_branch=BASE, branch_prefix="m1"))
+            records.record_story(StoryRun(card_id=source.story, title="A story", level=0))
+            records.record_subtask(source.story, SubtaskRun(card_id=source.card, branch=BRANCH, base_branch=BASE,
+                                                            worktree_path=WT))
+        ports.journal.record_phase(source.story, source.card, PhaseRecord(source.phase, "agent", "done", RECORDED_START,
+                                                                          RECORDED_START, None))
+        for n, status in source.attempts:
+            folder = SOURCE_AT / f"explore.{n}"
+            dispatch = build_dispatch(target=Target("claude", role.policy.default_model["claude"]), role=role, cwd=WT,
+                                      prompt_path=folder / "prompt.txt", attempt_dir=folder, timeout=45.0)
+            ended = status != S
+            ports.journal.record_attempt(source.story, source.card, source.phase, AttemptRecord(
+                n, dispatch, status, 0 if ended else None, 1.25 if ended else None, folder / "prompt.txt",
+                dispatch.result_path, folder / STDOUT_NAME))
 
 
 def ran_in(rig: WiredRig, phase: AgentPhase, context=CONTEXT_AT):
@@ -411,6 +489,10 @@ def folders_launched(rig: WiredRig) -> list[Path]:
 
 def reads_in(rig: WiredRig) -> list[Path]:
     return [path for name, path in rig.touched.calls if name == "read_text"]
+
+
+def launches_in(rig: WiredRig) -> int:
+    return len(rig.w.fakes.launcher.calls)
 
 
 def briefs_in(rig: WiredRig) -> list[str]:
@@ -695,182 +777,232 @@ def test_a_retryable_gate_failure_feeds_its_message_back(stack):
     assert briefs_in(rig)[1] == append_feedback(brief_at(rig, 2), (PLACEHOLDER,))
 
 
-def test_a_gate_failure_keeps_the_dispatchs_own_result():
-    rig = a_rig()
+def test_a_gate_failure_keeps_the_dispatchs_own_result(stack):
+    rig = a_wired_rig(stack)
 
     with pytest.raises(AgentPhaseFailed) as caught:
-        rig.agent.run(explore(blocked, retry=None), CONTEXT, RENDERED)
+        rig.agent.run(explore(blocked, retry=None), CONTEXT_AT, RENDERED)
 
     assert (caught.value.outcome, caught.value.result) == (GF, PRODUCED)
 
 
-def test_an_unbindable_gate_propagates_and_fails_the_phase():
-    rig = a_rig()
+def test_an_unbindable_gate_propagates_and_fails_the_phase(stack):
+    rig = a_wired_rig(stack)
 
     with pytest.raises(EngineError) as caught:
-        rig.agent.run(explore(output_gate), CONTEXT, RENDERED)
+        rig.agent.run(explore(output_gate), CONTEXT_AT, RENDERED)
 
-    assert ((caught.value.phase, caught.value.function, caught.value.parameter), len(rig.launcher.calls),
-            attempts_of(rig.journal), phases_of(rig.journal), last_detail(rig.journal)) == (
+    assert ((caught.value.phase, caught.value.function, caught.value.parameter), launches_in(rig), attempts_in(rig),
+            phases_in(rig), last_detail_in(rig)) == (
         ("explore", "output_gate", "provided_verification"), 1, [(1, S)], [("explore", S), ("explore", "failed")],
         "EngineError: phase 'explore', function 'output_gate', parameter 'provided_verification': no value for a"
         " required parameter (available: card, explore, repo_dir, result, worktree)")
 
 
-def test_a_control_flow_signal_from_a_gate_propagates_unrecorded():
-    rig = a_rig()
+def test_a_control_flow_signal_from_a_gate_propagates_unrecorded(stack):
+    rig = a_wired_rig(stack)
 
     with pytest.raises(ControlSignal):
-        rig.agent.run(explore(signalling), CONTEXT, RENDERED)
+        rig.agent.run(explore(signalling), CONTEXT_AT, RENDERED)
 
-    assert (len(rig.launcher.calls), phases_of(rig.journal)) == (1, [("explore", S)])
+    assert (launches_in(rig), phases_in(rig)) == (1, [("explore", S)])
 
 
-@pytest.mark.parametrize("given, raised, then", [
-    pytest.param({"ends": (LAUNCH_FAILED,)}, LaunchFailed,
+def cannot_start(error: OSError) -> Acts:
+    """A launch whose process does not start: the launcher raises `error`."""
+
+    def refuse() -> None:
+        raise error
+
+    return Acts(refuse)
+
+
+def a_folder_at_the_prompt(rig: WiredRig) -> None:
+    """Each attempt folder the runner makes holds a folder where its prompt file goes."""
+    rig.touched.made = lambda folder: (folder / "prompt.txt").mkdir()
+
+
+def a_file_at_the_attempt(rig: WiredRig) -> None:
+    attempt_at(1).parent.mkdir(parents=True)
+    attempt_at(1).write_text("in the way", encoding="utf-8")
+
+
+def a_store_that_refuses_attempts(rig: WiredRig) -> None:
+    """The run database aborts every insert of an attempt, as a failing constraint of it does."""
+    with closing(sqlite3.connect(RUNS_DB)) as connection:
+        connection.execute("CREATE TRIGGER on_fire BEFORE INSERT ON attempts"
+                           " BEGIN SELECT RAISE(ABORT, 'the projection is on fire'); END")
+
+
+def nothing_more(rig: WiredRig) -> None:
+    return None
+
+
+@pytest.mark.parametrize("plays, arrange, raised, then", [
+    pytest.param((cannot_start(FileNotFoundError(2, "No such file or directory", "claude")),), nothing_more, LaunchFailed,
                  (1, [(1, S)], "LaunchFailed: FileNotFoundError: [Errno 2] No such file or directory: 'claude'"),
                  id="a launcher raising LaunchFailed"),
-    pytest.param({"ends": (OSError("the run directory went away"),)}, OSError,
-                 (1, [(1, S)], "OSError: the run directory went away"), id="a launcher raising OSError"),
-    pytest.param({"files": {PROMPT_1: OSError(28, "No space left on device")}}, EngineError,
-                 (0, [], f"EngineError: phase 'explore': cannot write the prompt to {PROMPT_1}: OSError: [Errno 28] No"
-                         " space left on device"),
+    pytest.param((cannot_start(OSError("the run directory went away")),), nothing_more, LaunchFailed,
+                 (1, [(1, S)], "LaunchFailed: OSError: the run directory went away"), id="a launcher raising OSError"),
+    pytest.param((Garbles(VALID),), a_folder_at_the_prompt, EngineError,
+                 (0, [], f"EngineError: phase 'explore': cannot write the prompt to {PROMPT_AT_1}: IsADirectoryError:"
+                         f" [Errno 21] Is a directory: '{PROMPT_AT_1}'"),
                  id="a prompt that cannot be written"),
-    pytest.param({"files": {attempt_folder(1): PermissionError(13, "Permission denied")}}, EngineError,
-                 (0, [], f"EngineError: phase 'explore': cannot make the attempt folder {attempt_folder(1)}:"
-                         " PermissionError: [Errno 13] Permission denied"),
+    pytest.param((Garbles(VALID),), a_file_at_the_attempt, EngineError,
+                 (0, [], f"EngineError: phase 'explore': cannot make the attempt folder {attempt_at(1)}: FileExistsError:"
+                         f" [Errno 17] File exists: '{attempt_at(1)}'"),
                  id="an attempt folder that cannot be made"),
-    pytest.param({"attempt_error": RuntimeError("the projection is on fire")}, RuntimeError,
-                 (0, [(1, S)], "RuntimeError: the projection is on fire"), id="a failing record_attempt"),
+    pytest.param((Garbles(VALID),), a_store_that_refuses_attempts, sqlite3.IntegrityError,
+                 (0, [], "IntegrityError: the projection is on fire"), id="a failing record_attempt"),
 ])
-def test_run_raises(given, raised, then):
-    rig = a_rig(**given)
+def test_run_raises(stack, plays, arrange, raised, then):
+    rig = a_wired_rig(stack, plays)
+    arrange(rig)
 
     with pytest.raises(raised):
-        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
 
-    assert (len(rig.launcher.calls), attempts_of(rig.journal), last_detail(rig.journal)) == then
-    assert (phases_of(rig.journal), rig.agent.warnings) == ([("explore", S), ("explore", "failed")], [])
+    assert (launches_in(rig), attempts_in(rig), last_detail_in(rig)) == then
+    assert (phases_in(rig), rig.agent.warnings) == ([("explore", S), ("explore", "failed")], [])
 
 
 @pytest.mark.parametrize("context, settings, reason", [
-    pytest.param({"card": CARD_ID}, SETTINGS, WORKTREE_REASON, id="no worktree"),
-    pytest.param({"card": CARD_ID, "worktree": None}, SETTINGS, WORKTREE_REASON, id="a worktree of None"),
-    pytest.param(CONTEXT, replace(SETTINGS, harness_map={"explorer": HarnessAssignment(harness="codex", model="o")}),
-                 "role 'explorer' is routed to harness 'codex', which has no adapter (adapters: fake)",
+    pytest.param({"card": CARD_ID}, SETTINGS_AT, WORKTREE_REASON, id="no worktree"),
+    pytest.param({"card": CARD_ID, "worktree": None}, SETTINGS_AT, WORKTREE_REASON, id="a worktree of None"),
+    pytest.param(CONTEXT_AT, replace(SETTINGS_AT, harness_map={"explorer": HarnessAssignment(harness="codex", model="o")}),
+                 "role 'explorer' is routed to harness 'codex', which has no adapter (adapters: claude)",
                  id="an unknown harness from the map"),
 ])
-def test_run_refuses_before_recording(context, settings, reason):
-    rig = a_rig(settings=settings)
+def test_run_refuses_before_recording(stack, context, settings, reason):
+    rig = a_wired_rig(stack, settings=settings)
 
     with pytest.raises(EngineError) as caught:
         rig.agent.run(explore(passing), context, RENDERED)
 
-    assert (caught.value.phase, caught.value.reason, rig.journal.mock_calls, rig.launcher.calls, rig.disk.calls) == (
-        "explore", reason, [], [], [])
+    assert (caught.value.phase, caught.value.reason, phases_in(rig), attempts_in(rig), launches_in(rig),
+            rig.touched.calls) == ("explore", reason, [], [], 0, [])
 
 
-def test_a_role_that_does_not_load_records_nothing():
-    rig = a_rig(role=BROKEN_ROLE)
+def test_a_role_that_does_not_load_records_nothing(stack):
+    rig = a_wired_rig(stack)
 
     with pytest.raises(RoleBundleError) as caught:
-        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+        rig.agent.run(explore(passing, role="nobody"), CONTEXT_AT, RENDERED)
 
-    assert (caught.value is BROKEN_ROLE, rig.journal.mock_calls, rig.launcher.calls) == (True, [], [])
+    assert (caught.value.role, "no such role bundle" in str(caught.value), phases_in(rig), attempts_in(rig),
+            launches_in(rig)) == ("nobody", True, [], [], 0)
 
 
-@pytest.mark.parametrize("given, then", [
-    pytest.param({"phase_error": busy_on_done}, [S, "done"], id="from record_phase done"),
-    pytest.param({"attempt_error": BUSY}, [S], id="from record_attempt"),
+@pytest.mark.parametrize("recorded", [
+    pytest.param([(1, S), (1, OK)], id="from record_phase done"),
+    pytest.param([(1, S)], id="from record_attempt"),
 ])
-def test_a_busy_journal_propagates_without_a_failed_record(given, then):
-    rig = a_rig(**given)
+def test_a_busy_journal_propagates_without_a_failed_record(stack, one_try, recorded):
+    held = ExitStack()
+    locked = []
 
-    with pytest.raises(JournalBusy) as caught:
-        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+    def cancelled() -> bool:
+        if locked:
+            held.close()
+        elif attempts_in(rig) == recorded:
+            locked.append(True)
+            held.enter_context(store_held_elsewhere())
+        return False
 
-    assert (caught.value is BUSY, [c.args[2].status for c in rig.journal.record_phase.call_args_list]) == (True, then)
+    rig = a_wired_rig(stack, cancelled=cancelled)
+
+    with held, pytest.raises(JournalBusy):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (phases_in(rig), attempts_in(rig), launches_in(rig)) == ([("explore", S)], recorded, 1)
 
 
-@pytest.mark.parametrize("role, phase, results, then", [
-    pytest.param(EXPLORER, explore(passing), (VALID,), append_feedback(brief(1), ()),
+@pytest.mark.parametrize("role, phase, plays, contract", [
+    pytest.param("coder", explore(passing, role="coder"), (Garbles(VALID),),
+                 {"result_path": result_at(1), "result_model": CriticResult},
                  id="the prompt is the whole brief with its result contract"),
-    pytest.param(EXPLORER, spec_phase(), (None,), append_feedback(compose_brief(EXPLORER, RENDERED), ()),
+    pytest.param("coder", explore(role="coder", name="spec", result=None, retry=None), (EXITS_0,), {},
                  id="a result-less phase gets no result contract"),
-    pytest.param(BARE, explore(passing), (VALID,), append_feedback(brief(1, BARE), ()),
+    pytest.param("explorer", explore(passing), (Garbles(VALID),),
+                 {"result_path": result_at(1), "result_model": CriticResult},
                  id="a role with no methodology still composes"),
 ])
-def test_the_brief(role, phase, results, then):
-    rig = a_rig(results, role=role)
+def test_the_brief(stack, role, phase, plays, contract):
+    rig = a_wired_rig(stack, plays, role=role)
 
-    rig.agent.run(phase, CONTEXT, RENDERED)
+    rig.agent.run(phase, CONTEXT_AT, RENDERED)
 
-    assert rig.launcher.prompts == [then]
+    assert (bool(rig.role.methodology), briefs_in(rig)) == (
+        role == "coder", [append_feedback(compose_brief(rig.role, RENDERED, **contract), ())])
 
 
-def test_the_brief_holds_its_parts_in_order():
-    rig = a_rig()
+def test_the_brief_holds_its_parts_in_order(stack):
+    rig = a_wired_rig(stack, role="coder")
 
-    rig.agent.run(explore(passing), CONTEXT, RENDERED)
-    prompt = rig.launcher.prompts[0]
-    marks = ["Standing instructions for explorer.", f"{METHODOLOGY_HEADING_PREFIX}test-driven-development.md",
-             "## the loop", "Red, green, refactor.", "# phase: explore", RESULT_HEADING, str(result_path(1))]
+    rig.agent.run(explore(passing, role="coder"), CONTEXT_AT, RENDERED)
+    [prompt] = briefs_in(rig)
+    marks = ["# Coder\n", f"\n{METHODOLOGY_HEADING_PREFIX}test-driven-development.md\n", "\n## The Iron Law\n",
+             "\n## Red-Green-Refactor\n", "\n# phase: explore\n", f"\n{RESULT_HEADING}\n", f"\n{result_at(1)}\n"]
 
     assert [prompt.index(mark) for mark in marks] == sorted(prompt.index(mark) for mark in marks)
 
 
-@pytest.mark.parametrize("phase, results, keys", [
-    pytest.param(explore(passing), (VALID,), ('"summary"', '"blockers"', '"required"', '"additionalProperties": false'),
+@pytest.mark.parametrize("phase, plays, keys", [
+    pytest.param(explore(passing), (Garbles(VALID),),
+                 ('"summary"', '"blockers"', '"required"', '"additionalProperties": false'),
                  id="an explore phase's CriticResult"),
-    pytest.param(spec_phase(result=SpecResult), (SPEC_VALID,), ('"path"', '"note"', '"additionalProperties": false'),
+    pytest.param(spec_phase(result=SpecResult), (Garbles(SPEC_VALID),), ('"path"', '"note"', '"additionalProperties": false'),
                  id="a spec phase's SpecResult"),
 ])
-def test_the_result_contract_embeds_the_result_schema(phase, results, keys):
-    rig = a_rig(results)
+def test_the_result_contract_embeds_the_result_schema(stack, phase, plays, keys):
+    rig = a_wired_rig(stack, plays)
 
-    rig.agent.run(phase, CONTEXT, RENDERED)
-    contract = rig.launcher.prompts[0].split(RESULT_HEADING, 1)[1]
+    rig.agent.run(phase, CONTEXT_AT, RENDERED)
+    contract = briefs_in(rig)[0].split(RESULT_HEADING, 1)[1]
 
     assert [key for key in keys if key not in contract] == []
 
 
-def test_the_recorded_prompt_path_is_the_launchers():
-    rig = a_rig()
+def test_the_recorded_prompt_path_is_the_launchers(stack):
+    rig = a_wired_rig(stack)
 
-    rig.agent.run(explore(passing), CONTEXT, RENDERED)
-    recorded = rig.journal.record_attempt.call_args_list[-1].args[3].prompt_path
-    pointed = rig.launcher.calls[0][0].prompt_path
+    rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+    _phase, recorded = attempt_records_in(rig)[-1]
+    [launch] = rig.w.agent.launches
 
-    assert (recorded, pointed, rig.disk.files[pointed].decode("utf-8")) == (PROMPT_1, PROMPT_1, rig.launcher.prompts[0])
+    assert (recorded.prompt_path, launch.brief, launch.brief.read_text(encoding="utf-8")) == (
+        PROMPT_AT_1, PROMPT_AT_1, append_feedback(brief_at(rig, 1), ()))
 
 
-@pytest.mark.parametrize("phase, results, index, then", [
-    pytest.param(explore(passing), (INVALID,), 0, append_feedback(brief(1), ()),
+@pytest.mark.parametrize("phase, plays, index, feedback", [
+    pytest.param(explore(passing), (Garbles(INVALID),), 0, (),
                  id="the first prompt carries no feedback and its own result path"),
-    pytest.param(explore(passing), (INVALID,), 1, append_feedback(brief(2), (INVALID_DETAIL,)),
+    pytest.param(explore(passing), (Garbles(INVALID),), 1, (INVALID_AT,),
                  id="a retry carries the feedback after exactly one contract"),
-    pytest.param(explore(passing, retry=Retry(3, RETRY.on)), (NOT_JSON, INVALID), 2,
-                 append_feedback(brief(3), (not_json(1), INVALID_DETAIL)),
+    pytest.param(explore(passing, retry=Retry(3, RETRY.on)), (Garbles(NOT_JSON), Garbles(INVALID)), 2,
+                 (not_json_at(1), Verdict.of_result_text(result_at(2), INVALID, CriticResult).detail),
                  id="a third attempt carries both blocks oldest first with one contract"),
-    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), (NOT_JSON, None, VALID), 2,
-                 append_feedback(brief(3), (not_json(1),)),
-                 id="a redispatch after a schema retry keeps the one feedback block"),
+    pytest.param(explore(passing, retry=Retry(2, ("schema_invalid",))), (Garbles(NOT_JSON), EXITS_0, Garbles(VALID)), 2,
+                 (not_json_at(1),), id="a redispatch after a schema retry keeps the one feedback block"),
 ])
-def test_feedback_through_the_runner(phase, results, index, then):
-    rig = a_rig(results)
+def test_feedback_through_the_runner(stack, phase, plays, index, feedback):
+    rig = a_wired_rig(stack, plays)
 
-    ran(rig, phase)
+    ran_in(rig, phase)
 
-    assert rig.launcher.prompts[index] == then
+    assert briefs_in(rig)[index] == append_feedback(brief_at(rig, index + 1), feedback)
 
 
-def test_the_harness_names_come_from_the_launcher():
-    rig = a_rig(names=HarnessNames(frozenset({"fake", "codex"}), "codex"))
+def test_the_harness_names_come_from_the_launcher(stack):
+    rig = a_wired_rig(stack)
+    default = rig.w.app.ports.workflow.launcher.harnesses().default
 
-    rig.agent.run(explore(passing), CONTEXT, RENDERED)
-    dispatch = rig.launcher.calls[0][0]
+    rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+    _phase, recorded = attempt_records_in(rig)[0]
+    [(_mode, argv, *_rest)] = rig.w.fakes.launcher.calls
 
-    assert (dispatch.harness, dispatch.model) == ("codex", "codex-model")
+    assert (recorded.dispatch.harness, recorded.dispatch.model, argv[0]) == (
+        default, rig.role.policy.default_model[default], default)
 
 
 WAITING = replace(SETTINGS, max_limit_wait_hours=8)
