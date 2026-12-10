@@ -119,6 +119,7 @@ def test_a_resume_by_a_newly_built_controller_walks_its_own_services():
         walk(w)
     killed = saved(w)
     mark = head_seq(w)
+    killed_steps = steps_after(w, start)
 
     result, _ = walk(rebuilt(w), resume_from=killed)
 
@@ -127,7 +128,7 @@ def test_a_resume_by_a_newly_built_controller_walks_its_own_services():
     digest = killed.checkpoint.digest
     assert (summary(result).status, latest.checkpoint.digest, turn.digest, latest.seq > killed.seq) == (
         "done", digest, digest, True)
-    assert (steps_after(w, start)[:3], steps_after(w, mark)) == (
+    assert (killed_steps, steps_after(w, mark)) == (
         ["worktree", "mark_in_progress", "plan_check"], ["mark_validated", "docs_commit", "verify", "mark_done"])
 
 
