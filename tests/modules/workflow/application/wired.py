@@ -1,4 +1,5 @@
 """The real workflow controller, built by `bootstrap/` over the edge fakes, from a starting state given as keywords."""
+import fcntl
 import json
 import os
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -12,15 +13,17 @@ from uuid import UUID
 
 from typer.testing import CliRunner
 
-from tests.fakes.edges import NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
+from tests.fakes.edges import DATA, NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
 from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_git import Answer, FakeGitPort
 from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Play, ScriptedAgent
-from unlit.bootstrap.app import App
+from unlit.bootstrap.app import App, HarnessRepositoryLock
+from unlit.kernel.logic.project_digest import project_digest
 from unlit.modules.workflow.application.controller import WorkflowController
+from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
@@ -45,8 +48,11 @@ BASE = "main"
 """The base branch of `REPO`."""
 
 __all__ = [
-    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "relocated", "running", "wired",
+    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "lock_free", "no_wait_lock", "relocated",
+    "released", "running", "wired",
 ]
+
+_BUSY: list[int] = []
 
 
 @dataclass(frozen=True)
@@ -74,13 +80,16 @@ def wired(
     cards: Iterable[Card] = (),
     now: datetime = NOW,
     sleeper: FakeSleeper | None = None,
+    busy: Iterable[Path | str] = (),
 ) -> Wired:
     """The program as `wired_app` builds it over new edge fakes, with `REPO` made and this state:
 
     `git` scripts `FakeGitPort`; `files` are written (a `str` as UTF-8, `bytes` as they are), `folders` made and `links`
     made as symlinks to their values, parents made; `folders` are the directories `FakeCommandRunner` knows, and
     `commands` its answers; `plays` script the `ScriptedAgent` the launcher plays; the clock reads `now`; `sleeper`,
-    when given, is the edges' `FakeSleeper` as it is (not bound to the clock), otherwise `fake_edges`' own. Given
+    when given, is the edges' `FakeSleeper` as it is (not bound to the clock), otherwise `fake_edges`' own. The real
+    git lock of each repository in `busy` is held, for the test, by a second holder that is not this process's lock
+    (as another process holds it), until `released()`. Given
     `cards` are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init`
     and `add` and `workflow_board.set_status`; ids drawn later are fresh and never equal a given one. With no cards no
     project is registered.
@@ -106,7 +115,49 @@ def wired(
     app = wired_app(fakes)
     _boarded(app, cards)
     _written(files, folders, links)
+    for repo in busy:
+        held = _lock_file(Path(repo))
+        if not _taken(held):
+            os.close(held)
+            raise AssertionError(f"the git lock of {repo} is already held")
+        _BUSY.append(held)
     return Wired(app.workflow, app, fakes, agent)
+
+
+def released() -> None:
+    """Let go of every hold `wired(busy=...)` took."""
+    while _BUSY:
+        os.close(_BUSY.pop())
+
+
+def lock_free(repo: Path | str) -> bool:
+    """Whether the real git lock of the repository at `repo` could be taken now by a holder that is not this process's
+    lock, as another process would ask it; the lock is left as it was."""
+    held = _lock_file(Path(repo))
+    try:
+        return _taken(held)
+    finally:
+        os.close(held)
+
+
+def no_wait_lock(w: Wired) -> RepositoryLock:
+    """The real repository lock of `w`, over its real harness, that waits for nothing: a lock already held elsewhere
+    raises `RepositoryLockTimeoutError` at once."""
+    return HarnessRepositoryLock(w.app.harness, 0)
+
+
+def _lock_file(repo: Path) -> int:
+    folder = DATA / "unlit" / "locks"
+    folder.mkdir(parents=True, exist_ok=True)
+    return os.open(folder / f"{project_digest(Path(os.path.realpath(repo)))}.git.lock", os.O_RDWR | os.O_CREAT, 0o644)
+
+
+def _taken(fd: int) -> bool:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
 
 
 def controller(**given: Any) -> WorkflowController:

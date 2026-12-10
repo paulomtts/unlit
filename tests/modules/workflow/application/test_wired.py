@@ -18,6 +18,9 @@ from tests.modules.workflow.application.wired import (
     Wired,
     controller,
     declared_workflows,
+    lock_free,
+    no_wait_lock,
+    released,
     relocated,
     running,
     wired,
@@ -27,7 +30,7 @@ from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import BoardError, GitError
+from unlit.modules.workflow.domain.errors import BoardError, GitError, RepositoryLockTimeoutError
 
 LATER = datetime(2030, 2, 3, 4, 5, 6, tzinfo=UTC)
 MILESTONE = "00000000-0000-0000-0000-00000000a001"
@@ -203,3 +206,24 @@ def test_running_releases_the_run_when_the_block_raises():
         raise KeyError("boom")
     with running(w, "run-1") as again:
         assert again.run_id == "run-1"
+
+
+def test_a_busy_repositorys_real_lock_is_refused_until_released():
+    w = wired(busy=[REPO])
+
+    with pytest.raises(RepositoryLockTimeoutError) as refused:
+        with no_wait_lock(w).held(str(REPO)):
+            pass
+    busy_then = lock_free(REPO)
+    released()
+
+    assert (refused.value.repo, busy_then, lock_free(REPO)) == (str(REPO), False, True)
+
+
+def test_a_busy_repository_never_blocks_another():
+    w = wired(busy=[SANDBOX / "other-repo"])
+
+    with no_wait_lock(w).held(str(REPO)):
+        held_here = lock_free(REPO)
+
+    assert (held_here, lock_free(REPO), lock_free(SANDBOX / "other-repo")) == (False, True, False)
