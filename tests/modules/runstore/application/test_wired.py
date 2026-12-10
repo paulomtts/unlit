@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from tests.fakes.edges import HERE, NOW, REPO, SANDBOX
+from tests.fakes.fake_polls import FakePolls
 from tests.modules.runstore.application.wired import RecordedRunSeed, wired
 from unlit.modules.runstore.contract import (
     CheckpointEntry,
@@ -56,3 +57,9 @@ def test_wired_writes_each_log_and_builds_the_processes_of_its_host():
     done = wired(host="elsewhere", alive={7: False}, logs={log: b"line\n"}, now=datetime(2026, 3, 4, tzinfo=UTC))
     assert (log.read_bytes(), done.fakes.processes.host(), done.fakes.processes.alive(7)) == (b"line\n", "elsewhere", False)
     assert (done.fakes.clock.now(), wired().fakes.processes.host()) == (datetime(2026, 3, 4, tzinfo=UTC), HERE)
+
+
+def test_wired_runs_over_the_polls_it_is_given():
+    logs_polls, watch_polls = FakePolls(), FakePolls()
+    done = wired(logs_polls=logs_polls, watch_polls=watch_polls)
+    assert (done.fakes.logs_polls, done.fakes.watch_polls) == (logs_polls, watch_polls)
