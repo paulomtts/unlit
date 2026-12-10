@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,32 @@ from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App
 from unlit.modules.runs.application.controller import RunsController
+from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
+from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from unlit.modules.runs.application.services.board_run_service import BoardRunService
+from unlit.modules.runs.application.services.card_branch_service import CardBranchService
+from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
+from unlit.modules.runs.application.services.card_run_service import CardRunService
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
+from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.hand_off_service import HandOffService
+from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
+from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
+from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
+from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
+from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.story_census_service import StoryCensusService
+from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
+from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
+from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
+from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.models import Run
 
 SILENT_PROFILE = ""
@@ -148,6 +175,89 @@ class Wired:
         records = self.app.ports.runs.records
         records.locate(self.repository)
         return records.load_run(run_id)
+
+    def drivers(self, run: Run) -> SubtaskDriveService:
+        return SubtaskDriveService(self.app.ports.runs.walker(run))
+
+    def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
+        ports = self.app.ports.runs
+        bases = BasesService(ports.steps, ports.walker(run), ports.records)
+        lane = LaneService(
+            ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
+            StoryRecorderService, poster,
+        )
+        return SuperviseService(ports.graph, lane)
+
+    def integrations(self, run: Run) -> IntegrationService:
+        ports = self.app.ports.runs
+        return IntegrationService(ports.steps, ports.walker(run), ports.records)
+
+    def preflights(self) -> StoryPreflightService:
+        ports = self.app.ports.runs
+        return StoryPreflightService(
+            ports.records, ports.board, self.fakes.clock, RepositoryUpkeepService(ports.steps),
+            StoryCensusService(ports.steps),
+        )
+
+    def milestone_preflights(self) -> MilestonePreflightService:
+        ports = self.app.ports.runs
+        return MilestonePreflightService(
+            ports.records, ports.board, self.fakes.clock, MilestoneResumeService(ports.records),
+            RepositoryUpkeepService(ports.steps), StoryCensusService(ports.steps),
+        )
+
+    def board_preflights(self) -> BoardPreflightService:
+        ports = self.app.ports.runs
+        return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock)
+
+    def card_preflights(self) -> CardPreflightService:
+        ports = self.app.ports.runs
+        return CardPreflightService(ports.records, ports.board, self.fakes.clock, CardBranchService(ports.steps))
+
+    def engine(self) -> MilestoneEngineService:
+        ports = self.app.ports.runs
+        comments = self._comments()
+        return MilestoneEngineService(
+            ports.records, PlanRecordService(ports.records), RepositoryUpkeepService(ports.steps),
+            MilestoneResumeService(ports.records), comments, partial(RunCommentService, comments, self.fakes.clock),
+            self.supervisors, self.integrations, self.fakes.clock, ports.steps.workflow_digests,
+        )
+
+    def milestone_runs(self) -> MilestoneRunService:
+        return MilestoneRunService(self.milestone_preflights(), self.engine())
+
+    def board_runs(self) -> BoardRunService:
+        return BoardRunService(self.board_preflights(), self.milestone_runs().run_async, self.app.ports.runs.graph)
+
+    def card_runs(self) -> CardRunService:
+        ports = self.app.ports.runs
+        return CardRunService(self.card_preflights(), ports.records, self.drivers, self._comments(), self.fakes.clock)
+
+    def task_resumes(self) -> TaskResumeService:
+        ports = self.app.ports.runs
+        return TaskResumeService(
+            ports.records, ports.board, self.drivers, self._comments(), self.fakes.clock, ports.steps.workflow_digests,
+        )
+
+    def detach_boards(self) -> DetachBoardService:
+        return DetachBoardService(
+            self.board_preflights(), self.board_runs(), self.app.ports.runs.detacher, self.fakes.clock,
+        )
+
+    def hand_offs(self) -> HandOffService:
+        ports = self.app.ports.runs
+        return HandOffService(ports.records, ports.detacher)
+
+    def detach_runs(self) -> DetachRunService:
+        ports = self.app.ports.runs
+        return DetachRunService(
+            self.card_runs(), self.card_preflights(), self.preflights(), self.milestone_preflights(), self.engine(),
+            ports.records, ports.detacher, self.hand_offs(),
+        )
+
+    def _comments(self) -> CommentOutboxService:
+        ports = self.app.ports.runs
+        return CommentOutboxService(ports.outbox, ports.board, self.fakes.clock)
 
 
 def wired(

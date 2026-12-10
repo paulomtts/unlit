@@ -16,6 +16,23 @@ from tests.modules.runs.application.wired import (
     wired,
 )
 from tests.modules.runs.builders import a_run, a_story_run, a_subtask_run
+from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from unlit.modules.runs.application.services.board_run_service import BoardRunService
+from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
+from unlit.modules.runs.application.services.card_run_service import CardRunService
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
+from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.hand_off_service import HandOffService
+from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
+from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
+from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
+from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
+from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 
 
 def test_a_repository_is_one_commit_on_main_with_the_profile_given():
@@ -159,3 +176,48 @@ def test_wired_scripts_the_edges_it_is_given():
         w.agent.plays,
         w.repository,
     ) == (later, 0, 0, True, True, plays, REPO)
+
+
+def test_every_service_builder_builds_over_the_apps_ports():
+    w = wired()
+    run = a_run().model_copy(update={"repo_dir": w.repository})
+    ports = w.app.ports.runs
+    poster = RunCommentService(
+        CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock, run.id, "token",
+    )
+
+    built = {
+        "drivers": w.drivers(run),
+        "supervisors": w.supervisors(run, poster),
+        "integrations": w.integrations(run),
+        "preflights": w.preflights(),
+        "milestone_preflights": w.milestone_preflights(),
+        "board_preflights": w.board_preflights(),
+        "card_preflights": w.card_preflights(),
+        "engine": w.engine(),
+        "milestone_runs": w.milestone_runs(),
+        "board_runs": w.board_runs(),
+        "card_runs": w.card_runs(),
+        "task_resumes": w.task_resumes(),
+        "detach_boards": w.detach_boards(),
+        "hand_offs": w.hand_offs(),
+        "detach_runs": w.detach_runs(),
+    }
+
+    assert {name: type(service) for name, service in built.items()} == {
+        "drivers": SubtaskDriveService,
+        "supervisors": SuperviseService,
+        "integrations": IntegrationService,
+        "preflights": StoryPreflightService,
+        "milestone_preflights": MilestonePreflightService,
+        "board_preflights": BoardPreflightService,
+        "card_preflights": CardPreflightService,
+        "engine": MilestoneEngineService,
+        "milestone_runs": MilestoneRunService,
+        "board_runs": BoardRunService,
+        "card_runs": CardRunService,
+        "task_resumes": TaskResumeService,
+        "detach_boards": DetachBoardService,
+        "hand_offs": HandOffService,
+        "detach_runs": DetachRunService,
+    }
