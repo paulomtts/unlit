@@ -8,7 +8,7 @@ import pytest
 
 from tests.fakes.edges import REPO, SANDBOX
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
-from tests.fakes.scripted_agent import AgentLaunch, Answers, Ends, Garbles, Passes, ScriptedAgent
+from tests.fakes.scripted_agent import AgentLaunch, Answers, Ends, Garbles, Passes, ScriptedAgent, both_sides
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
 from unlit.modules.harness.contract import LaunchHandle, Outcome
 from unlit.modules.harness.domain.errors import UnsupportedLauncherError
@@ -352,3 +352,64 @@ def test_an_implement_without_a_plan_hash_commits_without_a_trailer(monkeypatch:
     assert _git("log", "-1", "--format=%B").stdout.strip() == SUBJECT
     assert "this card" in (REPO / "IMPLEMENTATION.md").read_text(encoding="utf-8")
     assert _read(result) == {"ok": True, "feedback": "done"}
+
+
+def _conflict(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    _git("switch", "-q", "-c", "side")
+    (REPO / "a.txt").write_text("theirs\n", encoding="utf-8")
+    _git("commit", "-q", "-am", "theirs")
+    _git("switch", "-q", "main")
+    (REPO / "a.txt").write_text("ours\n", encoding="utf-8")
+    _git("commit", "-q", "-am", "ours")
+    assert _git("merge", "-q", "side", check=False).returncode == 1
+
+
+def _resolve_brief(files: list[str]) -> tuple[list[str], Path, Path]:
+    return _brief("resolve", "resolver", name="resolve",
+                  sections={"branch": BRANCH, "conflict_files": json.dumps(files, indent=2)})
+
+
+def test_a_passing_resolve_keeps_both_sides_and_commits_the_merge(monkeypatch: pytest.MonkeyPatch) -> None:
+    _conflict(monkeypatch)
+    argv, _, result = _resolve_brief(["a.txt"])
+
+    ScriptedAgent().play(argv, REPO, LOG)
+
+    assert (REPO / "a.txt").read_text(encoding="utf-8") == "ours\ntheirs\n"
+    assert _git("rev-parse", "--verify", "--quiet", "MERGE_HEAD", check=False).returncode == 1
+    assert _git("status", "--porcelain", "--untracked-files=all").stdout == ""
+    assert len(_git("log", "-1", "--format=%P").stdout.split()) == 2
+    assert _read(result) == PASSING
+
+
+def test_a_resolve_with_no_merge_in_progress_commits_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    head = _git("rev-parse", "HEAD").stdout
+    argv, _, result = _resolve_brief([])
+
+    ScriptedAgent().play(argv, REPO, LOG)
+
+    assert _git("rev-parse", "HEAD").stdout == head
+    assert _read(result) == PASSING
+
+
+def test_a_resolve_naming_a_missing_file_raises_before_any_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    _conflict(monkeypatch)
+    argv, _, result = _resolve_brief(["gone.txt"])
+
+    with pytest.raises(FileNotFoundError):
+        ScriptedAgent().play(argv, REPO, LOG)
+
+    assert _git("rev-parse", "--verify", "--quiet", "MERGE_HEAD", check=False).returncode == 0
+    assert (result.exists(), LOG.exists()) == (False, False)
+
+
+@pytest.mark.parametrize("content, kept", [
+    pytest.param("a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> side\nz\n", "a\nours\ntheirs\nz\n", id="merge style"),
+    pytest.param("<<<<<<< HEAD\nours\n||||||| base\nold\n=======\ntheirs\n>>>>>>> side\n", "ours\ntheirs\n", id="diff3 base dropped"),
+    pytest.param("<<<<<<< HEAD\r\nours\r\n=======\r\ntheirs\r\n>>>>>>> side\r\n", "ours\r\ntheirs\r\n", id="crlf kept"),
+    pytest.param("plain\n======= not a marker\n", "plain\n======= not a marker\n", id="no block"),
+])
+def test_both_sides_keeps_ours_then_theirs(content: str, kept: str) -> None:
+    assert both_sides(content) == kept

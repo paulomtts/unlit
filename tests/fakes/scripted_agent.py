@@ -1,5 +1,5 @@
 """The agent a launch plays in the test's own process: it reads the brief its `argv` names, does a passing `implement`'s
-work with real `git` when its `cwd` is a `git` work tree, and writes a result."""
+or `resolve`'s work with real `git` when its `cwd` is a `git` work tree, and writes a result."""
 import json
 import re
 import subprocess
@@ -45,13 +45,13 @@ class AgentLaunch:
 @dataclass(frozen=True)
 class Passes:
     """Write the passing payload of the brief's schema and exit 0; in a `cwd` that is a `git` work tree an `implement`
-    first commits its work (see `ScriptedAgent.play`)."""
+    first commits its work and a `resolve` first finishes the merge (see `ScriptedAgent.play`)."""
 
 
 @dataclass(frozen=True)
 class Answers:
     """Write the passing payload with each key of `fields` set to its value, and exit 0; a key the schema lacks raises
-    `KeyError` before any work. An `implement` does the same work as with `Passes`."""
+    `KeyError` before any work. An `implement` or a `resolve` does the same work as with `Passes`."""
 
     fields: Mapping[str, Any]
 
@@ -79,8 +79,8 @@ class ScriptedAgent:
 
     `plays` maps a phase to one play per launch of that phase, counted per phase from the first; the last play repeats
     once they run out, and a phase with no plays passes. `launches` lists every launch played, in order. A passing
-    `implement` (`Passes` or `Answers`) whose `cwd` is a `git` work tree does its work there with the real `git`, under
-    the process environment as it is.
+    `implement` or `resolve` (`Passes` or `Answers`) whose `cwd` is a `git` work tree does its work there with the real
+    `git`, under the process environment as it is.
     """
 
     def __init__(self, plays: Mapping[str, Sequence[Play]] | None = None) -> None:
@@ -96,12 +96,15 @@ class ScriptedAgent:
         head, or no result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a
         missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
 
-        Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` and whose `cwd` is
-        inside a `git` work tree does that phase's work there: it writes `IMPLEMENTATION.md` naming the brief's
-        `## branch` (`this card` without one) and the number of this `implement` launch, counted from 1, stages
-        everything and commits `feat: implement this card`, with the trailer `Plan-Hash: <## plan_hash>` when the brief
-        has a non-empty `## plan_hash`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no
-        result file and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
+        Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` or `resolve` and whose
+        `cwd` is inside a `git` work tree does that phase's work there. An `implement` writes `IMPLEMENTATION.md` naming
+        the brief's `## branch` (`this card` without one) and the number of this `implement` launch, counted from 1,
+        stages everything and commits `feat: implement this card`, with the trailer `Plan-Hash: <## plan_hash>` when the
+        brief has a non-empty `## plan_hash`. A `resolve` rewrites each file of the JSON list in `## conflict_files`
+        keeping both sides of every conflict block (ours, then theirs; marker lines and a diff3 base dropped), stages
+        it, and commits with `--no-edit` when a merge is in progress; a listed file that does not exist raises
+        `FileNotFoundError`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no result file
+        and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
         """
         brief = _brief_path(argv)
         text = brief.read_text(encoding="utf-8")
@@ -139,11 +142,14 @@ def passing_payload(schema: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _work(phase: str, text: str, cwd: Path, number: int) -> None:
-    """Do the work of the `number`-th launch of `phase` in `cwd` when `phase` is `implement` and `cwd` is a `git` work
-    tree; nothing otherwise."""
-    if phase != "implement" or not _in_work_tree(cwd):
+    """Do the work of the `number`-th launch of `phase` in `cwd` when `phase` is `implement` or `resolve` and `cwd` is a
+    `git` work tree; nothing otherwise."""
+    if phase not in ("implement", "resolve") or not _in_work_tree(cwd):
         return
-    _implement(text, cwd, number)
+    if phase == "implement":
+        _implement(text, cwd, number)
+    else:
+        _resolve(text, cwd)
 
 
 def _implement(text: str, cwd: Path, number: int) -> None:
@@ -153,6 +159,39 @@ def _implement(text: str, cwd: Path, number: int) -> None:
     _git(cwd, "add", "--all")
     digest = _section(text, "plan_hash")
     _git(cwd, "commit", "-q", "-m", with_trailer(IMPLEMENT_SUBJECT, digest) if digest else IMPLEMENT_SUBJECT)
+
+
+def _resolve(text: str, cwd: Path) -> None:
+    """Keep both sides of each file of `## conflict_files`, stage it, and conclude a merge in progress."""
+    listed = _section(text, "conflict_files")
+    for path in json.loads(listed) if listed else []:
+        target = cwd / path
+        target.write_text(both_sides(target.read_text(encoding="utf-8")), encoding="utf-8")
+        _git(cwd, "add", "--", path)
+    if _probe(cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").returncode == 0:
+        _git(cwd, "commit", "-q", "--no-edit")
+
+
+def both_sides(content: str) -> str:
+    """`content` with every conflict block replaced by its ours lines followed by its theirs lines.
+
+    A block runs from a line starting `<<<<<<< ` to a line starting `>>>>>>> `; its `=======` line splits ours from
+    theirs, and a diff3 base (from a line starting `||||||| ` to the `=======` line) is dropped with the marker lines.
+    Every other line, its line ending included, is kept in place; text with no block comes back as it is."""
+    kept: list[str] = []
+    part = "outside"
+    for line in content.splitlines(keepends=True):
+        if line.startswith("<<<<<<< "):
+            part = "ours"
+        elif part != "outside" and line.startswith("||||||| "):
+            part = "base"
+        elif part != "outside" and line.rstrip("\r\n") == "=======":
+            part = "theirs"
+        elif part == "theirs" and line.startswith(">>>>>>> "):
+            part = "outside"
+        elif part != "base":
+            kept.append(line)
+    return "".join(kept)
 
 
 def _section(text: str, name: str) -> str | None:
