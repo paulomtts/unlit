@@ -54,6 +54,7 @@ def wired(
     documents: Iterable[tuple[str, Document]] = (),
     sources: Mapping[Path, bytes] = _NOTHING,
     links: Mapping[Path, Path] = _NOTHING,
+    folders: Iterable[Path] = (),
     backups: Mapping[str, bytes] = _NOTHING,
     now: datetime = builders.NOW,
     ids: tuple[UUID, ...] = (builders.AN_ID,),
@@ -68,7 +69,8 @@ def wired(
     each `(entity_id, tag)` of `tags`; each `(src_id, dst_id, origin)` of `refs`, an `explicit` one added and the `link`
     ones of a source stored together in the order given. Then, on disk: each `path: bytes` of `sources` written as a new
     file, its missing folders made; each `link: target` of `links` made a symlink to `target`, which need not exist, its
-    missing folders made; each `document_id: bytes` of `backups` stored through the app's document backups.
+    missing folders made; each path of `folders` made a folder, its missing parents made; each `document_id: bytes` of
+    `backups` stored through the app's document backups.
 
     An `others` kind other than `"document"` or `"issue"`, and a `refs` origin other than `"explicit"` or `"link"`, raise
     `ValueError`; a state the stores refuse raises the store's error, and a `sources` path or `links` link that already
@@ -101,6 +103,8 @@ def wired(
     for link, target in links.items():
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(target)
+    for folder in folders:
+        folder.mkdir(parents=True, exist_ok=True)
     for document_id, data in backups.items():
         app.ports.board.backups.write(document_id, data)
     return Wired(board=app.board, app=app)
