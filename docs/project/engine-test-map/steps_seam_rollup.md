@@ -6,21 +6,21 @@ order.
 
 The 13 cases whose `do` list holds only `stored_status` and `rollup_status` calls are replayed against the pure rule:
 each call with its recorded `args` (`{"$iter": [...]}` handed over as an iterator), each answer the recorded one. The
-24 cases that open a board are replayed against `RollupService` over a fresh `FakeBoardPort`, their `do` list in order:
-`board` opens the board (`repo_dir` is `tmp_path / <case id> / "b"`, only passed through); `card` seeds a card under
-its named parent and blockers; `brd update --status` sets a status before the call; `call` runs `set_status` and keeps
+24 cases that open a board are replayed against `RollupService` over the real board of a new wired program, their `do`
+list in order: `board` registers a project at `<sandbox>/replay/<case id>/b` with `unlit init`; `card` adds a card under
+its named parent and blockers with `unlit add`; `brd update --status` sets a status before the call with `unlit update`; `call` runs `set_status` and keeps
 its outcome, going on after an error; `holding` runs its inner list inside the board's write lock on the same thread.
 Every outcome equals the recorded one with `<card:X>` as the id of the card named `X`. A raised case compares the
 type, `attributes.message` and `attributes.error_type`, and `str(error)` equals `attributes.message` (the deviation
 `BoardError` carries no `argv` and no `exit_code`, see [engine-deviations.md](../engine-deviations.md)); `argv` and
 `exit_code` are not compared. `observed.board` compares each named card's status as `show` answers it, `blocked`
-derived; `observed.locks_free` holds when the fake's lock is free after the list; `observed.finished` holds one `true`
+derived; `observed.locks_free` holds when the real project lock `board` of that folder is free after the list; `observed.finished` holds one `true`
 per `holding` block that completed.
 
 ## Findings
 
-1. The recorded lock was a real `flock` taken by `brd`'s caller; the replay runs against the fake's in-process lock,
-   so it proves the walk holds the board's lock once, makes every call under it and releases it. That the wired
+1. The recorded lock was a real `flock` taken by `brd`'s caller; the replay runs against the real board's project lock
+   in this process, so it proves the walk holds the board's lock, makes every call under it and releases it. That the wired
    board's lock keeps another process out is proved on the adapter over the real board module by the lock tests of
    `tests/acceptance/test_workflow_board.py` ([test_board.md](test_board.md)). Closed by card `3f7d3404`.
 
@@ -46,11 +46,11 @@ unique ids, 13 pure and 24 with a board.
 | `rollup.a_blocked_sibling_counts_as_todo_when_rolling_up` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.a_blocked_sibling_counts_as_todo_when_rolling_up]` | |
 | `rollup.a_parent_reported_blocked_is_not_rewritten_to_todo` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.a_parent_reported_blocked_is_not_rewritten_to_todo]` | |
 | `rollup.the_walk_is_capped_at_sixteen_ancestors` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.the_walk_is_capped_at_sixteen_ancestors]` | deviation: the depth error carries no `argv` |
-| `rollup.the_whole_rollup_walk_runs_under_the_board_lock` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.the_whole_rollup_walk_runs_under_the_board_lock]` | against the fake's in-process lock (Finding 1) |
-| `rollup.the_card_write_and_whole_walk_are_one_critical_section` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.the_card_write_and_whole_walk_are_one_critical_section]` | against the fake's in-process lock (Finding 1) |
-| `rollup.a_failed_rollup_releases_the_board_lock` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.a_failed_rollup_releases_the_board_lock]` | against the fake's in-process lock (Finding 1); deviation: both errors' `str` is the bare message |
-| `rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds]` | against the fake's in-process lock (Finding 1) |
-| `rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock]` | against the fake's in-process lock (Finding 1) |
+| `rollup.the_whole_rollup_walk_runs_under_the_board_lock` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.the_whole_rollup_walk_runs_under_the_board_lock]` | against the real board's lock in this process (Finding 1) |
+| `rollup.the_card_write_and_whole_walk_are_one_critical_section` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.the_card_write_and_whole_walk_are_one_critical_section]` | against the real board's lock in this process (Finding 1) |
+| `rollup.a_failed_rollup_releases_the_board_lock` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.a_failed_rollup_releases_the_board_lock]` | against the real board's lock in this process (Finding 1); deviation: both errors' `str` is the bare message |
+| `rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.rollup_reenters_a_board_lock_its_own_thread_already_holds]` | against the real board's lock in this process (Finding 1) |
+| `rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock` | replayed | `S::test_each_rollup_case_answers_what_am_recorded[rollup.a_nested_rollup_walk_runs_every_brd_call_under_one_flock]` | against the real board's lock in this process (Finding 1) |
 | `rollup.stored_status_flattens_blocked_to_todo` | replayed | `L::test_each_pure_rollup_call_answers_what_am_recorded[rollup.stored_status_flattens_blocked_to_todo]` | |
 | `rollup.rollup_status_is_none_without_children` | replayed | `L::test_each_pure_rollup_call_answers_what_am_recorded[rollup.rollup_status_is_none_without_children]` | |
 | `rollup.rollup_status_is_todo_when_every_child_is_todo` | replayed | `L::test_each_pure_rollup_call_answers_what_am_recorded[rollup.rollup_status_is_todo_when_every_child_is_todo]` | |

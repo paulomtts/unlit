@@ -23,9 +23,9 @@ Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
    an acceptance test may import test code only from `tests/acceptance/` and no fake, an integration test no bootstrap.
    A case added to one side and not the other is caught only in review. Milestone 4, the maintainer's call.
 2. The workflow controller has no use case "write a card's status and roll it up" (milestone design §3): no command
-   reaches `workflow` yet, and an acceptance test may build no `workflow` command. Until it lands the rollup runs over
-   the real board in no test: the rollup's use of the lock is proved over the fake ([test_rollup.md](test_rollup.md))
-   and the adapter's lock over the real board (`A`). Milestone 5 (the README's milestone-wide finding of milestone 4
+   reaches `workflow` yet, and an acceptance test may build no `workflow` command. The rollup runs over the real board
+   of a wired program in its integration tests ([test_rollup.md](test_rollup.md)), and the adapter's lock over the real
+   board (`A`). Milestone 5 (the README's milestone-wide finding of milestone 4
    records the check against `runs`' needs).
 3. `show` of an issue's or a document's id is refused by the adapter as `CardNotFoundError`, where `am` answered the
    issue as a card; see [engine-deviations.md](../engine-deviations.md). None, by design.
