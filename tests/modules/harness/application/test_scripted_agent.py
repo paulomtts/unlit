@@ -227,3 +227,22 @@ def test_a_launcher_refuses_a_container_launch_before_its_agent_plays() -> None:
 
     assert agent.launches == []
     assert not result.exists()
+
+
+def test_a_contract_without_a_path_or_a_fence_or_a_fillable_schema_is_a_bug_of_the_test() -> None:
+    argv, brief, result = _brief()
+    whole = brief.read_text(encoding="utf-8")
+    agent = ScriptedAgent()
+
+    brief.write_text(whole.replace("write your result as valid JSON to exactly this path:", "write it."), encoding="utf-8")
+    with pytest.raises(LookupError, match="names no result path"):
+        agent.play(argv, CWD, LOG)
+    brief.write_text(whole.replace("```json", "```"), encoding="utf-8")
+    with pytest.raises(LookupError, match="no closed json fence"):
+        agent.play(argv, CWD, LOG)
+    odd_argv, _, odd_result = _brief(name="odd", schema={"properties": {"labels": {"type": "object"}}})
+    with pytest.raises(ValueError, match="labels"):
+        agent.play(odd_argv, CWD, LOG)
+
+    assert agent.launches[-1].brief.name == "odd.txt"
+    assert (agent.launches[:-1], result.exists(), odd_result.exists()) == ([], False, False)
