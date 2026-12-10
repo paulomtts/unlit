@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.modules.workflow.application.helpers import declared, walk_parts
+from tests.modules.workflow.application.wired import controller, declared_workflows, wired
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.contract import (
     DeclarationProblem,
@@ -16,9 +16,10 @@ TASK_AGENTS = ("explore", "spec", "validate_spec", "plan", "validate_plan", "imp
 
 
 def test_the_task_then_the_integrate_workflow_with_their_digests_and_agent_phases() -> None:
-    service = declared().service
+    w = wired()
+    service = declared_workflows(w)
     task, integrate = service.task(), service.integrate()
-    described = walk_parts().controller.describe_workflows(DescribeWorkflows())
+    described = w.workflow.describe_workflows(DescribeWorkflows())
     assert described == WorkflowsDescribed((
         WorkflowDescription("task", task.digest(), TASK_AGENTS),
         WorkflowDescription("integrate", integrate.digest(), agent_phase_names(integrate)),
@@ -26,13 +27,14 @@ def test_the_task_then_the_integrate_workflow_with_their_digests_and_agent_phase
 
 
 def test_the_integrate_workflow_dispatches_the_resolver() -> None:
-    described = walk_parts().controller.describe_workflows(DescribeWorkflows())
+    described = controller().describe_workflows(DescribeWorkflows())
     assert described.workflows[1].agent_phases == ("resolve",)
 
 
 def test_with_a_cap_the_checked_task_integrate_then_repair() -> None:
-    service = declared().service
-    described = walk_parts().controller.describe_workflows(DescribeWorkflows(max_fixes=2))
+    w = wired()
+    service = declared_workflows(w)
+    described = w.workflow.describe_workflows(DescribeWorkflows(max_fixes=2))
     assert described == WorkflowsDescribed((
         WorkflowDescription("task", service.task(2).digest(), TASK_AGENTS + ("fix",)),
         WorkflowDescription("integrate", service.integrate().digest(), ("resolve",)),
@@ -48,24 +50,26 @@ QUICK = {"remove": ["spec", "validate_spec", "plan", "validate_plan"]}
 
 
 def test_no_flow_is_today_s_answer() -> None:
-    service = declared().service
-    controller = walk_parts().controller
+    w = wired()
+    service = declared_workflows(w)
+    workflow = w.workflow
 
     assert DescribeWorkflows() == DescribeWorkflows(max_fixes=None, task_edits=None)
-    assert controller.describe_workflows(DescribeWorkflows(task_edits=None)) == WorkflowsDescribed((
+    assert workflow.describe_workflows(DescribeWorkflows(task_edits=None)) == WorkflowsDescribed((
         WorkflowDescription("task", service.task().digest(), TASK_AGENTS),
         WorkflowDescription("integrate", service.integrate().digest(), ("resolve",)),
     ))
-    assert controller.describe_workflows(DescribeWorkflows(2, None)) == controller.describe_workflows(
+    assert workflow.describe_workflows(DescribeWorkflows(2, None)) == workflow.describe_workflows(
         DescribeWorkflows(max_fixes=2))
 
 
 def test_a_flow_is_described_with_its_task() -> None:
-    service = declared().service
-    controller = walk_parts().controller
+    w = wired()
+    service = declared_workflows(w)
+    workflow = w.workflow
 
-    plain = controller.describe_workflows(DescribeWorkflows(task_edits=QUICK))
-    checked = controller.describe_workflows(DescribeWorkflows(max_fixes=2, task_edits=QUICK))
+    plain = workflow.describe_workflows(DescribeWorkflows(task_edits=QUICK))
+    checked = workflow.describe_workflows(DescribeWorkflows(max_fixes=2, task_edits=QUICK))
 
     assert plain == WorkflowsDescribed((
         WorkflowDescription("task", service.task(None, QUICK).digest(), ("explore", "implement", "review")),
@@ -81,7 +85,7 @@ def test_a_flow_is_described_with_its_task() -> None:
 def test_a_flow_with_an_own_agent_step_describes_it() -> None:
     edits = {"step": {"audit": {"prompt": {"path": ".unlit/prompts/audit.md", "text": "Audit."}, "after": "review"}}}
 
-    described = walk_parts().controller.describe_workflows(DescribeWorkflows(task_edits=edits))
+    described = controller().describe_workflows(DescribeWorkflows(task_edits=edits))
 
     assert described.workflows[0].agent_phases == TASK_AGENTS + ("audit",)
 
@@ -98,4 +102,4 @@ REFUSED = [
 
 @pytest.mark.parametrize("given, when, then", REFUSED)
 def test_a_flow_that_does_not_resolve_is_refused(given, when, then) -> None:
-    assert walk_parts().controller.describe_workflows(when) == then
+    assert controller().describe_workflows(when) == then
