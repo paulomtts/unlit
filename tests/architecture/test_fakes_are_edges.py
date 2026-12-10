@@ -79,7 +79,7 @@ LEGACY_PROJECTS = (
     "FakeDataFolder",
 )
 
-LEGACY_PROFILE = ("FakeProfileFile",)
+LEGACY_PROFILE = ()
 
 LEGACY_RUNSTORE = (
     "FakeStatusReader",
