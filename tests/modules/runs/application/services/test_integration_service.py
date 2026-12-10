@@ -7,9 +7,11 @@ import pytest
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import CLEAN_CHECK, FakeWorkflowSteps
-from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
+from tests.modules.runs.application.wired import VERIFIED_PROFILE, CardSeed, a_repository, wired
+from tests.modules.runs.builders import a_card_uuid, a_run, a_story_plan, a_subtask_plan, a_subtask_run
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.contract import RunCard, RunReported, RunSettled, SettleRun, StartRun
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
@@ -18,7 +20,7 @@ from unlit.modules.runs.domain.errors import (
     WorkflowStepError,
 )
 from unlit.modules.runs.domain.integration import IntegrateEscalation, IntegrateSuccess
-from unlit.modules.runs.domain.models import CheckConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge, WalkEnd
 
@@ -436,3 +438,38 @@ def test_a_saved_repair_walk_is_ignored_without_a_checker():
     assert integrated(Given(), when(stories=PAIR, repair_from=SAVED_REPAIR)) == (
         IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), [*BOTH, verify()],
     )
+
+
+CHECKED_RUN = RunConfig(check=CheckConfig(commands=["true"]))
+
+
+def test_a_repair_resumed_from_a_checkpoint_of_another_digest_is_refused():
+    repository = a_repository(profile=VERIFIED_PROFILE)
+    w = wired(
+        cards=[CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")],
+        repository=repository,
+        directories=[str(repository / ".claude/worktrees/t/task-c-00000000")],
+    )
+    settled = w.runs.settle(
+        SettleRun(w.repository, card=w.ids["C"], branch_prefix="t", base_branch="main", isolation="none"),
+    )
+    assert isinstance(settled, RunSettled), settled
+    result = w.runs.run(StartRun(
+        RunCard(w.ids["C"], "t"), settled.root, settled.base_branch, commands=settled.settings.verify,
+        launcher=settled.launcher,
+    ))
+    assert isinstance(result, RunReported), result
+    records = w.app.ports.runs.records
+    records.locate(w.repository)
+    saved = records.run_checkpoint(result.report["run_id"], w.ids["C"])
+    assert saved is not None and saved.workflow == "task", saved
+    launched = list(w.agent.launches)
+
+    walker = w.app.ports.runs.walker(a_run(config=CHECKED_RUN))
+    with pytest.raises(CheckpointMismatchError, match=r"was saved under digest .*, but workflow 'repair' has digest"):
+        walker.walk_repair(
+            story_id=w.ids["S"], subtask=a_subtask_run(w.ids["C"]), repo_dir=w.repository, commands=("true",),
+            extra_context={}, stop=None, resume_from=saved,
+        )
+
+    assert w.agent.launches == launched
