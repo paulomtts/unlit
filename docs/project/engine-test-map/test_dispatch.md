@@ -171,7 +171,7 @@ so there is no `steps_seam_*.md` for it.
 | `test_a_context_with_no_worktree_is_a_named_engine_error:1805` | reshaped | `R::test_run_refuses_before_recording[no worktree, a worktree of None]` | nothing recorded, nothing launched |
 | `test_a_failed_attempt_row_write_leaves_neither_line_nor_row:1818` | reshaped | `R::test_run_raises[a failing record_attempt]` | that an event and its row are one transaction is `runstore`'s |
 | `test_all_four_outcome_names_are_journalled_as_distinct_values:1842` | reshaped | `R::test_the_four_outcomes_are_recorded_as_themselves[ok, schema_invalid, gate_failed, harness_error]` | |
-| `test_an_unexpected_error_mid_attempt_still_closes_the_phase:1879` | reshaped | `R::test_run_raises[a launcher raising OSError]` | the whole detail |
+| `test_an_unexpected_error_mid_attempt_still_closes_the_phase:1879` | reshaped | `R::test_run_raises[a launcher raising OSError, a failing record_attempt]` | the whole detail; a launch that cannot start is `LaunchFailed`, and the refused attempt row is the unexpected error |
 | `test_a_busy_record_propagates_without_a_failed_phase_record[2]:1903` | reshaped | `R::test_a_busy_journal_propagates_without_a_failed_record[from record_phase done, from record_attempt]` | `JournalBusy` is the port's busy error |
 | `test_a_default_runner_carries_the_shipped_result_model_table:1943` | left | — | a phase's `result` is its class; there is no result-model table by name |
 | `test_the_production_runner_factory_carries_the_shipped_table:1961` | left | — | a phase's `result` is its class; there is no result-model table by name |
