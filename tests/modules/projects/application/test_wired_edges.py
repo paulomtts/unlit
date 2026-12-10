@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-from tests.fakes.edges import HERE, NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
+from tests.fakes.edges import DATA, HERE, NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_detacher import FakeDetacher
@@ -113,8 +113,12 @@ def test_a_keyword_replaces_one_fake():
     git = FakeGitPort()
     fakes = fake_edges(git=git)
 
+    defaults = fake_edges()
+
     assert fakes.git is git
-    assert (type(fakes.clock), type(fakes.ids), type(fakes.commands)) == (FakeClock, FakeIdSource, FakeCommandRunner)
+    assert [field.name for field in fields(FakeEdges)
+            if field.name not in ("git", "reexec") and type(getattr(fakes, field.name)) is not type(getattr(defaults, field.name))] == []
+    assert isinstance(fakes.reexec, Mock)
 
 
 def test_an_unknown_keyword_is_refused():
@@ -158,3 +162,10 @@ def test_two_wired_apps_share_the_sandbox_database():
     registered = wired_app().projects.init(InitProject(REPO, "home"))
 
     assert wired_app().projects.list_projects(ListProjects()) == Listed((registered.project,))
+
+
+def test_the_wired_app_writes_its_files_under_the_sandbox_data_folder():
+    wired_app().projects.init(InitProject(REPO, "home"))
+
+    assert [path.name for path in SANDBOX.iterdir()] == ["data"]
+    assert [path for path in (DATA / "unlit").rglob("*") if path.is_file()] != []
