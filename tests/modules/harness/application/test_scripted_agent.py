@@ -10,6 +10,7 @@ from tests.fakes.edges import REPO, SANDBOX
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import (
     EXPLORE_SUMMARY,
+    Acts,
     AgentLaunch,
     Answers,
     Ends,
@@ -149,6 +150,46 @@ def test_an_ended_play_writes_nothing_and_answers_its_outcome() -> None:
     assert outcome is ended
     assert not result.exists()
     assert not LOG.exists()
+
+
+class Died(BaseException):
+    """A process death an effect raises; nothing may catch it."""
+
+
+def _dies() -> None:
+    raise Died()
+
+
+def test_an_acting_launch_runs_its_effect_then_plays_its_then() -> None:
+    argv, _, result = _brief()
+    seen: list[int] = []
+    agent = ScriptedAgent({"review": [Acts(lambda: seen.append(len(agent.launches)), Answers(RED))]})
+
+    outcome = agent.play(argv, CWD, LOG)
+
+    assert (seen, _read(result), outcome) == ([1], RED, Outcome(argv, 0, False, 0.0, LOG))
+    assert LOG.read_text(encoding="utf-8") == "scripted agent: review answers\n"
+
+
+def test_an_effect_that_raises_propagates_and_writes_nothing() -> None:
+    argv, brief, result = _brief()
+    agent = ScriptedAgent({"review": [Acts(_dies)]})
+
+    with pytest.raises(Died):
+        agent.play(argv, CWD, LOG)
+
+    assert agent.launches == [AgentLaunch("review", "reviewer", CWD, brief)]
+    assert (result.exists(), LOG.exists()) == (False, False)
+
+
+def test_an_acting_launch_whose_then_ends_answers_that_outcome() -> None:
+    argv, _, result = _brief()
+    ended = Outcome(argv, 3, False, 4.0, LOG)
+    seen: list[str] = []
+
+    outcome = ScriptedAgent({"review": [Acts(lambda: seen.append("acted"), Ends(ended))]}).play(argv, CWD, LOG)
+
+    assert (seen, outcome, result.exists(), LOG.exists()) == (["acted"], ended, False, False)
 
 
 def test_every_launch_is_recorded_with_its_phase_role_folder_and_brief() -> None:

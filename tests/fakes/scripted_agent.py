@@ -4,7 +4,7 @@ document, and writes a result."""
 import json
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -77,7 +77,17 @@ class Ends:
     outcome: Outcome
 
 
-Play = Passes | Answers | Garbles | Ends
+@dataclass(frozen=True)
+class Acts:
+    """Call `effect`, then play `then` as if it were the launch's play. The launch is recorded before `effect` is
+    called; whatever `effect` raises, any `BaseException`, propagates out of `ScriptedAgent.play`, and then no result
+    file and no `stdout_path` line are written."""
+
+    effect: Callable[[], None]
+    then: Passes | Answers | Garbles | Ends = Passes()
+
+
+Play = Passes | Answers | Garbles | Ends | Acts
 """What the agent does on one launch."""
 
 
@@ -88,7 +98,7 @@ class ScriptedAgent:
     once they run out, and a phase with no plays passes. `launches` lists every launch played, in order. A passing
     `implement` or `resolve` (`Passes` or `Answers`) whose `cwd` is a `git` work tree does its work there with the real
     `git`, under the process environment as it is. A passing `explore`, `spec`, `plan` or `review` answers that
-    phase's own values (see `play`).
+    phase's own values (see `play`). An `Acts` launch calls its effect, then plays its `then` (see `Acts`).
     """
 
     def __init__(self, plays: Mapping[str, Sequence[Play]] | None = None) -> None:
@@ -100,9 +110,11 @@ class ScriptedAgent:
 
         `Passes`, `Answers` and `Garbles` write the result file (its folders made, an old file replaced), append one
         line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0, stdout_path)`.
-        `Ends` writes nothing and answers its outcome. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:`
-        head, or no result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a
-        missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
+        `Ends` writes nothing and answers its outcome. `Acts` calls its `effect` once the launch is recorded, then acts
+        out its `then` as this launch's play; what `effect` raises propagates, and nothing is written. A brief with no
+        `-p` sentence in `argv`, no `# phase:`/`# role:` head, or no result contract with a path and a `json` fence
+        raises `LookupError` before anything is recorded; a missing brief file raises `FileNotFoundError`; a schema
+        property the agent cannot fill raises `ValueError`.
 
         Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` or `resolve` and whose
         `cwd` is inside a `git` work tree does that phase's work there. An `implement` writes `IMPLEMENTATION.md` naming
@@ -133,6 +145,9 @@ class ScriptedAgent:
         launch = len([earlier for earlier in self.launches if earlier.phase == phase])
         self.launches.append(AgentLaunch(phase, role, cwd, brief))
         chosen = _chosen(self.plays.get(phase, ()), launch)
+        if isinstance(chosen, Acts):
+            chosen.effect()
+            chosen = chosen.then
         if isinstance(chosen, Ends):
             return chosen.outcome
         if isinstance(chosen, Garbles):
