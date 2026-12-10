@@ -31,6 +31,7 @@ from tests.modules.workflow.application.wired import (
     wired,
 )
 from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.docs_commit import SUBJECT_TEMPLATE, TRAILER_PREFIX, plan_hash
 from unlit.modules.workflow.application.logic.document_paths import document_paths
 from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER
@@ -48,6 +49,8 @@ from unlit.modules.workflow.contract import (
 )
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.command_result import CommandResult
+from unlit.modules.workflow.domain.context_codec import SUBTASK as SEED_ID
+from unlit.modules.workflow.domain.context_codec import ContextCodec
 
 STORY = "b4c2c86a"
 """The story the walked card belongs to."""
@@ -342,3 +345,29 @@ def agent_rows(w: Wired, phase: str, run_id: str = "run-1") -> list[str]:
         row.payload["status"] for row in _events(w, run_id)
         if row.kind == "phase_upsert" and row.payload.get("kind") == "agent" and row.payload.get("name") == phase
     ]
+
+
+def seeded(checkpoint: SavedCheckpoint) -> dict[str, Any]:
+    """The binding the walk seeded into the agent `checkpoint` holds: the content of its context pool's item whose id is
+    `subtask`, decoded by `ContextCodec.decode`, its keys in the order the run store keeps them (sorted). `AssertionError`
+    naming the checkpoint when the pool holds no such item."""
+    for item in checkpoint.checkpoint.agent["context_pool"]["items"]:
+        if item["id"] == SEED_ID:
+            return dict(ContextCodec.decode(item["content"]))
+    raise AssertionError(
+        f"checkpoint {checkpoint.card_id}#{checkpoint.seq} of run {checkpoint.run_id} holds no {SEED_ID!r} seed"
+    )
+
+
+def parked(w: Wired, **changes: Any) -> SavedCheckpoint:
+    """`walk(w, stop=<a new StopSignal already triggered for STORY>, **changes)`, which parks before the workflow's first
+    phase: it asks git nothing, launches nothing and runs no phase, yet saves a checkpoint holding the seeded agent, the
+    walked workflow's name and its digest. Returns `saved(w)`, that checkpoint; `AssertionError` naming the summary
+    when the walk did not end `stopped` with no phase run."""
+    stop = StopSignal()
+    stop.trigger(STORY)
+    result, _ = walk(w, stop=stop, **changes)
+    found = summary(result)
+    if (found.status, found.results) != ("stopped", {}):
+        raise AssertionError(f"the walk did not park before its first phase: {found!r}")
+    return saved(w)

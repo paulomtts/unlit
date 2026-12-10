@@ -14,6 +14,12 @@ busy-store matrix are card `6215a331`'s.
    `workflow`'s domain; `SavedCheckpoint.kept_commands` stays `workflow`'s. None, by design.
 3. `am`'s default clock is not brought over: the walk is always given its `Clock`, and the system clock is composed in
    milestone 5's root. Milestone 5.
+4. The controller's `JournalBusy` to `WalkBusy` clause (`unlit/modules/workflow/application/controller.py`) has no
+   direct test since `U::test_walk_subtask[a busy journal is busy]` went with the fake engine: the real journal answers
+   `JournalBusy` only after `BusyRetry`'s real sleeps, which a workflow test may not spend. A busy journal is proven
+   below the controller by `T::test_a_busy_journal_triggers_the_stop_and_propagates` and
+   `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_busy_refusal_is_journal_busy`. A `BusyRetry` built
+   in `bootstrap/` over the edges' clock and sleeper would let a walk reach it. Milestone 10, the maintainer's call.
 
 ## Where each name went
 
@@ -155,7 +161,7 @@ busy-store matrix are card `6215a331`'s.
   whose input reads a step's answer the walk has not pooled (`AnswerMissing`) escalates at that phase, with the
   escalated checkpoint saved.
 - `U::test_walk_subtask` (one row per result and per resume outcome), `U::test_the_plan_names_the_agent_after_the_run_and_the_card`,
-  `U::test_the_deps_carry_the_runs_runners_and_its_one_stop`, `U::test_a_walk_with_no_stop_hands_the_deps_none`,
+  `U::test_the_deps_carry_the_runs_runners_and_its_one_stop`, `U::test_with_no_stop_the_agent_runner_gets_one_never_triggered`,
   `U::test_the_launcher_timeout_is_the_runs_per_phase_seconds`, `U::test_a_kept_resume_hands_the_saved_agent_and_its_floor`,
   `U::test_a_declined_resume_still_frees_the_saved_name`, `U::test_a_resume_names_the_new_agent_and_frees_the_saved_name`.
 - `tests/modules/workflow/application/services/test_walk_service.py::test_the_service_raises_what_the_controller_turns_into_results`,
