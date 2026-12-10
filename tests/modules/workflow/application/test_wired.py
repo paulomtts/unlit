@@ -7,12 +7,24 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.edges import NOW, SANDBOX
+from tests.fakes.edges import DATA, NOW, SANDBOX
 from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.scripted_agent import Garbles, Passes, ScriptedAgent
-from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, controller, relocated, wired
+from tests.modules.workflow.application.wired import (
+    BASE,
+    BRANCH,
+    REPO,
+    WT,
+    Wired,
+    controller,
+    declared_workflows,
+    relocated,
+    running,
+    wired,
+)
 from unlit.bootstrap.app import App
 from unlit.modules.workflow.application.controller import WorkflowController
+from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.command_result import CommandResult
 from unlit.modules.workflow.domain.errors import BoardError, GitError
@@ -158,3 +170,36 @@ def test_relocated_replaces_the_prefix_and_leaves_the_recording_as_it_was():
     assert recording == before
     with pytest.raises(ValueError, match="prefix"):
         relocated(recording, "")
+
+
+def test_declared_workflows_digests_what_the_controller_describes():
+    w = wired()
+    service = declared_workflows(w)
+
+    described = w.workflow.describe_workflows(DescribeWorkflows(max_fixes=2))
+
+    assert [(each.name, each.digest) for each in described.workflows] == [
+        ("task", service.task(2).digest()),
+        ("integrate", service.integrate().digest()),
+        ("repair", service.repair(2).digest()),
+    ]
+
+
+def test_running_holds_the_run_and_releases_it():
+    w = wired()
+
+    with running(w) as run:
+        assert (run.run_id, run.folder.is_dir(), run.folder.is_relative_to(DATA)) == ("run-1", True, True)
+        with pytest.raises(Exception, match="the lease of run run-1 is held by"), running(w):
+            pass
+    with running(w) as again:
+        assert again == run
+
+
+def test_running_releases_the_run_when_the_block_raises():
+    w = wired()
+
+    with pytest.raises(KeyError, match="boom"), running(w):
+        raise KeyError("boom")
+    with running(w, "run-1") as again:
+        assert again.run_id == "run-1"

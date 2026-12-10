@@ -1,8 +1,8 @@
 """The real workflow controller, built by `bootstrap/` over the edge fakes, from a starting state given as keywords."""
 import json
 import os
-from collections.abc import Iterable, Mapping, Sequence
-from contextlib import chdir
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import chdir, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import count
@@ -20,6 +20,17 @@ from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App
 from unlit.modules.workflow.application.controller import WorkflowController
+from unlit.modules.workflow.application.services.check_service import CheckService
+from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
+from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
+from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
+from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
+from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
+from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
+from unlit.modules.workflow.application.services.verify import VerifyService
+from unlit.modules.workflow.application.services.worktree_service import WorktreeService
+from unlit.modules.workflow.contract import RunPlace
 from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.command_result import CommandResult
 
@@ -32,7 +43,9 @@ BRANCH = "m1/task-9"
 BASE = "main"
 """The base branch of `REPO`."""
 
-__all__ = ["BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "relocated", "wired"]
+__all__ = [
+    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "relocated", "running", "wired",
+]
 
 
 @dataclass(frozen=True)
@@ -95,6 +108,35 @@ def wired(
 def controller(**given: Any) -> WorkflowController:
     """`wired(**given).workflow`."""
     return wired(**given).workflow
+
+
+def declared_workflows(w: Wired) -> DeclaredWorkflowsService:
+    """The declared workflows as `bootstrap/` builds them, over `w`'s workflow ports and its git, command runner and
+    clock fakes: each workflow it gives digests as the one `w.workflow` describes and explains for the same
+    arguments."""
+    ports, git, runner = w.app.ports.workflow, w.fakes.git, w.fakes.commands
+    return DeclaredWorkflowsService(
+        WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock)),
+        PlanCheckService(ports.files),
+        DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock)),
+        RollupService(ports.board),
+        VerifyService(runner, ports.logs),
+        MergeGateService(git, ports.files),
+        CheckService(runner, ports.logs, ports.files, git),
+        ports.roles,
+    )
+
+
+@contextmanager
+def running(w: Wired, run_id: str = "run-1") -> Iterator[RunPlace]:
+    """The run `run_id` of `REPO` held through `w`'s run records over the real run store, for the block: yields
+    `RunPlace(run_id, <the run's folder>)`, the folder made by the run store, and releases the hold when the block
+    ends, by an exception too. A hold the records refuse raises their error (a lease another live hold has raises
+    `LeaseHeldError` naming its holder) and the block does not run."""
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    with records.hold(run_id, ()):
+        yield RunPlace(run_id, w.app.ports.harness.run_folders.run_folder(run_id))
 
 
 def relocated(recording: Any, prefix: str) -> Any:
