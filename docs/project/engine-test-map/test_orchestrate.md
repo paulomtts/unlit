@@ -319,6 +319,13 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     lands in runstore's run folder; `HarnessRunDetacher` is built in `unlit/bootstrap/`, and the replay of story S9
     drives its detached runs (Finding 48).
 
+50. The detached board child's error report for a `REPORTED_ERRORS` error of the engine is not driven over real code:
+    `BoardRunService.engine` catches every `Exception` of a milestone as that milestone's `escalated` entry, so only
+    `GrafoGraphRunner` raising could reach the report, and no edge makes it raise. The child's other two endings are
+    driven (`DB::test_the_board_child_writes_the_envelope_a_foreground_board_run_answers`,
+    `DB::test_an_unreported_board_engine_error_writes_no_report`), and the report's text is `error_report`'s
+    (`tests/modules/runs/application/logic/test_report_text.py`). None, by design.
+
 ## Where each name went
 
 | `am` name (`orchestrate.py` line) | What it is | `unlit` place |
@@ -732,7 +739,7 @@ Not built here:
 | `test_the_detached_board_child_writes_the_envelope_a_foreground_board_run_prints:10144` | reshaped | `DB::test_the_board_child_writes_the_envelope_a_foreground_board_run_answers` | the report's text is `TX`'s; the file on disk is `harness`'s |
 | `test_the_detached_board_child_forwards_the_run_arguments:10169` | reshaped | `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the bound too |
 | `test_the_detached_board_child_reports_an_escalated_milestone_inside_an_ok_envelope:10210` | reshaped | `DB::test_the_board_child_reports_an_escalated_milestone_inside_an_ok_envelope` | rows `milestone-raises`, `late-claim` |
-| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | reshaped | `DB::test_a_reported_board_engine_error_is_an_error_report` | `am`'s `HANDLED` is `REPORTED_ERRORS` (`RE`) |
+| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | left | | the board engine catches every `Exception` of a milestone, so only its graph runner can raise a `REPORTED_ERRORS` error, and no edge makes it raise (Finding 50) |
 | `test_the_detached_board_child_writes_no_report_for_an_unhandled_engine_error:10254` | reshaped | `DB::test_an_unreported_board_engine_error_writes_no_report` | the traceback in the log is the replay's (Finding 48) |
 | `test_detach_board_on_a_board_with_nothing_open_still_hands_off:10273` | reshaped | `DB::test_a_board_with_nothing_open_still_hands_off` | |
 | `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | reshaped | `DB::test_an_existing_board_log_is_refused_and_nothing_is_detached` | the exclusive create is `harness`'s |

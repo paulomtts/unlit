@@ -368,6 +368,16 @@ def a_lease_row(w: Wired, holder: LeaseHolder) -> None:
         connection.commit()
 
 
+def events(w: Wired) -> list[tuple[str, str]]:
+    """Each event `w`'s store holds, of every run, oldest first, as `(run_id, kind)`; none while the store has no
+    `events` table."""
+    with w.app.run_store.connect() as connection:
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is None:
+            return []
+        rows = connection.execute("SELECT run_id, kind FROM events ORDER BY seq").fetchall()
+    return [(row["run_id"], row["kind"]) for row in rows]
+
+
 def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:
     """Make the card `title` blocked by the card `blocker` too, through `unlit export` and `unlit import --yes` of the
     whole board, since `unlit add` and `unlit update` refuse an edge that closes a cycle."""

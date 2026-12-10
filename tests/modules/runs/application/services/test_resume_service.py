@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 
 from tests.fakes.edges import HERE, NOW, REPO, SANDBOX
+from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Garbles
 from tests.modules.runs.application.wired import (
     TASK_PHASES,
@@ -13,6 +14,7 @@ from tests.modules.runs.application.wired import (
     RunSeed,
     Wired,
     a_lease_row,
+    events,
     wired,
 )
 from tests.modules.runs.builders import a_milestone_run
@@ -27,7 +29,6 @@ from unlit.modules.runs.domain.errors import (
     UnknownRunError,
 )
 from unlit.modules.runs.domain.models import Run, RunConfig
-from unlit.modules.workflow.domain.command_result import CommandResult
 
 PREFIX = "t"
 RUN_ID = "20260101T000000Z-00000000"
@@ -38,7 +39,7 @@ CARDS = [CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")]
 WORKTREE = REPO / ".claude/worktrees" / "t/task-c-00000000"
 INTEGRATE_WORKTREE = REPO / ".claude/worktrees/t-integrate"
 DIRECTORIES = [str(WORKTREE), str(INTEGRATE_WORKTREE)]
-PASSED = CommandResult(0, "", "")
+PASSED = a_result()
 SUITES = [(["old"], PASSED), (["new"], PASSED), (["x"], PASSED)]
 """The verification commands the rows record or pass, each passing."""
 PROBES = {"bwrap": 0, "unshare": 0}
@@ -130,15 +131,6 @@ def stored(w: Wired, run_id: str = RUN_ID) -> Run:
     run = w.run(run_id)
     assert run is not None
     return run
-
-
-def events(w: Wired) -> list[tuple[str, str]]:
-    """Each event the store holds, oldest first, as `(run_id, kind)`; none while the store has no `events` table."""
-    with w.app.run_store.connect() as connection:
-        if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is None:
-            return []
-        rows = connection.execute("SELECT run_id, kind FROM events ORDER BY seq").fetchall()
-    return [(row["run_id"], row["kind"]) for row in rows]
 
 
 def probed(w: Wired) -> list[str]:
