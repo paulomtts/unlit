@@ -33,7 +33,7 @@ from unlit.modules.runs.application.services.board_preflight_service import Boar
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
-from unlit.modules.runs.application.services.card_run_service import CardRunService
+from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
@@ -264,10 +264,12 @@ class Wired:
         ports = self.app.ports.runs
         return CardRunService(self.card_preflights(), ports.records, self.drivers, self._comments(), self.fakes.clock)
 
-    def task_resumes(self) -> TaskResumeService:
+    def task_resumes(self, drivers: DriverFactory | None = None) -> TaskResumeService:
+        """A task resume as `bootstrap/` builds it, its driver made by `drivers` (`self.drivers` when none is given)."""
         ports = self.app.ports.runs
         return TaskResumeService(
-            ports.records, ports.board, self.drivers, self._comments(), self.fakes.clock, ports.steps.workflow_digests,
+            ports.records, ports.board, self.drivers if drivers is None else drivers, self._comments(),
+            self.fakes.clock, ports.steps.workflow_digests,
         )
 
     def resumes(self) -> ResumeService:
