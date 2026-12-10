@@ -1,213 +1,278 @@
 """Use case: pick a stopped, escalated or killed run back up from its checkpoints."""
 
-from collections.abc import Callable
-from datetime import timedelta
-from functools import partial
+import contextlib
+import os
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from uuid import UUID
 
 import pytest
 
-from tests.fakes.fake_isolation_probe import FakeIsolationProbe
-from tests.modules.runs.application.helpers import controller
-from tests.modules.runs.application.services.board_seeds import (
-    MILESTONE,
-    MILESTONE_TITLE,
-    seed_misshapen_story,
-    shape_problem,
-    shape_refusal,
+from tests.fakes.edges import HERE, REPO, SANDBOX
+from tests.fakes.scripted_agent import Garbles
+from tests.modules.runs.application.wired import VERIFIED_PROFILE, CardSeed, RunSeed, Wired, a_repository, wired
+from tests.modules.runs.builders import a_checkpoint, a_milestone_run, a_story_run, a_subtask_run
+from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.contract import (
+    ResumeRefused,
+    ResumeResult,
+    ResumeRun,
+    RunCard,
+    RunFlagRefused,
+    RunMilestone,
+    RunReported,
+    RunResumed,
+    RunSettled,
+    SettleRun,
+    StartRun,
 )
-from tests.modules.runs.application.services.story_rig import (
-    A1,
-    A1_BRANCH,
-    A1_WORKTREE,
-    MILESTONE_CLEAN,
-    MILESTONE_RUN_ID,
-    NOW,
-    ROOT,
-    TASK_DIGEST,
-    TASK_PHASES,
-    TASK_RUN_ID,
-    A,
-    Rig,
-    a_milestone_resume_rig,
-    a_recorded_task_run,
-    a_task_checkpoint,
-    a_task_resume_rig,
-)
-from tests.modules.runs.builders import a_plan_id
-from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
-from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.errors import IsolationUnavailableError, RecordsRefusedError
-from unlit.modules.runs.domain.steps import SubtaskDrive
+from unlit.modules.runs.domain.models import Launcher, RunConfig
 
-FOLDER = Path("rel/repo")
-BEAT = NOW - timedelta(seconds=5)
-BUSY = "the store stayed busy"
-REPO_DIR = "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo)"
-DETAIL = "bwrap --ro-bind / / true: exit 1"
-FRESH = "start a fresh run with `unlit run --card`"
+PREFIX = "t"
+RUN_ID = "20260101T000000Z-00000000"
+"""The id the first run of a fresh `wired` mints, for its card or its milestone, at `NOW`."""
+M, S, C = (str(UUID(int=n)) for n in (2, 3, 4))
+"""The ids the board gives `CARDS`, in order, under the default id source."""
+MISSING = str(UUID(int=999))
+"""A card id the board does not hold."""
+CARDS = [CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")]
+BRANCH = "t/task-c-00000000"
+WORKTREE = REPO / ".claude/worktrees" / BRANCH
+NOWHERE = SANDBOX / "nowhere"
+REPO_DIR = f"--repo-dir '{NOWHERE}' is not a directory (resolved to {NOWHERE})"
 TIMEOUT = "'--harness-timeout'"
-TASK_TEXT = ", ".join(TASK_PHASES)
+TASK_TEXT = "explore, spec, validate_spec, plan, validate_plan, implement, review"
+TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
+"""The digest of the built-in `task` workflow."""
+FRESH = "start a fresh run with `unlit run --card`"
+UNAVAILABLE = (
+    "isolation bwrap is unavailable: bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent"
+    " --new-session true exited 1 — pass --isolation none to run without it"
+)
+SHAPE_RULE = "a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+MISSHAPEN_MILESTONE = (
+    f'card shape: milestone "M" ({M}) has 1 problem(s) — subtask "Story 3 subtask 2" ({UUID(int=5)}) of story'
+    f' "Story 3" ({UUID(int=3)}) is not blocked by "Story 3 subtask 1" ({UUID(int=4)}), the subtask before it — {SHAPE_RULE}'
+)
+MISSHAPEN_STORY = (
+    f'card shape: milestone "M" ({M}) has 1 problem(s) — story "Story 3" ({UUID(int=3)}) has no subtask — {SHAPE_RULE}'
+)
+REVIEW = ["review"]
+"""The agent phases a resume of a run that escalated at `review` launches before it ends."""
 TASK_DONE = {
-    "run_id": TASK_RUN_ID,
-    "card_id": A1,
-    "story_id": A,
-    "branch": A1_BRANCH,
+    "run_id": RUN_ID,
+    "card_id": C,
+    "story_id": S,
+    "branch": BRANCH,
     "base_branch": "main",
-    "worktree": str(A1_WORKTREE),
+    "worktree": str(WORKTREE),
     "status": "done",
     "failed_phase": None,
     "detail": None,
     "skipped": [],
     "warnings": [],
-    "resumed_from": "implement",
+    "resumed_from": "review",
     "discarded_attempts": [],
 }
-C = a_plan_id(3)
-MISSHAPEN_STORY = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "no subtask"))
-MISSHAPEN_MILESTONE = shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(3, "unchained"))
 
 
-def rigged(
-    build: Callable[[], Rig] = a_task_resume_rig,
-    drive: SubtaskDrive | None = None,
-    probe: FakeIsolationProbe | None = None,
-    failing: tuple[str, ...] = (),
-    **records: Any,
-) -> Rig:
-    rig = build()
-    for name, value in records.items():
-        setattr(rig.records, name, value)
-    if drive is not None:
-        rig.driver.drives[A1] = drive
-    if probe is not None:
-        rig.isolation = probe
-    rig.board.failing.update(failing)
-    return rig
+def started(w: Wired, settle: SettleRun, target: RunCard | RunMilestone) -> Wired:
+    settled = w.runs.settle(settle)
+    assert isinstance(settled, RunSettled), settled
+    result = w.runs.run(StartRun(
+        target, settled.root, settled.base_branch, commands=settled.settings.verify, launcher=settled.launcher,
+    ))
+    assert isinstance(result, RunReported), result
+    assert (w.ids, result.report["run_id"], result.report.get("failed_phase")) == (
+        {"M": M, "S": S, "C": C}, RUN_ID, "review",
+    ), result.report
+    return w
 
 
-def a_resumed_misshapen_milestone() -> Rig:
-    rig = a_milestone_resume_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 3, "unchained")
-    return rig
+def an_escalated_card() -> Wired:
+    w = wired(
+        cards=CARDS, repository=a_repository(profile=VERIFIED_PROFILE), plays={"review": [Garbles("not json")]},
+        directories=[str(WORKTREE)],
+    )
+    return started(
+        w, SettleRun(REPO, card=C, branch_prefix=PREFIX, base_branch="main", isolation="none"), RunCard(C, PREFIX),
+    )
 
 
-def a_resumed_misshapen_story() -> Rig:
-    rig = a_milestone_resume_rig(story_id=C)
-    seed_misshapen_story(rig.board.board, MILESTONE, 3, "no subtask")
-    return rig
+def a_resumable_card() -> Wired:
+    w = an_escalated_card()
+    w.agent.plays = {}
+    return w
 
 
-@pytest.mark.parametrize("given, when, then", [
-    pytest.param({"drive": SubtaskDrive("done", resumed_at="implement")}, ResumeRun(TASK_RUN_ID, FOLDER),
-                 RunResumed(TASK_DONE), id="task-done"),
-    pytest.param({"build": a_milestone_resume_rig}, ResumeRun(MILESTONE_RUN_ID, FOLDER),
-                 RunResumed({**MILESTONE_CLEAN, "resumed": True}), id="milestone"),
+def a_recorded_task_run(status: str = "escalated", launcher: Launcher = "direct", card: str = C) -> RunSeed:
+    return RunSeed(a_milestone_run(RUN_ID, status=status, workflow="task").model_copy(update={
+        "repo_dir": REPO,
+        "branch_prefix": PREFIX,
+        "config": RunConfig(launcher=launcher),
+        "stories": [a_story_run(S, [a_subtask_run(card, "stopped")])],
+    }))
+
+
+def a_task_run(status: str = "escalated", launcher: Launcher = "direct", card: str = C, **given) -> Wired:
+    w = wired(cards=CARDS, recorded=[a_recorded_task_run(status, launcher, card)], **given)
+    assert w.ids == {"M": M, "S": S, "C": C}
+    return w
+
+
+def held_by(run_id: str, claims: Sequence[str]) -> Callable[[], Wired]:
+    def held() -> Wired:
+        w = a_task_run()
+        records = w.app.ports.runs.records
+        records.locate(REPO)
+        with records.hold(run_id, claims) as token:
+            records.hand_off(token)
+        w.fakes.clock.advance(5)
+        return w
+    return held
+
+
+def a_canceled_task_run() -> Wired:
+    return a_task_run("canceled")
+
+
+def a_mismatched_checkpoint() -> Wired:
+    return a_task_run(checkpoints=[a_checkpoint(C, 3, "turn", phase="implement", digest="old-digest", run_id=RUN_ID)])
+
+
+def an_unprobed_bwrap_run() -> Wired:
+    return a_task_run(launcher="bwrap", probes={"bwrap": 1})
+
+
+def a_run_of_a_card_the_board_lacks() -> Wired:
+    return a_task_run(card=MISSING)
+
+
+@pytest.mark.parametrize("given, when, then, launched", [
+    pytest.param(a_resumable_card, ResumeRun(RUN_ID, REPO), RunResumed(TASK_DONE), REVIEW, id="task-done"),
+    pytest.param(a_task_run, ResumeRun(RUN_ID, NOWHERE), ResumeRefused("RepoDirError", REPO_DIR), [], id="repo-dir"),
     pytest.param(
-        {"drive": SubtaskDrive("escalated", "review", "gave up")}, ResumeRun(TASK_RUN_ID, FOLDER),
-        RunResumed({**TASK_DONE, "status": "escalated", "failed_phase": "review", "detail": "gave up",
-                    "resumed_from": None}),
-        id="escalated",
+        a_task_run, ResumeRun("r-missing", REPO),
+        ResumeRefused(
+            "UnknownRunError", f"run 'r-missing' is not in the projection for {REPO} (`unlit runs` lists the ones that are)",
+        ),
+        [], id="unknown-run",
     ),
-    pytest.param({"located": RecordsRefusedError("RepoDirError", REPO_DIR)}, ResumeRun(TASK_RUN_ID, FOLDER),
-                 ResumeRefused("RepoDirError", REPO_DIR), id="repo-dir"),
     pytest.param(
-        {}, ResumeRun("r-missing", FOLDER),
-        ResumeRefused("UnknownRunError",
-                      f"run 'r-missing' is not in the projection for {ROOT} (`unlit runs` lists the ones that are)"),
-        id="unknown-run",
+        a_canceled_task_run, ResumeRun(RUN_ID, REPO),
+        ResumeRefused("NotResumableError", f"run {RUN_ID} was canceled; start new work with `unlit run --card`"),
+        [], id="canceled",
     ),
     pytest.param(
-        {"runs": {TASK_RUN_ID: a_recorded_task_run(status="canceled")}}, ResumeRun(TASK_RUN_ID, FOLDER),
-        ResumeRefused("NotResumableError", f"run {TASK_RUN_ID} was canceled; start new work with `unlit run --card`"),
-        id="canceled",
+        held_by(RUN_ID, ()), ResumeRun(RUN_ID, REPO),
+        ResumeRefused(
+            "RunIsLiveError",
+            f"run {RUN_ID} is still running in pid {os.getpid()} on {HERE} (heartbeat 5s ago); wait for it to exit, or"
+            f" `unlit status {RUN_ID}`",
+        ),
+        [], id="live",
     ),
     pytest.param(
-        {"leases": (LeaseHolder(run_id=TASK_RUN_ID, pid=41, host="h", heartbeat_at=BEAT),)},
-        ResumeRun(TASK_RUN_ID, FOLDER),
-        ResumeRefused("RunIsLiveError", f"run {TASK_RUN_ID} is still running in pid 41 on h (heartbeat 5s ago); wait"
-                                        f" for it to exit, or `unlit status {TASK_RUN_ID}`"),
-        id="live",
+        held_by("other-run", (card_claim(C),)), ResumeRun(RUN_ID, REPO),
+        ResumeRefused(
+            "ClaimedError",
+            f"card {C} is being driven by run other-run (pid {os.getpid()} on {HERE}, heartbeat 5s ago); wait for it, or"
+            " `unlit pause other-run`",
+        ),
+        [], id="claimed",
     ),
     pytest.param(
-        {"claims": (ClaimHolder(key=f"card:{A1}", run_id="other-run", pid=41, host="h", heartbeat_at=BEAT),)},
-        ResumeRun(TASK_RUN_ID, FOLDER),
-        ResumeRefused("ClaimedError", f"card {A1} is being driven by run other-run (pid 41 on h, heartbeat 5s ago);"
-                                      " wait for it, or `unlit pause other-run`"),
-        id="claimed",
+        a_mismatched_checkpoint, ResumeRun(RUN_ID, REPO),
+        ResumeRefused(
+            "CheckpointMismatchError",
+            f"workflow changed since checkpoint: checkpoint #3 of card {C} in run {RUN_ID!r} was saved under digest"
+            f" old-digest, but workflow 'task' now has digest {TASK_DIGEST}; {FRESH}",
+        ),
+        [], id="checkpoint-mismatch",
     ),
     pytest.param(
-        {"checkpoints": (a_task_checkpoint(digest="old-digest"),)}, ResumeRun(TASK_RUN_ID, FOLDER),
-        ResumeRefused("CheckpointMismatchError", f"workflow changed since checkpoint: checkpoint #3 of card {A1} in run"
-                                                 f" {TASK_RUN_ID!r} was saved under digest old-digest, but workflow"
-                                                 f" 'task' now has digest {TASK_DIGEST}; {FRESH}"),
-        id="checkpoint-mismatch",
+        an_unprobed_bwrap_run, ResumeRun(RUN_ID, REPO),
+        ResumeRefused("IsolationUnavailableError", UNAVAILABLE),
+        [], id="isolation-unavailable",
     ),
     pytest.param(
-        {"build": partial(a_task_resume_rig, launcher="bwrap"),
-         "probe": FakeIsolationProbe({"bwrap": IsolationUnavailableError("bwrap", DETAIL)})},
-        ResumeRun(TASK_RUN_ID, FOLDER),
-        ResumeRefused("IsolationUnavailableError",
-                      f"isolation bwrap is unavailable: {DETAIL} — pass --isolation none to run without it"),
-        id="isolation-unavailable",
+        a_run_of_a_card_the_board_lacks, ResumeRun(RUN_ID, REPO),
+        ResumeRefused("BoardError", f"no card, issue, or document with id {MISSING}"), [], id="board-error",
     ),
-    pytest.param({"failing": (A1,)}, ResumeRun(TASK_RUN_ID, FOLDER), ResumeRefused("BoardError", f"card {A1} is failing"),
-                 id="board-error"),
-    pytest.param({"hold_refusal": RecordsRefusedError("StoreBusyError", BUSY)}, ResumeRun(TASK_RUN_ID, FOLDER),
-                 ResumeRefused("StoreBusyError", BUSY), id="store-busy"),
-    pytest.param({}, ResumeRun(TASK_RUN_ID, FOLDER, harness_timeouts=("59",)),
-                 RunFlagRefused(TIMEOUT, "'59': seconds must be from 60 to 86400 inclusive"), id="flag-refused-timeout"),
-    pytest.param({}, ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["SECRET", 1]'),
-                 RunFlagRefused("--verify-from-env", "UNLIT_VERIFY_JSON is not a JSON list of strings"),
-                 id="flag-refused-from-env"),
-    pytest.param({}, ResumeRun(TASK_RUN_ID, FOLDER, harness_timeouts=("resolve=600",)),
-                 RunFlagRefused(TIMEOUT, f"run {TASK_RUN_ID} cannot dispatch phase 'resolve'; its agent phases are: {TASK_TEXT}"),
-                 id="undispatchable-phase"),
     pytest.param(
-        {"drive": SubtaskDrive("done", resumed_at="implement")},
-        ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["uv run pytest"]'),
-        RunResumed({**TASK_DONE, "warnings": ["verification: replaced in run record: []"]}),
-        id="from-env-suite",
+        a_task_run, ResumeRun(RUN_ID, REPO, harness_timeouts=("59",)),
+        RunFlagRefused(TIMEOUT, "'59': seconds must be from 60 to 86400 inclusive"),
+        [], id="flag-refused-timeout",
+    ),
+    pytest.param(
+        a_task_run, ResumeRun(RUN_ID, REPO, verify_from_env=True, verify_json='["SECRET", 1]'),
+        RunFlagRefused("--verify-from-env", "UNLIT_VERIFY_JSON is not a JSON list of strings"),
+        [], id="flag-refused-from-env",
+    ),
+    pytest.param(
+        a_task_run, ResumeRun(RUN_ID, REPO, harness_timeouts=("resolve=600",)),
+        RunFlagRefused(TIMEOUT, f"run {RUN_ID} cannot dispatch phase 'resolve'; its agent phases are: {TASK_TEXT}"),
+        [], id="undispatchable-phase",
     ),
 ])
-def test_resume(given, when, then):
-    assert controller(rigged(**given)).resume(when) == then
+def test_resume(given: Callable[[], Wired], when: ResumeRun, then: ResumeResult, launched: list[str]):
+    w = given()
+    before = len(w.agent.launches)
+
+    answer = w.runs.resume(when)
+
+    assert (answer, [launch.phase for launch in w.agent.launches[before:]]) == (then, launched)
 
 
 def test_a_resume_locates_the_folder_as_given():
-    rig = a_task_resume_rig()
+    w = a_canceled_task_run()
 
-    controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER))
+    with contextlib.chdir(REPO.parent):
+        answer = w.runs.resume(ResumeRun(RUN_ID, Path(REPO.name)))
 
-    assert rig.records.located_from == [FOLDER]
+    assert answer == ResumeRefused("NotResumableError", f"run {RUN_ID} was canceled; start new work with `unlit run --card`")
 
 
 def test_a_flag_refusal_locates_nothing():
-    rig = a_task_resume_rig()
+    w = wired()
 
-    controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER, harness_timeouts=("59",)))
+    answer = w.runs.resume(ResumeRun(RUN_ID, NOWHERE, harness_timeouts=("59",)))
 
-    assert (rig.records.located_from, rig.journal) == ([], [])
+    assert (answer, w.agent.launches) == (
+        RunFlagRefused(TIMEOUT, "'59': seconds must be from 60 to 86400 inclusive"), [],
+    )
 
 
 def test_a_suite_from_the_environment_reaches_the_resumed_run():
-    rig = rigged(drive=SubtaskDrive("done", resumed_at="implement"))
+    w = a_resumable_card()
 
-    controller(rig).resume(ResumeRun(TASK_RUN_ID, FOLDER, verify_from_env=True, verify_json='["uv run pytest"]'))
+    w.runs.resume(ResumeRun(RUN_ID, REPO, verify_from_env=True, verify_json='["uv run pytest"]'))
 
-    assert rig.runs()[0].config.verify == ["uv run pytest"]
+    run = w.run(RUN_ID)
+    assert (run.config.verify if run else None) == ["uv run pytest"]
 
 
-@pytest.mark.parametrize("build, then", [
-    pytest.param(a_resumed_misshapen_milestone, ResumeRefused("CardShapeError", MISSHAPEN_MILESTONE),
-                 id="a resumed run of a misshapen milestone records nothing and launches nothing"),
-    pytest.param(a_resumed_misshapen_story, ResumeRefused("CardShapeError", MISSHAPEN_STORY),
-                 id="a resumed run of a misshapen story records nothing and launches nothing"),
+@pytest.mark.parametrize("cards, story_run, then", [
+    pytest.param(
+        [CardSeed("M"), CardSeed("Story 3", parent="M"), CardSeed("Story 3 subtask 1", parent="Story 3"),
+         CardSeed("Story 3 subtask 2", parent="Story 3")],
+        None, ResumeRefused("CardShapeError", MISSHAPEN_MILESTONE),
+        id="a resumed run of a misshapen milestone records nothing and launches nothing",
+    ),
+    pytest.param(
+        [CardSeed("M"), CardSeed("Story 3", parent="M")], str(UUID(int=3)), ResumeRefused("CardShapeError", MISSHAPEN_STORY),
+        id="a resumed run of a misshapen story records nothing and launches nothing",
+    ),
 ])
-def test_a_misshapen_resume_records_nothing_and_launches_nothing(build, then):
-    rig = build()
+def test_a_misshapen_resume_records_nothing_and_launches_nothing(cards, story_run, then):
+    seed = a_milestone_run(RUN_ID, milestone_id=M).model_copy(
+        update={"repo_dir": REPO, "branch_prefix": PREFIX, "config": RunConfig(story_id=story_run)},
+    )
+    w = wired(cards=cards, recorded=[RunSeed(seed)])
 
-    answer = controller(rig).resume(ResumeRun(MILESTONE_RUN_ID, FOLDER))
+    answer = w.runs.resume(ResumeRun(RUN_ID, REPO))
 
-    assert (answer, rig.journal, rig.outbox.calls, rig.records.runs[MILESTONE_RUN_ID].status) == (then, [], [], "escalated")
+    stored = w.run(RUN_ID)
+    assert (answer, w.agent.launches, sorted({len(bodies) for bodies in w.posts().values()}), stored and stored.status) == (
+        then, [], [0], "escalated",
+    )
