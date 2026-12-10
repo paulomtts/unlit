@@ -87,7 +87,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     the module's own `RefusedValueError`, which carries the class name and text of the error first raised and is raised
     where a value is refused: reading the database, replaying or rendering its events, taking or adopting a lease,
     recording a control and checking its command. Every refusal keeps its `type` and message; any other `ValueError`
-    propagates (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`).
+    propagates (`tests/modules/runstore/application/test_record_phase.py::test_a_value_error_from_the_journal_propagates`;
+    the refusal side is
+    `tests/modules/runstore/adapters/test_runs_database.py::test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name`).
     Closed by the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal).
 31. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
     control fields printed `.isoformat()` (`T`); milestone 0's recordings hold the space form for `status` tree
@@ -513,7 +515,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_render_is_one_line_of_json_by_default:82` | reshaped | `T::test_engine_show_prints_am_s_envelope` | row `compact`; `render` is `engine_show` |
 | `test_render_indents_under_pretty:88` | reshaped | `T::test_engine_show_prints_am_s_envelope` | row `indented` |
 | `test_ok_envelope_matches_brds_shape:94` | reshaped | `T::test_engine_show_prints_am_s_envelope` | `{"ok": true, "data"}` as `engine_show` prints it |
-| `test_error_envelope_carries_the_exception_class_name_and_message:98` | reshaped | `T::test_engine_fail_prints_the_error_envelope_and_exits_with_3`, `I::test_status` | the class name is `StatusRefused.kind` (rows `store-schema`, `store-busy`, `corrupt-journal`, `validation`) |
+| `test_error_envelope_carries_the_exception_class_name_and_message:98` | reshaped | `T::test_engine_fail_prints_the_error_envelope_and_exits_with_3`, `I::test_status` | the class name is `StatusRefused.kind` (rows `store-schema`, `validation`); a busy store's kind is `D::test_reading_turns_an_operational_error_into_a_store_error` row `busy` |
 | `test_render_survives_a_path_in_the_payload:106` | reshaped | `T::test_engine_show_prints_am_s_envelope` | a `Path` and a `datetime` as `str()` |
 | `test_mint_run_id_is_the_timestamp_and_the_cards_short_id:113` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_is_the_utc_timestamp_dash_the_short_id` | `mint_run_id` is `runs`' logic (card `7cccc24d`) |
 | `test_mint_run_id_refuses_something_that_is_not_a_card_id:121` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_refuses_what_is_not_a_card_id` | the exact message |
@@ -1023,8 +1025,8 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | reshaped | `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry`, `ZC::test_reset` | row `live-at-hold` |
 | `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | reshaped | `ZS::test_the_status_is_reread_under_the_hold_and_a_done_run_is_never_overwritten` | |
 | `test_reset_of_a_run_whose_journal_is_torn_mid_file_succeeds_and_leaves_the_file:15145` | left | | no journal file exists in `unlit`: the events are rows of `runs.db` (Finding 8) |
-| `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left |  | `unlit` has no journal file; the members of `status`'s refusals are `I::test_status` rows `corrupt-journal` and `store-busy`, and `HANDLED` is the `run` command's table |
-| `test_handled_takes_store_busy_error:15178` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`, `I::test_status` | row `records-refused-store-busy` of `CN`; row `store-busy` of `I` |
+| `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left |  | `unlit` has no journal file, so `status` has no corrupt-journal refusal; a busy read is `D::test_reading_turns_an_operational_error_into_a_store_error` row `busy`, and `HANDLED` is the `run` command's table |
+| `test_handled_takes_store_busy_error:15178` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`, `D::test_reading_turns_an_operational_error_into_a_store_error` | row `records-refused-store-busy` of `CN`; row `busy` of `D` |
 | `test_a_cancel_of_a_dead_run_points_at_am_resume_and_am_reset:15189` | reshaped | `ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`, `QA::test_a_refused_request_writes_nothing`, `QC::test_cancel` | rows `dead-no-lease`, `dead-lease`; rows `no-lease`, `dead-lease`; row `dead-run` |
 | `test_resume_refuses_a_reset_run_as_cancelled_and_writes_nothing:15219` | reshaped | `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written`, `VS::test_a_refused_resume_reads_no_more_and_writes_nothing` | the reset half; row `reset-run` |
 | `test_status_of_a_clean_run_is_checked_and_otherwise_unchanged:15380` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live`, `I::test_status` | row `clean`; row `by-id-in-project` |

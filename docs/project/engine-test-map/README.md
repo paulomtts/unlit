@@ -803,9 +803,11 @@ nothing to close.
      raised where a value is refused: reading the database, replaying or rendering its events, taking or adopting a
      lease, recording a control and checking its command. Every refusal keeps its `type` and message; any other
      `ValueError` propagates
-     (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`). Closed by
-     the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal). [test_cli.md,
-     Finding 30](test_cli.md#findings)
+     (`tests/modules/runstore/application/test_record_phase.py::test_a_value_error_from_the_journal_propagates`; the
+     refusal side is
+     `tests/modules/runstore/adapters/test_runs_database.py::test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name`).
+     Closed by the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal).
+     [test_cli.md, Finding 30](test_cli.md#findings)
 171. In `am`, `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt; its callers
     pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
     line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every

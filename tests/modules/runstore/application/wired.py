@@ -15,7 +15,10 @@ from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.contract import (
     CheckpointEntry,
     HoldRun,
+    PhaseEntry,
+    RecordAttempt,
     Recorded,
+    RecordPhase,
     RecordRun,
     RecordStory,
     RecordSubtaskRow,
@@ -40,8 +43,10 @@ NEWER_REFUSAL: str = str(StoreSchemaError(RUNS_DB, NEWER_VERSION, 1))
 
 @dataclass(frozen=True)
 class RecordedRunSeed:
-    """One run `wired` records before the test starts: its row, its stories, each subtask under its story's
-    `card_id`, and each checkpoint under its card's id, all in `repository`."""
+    """One run `wired` records before the test starts: its row (with `config` when given), its stories, each subtask
+    under its story's `card_id`, each phase and each attempt under its story's and card's ids, and each checkpoint
+    under its card's id, all in `repository`. A phase is `(story id, card id, phase)`; an attempt is `(story id, card
+    id, phase name, attempt)`, the attempt as `Attempt.model_dump(mode="json")` gives it."""
 
     id: str
     repository: Path = REPO
@@ -49,11 +54,14 @@ class RecordedRunSeed:
     stories: tuple[Mapping[str, object], ...] = ()
     subtasks: tuple[tuple[str, Mapping[str, object]], ...] = ()
     checkpoints: tuple[tuple[str, CheckpointEntry], ...] = ()
+    config: Mapping[str, object] | None = None
+    phases: tuple[tuple[str, str, PhaseEntry], ...] = ()
+    attempts: tuple[tuple[str, str, str, Mapping[str, object]], ...] = ()
 
     def run_row(self) -> dict[str, object]:
         """The run's row as `RecordRun` takes it: `id`, `workflow` `task`, `repo_dir`, `base_branch` `main`,
-        `branch_prefix` `t` and `status`."""
-        return {
+        `branch_prefix` `t` and `status`, and `config` as a dict when the seed sets one."""
+        row: dict[str, object] = {
             "id": self.id,
             "workflow": "task",
             "repo_dir": str(self.repository),
@@ -61,6 +69,9 @@ class RecordedRunSeed:
             "branch_prefix": "t",
             "status": self.status,
         }
+        if self.config is not None:
+            row["config"] = dict(self.config)
+        return row
 
 
 @dataclass(frozen=True)
@@ -82,6 +93,10 @@ def _record(app: App, seed: RecordedRunSeed) -> None:
     strays = [story_id for story_id, _ in seed.subtasks if story_id not in story_ids]
     if strays:
         raise AssertionError(f"seed {seed.id!r} has subtasks under stories it does not have: {strays!r}")
+    cards = {(story_id, subtask["card_id"]) for story_id, subtask in seed.subtasks}
+    orphans = [(story_id, card_id) for story_id, card_id, *_ in (*seed.phases, *seed.attempts) if (story_id, card_id) not in cards]
+    if orphans:
+        raise AssertionError(f"seed {seed.id!r} has phases or attempts under cards it does not have: {orphans!r}")
     seed.repository.mkdir(parents=True, exist_ok=True)
     held = app.runstore.hold_run(HoldRun(seed.repository, seed.id))
     if not isinstance(held, RunHeld):
@@ -92,6 +107,10 @@ def _record(app: App, seed: RecordedRunSeed) -> None:
             _recorded(seed, app.runstore.record_story(RecordStory(story)))
         for story_id, subtask in seed.subtasks:
             _recorded(seed, app.runstore.record_subtask_row(RecordSubtaskRow(story_id, subtask)))
+        for story_id, card_id, phase in seed.phases:
+            _recorded(seed, app.runstore.record_phase(RecordPhase(story_id, card_id, phase)))
+        for story_id, card_id, phase_name, attempt in seed.attempts:
+            _recorded(seed, app.runstore.record_attempt(RecordAttempt(story_id, card_id, phase_name, attempt)))
         for card_id, entry in seed.checkpoints:
             _recorded(seed, app.runstore.save_checkpoint(SaveCheckpoint(card_id, entry)))
     finally:
@@ -112,8 +131,8 @@ def wired(
 
     `FakeProcesses(host, alive)` replaces the default processes when `alive` is given or `host` is not `HERE`;
     `logs_polls` and `watch_polls` replace their defaults when given. A seed the store does not record raises
-    `AssertionError` naming the seed, a seed with a subtask under a story it does not have included; a row the run
-    models refuse raises their `ValidationError`."""
+    `AssertionError` naming the seed, a seed with a subtask under a story it does not have, or a phase or an attempt
+    under a card it does not have, included; a row the run models refuse raises their `ValidationError`."""
     given: dict[str, Any] = {}
     if alive is not None or host != HERE:
         given["processes"] = FakeProcesses(host, alive)
@@ -165,6 +184,21 @@ def bad_event(run_id: str, *, kind: str = "run_upsert", payload: str = "{}") -> 
             " SELECT ?, ?, COALESCE(MAX(run_seq), 0) + 1, ?, ?, 1, ?, 'live' FROM events WHERE run_id = ?",
             (found[0], run_id, "2026-01-01T00:00:00Z", kind, payload, run_id),
         )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def rewrite_run(run_id: str, **columns: object) -> None:
+    """Set each of `columns` of `RUNS_DB`'s `runs` row `run_id` to its value, foreign keys off, writing no event, for a
+    row the controller never writes. A `run_id` with no `runs` row raises `LookupError`, nothing written."""
+    connection = sqlite3.connect(RUNS_DB)
+    try:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        if connection.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone() is None:
+            raise LookupError(f"run {run_id!r} has no runs row")
+        assignments = ", ".join(f"{column} = ?" for column in columns)
+        connection.execute(f"UPDATE runs SET {assignments} WHERE id = ?", (*columns.values(), run_id))
         connection.commit()
     finally:
         connection.close()
