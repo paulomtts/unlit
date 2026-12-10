@@ -20,6 +20,7 @@ from tests.modules.workflow.application.wired import (
     declared_workflows,
     held_elsewhere,
     lock_free,
+    lock_path,
     no_wait_lock,
     released,
     relocated,
@@ -240,3 +241,13 @@ def test_a_lock_held_elsewhere_is_refused_for_the_block_only():
         inside = lock_free(REPO)
 
     assert (inside, lock_free(REPO)) == (False, True)
+
+
+def test_the_lock_path_is_the_file_a_busy_lock_names():
+    w = wired(busy=[REPO])
+
+    with pytest.raises(RepositoryLockTimeoutError) as refused:
+        with no_wait_lock(w).held(str(REPO)):
+            pass
+
+    assert str(refused.value) == f"timed out after 0s waiting for the git lock {lock_path(REPO)}"

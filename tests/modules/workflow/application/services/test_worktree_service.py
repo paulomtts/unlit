@@ -30,13 +30,13 @@ from tests.modules.workflow.application.services.worktree_answers import (
     rev_list,
     status,
 )
-from tests.modules.workflow.application.wired import Wired, no_wait_lock, wired
+from tests.modules.workflow.application.wired import Wired, lock_path, no_wait_lock, wired
 from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.domain.errors import GitError, RepositoryLockTimeoutError
 
-BUSY = RepositoryLockTimeoutError("timed out", repo=REPO)
+BUSY = RepositoryLockTimeoutError(f"timed out after 0s waiting for the git lock {lock_path(REPO)}", repo=REPO)
 
 KEYS = ["branch", "worktree", "branch_existed", "worktree_existed", "created", "commit_count"]
 ARGS = {"branch": BRANCH, "base": BASE, "worktree": WT, "repo_dir": REPO}
@@ -237,9 +237,7 @@ def test_ensure(given, when, then, calls):
     if isinstance(then, GitError):
         assert outcome is then
     elif isinstance(then, RepositoryLockTimeoutError):
-        assert (type(outcome), then.args[0] in str(outcome), getattr(outcome, "repo", None)) == (
-            RepositoryLockTimeoutError, True, then.repo,
-        )
+        assert (type(outcome), str(outcome), getattr(outcome, "repo", None)) == (RepositoryLockTimeoutError, str(then), then.repo)
     elif isinstance(then, ValueError):
         assert (type(outcome), str(outcome)) == (ValueError, str(then))
     else:

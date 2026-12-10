@@ -48,8 +48,8 @@ BASE = "main"
 """The base branch of `REPO`."""
 
 __all__ = [
-    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "held_elsewhere", "lock_free", "no_wait_lock", "relocated",
-    "released", "running", "wired",
+    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "held_elsewhere", "lock_free", "lock_path",
+    "no_wait_lock", "relocated", "released", "running", "wired",
 ]
 
 _BUSY: list[int] = []
@@ -160,10 +160,15 @@ def no_wait_lock(w: Wired) -> RepositoryLock:
     return HarnessRepositoryLock(w.app.harness, 0)
 
 
+def lock_path(repo: Path | str) -> Path:
+    """The file of the real git lock of the repository at `repo`, as the lock names it in its timeout message."""
+    return DATA / "unlit" / "locks" / f"{project_digest(Path(os.path.realpath(repo)))}.git.lock"
+
+
 def _lock_file(repo: Path) -> int:
-    folder = DATA / "unlit" / "locks"
-    folder.mkdir(parents=True, exist_ok=True)
-    return os.open(folder / f"{project_digest(Path(os.path.realpath(repo)))}.git.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    path = lock_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
 
 
 def _taken(fd: int) -> bool:

@@ -27,12 +27,12 @@ from tests.modules.workflow.application.services.worktree_answers import (
     porcelain,
     status,
 )
-from tests.modules.workflow.application.wired import no_wait_lock, wired
+from tests.modules.workflow.application.wired import lock_path, no_wait_lock, wired
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.domain.errors import GitError, RepositoryLockTimeoutError
 
 SPACED = str(SANDBOX / "base wt")
-BUSY = RepositoryLockTimeoutError("timed out", repo=REPO)
+BUSY = RepositoryLockTimeoutError(f"timed out after 0s waiting for the git lock {lock_path(REPO)}", repo=REPO)
 NOWHERE = porcelain((REPO, "other"))
 LINKED = porcelain((REPO, "other"), (SPACED, BASE))
 MERGED_HERE = [*STALE_PROBES, LOCK, LIST, status(), merge(), UNLOCK]
@@ -108,10 +108,8 @@ def test_fast_forward_base(given, then, calls):
     assert journaled == [list(argv) for argv in calls]
     if isinstance(then, GitError):
         assert outcome is then
-    elif isinstance(then, RepositoryLockTimeoutError):
-        assert (type(outcome), then.args[0] in str(outcome), getattr(outcome, "repo", None)) == (type(then), True, then.repo)
     elif isinstance(then, Exception):
-        assert (type(outcome), str(outcome)) == (type(then), str(then))
+        assert (type(outcome), str(outcome), getattr(outcome, "repo", None)) == (type(then), str(then), getattr(then, "repo", None))
     else:
         assert outcome is then
 
