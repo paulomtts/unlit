@@ -1,0 +1,54 @@
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from unlit.bootstrap.app import App, build_app
+from unlit.bootstrap.edges import real_edges
+from unlit.bootstrap.settings import Settings
+
+NOW = datetime(2031, 5, 6, 7, 8, 9, tzinfo=UTC)
+
+
+class FixedClock:
+    def now(self) -> datetime:
+        return NOW
+
+
+def _data(app: App, args: list[str]) -> dict:
+    result = CliRunner().invoke(app.cli, args, obj=app)
+    assert (result.exit_code, result.stderr) == (0, "")
+    document = json.loads(result.stdout)
+    assert document["ok"] is True
+    return document["data"]
+
+
+def _closed(app: App) -> None:
+    try:
+        app.store.close()
+    finally:
+        app.run_store.close()
+
+
+def test_an_app_built_over_a_given_clock_stamps_with_that_clock(settings: Settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    app = build_app(settings, replace(real_edges(settings), clock=FixedClock()))
+    try:
+        _data(app, ["init"])
+        card = _data(app, ["add", "--title", "A card"])
+    finally:
+        _closed(app)
+    assert (card["created_at"], card["updated_at"]) == (NOW.isoformat(), NOW.isoformat())
+
+
+def test_an_app_built_without_edges_runs_on_the_real_ones(settings: Settings):
+    default, explicit = build_app(settings), build_app(settings, real_edges(settings))
+    try:
+        assert default.version == explicit.version
+    finally:
+        _closed(default)
+        _closed(explicit)

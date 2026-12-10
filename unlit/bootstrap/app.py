@@ -1,7 +1,4 @@
 import importlib.metadata
-import os
-import sys
-import time
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -9,6 +6,7 @@ from pathlib import Path
 from typer import Typer
 
 from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
+from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.harness_isolation_probe import HarnessIsolationProbe
 from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
 from unlit.bootstrap.migrations import MIGRATIONS
@@ -41,15 +39,11 @@ from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.cli.commands import workflow as workflow_commands
-from unlit.infra.child_processes import ChildProcesses
-from unlit.infra.clock import SystemClock
-from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
-from unlit.infra.held_folders import HeldFolders
-from unlit.infra.ids import RandomIds
-from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
+from unlit.kernel.identifiers import IdSource
 from unlit.kernel.stop import StopSignal
+from unlit.kernel.time import Clock
 from unlit.modules.board.adapters.db_board_loader import DbBoardLoader
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
@@ -71,18 +65,11 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
-from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
-from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
-from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
-from unlit.modules.harness.adapters.isolating_launcher import IsolatingLauncher
-from unlit.modules.harness.adapters.launchers import Launchers
 from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
 from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
-from unlit.modules.harness.adapters.local_process_launcher import LocalProcessLauncher
 from unlit.modules.harness.adapters.process_lock import ProcessLocks
 from unlit.modules.harness.adapters.process_project_locks import ProcessProjectLocks
 from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
-from unlit.modules.harness.adapters.subprocess_probe_runner import SubprocessProbeRunner
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
@@ -90,7 +77,6 @@ from unlit.modules.harness.application.services.launch_service import LaunchServ
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
-from unlit.modules.harness.domain.launcher_form import LauncherForm
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -161,7 +147,6 @@ from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
-from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
 from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.application.controller import RunstoreController
@@ -179,7 +164,6 @@ from unlit.modules.runstore.application.services.watch_service import WatchServi
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 from unlit.modules.workflow.adapters.board_module_board import BoardModuleBoard
 from unlit.modules.workflow.adapters.disk_files import DiskFiles
-from unlit.modules.workflow.adapters.git_cli import GitCli
 from unlit.modules.workflow.adapters.harness_launcher import HarnessLauncher
 from unlit.modules.workflow.adapters.harness_repository_lock import HarnessRepositoryLock
 from unlit.modules.workflow.adapters.local_dispatch_files import LocalDispatchFiles
@@ -189,8 +173,6 @@ from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFile
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
 from unlit.modules.workflow.adapters.runstore_recorded_runs import RunstoreRecordedRuns
-from unlit.modules.workflow.adapters.subprocess_command_runner import SubprocessCommandRunner
-from unlit.modules.workflow.adapters.system_sleeper import SystemSleeper
 from unlit.modules.workflow.adapters.temp_scratch import TempScratch
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
@@ -217,9 +199,6 @@ from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 
-STDOUT = 1
-"""The descriptor a followed stream is printed to."""
-
 
 @dataclass
 class App:
@@ -244,20 +223,23 @@ class App:
         return self.settings.verify_json
 
 
-def build_app(settings: Settings) -> App:
+def build_app(settings: Settings, edges: Edges | None = None) -> App:
+    """The app over `edges`, or over `real_edges(settings)` when none is given; it builds none of the edges itself."""
+    if edges is None:
+        edges = real_edges(settings)
     version = importlib.metadata.version("unlit")
     files = LocalFiles()
-    clock = SystemClock()
-    ids = RandomIds()
+    clock = edges.clock
+    ids = edges.ids
     store = SqliteClient(settings.data_dir / "unlit.db", MIGRATIONS)
 
     profile = _profile(files=files)
     projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
-    runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
-    harness = _harness(files=files, clock=clock, runstore=runstore, data_dir=settings.data_dir)
+    runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
+    harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
-    workflow = _workflow(files=files, clock=clock, harness=harness, runstore=runstore, board=workflow_board)
+    workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
     runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
@@ -289,7 +271,7 @@ def _profile(*, files: LocalFiles) -> ProfileController:
     return ProfileController(profile_service)
 
 
-def _projects(*, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, store: SqliteClient) -> ProjectsController:
+def _projects(*, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient) -> ProjectsController:
     project_repo = DbProjectRepo(store)
     document_backups = LocalDocumentBackups(files, settings.data_dir / "docs")
     data_folder = LocalDataFolder(store, files, settings.data_dir)
@@ -306,7 +288,7 @@ def _projects(*, settings: Settings, files: LocalFiles, clock: SystemClock, ids:
 
 
 def _board(
-    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, store: SqliteClient, projects: ProjectsController
+    *, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient, projects: ProjectsController
 ) -> BoardController:
     card_repo = DbCardRepo(store)
     comment_repo = DbCommentRepo(store)
@@ -409,8 +391,10 @@ def _board(
 
 
 def _runstore(
-    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, version: str
+    *, settings: Settings, files: LocalFiles, edges: Edges, version: str
 ) -> tuple[RunstoreController, SqliteClient]:
+    clock = edges.clock
+    ids = edges.ids
     layout = StoreLayout(settings.data_dir)
     db_path = layout.db_path
     run_store = SqliteClient(db_path, ())
@@ -453,7 +437,7 @@ def _runstore(
     )
     attempt_files = LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout)
     folders = LocalRepoFolders(files)
-    processes = LocalProcesses()
+    processes = edges.processes
     holds = DbRunHolds(
         client=run_store,
         database=database,
@@ -505,12 +489,12 @@ def _runstore(
         reader=logs_reader,
         files=attempt_files,
         folders=folders,
-        polls=SleepingPolls(output=STDOUT),
+        polls=edges.logs_polls,
     )
     watch_service = WatchService(
         reader=watch_reader,
         folders=folders,
-        polls=SleepingPolls(output=STDOUT),
+        polls=edges.watch_polls,
         version=version,
         runs_dir=layout.runs_path,
     )
@@ -546,27 +530,20 @@ def _runstore(
     )
 
 
-def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController, data_dir: Path) -> HarnessController:
+def _harness(*, files: LocalFiles, edges: Edges, runstore: RunstoreController, data_dir: Path) -> HarnessController:
+    clock = edges.clock
     log_tail = LocalLogTail(files)
-    reexec = InterpreterReexec(sys.executable)
+    reexec = edges.reexec
     run_folders = RunstoreRunFolders(runstore)
     detach_files = LocalDetachFiles()
-    detacher = ForkDetacher()
+    detacher = edges.detacher
     project_locks = ProcessProjectLocks(ProcessLocks(data_dir))
-    child_processes = ChildProcesses()
-    direct_launcher = DirectLauncher(child_processes, time.monotonic)
-    launchers = Launchers(
-        direct_launcher,
-        IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
-        IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
-    )
-    temps = HeldFolders(data_dir / "tmp", FlockFiles())
-    process_launcher = LocalProcessLauncher(launchers, child_processes, temps, os.environ)
+    process_launcher = edges.launcher
 
     limit_service = LimitService(log_tail, clock)
     reexec_neutral_service = ReexecNeutralService(reexec)
     detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
-    isolation_service = IsolationService(SubprocessProbeRunner(child_processes))
+    isolation_service = IsolationService(edges.probes)
     lock_service = LockService(project_locks)
     launch_service = LaunchService(process_launcher, isolation_service, limit_service)
 
@@ -581,9 +558,10 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
 
 
 def _workflow(
-    *, files: LocalFiles, clock: SystemClock, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
+    *, files: LocalFiles, edges: Edges, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
 ) -> WorkflowController:
-    git = GitCli()
+    clock = edges.clock
+    git = edges.git
     disk = DiskFiles(files)
     lock = HarnessRepositoryLock(harness)
     journal = RunstoreJournal(runstore)
@@ -592,8 +570,8 @@ def _workflow(
     attempts = AttemptService(LocalDispatchFiles(files))
     gates = GateEvaluationService()
     launcher = HarnessLauncher(harness)
-    sleeper = SystemSleeper()
-    runner = SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files)
+    sleeper = edges.sleeper
+    runner = edges.commands
     logs = LocalSuiteLogs(files)
     verify = VerifyService(runner, logs)
     checks = CheckService(runner, logs, disk, git)
@@ -652,7 +630,7 @@ def _workflow(
 def _runs(
     *,
     settings: Settings,
-    clock: SystemClock,
+    clock: Clock,
     runstore: RunstoreController,
     harness: HarnessController,
     workflow: WorkflowController,
