@@ -10,6 +10,15 @@ import pytest
 from tests.fakes.edges import DATA, NOW, SANDBOX
 from tests.fakes.fake_git import FakeGitPort
 from tests.fakes.scripted_agent import Garbles, Passes, ScriptedAgent
+from tests.modules.workflow.application.task_walk import CARD as WALKED_CARD
+from tests.modules.workflow.application.task_walk import (
+    COMMANDS,
+    GATE_CONTEXT,
+    SUBTASK,
+    saved,
+    tasking,
+)
+from tests.modules.workflow.application.task_walk import STORY as WALKED_STORY
 from tests.modules.workflow.application.wired import (
     BASE,
     BRANCH,
@@ -17,6 +26,7 @@ from tests.modules.workflow.application.wired import (
     WT,
     Wired,
     controller,
+    declared_parts,
     declared_workflows,
     held_elsewhere,
     lock_free,
@@ -25,11 +35,13 @@ from tests.modules.workflow.application.wired import (
     released,
     relocated,
     running,
+    walk_service,
     wired,
 )
 from unlit.bootstrap.app import App
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.controller import WorkflowController
-from unlit.modules.workflow.contract import DescribeWorkflows
+from unlit.modules.workflow.contract import AgentSettings, DescribeWorkflows, WalkSubtask
 from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.command_result import CommandResult
 from unlit.modules.workflow.domain.errors import BoardError, GitError, RepositoryLockTimeoutError
@@ -188,6 +200,30 @@ def test_declared_workflows_digests_what_the_controller_describes():
         ("integrate", service.integrate().digest()),
         ("repair", service.repair(2).digest()),
     ]
+
+
+def test_declared_parts_are_the_services_its_workflows_bind():
+    w = wired()
+    parts = declared_parts(w)
+
+    verify = parts.service.task().phase("verify")
+
+    assert (verify.run, parts.service.task(2).phase("check").run) == (parts.verify.run_suite, parts.checks.run)
+    assert parts.service.task().digest() == declared_workflows(w).task().digest()
+
+
+def test_walk_service_walks_in_the_held_run_over_the_wired_ports():
+    w = tasking()
+    stop = StopSignal()
+    stop.trigger(WALKED_STORY)
+
+    with running(w) as run:
+        found = walk_service(w).walk(WalkSubtask(
+            workflow="task", story_id=WALKED_STORY, subtask=SUBTASK, repo_dir=REPO, run=run,
+            agents=AgentSettings("direct"), commands=COMMANDS, card=WALKED_CARD, extra_context=GATE_CONTEXT, stop=stop,
+        ))
+
+    assert (found.status, saved(w).checkpoint.digest) == ("stopped", declared_workflows(w).task().digest())
 
 
 def test_running_holds_the_run_and_releases_it():

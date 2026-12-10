@@ -22,21 +22,30 @@ from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App, HarnessRepositoryLock
 from unlit.kernel.logic.project_digest import project_digest
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
+from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
+from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.check_service import CheckService
+from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
+from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
+from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.verify import VerifyService
+from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import RunPlace
 from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.command_result import CommandResult
+from unlit.modules.workflow.domain.dispatch import RunnerSettings
+from unlit.modules.workflow.domain.step_run import StepSettings
 
 WT: Path = REPO / ".claude/worktrees/m1/task-9"
 """A card's worktree path inside `REPO`; nothing makes it."""
@@ -48,8 +57,8 @@ BASE = "main"
 """The base branch of `REPO`."""
 
 __all__ = [
-    "BASE", "BRANCH", "REPO", "WT", "Wired", "controller", "declared_workflows", "held_elsewhere", "lock_free", "lock_path",
-    "no_wait_lock", "relocated", "released", "running", "wired",
+    "BASE", "BRANCH", "REPO", "WT", "Declared", "Wired", "controller", "declared_parts", "declared_workflows",
+    "held_elsewhere", "lock_free", "lock_path", "no_wait_lock", "relocated", "released", "running", "walk_service", "wired",
 ]
 
 _BUSY: list[int] = []
@@ -184,20 +193,69 @@ def controller(**given: Any) -> WorkflowController:
     return wired(**given).workflow
 
 
-def declared_workflows(w: Wired) -> DeclaredWorkflowsService:
+@dataclass(frozen=True)
+class Declared:
+    """The declared workflows `service`, and the very service instances whose bound methods its workflows hold."""
+
+    service: DeclaredWorkflowsService
+    worktree: WorktreeService
+    plan_check: PlanCheckService
+    docs_commit: DocsCommitService
+    rollup: RollupService
+    verify: VerifyService
+    merge_gate: MergeGateService
+    checks: CheckService
+
+
+def declared_parts(w: Wired) -> Declared:
     """The declared workflows as `bootstrap/` builds them, over `w`'s workflow ports and its git, command runner and
-    clock fakes: each workflow it gives digests as the one `w.workflow` describes and explains for the same
-    arguments."""
+    clock fakes, with the services their steps and gates are bound to: each workflow the service gives digests as the
+    one `w.workflow` describes and explains for the same arguments."""
     ports, git, runner = w.app.ports.workflow, w.fakes.git, w.fakes.commands
-    return DeclaredWorkflowsService(
-        WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock)),
-        PlanCheckService(ports.files),
-        DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock)),
-        RollupService(ports.board),
-        VerifyService(runner, ports.logs),
-        MergeGateService(git, ports.files),
-        CheckService(runner, ports.logs, ports.files, git),
-        ports.roles,
+    worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
+    plan_check = PlanCheckService(ports.files)
+    docs_commit = DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock))
+    rollup = RollupService(ports.board)
+    verify = VerifyService(runner, ports.logs)
+    merge_gate = MergeGateService(git, ports.files)
+    checks = CheckService(runner, ports.logs, ports.files, git)
+    service = DeclaredWorkflowsService(
+        worktree, plan_check, docs_commit, rollup, verify, merge_gate, checks, ports.roles
+    )
+    return Declared(service, worktree, plan_check, docs_commit, rollup, verify, merge_gate, checks)
+
+
+def declared_workflows(w: Wired) -> DeclaredWorkflowsService:
+    """`declared_parts(w).service`."""
+    return declared_parts(w).service
+
+
+def walk_service(w: Wired) -> WalkService:
+    """The walk service as `bootstrap/` builds it, over `w`'s workflow ports, its edge fakes and `declared_parts(w)`:
+    it walks a subtask in a run held by `running(w)` as `w.workflow` does, but raises what the controller turns into
+    results."""
+    ports, fakes = w.app.ports.workflow, w.fakes
+    parts = declared_parts(w)
+    attempts = AttemptService(ports.dispatch_files)
+    gates = GateEvaluationService()
+
+    def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
+        return AgentRunnerService(
+            roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates,
+            clock=fakes.clock, settings=settings, sleeper=fakes.sleeper, stop=stop, recorded=ports.recorded,
+        )
+
+    def checkpoints(run: RunPlace) -> CheckpointService:
+        return CheckpointService(
+            journal=ports.journal, attempts=attempts, wall_clock=fakes.clock, run=run, recorded=ports.recorded
+        )
+
+    def steps(settings: StepSettings) -> StepRunnerService:
+        return StepRunnerService(journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings)
+
+    return WalkService(
+        engine=ports.engine, workflows=parts.service, worktree=parts.worktree, files=ports.files,
+        repo_docs=ports.repo_docs, agent_runner=agent_runner, checkpoints=checkpoints, steps=steps, clock=fakes.clock,
     )
 
 
