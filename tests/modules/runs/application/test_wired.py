@@ -1,11 +1,12 @@
 """The runs rig: a sandbox repository from one template, cards on the real board, runs in the real store, the edges
 scripted, and the services built as `bootstrap/` builds them."""
 import subprocess
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
-from tests.fakes.edges import REPO, SANDBOX, fresh_sandbox
+from tests.fakes.edges import NOW, REPO, SANDBOX, fresh_sandbox
 from tests.fakes.scripted_agent import Passes
 from tests.modules.runs.application.wired import (
     SILENT_PROFILE,
@@ -16,7 +17,7 @@ from tests.modules.runs.application.wired import (
     git,
     wired,
 )
-from tests.modules.runs.builders import a_run, a_story_run, a_subtask_run
+from tests.modules.runs.builders import a_checkpoint, a_run, a_story_run, a_subtask_run
 from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
@@ -247,3 +248,15 @@ def test_given_alive_pids_a_lease_held_by_one_is_live():
     holder = records.live_lease("20260930T080030Z-0000000b")
 
     assert (holder.pid if holder else None) == 4242
+
+
+def test_a_checkpoint_seed_reads_back_through_the_records():
+    turn = a_checkpoint("card-1", 1, "turn", phase="review")
+    escalated = a_checkpoint("card-1", 2, "escalated")
+    w = wired(checkpoints=[turn, escalated])
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+
+    assert (records.run_checkpoint("r1", "card-1"), records.run_checkpoint("r1", "card-1", turn_only=True)) == (
+        replace(escalated, saved_at=NOW), replace(turn, saved_at=NOW),
+    )

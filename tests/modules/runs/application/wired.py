@@ -54,6 +54,7 @@ from unlit.modules.runs.application.services.subtask_drive_service import Subtas
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.resume import RunCheckpoint
 
 SILENT_PROFILE = ""
 """An `unlit.toml` that sets nothing."""
@@ -284,6 +285,7 @@ def wired(
     directories: Iterable[str] = (),
     uuids: Sequence[UUID] = (),
     alive: Mapping[int, bool] | None = None,
+    checkpoints: Sequence[RunCheckpoint] = (),
 ) -> Wired:
     """The program over new edge fakes and real `git` in `repository` (`REPO`, made by `a_repository()` when missing,
     when none is given), with `cards` added to the board and `recorded` in the store.
@@ -291,7 +293,10 @@ def wired(
     The agent plays `plays`; the command runner answers `commands`, then passes `["true"]`, and holds `directories`;
     the probe runner answers `probes`; the clock reads `now`; the id source answers `uuids` in order, then raises
     `StopIteration`, or counts from `UUID(int=1)` when none are given; the processes of this host are this process's,
-    alive, and the pids of `alive`. A seed naming no earlier seed, or a title used
+    alive, and the pids of `alive`. Each of `checkpoints`, after `recorded`, is one committed checkpoint of `repository`'s
+    project, with its `run_id`, `card_id`, `seq`, `workflow`, `digest`, `reason` and `agent`, saved at its `saved_at` or,
+    when that is `None`, at `now`, and with no turn floor; one hold of the first one's run is opened and released before
+    they are written. A seed naming no earlier seed, or a title used
     twice, raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a
     store refusal propagates.
     """
@@ -309,6 +314,7 @@ def wired(
     app = wired_app(fakes)
     ids = _seeded(app, root, cards)
     _recorded(app, root, recorded)
+    _checkpointed(app, root, checkpoints, now)
     return Wired(app.runs, app, fakes, agent, root, ids)
 
 
@@ -364,3 +370,25 @@ def _recorded(app: App, root: Path, recorded: Sequence[RunSeed]) -> None:
                 records.record_story(story)
                 for subtask in story.subtasks:
                     records.record_subtask(story.card_id, subtask)
+
+
+def _checkpointed(app: App, root: Path, checkpoints: Sequence[RunCheckpoint], now: datetime) -> None:
+    if not checkpoints:
+        return
+    records = app.ports.runs.records
+    records.locate(root)
+    with records.hold(checkpoints[0].run_id, ()):
+        pass
+    with app.run_store.connect() as connection:
+        project = connection.execute("SELECT id FROM projects WHERE repo_dir = ?", (str(root),)).fetchone()["id"]
+        for seed in checkpoints:
+            saved_at = seed.saved_at if seed.saved_at is not None else now
+            connection.execute(
+                "INSERT INTO checkpoints (project_id, run_id, card_id, seq, workflow, digest, reason, agent, saved_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    project, seed.run_id, seed.card_id, seed.seq, seed.workflow, seed.digest, seed.reason,
+                    json.dumps(dict(seed.agent)), saved_at.isoformat(),
+                ),
+            )
+        connection.commit()
