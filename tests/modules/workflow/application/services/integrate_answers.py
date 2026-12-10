@@ -1,13 +1,13 @@
 """What git answers `IntegrateService.merge_tip` and `MergeGateService`, as `FakeGitPort` scripts: the arguments' usual
 values, the argv of each command the two services run, git's printed answers, and the answers and calls of the states a
-merge meets. Every builder takes the repository as `repo` (`/abs/repo` unless given) and the integration worktree as
-`worktree` (`/abs/wt` unless given)."""
+merge meets. Every builder takes the repository as `repo` (`REPO`, in the sandbox, unless given) and the integration
+worktree as `worktree` (`WT`, in the sandbox, unless given)."""
 
+from tests.modules.workflow.application.services.worktree_answers import REPO as REPO
+from tests.modules.workflow.application.services.worktree_answers import WT as WT
 from tests.modules.workflow.application.services.worktree_answers import porcelain, refs
 from unlit.modules.workflow.domain.errors import GitError
 
-REPO = "/abs/repo"
-WT = "/abs/wt"
 INTEGRATION = "m5-integrate"
 BASE = "main"
 TIP = "m5/story-a"

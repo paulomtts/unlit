@@ -4,8 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
-from tests.modules.workflow.application.helpers import step_parts
 from tests.modules.workflow.application.services.integrate_answers import (
     BASE,
     CONFLICT_MESSAGE,
@@ -24,12 +22,13 @@ from tests.modules.workflow.application.services.integrate_answers import (
     unmerged,
     unregistered,
 )
+from tests.modules.workflow.application.wired import lock_path, no_wait_controller, wired
 from unlit.modules.workflow.contract import GitFailed, MergeInProgress, MergeTip, RepositoryBusy, StepRefused, TipMerged
 from unlit.modules.workflow.domain.errors import GitError, MergeInProgressError
 
 ON_DISK = [Path(REPO)]
 CHECKED_OUT = [Path(REPO), Path(WT)]
-BUSY_MESSAGE = f"the git lock of {REPO} is held by another holder"
+BUSY_MESSAGE = f"timed out after 0s waiting for the git lock {lock_path(REPO)}"
 
 CONFLICT = GitError(CONFLICT_MESSAGE, argv=list(merge(TIP_B)), exit_code=1)
 LOCAL_EDITS = GitError(
@@ -66,4 +65,6 @@ MERGES = [
 
 @pytest.mark.parametrize("given, folders, busy, when, then", MERGES)
 def test_merge_tip(given, folders, busy, when, then):
-    assert step_parts(given, FakeFiles(folders=folders), busy).controller.merge_tip(when) == then
+    w = wired(git=given, folders=folders, busy=busy)
+
+    assert no_wait_controller(w).merge_tip(when) == then

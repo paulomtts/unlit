@@ -31,6 +31,7 @@ from tests.modules.workflow.application.wired import (
     held_elsewhere,
     lock_free,
     lock_path,
+    no_wait_controller,
     no_wait_lock,
     released,
     relocated,
@@ -41,7 +42,7 @@ from tests.modules.workflow.application.wired import (
 from unlit.bootstrap.app import App
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.controller import WorkflowController
-from unlit.modules.workflow.contract import AgentSettings, DescribeWorkflows, WalkSubtask
+from unlit.modules.workflow.contract import AgentSettings, DescribeWorkflows, RefreshRepository, RepositoryBusy, WalkSubtask
 from unlit.modules.workflow.domain.board import Card
 from unlit.modules.workflow.domain.command_result import CommandResult
 from unlit.modules.workflow.domain.errors import BoardError, GitError, RepositoryLockTimeoutError
@@ -324,3 +325,24 @@ def test_a_named_lock_already_held_is_refused_by_its_name():
         pass
 
     assert str(refused.value) == f"the board lock of {REPO} is already held"
+
+
+def test_no_wait_controller_answers_and_calls_git_as_the_wired_controller():
+    remote, prune = ("-C", str(REPO), "remote"), ("-C", str(REPO), "worktree", "prune")
+    w = wired(git={remote: "", prune: ""})
+    own = FakeGitPort({remote: "", prune: ""})
+
+    wired_answer = w.workflow.refresh_repository(RefreshRepository(REPO))
+    answer = no_wait_controller(w, own).refresh_repository(RefreshRepository(REPO))
+
+    assert (answer, own.calls, w.fakes.git.calls) == (wired_answer, [list(remote), list(prune)], [list(remote), list(prune)])
+    assert no_wait_controller(w).describe_workflows(DescribeWorkflows(2)) == w.workflow.describe_workflows(DescribeWorkflows(2))
+
+
+def test_no_wait_controller_reports_a_lock_held_elsewhere_at_once():
+    w = wired(busy=[REPO])
+
+    result = no_wait_controller(w).refresh_repository(RefreshRepository(REPO))
+
+    assert (result, w.fakes.git.calls) == (
+        RepositoryBusy(str(REPO), f"timed out after 0s waiting for the git lock {lock_path(REPO)}"), [])

@@ -4,8 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
-from tests.modules.workflow.application.helpers import step_parts
 from tests.modules.workflow.application.services.worktree_answers import (
     BASE,
     BEHIND,
@@ -25,12 +23,13 @@ from tests.modules.workflow.application.services.worktree_answers import (
 )
 from tests.modules.workflow.application.services.worktree_answers import merge as fast_forward_merge
 from tests.modules.workflow.application.services.worktree_answers import status as checkout_status
+from tests.modules.workflow.application.wired import lock_path, no_wait_controller, wired
 from unlit.modules.workflow.contract import EnsureWorktree, GitFailed, RepositoryBusy, StepRefused, WorktreeEnsured
 from unlit.modules.workflow.domain.errors import GitError
 
 ON_DISK = [Path(REPO)]
 CHECKED_OUT = [Path(REPO), Path(WT)]
-BUSY_MESSAGE = f"the git lock of {REPO} is held by another holder"
+BUSY_MESSAGE = f"timed out after 0s waiting for the git lock {lock_path(REPO)}"
 
 FRESH_ADD = add(WT, "-b", BRANCH, BASE)
 FRESH = {REFS: refs(BASE), LIST: ONLY_REPO_LISTING, PROBE: NO_ORIGIN, FRESH_ADD: "", rev_list(): "0\n"}
@@ -63,4 +62,6 @@ ENSURE = [
 
 @pytest.mark.parametrize("given, folders, busy, when, then", ENSURE)
 def test_ensure_worktree(given, folders, busy, when, then):
-    assert step_parts(given, FakeFiles(folders=folders), busy).controller.ensure_worktree(when) == then
+    w = wired(git=given, folders=folders, busy=busy)
+
+    assert no_wait_controller(w).ensure_worktree(when) == then

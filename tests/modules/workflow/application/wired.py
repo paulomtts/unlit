@@ -24,6 +24,7 @@ from unlit.bootstrap.app import App, HarnessRepositoryLock
 from unlit.kernel.logic.project_digest import project_digest
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.controller import WorkflowController
+from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
@@ -33,11 +34,14 @@ from unlit.modules.workflow.application.services.declared_workflows_service impo
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.application.services.docs_commit_service import DocsCommitService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
+from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
+from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
@@ -58,7 +62,8 @@ BASE = "main"
 
 __all__ = [
     "BASE", "BRANCH", "REPO", "WT", "Declared", "Wired", "controller", "declared_parts", "declared_workflows",
-    "held_elsewhere", "lock_free", "lock_path", "no_wait_lock", "relocated", "released", "running", "walk_service", "wired",
+    "held_elsewhere", "lock_free", "lock_path", "no_wait_controller", "no_wait_lock", "relocated", "released", "running",
+    "walk_service", "wired",
 ]
 
 _BUSY: list[int] = []
@@ -211,12 +216,15 @@ class Declared:
     checks: CheckService
 
 
-def declared_parts(w: Wired) -> Declared:
+def declared_parts(w: Wired, git: GitPort | None = None, lock: RepositoryLock | None = None) -> Declared:
     """The declared workflows as `bootstrap/` builds them, over `w`'s workflow ports and its git, command runner and
     clock fakes, with the services their steps and gates are bound to: each workflow the service gives digests as the
-    one `w.workflow` describes and explains for the same arguments."""
-    ports, git, runner = w.app.ports.workflow, w.fakes.git, w.fakes.commands
-    worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
+    one `w.workflow` describes and explains for the same arguments. `git` and `lock`, when given, stand in for `w`'s git
+    fake and its repository lock."""
+    ports, runner = w.app.ports.workflow, w.fakes.commands
+    git = w.fakes.git if git is None else git
+    lock = ports.lock if lock is None else lock
+    worktree = WorktreeService(git, ports.files, lock, StaleBaseService(git, lock))
     plan_check = PlanCheckService(ports.files)
     docs_commit = DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock))
     rollup = RollupService(ports.board)
@@ -260,6 +268,19 @@ def walk_service(w: Wired) -> WalkService:
     return WalkService(
         engine=ports.engine, workflows=parts.service, worktree=parts.worktree, files=ports.files,
         repo_docs=ports.repo_docs, agent_runner=agent_runner, checkpoints=checkpoints, steps=steps, clock=fakes.clock,
+    )
+
+
+def no_wait_controller(w: Wired, git: GitPort | None = None) -> WorkflowController:
+    """The workflow controller as `bootstrap/` builds it, over `w`'s workflow ports and edge fakes, but with
+    `no_wait_lock(w)` as its repository lock: a git lock held elsewhere is reported busy at once. `git`, when given,
+    stands in for `w`'s git fake. Its walk is `walk_service(w)`, which waits for the lock as `w.workflow` does."""
+    git, lock = w.fakes.git if git is None else git, no_wait_lock(w)
+    parts = declared_parts(w, git, lock)
+    return WorkflowController(
+        walk_service(w), worktree=parts.worktree, integrate=IntegrateService(git, parts.worktree),
+        merge_gate=parts.merge_gate, repository=RepositoryGitService(git, lock), suite=SuiteVerdictService(parts.verify),
+        checks=parts.checks, rollup=parts.rollup, workflows=parts.service,
     )
 
 
