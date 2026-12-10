@@ -2,7 +2,7 @@ from operator import methodcaller
 
 import pytest
 
-from tests.fakes.fake_command_runner import FakeCommandRunner
+from tests.fakes.fake_command_runner import FakeCommandRunner, a_result
 from unlit.modules.workflow.application.ports.command_runner import CommandRunner
 from unlit.modules.workflow.domain.command_result import CommandResult
 
@@ -45,3 +45,12 @@ def test_the_fake_raises_a_scripted_error_and_refuses_an_unscripted_argv():
     with pytest.raises(AssertionError, match=r"^no scripted answer for \['other'\]$"):
         port.run(["other"], "/wt", None)
     assert raised.value is missing
+
+
+@pytest.mark.parametrize("given, then", [
+    pytest.param({}, CommandResult(0, "", ""), id="a silent pass by default"),
+    pytest.param({"stdout": '{"findings": []}'}, CommandResult(0, '{"findings": []}', ""), id="printed text"),
+    pytest.param({"returncode": 2}, CommandResult(2, "", ""), id="an exit code"),
+])
+def test_a_result_is_the_command_result_it_names(given, then):
+    assert a_result(**given) == then

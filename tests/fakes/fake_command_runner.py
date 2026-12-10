@@ -44,3 +44,8 @@ class FakeCommandRunner:
             if all(token in argv for token in when):
                 return CommandResult(0, "", "")
         raise AssertionError(f"no scripted answer for {argv!r}")
+
+
+def a_result(stdout: str = "", returncode: int = 0) -> CommandResult:
+    """The `CommandResult` of a command that exited `returncode` having printed `stdout`, and nothing on stderr."""
+    return CommandResult(returncode, stdout, "")
