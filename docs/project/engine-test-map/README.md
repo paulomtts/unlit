@@ -966,16 +966,16 @@ Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` 
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 41 | 3 | 26 |
+| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 41 | 3 | 22 |
 | [test_stale_base.md](test_stale_base.md) | `tests/steps/test_stale_base.py` | `217474fe`, `9f7e3355` | 9 | 9 | 0 | 15 |
-| [test_plan_check.md](test_plan_check.md) | `tests/steps/test_plan_check.py` | `b0619ec5` | 41 | 41 | 0 | 10 |
-| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 24 |
+| [test_plan_check.md](test_plan_check.md) | `tests/steps/test_plan_check.py` | `b0619ec5` | 41 | 41 | 0 | 9 |
+| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 22 |
 | [test_integrate_step.md](test_integrate_step.md) | `tests/steps/test_integrate.py` | `6f22906b` | 39 | 39 | 0 | 11 |
-| [test_verify.md](test_verify.md) | `tests/steps/test_verify.py` | `b17113d5`, `4ecbfcef`, `b71967cd` | 87 | 87 | 0 | 17 |
+| [test_verify.md](test_verify.md) | `tests/steps/test_verify.py` | `b17113d5`, `4ecbfcef`, `b71967cd` | 87 | 87 | 0 | 15 |
 | [test_rollup.md](test_rollup.md) | `tests/steps/test_rollup.py` | `6cd37fc7` | 35 | 35 | 0 | 7 |
 | [test_board.md](test_board.md) | `tests/test_board.py` | `3f7d3404` | 70 | 42 | 28 | 17 |
-| [test_fake_board.md](test_fake_board.md) | `tests/test_fake_board.py` | `6cd37fc7` | 33 | 27 | 6 | 18 |
-| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 129 | 9 | 20 |
+| [test_fake_board.md](test_fake_board.md) | `tests/test_fake_board.py` | `6cd37fc7` | 33 | 27 | 6 | 14 |
+| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 129 | 9 | 19 |
 | [test_integrate_workflow.md](test_integrate_workflow.md) | `tests/test_integrate_workflow.py` | `6eaf7a21`, `6215a331` | 6 | 6 | 0 | 0 |
 | [test_state.md](test_state.md) | `tests/runtime/test_state.py` | `efdcbfa8` | 5 | 5 | 0 | 1 |
 | [test_context.md](test_context.md) | `tests/runtime/test_context.py` | `efdcbfa8` | 6 | 5 | 1 | 8 |
@@ -989,7 +989,7 @@ Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` 
 | [test_cancellation.md](test_cancellation.md) | `tests/runtime/test_cancellation.py` | `da7f6748`, `6215a331` | 7 | 7 | 0 | 0 |
 | [test_resume.md](test_resume.md) | `tests/runtime/test_resume.py` | `6215a331` | 36 | 36 | 0 | 0 |
 | [test_exactly_once.md](test_exactly_once.md) | `tests/runtime/test_exactly_once.py` | `6215a331` | 15 | 15 | 0 | 2 |
-| **Total** | | | 807 | 758 | 49 | 257 |
+| **Total** | | | 807 | 758 | 49 | 243 |
 | [steps_seam_verify.md](steps_seam_verify.md) | — (the steps' seam recording, step `verify`) | `b17113d5`, `4ecbfcef` | — | 119 | 0 | 0 |
 | [steps_seam_docs_commit.md](steps_seam_docs_commit.md) | — (the steps' seam recording, step `docs_commit`) | `3429c885`, `9f7e3355` | — | 30 | 30 | 0 |
 | [steps_seam_integrate.md](steps_seam_integrate.md) | — (the steps' seam recording, step `integrate`) | `6f22906b` | — | 23 | 34 | 0 |
@@ -1140,9 +1140,8 @@ a fact that leaves nothing to close.
 
 **test_board.md**
 
-22. The fake and the real board share one contract by case, not by code: the same case ids run over the fake and over
-    the wired adapter, and a case added to one side only is caught only in review. Milestone 4, the maintainer's
-    call. [test_board.md, Finding 1](test_board.md#findings)
+22. The board's contract cases run on the real board alone, over the wired adapter. Closed by card `f910f5f1`.
+    [test_board.md, Finding 1](test_board.md#findings)
 23. No workflow controller use case writes a card's status and rolls it up, so the rollup runs over the real board in no
     test; its use of the lock is proved over the fake and the adapter's lock over the real board.
     `WorkflowController.set_card_status` (card `8742a042`) is now that use case. Closed by card `77cfa7d5`: the replay
@@ -1162,8 +1161,8 @@ a fact that leaves nothing to close.
 
 **test_fake_board.md**
 
-28. The fake is held to the real board case by case: every case the real board can be seeded for runs again under the
-    same id over the wired adapter. Closed by card `3f7d3404`. [test_fake_board.md, Finding 1](test_fake_board.md#findings)
+28. The fake's cases run on the real board itself, over the wired adapter. Closed by card `f910f5f1`.
+    [test_fake_board.md, Finding 1](test_fake_board.md#findings)
 29. The fake now refuses a status outside the board's vocabulary and answers `blocked_by` ascending by id, as the
     board does. Closed by card `3f7d3404`. [test_fake_board.md, Finding 2](test_fake_board.md#findings)
 

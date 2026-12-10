@@ -32,8 +32,8 @@ Source: `am` at `74cc2a0`, `tests/steps/test_plan_check.py`, which tests `src/ag
 ## Tests
 
 Abbreviations: `U` is `tests/modules/workflow/application/logic/test_plan_check.py`; `S` is
-`tests/modules/workflow/application/services/test_plan_check_service.py`; `P` is
-`tests/modules/workflow/application/ports/test_files.py`; `D` is `tests/modules/workflow/adapters/test_disk_files.py`.
+`tests/modules/workflow/application/services/test_plan_check_service.py`;
+`D` is `tests/modules/workflow/adapters/test_disk_files.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -94,8 +94,6 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_plan_check.
 - `S::test_marking_a_folder_raises_and_writes_nothing`: `IsADirectoryError` reaches the caller.
 - `S::test_a_plan_with_windows_line_endings_keeps_them_and_gains_the_marker_line`: the plan's `\r\n` bytes are kept
   and the marker line ends with `\n`.
-- `P::test_the_fake_answers`, `P::test_the_fake_refuses`, `P::test_the_fake_appends`: the fake's answers and error
-  texts, pinned equal to the real file system's.
 - `D::test_the_names_in_a_folder_are_listed`, `D::test_listing_a_missing_folder_or_a_file_raises`,
   `D::test_a_file_is_read_as_utf8`, `D::test_a_windows_or_old_mac_line_ending_is_read_as_a_newline`,
   `D::test_reading_raises_what_the_file_system_says`, `D::test_appending_keeps_every_byte_already_there`,

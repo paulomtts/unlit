@@ -40,20 +40,19 @@ Cards `3429c885` and `9f7e3355`.
 | `_resolves`, `_git_ok` | `DocsBackfillService`'s handling of a `GitError` as "no" |
 | `_preserved` | `DocsCommitService`'s fourth key, `preserved_ref` |
 | `_backfill`, `_retire_stale_branch` | `DocsBackfillService(git, scratch, clock).backfill` / `.retire_stale_branch` in `unlit/modules/workflow/application/services/docs_backfill_service.py` |
-| the `tempfile` folder | the port `Scratch`, its fake `FakeScratch` and its adapter `TempScratch` |
+| the `tempfile` folder | the port `Scratch` and its adapter `TempScratch` |
 | `OTHER_HASH`, `DRAFT_AUTHOR`, `_task_branch`, `_commit_file`, `_drafts_scenario`, `_identity` | `docs_commit_answers.py`'s builders, and `repos.py`'s `commit_object` and `drafts` |
 | `_rev`, `_range`, `_digest` | `G`'s observers and `B`'s literal shas |
 
 ## Tests
 
 Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit.py`; `E` is
-`tests/modules/workflow/domain/test_errors.py`; `F` is `tests/modules/workflow/application/ports/test_files.py`; `DF` is
+`tests/modules/workflow/domain/test_errors.py`; `DF` is
 `tests/modules/workflow/adapters/test_disk_files.py`; `S` is
 `tests/modules/workflow/application/services/test_docs_commit_service.py`; `R` is
 `tests/modules/workflow/application/services/test_docs_commit_replay.py`; `G` is
 `tests/git/modules/workflow/adapters/test_git_cli.py`; `B` is
-`tests/modules/workflow/application/services/test_docs_backfill_service.py`; `SC` is
-`tests/modules/workflow/application/ports/test_scratch.py`; `TS` is
+`tests/modules/workflow/application/services/test_docs_backfill_service.py`; `TS` is
 `tests/modules/workflow/adapters/test_temp_scratch.py`.
 
 | `am` test | verdict | `unlit` test | note |
@@ -105,7 +104,6 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit
 | | added | `U::test_trailer_rule[a-last-paragraph-with-one-prose-line-is-not-a-trailer-block]`, `U::test_trailer_rule[a-whitespace-only-line-splits-paragraphs]`, `U::test_trailer_rule[an-empty-message]` |  |
 | | added | `U::test_a_bad_argument_is_refused`, `U::test_a_good_argument_is_kept`, `U::test_not_a_worktree_names_the_value`, `U::test_containment`, `U::test_missing_document_names_the_phase`, `U::test_whether_a_log_carries_the_trailer` | each rule alone, whole messages |
 | | added | `E::test_untagged_documents_carry_the_hash_and_both_paths`, `E::test_partly_ignored_documents_name_both_paths` | keyword-only, whole `str()` |
-| | added | `F::test_the_fake_reads_bytes_untouched`, `F::test_the_fake_refuses_bytes`, `F::test_the_fake_says_whether_a_path_is_a_file`, `F::test_the_fake_real_path_undoes_dots`, `F::test_the_fake_records_every_question` |  |
 | | added | `DF::test_bytes_are_read_as_they_are`, `DF::test_reading_bytes_of_a_missing_path_or_a_folder_raises`, `DF::test_whether_a_path_is_a_file`, `DF::test_the_real_path_follows_a_symlink_and_undoes_dots` |  |
 | | added | `S::test_commit_documents[the hash as part of a longer log line does not count]` | whole-line equality |
 | | added | `S::test_commit_documents[a log that fails reads as no tagged commit]` |  |
@@ -118,7 +116,6 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_docs_commit
 | | added | `S::test_a_plan_unreadable_raises_before_any_git_runs` |  |
 | | added | `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore of a tracked document under an ignore rule fails with exit 1]`, `G::test_what_each_docs_commit_command_does_to_a_repository[check-ignore outside a repository fails with exit 128]`, `G::test_what_each_docs_commit_command_does_to_a_repository[log of a repository with no commit fails]` | the failures the service reads |
 | | added | `U::test_whether_a_message_is_stamped`, `U::test_a_raw_commit_splits_at_its_first_blank_line`, `U::test_a_rebuilt_commit`, `U::test_a_linear_range`, `U::test_the_excluded_range`, `U::test_the_stale_ref_names_the_branch_the_tip_and_the_time`, `U::test_the_backfill_reflog_message` | each rule alone, whole values |
-| | added | `SC::test_the_fake_holds_the_content_and_releases_it`, `SC::test_the_fake_releases_when_the_block_raises`, `SC::test_the_fake_journals_into_a_given_list` |  |
 | | added | `TS::test_the_file_holds_exactly_the_content`, `TS::test_the_file_is_alone_in_a_folder_named_for_unlit`, `TS::test_the_folder_is_removed_after_the_block`, `TS::test_the_folder_is_removed_when_the_block_raises`, `TS::test_two_holdings_never_share_a_folder`, `TS::test_without_a_parent_the_folder_is_in_the_system_temporary_folder` | real files in `tmp_path` |
 | | added | `B::test_backfill[an empty range writes nothing]`, `B::test_backfill[a failing hash-object propagates and its scratch file is released]`, `B::test_each_scratch_file_is_released_before_the_next_is_held` |  |
 | | added | `B::test_retire_stale_branch[a local base that left origin is not the new base]`, `B::test_retire_stale_branch[an unstamped commit keeps the branch for the backfill]`, `B::test_retire_stale_branch[a malformed hash keeps the branch]`, `B::test_retire_stale_branch[this plan's hash inside a longer line does not keep the branch]`, `B::test_retire_stale_branch[an empty range retires nothing]`, `B::test_retire_stale_branch[a merge in range retires nothing]`, `B::test_retire_stale_branch[an unresolvable base retires nothing]`, `B::test_retire_stale_branch[a detached head retires nothing]`, `B::test_retire_stale_branch[a head outside refs/heads retires nothing]`, `B::test_retire_stale_branch[a failing reset propagates after the tip is preserved]`, `B::test_retire_stale_branch[a status of a lone newline is clean]`, `B::test_retire_stale_branch[a failing preserve propagates before any reset]` |  |

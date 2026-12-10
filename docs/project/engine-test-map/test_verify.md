@@ -8,9 +8,7 @@ Abbreviations: `O` is `tests/modules/workflow/application/logic/test_command_out
 `tests/modules/workflow/domain/test_child_environment.py`, `L` is
 `tests/modules/workflow/application/logic/test_suite_report.py`, `V` is
 `tests/modules/workflow/application/services/test_verify.py`, `S` is
-`tests/modules/workflow/application/services/test_verify_replay.py`, `PC` is
-`tests/modules/workflow/application/ports/test_command_runner.py`, `PL` is
-`tests/modules/workflow/application/ports/test_suite_logs.py`, `U` is
+`tests/modules/workflow/application/services/test_verify_replay.py`, `U` is
 `tests/modules/workflow/adapters/test_subprocess_command_runner.py`, `G` is
 `tests/modules/workflow/adapters/test_local_suite_logs.py`, `C` is
 `tests/modules/workflow/adapters/test_verify_command_replay.py`, `A` is
@@ -163,11 +161,6 @@ Abbreviations: `O` is `tests/modules/workflow/application/logic/test_command_out
 - `R::test_a_timed_out_result_is_red_and_says_so`: exit code `-9`, the `timed out` line after the streams.
 - `L::test_display`, `L::test_a_green_row_has_exactly_three_keys`, `L::test_a_red_row_leads_with_the_exit_label`,
   `L::test_failure_detail_is_capped_at_six_hundred`, `L::test_log_section`: the report rules, pure.
-- `PC::test_the_fake`, `PC::test_the_fake_records_its_calls_and_copies_them`,
-  `PC::test_the_fake_raises_a_scripted_error_and_refuses_an_unscripted_argv`: `FakeCommandRunner` keeps the port's
-  contract.
-- `PL::test_the_fake`,
-  `PL::test_the_fake_refuses_a_missing_folder_naming_the_stdout_log`: `FakeSuiteLogs` keeps the port's contract.
 - `V::test_a_timed_out_command_is_a_red_row_and_stops_the_suite`, `V::test_the_runner_gets_no_overlay_without_ids`,
   `V::test_an_explore_lint_list_naming_one_program_twice_runs_both`,
   `V::test_a_path_worktree_with_surrounding_spaces_is_stripped_then_checked`,

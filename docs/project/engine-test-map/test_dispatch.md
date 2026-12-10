@@ -51,7 +51,7 @@ so there is no `steps_seam_*.md` for it.
 | new: `ProcessEnd`, `ResultModel` | `unlit/modules/workflow/domain/dispatch.py` |
 | `resolve_target`, `build_dispatch`, the exit half of `classify` (`exit_verdict`), `_append_feedback` (`append_feedback`), `_broken_gate_message` (`broken_gate_message`) | `unlit/modules/workflow/application/logic/dispatch.py` |
 | `next_attempt`, `read_result`, `classify`, `prompt.RenderedPrompt.write` (`write_prompt`) | `AttemptService` in `unlit/modules/workflow/application/services/attempt_service.py` |
-| new: `DispatchFiles`, `LocalDispatchFiles`, `FakeDispatchFiles` | `unlit/modules/workflow/application/ports/dispatch_files.py`, `unlit/modules/workflow/adapters/local_dispatch_files.py`, `tests/fakes/fake_dispatch_files.py` |
+| new: `DispatchFiles`, `LocalDispatchFiles` | `unlit/modules/workflow/application/ports/dispatch_files.py`, `unlit/modules/workflow/adapters/local_dispatch_files.py` |
 | `FEEDBACK_HEADING` (the re-export) | not re-exported: `append_feedback` imports it from `unlit/modules/workflow/application/logic/brief.py` |
 | `STDOUT_NAME`; new: `HarnessNames`, `RunnerSettings` | `unlit/modules/workflow/domain/dispatch.py` |
 | `AgentRunner` (`__call__` is `run`, `_attempt`, `_worktree`, `_record_phase`, `_record_attempt`) | `AgentRunnerService` in `unlit/modules/workflow/application/services/agent_runner.py` (the profile names every service class `*Service`) |
@@ -63,7 +63,7 @@ so there is no `steps_seam_*.md` for it.
 | `walk.evaluate_gates` | `GateEvaluationService.evaluate` in `unlit/modules/workflow/application/services/gate_evaluation.py` |
 | `models.PhaseRun`, `models.Attempt` as the runner records them | `PhaseRecord`, `AttemptRecord` in `unlit/modules/workflow/domain/journal.py` |
 | `store.record_phase`, `store.record_attempt` | the `PhaseJournal` port, `unlit/modules/workflow/application/ports/phase_journal.py` (Finding 7) |
-| the launcher callable, `target.adapter.build_command` | the `AgentLauncher` port, `HarnessLauncher` over `harness`'s `BuildCommand` and `Launch`, `FakeAgentLauncher` |
+| the launcher callable, `target.adapter.build_command` | the `AgentLauncher` port, `HarnessLauncher` over `harness`'s `BuildCommand` and `Launch` |
 | the launcher's own exceptions | `LaunchFailed` in `unlit/modules/workflow/domain/errors.py` |
 | `store_db.StoreBusyError` as the runner sees it | `JournalBusy` in `unlit/modules/workflow/domain/errors.py` |
 | `Adopted`, `MAX_LIMIT_WAITS`, `LIMIT_MARGIN`, `UNKNOWN_RESET_BACKOFF`, `UNKNOWN_RESET_RETRIES`, `LIMIT_POLL` | `unlit/modules/workflow/domain/dispatch.py` |
@@ -89,7 +89,7 @@ so there is no `steps_seam_*.md` for it.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_the_first_attempt_is_numbered_one:60` | reshaped | `S::test_next_attempt[the first attempt is numbered one]` | over `FakeDispatchFiles` |
+| `test_the_first_attempt_is_numbered_one:60` | reshaped | `S::test_next_attempt[the first attempt is numbered one]` | on real folders |
 | `test_an_existing_attempt_directory_is_never_reused:64` | reshaped | `S::test_next_attempt[existing attempts are never reused]` | |
 | `test_attempt_numbers_are_per_phase:73` | reshaped | `S::test_next_attempt[numbers are per phase]` | |
 | `test_next_attempt_is_one_past_paths_highest_attempt:79` | reshaped | `S::test_next_attempt[one attempt existing is two, three attempts existing is four]` | it monkeypatched a private seam; the count itself is proved |
@@ -242,8 +242,7 @@ so there is no `steps_seam_*.md` for it.
   `tests/test_prompt.py:562` and `:572`.
 - `S::test_read_result[a folder is not a result file, no path with a model is a harness error, an unreadable file is
   schema invalid naming its error class]`, `S::test_classify[a clean exit with a limit is judged on the file]`.
-- `tests/modules/workflow/application/ports/test_dispatch_files.py` and
-  `tests/modules/workflow/adapters/test_local_dispatch_files.py`: the port's fake and its disk adapter.
+- `tests/modules/workflow/adapters/test_local_dispatch_files.py`: the port's disk adapter.
 - `D::test_the_log_of_an_attempt_is_stdout_log`, `D::test_the_runner_settings_default_to_no_assignment_and_no_timeouts`,
   `D::test_the_runner_settings_cannot_be_changed`, `D::test_harness_names_compare_by_value`, and
   `tests/modules/workflow/domain/test_errors.py::test_a_launch_failure_carries_its_kind_and_message`,
@@ -255,9 +254,7 @@ so there is no `steps_seam_*.md` for it.
 - `G::test_evaluate_gates`, `G::test_an_unbindable_gate_propagates`, `G::test_a_control_flow_signal_is_not_caught`: the
   shared evaluator on its own.
 - `S::test_open_attempt`, `S::test_open_attempt_refuses`, and the `make_folder` rows of
-  `tests/modules/workflow/application/ports/test_dispatch_files.py` and
   `tests/modules/workflow/adapters/test_local_dispatch_files.py`.
-- `tests/modules/workflow/application/ports/test_agent_launcher.py`: the launcher's fake against its port.
 - `A::test_harnesses`, `A::test_launch`, `A::test_launch_refuses`, `A::test_every_launch_gets_a_fresh_unkilled_handle`.
 - `tests/modules/harness/application/test_list_harnesses.py::test_list_harnesses`,
   `tests/modules/harness/application/test_build_command.py::test_build_command`.
@@ -269,9 +266,7 @@ so there is no `steps_seam_*.md` for it.
 - `D::test_the_recorded_values_are_frozen`,
   `tests/modules/workflow/domain/test_errors.py::test_an_unreadable_recorded_run_carries_its_reason`: the recorded run's
   values.
-- `tests/modules/workflow/application/ports/test_sleeper.py`,
-  `tests/modules/workflow/application/ports/test_recorded_runs.py`: the two ports' fakes;
-  `tests/modules/workflow/adapters/test_system_sleeper.py`: the sleeper's adapter.
+- `tests/modules/workflow/adapters/test_system_sleeper.py`: the sleeper's adapter.
 - `R::test_a_limit_hit_escalates[a limit hit after six waits escalates]`, `R::test_limit_waits[a reset already past
   dispatches again without sleeping]`, `R::test_adopt[a gate warning does not stop the adoption]`,
   `R::test_adopt_propagates`.

@@ -45,12 +45,11 @@ Source: `am` at `74cc2a0`, `tests/steps/test_worktree.py`, which tests `src/agen
 
 Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py`; `E` is
 `tests/modules/workflow/domain/test_errors.py`; `S` is
-`tests/modules/workflow/application/services/test_worktree_service.py`; `P` is
-`tests/modules/workflow/application/ports/test_git.py`; `F` is `tests/modules/workflow/application/ports/test_files.py`;
+`tests/modules/workflow/application/services/test_worktree_service.py`;
 `D` is `tests/modules/workflow/adapters/test_disk_files.py`; `A` is `tests/modules/workflow/adapters/test_git_cli.py`;
-`G` is `tests/git/modules/workflow/adapters/test_git_cli.py`; `PL` is
-`tests/modules/workflow/application/ports/test_repository_lock.py`; `HL` is
-`tests/modules/harness/adapters/test_process_lock.py`.
+`G` is `tests/git/modules/workflow/adapters/test_git_cli.py`; `HR` is
+`tests/modules/workflow/adapters/test_harness_repository_lock.py`; `W` is
+`tests/modules/workflow/application/test_wired.py`; `HL` is `tests/modules/harness/adapters/test_process_lock.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -108,8 +107,6 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py
 | | added | `U::test_a_good_argument_is_returned` | a `Path`, a padded absolute path, an unstripped name |
 | | added | `U::test_paths_holding_a_branch` | `am`'s `_branch_live_elsewhere` without its disk checks |
 | | added | `U::test_the_worktree_add_argv` | the four `worktree add` argvs, whole |
-| | added | `P::test_a_list_answers_one_item_per_call_then_runs_out` | `FakeGitPort` pinned to the port; the file's other tests likewise |
-| | added | `F::test_the_fake_says_whether_two_paths_are_one_place` | `FakeFiles.is_folder` and `.same_place`, beside `F::test_the_fake_says_whether_a_path_is_a_folder` |
 | | added | `D::test_whether_a_path_is_a_folder` | `DiskFiles.is_folder` on real disk, a symlink to a folder included |
 | | added | `D::test_a_missing_tail_is_one_place_with_itself_only` | `DiskFiles.same_place` with a path that does not exist |
 | | added | `A::test_stdout_is_returned_untouched_on_exit_zero` | the adapter over a stub `CommandRuns`; the file's other tests likewise |
@@ -122,10 +119,8 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py
 | | added | `S::test_ensure[padded paths are stripped]` | with the row for `Path` arguments |
 | | added | `U::test_the_checkout_of_a_branch` | `am`'s `_checkout_of` without its git call |
 | | added | `E::test_a_repository_lock_timeout_carries_its_repository` | `RepositoryLockTimeoutError`'s attributes and its `str()` |
-| | added | `PL::test_holding_journals_the_lock_and_its_release` | `FakeRepositoryLock` pinned to the port; the journal given is kept as that object |
-| | added | `PL::test_a_block_that_raises_releases_the_lock_and_the_error_propagates` |  |
-| | added | `PL::test_a_busy_repository_times_out_holding_nothing` |  |
-| | added | `PL::test_another_repository_is_not_busy` |  |
-| | added | `PL::test_busy_may_change_between_holds` |  |
+| | added | `HR::test_a_held_lock_is_held_for_the_block_and_released_after_it_raised` | the real adapter |
+| | added | `W::test_a_busy_repositorys_real_lock_is_refused_until_released` | the real lock, held by a second holder |
+| | added | `W::test_a_busy_repository_never_blocks_another` |  |
 | | added | `S::test_ensure[an existing worktree still fast-forwards its base]` | the stale base's lock is taken; the add's is not |
 | | added | `S::test_ensure[a busy lock stops the stale base]` | the timeout leaves `ensure` before the origin probe |

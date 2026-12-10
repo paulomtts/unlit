@@ -173,8 +173,6 @@ busy-store matrix are card `6215a331`'s.
   `tests/modules/workflow/domain/test_errors.py::test_checkpoint_mismatch_carries_its_message`,
   `tests/modules/workflow/domain/test_walk_plan.py::test_a_walk_plan_holds_what_it_was_given`,
   `tests/modules/workflow/domain/test_published.py::test_published_names_are_the_domain_values`.
-- `tests/modules/workflow/application/ports/test_subtask_engine.py::test_a_walk_answers_and_records_its_plan`,
-  `tests/modules/workflow/application/ports/test_subtask_engine.py::test_a_scripted_error_is_raised_and_the_plan_still_recorded`.
 - `tests/modules/workflow/contract/test_commands.py::test_walk_subtask_defaults`,
   `tests/modules/workflow/contract/test_results.py::test_walk_subtask_result_variants`,
   `tests/modules/workflow/contract/test_results.py::test_results_differ_by_any_field`.

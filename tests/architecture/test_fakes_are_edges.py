@@ -38,18 +38,7 @@ LEGACY_RUNS = (
     "FakeIsolationProbe",
 )
 
-LEGACY_WORKFLOW = (
-    "FakeAgentLauncher",
-    "FakeRecordedRuns",
-    "FakeRepositoryLock",
-    "FakeSubtaskEngine",
-    "FakeFiles",
-    "FakeDispatchFiles",
-    "FakeSuiteLogs",
-    "FakeScratch",
-    "FakeRepoDocReader",
-    "FakeRoleFiles",
-)
+LEGACY_WORKFLOW = ()
 
 LEGACY_SHARED = ("FakeBoardPort",)
 
@@ -97,12 +86,9 @@ LEGACY_RUNSTORE = (
 EDGE_MOCKS = ("Reexec",)
 
 LEGACY_MOCKS = (
-    "CheckpointJournal",
     "DetachFiles",
     "DocumentBackups",
-    "PhaseJournal",
     "RunJournal",
-    "StepJournal",
     "StoreFolders",
 )
 

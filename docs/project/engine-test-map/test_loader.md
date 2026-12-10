@@ -16,10 +16,8 @@ files under `src/agent_manager/roles/bundles/`. Card `364e862b`.
    (guard `holds`): `bundles_dir()` → `PackagedRoleFiles.BUNDLES`, `list_roles(root)` →
    `PackagedRoleFiles(files, root).names()`, `load_role(name, root=)` → `PackagedRoleFiles(files, root).load(name)`.
    None, by design.
-3. **The port's test proves the fake, not the adapter.** Its integration-tier test
-   (`tests/modules/workflow/application/ports/test_role_files.py`) proves that `FakeRoleFiles` answers as the port
-   promises; the adapter's behaviour is proved by `A` below. `RoleFiles` has its first user,
-   `DeclaredWorkflowsService.check`, whose tests read the roles through `FakeRoleFiles`. Closed by card `6eaf7a21`.
+3. **The port has no test of its own.** The adapter's behaviour is proved by `A` below, and `RoleFiles`' first user,
+   `DeclaredWorkflowsService.check`, reads the real bundles in its tests. Closed by card `6eaf7a21`.
 4. **Packaging and byte identity are proved by a command, not a test**: `uv build --wheel` lists the 30 files under
    `unlit/modules/workflow/adapters/bundles/`, and `diff -r` against `am`'s `roles/bundles/` reports only the folder
    `fixer`, which `unlit` adds (Finding 1). Building a
@@ -101,4 +99,3 @@ No row is `left`: every `am` test has a proof.
 | `A::test_a_bundle_without_a_methodology_folder_loads_with_no_methodology` | no orphan check without the folder |
 | `A::test_the_packaged_bundles_are_the_thirty_shipped_files` | no file lost in the copy |
 | `tests/modules/workflow/domain/test_errors.py::test_a_role_bundle_error_names_the_role_the_reason_and_the_path` | the error's message shape |
-| `tests/modules/workflow/application/ports/test_role_files.py::test_the_fake`, `::test_the_fake_refuses` | the fake answers as the port promises (Finding 3) |
