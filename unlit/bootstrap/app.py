@@ -10,7 +10,16 @@ from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.harness_isolation_probe import HarnessIsolationProbe
 from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
 from unlit.bootstrap.migrations import MIGRATIONS
-from unlit.bootstrap.ports import BoardPorts, HarnessPorts, Ports, ProfilePorts, ProjectsPorts, RunstorePorts
+from unlit.bootstrap.ports import (
+    BoardPorts,
+    HarnessPorts,
+    Ports,
+    ProfilePorts,
+    ProjectsPorts,
+    RunsPorts,
+    RunstorePorts,
+    WorkflowPorts,
+)
 from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
 from unlit.bootstrap.settings import Settings
@@ -241,8 +250,8 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
-    workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
-    runs = _runs(
+    workflow_ports, workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
+    runs_ports, runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
@@ -268,6 +277,8 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
             board=board_ports,
             runstore=runstore_ports,
             harness=harness_ports,
+            workflow=workflow_ports,
+            runs=runs_ports,
         ),
     )
 
@@ -583,67 +594,76 @@ def _harness(
 
 def _workflow(
     *, files: LocalFiles, edges: Edges, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
-) -> WorkflowController:
+) -> tuple[WorkflowPorts, WorkflowController]:
     clock = edges.clock
     git = edges.git
-    disk = DiskFiles(files)
-    lock = HarnessRepositoryLock(harness)
-    journal = RunstoreJournal(runstore)
-    recorded = RunstoreRecordedRuns(runstore)
-    roles = PackagedRoleFiles(files)
-    attempts = AttemptService(LocalDispatchFiles(files))
+    ports = WorkflowPorts(
+        files=DiskFiles(files),
+        lock=HarnessRepositoryLock(harness),
+        journal=RunstoreJournal(runstore),
+        recorded=RunstoreRecordedRuns(runstore),
+        roles=PackagedRoleFiles(files),
+        dispatch_files=LocalDispatchFiles(files),
+        launcher=HarnessLauncher(harness),
+        logs=LocalSuiteLogs(files),
+        board=board,
+        repo_docs=LocalRepoDocReader(files),
+        scratch=TempScratch(),
+        engine=PygentsEngine(),
+    )
+
+    attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
-    launcher = HarnessLauncher(harness)
     sleeper = edges.sleeper
     runner = edges.commands
-    logs = LocalSuiteLogs(files)
-    verify = VerifyService(runner, logs)
-    checks = CheckService(runner, logs, disk, git)
-    worktree = WorktreeService(git, disk, lock, StaleBaseService(git, lock))
-    merge_gate = MergeGateService(git, disk)
-    rollup = RollupService(board)
+    verify = VerifyService(runner, ports.logs)
+    checks = CheckService(runner, ports.logs, ports.files, git)
+    worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
+    merge_gate = MergeGateService(git, ports.files)
+    rollup = RollupService(ports.board)
     declared = DeclaredWorkflowsService(
         worktree,
-        PlanCheckService(disk),
-        DocsCommitService(git, disk, DocsBackfillService(git, TempScratch(), clock)),
+        PlanCheckService(ports.files),
+        DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, clock)),
         rollup,
         verify,
         merge_gate,
         checks,
-        roles,
+        ports.roles,
     )
 
     def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
         return AgentRunnerService(
-            roles=roles, launcher=launcher, journal=journal, attempts=attempts, gates=gates, clock=clock,
-            settings=settings, sleeper=sleeper, stop=stop, recorded=recorded, cancelled=ThreadBridge.cancelled,
+            roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
+            settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
-        return CheckpointService(journal=journal, attempts=attempts, wall_clock=clock, run=run, recorded=recorded)
+        return CheckpointService(journal=ports.journal, attempts=attempts, wall_clock=clock, run=run, recorded=ports.recorded)
 
     def steps(settings: StepSettings) -> StepRunnerService:
         return StepRunnerService(
-            journal=journal, attempts=attempts, gates=gates, clock=clock, settings=settings, cancelled=ThreadBridge.cancelled,
+            journal=ports.journal, attempts=attempts, gates=gates, clock=clock, settings=settings,
+            cancelled=ThreadBridge.cancelled,
         )
 
     walk = WalkService(
-        engine=PygentsEngine(),
+        engine=ports.engine,
         workflows=declared,
         worktree=worktree,
-        files=disk,
-        repo_docs=LocalRepoDocReader(files),
+        files=ports.files,
+        repo_docs=ports.repo_docs,
         agent_runner=agent_runner,
         checkpoints=checkpoints,
         steps=steps,
         clock=clock,
     )
-    return WorkflowController(
+    return ports, WorkflowController(
         walk,
         worktree=worktree,
         integrate=IntegrateService(git, worktree),
         merge_gate=merge_gate,
-        repository=RepositoryGitService(git, lock),
+        repository=RepositoryGitService(git, ports.lock),
         suite=SuiteVerdictService(verify),
         checks=checks,
         rollup=rollup,
@@ -660,78 +680,82 @@ def _runs(
     workflow: WorkflowController,
     board: BoardModuleBoard,
     profile: ProfileController,
-) -> RunsController:
+) -> tuple[RunsPorts, RunsController]:
     layout = StoreLayout(settings.data_dir)
-    records = RunstoreRunRecords(runstore)
-    outbox = RunstoreOutboxRecords(runstore)
-    board_port = BoardModuleRunsBoard(board)
-    steps = WorkflowControllerSteps(workflow)
-    detacher = HarnessRunDetacher(harness)
-    isolation = HarnessIsolationProbe(harness)
-    graph = GrafoGraphRunner()
+
+    def walker(run: Run) -> WorkflowSubtaskWalker:
+        return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
+
+    ports = RunsPorts(
+        records=RunstoreRunRecords(runstore),
+        outbox=RunstoreOutboxRecords(runstore),
+        board=BoardModuleRunsBoard(board),
+        steps=WorkflowControllerSteps(workflow),
+        detacher=HarnessRunDetacher(harness),
+        isolation=HarnessIsolationProbe(harness),
+        graph=GrafoGraphRunner(),
+        settings=ProfileRunSettings(profile),
+        walker=walker,
+    )
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
     phases = AgentPhases(
         task=described["task"].agent_phases,
         milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
     )
 
-    def walker(run: Run) -> WorkflowSubtaskWalker:
-        return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
-
     def drivers(run: Run) -> SubtaskDriveService:
-        return SubtaskDriveService(walker(run))
+        return SubtaskDriveService(ports.walker(run))
 
-    comments = CommentOutboxService(outbox, board_port, clock)
+    comments = CommentOutboxService(ports.outbox, ports.board, clock)
     posters = partial(RunCommentService, comments, clock)
 
     def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
-        bases = BasesService(steps, walker(run), records)
+        bases = BasesService(ports.steps, ports.walker(run), ports.records)
         lane = LaneService(
-            records, board_port, bases, BaseOnlyLaneService(bases, records, poster), drivers(run), StoryRecorderService,
-            poster,
+            ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), drivers(run),
+            StoryRecorderService, poster,
         )
-        return SuperviseService(graph, lane)
+        return SuperviseService(ports.graph, lane)
 
     def integrations(run: Run) -> IntegrationService:
-        return IntegrationService(steps, walker(run), records)
+        return IntegrationService(ports.steps, ports.walker(run), ports.records)
 
-    upkeep = RepositoryUpkeepService(steps)
-    census = StoryCensusService(steps)
-    milestone_resume = MilestoneResumeService(records)
+    upkeep = RepositoryUpkeepService(ports.steps)
+    census = StoryCensusService(ports.steps)
+    milestone_resume = MilestoneResumeService(ports.records)
     engine = MilestoneEngineService(
-        records, PlanRecordService(records), upkeep, milestone_resume, comments, posters, supervisors, integrations,
-        clock, steps.workflow_digests,
+        ports.records, PlanRecordService(ports.records), upkeep, milestone_resume, comments, posters, supervisors,
+        integrations, clock, ports.steps.workflow_digests,
     )
-    story_preflights = StoryPreflightService(records, board_port, clock, upkeep, census)
-    milestone_preflights = MilestonePreflightService(records, board_port, clock, milestone_resume, upkeep, census)
-    board_preflights = BoardPreflightService(records, board_port, steps, clock)
-    card_preflights = CardPreflightService(records, board_port, clock, CardBranchService(steps))
+    story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
+    milestone_preflights = MilestonePreflightService(ports.records, ports.board, clock, milestone_resume, upkeep, census)
+    board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock)
+    card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
-    cards = CardRunService(card_preflights, records, drivers, comments, clock)
-    board_runs = BoardRunService(board_preflights, milestones.run_async, graph)
-    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, steps.workflow_digests)
+    cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)
+    board_runs = BoardRunService(board_preflights, milestones.run_async, ports.graph)
+    task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
 
-    return RunsController(
+    return ports, RunsController(
         cards,
         StoryRunService(story_preflights, engine),
         milestones,
         board_runs,
         DetachRunService(
-            cards, card_preflights, story_preflights, milestone_preflights, engine, records, detacher,
-            HandOffService(records, detacher),
+            cards, card_preflights, story_preflights, milestone_preflights, engine, ports.records, ports.detacher,
+            HandOffService(ports.records, ports.detacher),
         ),
-        DetachBoardService(board_preflights, board_runs, detacher, clock),
-        DryRunService(board_port, census, board_preflights),
-        control=RunsControlService(records),
-        reset=ResetService(records, clock),
-        resume=ResumeService(records, clock, isolation, task_resumes, milestones, phases=phases),
+        DetachBoardService(board_preflights, board_runs, ports.detacher, clock),
+        DryRunService(ports.board, census, board_preflights),
+        control=RunsControlService(ports.records),
+        reset=ResetService(ports.records, clock),
+        resume=ResumeService(ports.records, clock, ports.isolation, task_resumes, milestones, phases=phases),
         flags=RunFlagsService(
-            records, RunSettingsService(ProfileRunSettings(profile)), phases, isolation=isolation,
-            base=BaseBranchService(steps), workflows=steps,
+            ports.records, RunSettingsService(ports.settings), phases, isolation=ports.isolation,
+            base=BaseBranchService(ports.steps), workflows=ports.steps,
         ),
-        check=ShapeCheckService(records, board_port),
+        check=ShapeCheckService(ports.records, ports.board),
     )
-
 
 
 def _cli() -> Typer:

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from unlit.modules.board.application.ports.board_loader import BoardLoader
@@ -19,6 +20,16 @@ from unlit.modules.profile.application.ports.profile_file import ProfileFile
 from unlit.modules.projects.application.ports.data_folder import DataFolder
 from unlit.modules.projects.application.ports.document_backups import DocumentBackups
 from unlit.modules.projects.application.ports.project_repo import ProjectRepo
+from unlit.modules.runs.application.ports.graph_runner import GraphRunner
+from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
+from unlit.modules.runs.application.ports.outbox_records import OutboxRecords
+from unlit.modules.runs.application.ports.run_detacher import RunDetacher
+from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.ports.run_settings import RunSettings
+from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
+from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.contract import Run
 from unlit.modules.runstore.application.ports.attempt_files import AttemptFiles
 from unlit.modules.runstore.application.ports.backups import Backups
 from unlit.modules.runstore.application.ports.control_requests import ControlRequests
@@ -32,6 +43,18 @@ from unlit.modules.runstore.application.ports.runs_reader import RunsReader
 from unlit.modules.runstore.application.ports.status_reader import StatusReader
 from unlit.modules.runstore.application.ports.store_folders import StoreFolders
 from unlit.modules.runstore.application.ports.watch_reader import WatchReader
+from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
+from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
+from unlit.modules.workflow.application.ports.board import BoardPort
+from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
+from unlit.modules.workflow.application.ports.files import Files
+from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
+from unlit.modules.workflow.application.ports.repo_doc_reader import RepoDocReader
+from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
+from unlit.modules.workflow.application.ports.role_files import RoleFiles
+from unlit.modules.workflow.application.ports.scratch import Scratch
+from unlit.modules.workflow.application.ports.subtask_engine import SubtaskEngine
+from unlit.modules.workflow.application.ports.suite_logs import SuiteLogs
 
 
 @dataclass(frozen=True)
@@ -98,6 +121,41 @@ class HarnessPorts:
 
 
 @dataclass(frozen=True)
+class WorkflowPorts:
+    """The adapters the workflow module's services run on, one object each: the very objects they hold. `journal` is
+    the one object that serves as the phase, step and checkpoint journal."""
+
+    files: Files
+    lock: RepositoryLock
+    journal: RunstoreJournal
+    recorded: RecordedRuns
+    roles: RoleFiles
+    dispatch_files: DispatchFiles
+    launcher: AgentLauncher
+    logs: SuiteLogs
+    board: BoardPort
+    repo_docs: RepoDocReader
+    scratch: Scratch
+    engine: SubtaskEngine
+
+
+@dataclass(frozen=True)
+class RunsPorts:
+    """The adapters the runs module's services run on, one object each: the very objects they hold. `walker` makes the
+    subtask walker of a run."""
+
+    records: RunRecords
+    outbox: OutboxRecords
+    board: RunsBoard
+    steps: WorkflowSteps
+    detacher: RunDetacher
+    isolation: IsolationProbe
+    graph: GraphRunner
+    settings: RunSettings
+    walker: Callable[[Run], SubtaskWalker]
+
+
+@dataclass(frozen=True)
 class Ports:
     """The adapters `build_app` built, by module; what a reader gets here is what the program runs on."""
 
@@ -106,3 +164,5 @@ class Ports:
     board: BoardPorts
     runstore: RunstorePorts
     harness: HarnessPorts
+    workflow: WorkflowPorts
+    runs: RunsPorts

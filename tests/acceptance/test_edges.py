@@ -103,3 +103,18 @@ def test_the_harness_port_reads_the_log_the_controller_reads(settings: Settings,
     finally:
         _closed(app)
     assert tail is not None and "the last line" in tail
+
+
+def test_the_runs_ports_read_the_profile_the_repository_holds(settings: Settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    (folder / "unlit.toml").write_text('version = 1\n\n[verify]\ncommands = ["true"]\n', encoding="utf-8")
+    monkeypatch.chdir(folder)
+    app = build_app(settings)
+    try:
+        listed = _data(app, ["runs"])
+        verify = app.ports.runs.settings.profile_values(folder.resolve()).verify
+        one_board = app.ports.workflow.board is app.workflow_board
+    finally:
+        _closed(app)
+    assert (listed["runs"], verify, one_board) == ([], ("true",), True)
