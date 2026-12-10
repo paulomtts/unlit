@@ -10,6 +10,7 @@ from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.harness_isolation_probe import HarnessIsolationProbe
 from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
 from unlit.bootstrap.migrations import MIGRATIONS
+from unlit.bootstrap.ports import BoardPorts, Ports, ProfilePorts, ProjectsPorts
 from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
 from unlit.bootstrap.settings import Settings
@@ -215,6 +216,7 @@ class App:
     workflow_board: BoardModuleBoard
     workflow: WorkflowController
     runs: RunsController
+    ports: Ports
     argv_warnings: tuple[str, ...] = ()
 
     @property
@@ -233,9 +235,9 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     ids = edges.ids
     store = SqliteClient(settings.data_dir / "unlit.db", MIGRATIONS)
 
-    profile = _profile(files=files)
-    projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
-    board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    profile_ports, profile = _profile(files=files)
+    projects_ports, projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
+    board_ports, board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
     runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
@@ -260,125 +262,132 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         workflow_board=workflow_board,
         workflow=workflow,
         runs=runs,
+        ports=Ports(profile=profile_ports, projects=projects_ports, board=board_ports),
     )
 
 
-def _profile(*, files: LocalFiles) -> ProfileController:
-    profile_file = TomlProfileFile(files)
+def _profile(*, files: LocalFiles) -> tuple[ProfilePorts, ProfileController]:
+    ports = ProfilePorts(file=TomlProfileFile(files))
 
-    profile_service = ProfileService(profile_file)
+    profile_service = ProfileService(ports.file)
 
-    return ProfileController(profile_service)
+    return ports, ProfileController(profile_service)
 
 
-def _projects(*, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient) -> ProjectsController:
-    project_repo = DbProjectRepo(store)
-    document_backups = LocalDocumentBackups(files, settings.data_dir / "docs")
-    data_folder = LocalDataFolder(store, files, settings.data_dir)
+def _projects(
+    *, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient
+) -> tuple[ProjectsPorts, ProjectsController]:
+    ports = ProjectsPorts(
+        repo=DbProjectRepo(store),
+        backups=LocalDocumentBackups(files, settings.data_dir / "docs"),
+        folder=LocalDataFolder(store, files, settings.data_dir),
+    )
 
     project_service = ProjectService(
-        repo=project_repo,
+        repo=ports.repo,
         clock=clock,
         ids=ids,
-        backups=document_backups,
-        folder=data_folder,
+        backups=ports.backups,
+        folder=ports.folder,
     )
 
-    return ProjectsController(project_service)
+    return ports, ProjectsController(project_service)
 
 
 def _board(
     *, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient, projects: ProjectsController
-) -> BoardController:
-    card_repo = DbCardRepo(store)
-    comment_repo = DbCommentRepo(store)
-    ref_repo = DbRefRepo(store)
-    issue_repo = DbIssueRepo(store)
-    document_repo = DbDocumentRepo(store)
-    tag_repo = DbTagRepo(store)
-    board_loader = DbBoardLoader(store)
-    current_project = ProjectsCurrentProject(projects)
-    document_backups = BoardDocumentBackups(files, settings.data_dir / "docs")
-    source_files = LocalSourceFiles(files)
-    snapshot_file = LocalSnapshotFile(files)
+) -> tuple[BoardPorts, BoardController]:
+    ports = BoardPorts(
+        cards=DbCardRepo(store),
+        comments=DbCommentRepo(store),
+        refs=DbRefRepo(store),
+        issues=DbIssueRepo(store),
+        documents=DbDocumentRepo(store),
+        tags=DbTagRepo(store),
+        loader=DbBoardLoader(store),
+        current=ProjectsCurrentProject(projects),
+        backups=BoardDocumentBackups(files, settings.data_dir / "docs"),
+        sources=LocalSourceFiles(files),
+        snapshots=LocalSnapshotFile(files),
+    )
 
     link_service = LinkService(
-        cards=card_repo,
-        issues=issue_repo,
-        comments=comment_repo,
-        documents=document_repo,
-        backups=document_backups,
-        refs=ref_repo,
+        cards=ports.cards,
+        issues=ports.issues,
+        comments=ports.comments,
+        documents=ports.documents,
+        backups=ports.backups,
+        refs=ports.refs,
     )
     issue_service = IssueService(
-        issues=issue_repo,
-        cards=card_repo,
-        current=current_project,
+        issues=ports.issues,
+        cards=ports.cards,
+        current=ports.current,
         clock=clock,
         ids=ids,
-        comments=comment_repo,
-        refs=ref_repo,
+        comments=ports.comments,
+        refs=ports.refs,
         links=link_service,
     )
     comment_service = CommentService(
-        comments=comment_repo,
-        cards=card_repo,
-        current=current_project,
+        comments=ports.comments,
+        cards=ports.cards,
+        current=ports.current,
         clock=clock,
         ids=ids,
         author=settings.author,
         links=link_service,
     )
     document_service = DocumentService(
-        documents=document_repo,
-        sources=source_files,
-        backups=document_backups,
-        current=current_project,
+        documents=ports.documents,
+        sources=ports.sources,
+        backups=ports.backups,
+        current=ports.current,
         clock=clock,
         ids=ids,
-        cards=card_repo,
-        tags=tag_repo,
-        refs=ref_repo,
+        cards=ports.cards,
+        tags=ports.tags,
+        refs=ports.refs,
         links=link_service,
     )
     card_service = CardService(
-        repo=card_repo,
-        current=current_project,
+        repo=ports.cards,
+        current=ports.current,
         clock=clock,
         ids=ids,
         issues=issue_service,
-        comments=comment_repo,
+        comments=ports.comments,
         documents=document_service,
-        refs=ref_repo,
+        refs=ports.refs,
         links=link_service,
     )
     snapshot_service = SnapshotService(
-        current=current_project,
-        cards=card_repo,
-        issues=issue_repo,
-        comments=comment_repo,
-        tags=tag_repo,
-        refs=ref_repo,
+        current=ports.current,
+        cards=ports.cards,
+        issues=ports.issues,
+        comments=ports.comments,
+        tags=ports.tags,
+        refs=ports.refs,
         documents=document_service,
     )
     import_service = ImportService(
-        files=snapshot_file,
-        current=current_project,
-        cards=card_repo,
-        issues=issue_repo,
-        documents=document_repo,
-        comments=comment_repo,
-        backups=document_backups,
-        loader=board_loader,
+        files=ports.snapshots,
+        current=ports.current,
+        cards=ports.cards,
+        issues=ports.issues,
+        documents=ports.documents,
+        comments=ports.comments,
+        backups=ports.backups,
+        loader=ports.loader,
         ids=ids,
         clock=clock,
-        sources=source_files,
+        sources=ports.sources,
         links=link_service,
     )
-    tag_service = TagService(tags=tag_repo, cards=card_repo, current=current_project)
-    ref_service = RefService(refs=ref_repo, cards=card_repo, current=current_project)
+    tag_service = TagService(tags=ports.tags, cards=ports.cards, current=ports.current)
+    ref_service = RefService(refs=ports.refs, cards=ports.cards, current=ports.current)
 
-    return BoardController(
+    return ports, BoardController(
         service=card_service,
         issues=issue_service,
         comments=comment_service,

@@ -59,3 +59,18 @@ def test_an_app_built_without_edges_runs_on_the_real_ones(settings: Settings, tm
             _closed(app)
         stamps.append(datetime.fromisoformat(card["created_at"]))
     assert [stamp.utcoffset() is not None and stamp != NOW for stamp in stamps] == [True, True]
+
+
+def test_the_ports_the_app_hands_out_are_the_ones_its_controllers_use(settings: Settings, tmp_path: Path, monkeypatch):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    app = build_app(settings)
+    try:
+        _data(app, ["init"])
+        card = _data(app, ["add", "--title", "A card"])
+        stored = app.ports.board.cards.get(card["id"])
+        roots = [project.root_path for project in app.ports.projects.repo.all()]
+    finally:
+        _closed(app)
+    assert (stored is not None and stored.title, roots) == ("A card", [str(folder.resolve())])
