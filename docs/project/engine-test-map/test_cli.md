@@ -582,7 +582,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_drive_subtask_async_hands_stop_to_the_engine:1807` | reshaped | `KD::test_the_stop_handed_to_the_walk_is_the_one_given` | row `untriggered` |
 | `test_drive_subtask_async_hands_stop_and_resume_from_together:1857` | reshaped | `KD::test_a_checkpoint_reaches_the_walk_beside_the_stop` | row `checkpoint` |
 | `test_two_async_drives_on_one_loop_each_hand_their_own_stop:1881` | reshaped | `KD::test_two_drives_each_hand_their_own_stop` | two synchronous drives, no event loop |
-| `test_drive_subtask_async_lets_an_engine_error_out:1909` | reshaped | `KD::test_a_walk_failure_propagates_as_the_same_object` | row `runtime-error` |
+| `test_drive_subtask_async_lets_an_engine_error_out:1909` | reshaped | `KD::test_a_walk_failure_propagates_as_the_same_object` | rows `checkpoint-mismatch`, `walk-refused`: the real walker's errors come out of the drive; an arbitrary engine exception has no edge that raises it through the real walker |
 | `test_drive_subtask_inside_a_running_loop_still_raises:1931` | left | | there is no async drive and no `asyncio.run` form: the drive is synchronous and lanes run it on worker threads (`test_orchestrate.md` Finding 33); none, by design |
 | `test_the_command_prints_an_ok_envelope_and_exits_zero:1981` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | row `card-done` |
 | `test_an_escalated_subtask_is_ok_true_and_exit_one:1993` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | row `card-escalated` |
