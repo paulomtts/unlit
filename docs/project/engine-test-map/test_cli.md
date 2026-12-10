@@ -206,8 +206,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 48. The reset texts name `unlit cancel`, `unlit reset`, `unlit resume`, `unlit run` and `unlit runs` where `am` named
     `am` and `agent-manager runs` (design §5) (`DE`, `ZL`). None, by design.
 49. Every reset refusal is one variant, `ResetRefused(kind, message)`, as pause and cancel's `ControlRefused`; both live
-    wordings are kind `RunIsLiveError`, the recorded `type` (`ZC::test_reset`). The fake's `held_runs` maps a run to
-    `Run | None`, so a run that vanished under the hold can be scripted. None, by design.
+    wordings are kind `RunIsLiveError`, the recorded `type` (`ZC::test_reset` row `live`,
+    `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry`). A run that vanishes under the hold is a
+    race inside one call that no edge can time, so no test drives it over the real store. None, by design.
 50. What a resume leaves in the store over real rows (the orphan `attempt_upsert` events before the `run_upsert`, the
     lease taken and released around a checkpoint refusal with no event, nothing written for a refusal before the hold,
     the located `RepoDirError` text) is the `RunRecords` adapter's; `VT` and `VS` prove the calls and their order.
@@ -1020,7 +1021,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_reset_lists_every_pair_it_checkpointed_in_order_a_done_card_included:14978` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_checkpoint_cards_lists_each_card_and_workflow_once_in_order` | rows `done-card-included`, `ordered` |
 | `test_reset_reports_open_in_null_when_its_own_row_is_the_newest:15000` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | rows `own-row-is-open`, `none-open`; the newest-row rule is `runstore`'s |
 | `test_reset_names_the_run_a_newer_bases_row_keeps_the_card_open_in:15031` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue` | rows `another-run-keeps-it-open`, `another-run`, `only-its-own-pairs` |
-| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | reshaped | `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry`, `ZC::test_reset` | row `live-at-hold` |
+| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | reshaped | `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry` |  |
 | `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | reshaped | `ZS::test_the_status_is_reread_under_the_hold_and_a_done_run_is_never_overwritten` | |
 | `test_reset_of_a_run_whose_journal_is_torn_mid_file_succeeds_and_leaves_the_file:15145` | left | | no journal file exists in `unlit`: the events are rows of `runs.db` (Finding 8) |
 | `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left |  | `unlit` has no journal file; the members of `status`'s refusals are `I::test_status` rows `corrupt-journal` and `store-busy`, and `HANDLED` is the `run` command's table |
